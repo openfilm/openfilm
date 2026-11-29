@@ -2364,6 +2364,7 @@ export const ko: Words = {
       },
       verbs: {
         tts: '보이스오버',
+        sts: '음성 변환',
         voice: '음성',
         music: '음악 생성',
         sfx: '효과음 생성',
@@ -2386,6 +2387,7 @@ export const ko: Words = {
       library: { title: '소재 검색', about: 'OpenFilm 벡터 검색 서비스로 가장 알맞은 OpenFilm 소재를 찾습니다. 무료이며 로그인이 필요 없습니다', engine: '벡터 검색' },
       about: {
         tts: '대본을 읽고, 읽을 음성을 찾습니다',
+        sts: '녹음의 목소리를 다른 목소리로 바꿉니다. 말투, 속도, 쉼은 그대로입니다',
         music: '설명으로 사운드트랙을 만듭니다',
         sfx: '설명으로 소리를 만듭니다',
         asr: '자막용으로 말한 내용을 단어 단위로 받아 적습니다',

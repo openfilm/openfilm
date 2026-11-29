@@ -50,6 +50,8 @@ function answer(call) {
   const json = () => JSON.parse(call.body.toString('utf8'));
   if (call.path.startsWith('/v1/text-to-speech/')) return [200, { audio_base64: mp3(2.8).toString('base64'), alignment: ALIGNMENT }];
   if (call.path === '/v1/sound-generation' || call.path === '/v1/music') return [200, mp3(1)];
+  /* its voice changer: 24 kHz PCM, a little short of what it was given (fitted to it when it lands) */
+  if (call.path.startsWith('/v1/voice-changer/')) return [200, Buffer.alloc(1000, 1)];
   if (call.path === '/v2/voices') return [200, { voices: [{ voice_id: 'v-1', name: 'Ada', labels: { gender: 'female' } }] }];
   if (call.path === '/v1/speech-to-text') {
     return [200, { text: 'One two.', words: [{ type: 'word', text: 'One', start: 0.1, end: 0.4 }, { type: 'spacing', text: ' ', start: 0.4, end: 0.5 }, { type: 'word', text: 'two.', start: 0.5, end: 0.9 }] }];
@@ -343,6 +345,30 @@ test('asr: the speech alone is sent, its transcript lands beside the recording, 
   assert.equal(transcribed(), 2, '--force transcribes again');
 });
 
+test('sts: the part of a recording goes as 16 kHz speech, the changed voice lands as long as it, with the recording\'s own words of that part', async () => {
+  const root = project();
+  mkdirSync(join(root, 'assets/upload'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4:sample_rate=48000', '-ac', '2', join(root, 'assets/upload/talk.wav')]);
+  writeFileSync(join(root, 'assets/upload/talk.vtt'), 'WEBVTT\n\n00:00:00.500 --> 00:00:01.500\nFirst line.\n\n00:00:02.200 --> 00:00:03.400\nSecond <00:00:02.900>line.\n');
+  const receipt = JSON.parse(await runGet(root, 'sts', { out: 'talk-ada', src: 'assets/upload/talk.wav', voice: 'v-1', from: '2', to: '3.5' }));
+  assert.deepEqual(receipt, { provider: 'elevenlabs', model: 'eleven_multilingual_sts_v2', src: 'assets/audio/vo/talk-ada.wav', dur: 1.52, voice: 'v-1', of: 'assets/upload/talk.wav' });
+  const [run] = calls.filter((c) => c.path.startsWith('/v1/voice-changer/'));
+  assert.equal(run.path, '/v1/voice-changer/v-1');
+  const sent = await formOf(run);
+  /* a second and a half of it, one channel at 16 kHz */
+  assert.equal((await sent.get('audio').arrayBuffer()).byteLength, 1.5 * 16000 * 2);
+  const landed = readFileSync(join(root, 'assets/audio/vo/talk-ada.wav'));
+  assert.equal(landed.readUInt32LE(40), (1.5 * 24000 + 480) * 2, 'as long as the part, and 20 ms after');
+  /* the words said in that part, at their times in it */
+  const words = await readTranscript(root, 'assets/audio/vo/talk-ada.wav');
+  assert.deepEqual(words.lines.map((l) => [l.text, l.startMs, l.endMs]), [['Second line.', 200, 1400]]);
+  /* refused before anything is sent: too short, a part past the shortest */
+  calls.length = 0;
+  await assert.rejects(runGet(root, 'sts', { out: 'x', src: 'assets/upload/talk.wav', voice: 'v-1', from: '2', to: '2.1' }), /at least 0\.3 s/);
+  await assert.rejects(runGet(root, 'sts', { out: 'x', src: 'assets/upload/talk.wav', voice: 'v-1', from: '3.9' }), /less than 0\.3 s/);
+  assert.equal(calls.filter((c) => c.path.startsWith('/v1/voice-changer/')).length, 0);
+});
+
 test('asr: a recording outside assets/ gets its transcript beside it too; the tools\' files are refused', async () => {
   const root = project();
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', join(root, 'talk.wav')]);
@@ -573,12 +599,13 @@ test('openfilm get: what can be got here, connected, partly or not at all; wrong
       + 'Until then, take what OpenFilm\'s own library has (its verbs are free and need nothing connected), make sound and pictures in code, '
       + 'or use a service the person has a key for (with its API docs), and save them under assets/. '
       + `\`openfilm get <what> --help\` shows what one kind takes (${media.join(', ')}).\n\n${services()}\n`);
-    assert.match(services(), /^Media services, each used with the person's own key: Alibaba \(transcripts\), Brave Search \(web search\), Cartesia \(voice-over\), Doubao \(voice-over, sound effects, music, transcripts\), ElevenLabs \(voice-over, sound effects, music, transcripts\), fal\.ai \(images, video, music, sound effects\), .*, Microsoft Azure \(voice-over\), .*, Tavily \(web search\), Volcengine \(video, images\), Xiaomi MiMo \(voice-over, transcripts\)\. In Studio, the OpenFilm logo at the top left opens Settings/);
+    assert.match(services(), /^Media services, each used with the person's own key: Alibaba \(transcripts\), Brave Search \(web search\), Cartesia \(voice-over\), Doubao \(voice-over, sound effects, music, transcripts\), ElevenLabs \(voice-over, voice changing, sound effects, music, transcripts\), fal\.ai \(images, video, music, sound effects\), .*, Microsoft Azure \(voice-over\), .*, Tavily \(web search\), Volcengine \(video, images\), Xiaomi MiMo \(voice-over, transcripts\)\. In Studio, the OpenFilm logo at the top left opens Settings/);
 
     /* partly: what is connected, then one line for the rest with the services that make each, then the services there
        are; never who makes what is connected */
     await changeSettings((s) => { s.keys.elevenlabs = 'xi-test-0123456789'; for (const v of ['tts', 'sfx', 'music', 'asr']) s.use[v] = 'elevenlabs'; });
-    const spoken = ['voice', 'tts', 'sfx', 'music', 'asr'];
+    /* the voice changer too: ElevenLabs is the only one connected that changes voices, so it is what changes them */
+    const spoken = ['voice', 'tts', 'sts', 'sfx', 'music', 'asr'];
     const rest = media.filter((v) => !spoken.includes(v));
     const partly = get(scratch);
     assert.equal(partly.stdout, `${[...listing(spoken), '',

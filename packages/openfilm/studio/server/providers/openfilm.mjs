@@ -40,7 +40,7 @@ const NAME = 'OpenFilm';
 export const polling = { ms: 3000, first: 250, patience: 3 * 60_000, busy: 15_000, most: 50 * 60_000 };
 
 /** The kinds of media the service may offer; listing voices goes with voice-over. */
-const KINDS = /** @type {Verb[]} */ (['tts', 'sfx', 'music', 'asr', 'image-search', 'image', 'video']);
+const KINDS = /** @type {Verb[]} */ (['tts', 'sts', 'sfx', 'music', 'asr', 'image-search', 'image', 'video']);
 /** How long what the service offers is taken as it was, and how soon to ask again when it could not be reached. */
 const FRESH_MS = 5 * 60_000;
 const RETRY_MS = 30_000;
@@ -99,6 +99,7 @@ function take(/** @type {unknown} */ offer) {
 /** File options from get's media commands. Other values (including prompts and voice IDs) are plain text. */
 const FILE_FLAGS = /** @type {Partial<Record<Verb, string[]>>} */ ({
   tts: ['voice-sample'],
+  sts: ['src', 'voice-sample'],
   asr: ['src'],
   cutout: ['src'],
   image: ['ref', 'mask', 'markup'],

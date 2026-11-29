@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import elevenlabs, { withSilence } from './elevenlabs.mjs';
+import { wav } from './common.mjs';
 
 const KEY = 'xi-test-key-0123456789';
 /** A fake ElevenLabs on 127.0.0.1: `reply` answers each request; `seen` keeps them. */
@@ -165,4 +166,67 @@ test('Scribe retries one explicit overload and does not retry an uncertain submi
   reply = () => { requests++; return [502, {}]; };
   await assert.rejects(elevenlabs.run('asr', args, context), (error) => error.mediaUncertain === true);
   assert.equal(requests, 1);
+});
+
+/** `seconds` of 16-bit mono PCM at 16 kHz in a WAV, as `get sts` sends a recording's part: a tone, and silence where `quiet` says (s). */
+const speech = (seconds, quiet = []) => {
+  const n = Math.round(seconds * 16000);
+  const pcm = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) {
+    const t = i / 16000;
+    pcm.writeInt16LE(quiet.some(([a, b]) => t >= a && t < b) ? 0 : Math.round(8000 * Math.sin(2 * Math.PI * 220 * t)), i * 2);
+  }
+  return wav(new Uint8Array(pcm), 16000);
+};
+
+test('a voice changed: the part sent as 16 kHz PCM, the voice that comes back as long as it to the sample, kept as a WAV', async () => {
+  /* the service gives back a little less than it was given (24 kHz): what lands is fitted to the part */
+  reply = (call) => [200, Buffer.alloc(Math.round(call.body.length / 2) * 3 - 200, 3)];
+  const result = await elevenlabs.run('sts', { out: 'talk-river', src: 'assets/talk.mp4', voice: 'voice 1', from: 12, to: 14 }, ctx({ 'assets/talk.mp4': speech(2) }));
+  const call = seen.at(-1);
+  assert.equal(call.url.pathname, '/v1/voice-changer/voice%201');
+  assert.equal(call.url.searchParams.get('output_format'), 'pcm_24000');
+  assert.equal(call.headers['xi-api-key'], KEY);
+  const sent = await form(call);
+  assert.equal(sent.get('model_id'), 'eleven_multilingual_sts_v2');
+  assert.equal(sent.get('file_format'), 'pcm_s16le_16');
+  assert.equal((await sent.get('audio').arrayBuffer()).byteLength, 2 * 16000 * 2, 'the samples alone, no header');
+  const [file] = result.files;
+  assert.equal(file.path, 'assets/audio/vo/talk-river.wav');
+  const bytes = Buffer.from(file.bytes);
+  assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(bytes.readUInt32LE(24), 24000);
+  /* two seconds at 24 kHz, and 20 ms of silence after: its clip never asks past its end */
+  assert.equal(bytes.readUInt32LE(40), (2 * 24000 + 480) * 2);
+  assert.equal(result.index[0].dur, 2.02);
+  assert.deepEqual(result.index[0].from, { mode: 'sts', src: 'assets/talk.mp4', from: 12, to: 14, voice: 'voice 1', provider: 'elevenlabs', model: 'eleven_multilingual_sts_v2' });
+  assert.deepEqual(result.receipt, { provider: 'elevenlabs', model: 'eleven_multilingual_sts_v2', src: 'assets/audio/vo/talk-river.wav', dur: 2.02, voice: 'voice 1', of: 'assets/talk.mp4' });
+});
+
+test('a recording longer than five minutes goes in pieces cut where it is quiet, each fitted, together as long as it', async () => {
+  const before = seen.length;
+  /* pieces given back a sample short or long, by turns */
+  let n = 0;
+  reply = (call) => [200, Buffer.alloc((Math.round(call.body.length / 2) * 3) + (n++ % 2 ? 2 : -2))];
+  const result = await elevenlabs.run('sts', { out: 'long', src: 'assets/long.wav', voice: 'v' }, ctx({ 'assets/long.wav': speech(400, [[263, 263.4]]) }));
+  const calls = seen.slice(before);
+  assert.equal(calls.length, 2);
+  const lengths = await Promise.all(calls.map(async (c) => (await (await form(c)).get('audio').arrayBuffer()).byteLength / 2 / 16000));
+  /* the first cut in the quiet stretch near its end, at most 290 s in */
+  assert.ok(lengths[0] > 263 && lengths[0] < 263.4, `cut at ${lengths[0]}`);
+  assert.ok(Math.abs(lengths[0] + lengths[1] - 400) < 1e-9);
+  assert.equal(Buffer.from(result.files[0].bytes).readUInt32LE(40), (400 * 24000 + 480) * 2);
+});
+
+test('a voice changed into a recording\'s (one of My voices) clones it first, as voice-over does', async () => {
+  const before = seen.length;
+  reply = (call) => call.url.pathname === '/v2/voices' ? [200, { voices: [] }]
+    : call.url.pathname === '/v1/voices/add' ? [200, { voice_id: 'cloned-1' }]
+    : [200, Buffer.alloc(Math.round(call.body.length / 2) * 3)];
+  const result = await elevenlabs.run('sts', { out: 'mine', src: 'assets/a.wav', voice: 'my:abc', 'voice-sample': 'voice-sample.wav' },
+    ctx({ 'assets/a.wav': speech(1), 'voice-sample.wav': speech(3) }));
+  const paths = seen.slice(before).map((c) => c.url.pathname);
+  assert.ok(paths.includes('/v1/voices/add'));
+  assert.equal(paths.at(-1), '/v1/voice-changer/cloned-1');
+  assert.equal(result.index[0].voice, 'my:abc');
 });

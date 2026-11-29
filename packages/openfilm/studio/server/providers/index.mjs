@@ -65,7 +65,7 @@ export function installedOf(settings) {
 }
 
 /** The kinds of media the person chooses a provider and model for (Settings → Services). */
-const USE_VERBS = /** @type {Verb[]} */ (['tts', 'music', 'sfx', 'asr', 'cutout', 'image', 'image-search', 'video-search', 'video', 'translate', 'web-search']);
+const USE_VERBS = /** @type {Verb[]} */ (['tts', 'sts', 'music', 'sfx', 'asr', 'cutout', 'image', 'image-search', 'video-search', 'video', 'translate', 'web-search']);
 export const isAudioGeneration = (/** @type {string} */ verb) => verb === 'music' || verb === 'sfx';
 
 export const listProviders = () => OWN;

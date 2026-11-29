@@ -2370,6 +2370,7 @@ export const es: Words = {
       },
       verbs: {
         tts: 'Locución',
+        sts: 'Cambio de voz',
         voice: 'Voces',
         music: 'Generación de música',
         sfx: 'Generación de efectos de sonido',
@@ -2392,6 +2393,7 @@ export const es: Words = {
       library: { title: 'Búsqueda en la biblioteca', about: 'Encuentra los elementos de la biblioteca de OpenFilm que mejor encajan con la búsqueda vectorial de OpenFilm, gratis y sin iniciar sesión', engine: 'Búsqueda vectorial' },
       about: {
         tts: 'Lee un guion en voz alta y encuentra voces para leerlo',
+        sts: 'Cambia la voz de una grabación por otra, con la misma entonación, ritmo y pausas',
         music: 'Crea una banda sonora a partir de una descripción',
         sfx: 'Crea un sonido a partir de una descripción',
         asr: 'Transcribe lo que se dice, palabra por palabra, para los subtítulos',

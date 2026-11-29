@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, imageSize, isOutputName, landing, mp4Facts, outOfBalance, translatedLines, translationAsk, wav, wavSeconds, wordsFromCharacters } from './common.mjs';
+import { call, fitPcm, imageSize, isOutputName, landing, mp4Facts, outOfBalance, pcmBytes, speechPieces, translatedLines, translationAsk, wav, wavPcm, wavSeconds, wordsFromCharacters } from './common.mjs';
 
 test('words from character timings: spaces split, punctuation stays, each Chinese character is a word, times clamped', () => {
   const said = 'Hi, there 你好';
@@ -186,4 +186,31 @@ test('a gateway\'s error page is said by its title, or plainly when it has none'
     page('<html><body>nothing</body></html>', 503);
     await assert.rejects(call('OpenFilm', 'https://x', {}, ctx), /OpenFilm is not answering right now \(503\)/);
   } finally { globalThis.fetch = was; }
+});
+
+test('speech for a voice changer: a WAV\'s samples (a size left open as a stream writes it is the rest), fitted to a length, cut in pieces where it is quiet', () => {
+  const samples = Int16Array.from({ length: 1600 }, (_, i) => (i % 7) * 100 - 300);
+  const made = Buffer.from(wav(pcmBytes(samples), 16000));
+  assert.deepEqual([...wavPcm(made).samples], [...samples]);
+  assert.equal(wavPcm(made).rate, 16000);
+  const streamed = Buffer.from(made);
+  streamed.writeUInt32LE(0, 40);
+  assert.equal(wavPcm(streamed).samples.length, 1600);
+  /* stereo, or 8-bit: not speech as it is sent */
+  const stereo = Buffer.from(made);
+  stereo.writeUInt16LE(2, 22);
+  assert.equal(wavPcm(stereo), null);
+  assert.equal(wavPcm(new Uint8Array(10)), null);
+  assert.deepEqual([...fitPcm(new Uint8Array([1, 2, 3, 4, 5]), 3)], [1, 2, 3, 4, 0, 0]);
+  assert.deepEqual([...fitPcm(new Uint8Array([1, 2, 3, 4]), 1)], [1, 2]);
+  /* 10 s of sound with a quiet tenth at 3.5 s, in pieces of at most 4 s: cut there, then where it may */
+  const rate = 1000;
+  const loud = Int16Array.from({ length: 10 * rate }, (_, i) => (i >= 3500 && i < 3600 ? 0 : 1000));
+  const pieces = speechPieces(loud, rate, 4);
+  assert.deepEqual(pieces[0], [0, 3550]);
+  assert.equal(pieces.at(-1)[1], loud.length);
+  for (let i = 1; i < pieces.length; i++) assert.equal(pieces[i][0], pieces[i - 1][1]);
+  assert.ok(pieces.every(([a, b]) => b - a <= 4 * rate && b > a));
+  assert.deepEqual(speechPieces(new Int16Array(5), rate, 4), [[0, 5]]);
+  assert.deepEqual(speechPieces(new Int16Array(0), rate, 4), [[0, 0]]);
 });

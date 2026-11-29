@@ -2397,6 +2397,7 @@ export const en = {
       },
       verbs: {
         tts: 'Voice-over',
+        sts: 'Voice changer',
         voice: 'Voices',
         music: 'Music generation',
         sfx: 'Sound effect generation',
@@ -2419,6 +2420,7 @@ export const en = {
       library: { title: 'Library search', about: 'Finds the OpenFilm library items that fit a search best with OpenFilm\'s vector search, free with no sign-in', engine: 'Vector search' },
       about: {
         tts: 'Speaks a script, and finds voices to speak it',
+        sts: 'Changes the voice in a recording to another, keeping its delivery, pace and pauses',
         music: 'Makes a soundtrack from a description',
         sfx: 'Makes a sound from a description',
         asr: 'Writes down what is said, word by word, for subtitles',

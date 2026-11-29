@@ -45,7 +45,7 @@ import { doorFor } from './providers/door.mjs';
 import { chooseProvider, chosenModel, freshProviders, isAudioGeneration, listProviders, madeNowWith, providerSettings, runOfKey } from './providers/index.mjs';
 import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
-import { isOutputName, mediaSeconds, translatedLines, translationAsk } from './providers/common.mjs';
+import { fitPcm, isOutputName, mediaSeconds, STS_SPEECH_RATE, translatedLines, translationAsk, wav } from './providers/common.mjs';
 import { CALL_TIMEOUT_SEC, callService, servicesHelp } from './custom-services.mjs';
 import { privateVoiceForSpeech, SAMPLE_INPUT } from './voices.mjs';
 import { voiceAssets, voiceFolder } from './voice-store.mjs';
@@ -79,6 +79,9 @@ import { mediaInput } from './media-input.mjs';
 
 const out = /** @type {Option} */ ({ value: 'name', required: true });
 const prompt = /** @type {Option} */ ({ value: 'text', required: true });
+/** The longest part of a recording `sts` changes at once (s), and the shortest. */
+const STS_MOST_S = 20 * 60;
+const STS_LEAST_S = 0.3;
 
 /** The verbs, their options and where their files go. A provider takes the options it can honor and says so for the rest. */
 export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
@@ -93,6 +96,16 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
       + 'Two voices (--voice twice, or "a+b") speak a dialogue, where a service has a model for it: each line of --text is one turn, the voices taking turns from the first, or a line starting "1:" or "2:" says whose; each turn is a cue.',
     dir: 'assets/audio/vo', timeoutSec: 600,
     options: { out, text: { value: 'text', required: true }, voice: { value: 'voiceId', required: true, repeat: 'many' } },
+  },
+  sts: {
+    help: 'A recording\'s voice changed for another\'s (speech to speech): its words, pace, pauses and feeling kept, only the voice another, and as long as '
+      + 'the part it changes, to the sample, so it takes that part\'s place on the timeline (a sound clip in place of the one it was, or a video\'s own sound '
+      + 'taken off it). --src a sound or video file in the project; --from and --to the part of it, in its own seconds (all of it without them, '
+      + `${STS_MOST_S / 60} minutes at most); --track which of its sounds (from 1). --voice a voice of the service (get voice lists them), or one of the `
+      + 'person\'s own voices (by its name in Studio). Returns src and dur; its transcript is the recording\'s own words of that part, so never run asr on it.',
+    dir: 'assets/audio/vo', timeoutSec: 1200,
+    options: { out, src: { value: 'path', required: true, path: 'speech' }, voice: { value: 'voiceId', required: true },
+      from: { value: 'seconds', min: 0, max: 86400 }, to: { value: 'seconds', min: 0.1, max: 86400 }, track: { value: 'n', min: 1, max: 64, integer: true } },
   },
   sfx: {
     help: 'A sound effect. Returns src, its measured dur and, when measured, attack (seconds into the file where the hit is) and peakDb. --sec is a request: the dur returned is what it is. May use credits from the selected service. If it fails, tell the person before trying again or switching services.',
@@ -177,7 +190,7 @@ const makers = (verb) => {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0] ?? 'no service here makes it yet';
 };
 /* Starting another paid take while a matching request is pending is an explicit choice. */
-for (const kind of ['tts', 'sfx', 'music', 'image', 'video', 'cutout', 'asr']) VERBS[kind].options.fresh = {};
+for (const kind of ['tts', 'sts', 'sfx', 'music', 'image', 'video', 'cutout', 'asr']) VERBS[kind].options.fresh = {};
 
 /** What is not connected here, which services make each, and where the person connects one. @param {string[]} verbs */
 const notConnected = (verbs) => `Not connected here: ${verbs.map((v) => `${v} (${makers(v)})`).join(', ')}. `
@@ -196,7 +209,7 @@ const NO_OWN_SERVICES = 'The person has added no services of their own. In Studi
 
 /** Each kind of media, in words (finding voices is part of voice-over). */
 const WORDS = /** @type {Record<string, string>} */ ({
-  tts: 'voice-over', music: 'music', sfx: 'sound effects', asr: 'transcripts', cutout: 'backgrounds taken out', image: 'images', 'image-search': 'image search', 'video-search': 'video search',
+  tts: 'voice-over', sts: 'voice changing', music: 'music', sfx: 'sound effects', asr: 'transcripts', cutout: 'backgrounds taken out', image: 'images', 'image-search': 'image search', 'video-search': 'video search',
   video: 'video', translate: 'subtitle translation', 'web-search': 'web search',
 });
 /** The media services `get` can use, by name (none comes first), what each makes, and where the person connects them. */
@@ -289,6 +302,7 @@ export async function checkArgs(root, verb, given) {
     if (!option.path || args[name] === undefined) continue;
     for (const rel of /** @type {string[]} */ ([args[name]].flat())) await projectFile(root, rel, name, option.path);
   }
+  if (typeof args.from === 'number' && typeof args.to === 'number' && !(args.to - args.from >= STS_LEAST_S)) throw usage(`--to comes at least ${STS_LEAST_S} s after --from`);
   if (args['last-frame'] && !args['first-frame']) throw usage('--last-frame needs --first-frame');
   if (args['first-frame'] && args['input-reference']) throw usage('--first-frame and --input-reference do not go together');
   return args;
@@ -351,7 +365,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   }
   /* one voice given once is that voice; a private one may be named as Studio showed it, by its uid or by its name */
   if (verb === 'tts' && Array.isArray(args.voice) && args.voice.length === 1) args.voice = args.voice[0];
-  if (verb === 'tts' && typeof args.voice === 'string' && args['voice-sample'] === undefined) args.voice = privateVoiceAlias(args.voice, voiceAssets());
+  if ((verb === 'tts' || verb === 'sts') && typeof args.voice === 'string' && args['voice-sample'] === undefined) args.voice = privateVoiceAlias(args.voice, voiceAssets());
   const privateVoice = verb === 'tts' && typeof args.voice === 'string' && args.voice.startsWith('my:');
   /* a voice of OpenFilm's service is its recording, sent with the run under SAMPLE_INPUT; --voice keeps its name */
   let sampleOf = '';
@@ -364,6 +378,16 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     if (voice.provider === 'openfilm') { args['voice-sample'] = SAMPLE_INPUT; sampleOf = join(voiceFolder(voice.uid), 'sample.wav'); }
     else args.voice = voice.voiceId;
     args.language = voice.language;
+  }
+  /* a voice changed into one of the person's own: its recording goes with the run (SAMPLE_INPUT), cloned by the
+     service that changes it, with their own key or OpenFilm's; --voice keeps its name */
+  if (verb === 'sts' && typeof args.voice === 'string' && args.voice.startsWith('my:')) {
+    const uid = args.voice.slice(3);
+    const voice = voiceAssets().find((v) => v.uid === uid);
+    if (!voice || voice.status !== 'ready') throw usage('This private voice no longer exists or is not ready: choose another voice in the library.');
+    args['voice-sample'] = SAMPLE_INPUT;
+    sampleOf = join(voiceFolder(voice.uid), 'sample.wav');
+    if (voice.language) args.language = voice.language;
   }
   /* a model named by its key with no --via (`elevenlabs/eleven_v4`, as Studio's model tags name them): its first ready
      way, the person's own key before their credits (providers/catalog.mjs) */
@@ -381,6 +405,11 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     throw new GetError(`${notConnected([verb])} Tell the person. Until then, make it in code, or use a service the person has a key for (with its API docs), and save it under assets/.`);
   }
 
+  if (verb === 'sts' && sampleOf && provider.id !== 'openfilm' && !provider.clones) {
+    throw usage(`${provider.name} cannot change a voice into one of the person's own voices: choose one of its voices (get voice --via ${provider.id}).`);
+  }
+  /* the part of the recording a voice is changed in, as it is sent (voicePart) */
+  const speech = verb === 'sts' ? await voicePart(root, args, signal) : null;
   /* the model named for this run: one the provider has for this kind of media */
   const kind = /** @type {Verb} */ (kindOf(verb));
   let offered = provider.models?.[kind] ?? [];
@@ -455,14 +484,16 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     signal: clock.signal,
     say: (/** @type {string} */ line) => { said.push(line); },
     read: (/** @type {string} */ path) => sampleOf && path === SAMPLE_INPUT ? readFile(sampleOf).then((b) => new Uint8Array(b))
+      : speech && path === args.src ? Promise.resolve(speech)
       : readInput(root, path, verb === 'asr' && path === args.src, clock.signal, provider.speechFormat),
     /* what was asked, kept with a paid run's saved request: asked again from the project to recover it (pendingRuns) */
     about: { verb, args: Object.fromEntries(Object.entries(given).filter(([name]) => name !== 'fresh')), via: provider.id, model: runModel ?? null },
     /* only what was already taken is collected: a run never taken is not started (and paid) from here */
     ...(recoverOnly ? { recoverOnly: true } : {}),
     ...(provider.id === 'openfilm' ? { fresh, openInput: async (/** @type {string} */ path) => {
-      if (!sampleOf || path !== SAMPLE_INPUT) return mediaInput(root, path, { speech: verb === 'asr' && path === args.src, signal: clock.signal });
-      const bytes = new Uint8Array(await readFile(sampleOf));
+      const made = speech && path === args.src ? speech : null;
+      if (!made && (!sampleOf || path !== SAMPLE_INPUT)) return mediaInput(root, path, { speech: verb === 'asr' && path === args.src, signal: clock.signal });
+      const bytes = made ?? new Uint8Array(await readFile(sampleOf));
       return { bytes, size: bytes.byteLength, version: createHash('sha256').update(bytes).digest('hex'), stream: () => new Blob([bytes]).stream() };
     } } : {}),
   };
@@ -504,6 +535,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     submittedAudio = audio;
     result = await provider.run(/** @type {Verb} */ (verb), args, ctx);
     const files = await land(root, verb, args, result);
+    if (verb === 'sts') await partTranscript(root, args, files);
     /* how each was made, kept with the project (media-made.mjs): a generated file's name says nothing of it */
     const noted = await noteMade(root, { verb, args, paths: Object.keys(spec.options).filter((name) => spec.options[name].path), via: provider.id, by: provider.name,
       model: runModel, files, index: result.index });
@@ -652,6 +684,62 @@ function deadline(seconds, outer) {
     clear() { clearTimeout(timer); },
     timedOut: () => fired,
   };
+}
+
+/**
+ * The part of a recording a voice is changed in (`sts`), as it is sent: the sound of `--src` from `--from` to `--to`
+ * (all of it without them), its `--track`th, mixed down to one channel, 16-bit PCM at STS_SPEECH_RATE in a WAV, and
+ * exactly as long as the part, to the sample: what is made of it is as long, so it takes the part's place.
+ * @param {string} root @param {Record<string, unknown>} args @param {AbortSignal} signal
+ */
+async function voicePart(root, args, signal) {
+  const rel = String(args.src);
+  const abs = readable(root, rel);
+  const from = typeof args.from === 'number' ? args.from : 0;
+  const whole = typeof args.to === 'number' ? null : await new Promise((done) => {
+    execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', abs], { timeout: 15_000, windowsHide: true }, (error, out) => {
+      const seconds = Number(String(out).trim());
+      done(!error && seconds > 0 ? seconds : null);
+    });
+  });
+  if (typeof args.to !== 'number' && whole === null) throw usage(`Could not tell how long ${basename(rel)} is: give the part with --from and --to.`);
+  const length = Math.round(((typeof args.to === 'number' ? args.to : /** @type {number} */ (whole)) - from) * 1000) / 1000;
+  if (!(length >= STS_LEAST_S)) throw usage(`${basename(rel)} has less than ${STS_LEAST_S} s of sound from --from ${from}.`);
+  if (length > STS_MOST_S) throw usage(`sts changes at most ${STS_MOST_S / 60} minutes at once (this part is ${Math.round(length / 60)}): give a part of it with --from and --to.`);
+  const track = typeof args.track === 'number' ? args.track : 1;
+  /** @type {Buffer} */
+  const pcm = await new Promise((done, fail) => {
+    execFile('ffmpeg', ['-nostdin', '-v', 'error', ...(from > 0 ? ['-ss', String(from)] : []), '-i', abs, '-t', String(length), '-map', `0:a:${track - 1}`, '-vn',
+      '-ac', '1', '-ar', String(STS_SPEECH_RATE), '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'],
+    { signal, windowsHide: true, encoding: 'buffer', maxBuffer: (STS_MOST_S + 60) * STS_SPEECH_RATE * 2 }, (error, out, stderr) => {
+      if (!error) return done(out);
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return fail(new GetError('Changing a voice needs ffmpeg (macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg).'));
+      if (signal.aborted) return fail(error);
+      fail(new GetError(`Could not read sound ${track} of ${basename(rel)} to change its voice (${String(stderr).trim().split('\n').pop()?.slice(0, 160)}). Check that the file has sound there.`));
+    });
+  });
+  if (!pcm.length) throw new GetError(`${basename(rel)} has no sound from ${from} s on.`);
+  return wav(fitPcm(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), Math.round(length * STS_SPEECH_RATE)), STS_SPEECH_RATE);
+}
+
+/**
+ * A changed voice's transcript: the recording's own words of the part it changes, at the same times in it (the words
+ * are said where they were). Nothing when the recording has none.
+ * @param {string} root @param {Record<string, unknown>} args @param {string[]} landed
+ */
+async function partTranscript(root, args, landed) {
+  const made = landed.find((path) => clipKind(path) === 'sound');
+  const read = made ? await readTranscript(root, String(args.src)).catch(() => null) : null;
+  if (!made || !read) return;
+  const fromMs = Math.round((typeof args.from === 'number' ? args.from : 0) * 1000);
+  const toMs = typeof args.to === 'number' ? Math.round(args.to * 1000) : Infinity;
+  const lines = read.lines.filter((l) => l.endMs > fromMs && l.startMs < toMs).map((l) => ({
+    ...l,
+    startMs: Math.max(0, l.startMs - fromMs),
+    endMs: Math.min(toMs, l.endMs) - fromMs,
+    ...(l.marks ? { marks: l.marks.filter((m) => m.startMs >= fromMs && m.startMs < toMs).map((m) => ({ ...m, startMs: m.startMs - fromMs })) } : {}),
+  })).filter((l) => l.endMs > l.startMs);
+  if (lines.length) await writeTranscript(root, made, { lines, ...(read.speaker ? { speaker: read.speaker } : {}), ...(read.cut ? { cut: true } : {}) });
 }
 
 /** A project file for a provider: as it is, or (`speech`) the sound alone, small. @param {string} root @param {string} rel @param {boolean} speech @param {AbortSignal} signal @param {'mp3'} [speechFormat] */

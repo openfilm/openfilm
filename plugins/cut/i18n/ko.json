@@ -753,6 +753,7 @@
     "stepUncompound": "{clip} 해제",
     "stepUnlocked": "{track} 잠금 해제",
     "stepUnmuted": "{track} 음소거 해제",
+    "stepVoiceChanged": "{clip}의 목소리 바꾸기",
     "stepVolume": "볼륨",
     "undo": "실행 취소"
   },
@@ -1660,6 +1661,31 @@
     "statsRendered": "렌더링된 구간 재생",
     "statsLive": "실시간 재생",
     "zoomFit": "화면을 뷰어에 맞추기"
+  },
+  "voiceChange": {
+    "again": "다른 목소리",
+    "connect": "ElevenLabs 연결",
+    "credits": "OpenFilm 크레딧으로 결제합니다.",
+    "done": "목소리를 바꿨습니다. 실행 취소하면 원래 목소리로 돌아갑니다.",
+    "failed": "목소리를 바꾸지 못했습니다.",
+    "go": "목소리 바꾸기",
+    "inspector": "목소리 바꾸기",
+    "making": "목소리를 바꾸는 중…",
+    "menu": "목소리 바꾸기…",
+    "menuHint": "정방향 사운드 클립이나 소리가 있는 비디오 클립만 바꿀 수 있습니다",
+    "mine": "내 목소리",
+    "needService": "목소리 바꾸기는 ElevenLabs의 보이스 체인저를 씁니다. 설정 › 서비스에서 ElevenLabs 키를 연결하세요.",
+    "none": "목소리를 찾지 못했습니다",
+    "note": "말투, 속도, 쉼, 감정은 그대로 두고 목소리만 바꿉니다. 길이도 같아서 타임라인과 자막이 어긋나지 않습니다.",
+    "paid": "{service}에서 내 키로 청구합니다.",
+    "result": "{voice}의 목소리",
+    "sample": "샘플 듣기",
+    "search": "목소리 검색",
+    "service": "{service} 목소리",
+    "stop": "정지",
+    "title": "목소리 바꾸기",
+    "tooLong": "한 번에 최대 20분까지 바꿀 수 있습니다. 먼저 클립을 나누세요.",
+    "use": "클립에 사용"
   },
   "voiceSpeak": {
     "made": "오디오를 재생 헤드 위치에 넣었어요"

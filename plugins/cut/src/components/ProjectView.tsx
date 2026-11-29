@@ -62,6 +62,8 @@ import { canChangeSpeed } from '../lib/clip-speed';
 import { MIXED } from '../lib/mixed';
 import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
 import { hasSoundToDetach } from '../lib/clip-volume';
+import { voiceChangeOps } from '../lib/voice-change';
+import { ChangeVoiceDialog } from './ChangeVoiceDialog';
 import { splitHalves } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
@@ -2476,9 +2478,25 @@ export function ProjectView({ projectId, onProject }: {
      is picked and brought in as the media pane's Import does (pickReplacement, below) */
   const pickReplacementRef = React.useRef<(family: ReplaceFamily) => Promise<string | null>>(async () => null);
   const pickReplacement = React.useCallback((family: ReplaceFamily) => pickReplacementRef.current(family), []);
+  /* ── Change voice (ChangeVoiceDialog, lib/voice-change): one clip's sound spoken in another voice, put in its place ── */
+  const [voiceChanging, setVoiceChanging] = React.useState<TimelineBlock | null>(null);
+  const changeVoice = React.useCallback((block: TimelineBlock) => {
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
+    setVoiceChanging(block);
+  }, [toast, t]);
+  const putChangedVoice = React.useCallback(async (block: TimelineBlock, made: { src: string; seconds: number }): Promise<string | null> => {
+    const clip = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === block.clipId);
+    if (!clip) return t('plugin.cut.timeline.editFail');
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) return t('plugin.cut.timeline.trackLocked');
+    const ops = voiceChangeOps(editModel(), clip, block.kind === 'video', made);
+    if (!ops.length) return t('plugin.cut.timeline.editFail');
+    const why = await edit(ops, clipStep('plugin.cut.history.stepVoiceChanged', [clip.id]));
+    if (!why) toast.show(t('plugin.cut.voiceChange.done'));
+    return why;
+  }, [edit, editModel, toast, t]);
   const tools = useEditorTools({
     projectId, tracks: timelineTracks, heights: trackHeights, film: film.film, settings, patchSettings, player, timeRef, seek: scrubCommit, edit: editOps, record: film.record,
-    editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement,
+    editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement, onChangeVoice: changeVoice,
   });
   /*
    * ── Change film speed (lib/clip-retime planRetime): every track faster or slower by one factor, picture and sound in
@@ -5403,6 +5421,7 @@ export function ProjectView({ projectId, onProject }: {
                       layerProps={layerProps}
                       pictures={pictureActions}
                       replaceEntries={tools.replaceEntries}
+                      onChangeVoice={changeVoice}
                       templateSection={templateSection}
                       motionSection={motionSection}
                       clipLookOf={clipLookOf}
@@ -5607,6 +5626,10 @@ export function ProjectView({ projectId, onProject }: {
         onApply={applyRetime}
         onCancel={closeRetime}
       />
+      {voiceChanging && loaded ? (
+        <ChangeVoiceDialog block={voiceChanging} folder={loaded.project.path} folderUrl={loaded.folder}
+          onUse={(made) => putChangedVoice(voiceChanging, made)} onClose={() => setVoiceChanging(null)} />
+      ) : null}
       </>, slots.overLibrary)}
     </>
   );
