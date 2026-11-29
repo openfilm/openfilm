@@ -110,6 +110,16 @@ function readArticles(force = false) {
     .finally(() => { reading = null; readAt = Date.now(); for (const hear of hearers) hear(); });
 }
 
+/**
+ * The articles read again now: one was just published, and the Community, its maker's page and the article's own
+ * show it at once (Studio forgets the index it read when a share ends, so this read asks OpenFilm's service). A read
+ * already under way may hold what was listed before, so this one waits for it and then reads.
+ */
+export function refreshArticles() {
+  if (reading) void reading.then(() => readArticles(true));
+  else readArticles(true);
+}
+
 /** The articles the Community lists (null while they are first read), and whether reading them failed. */
 export function useArticles(): { articles: CommunityTutorial[] | null; failed: boolean; retry: () => void } {
   const [, heard] = React.useReducer((n: number) => n + 1, 0);

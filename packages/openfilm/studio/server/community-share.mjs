@@ -36,6 +36,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { probe } from './derived.mjs';
 import { readable } from './files.mjs';
 import { HttpError } from './http.mjs';
+import { forgetIndex } from './examples.mjs';
 import { providerKey, readSettings } from './keys.mjs';
 import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
@@ -684,6 +685,8 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
       const common = dirs.reduce((a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n += 1; return a.slice(0, n); });
       await keepSharedAs(common.length ? join(library, ...common) : library, { pack: asked.pack.name });
     }
+    /* gone live (or in review): the index read here is forgotten, so the lists show it at once */
+    forgetIndex();
     job.state = 'done';
   })().catch((e) => {
     job.state = 'failed';
@@ -828,6 +831,7 @@ async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
       onProgress(job);
       const made = await ask('POST', '/v1/community/code', { key, body: { ...words, from: asked.from }, fetch: get, timeoutMs: 120_000 });
       job.submission = made.submission;
+      forgetIndex();
       job.state = 'done';
       onProgress(job);
       return;
@@ -851,6 +855,7 @@ async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
     job.state = 'handing';
     onProgress(job);
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 120_000 })).submission;
+    forgetIndex();
     job.state = 'done';
     onProgress(job);
   }
@@ -1017,6 +1022,7 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
     }
     job.state = 'handing';
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 120_000 })).submission;
+    forgetIndex();
     job.state = 'done';
   })().catch((e) => failed(job, e));
   return { job: id };

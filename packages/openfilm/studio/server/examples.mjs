@@ -275,6 +275,23 @@ const cache = new Map();
 /** @type {Map<string, Promise<Read>>} */
 const reading = new Map();
 
+/* bumped when the index read here is forgotten: a read begun before keeps nothing of what it read */
+let generation = 0;
+/* a share just went live from here: until OpenFilm's service has been asked again, the Community's index is waited
+   for, not shown from the copy kept on disk, so what was shared is in the next list */
+let askFirst = false;
+
+/**
+ * Forget the index read here: a share just went live, and the next list (articles, films, shelves) asks OpenFilm's
+ * service and waits for its answer.
+ */
+export function forgetIndex() {
+  generation += 1;
+  cache.clear();
+  reading.clear();
+  askFirst = true;
+}
+
 /** An index kept on disk (the last read); null when there is none or it lists no examples. @param {string} file */
 function indexAt(file) {
   try {
@@ -297,7 +314,7 @@ const keptIndex = (home) => indexAt(savedIndex(home));
 async function listed({ source = process.env.OPENFILM_EXAMPLES_INDEX || EXAMPLES_INDEX, fetchImpl = fetch, home = studioHomeDir() }) {
   const kept = cache.get(source);
   if (kept && Date.now() - kept.at < (kept.ok ? KEEP_MS : RETRY_MS)) return kept.read;
-  if (source === EXAMPLES_INDEX) {
+  if (source === EXAMPLES_INDEX && !askFirst) {
     const now = kept?.ok ? kept.read : keptIndex(home);
     const asked = readIndex(source, fetchImpl, home);
     if (now?.examples.length) { asked.catch(() => {}); return now; }
@@ -334,12 +351,14 @@ export async function listFeatured(options = {}) {
 /** The index read now (one read at a time), kept here and, the Community's, in Studio's home. */
 function readIndex(/** @type {string} */ source, /** @type {typeof fetch} */ fetchImpl, /** @type {string} */ home) {
   if (!reading.has(source)) {
-    reading.set(source, fetchIndex(source, fetchImpl, home).finally(() => reading.delete(source)));
+    const read = fetchIndex(source, fetchImpl, home).finally(() => { if (reading.get(source) === read) reading.delete(source); });
+    reading.set(source, read);
   }
   return /** @type {Promise<Read>} */ (reading.get(source));
 }
 
 async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch} */ fetchImpl, /** @type {string} */ home) {
+  const begun = generation;
   /** @type {Read} */
   let read = { examples: [], news: null, featured: NO_SHELVES() };
   let ok = false;
@@ -350,6 +369,8 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
         : JSON.parse(await readFile(source, 'utf8'));
     read = { examples: readExamples(raw), news: raw?.news ?? null, featured: readFeatured(raw), tutorials: readTutorials(raw) };
     ok = raw != null;
+    /* begun before the index was forgotten: what it read may be from before the share, so it is not kept */
+    if (begun !== generation) return read;
     if (ok && source === EXAMPLES_INDEX && read.examples.length) {
       try { mkdirSync(dirname(savedIndex(home)), { recursive: true }); writeFileSync(savedIndex(home), JSON.stringify(raw)); } catch { /* kept here only */ }
     }
@@ -360,6 +381,8 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
     const before = cache.get(source)?.read ?? keptIndex(home);
     if (before) read = { examples: before.examples, news: read.news ?? before.news, featured: ok ? read.featured : before.featured, tutorials: ok ? read.tutorials : before.tutorials };
   }
+  if (begun !== generation) return read;
+  if (source === EXAMPLES_INDEX) askFirst = false;
   /* a failed read keeps the last good one */
   const kept = cache.get(source);
   if (!ok && kept?.ok) { kept.at = Date.now() - KEEP_MS + RETRY_MS; return kept.read; }

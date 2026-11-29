@@ -209,6 +209,29 @@ test('the Community\'s index with no films yet (or unreadable): the films shown 
   assert.deepEqual((await listNews({ source: EXAMPLES_INDEX, fetchImpl, home, today: '2026-11-28' })).map((n) => n.id), ['hi']);
 });
 
+test('a share gone live is in the next list at once: forgetting the index read here waits for OpenFilm\'s service, not the copy on disk', async () => {
+  const { EXAMPLES_INDEX, listTutorials, forgetIndex } = await import('../../../packages/openfilm/studio/server/examples.mjs?forget');
+  const home = homeThatRead(['one-prompt']);
+  /** @type {object[]} */
+  let tutorials = [];
+  let reads = 0;
+  const fetchImpl = /** @type {typeof fetch} */ (async () => { reads += 1; return new Response(JSON.stringify({ version: 1, skills: [], examples: [hosted('one-prompt')], tutorials })); });
+  assert.deepEqual(await listTutorials({ source: EXAMPLES_INDEX, fetchImpl, home }), []);
+  await new Promise((done) => setTimeout(done, 20));
+  /* an article published: what was read stays for its two minutes */
+  tutorials = [{ kind: 'tutorial', owner: 'openfilm', name: 'openfilm-overview', title: '全面认识 OpenFilm', language: 'zh-CN' }];
+  assert.deepEqual(await listTutorials({ source: EXAMPLES_INDEX, fetchImpl, home }), []);
+  const before = reads;
+  /* the share ended here: the next list asks the service and waits for it, though a copy is on disk */
+  forgetIndex();
+  assert.deepEqual((await listTutorials({ source: EXAMPLES_INDEX, fetchImpl, home })).map((t) => t.name), ['openfilm-overview']);
+  assert.equal(reads, before + 1);
+  /* and the lists after it are kept again, the copy on disk now the new one */
+  assert.deepEqual((await listTutorials({ source: EXAMPLES_INDEX, fetchImpl, home })).map((t) => t.name), ['openfilm-overview']);
+  assert.equal(reads, before + 1);
+  assert.equal(JSON.parse(readFileSync(join(home, 'cache', 'examples-index.json'), 'utf8')).tutorials.length, 1);
+});
+
 test('the articles an index lists: those well formed, their words, sort, languages, licence, length and film', () => {
   const raw = { tutorials: [
     { kind: 'tutorial', owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', tags: ['editing', 3], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },

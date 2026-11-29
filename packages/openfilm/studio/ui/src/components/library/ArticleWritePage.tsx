@@ -16,7 +16,7 @@ import { useLanguage, useT } from '@/i18n';
 import { makerName } from '@/lib/library';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { showPluginsLine } from '@/lib/plugins-window';
-import { ARTICLE_TYPES, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
+import { ARTICLE_TYPES, refreshArticles, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
 import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { IMPORT_ACCEPT, importFile } from '@/lib/article-import';
 import { coverFile, coverThumb, ownCover, randomGradient } from '@/lib/article-covers';
@@ -204,7 +204,8 @@ export function ArticleWritePage() {
     };
     sharing.start(send(), () => {
       clearDraft();
-      /* published: the page is the article's own now */
+      /* published: listed at once wherever articles show (not after the list's two minutes), the page the article's own now */
+      refreshArticles();
       showPluginsLine('tutorials', `${me}/${name}`);
     });
     set({ name });
