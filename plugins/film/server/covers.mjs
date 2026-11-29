@@ -222,21 +222,26 @@ function ffmpeg(args, input) {
   });
 }
 
-/** How long the film's page stays open after a frame is taken, so the next moment picked is quick. */
+/**
+ * How long the film's page stays open after it was last used, so the next moment picked is quick: a design open keeps
+ * it open longer by asking again (warmCovers) while it is.
+ */
 const KEEP_MS = 60_000;
-/** @type {{ key: string, film: Promise<any>, queue: Promise<unknown>, timer: NodeJS.Timeout | null } | null} */
+/** @type {{ key: string, scale: number, film: Promise<any>, queue: Promise<unknown>, timer: NodeJS.Timeout | null } | null} */
 let kept = null;
 
 /**
  * `run` on the film's page, opened once and kept open a while (until film.html changes or KEEP_MS passes unused): picking
- * one moment after another seeks the open page instead of opening the film again each time. Runs one at a time.
+ * one moment after another seeks the open page instead of opening the film again each time. A page kept at a larger
+ * scale serves a smaller one as it is (its pictures are taken at the width asked); a larger one opens it again. Runs one
+ * at a time.
  * @template T @param {string} root @param {number} scale @param {(film: any) => Promise<T>} run @returns {Promise<T>}
  */
 async function keptFilm(root, scale, run) {
   const file = join(root, FILM_FILE);
-  const key = `${file}\0${scale}\0${(await stat(file)).mtimeMs}`;
-  if (kept && kept.key !== key) closeKept();
-  if (!kept) kept = { key, film: open(file, /** @type {{ root: string, playable: boolean }} */ ({ root, playable: true, scale })), queue: Promise.resolve(), timer: null };
+  const key = `${file}\0${(await stat(file)).mtimeMs}`;
+  if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
+  if (!kept) kept = { key, scale, film: open(file, /** @type {{ root: string, playable: boolean }} */ ({ root, playable: true, scale })), queue: Promise.resolve(), timer: null };
   const here = kept;
   if (here.timer) clearTimeout(here.timer);
   const done = here.queue.then(async () => run(await here.film));
@@ -263,18 +268,50 @@ function closeKept() {
  * @param {string} root @param {string} abs @param {number} at @param {{ w: number, h: number }} stage
  * @returns {Promise<Clip>}
  */
-async function frameClip(root, abs, at, stage) {
+/** The film's own stage (what its pictures are laid out at), and the scale a cover of `stage` is drawn sharp at. @param {string} root @param {{ w: number, h: number }} stage */
+async function filmScale(root, stage) {
   const own = await readFile(join(root, FILM_FILE), 'utf8').catch(() => null);
   if (own == null) throw new CoverFilmError('this project has no film to take a frame of');
   const laid = readFilmFile(own).doc?.stage ?? { w: 1920, h: 1080 };
-  const meta = { width: laid.w, height: laid.h };
   /* drawn as sharp as the cover needs, never smaller than the film is laid out */
-  const scale = Math.max(1, stage.w / meta.width, stage.h / meta.height);
-  /* `scale` goes on to the film's page (host.mjs FilmPage.open), as an export's does */
+  return { meta: { width: laid.w, height: laid.h }, scale: Math.max(1, stage.w / laid.w, stage.h / laid.h) };
+}
+
+/**
+ * The page the covers' frames are taken from, opened ahead for a cover of `stage` (the design opened): the first moment
+ * picked is then as quick as the next.
+ * @param {string} root @param {unknown} stage
+ */
+export async function warmCovers(root, stage) {
+  const { scale } = await filmScale(root, stageOf(stage));
+  await keptFilm(root, scale, async () => null);
+}
+
+/**
+ * The whole film at `at` seconds as a JPEG `w` pixels wide, from the page the frames are taken from (at whatever scale
+ * it is kept at): what a cover shows of the film while its moment is picked, before that moment's picture is made.
+ * @param {string} root @param {unknown} at @param {unknown} w @returns {Promise<Buffer>}
+ */
+export async function coverPeek(root, at, w) {
+  const t = Number(at), width = Math.round(Number(w));
+  if (!Number.isFinite(t) || t < 0) throw new CoverFilmError('a moment of the film, in seconds');
+  if (!Number.isFinite(width) || width < 16 || width > 2048) throw new CoverFilmError('a width between 16 and 2048');
+  await filmScale(root, { w: 16, h: 16 });
+  return keptFilm(root, 1, async (film) => {
+    const length = film.film.meta.duration ?? Infinity;
+    await film.film.seek(Math.max(0, Math.min(t, length - 1e-3)));
+    return film.film.capture({ format: 'jpeg', quality: 82, width });
+  });
+}
+
+async function frameClip(root, abs, at, stage) {
+  const { meta, scale } = await filmScale(root, stage);
+  /* `scale` goes on to the film's page (host.mjs FilmPage.open), as an export's does; one kept at a larger scale takes
+     the picture at this one's width */
   const png = await keptFilm(root, scale, async (film) => {
     const length = film.film.meta.duration ?? Infinity;
     await film.film.seek(Math.max(0, Math.min(at, length - 1e-3)));
-    return film.film.capture({ format: 'png' });
+    return film.film.capture({ format: 'png', ...(film.film.scale > scale + 1e-6 ? { width: Math.round(meta.width * scale) } : {}) });
   });
   const fill = Math.max(stage.w / meta.width, stage.h / meta.height);
   const w = Math.round(meta.width * fill), h = Math.round(meta.height * fill);

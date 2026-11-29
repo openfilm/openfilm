@@ -1,12 +1,11 @@
 /**
- * AI in the cover design, two ways from one panel (the strip's "Generate" and the picture's "AI design"): a picture made
- * with the person's picture service (from the cover's picture or from words alone; the person kept and only the
- * background made again; a style), every one made kept to go back to; or the whole cover handed to the agent in the
- * app's chat, which changes this cover's film as it changes any film.
+ * A cover's picture made with AI (the picture row's "AI"): with the person's picture service, from the cover's picture or
+ * from words alone, the person kept and only the background made again, in a style; every one made kept to go back to.
+ * The whole cover is handed to the app's agent from the design's right column instead (cover/CoverInspector).
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Sparkles, X } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { receiptOf } from 'openfilm/make';
 
@@ -28,7 +27,7 @@ export interface CoverMakeAsk { words: string; fromPicture: boolean; keepSubject
 
 const STYLES = ['sharper', 'cinematic', 'anime', 'render3d', 'illustration', 'film'] as const;
 
-export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, onMake, onUse, onAgent, onClose }: {
+export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, onMake, onUse, onClose }: {
   /** the cover's shape, said: what is made is made in it */
   ratio: string;
   /** the cover has a picture to make one from (not a color) */
@@ -37,15 +36,11 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
   /** pictures made for covers before, the newest first (as the project names them) */
   made: readonly string[];
   thumbOf: (path: string) => string;
-  /** the app's chat can be asked (none in a browser) */
-  agent: boolean;
   onMake: (ask: CoverMakeAsk) => void;
   onUse: (path: string) => void;
-  onAgent: (words: string) => void;
   onClose: () => void;
 }) {
   const t = useT();
-  const [tab, setTab] = React.useState<'make' | 'agent'>('make');
   const [words, setWords] = React.useState('');
   const [fromPicture, setFromPicture] = React.useState(hasPicture);
   const [keepSubject, setKeepSubject] = React.useState(false);
@@ -62,64 +57,43 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
   );
   return createPortal(
     <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/40 p-6" data-cover-ai="" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('plugin.cut.covers.aiTitle')} className="flex max-h-full w-[580px] max-w-full flex-col overflow-hidden rounded-[14px] bg-[var(--bg-raised)] text-[13px] text-[var(--text)] shadow-[0_24px_80px_rgba(0,0,0,.55),0_0_0_1px_var(--border)]">
-        <div className="flex h-12 shrink-0 items-center gap-1 px-4">
-          {(['make', 'agent'] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}
-              className={`flex h-8 items-center gap-1.5 rounded-md px-3 transition ${tab === k ? 'bg-[var(--bg-pressed)] font-medium text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-              {k === 'make' ? <Sparkles size={14} /> : <Bot size={14} />}{t(k === 'make' ? 'plugin.cut.covers.aiMake' : 'plugin.cut.covers.aiAgent')}
-            </button>
-          ))}
+      <div role="dialog" aria-label={t('plugin.cut.covers.aiMake')} className="flex max-h-full w-[580px] max-w-full flex-col overflow-hidden rounded-[14px] bg-[var(--bg-raised)] text-[13px] text-[var(--text)] shadow-[0_24px_80px_rgba(0,0,0,.55),0_0_0_1px_var(--border)]">
+        <div className="flex h-12 shrink-0 items-center gap-1.5 px-4">
+          <Sparkles size={14} className="text-[var(--accent)]" /><span className="font-medium">{t('plugin.cut.covers.aiMake')}</span>
+          <span className="ml-1 text-[11.5px] tabular-nums text-[var(--text-faint)]">{ratio}</span>
           <button type="button" onClick={onClose} aria-label={t('plugin.cut.covers.close')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
         </div>
-        {tab === 'make' ? (
-          <form className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (styled) onMake({ words: styled, fromPicture: fromPicture && hasPicture && !keepSubject, keepSubject: keepSubject && hasPicture }); }}>
-            <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={3}
-              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
-              placeholder={t('plugin.cut.covers.aiMakePlaceholder')}
-              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
-            <div className="flex flex-wrap gap-1.5">
-              {chip(fromPicture && hasPicture && !keepSubject, t('plugin.cut.covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
-              {chip(keepSubject && hasPicture, t('plugin.cut.covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
-              <span className="mx-1 w-px self-stretch bg-[var(--border)]" aria-hidden />
-              {STYLES.map((s) => chip(styles.includes(s), t(`plugin.cut.covers.style_${s}`), () => setStyles((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s]))))}
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{t('plugin.cut.covers.aiMakeNote').replace('{ratio}', ratio)}</span>
-              <button type="submit" disabled={busy || !styled}
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
-                <Sparkles size={14} />{busy ? t('plugin.cut.covers.makingPicture') : t('plugin.cut.covers.makeGo')}
-              </button>
-            </div>
-            {made.length ? (
-              <div className="border-t border-[var(--border)] pt-3">
-                <p className="mb-2 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.covers.aiMade')}</p>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {made.map((p) => (
-                    <button key={p} type="button" disabled={busy} onClick={() => onUse(p)} title={p.split('/').pop()}
-                      className="h-[96px] shrink-0 overflow-hidden rounded-md ring-1 ring-[var(--border)] transition hover:ring-[var(--accent)] disabled:opacity-50">
-                      <img src={thumbOf(p)} alt="" draggable={false} className="h-full w-auto object-cover" />
-                    </button>
-                  ))}
-                </div>
+        <form className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (styled) onMake({ words: styled, fromPicture: fromPicture && hasPicture && !keepSubject, keepSubject: keepSubject && hasPicture }); }}>
+          <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={3}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
+            placeholder={t('plugin.cut.covers.aiMakePlaceholder')}
+            className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
+          <div className="flex flex-wrap gap-1.5">
+            {chip(fromPicture && hasPicture && !keepSubject, t('plugin.cut.covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
+            {chip(keepSubject && hasPicture, t('plugin.cut.covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
+            <span className="mx-1 w-px self-stretch bg-[var(--border)]" aria-hidden />
+            {STYLES.map((s) => chip(styles.includes(s), t(`plugin.cut.covers.style_${s}`), () => setStyles((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s]))))}
+          </div>
+          <div className="flex items-center justify-end gap-3">
+            <button type="submit" disabled={busy || !styled}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
+              <Sparkles size={14} />{busy ? t('plugin.cut.covers.makingPicture') : t('plugin.cut.covers.makeGo')}
+            </button>
+          </div>
+          {made.length ? (
+            <div className="border-t border-[var(--border)] pt-3">
+              <p className="mb-2 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.covers.aiMade')}</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {made.map((p) => (
+                  <button key={p} type="button" disabled={busy} onClick={() => onUse(p)} title={p.split('/').pop()}
+                    className="h-[96px] shrink-0 overflow-hidden rounded-md ring-1 ring-[var(--border)] transition hover:ring-[var(--accent)] disabled:opacity-50">
+                    <img src={thumbOf(p)} alt="" draggable={false} className="h-full w-auto object-cover" />
+                  </button>
+                ))}
               </div>
-            ) : null}
-          </form>
-        ) : (
-          <form className="flex flex-col gap-3 px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (words.trim() && agent) onAgent(words.trim()); }}>
-            <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={4}
-              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
-              placeholder={t('plugin.cut.covers.aiAgentPlaceholder')}
-              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
-            <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{agent ? t('plugin.cut.covers.aiAgentNote') : t('plugin.cut.covers.aiAgentNone')}</span>
-              <button type="submit" disabled={!agent || !words.trim()}
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
-                <Bot size={14} />{t('plugin.cut.covers.aiAgentGo')}
-              </button>
             </div>
-          </form>
-        )}
+          ) : null}
+        </form>
       </div>
     </div>,
     document.body,
@@ -144,15 +118,16 @@ export function CoverLookPreview({ stage, picture, look }: {
   stage: { w: number; h: number };
   /** the cover's picture: a page (a color) or a picture, where it is and how it fills the cover */
   picture: { url: string; page: boolean; box?: { x: number; y: number; w: number; h: number } } | null;
-  /** the look's page */
-  look: string;
+  /** the look's page (null: the picture alone) */
+  look: string | null;
 }) {
   const box = React.useRef<HTMLDivElement>(null);
   const [k, setK] = React.useState(0);
   /* the look's page as words, put in a frame of its own (the library hands its files out as bytes, not as pages) */
-  const [doc, setDoc] = React.useState<string | null>(LOOK_PAGES.get(look) ?? null);
+  const [doc, setDoc] = React.useState<string | null>(look ? LOOK_PAGES.get(look) ?? null : null);
   React.useEffect(() => {
     let live = true;
+    if (!look) { setDoc(null); return undefined; }
     const known = LOOK_PAGES.get(look);
     if (known) { setDoc(known); return; }
     setDoc(null);

@@ -396,6 +396,17 @@ export const host: StudioHost = {
   },
   /* after any reference still being pictured, so one closed at once is not put back after */
   unrefer: (reference) => { pictured = pictured.then(() => unrefer.set(reference)); },
+  /* a part of the window as it is on screen, the overlays that ask to step aside hidden meanwhile (withPicture's way) */
+  capture: async (rect) => {
+    document.documentElement.toggleAttribute('data-capturing', true);
+    try {
+      await nextFrame();
+      const jpeg = await native.capture(rect).catch(() => null);
+      return jpeg ? `data:image/jpeg;base64,${jpeg}` : null;
+    } finally {
+      document.documentElement.toggleAttribute('data-capturing', false);
+    }
+  },
   onSelection: (next) => selection.set(next),
   onHover: (reference) => hover.set(reference ?? null),
   serve: (answers) => { studio = answers; },

@@ -111,14 +111,20 @@ export const isCoverLook = (c: { id?: string; src: string }): boolean => c.id ==
 
 const AUDIO = /\.(mp3|wav|m4a|aac|ogg|flac|opus|aiff?)(#|$)/i;
 
-/** The film's shots, a moment in the middle of each picture clip (seconds), in time order: what a picture is taken from. */
-export function filmShots(film: { tracks: readonly { clips: readonly { src: string; at?: number; time?: readonly number[] }[] }[] } | null | undefined): number[] {
+/**
+ * The film's shots, a moment in the middle of each picture clip (seconds), in time order: what a picture is taken from.
+ * A clip with no `time` of its own (a page, which lasts as long as it plays) ends where the next one on its track starts,
+ * the last one at the film's end (`length`, seconds; a couple of seconds on when it is not known).
+ */
+export function filmShots(film: { tracks: readonly { clips: readonly { src: string; at?: number; time?: readonly number[] }[] }[] } | null | undefined, length?: number | null): number[] {
   const at = new Set<number>();
   for (const track of film?.tracks ?? []) {
-    for (const c of track.clips) {
-      if (AUDIO.test(c.src) || c.time?.length !== 2) continue;
-      at.add(Math.round(((c.at ?? 0) + (c.time[1]! - c.time[0]!) / 2) * 10) / 10);
-    }
+    const clips = track.clips.filter((c) => !AUDIO.test(c.src)).slice().sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    clips.forEach((c, i) => {
+      const start = c.at ?? 0;
+      const end = c.time?.length === 2 ? start + (c.time[1]! - c.time[0]!) : clips[i + 1]?.at ?? (length != null && length > start ? length : start + 2);
+      if (end > start) at.add(Math.round(((start + end) / 2) * 10) / 10);
+    });
   }
   return [...at].sort((a, b) => a - b).slice(0, 60);
 }
@@ -137,6 +143,13 @@ export const coverThumb = (projectId: string, cover: CoverInfo, w = 320): string
 /** The film drawn at `ms`, small, for the strip a cover's moment is picked from. */
 export const filmThumb = (projectId: string, ms: number, w = 160): string =>
   `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=film.html&ms=${Math.round(ms)}&w=${w}`;
+
+/**
+ * The whole film at `seconds`, `w` pixels wide, drawn by the page the covers' frames are taken from (kept open while
+ * the design is): what the cover shows while its moment is being picked, before the moment's own picture is made.
+ */
+export const coverPeekUrl = (projectId: string, seconds: number, w: number): string =>
+  `/api/plugins/film/projects/${encodeURIComponent(projectId)}/covers/peek?at=${Math.round(seconds * 1000) / 1000}&w=${Math.round(w)}`;
 
 /* a cover's routes are the film library's (plugins/film/server.mjs, under `/api/plugins/film/`) */
 const film = pluginApi('film');
@@ -169,6 +182,8 @@ export const coversApi = {
     covers<{ folder: string }>(projectId, 'covers', ask),
   open: (projectId: string, folder: string) => covers<{ project: { id: string } }>(projectId, 'covers/open', { folder }),
   frame: (projectId: string, folder: string, at: number) => covers<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at }),
+  /** the page the frames are taken from opened ahead (sharp enough for a cover of `stage`), so the first is quick */
+  warm: (projectId: string, stage: { w: number; h: number }) => covers<object>(projectId, 'covers/warm', { stage }),
   picture: (projectId: string, folder: string, ask: { picture: string } | { color: string }) => covers<{ clip: CoverClip }>(projectId, 'covers/picture', { folder, ...ask }),
   look: (projectId: string, folder: string, look: string) => covers<{ clip: CoverClip }>(projectId, 'covers/look', { folder, look }),
   main: (projectId: string, folder: string) => covers<{ main: string }>(projectId, 'covers/main', { folder }),

@@ -54,9 +54,9 @@ import {
 import {
   CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
   compoundSound, createExports, draftApps, exportCapabilities, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPicture,
+  pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
-  retryPreviews, setMainCover, transitionPageRoutes, warmFilmPoster, writeSubtitleStyle,
+  retryPreviews, setMainCover, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
 import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
@@ -542,6 +542,20 @@ export default (studio) => {
       return { project: await openProject(join(at, String(folder)), { create: false }) };
     },
 
+    /* the page the covers' frames are taken from, opened ahead as a design opens; and the film there at a moment, as a
+       picture, while a cover's moment is picked (covers.mjs warmCovers, coverPeek) */
+    'POST /projects/:project/covers/warm': cover(async (at, ask) => { await warmCovers(at, ask.stage); return {}; }),
+    'GET /projects/:project/covers/peek': async ({ params, url, res }) => {
+      const at = await root(params.project);
+      let jpeg;
+      try { jpeg = await coverPeek(at, url.searchParams.get('at'), url.searchParams.get('w')); } catch (e) {
+        if (e instanceof CoverFilmError) throw new studio.HttpError(e.status, e.message);
+        throw e;
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': jpeg.length, 'cache-control': 'private, max-age=30' });
+      res.end(jpeg);
+      return undefined;
+    },
     /* the film's covers (covers.mjs) */
     'GET /projects/:project/covers': async ({ params }) => {
       const at = await root(params.project);

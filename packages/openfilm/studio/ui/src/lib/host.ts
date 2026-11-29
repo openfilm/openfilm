@@ -100,6 +100,12 @@ export interface StudioHost {
    */
   ask?: (request: { text: string; refs: Reference[] }) => void;
   /**
+   * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
+   * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside
+   * meanwhile.
+   */
+  capture?: (rect: { x: number; y: number; width: number; height: number }) => Promise<string | null>;
+  /**
    * What Studio answers the app's chat about references, given once as Studio starts: `describe`, the reference each
    * link names (null: none), for the links an agent writes and the pills kept in a conversation; `frame`, where a
    * reference's `viewer` picture is taken from (the element on screen and how much around its `crop` to keep), null

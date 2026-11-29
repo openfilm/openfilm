@@ -22,8 +22,11 @@ const ROOT = { at: ':root' };
 const num = (v: string | undefined) => { const n = Number.parseFloat(v ?? ''); return Number.isFinite(n) ? n : undefined; };
 const MOTION_SLOTS: MotionSlot[] = ['in', 'loop', 'out'];
 
-/** `boxH`: how tall its box is drawn on the picture, so its words' size reads in the film's pixels. */
-export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: number | undefined; commit: (next: Overrides) => void | Promise<unknown> }) {
+/**
+ * `boxH`: how tall its box is drawn on the picture, so its words' size reads in the film's pixels. `motion` false: no
+ * Motion category (a cover is one frame).
+ */
+export function TextInspector({ host, boxH, commit, motion = true }: { host: PropsHost; boxH?: number | undefined; commit: (next: Overrides) => void | Promise<unknown>; motion?: boolean }) {
   const t = useT();
   const lang = useLanguage();
   const index = useLibraryIndex();
@@ -186,7 +189,7 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
         />
       </Section>
 
-      <Section id="motion" title={t('plugin.cut.textInspector.motion')} bare>
+      {motion ? <Section id="motion" title={t('plugin.cut.textInspector.motion')} bare>
         {motionPack ? (
           <button type="button" data-add-motions="text" onClick={() => setAdded(motionPack, true)}
             className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
@@ -220,7 +223,7 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
             </div>
           );
         })}
-      </Section>
+      </Section> : null}
     </>
   );
 }

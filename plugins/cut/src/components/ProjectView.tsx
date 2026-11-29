@@ -213,7 +213,7 @@ export function ProjectView({ projectId, onProject }: {
      made, the media pane's operations on them, the toast. What is read of the project here is put there with its
      operations (adoptFilm, readFilm, listFiles) */
   const {
-    toast, showToast, loaded: loadedRead, failure, firstRead: firstReadRaw, adoptFilm, readFilm, listFiles, filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick,
+    toast, showToast, loaded: loadedRead, failure, firstRead: firstReadRaw, adoptFilm, readFilm, listFiles, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick,
     folder, mediaSources, listing, mediaMade, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onImport, coverSet,
     slots,
@@ -706,7 +706,14 @@ export function ProjectView({ projectId, onProject }: {
   const projectFps = settings?.fps ?? footageRate;
   /* stretches that play late, rendered in the background to play smoothly (editor/use-preview-renders) */
   const { renders: rendersOn, stats: statsOn } = usePreviewPrefs();
-  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: rendersOn, film: film.film, files: filesTick, preview, duration: totalMs / 1000 });
+  /* the project's files as the film's pages are drawn from them: a change only to its covers (covers/, the cover design
+     writing them) asks none of the timeline's pictures again and renders none of the film again */
+  const [pageFilesTick, setPageFilesTick] = React.useState(0);
+  React.useEffect(() => projectEvents(projectId, (event) => {
+    if (event.type !== 'files' || (event.paths?.length && event.paths.every((path) => path.startsWith('covers/')))) return;
+    setPageFilesTick((n) => n + 1);
+  }), [projectId]);
+  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: rendersOn, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
   /* Settings → Developer: how playing goes, in the viewer's corner, said about once a second */
   const [played, setPlayed] = React.useState<PlayedReport | null>(null);
   const renderPreview = React.useCallback((clipId?: string) => {
@@ -813,8 +820,8 @@ export function ProjectView({ projectId, onProject }: {
   const stageClipLoc = stageElement?.clipLoc;
   const fontScope = React.useMemo<FontScope>(() => {
     const src = stageClipLoc ? blocksRef.current.find((b) => b.loc === stageClipLoc)?.src : undefined;
-    return { projectId, folder, page: src && filmSrcIsPage(src) ? src : null, tick: filesTick };
-  }, [projectId, folder, stageClipLoc, filesTick, timelineTracks]);
+    return { projectId, folder, page: src && filmSrcIsPage(src) ? src : null, tick: pageFilesTick };
+  }, [projectId, folder, stageClipLoc, pageFilesTick, timelineTracks]);
   const stageElementRef = React.useRef(stageElement);
   stageElementRef.current = stageElement;
   /* the inspector shows a media file, or what is selected */
@@ -3809,11 +3816,11 @@ export function ProjectView({ projectId, onProject }: {
   const thumbs = React.useMemo(() => {
     const out = new Map<string, string>();
     if (!thumbView || !(thumbView.pxPerMs > 0)) return out;
-    /* a page's frames change with the files it loads too (filesTick: asked again, an unchanged one answered 304), and
+    /* a page's frames change with the files it loads too (pageFilesTick: asked again, an unchanged one answered 304), and
        with the clip's own changes (`clip`, and its token in the version) */
     const media = (path: string, ms: number, clip?: string) => {
       const token = clip ? tweakTokens.get(clip) : undefined;
-      return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(path)}&ms=${Math.round(ms)}&w=${THUMB_CELL_PX * 2}&v=${mtimeOf.get(path) ?? 0}${filmSrcIsPage(path) ? `.${filesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(clip!)}` : ''}`;
+      return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(path)}&ms=${Math.round(ms)}&w=${THUMB_CELL_PX * 2}&v=${mtimeOf.get(path) ?? 0}${filmSrcIsPage(path) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(clip!)}` : ''}`;
     };
     const span = thumbView.toMs - thumbView.fromMs;
     const fromMs = Math.max(0, thumbView.fromMs - span);
@@ -3867,7 +3874,7 @@ export function ProjectView({ projectId, onProject }: {
     for (const [k, u] of margins) if (!out.has(k)) out.set(k, u);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbView, timelineTracks, projectId, mtimeOf, folder, filesTick, tweakTokens, strips, stills, fileAddress]);
+  }, [thumbView, timelineTracks, projectId, mtimeOf, folder, pageFilesTick, tweakTokens, strips, stills, fileAddress]);
   /* drawn once loaded: a zoom keeps the pictures it has until the new shots arrive */
   const loadedThumbs = useLoadedThumbs(thumbs);
   /* each video clip's pictures from its file's strip, as shots of its own (the same keys): there from the start, and
@@ -3946,11 +3953,11 @@ export function ProjectView({ projectId, onProject }: {
   const waveEpoch = React.useRef(Date.now());
   const waveUrl = React.useCallback((src: string, stream?: number) => {
     const mtime = mtimeOf.get(src) ?? 0;
-    const version = compoundFolder(src) ? `${mtime}.${waveEpoch.current}.${filesTick}` : mtime;
+    const version = compoundFolder(src) ? `${mtime}.${waveEpoch.current}.${pageFilesTick}` : mtime;
     /* another of its file's sounds than the first: that one's (film.html's #track=) */
     const track = stream && stream > 1 ? `&track=${stream}` : '';
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=wave&path=${encodeURIComponent(src)}${track}&v=${version}`;
-  }, [projectId, mtimeOf, filesTick]);
+  }, [projectId, mtimeOf, pageFilesTick]);
   /* clips whose files are gone, and where the same name may be now. A file a clip names that the listing does not have
      is gone only once a listing read after it was first named still lacks it: one just brought in as its clip was put
      on the timeline (from Saved, the library) is not in the listing read before, and is not shown missing meanwhile */
@@ -4703,11 +4710,48 @@ export function ProjectView({ projectId, onProject }: {
     })().then(() => toast.show(t('plugin.cut.covers.removed')),
       (e) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e)))).finally(readCovers);
   };
+  /* what the cover design is given of the film: its picture at a moment from the clip there (the timeline's thumbnails'
+     source: a page drawn alone, a video's frame, a picture as it is; never the whole film drawn again), where the main
+     track's shots start, and what the cover shows at once as it opens (the viewer's picture, taken as it is pressed) */
+  const coverPictureAt = React.useCallback((ms: number, w: number): string | null => {
+    const picture = (b: TimelineBlock) => (b.kind === 'video' || b.kind === 'mg') && b.src != null && !b.cue && !b.noLength && b.startMs <= ms && ms < b.endMs;
+    const main = tracksRef.current.find((tr) => tr.main);
+    const b = main?.blocks.find(picture) ?? blocksRef.current.find(picture);
+    if (!b?.src) return null;
+    const version = mtimeOf.get(b.src) ?? 0;
+    if (PICTURE_FILE.test(b.src)) return `${folder}${b.src.split('/').map(encodeURIComponent).join('/')}?v=${version}`;
+    const token = b.clipId ? tweakTokens.get(b.clipId) : undefined;
+    return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${freezeSourceMs(b, ms) ?? 0}&w=${w}&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
+  }, [projectId, folder, mtimeOf, tweakTokens, pageFilesTick]);
+  const coverShots = React.useMemo(() => {
+    const main = timelineTracks.find((tr) => tr.main);
+    return [...new Set((main?.blocks ?? []).filter((b) => (b.kind === 'video' || b.kind === 'mg') && !b.cue).map((b) => Math.round(b.startMs)))].sort((a, b) => a - b);
+  }, [timelineTracks]);
+  const [coverInstant, setCoverInstant] = React.useState<string | null>(null);
+  const [coverAtMs, setCoverAtMs] = React.useState(0);
+  const openCover = React.useCallback(() => {
+    pause();
+    const at = timeRef.current;
+    setCoverAtMs(at);
+    const opened = coverList?.covers.find((c) => c.folder === coverList.main) ?? coverList?.covers[0] ?? null;
+    if (opened) { setCoverInstant(coverThumb(projectId, opened, 200)); setCoverOpen(true); return; }
+    /* none yet: the frame the viewer shows, as it is on screen (the desktop app takes it), else the clip's own there */
+    const fallback = coverPictureAt(at, 640);
+    const frame = [...document.querySelectorAll<HTMLIFrameElement>('[data-viewer-pane] iframe[title="film"]')].find((f) => f.getBoundingClientRect().width > 0);
+    const pane = document.querySelector('[data-viewer-pane]')?.getBoundingClientRect();
+    const r = frame?.getBoundingClientRect();
+    const whole = r && pane && r.left >= pane.left - 1 && r.top >= pane.top - 1 && r.right <= pane.right + 1 && r.bottom <= pane.bottom + 1;
+    if (!studioHost?.capture || !r || !whole) { setCoverInstant(fallback); setCoverOpen(true); return; }
+    let over = false;
+    const go = (picture: string | null) => { if (over) return; over = true; setCoverInstant(picture ?? fallback); setCoverOpen(true); };
+    window.setTimeout(() => go(null), 350);
+    void studioHost.capture({ x: r.left, y: r.top, width: r.width, height: r.height }).then(go, () => go(null));
+  }, [pause, coverList, projectId, coverPictureAt]);
   const coverTile = React.useMemo(() => ({
     thumb: mainCoverInfo ? coverThumb(projectId, mainCoverInfo, 200) : null,
-    open: () => setCoverOpen(true),
+    open: openCover,
     menu: (): ContextMenuEntry[] => [
-      { id: 'open', label: mainCoverInfo ? t('plugin.cut.covers.menuOpen') : t('plugin.cut.covers.tileNewTip'), onSelect: () => setCoverOpen(true) },
+      { id: 'open', label: mainCoverInfo ? t('plugin.cut.covers.menuOpen') : t('plugin.cut.covers.tileNewTip'), onSelect: openCover },
       ...(coverList?.covers.length ? [
         { id: 'export', label: t('plugin.cut.covers.menuExport'), onSelect: () => exportCovers(coverList.covers.map((c) => c.folder)) },
         { id: 'remove-gap', separator: true as const },
@@ -4715,7 +4759,7 @@ export function ProjectView({ projectId, onProject }: {
       ] : []),
     ],
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [mainCoverInfo, coverList, projectId, t]);
+  }), [mainCoverInfo, coverList, projectId, t, openCover]);
   /* captions of what is said (the library's captions): what went wrong, shown there; with no service to transcribe, it opens Services */
   const [subtitleProblem, setSubtitleProblem] = React.useState<{ text: string; connect: boolean } | null>(null);
   const [captionsMaking, setCaptionsMaking] = React.useState(false);
@@ -5460,8 +5504,8 @@ export function ProjectView({ projectId, onProject }: {
           shell/library, shell/layout), drawn between these two places */}
       {/* the cover design: a large window over the edit */}
       {coverOpen ? (
-        <CoverDesigner projectId={projectId} filmTitle={title} filmMs={totalMs} atMs={timeRef.current} filmStage={film.film?.stage ?? { w: 1920, h: 1080 }}
-          toast={toast} onClose={() => setCoverOpen(false)} />
+        <CoverDesigner projectId={projectId} filmTitle={title} toast={toast} onClose={() => setCoverOpen(false)}
+          film={{ ms: totalMs, atMs: coverAtMs, stage: film.film?.stage ?? { w: 1920, h: 1080 }, pictureAt: coverPictureAt, shots: coverShots, instant: coverInstant }} />
       ) : null}
       {ReactDOM.createPortal(<>
       <ExportCenter
