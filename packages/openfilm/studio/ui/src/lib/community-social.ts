@@ -117,8 +117,6 @@ export async function setSaved(entry: string, on: boolean): Promise<void> {
 
 export const commentsApi = {
   list: (entry: string) => call<{ comments: CommunityComment[]; count: number }>(`comments?id=${encodeURIComponent(entry)}`),
-  /** What was said put into `to` (one of the five) by OpenFilm, with the person's account: each in order, one already in it as it was. */
-  translate: (texts: string[], to: string) => call<{ texts: string[] }>('translate', 'POST', { texts, to }).then((r) => r.texts),
   add: async (entry: string, body: string, parent?: string) => {
     const r = await call<{ comment: CommunityComment }>('comments', 'POST', { id: entry, body, ...(parent ? { parent } : {}) });
     store.counts = { ...store.counts, [entry]: { likes: store.counts[entry]?.likes ?? 0, comments: (store.counts[entry]?.comments ?? 0) + 1 } };
