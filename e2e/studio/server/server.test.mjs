@@ -80,6 +80,16 @@ test('the API needs the key; /open sets it as a cookie and goes where it was ask
   /* a write with the cookie from any other origin is refused (a page elsewhere cannot drive Studio) */
   const write = await api('/api/projects', { method: 'POST', key: null, body: { name: 'x' }, headers: { cookie: framed.split(';')[0], origin: 'http://evil.test' } });
   assert.equal(write.status, 403);
+  /* a read with the cookie from a page on another port of this machine (a film's, a plugin's: the same site to a
+     browser, so it sends the cookie) is refused too; Studio's own pages and an address opened are not */
+  for (const site of ['same-site', 'cross-site']) {
+    assert.equal((await api('/api/projects', { key: null, headers: { cookie: cookie.split(';')[0], 'sec-fetch-site': site } })).status, 403, site);
+  }
+  for (const site of ['same-origin', 'none']) {
+    assert.equal((await api('/api/projects', { key: null, headers: { cookie: cookie.split(';')[0], 'sec-fetch-site': site } })).status, 200, site);
+  }
+  /* the key itself (the CLI, an agent) is not a browser's cookie: where it says it came from is not asked */
+  assert.equal((await api('/api/projects', { headers: { 'sec-fetch-site': 'same-site' } })).status, 200);
 });
 
 test('a key written with other characters is refused, not thrown', async () => {

@@ -216,6 +216,9 @@ function saveState() {
   try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
 }
 
+/** A web page opened in the person's browser; anything else handed here (a file, a share, another app's scheme) is not opened. */
+const openWeb = (/** @type {unknown} */ url) => (/^https?:\/\//i.test(String(url)) ? shell.openExternal(String(url)) : Promise.resolve());
+
 /** Links out of the page open in the person's browser; the page never navigates away from Studio. */
 function guard(contents, allowed) {
   contents.setWindowOpenHandler(({ url }) => {
@@ -1111,7 +1114,7 @@ async function start() {
   /* every connector there is (openfilm/plugins: a plugin with an mcp.json), by its first remote server */
   const connectors = createConnectors({
     dataDir: DATA, seal, unseal, log: (line) => log(`${line}\n`),
-    openExternal: (url) => shell.openExternal(url),
+    openExternal: (url) => openWeb(url),
     defs: async () => (await import('openfilm/plugins')).pluginStates(prefsHome).flatMap((p) => {
       const remote = Object.values(p.mcpServers ?? {}).find((server) => server.type === 'http');
       return remote ? [{ id: p.id, title: p.title?.en ?? p.id, url: remote.url }] : [];
@@ -1280,7 +1283,7 @@ async function start() {
     onChange: () => broadcast('desktop:agents', roster.list()),
     onUpdated: async (id) => { await roster.recheck(id); agentCatalogs.refresh(id, { fresh: true }); },
     isBusy: (id) => localAgents?.isAgentBusy(id) ?? false,
-    openCommand: openAgentUpdate, openLink: (url) => shell.openExternal(url),
+    openCommand: openAgentUpdate, openLink: (url) => openWeb(url),
     openDesktop: () => updates?.manualCheck?.(menuLanguage),
   });
   agentUpdates.start();

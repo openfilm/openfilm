@@ -305,6 +305,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (matches(given, agentKey)) return 'agent';
     const session = cookieKey(req);
     if (!session) throw new HttpError(401, 'open Studio from the address `openfilm open` prints');
+    /* the cookie goes with every request from this machine's other ports too (a browser counts 127.0.0.1 as one site,
+       whatever the port): a film's or a plugin's page reads nothing of Studio with it, as the browser says where a
+       request came from (none: an address typed or opened; same-origin: Studio's own pages) */
+    const site = req.headers['sec-fetch-site'];
+    if (site !== undefined && site !== 'same-origin' && site !== 'none') throw new HttpError(403, 'not from Studio');
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== origin) throw new HttpError(403, 'not from Studio');
     return sameKey(session) ? 'person' : 'agent';
   }

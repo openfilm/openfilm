@@ -37,6 +37,15 @@ import { McpOAuthProvider, OAuthCallbackServer, adaptOAuthProvider, authorizeMcp
 const SIGN_IN_MS = 5 * 60_000;
 /* a token this close to running out is refreshed first */
 const EARLY_MS = 60_000;
+
+/**
+ * Whether a service's sign-in page may be opened in the person's browser: a web page over https, or over http on this
+ * computer (a service under test). Its address is what the service's server says (its authorization endpoint), and
+ * the system opens whatever it is handed: a `file:` or `smb:` address, or another app's scheme, could start a program
+ * the person never allowed, so anything else is refused (as CVE-2025-6514 was mcp-remote's).
+ * @param {URL} url
+ */
+export const signInPage = (url) => url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname));
 /* what a request to the service carries on from the agent, and what its answer carries back */
 const ASKED = ['accept', 'content-type', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id'];
 const ANSWERED = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control'];
@@ -93,7 +102,12 @@ export function createConnectors(o) {
       clientMetadata: { client_name: 'OpenFilm', client_uri: 'https://openfilm.dev', grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'], token_endpoint_auth_method: 'none' },
       store,
-      onRedirect: (url) => { if (opened.value) return o.openExternal(url.href); throw new Error('signed out'); },
+      onRedirect: (url) => {
+        if (!opened.value) throw new Error('signed out');
+        /* the page is the service's to name: one that is not a web page is never handed to the system to open */
+        if (!signInPage(url)) throw new Error(`The service's sign-in page is not a web address (${url.protocol}), so OpenFilm did not open it.`);
+        return o.openExternal(url.href);
+      },
     });
   };
 
