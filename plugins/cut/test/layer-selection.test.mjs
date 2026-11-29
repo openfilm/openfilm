@@ -120,6 +120,10 @@ async function withCard(name, run, { chat = false, again = false, mixed = false 
   }
 }
 
+/* a box where it should be, give or take what a paste's snap to a guide moves it (a text layer's box, by when its font
+   loads, puts a guide 2 px off: 222 for 224, on the Mac runner and this Mac alike) */
+const near = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) <= 3;
+
 test('layers boxed, copied and pasted: every copy is selected, and one drag moves them all', { timeout: 120_000 }, async () => {
   await withCard('Paste', async ({ page, on, until, selection, away, drag, pageText, overrides }) => {
     /* a box around the title, the line under it and the red box */
@@ -133,7 +137,7 @@ test('layers boxed, copied and pasted: every copy is selected, and one drag move
     /* the copies, 24 px lower and to the right: their boxes, the title's first */
     await until(async () => {
       const now = await selection();
-      return now.many === 3 && now.boxes.some(([x, y]) => x === 124 && y === 224) && !now.boxes.some(([x, y]) => x === 100 && y === 200);
+      return now.many === 3 && now.boxes.some(([x, y]) => near(x, 124) && near(y, 224)) && !now.boxes.some(([x, y]) => near(x, 100) && near(y, 200));
     }, 'the three copies are selected together');
     /* one drag from inside the title's copy (24 px lower and to the right of it) moves all three alike */
     await drag(on(300, 250), on(300, 400));
@@ -287,7 +291,7 @@ test('Layers mixes whole clips and elements across pages in one selection', { ti
 });
 
 test('a paste undone: no box stays where a copy went, and what is selected keeps the layers still there', { timeout: 150_000 }, async () => {
-  const boxedAt = (now, x, y) => now.boxes.some(([bx, by]) => bx === x && by === y);
+  const boxedAt = (now, x, y) => now.boxes.some(([bx, by]) => near(bx, x) && near(by, y));
   /** The title, the line under it and the red box boxed, copied and pasted; their copies selected. */
   const pasteThree = async ({ page, on, until, selection, drag }, written) => {
     await drag(on(40, 150), on(560, 860));
@@ -311,7 +315,7 @@ test('a paste undone: no box stays where a copy went, and what is selected keeps
     await page.keyboard.press('ControlOrMeta+z');
     await until(async () => !(await pageText()).includes('-copy'), 'the paste is undone');
     /* (the page's own outline under the pointer is all there is: nothing of it is there now) */
-    const gone = async () => { const now = await selection(); return now.many === null && !now.rows.length && !now.boxes.some(([x]) => x === 124); };
+    const gone = async () => { const now = await selection(); return now.many === null && !now.rows.length && !now.boxes.some(([x]) => near(x, 124)); };
     await until(gone, 'no box is left where the copies were');
     await page.waitForTimeout(1500);
     assert.ok(await gone(), 'nor comes back');
@@ -329,7 +333,7 @@ test('a paste undone: no box stays where a copy went, and what is selected keeps
     const three = async () => {
       const now = await selection();
       return now.many === 3 && JSON.stringify(now.rows.sort()) === JSON.stringify(['#box1', 'On time', 'Parcel'])
-        && boxedAt(now, 100, 200) && !now.boxes.some(([x]) => x === 124);
+        && boxedAt(now, 100, 200) && !now.boxes.some(([x]) => near(x, 124));
     };
     await until(three, 'the three layers still in the page stay selected, with no box on a copy');
     await page.waitForTimeout(1500);
