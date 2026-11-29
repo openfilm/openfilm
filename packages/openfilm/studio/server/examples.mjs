@@ -1,11 +1,11 @@
 // @ts-check
 /**
  * The example films the Projects window and the Community offer, the Community's news and the shelves it opens on:
- * all read from the Community's index (openfilm/community's index.json, its `examples`, `news` and `featured`), or from OPENFILM_EXAMPLES_INDEX
- * (another address, or a file on this computer, to try a new index). An example is a whole project kept in its
- * publisher's own repository (OpenFilm's own in openfilm/examples), listed in the Community like anything else it
- * shares, and opened with the same fetch as "Get from GitHub". Unreachable, or not an index: no examples, and the
- * window shows none.
+ * all read from the Community's index (OpenFilm's service, community-index.mjs: its `examples`, `news` and
+ * `featured`), or from OPENFILM_EXAMPLES_INDEX (another address, or a file on this computer, to try a new index). An
+ * example is a whole project someone shared in the Community, its files kept by OpenFilm's service (fetch-hosted.mjs);
+ * one listed before the Community was OpenFilm's own is kept in its publisher's repository and opened with the same
+ * fetch as "Get from GitHub". Unreachable, or not an index: no examples, and the window shows none.
  *
  *   { "examples": [{ "name": "one-prompt", "owner": "openfilm", "repo": "https://github.com/openfilm/examples",
  *       "path": "one-prompt", "commit": "<sha>", "title": "…", "description": "…", "poster": "look.jpg", "duration": "1:31" }],
@@ -17,16 +17,14 @@
  * An example's `poster` (and `video`, a short preview played under the pointer) is an address, or a path in its folder,
  * read at the commit it is listed at. Its folder is fetched from the repository's `main` (the fetch takes branches,
  * not commits). An index of the older shape (`repo`, `branch`, `examples: [{ folder, … }]`, paths from the repository's
- * top) is read too: the copy that comes with OpenFilm, an index tried from a file.
+ * top) is read too, from an index tried from a file.
  *
  * An index read from a file on this computer (trying a new one) has its posters and previews served by Studio from
  * the folder it is in (`/api/examples/file/<path>`), so they show before the repository has them.
  *
- * OpenFilm's index shows at once: OpenFilm comes with a copy of its examples and their posters (examples-index,
- * `pnpm examples:sync`, read from OpenFilm's service; a film shared from OpenFilm has its poster there by its SHA-256),
- * and the last index read is kept in Studio's home. Those are shown while GitHub is asked in the
- * background (Studio asks as it starts), and a poster the copy has is served from it, so a slow or blocked GitHub costs
- * no wait; one that cannot be read, or has no examples yet, leaves them shown.
+ * The Community's index shows at once after the first time: the last one read is kept in Studio's home and shown
+ * while the service is asked in the background (Studio asks as it starts); one that cannot be read, or has no examples
+ * yet, leaves them shown. OpenFilm comes with no copy of it: a new person sees the examples once the service answers.
  *
  * `duration` is seconds or "m:ss". Optional: `category` (what kind of film it is, as the examples window groups them:
  * a short word such as "launch" or "explainer"), `segments` (its parts, so one can be pointed at:
@@ -34,24 +32,25 @@
  */
 import { wordsOf } from './community-words.mjs';
 import { hostedAddress } from './fetch-hosted.mjs';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { studioHomeDir } from '../../src/locations.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
 import { fetchCommunityIndex } from './community-index.mjs';
 
-export const EXAMPLES_INDEX = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
+/**
+ * The Community's own index, read from OpenFilm's service (community-index.mjs): this word names it where another
+ * index is named by its address or its file.
+ */
+export const EXAMPLES_INDEX = 'openfilm';
 const DEFAULT_REPO = { owner: 'openfilm', repo: 'examples', branch: 'main' };
 /* an index read is kept a while (what the Community approves shows within it; the service keeps its index a minute),
    one that failed is tried again sooner */
 const KEEP_MS = 2 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
 const NAME = /^[\w.-]+$/;
-/** The copy of GitHub's index and its posters that comes with OpenFilm (`pnpm examples:sync`). */
-export const BUNDLED_INDEX = fileURLToPath(new URL('../../examples-index/', import.meta.url));
-/** Where the last index read from GitHub is kept, for the next start. */
+/** Where the last of the Community's indexes read is kept, for the next start. */
 const savedIndex = (/** @type {string} */ home) => join(home, 'cache', 'examples-index.json');
 
 /**
@@ -95,9 +94,8 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
   const branch = typeof index.branch === 'string' && /^[\w.-]+$/.test(index.branch) ? index.branch : fromRaw?.[3] ?? DEFAULT_REPO.branch;
   /** @type {Example[]} */
   const out = [];
-  const local = !/^https?:\/\//.test(source);
-  /* GitHub's index: a poster the copy that came with OpenFilm has is served from it */
-  const bundled = source === EXAMPLES_INDEX ? (/** @type {string} */ v) => existsSync(join(BUNDLED_INDEX, ...v.split('/'))) : () => false;
+  /* an index read from a file on this computer: its posters and previews are beside it */
+  const local = source !== EXAMPLES_INDEX && !/^https?:\/\//.test(source);
   for (const entry of index.examples.slice(0, 50)) {
     if (!entry || typeof entry !== 'object' || typeof entry.title !== 'string' || !entry.title.trim()) continue;
     /* a film someone shared from OpenFilm: in no repository, its files with OpenFilm's service (fetch-hosted.mjs),
@@ -108,9 +106,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
       const manifest = entry.hosted?.manifest;
       if (typeof owner !== 'string' || !/^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/.test(owner) || typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40
         || typeof manifest !== 'string' || !/^[a-f0-9]{64}$/.test(manifest)) continue;
-      /* its poster as the copy that came with OpenFilm has it (by its content: never another version's), else the service's */
-      const poster = typeof entry.poster?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(entry.poster.sha256) && bundled(`hosted/${entry.poster.sha256}.jpg`)
-        ? `/api/examples/file/hosted/${entry.poster.sha256}.jpg` : `${hostedAddress(owner, name)}/poster`;
+      const poster = `${hostedAddress(owner, name)}/poster`;
       out.push({
         id: `${owner}.${name}`,
         title: entry.title.trim().slice(0, 80),
@@ -141,8 +137,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
     const media = (/** @type {unknown} */ v) => (typeof v === 'string' && /^https:\/\//.test(v) ? v
       : !repoPath(v) ? null
         : local ? `/api/examples/file/${inRepo(String(v)).split('/').map(encodeURIComponent).join('/')}`
-          : bundled(listed ? `${id}/${v}` : String(v)) ? `/api/examples/file/${(listed ? `${id}/${v}` : String(v)).split('/').map(encodeURIComponent).join('/')}`
-            : `https://raw.githubusercontent.com/${o}/${r}/${at}/${inRepo(String(v))}`);
+          : `https://raw.githubusercontent.com/${o}/${r}/${at}/${inRepo(String(v))}`);
     const segments = Array.isArray(entry.segments) ? entry.segments.slice(0, 40).flatMap((/** @type {any} */ g) => {
       const [from, to] = [exampleSeconds(g?.from) ?? (g?.from === 0 ? 0 : null), exampleSeconds(g?.to)];
       return typeof g?.title === 'string' && g.title.trim() && from != null && to != null && to > from ? [{ title: g.title.trim().slice(0, 60), from, to }] : [];
@@ -169,10 +164,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
  * @param {string} path @param {{ source?: string }} [options]
  */
 export function exampleFile(path, { source = process.env.OPENFILM_EXAMPLES_INDEX || EXAMPLES_INDEX } = {}) {
-  if (!repoPath(path)) return null;
-  /* GitHub's index: the posters of the copy that came with OpenFilm */
-  if (source === EXAMPLES_INDEX) return existsSync(join(BUNDLED_INDEX, ...path.split('/'))) ? join(BUNDLED_INDEX, ...path.split('/')) : null;
-  if (/^https?:\/\//.test(source)) return null;
+  if (!repoPath(path) || source === EXAMPLES_INDEX || /^https?:\/\//.test(source)) return null;
   return join(dirname(source), ...path.split('/'));
 }
 
@@ -292,7 +284,7 @@ const cache = new Map();
 /** @type {Map<string, Promise<Read>>} */
 const reading = new Map();
 
-/** An index kept on disk (the last read, or the copy that came with OpenFilm); null when there is none or it lists no examples. @param {string} file */
+/** An index kept on disk (the last read); null when there is none or it lists no examples. @param {string} file */
 function indexAt(file) {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -301,13 +293,13 @@ function indexAt(file) {
   } catch { return null; }
 }
 
-/** What GitHub's index showed last, else the copy that came with OpenFilm. @param {string} home */
-const keptIndex = (home) => indexAt(savedIndex(home)) ?? indexAt(join(BUNDLED_INDEX, 'examples.json'));
+/** What the Community's index showed last, kept in Studio's home. @param {string} home */
+const keptIndex = (home) => indexAt(savedIndex(home));
 
 /**
  * The index read (cached a while). Never fails: an index that cannot be read is no examples and no news.
- * GitHub's index never waits on GitHub when there is one to show: the last read (here, then in Studio's home), else
- * the copy that came with OpenFilm, while GitHub is asked in the background.
+ * The Community's index never waits on the service when there is one to show: the last read (here, then in Studio's
+ * home), while the service is asked in the background.
  * @param {{ source?: string, fetchImpl?: typeof fetch, home?: string }} options
  * @returns {Promise<Read>}
  */
@@ -348,7 +340,7 @@ export async function listFeatured(options = {}) {
   return (await listed(options)).featured;
 }
 
-/** The index read now (one read at a time), kept here and, read from GitHub, in Studio's home. */
+/** The index read now (one read at a time), kept here and, the Community's, in Studio's home. */
 function readIndex(/** @type {string} */ source, /** @type {typeof fetch} */ fetchImpl, /** @type {string} */ home) {
   if (!reading.has(source)) {
     reading.set(source, fetchIndex(source, fetchImpl, home).finally(() => reading.delete(source)));
@@ -361,7 +353,7 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
   let read = { examples: [], news: null, featured: NO_SHELVES() };
   let ok = false;
   try {
-    /* OpenFilm's own index: from its service, or the Community's repository on GitHub when the service cannot be reached */
+    /* the Community's index: from OpenFilm's service */
     const raw = source === EXAMPLES_INDEX ? (await fetchCommunityIndex(fetchImpl, { accept: (v) => Boolean(v) && typeof v === 'object' })).raw
       : /^https?:\/\//.test(source) ? await fetchImpl(source, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? res.json() : null))
         : JSON.parse(await readFile(source, 'utf8'));
@@ -371,8 +363,8 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
       try { mkdirSync(dirname(savedIndex(home)), { recursive: true }); writeFileSync(savedIndex(home), JSON.stringify(raw)); } catch { /* kept here only */ }
     }
   } catch { /* offline, private, or not an index: none */ }
-  /* GitHub's index unread, or listing no examples yet: the examples shown so far stay (its news, when it has some;
-     its shelves, when it was read) */
+  /* the Community's index unread, or listing no examples yet: the examples shown so far stay (its news, when it has
+     some; its shelves, when it was read) */
   if (source === EXAMPLES_INDEX && !read.examples.length) {
     const before = cache.get(source)?.read ?? keptIndex(home);
     if (before) read = { examples: before.examples, news: read.news ?? before.news, featured: ok ? read.featured : before.featured, tutorials: ok ? read.tutorials : before.tutorials };
@@ -415,7 +407,8 @@ export function exampleVideo(folder) {
  */
 export async function exampleFolder(id, { home, source = process.env.OPENFILM_EXAMPLES_INDEX || EXAMPLES_INDEX, fetchFolder, now = Date.now }) {
   if (!repoPath(id) || id.includes('/')) throw new Error('There is no such example.');
-  if (!/^https?:\/\//.test(source)) {
+  /* an index read from a file: the example is the folder beside it */
+  if (source !== EXAMPLES_INDEX && !/^https?:\/\//.test(source)) {
     const dir = join(dirname(source), id);
     if (isProjectFolder(dir)) return dir;
     throw new Error('There is no such example.');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exampleSeconds, listExamples, listFeatured, listNews, readExamples, readFeatured, readNews, readTutorials } from '../../../packages/openfilm/studio/server/examples.mjs';
@@ -182,34 +182,52 @@ test('an example\'s folder: beside a local index, or fetched into the cache and 
   assert.equal(fetched, 2, 'a day on: fetched again');
 });
 
-test('GitHub\'s index shows at once: the copy OpenFilm came with, then the last one read, while GitHub is asked', async () => {
-  const { EXAMPLES_INDEX, listExamples } = await import('../../../packages/openfilm/studio/server/examples.mjs');
+/** a film shared in the Community, as its index lists one */
+const hosted = (/** @type {string} */ name) => ({ kind: 'example', name, owner: 'openfilm', via: 'openfilm', title: name, duration: 60, hosted: { manifest: 'b'.repeat(64) } });
+/** a home whose Studio read the Community's index before, listing these films */
+function homeThatRead(/** @type {string[]} */ films) {
   const home = mkdtempSync(join(tmpdir(), 'of-examples-home-'));
-  let answer;
-  const slow = () => new Promise((done) => { answer = done; });
-  /* GitHub does not answer yet: the copy that came with OpenFilm, its posters served from it */
+  mkdirSync(join(home, 'cache'));
+  writeFileSync(join(home, 'cache', 'examples-index.json'), JSON.stringify({ version: 1, skills: [], examples: films.map(hosted) }));
+  return home;
+}
+
+test('the Community\'s index read last shows at once, while OpenFilm\'s service is asked; what it says then is kept for the next start', async () => {
+  /* a module of its own: no other test's read in its cache */
+  const { EXAMPLES_INDEX, listExamples } = await import('../../../packages/openfilm/studio/server/examples.mjs?kept');
+  const home = homeThatRead(['one-prompt']);
+  let answer = (/** @type {Response} */ _) => {};
+  const asked = /** @type {string[]} */ ([]);
+  const slow = /** @type {typeof fetch} */ ((url) => { asked.push(String(url)); return new Promise((done) => { answer = done; }); });
+  /* the service does not answer yet: the films read last */
   const first = await listExamples({ source: EXAMPLES_INDEX, fetchImpl: slow, home });
-  assert.ok(first.length > 0, 'examples at once');
-  assert.ok(first.every((e) => e.poster?.startsWith('/api/examples/file/')), 'posters from the copy');
-  /* GitHub answers with a newer index: kept, and in Studio's home for the next start */
-  const newer = { repo: 'https://github.com/openfilm/examples', branch: 'main', examples: [{ folder: 'fresh-one', title: 'Fresh one', poster: 'fresh-one/look.jpg' }] };
-  answer({ ok: true, json: async () => newer });
+  assert.deepEqual(first.map((e) => e.id), ['openfilm.one-prompt']);
+  assert.deepEqual(asked, ['https://openfilm.dev/v1/community/index'], 'its service, and nothing else');
+  /* it answers with a newer index: kept, and in Studio's home for the next start */
+  answer(Response.json({ version: 1, skills: [], examples: [hosted('fresh-one')] }));
   await new Promise((done) => setTimeout(done, 20));
   const second = await listExamples({ source: EXAMPLES_INDEX, fetchImpl: slow, home });
-  assert.deepEqual(second.map((e) => e.id), ['fresh-one']);
-  assert.equal(second[0].poster, 'https://raw.githubusercontent.com/openfilm/examples/main/fresh-one/look.jpg', 'a poster the copy does not have comes from GitHub');
-  assert.ok(existsSync(join(home, 'cache', 'examples-index.json')));
+  assert.deepEqual(second.map((e) => e.id), ['openfilm.fresh-one']);
+  assert.equal(second[0].poster, 'https://openfilm.dev/v1/community/films/openfilm/fresh-one/poster');
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'cache', 'examples-index.json'), 'utf8')).examples.map((/** @type {any} */ e) => e.name), ['fresh-one']);
 });
 
-test('GitHub\'s index with no examples yet (or unreadable): the examples shown so far stay, its news is read', async () => {
-  const { EXAMPLES_INDEX } = await import('../../../packages/openfilm/studio/server/examples.mjs');
-  const home = mkdtempSync(join(tmpdir(), 'of-examples-empty-'));
+test('a new person sees no films until the service answers: OpenFilm comes with no copy of them', async () => {
+  const { EXAMPLES_INDEX, listExamples } = await import('../../../packages/openfilm/studio/server/examples.mjs?new');
+  const home = mkdtempSync(join(tmpdir(), 'of-examples-new-'));
+  const offline = /** @type {typeof fetch} */ (async () => { throw new Error('offline'); });
+  assert.deepEqual(await listExamples({ source: EXAMPLES_INDEX, fetchImpl: offline, home }), []);
+  assert.equal(existsSync(join(home, 'cache', 'examples-index.json')), false);
+});
+
+test('the Community\'s index with no films yet (or unreadable): the films shown so far stay, its news is read', async () => {
+  const { EXAMPLES_INDEX, listExamples, listNews } = await import('../../../packages/openfilm/studio/server/examples.mjs?empty');
+  const home = homeThatRead(['one-prompt']);
   const fetchImpl = /** @type {typeof fetch} */ (async () => new Response(JSON.stringify({ version: 1, skills: [], news: [{ id: 'hi', title: { en: 'Hi' }, from: '2026-01-01' }] })));
-  /* a new source string: the module's cache keyed by it does not hold the earlier test's read */
-  const examples = await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home });
-  assert.ok(examples.length > 0);
+  assert.deepEqual((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).map((e) => e.id), ['openfilm.one-prompt']);
   await new Promise((done) => setTimeout(done, 20));
-  assert.ok((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).length > 0, 'still there after GitHub answered');
+  assert.deepEqual((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).map((e) => e.id), ['openfilm.one-prompt'], 'still there after the service answered');
+  assert.deepEqual((await listNews({ source: EXAMPLES_INDEX, fetchImpl, home, today: '2026-11-28' })).map((n) => n.id), ['hi']);
 });
 
 test('the articles an index lists: those well formed, their words, sort, languages, licence, length and film', () => {

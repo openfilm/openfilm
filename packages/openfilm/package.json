@@ -105,8 +105,6 @@
     "!library/models",
     "!library/vectors.i8",
     "!library/vectors.json",
-    "examples-index",
-    "skill-catalog-seed.json",
     "models/vision",
     "src",
     "!src/**/*.test.mjs",

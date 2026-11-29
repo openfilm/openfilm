@@ -1,10 +1,10 @@
 // @ts-check
 /**
- * The skills Discover shows: the current openfilm/community index on GitHub. An offline snapshot of official skills is
- * used only until a live index has been read. The index names each skill's repository, its folder there and the commit
- * it is pinned to (its index.json);
+ * The skills Discover shows: the Community's index, read from OpenFilm's service (community-index.mjs). The index names
+ * each skill: one shared from OpenFilm by its account and its files, one listed from a repository by that repository,
+ * its folder there and the commit it is pinned to;
  * each skill at that commit is kept here so Discover shows its picture and words without asking again, and works
- * offline with what it last read.
+ * offline with what it last read. Discover is empty until the index has been read once: OpenFilm comes with no copy.
  *
  * Installing one copies it, at the commit Discover shows, among the installed skills (src/skills.mjs officialSkillsDir),
  * with where it came from (`.source.json`): it stays that commit, offline too, until the person updates it. When the
@@ -36,11 +36,10 @@ import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
 
 /**
- * OpenFilm's own index, the one Discover reads: from OpenFilm's service, or the Community's repository on GitHub when
- * the service cannot be reached (community-index.mjs). Its address on GitHub stands for it, as other indexes are named
- * by theirs.
+ * OpenFilm's own index, the one Discover reads, from OpenFilm's service (community-index.mjs). This word names it where
+ * the other indexes a person adds are named by their addresses.
  */
-export const INDEX_URL = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
+export const OWN_INDEX = 'openfilm';
 /** How long what the index said is fresh enough not to read it again when Discover opens. */
 export const FRESH_MS = 10 * 60 * 1000;
 /** The largest skill fetched for the catalog. */
@@ -50,7 +49,7 @@ export const REFRESH_TIMEOUT_MS = 15_000;
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
 /** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, notes?: string, minOpenFilm?: string }} IndexEntry
  *  `notes`: what changed in this version, in its author's words; `minOpenFilm`: the oldest OpenFilm it works in
- *  `from`: the address of the other community index it came from (none: OpenFilm's own, openfilm/community). `via`: shared
+ *  `from`: the address of the other community index it came from (none: OpenFilm's own). `via`: shared
  *  from OpenFilm, its files OpenFilm's service serves; `owner` its account in the Community, `repo` that account's page,
  *  `commit` the digest of its files (hostedCommit) */
 /** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[] }} Catalog usable entries, the current index, and failed downloads */
@@ -87,50 +86,6 @@ const repoOf = (repo) => {
 /** Where a skill of the index is kept in the catalog. */
 const catalogFolder = discoverFolder;
 const uidOf = (/** @type {IndexEntry} */ e) => skillUid('official', e.name, { from: 'link', address: e.repo });
-/** @type {Map<string, Promise<Catalog | null>>} */
-const seeding = new Map();
-
-/** Populate a new user's Discover without waiting on the network. Never changes an existing catalog or installs a skill.
- * @param {{ file?: string | URL }} [options] @returns {Promise<Catalog | null>} */
-export async function seedCatalog({ file } = {}) {
-  if ((!file && process.env.OPENFILM_SKILLS_INDEX) || readCatalog()) return readCatalog();
-  const key = indexFile();
-  let work = seeding.get(key);
-  if (!work) {
-    work = (async () => {
-      const raw = JSON.parse(await readFile(file ?? new URL('../../skill-catalog-seed.json', import.meta.url), 'utf8'));
-      const entries = indexEntries(raw);
-      if (!entries.length || typeof raw.read !== 'string') throw new Error('The offline skill snapshot is invalid.');
-      for (const entry of entries) {
-        if (!entry.files) throw new Error('The offline skill snapshot has no file manifest.');
-        const source = raw.skills.find((/** @type {IndexEntry} */ e) => e.repo === entry.repo && e.commit === entry.commit && e.name === entry.name);
-        const folder = catalogFolder(entry), staging = `${folder}.seeding-${randomUUID()}`;
-        try {
-          await mkdir(staging, { recursive: true });
-          for (const part of entry.files) {
-            const data = source.files.find((/** @type {CatalogFile} */ f) => f.path === part.path)?.data;
-            if (typeof data !== 'string') throw new Error('An offline skill file is missing.');
-            const bytes = Buffer.from(data, 'base64');
-            if (bytes.length !== part.size || createHash('sha256').update(bytes).digest('hex') !== part.sha256) throw new Error('An offline skill file is damaged.');
-            const parts = part.path.split('/');
-            await mkdir(join(staging, ...parts.slice(0, -1)), { recursive: true });
-            await writeFile(join(staging, ...parts), bytes);
-          }
-          await writeFile(join(staging, SOURCE_FILE), JSON.stringify({ repo: entry.repo, path: entry.path, commit: entry.commit, version: entry.version }));
-          if (!complete(entry, staging)) throw new Error('The offline skill is incomplete.');
-          if (!complete(entry, folder)) { await rm(folder, { recursive: true, force: true }); await rename(staging, folder); }
-        } finally { await rm(staging, { recursive: true, force: true }); }
-      }
-      if (readCatalog()) return readCatalog();
-      const catalog = { read: raw.read, entries };
-      await mkdir(catalogDir(), { recursive: true });
-      await writeFile(key, JSON.stringify(catalog));
-      return catalog;
-    })().finally(() => seeding.delete(key));
-    seeding.set(key, work);
-  }
-  return work;
-}
 
 /** A pinned file manifest avoids GitHub's anonymous tree API and detects incomplete downloads. @param {unknown} value @returns {CatalogFile[] | null} */
 export function manifestFiles(value) {
@@ -227,7 +182,7 @@ export function communitySources(/** @type {string} */ home = sharedHome()) {
 export function setCommunitySources(list, home = sharedHome()) {
   const bad = list.find((a) => typeof a !== 'string' || !SOURCE_ADDRESS.test(a));
   if (bad !== undefined) throw new Error(`Not an index address: ${String(bad)} (an https address, or a file on this computer).`);
-  if (list.includes(INDEX_URL)) throw new Error('OpenFilm\'s own community is always read.');
+  if (list.some((a) => a.replace(/\/+$/, '') === `${communityService()}/v1/community/index`)) throw new Error('OpenFilm\'s own community is always read.');
   setSharedPref('communitySources', [...new Set(list)].slice(0, 10), home);
 }
 /** Where each listed skill came from, by uid: the other index's address (none: OpenFilm's own). @param {Catalog | null} [catalog] */
@@ -266,14 +221,14 @@ export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEO
 /** @param {{ signal: AbortSignal, hosts?: import('./fetch-github.mjs').GitHubHosts, get: typeof fetch }} options @returns {Promise<Catalog>} */
 async function refresh({ signal, hosts, get }) {
   const before = readCatalog();
-  const from = process.env.OPENFILM_SKILLS_INDEX || INDEX_URL;
+  const from = process.env.OPENFILM_SKILLS_INDEX || OWN_INDEX;
   /** @param {string} at */
   const readIndex = async (at) => {
-    /* OpenFilm's own: its service first, the repository on GitHub after it */
-    if (at === INDEX_URL) return (await fetchCommunityIndex(get, { signal })).raw;
+    /* OpenFilm's own: its service */
+    if (at === OWN_INDEX) return (await fetchCommunityIndex(get, { signal })).raw;
     let read;
     if (/^https:\/\//.test(at)) {
-      /* asked past any cache between (GitHub's raw files are cached for minutes): what the index says now */
+      /* asked past any cache between (a file host may keep one for minutes): what the index says now */
       const url = new URL(at);
       url.searchParams.set('read', String(Date.now()));
       const res = await get(url, { signal, headers: { accept: 'application/json' }, cache: 'no-store' });
@@ -371,7 +326,6 @@ let reading = null;
  * @param {{ fresh?: number }} [options] @returns {Promise<Catalog>}
  */
 export async function readDiscover({ fresh = 0 } = {}) {
-  await seedCatalog().catch(() => null);
   const now = readCatalog();
   if (now && !now.incomplete?.length && Date.now() - Date.parse(now.read) < fresh) return Promise.resolve(now);
   reading ??= refreshCatalog().finally(() => { reading = null; });

@@ -16,8 +16,7 @@
     "typecheck": "pnpm -r --if-present typecheck && node packages/openfilm/node_modules/typescript/bin/tsc -p plugins",
     "audit:public": "node scripts/audit-public.mjs",
     "check:pack": "node scripts/check-pack.mjs",
-    "changeset": "changeset",
-    "examples:sync": "node scripts/sync-examples.mjs"
+    "changeset": "changeset"
   },
   "devDependencies": {
     "@changesets/changelog-github": "0.5.2",

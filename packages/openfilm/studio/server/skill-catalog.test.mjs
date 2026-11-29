@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { revokedNow, findSkill, listSkills, offeredSkills, usableSkills } from '../../src/skills.mjs';
-import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
@@ -84,21 +84,15 @@ test('one missing skill does not hide successful entries and a stalled index has
   assert.equal(catalogSkills()[0].uid, 'openfilm/demo');
 });
 
-test('a new offline user gets the complete official snapshot, without installing it; a live empty index stays authoritative', async (t) => {
-  const root = isolated(t); delete process.env.OPENFILM_SKILLS_INDEX;
-  t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
-  await seedCatalog();
-  assert.equal(catalogSkills()[0].uid, 'openfilm/replicate');
-  assert.equal(listSkills().length, 0);
-  assert.ok(existsSync(join(catalogSkills()[0].folder, 'scripts', 'measure.mjs')));
+test('a new user offline has an empty Discover: OpenFilm comes with no copy of the Community, and asks only its service', async (t) => {
+  isolated(t); delete process.env.OPENFILM_SKILLS_INDEX;
+  const asked = /** @type {string[]} */ ([]);
+  t.mock.method(globalThis, 'fetch', async (/** @type {unknown} */ url) => { asked.push(String(url)); throw new Error('offline'); });
   await assert.rejects(readDiscover(), /offline/);
-  assert.equal(catalogSkills()[0].uid, 'openfilm/replicate');
-  process.env.OPENFILM_SKILLS_INDEX = join(root, 'index.json');
-  writeFileSync(join(root, 'index.json'), '{"version":1,"skills":[]}');
-  await refreshCatalog();
-  delete process.env.OPENFILM_SKILLS_INDEX;
-  await seedCatalog();
   assert.deepEqual(catalogSkills(), []);
+  assert.equal(listSkills().length, 0);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /\/v1\/community\/index$/);
 });
 
 test('unsafe or incomplete manifest paths cannot escape a catalog folder', () => {
