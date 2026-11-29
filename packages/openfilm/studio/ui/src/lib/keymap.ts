@@ -120,10 +120,16 @@ type Modifier = (typeof MODIFIERS)[number];
 
 /** A combination's modifiers and key (`shift+` is ⇧ alone, held during a drag); null when it is not one. */
 export function parseCombo(combo: string): { mods: Set<Modifier>; key: string } | null {
-  const m = /^((?:(?:ctrl|mod|alt|shift)\+)*)(.*)$/.exec(combo);
-  if (!m) return null;
-  const mods = new Set(m[1]!.split('+').filter(Boolean) as Modifier[]);
-  return { mods, key: m[2]! };
+  /* the modifiers read off the front one at a time (a pattern of repeated `mod+` before `.*` backtracks on a long run) */
+  const mods = new Set<Modifier>();
+  let rest = combo;
+  for (let mod = MODIFIERS.find((x) => rest.startsWith(`${x}+`)); mod; mod = MODIFIERS.find((x) => rest.startsWith(`${x}+`))) {
+    mods.add(mod);
+    rest = rest.slice(mod.length + 1);
+  }
+  /* as before, a key is on one line */
+  if (/[\n\r\u2028\u2029]/.test(rest)) return null;
+  return { mods, key: rest };
 }
 
 const comboOfParts = (mods: Set<Modifier>, key: string): string => [...MODIFIERS.filter((x) => mods.has(x)), key].join('+');

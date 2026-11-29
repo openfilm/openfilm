@@ -29,6 +29,9 @@ export interface RedrawJob { way: RedrawWay; drawn: Blob | null; prompt: string;
 /** a picture beside it, to take from */
 export interface RedrawRef { path: string; src: string }
 
+/** A reference picture's address, shown only when it is one a picture comes from (a blob, a data image, the web, Studio's own path). */
+const pictureSrc = (src: string): string => (/^(?:blob:|data:image\/|https?:\/\/|\/(?!\/))/i.test(src) ? src : '');
+
 type Point = [number, number];
 /** what is selected (`select`) and what is drawn (`mark`); an eraser's stroke takes from both */
 type Mark =
@@ -520,7 +523,7 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
               <div className="mb-1 flex items-center gap-2 px-0.5 pt-0.5">
                 {refs.map((r) => (
                   <span key={r.path} className="group/ref relative h-12 w-12 shrink-0 overflow-hidden rounded-[12px] ring-1 ring-inset ring-[var(--cv-float-line)]">
-                    <img src={r.src} alt="" draggable={false} className="h-full w-full object-cover" />
+                    <img src={pictureSrc(r.src)} alt="" draggable={false} className="h-full w-full object-cover" />
                     <button type="button" aria-label={t('plugin.canvas.canvas.redraw.removeRef')} onClick={() => setRefs((list) => list.filter((x) => x.path !== r.path))}
                       className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition group-hover/ref:opacity-100"><X size={11} /></button>
                   </span>

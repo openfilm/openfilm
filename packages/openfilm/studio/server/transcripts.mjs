@@ -80,7 +80,7 @@ export function parseVtt(body) {
     /** @type {{ index: number, startMs: number }[]} */
     const timed = [];
     let pending = /** @type {number | null} */ (null);
-    for (const [, tag, chunk] of rows.slice(timing + 1).join(' ').matchAll(/<([^>]*)>|([^<]+)/g)) {
+    for (const [, tag, chunk] of rows.slice(timing + 1).join(' ').matchAll(/<([^<>]*)>|([^<]+)/g)) {
       if (tag !== undefined) {
         const at = msOf(tag);
         if (Number.isFinite(at)) pending = at;

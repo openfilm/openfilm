@@ -10,6 +10,7 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1005,7 +1006,7 @@ async function start() {
       const chat = loadChat(project.path);
       const session = chat.sessions.find(one => one.id === sessionId);
       const now = new Date().toISOString();
-      const forked = forkConversation(session, chat.turns, { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, title: change.fork, now });
+      const forked = forkConversation(session, chat.turns, { id: `s${Date.now().toString(36)}${randomBytes(3).toString('hex')}`, title: change.fork, now });
       for (const entry of forked.turns) saveTurn(project.path, entry);
       saveSessions(project.path, { last: kept.last, sessions: [forked.session, ...kept.sessions] });
       toldChats(project.id);

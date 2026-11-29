@@ -17,7 +17,7 @@ export function saveSessions(project: string, sessions: ProjectSessionItem[]): v
 
 export function newSession(): ProjectSessionItem {
   const now = new Date().toISOString();
-  return { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, title: '', createdAt: now, updatedAt: now, turns: 0 };
+  return { id: `s${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36).slice(0, 6)}`, title: '', createdAt: now, updatedAt: now, turns: 0 };
 }
 
 /** The one shown last in this project, remembered across launches. */
