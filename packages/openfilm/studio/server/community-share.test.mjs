@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -118,6 +118,23 @@ test('anyone\'s page is read with no key, by name, and kept a while; a name with
   /* who someone is, is their @name; a number is no one's name */
   assert.equal(await publicProfile('2', { fetch: cloud.get, now: 1000 }), null);
   assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null]]);
+});
+
+test('a page not read now is not a name with no account: what was read before stays, and the page says it was not reached', async (t) => {
+  fixture(t);
+  const noor = { name: 'noor', displayName: 'Noor', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z' };
+  let up = true;
+  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor } });
+  const get = (/** @type {any[]} */ ...args) => (up ? cloud.get(...args) : Promise.reject(new Error('offline')));
+  assert.deepEqual(await readPublicProfile('noor', { fetch: /** @type {any} */ (get), now: 1e8 }), { profile: noor, reached: true });
+  up = false;
+  /* kept a minute; after it, not reached: what was read before, said to be so */
+  assert.deepEqual(await readPublicProfile('noor', { fetch: /** @type {any} */ (get), now: 1e8 + 30_000 }), { profile: noor, reached: true });
+  assert.deepEqual(await readPublicProfile('noor', { fetch: /** @type {any} */ (get), now: 1e8 + 120_000 }), { profile: noor, reached: false });
+  assert.deepEqual(await readPublicProfile('wen', { fetch: /** @type {any} */ (get), now: 1e8 }), { profile: null, reached: false });
+  /* one the service says has no account: reached, none */
+  up = true;
+  assert.deepEqual(await readPublicProfile('riverisbuilding', { fetch: /** @type {any} */ (get), now: 1e8 }), { profile: null, reached: true });
 });
 
 test('following someone: asked, done and undone with the person\'s key; their page\'s count follows; signed out, asked to sign in', async (t) => {

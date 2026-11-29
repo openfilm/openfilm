@@ -106,6 +106,9 @@ export const shareApi = {
     call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
   author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
+  /** anyone's page, and whether OpenFilm's service was reached (`unreached`: not known now, which is not a name with no account) */
+  authorRead: (name: string) => call<{ profile: CommunityProfile | null; unreached?: true }>(`community/profiles/${encodeURIComponent(name)}`)
+    .catch((): { profile: CommunityProfile | null; unreached?: true } => ({ profile: null, unreached: true })),
   /** what would go, and for a folder shared before, the pack's name it went out under (`pack`) */
   check: (paths: string[]) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths }),
   share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),

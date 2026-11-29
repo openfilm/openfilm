@@ -182,21 +182,32 @@ const PROFILE_MAX_AGE_MS = 60_000;
 
 /**
  * Anyone's page in the Community, or null when no account has that name (a GitHub author's name has none). Kept a
- * minute; a service that cannot be reached answers null and is asked again.
+ * minute; a service that cannot be reached answers what was read before (null: nothing) and is asked again.
  * @param {string} asked its name, in any case @param {Options & { now?: number, timeoutMs?: number }} [o] @returns {Promise<Profile | null>}
  */
-export async function publicProfile(asked, { fetch: get, now = Date.now(), timeoutMs = 5000 } = {}) {
+export async function publicProfile(asked, o = {}) {
+  return (await readPublicProfile(asked, o)).profile;
+}
+
+/**
+ * Anyone's page as publicProfile reads it, and whether the service answered (`reached`): a page tells a name with no
+ * account (reached, none) from one not read now (a slow or broken connection), whose page still has Follow.
+ * @param {string} asked its name, in any case @param {Options & { now?: number, timeoutMs?: number }} [o]
+ * @returns {Promise<{ profile: Profile | null, reached: boolean }>}
+ */
+export async function readPublicProfile(asked, { fetch: get, now = Date.now(), timeoutMs = 5000 } = {}) {
   const name = makerName(asked);
-  if (!MAKER.test(name)) return null;
+  if (!MAKER.test(name)) return { profile: null, reached: true };
   const kept = publicProfiles.get(name);
-  if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return kept.profile;
+  if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return { profile: kept.profile, reached: true };
   try {
     const { profile } = await ask('GET', `/v1/community/profiles/${name}`, { fetch: get, timeoutMs });
     publicProfiles.set(name, { at: now, profile: profile ?? null });
-    return profile ?? null;
+    return { profile: profile ?? null, reached: true };
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) { publicProfiles.set(name, { at: now, profile: null }); return null; }
-    return null;
+    if (e instanceof HttpError && e.status === 404) { publicProfiles.set(name, { at: now, profile: null }); return { profile: null, reached: true }; }
+    /* not reached: what was read before, however old */
+    return { profile: kept?.profile ?? null, reached: false };
   }
 }
 
@@ -211,13 +222,15 @@ export async function people(asked, which, before = null, { fetch: get } = {}) {
   const name = makerName(asked);
   if (!MAKER.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
   const at = typeof before === 'string' && Number.isFinite(Date.parse(before)) ? `?before=${encodeURIComponent(before)}` : '';
+  const key = await accountKey();
+  /* who the person is, asked beside the list rather than after it: one wait, not two, on a slow connection */
+  const me = key ? ask('GET', '/v1/community/profile', { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ profile: null })) : null;
   const { people: list, next } = await ask('GET', `/v1/community/profiles/${name}/${which}${at}`, { fetch: get, timeoutMs: 10_000 });
   const shown = Array.isArray(list) ? list : [];
-  const key = await accountKey();
   if (!key || !shown.length) return { people: shown, next: typeof next === 'string' ? next : null, signedIn: Boolean(key) };
   const [{ following }, mine] = await Promise.all([
     ask('GET', `/v1/community/follows?names=${shown.map((p) => p.name).join(',')}`, { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ following: [] })),
-    ask('GET', '/v1/community/profile', { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ profile: null })),
+    me,
   ]);
   const followed = new Set(Array.isArray(following) ? following : []);
   const self = mine?.profile?.name ?? null;

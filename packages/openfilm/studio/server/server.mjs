@@ -78,7 +78,7 @@ import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
 import { searchCommunity } from './community-search.mjs';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, readPublicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedProject, hostedAddress, parseHosted } from './fetch-hosted.mjs';
 import { picture, tutorialCover, tutorialPictureKey, withFilmPictures, withTutorialPictures } from './community-pictures.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
@@ -1254,7 +1254,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, await searchCommunity(query, pluginStates()));
     }
     if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 3 && req.method === 'GET') {
-      return json(res, 200, { profile: await publicProfile(parts[2]) });
+      /* `unreached`: the service did not answer now (`profile` what was read before, if anything), which is not a name
+         with no account: its page keeps Follow */
+      const { profile, reached } = await readPublicProfile(parts[2], { timeoutMs: 10_000 });
+      return json(res, 200, { profile, ...(reached ? {} : { unreached: true }) });
     }
     /* who follows someone, whom they follow (community-share.mjs people) */
     if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 4 && (parts[3] === 'followers' || parts[3] === 'following') && req.method === 'GET') {
