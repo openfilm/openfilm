@@ -924,6 +924,13 @@
     "filterAmount": "Strength",
     "filterNone": "None",
     "filterRemove": "Remove filter",
+    "lutImport": "Import LUT…",
+    "lutImporting": "Importing…",
+    "lutRemove": "Remove LUT",
+    "lutMixed": "Mixed LUTs",
+    "lutInvalid": "Choose a valid .cube LUT file.",
+    "lutTooLarge": "The .cube file must be 96 MB or smaller.",
+    "lutClipChanged": "A selected clip changed while the LUT was being applied. Try again.",
     "fit": "How the picture fills its box",
     "fitContain": "Fit",
     "fitCover": "Fill",
@@ -1227,7 +1234,6 @@
     "filmEmptyHint": "Drag media onto the timeline to start your film, or ask your agent to make one.",
     "filmMissing": "film.html is missing — it may be being rewritten. It comes back on its own; if not, restore it from History or from before the agent’s turn.",
     "filmNotReady": "The video isn’t ready yet",
-    "noFilmYet": "This project has no film yet. Put something on the timeline to start it, or start it empty.",
     "previewDetails": "Details",
     "previewMissing": "Media not found: {file}",
     "previewPrepareFailed": "This clip can’t play here: {reason}",
@@ -1236,7 +1242,6 @@
     "previewPreparingWhy": "This browser can’t decode {file}, so Studio makes a copy it can play. Exports use the original.",
     "previewPrevious": "Showing the last available version",
     "previewStageMount": "Drawing the first frame",
-    "startFilm": "Start a film",
     "ungraded": "Original (ungraded)"
   },
   "projectMenu": {
@@ -1657,8 +1662,9 @@
     "ratioOriginal": "Original",
     "ratioPhone": "5.8″ phone",
     "speed": "Speed",
-    "stats": "{fps} frames/s · {late} late",
-    "statsRendered": "from a render",
+    "stats": "{fps} frames/s · {late} missed refreshes/s",
+    "statsRendered": "Rendered playback",
+    "statsLive": "Live playback",
     "zoomFit": "Fit the picture to the viewer"
   },
   "voiceSpeak": {

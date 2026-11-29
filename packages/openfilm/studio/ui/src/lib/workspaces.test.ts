@@ -72,6 +72,19 @@ test('an arrangement gains a block its workbench declares later, keeps one it no
   assert.equal(normalizeLayout(DEFAULT_WORKSPACE, EDIT), DEFAULT_WORKSPACE, 'unchanged: the same object');
 });
 
+test('fixed panel positions ignore saved splits and incompatible sizes while keeping docked panel preferences', () => {
+  const spec = { ...EDIT, fixedLayout: true as const };
+  const old = placed({ ...DEFAULT_WORKSPACE, tree: { axis: 'x', ratio: 0.5, first: { panel: 'timeline' }, second: { panel: 'viewer' } } }, {
+    timeline: { edge: 'left', size: 400 }, inspector: { size: 390 }, layers: { open: true },
+  });
+  const layout = normalizeLayout(old, spec);
+  assert.equal(layout.tree, null);
+  assert.deepEqual(layout.blocks.timeline, DEFAULT_WORKSPACE.blocks.timeline);
+  assert.equal(layout.blocks.inspector!.size, 390);
+  assert.equal(layout.blocks.layers!.open, true);
+  assert.ok(old.tree);
+});
+
 test('the workspace bank holds 24 layouts, and permits renaming or updating at capacity without duplicate names', () => {
   let rows: import('./workspaces.ts').SavedWorkspace[] = [];
   for (let n = 0; n < MAX_WORKSPACES; n++) rows = keepWorkspace(rows, { id: String(n), name: `Layout ${n}`, layout: { ...DEFAULT_WORKSPACE } })!;

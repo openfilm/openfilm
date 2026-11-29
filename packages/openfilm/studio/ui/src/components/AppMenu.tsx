@@ -4,7 +4,7 @@
  *
  * As the account's menu (the sidebar's foot, the account button), it opens as Manus's does, on a card of the account
  * in use (its picture, its name, its @name in the Community, and ⇅), pressed, the accounts signed in on this computer at
- * its side, the one in use ticked, each other switched to with one press, then adding one; under it, their profile in
+ * its side, the one in use ticked, with actions to switch, sign out, or add an account; under it, their profile in
  * the Community, a rounded button the width of the menu, unlike its lines (made there when they have none; their
  * creator studio is reached from it). Then the rest, and signing out of the account in use (the last used other one is
  * used then). What they saved is the Community's (its Saved).
@@ -84,7 +84,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   }, [popup.open, stopTimer]);
   React.useEffect(() => stopTimer, [stopTimer]);
 
-  const items = (inside: HTMLElement | null) => Array.from(inside?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? []);
+  const items = (inside: HTMLElement | null) => Array.from(inside?.querySelectorAll<HTMLElement>(':is([role="menuitem"], [role="menuitemradio"]):not([aria-disabled="true"])') ?? []);
   const focusItem = (row: HTMLElement | undefined) => { row?.focus({ preventScroll: true }); row?.scrollIntoView({ block: 'nearest' }); };
   const focus = (sub = false, last = false) => requestAnimationFrame(() => {
     const rows = items(sub ? flyout.current : panel.current);
@@ -340,11 +340,23 @@ function AccountsList({ onPick, toast }: { onPick: () => void; toast: ReturnType
       {others.map((other) => {
         const page = other.account ? profilesSeen.ownOf(other.account) : null;
         const name = page?.displayName || page?.name || other.profile?.name || other.account || 'OpenFilm';
-        return line(other.account ?? other.id, page?.avatar ?? other.profile?.avatar, name, page?.name, false, async () => {
-          onPick();
-          if (await hook.switchAccount('openfilm', other.id)) toast.show(t('appMenu.switchedTo').replace('{name}', name));
-          else toast.showError(t('appMenu.switchFailed'));
-        }, t('appMenu.switchTo').replace('{name}', name));
+        const signOut = t('appMenu.signOutOf').replace('{name}', name);
+        return (
+          <div key={other.id} className={styles.accountEntry} role="presentation">
+            {line(other.account ?? other.id, page?.avatar ?? other.profile?.avatar, name, page?.name, false, async () => {
+              onPick();
+              if (await hook.switchAccount('openfilm', other.id)) toast.show(t('appMenu.switchedTo').replace('{name}', name));
+              else toast.showError(t('appMenu.switchFailed'));
+            }, t('appMenu.switchTo').replace('{name}', name))}
+            <button type="button" role="menuitem" tabIndex={-1} aria-label={signOut} title={signOut} className={styles.accountSignOut}
+              onClick={async () => {
+                onPick();
+                if (!(await hook.signOutAccount('openfilm', other.id))) toast.showError(t('appMenu.signOutFailed'));
+              }}>
+              <LogOut size={15} aria-hidden />
+            </button>
+          </div>
+        );
       })}
       <div className="of-menu-sep" role="separator" />
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={adding ? 'add-cancel' : 'add'}

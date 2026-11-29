@@ -21,7 +21,7 @@ import { api } from '@/api';
 import { useT } from '@/i18n';
 import { afterPaintIdle } from '@/lib/after-paint-idle';
 import { keyAction } from '@/lib/keymap-store';
-import { useStudioPlugins } from '@/lib/plugins';
+import { useStudioPlugins, useWorkbenchStart } from '@/lib/plugins';
 import { usePluginsOf } from '@/lib/project-plugins';
 import { baseOf, drawnBy, isKept, isWithPage, startOf, useWorkModes, workbenchHere } from '@/lib/work-modes';
 import { arrangementOf, arrangementSpecs } from '@/lib/blocks';
@@ -50,15 +50,17 @@ const sameRecord = (a: Readonly<Record<string, string>>, b: Readonly<Record<stri
  * id once it was read (the kept workbenches are warmed after that); `showError`: the toast's; `rearranging`: whether
  * the page's panels are being rearranged (shell/layout writes it).
  */
-export function useWorkbenchShown(projectId: string, canvasProject: string | undefined, showError: (message: string) => void, rearranging: React.RefObject<boolean>) {
+export function useWorkbenchShown(projectId: string, canvasProject: string | undefined, showError: (message: string) => void, rearranging: React.RefObject<boolean>, hideEditor: boolean) {
   /* each conversation of the app's chat has its own: going to another shows the workbench it was left on */
   const conversation = useShownConversation(projectId);
   const [choice, setChoice] = React.useState(() => ({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null as NewWorkbenchTab }));
   if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null });
   const workModes = useWorkModes(projectId);
   const plugins = usePluginsOf(projectId);
-  /* the one chosen while it is on, else the one a project opens on (its manifest's `start`), else the first on */
-  const nowShown = choice.name != null && workModes.includes(choice.name) ? choice.name : startOf(workModes, plugins);
+  const preferredStart = useWorkbenchStart();
+  const initialWorkbench = startOf(workModes, plugins, preferredStart);
+  /* An existing choice takes precedence over the startup editor. */
+  const nowShown = choice.name != null && workModes.includes(choice.name) ? choice.name : initialWorkbench;
   const noBench = nowShown === null;
   const newWorkbenchTab = noBench ? null : choice.newTab;
   /* the workbench whose element shows it (Motion and Color are the edit's: their manifests' `view`), told to the wiring
@@ -85,7 +87,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   const openNewWorkbenchTab = () => {
     if (rearranging.current) return;
     wiringStore.get()?.pause?.();
-    setChoice(previous => ({ ...previous, newTab: 'active' }));
+    setChoice(previous => ({ ...previous, name: nowShown, newTab: 'active' }));
   };
   const closeNewWorkbenchTab = () => setChoice(previous => ({ ...previous, newTab: null }));
   const pickNewWorkbench = (name: string) => {
@@ -207,6 +209,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
      workbenches in the top bar's order. Not while typing, nor over a dialog */
   const workModeRef = React.useRef<(event: KeyboardEvent) => boolean>(() => false);
   workModeRef.current = (event) => {
+    if (hideEditor) return false;
     const names = benchPlugins.map((p) => p.workbench!);
     const digit = event.altKey && !event.metaKey && !event.ctrlKey && /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
     if (digit) {
@@ -252,7 +255,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   }, [plugins, held, placedNext, amongElements]);
 
   return {
-    conversation, workModes, noBench, surface, showWorkbench, nowShown, showing, keptOpen, away,
+    conversation, workModes, noBench, surface, showWorkbench, nowShown, initialWorkbench, showing, keptOpen, away,
     benchPlugins, pickBench, toggleBench, pluginsRead, held, placed: placedNext, keptNames,
     newWorkbenchTab, openNewWorkbenchTab, closeNewWorkbenchTab, pickNewWorkbench,
     requestFiles, specs, among, amongElements, inPage, surfaceArrangement,

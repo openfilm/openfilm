@@ -339,7 +339,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
       ) : (
       <div className="group/ask flex min-w-0 flex-col gap-1">
       <div className="flex justify-end">
-        <div className="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--chat-message-bg,var(--bg-field))] px-3 py-2">
+        <div className="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--chat-message-bg)] px-3 py-2">
           {/* files brought in are pills in the sentence, with their thumbnails; a message from before that shows
               them in a row of their own */}
           {entry.attachments.length > 0 && !pillPictures && <TurnAttachments items={entry.attachments} />}

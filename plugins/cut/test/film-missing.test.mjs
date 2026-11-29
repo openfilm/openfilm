@@ -175,6 +175,30 @@ test('an outside write refreshes the open timeline and preview even when its fir
   assert.equal(page.url(), original);
 });
 
+test('the viewer shows the transport and film duration while its first frame loads', { timeout: 30_000 }, async (t) => {
+  const release = Promise.withResolvers();
+  try {
+    const { page } = await open(t, 'Loading the first frame', async ({ page }) => {
+      await page.route((url) => url.pathname.endsWith('/card.html'), async (route) => {
+        if (route.request().resourceType() === 'document') await release.promise;
+        await route.continue().catch(() => {});
+      });
+    });
+    const transport = page.locator('[data-project-player]');
+    const timecode = transport.locator('[data-viewer-timecode]');
+    await transport.waitFor({ state: 'visible' });
+    await page.locator('[data-workspace-timeline]').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('[data-film-drawn]').count(), 0);
+    assert.equal(await page.locator('[data-timeline-empty]').count(), 0);
+    assert.equal(await timecode.innerText(), '00:00:00:00 / 00:00:04:00');
+    assert.equal(await transport.getByRole('button', { name: 'Play', exact: true }).isEnabled(), true);
+    const box = await transport.boundingBox();
+    release.resolve();
+    await shown(page).getByRole('heading', { name: 'Before' }).waitFor();
+    assert.deepEqual(await transport.boundingBox(), box);
+  } finally { release.resolve(); }
+});
+
 test('the timeline keeps its displayed revision until the new preview draws', { timeout: 30_000 }, async (t) => {
   const { root, page, api } = await open(t, 'Match the timeline and picture');
   const before = shown(page).getByRole('heading', { name: 'Before' });
@@ -376,17 +400,14 @@ test('film.html deleted for good: the notice stays, the history lists its versio
   assert.equal(new URL(page.url()).pathname, address);
 });
 
-test('a project with no film yet: the edit offers to start one, an empty film shown meanwhile, nothing written until it is', { timeout: 60_000 }, async (t) => {
+test('opening a project with no film yet shows a blank viewer and leaves film.html unwritten', { timeout: 60_000 }, async (t) => {
   /* a project need not have a film (src/project-folder.mjs): this one never had one */
   const { root, page } = await open(t, 'No film yet', async ({ root: folder }) => { await unlink(join(folder, 'film.html')); });
-  const offer = page.locator('[data-film-none]');
-  await offer.waitFor({ state: 'visible', timeout: 10_000 });
-  assert.match(await offer.innerText(), /This project has no film yet/);
-  assert.equal(await notice(page).count(), 0, 'not said to be missing: it never was there');
+  await page.locator('[data-timeline-empty]').waitFor({ state: 'visible' });
   await page.waitForTimeout(1500);
+  const picture = page.locator('[data-viewer-picture]');
+  assert.equal((await picture.innerText()).trim(), '', 'the viewer has no empty-state message');
+  assert.equal(await picture.getByRole('button').count(), 0, 'the viewer has no empty-state action');
+  assert.equal(await notice(page).count(), 0, 'not said to be missing: it never was there');
   assert.equal(existsSync(join(root, 'film.html')), false, 'nothing written by opening it');
-  await page.locator('[data-start-film]').click();
-  await offer.waitFor({ state: 'detached', timeout: 10_000 });
-  assert.deepEqual(readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value, { stage: { w: 1920, h: 1080 }, tracks: [] });
-  assert.equal(await notice(page).count(), 0);
 });

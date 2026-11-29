@@ -96,10 +96,24 @@ test(
       const services = Promise.withResolvers();
       const identity = { source: 'file', env: 'OPENFILM_API_KEY', account: 'editor@example.com', keysUrl: 'https://openfilm.dev/account' };
       const signingIn = { provider: null, error: null, errorFor: null };
-      await page.route((url) => url.pathname === '/api/providers/openfilm/account', (route) => route.fulfill({ json: { account: identity, signingIn } }));
+      const other = { id: 'fixture-other', account: 'other@example.com', profile: { name: 'Other editor', avatar: null } };
+      let others = [other];
+      const accountState = () => ({ providers: [{ id: 'openfilm', name: 'OpenFilm', ...identity, profile: { name: 'Studio editor', avatar: null }, others }], signingIn });
+      const profile = { name: 'fixture-editor', displayName: 'Studio editor', bio: '', avatar: '/fixture-account-avatar.svg', since: '' };
+      await page.route((url) => url.pathname === '/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile } }));
+      await page.route((url) => url.pathname === profile.avatar, (route) => route.fulfill({
+        contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>',
+      }));
+      await page.route((url) => url.pathname === '/api/providers/openfilm/account', (route) => route.fulfill({ json: { account: { ...identity, others }, signingIn } }));
       await page.route((url) => url.pathname === '/api/providers', async (route) => {
         await services.promise;
-        await route.fulfill({ json: { providers: [{ id: 'openfilm', name: 'OpenFilm', ...identity, profile: { name: 'Studio editor', avatar: null } }], signingIn } });
+        await route.fulfill({ json: accountState() });
+      });
+      const otherAccountPath = `/api/providers/openfilm/accounts/${other.id}`;
+      await page.route((url) => url.pathname === otherAccountPath, async (route) => {
+        assert.equal(route.request().method(), 'DELETE');
+        others = [];
+        await route.fulfill({ json: accountState() });
       });
       await page.goto(`${studio.origin}/?key=${studio.key}`);
       /* the window with no project open: its projects page (the Resource center's region), the account in Settings */
@@ -109,10 +123,40 @@ test(
         await page.evaluate(() => window.openAccountSettings());
         const account = page.getByRole('heading', { name: 'Account', exact: true }).locator('..');
         await account.getByText(identity.account).waitFor();
+        const avatar = account.locator(`img[src="${profile.avatar}"]`);
+        await avatar.evaluate((image) => image.decode());
         services.resolve();
         await account.getByText('Studio editor', { exact: true }).waitFor();
-        await page.getByRole('dialog', { name: 'General', exact: true }).getByRole('button', { name: 'Done', exact: true }).click();
+        await account.getByRole('link', { name: 'Manage account' }).waitFor();
+        await account.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+        assert.equal(await account.getByText(other.account, { exact: true }).count(), 0);
+        assert.equal(await account.getByRole('button', { name: 'Add account', exact: true }).count(), 0);
+        const settings = page.getByRole('dialog', { name: 'General', exact: true });
+        assert.equal(await settings.getByText('Auto versions', { exact: true }).count(), 0);
+        assert.equal(await settings.getByRole('link', { name: 'Examples', exact: true }).count(), 0);
+        await settings.getByRole('link', { name: 'GitHub', exact: true }).waitFor();
+        await settings.getByRole('button', { name: 'Done', exact: true }).click();
       } finally { services.resolve(); }
+      const sidebarToggle = page.locator('[data-project-sidebar-trigger]');
+      const accountMenu = page.locator('[data-sidebar-account]');
+      await sidebarToggle.click();
+      await accountMenu.locator(`img[src="${profile.avatar}"]`).waitFor();
+      await accountMenu.click();
+      await page.locator('[data-account-head="switch"]').click();
+      const accounts = page.locator('[data-accounts-menu]');
+      await accounts.getByRole('menuitemradio', { name: 'Other editor' }).waitFor();
+      await accounts.getByRole('menuitem', { name: 'Add account' }).waitFor();
+      const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === otherAccountPath);
+      await accounts.getByRole('menuitem', { name: 'Sign out of Other editor' }).click();
+      assert.ok((await signedOut).ok());
+      await accountMenu.click();
+      await page.locator('[data-account-head="switch"]').click();
+      await accounts.getByRole('menuitemradio', { checked: true, name: 'Studio editor' }).waitFor();
+      assert.equal(await accounts.getByRole('menuitemradio', { name: 'Other editor' }).count(), 0);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      if (await accountMenu.isVisible()) await sidebarToggle.click();
+
       const item = (name) => dialog.getByRole('option', { name, exact: true });
       const chooseView = async (label, mode) => {
         await dialog.getByRole('button', { name: /^(View|查看)( ·|$)/ }).click();
@@ -121,6 +165,10 @@ test(
       };
       const selected = () => dialog.locator('[data-browser-item][aria-selected=true]');
       const surface = dialog.locator('[tabindex="0"][aria-label="Folder contents"]').first();
+      const projectPage = dialog.locator('[data-project-browser]');
+      const search = projectPage.getByRole('searchbox');
+      const currentFolder = projectPage.getByRole('navigation', { name: 'Folder path', exact: true }).locator('[aria-current="page"]');
+      const title = projectPage.getByRole('heading', { level: 1 });
       await item('Alpine launch').waitFor();
       assert.equal(await dialog.getByRole('button', { name: 'Select', exact: true }).count(), 0);
       assert.equal(await dialog.locator('[data-start="new"]').count(), 1, 'new project is the first way to start, at the top');
@@ -132,6 +180,27 @@ test(
       await page.keyboard.press('Escape');
       assert.equal(await selected().count(), 0, 'Escape clears selection first');
       assert.equal(await dialog.isVisible(), true);
+
+      const cardLayout = async (name) => {
+        const card = item(name);
+        const box = await card.boundingBox();
+        const title = await card.getByText(name, { exact: true }).boundingBox();
+        const meta = await card.locator(':scope > :last-child').boundingBox();
+        const more = await card.getByRole('button', { name: 'More', exact: true }).boundingBox();
+        return [title.x - box.x, title.y - box.y, meta.x - box.x, meta.y - box.y, box.x + box.width - more.x, more.y - box.y];
+      };
+      const projectLayout = await cardLayout('Alpine launch');
+      assert.ok((await cardLayout('Clients')).every((offset, i) => Math.abs(offset - projectLayout[i]) < 1),
+        'folder and project cards align their titles, metadata, and menus');
+      await item('Clients').click();
+      assert.equal(await item('Clients').getAttribute('aria-selected'), 'true');
+      assert.equal(await item('Campaigns').count(), 0, 'one click selects a folder without opening it');
+      await item('Clients').getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Move to folder', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await item('Clients').press('Enter');
+      await item('Campaigns').waitFor();
+      await dialog.getByRole('navigation', { name: 'Folder path', exact: true }).getByRole('button', { name: 'Projects', exact: true }).click();
 
       await chooseView('Details', 'list');
       await dialog.getByRole('button', { name: 'Name', exact: true }).click();
@@ -184,6 +253,12 @@ test(
       await page.getByRole('button', { name: 'Forward', exact: true }).click();
       await item('Campaigns').dblclick();
       await item('Field notes').waitFor();
+      await search.fill('no such project');
+      assert.equal(await projectPage.getByRole('option').count(), 0);
+      assert.equal(await title.textContent(), 'Campaigns');
+      assert.equal(await currentFolder.textContent(), 'Campaigns');
+      await search.press('Escape');
+      await item('Field notes').waitFor();
       /* one level up: the folder before it on the path */
       await dialog.getByRole('navigation', { name: 'Folder path', exact: true }).getByRole('button', { name: 'Clients', exact: true }).click();
       await item('Campaigns').waitFor();
@@ -193,7 +268,7 @@ test(
         .click();
 
       await item('Clients').click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Move to…', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Move to folder', exact: true }).click();
       const folderPicker = page.getByRole('dialog', { name: 'Move “Clients”', exact: true });
       await folderPicker.getByRole('treeitem', { name: 'Archive', exact: true }).waitFor();
       assert.equal(await folderPicker.getByRole('treeitem', { name: 'Campaigns', exact: true }).count(), 0);
@@ -202,6 +277,14 @@ test(
       await item('Brand story final').click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Move to folder', exact: true }).click();
       const projectPicker = page.getByRole('dialog', { name: 'Move “Brand story final”', exact: true });
+      const rootRow = projectPicker.getByRole('treeitem', { name: /^Projects\b/ });
+      const rootIcon = rootRow.locator('svg.lucide-folders');
+      await rootIcon.waitFor();
+      const root = await rootRow.boundingBox();
+      const glyph = await rootIcon.boundingBox();
+      const child = await projectPicker.getByRole('treeitem', { name: 'Archive', exact: true }).locator('svg').boundingBox();
+      assert.ok(glyph.x - root.x < 12, 'the root icon aligns to the start of its row');
+      assert.ok(child.x - glyph.x > 16, 'the first folder is nested one level below Projects');
       const moved = page.waitForResponse((r) => r.url().endsWith(`/api/projects/${projects[1].id}/folder`) && r.request().method() === 'PUT');
       await projectPicker.getByRole('treeitem', { name: 'Archive', exact: true }).dblclick();
       assert.ok((await moved).ok());
@@ -220,11 +303,18 @@ test(
         projects[0].id,
       );
       assert.equal((await api('projects')).projects.find((p) => p.id === projects[0].id).folderId, clients.id);
-      await dialog.getByRole('searchbox').fill('Field');
+      const searchTop = (await search.boundingBox()).y;
+      await search.fill('Field');
       await item('Field notes').waitFor();
-      await dialog.getByRole('searchbox').fill('Campaign');
+      assert.equal(await projectPage.getByRole('option').count(), 1);
+      assert.equal(await title.textContent(), 'Projects');
+      assert.equal(await currentFolder.textContent(), 'Projects');
+      assert.equal(await projectPage.getAttribute('data-icon-size'), 'list');
+      assert.equal((await search.boundingBox()).y, searchTop);
+      await search.fill('Campaign');
       await item('Campaigns').waitFor();
-      await dialog.getByRole('searchbox').fill('');
+      await search.fill('');
+      await item('Archive').waitFor();
 
       // Empty-space marquee selects intersecting rows, and clearing it keeps the window open.
       const first = await item('Archive').boundingBox();

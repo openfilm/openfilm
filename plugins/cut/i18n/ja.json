@@ -918,6 +918,13 @@
     "filterAmount": "強さ",
     "filterNone": "なし",
     "filterRemove": "フィルターを外す",
+    "lutImport": "LUT を読み込む…",
+    "lutImporting": "読み込み中…",
+    "lutRemove": "LUT を削除",
+    "lutMixed": "複数の LUT",
+    "lutInvalid": "有効な .cube LUT ファイルを選択してください。",
+    "lutTooLarge": ".cube ファイルは 96 MB 以下にしてください。",
+    "lutClipChanged": "LUT の適用中に選択したクリップが変更されました。もう一度お試しください。",
     "fit": "画像をボックスにどう収めるか",
     "fitContain": "収める",
     "fitCover": "埋める",
@@ -1221,7 +1228,6 @@
     "filmEmptyHint": "メディアをタイムラインにドラッグして映像を作り始めるか、エージェントに作成を頼んでください。",
     "filmMissing": "film.html が見つかりません。書き直されている途中かもしれません。通常は自動で戻ります。戻らない場合は、バージョン履歴またはエージェントのターン前の状態から復元してください。",
     "filmNotReady": "ビデオはまだ準備できていません",
-    "noFilmYet": "このプロジェクトにはまだフィルムがありません。タイムラインに素材を置くと始まります。空のまま始めることもできます。",
     "previewDetails": "詳細",
     "previewMissing": "メディアが見つかりません：{file}",
     "previewPrepareFailed": "このクリップはここで再生できません：{reason}",
@@ -1230,7 +1236,6 @@
     "previewPreparingWhy": "このブラウザは {file} をデコードできないため、Studio が再生できるコピーを作成しています。書き出しには元の素材を使います。",
     "previewPrevious": "最後に表示できたバージョンを表示中",
     "previewStageMount": "最初のフレームを描画中",
-    "startFilm": "フィルムを始める",
     "ungraded": "元の映像（補正なし）"
   },
   "projectMenu": {
@@ -1651,8 +1656,9 @@
     "ratioOriginal": "オリジナル",
     "ratioPhone": "5.8 インチ",
     "speed": "再生速度",
-    "stats": "{fps} フレーム/秒 · 遅延 {late}",
-    "statsRendered": "レンダリングから再生",
+    "stats": "{fps} フレーム/秒 · 新規フレームなし {late} 回/秒",
+    "statsRendered": "レンダリング済み映像を再生",
+    "statsLive": "リアルタイム再生",
     "zoomFit": "画面をビューアに合わせる"
   },
   "voiceSpeak": {

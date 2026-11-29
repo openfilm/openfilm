@@ -8,8 +8,8 @@
  *                       null: the project as it is now)
  *   settings            the plugin's own page of Settings (its groups: SettingsGroup, SettingsItem from
  *                       openfilm/studio/ui), drawn on the page of the plugin that gave it, or of each plugin that
- *                       requires the library that gave it (the film library's playback, on Cut's page), above the
- *                       plugin's keys
+ *                       requires the library that gave it (the film library's playback, on Cut's page)
+ *   settings.developer  the same contribution in the plugin's Developer settings page
  *   drawer.captions     the library drawer's captions pane, filled with what the shown workbench gives it (the frame's
  *                       `captions`), and `drawer.covers`, its covers pane (the frame's `covers`)
  *   library.textSample  a text look's sample, as a Library item of the text kind shows it
@@ -25,10 +25,16 @@
  */
 import React from 'react';
 
+type SettingsPart = React.ComponentType & {
+  /** Translation paths for the labels and descriptions this part adds to settings search. */
+  searchPhrases?: readonly string[];
+};
+
 /** What each place takes. */
 export interface Parts {
   'history.preview': React.ComponentType<{ projectId: string; commit: string | null }>;
-  'settings': React.ComponentType;
+  'settings': SettingsPart;
+  'settings.developer': SettingsPart;
   'drawer.captions': React.ComponentType<{ actions: unknown; source: string }>;
   'drawer.covers': React.ComponentType<{ actions: unknown; category: 'cover' | 'coverPicture'; line: string }>;
   'library.textSample': React.ComponentType<{ vars?: Record<string, string>; lang: string; words?: string; /** a text motion's variables, played on the words while `playing` */ moving?: Record<string, string>; playing?: boolean }>;

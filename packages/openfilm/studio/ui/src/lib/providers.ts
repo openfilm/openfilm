@@ -319,8 +319,8 @@ export interface ProvidersHook {
   cancelSignIn: (id: string) => Promise<void>;
   /** another account signed in here (OtherAccount's id) used from now on; resolves whether it is */
   switchAccount: (id: string, account: string) => Promise<boolean>;
-  /** signed out of another account signed in here, the one in use staying */
-  signOutAccount: (id: string, account: string) => Promise<void>;
+  /** sign out of another account and report whether it succeeded */
+  signOutAccount: (id: string, account: string) => Promise<boolean>;
   /** who makes that kind of media: a provider id with its model, or '' (none) */
   choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
   /** a service installed (the Community's Install: it is the person's), or uninstalled (no longer theirs, its key forgotten) */
@@ -392,7 +392,7 @@ export function useProviders(): ProvidersHook {
     useEnvKey: (id) => change(id, `/${encodeURIComponent(id)}/key`, { method: 'PUT', json: { env: true } }),
     signIn: async (id, options) => { await change(id, `/${encodeURIComponent(id)}/sign-in`, { method: 'POST', ...(options?.add ? { json: { add: true } } : {}) }); },
     switchAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}/use`, { method: 'POST' }),
-    signOutAccount: async (id, account) => { await change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }); },
+    signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
     cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
     choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
     install: (id) => change(id, `/${encodeURIComponent(id)}/install`, { method: 'PUT' }),

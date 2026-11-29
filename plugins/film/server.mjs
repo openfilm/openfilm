@@ -62,6 +62,7 @@ import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { readMarkers, writeMarkers } from './markers.mjs';
+import { designedCoverFrame } from './server/pageframes.mjs';
 
 export { history } from './history.mjs';
 export { watch } from './watch.mjs';
@@ -133,6 +134,19 @@ export const notes = { for: noteFor, said: noteSaid };
 const drawRefused = (e) => {
   throw new HttpError(e instanceof PageFrameError ? 404 : 422, String(/** @type {Error} */ (e)?.message ?? e));
 };
+
+/** The cover selected in the editor, at the revision of its design. @param {string} root */
+export async function projectCover(root) {
+  const covers = await listCovers(root);
+  if (!covers.length) return null;
+  const main = await mainCover(root, covers);
+  const cover = covers.find((c) => c.folder === main);
+  if (!cover) return null;
+  return {
+    version: `${cover.folder}:${cover.changed}`,
+    draw: (/** @type {string} */ folder) => designedCoverFrame(root, folder, `${cover.folder}/${FILM_FILE}`),
+  };
+}
 
 /**
  * The picture on the project's card when it has no cover of its own (plugin-hooks.mjs `poster`): the film's middle
@@ -282,12 +296,12 @@ const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 export default (studio) => {
   const root = async (/** @type {string} */ id) => (await studio.project(id)).path;
   /** A cover's route: its refusals (covers.mjs CoverFilmError) as the HTTP errors they are. */
-  const cover = (/** @type {(at: string, ask: CoverAsk) => Promise<unknown>} */ answer) =>
+  const cover = (/** @type {(at: string, ask: CoverAsk, id: string) => Promise<unknown>} */ answer) =>
     /** @type {import('openfilm/plugin-server').PluginHandler} */ (async ({ req, params }) => {
       const at = await root(params.project);
       const ask = /** @type {CoverAsk} */ (await studio.readJson(req));
       try {
-        return await answer(at, ask);
+        return await answer(at, ask, params.project);
       } catch (e) {
         if (e instanceof CoverFilmError) throw new studio.HttpError(e.status, e.message);
         throw e;
@@ -574,10 +588,22 @@ export default (studio) => {
     'POST /projects/:project/covers/frame': cover(async (at, ask) => ({ clip: await coverFrame(at, ask.folder, ask.at, ask.still) })),
     'POST /projects/:project/covers/look': cover(async (at, ask) => ({ clip: await coverLook(at, ask.folder, ask.look) })),
     'POST /projects/:project/covers/picture': cover(async (at, ask) => ({ clip: await coverPicture(at, ask.folder, ask) })),
-    'POST /projects/:project/covers/main': cover(async (at, ask) => ({ main: await setMainCover(at, ask.folder) })),
+    'POST /projects/:project/covers/main': cover(async (at, ask, id) => {
+      const main = await setMainCover(at, ask.folder);
+      studio.projectCoverChanged(id);
+      return { main };
+    }),
     /* a design cancelled: a cover put back as it was, one made in it taken away */
-    'POST /projects/:project/covers/restore': cover(async (at, ask) => { await restoreCover(at, ask.folder, ask.text); return {}; }),
-    'POST /projects/:project/covers/discard': cover(async (at, ask) => { await discardCover(at, ask.folder); return {}; }),
+    'POST /projects/:project/covers/restore': cover(async (at, ask, id) => {
+      await restoreCover(at, ask.folder, ask.text);
+      studio.projectCoverChanged(id);
+      return {};
+    }),
+    'POST /projects/:project/covers/discard': cover(async (at, ask, id) => {
+      await discardCover(at, ask.folder);
+      studio.projectCoverChanged(id);
+      return {};
+    }),
     'POST /projects/:project/covers/draw': cover(async (at, ask) => {
       const folders = Array.isArray(ask.folders) ? ask.folders : [];
       /* into the folder a video was exported to with them (`~` the home folder), else the exports folder */

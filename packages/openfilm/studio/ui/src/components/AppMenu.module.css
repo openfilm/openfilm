@@ -9,9 +9,9 @@
 .communityGroup + .communityGroup { margin-top:18px; }
 .groupLabel { margin-bottom:9px; color:var(--menu-muted); font-size:var(--menu-font-small); line-height:18px; }
 .logos { display:flex; align-items:center; isolation:isolate; padding-left:1px; }
-.logo { position:relative; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:34px; height:34px; border:2px solid var(--menu-bg); border-radius:50%; outline:none; background:color-mix(in srgb,var(--text) 8%,var(--menu-bg)); color:var(--text-muted); box-shadow:0 0 0 1px var(--border); transition:color .12s ease,background-color .12s ease,transform .12s ease; }
+.logo { position:relative; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:34px; height:34px; border:2px solid var(--menu-bg); border-radius:50%; outline:none; background:color-mix(in srgb,var(--menu-text) 6%,var(--menu-bg)); color:var(--menu-text); box-shadow:0 0 0 1px var(--border); transition:background-color .12s ease,transform .12s ease; }
 .logo + .logo { margin-left:-5px; }
-.logo:hover,.logo:focus-visible { z-index:2; color:var(--text); background:color-mix(in srgb,var(--text) 15%,var(--menu-bg)); transform:translateY(-2px); }
+.logo:hover,.logo:focus-visible { z-index:2; background:color-mix(in srgb,var(--menu-text) 12%,var(--menu-bg)); transform:translateY(-2px); }
 .logo:focus-visible { box-shadow:0 0 0 1px var(--accent); }
 @keyframes appear { from { opacity:0; } to { opacity:1; } }
 @media (prefers-reduced-motion: reduce) { .menu,.flyout { animation:none; } .logo { transition:none; } .logo:hover,.logo:focus-visible { transform:none; } }
@@ -72,3 +72,7 @@
 .accountsFlyout { --menu-sep-margin: 5px 8px 5px 6px; }
 .accountRow { composes: of-menu-item from global; height: auto; min-height: 46px; gap: 10px; padding-block: 6px; padding-inline: 8px 10px; }
 .accountTick { flex: none; width: 16px; height: 16px; color: var(--text); }
+.accountEntry { display: flex; align-items: center; gap: 2px; }
+.accountEntry .accountRow { flex: 1; min-width: 0; }
+.accountSignOut { composes: of-menu-item from global; justify-content: center; flex: none; width: 30px; height: 30px; padding: 0; color: var(--menu-muted); }
+.accountSignOut:hover, .accountSignOut:focus-visible { color: var(--text); }

@@ -109,13 +109,12 @@ export interface Wiring {
    * before the workbench switch. `menu`: a menu of its own that pops up at the pointer, kept in the bar (a right click
    * on it is quiet, as on the bar). Both are drawn in the shell's React root, so nothing in them reads a context of the
    * workbench's; each is the same one until what it shows changes. `about`: what the workbench knows of the project,
-   * said on the project's card (ProjectAbout). `coverFromFrame`: make the picture shown the project's cover.
+   * said on the project's card (ProjectAbout).
    */
   topBar?: {
     tools: React.ReactNode;
     menu: React.ReactNode;
     about: import('@/components/ProjectCard').ProjectAbout;
-    coverFromFrame: () => void;
   };
   /**
    * How the workbench's own blocks are drawn where the panels are docked (lib/workspace-preview BlockSizer): the

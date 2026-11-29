@@ -11,6 +11,7 @@
  */
 import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'openfilm/studio-ui/lib/host.ts';
+import { typedAddress } from '../src/browser-policy.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
 import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
@@ -29,7 +30,7 @@ interface Native {
   /* the connectors (src/connectors.mjs) */
   connectors: NonNullable<StudioHost['connectors']>;
   /* the window's tabs (src/tabs.mjs) */
-  conversations: Pick<NonNullable<StudioHost['conversations']>, 'list'> & {
+  conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
     open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
     onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
@@ -55,7 +56,7 @@ interface Native {
   onOpenLink(listener: Listener<{ kind: 'community'; uid: string }>): Stop;
   onStudioBrowser(listener: Listener<unknown>): Stop;
   /* the browser (src/browser.mjs): an agent drives a tab of this page's project (src/browser-door.mjs) */
-  browser?: { onShow?(listener: Listener<{ projectId: string }>): Stop };
+  browser?: { open(text: string): Promise<string | null>; onShow?(listener: Listener<{ projectId: string }>): Stop };
   onFfmpeg(listener: Listener<unknown>): Stop;
   onUpdate(listener: Listener<unknown>): Stop;
   restartToUpdate(): Promise<{ ok: boolean; error?: string }>;
@@ -109,12 +110,13 @@ function place() {
      folder of its own (chat/src/components/HomeChat). A page that showed a project and left it keeps that project's
      chat mounted, hidden, while the projects cover it */
   column.hidden = !layout.open || (!onProject() && project.get() !== null);
+  const topAssetsHeight = layout.libraryDock === 'top' && assets.open ? assetsTop : 0;
   column.style.width = `${shownWidth()}px`;
-  column.style.top = `${(workspaceBounds?.top ?? TOP_BAR) + (layout.libraryDock === 'top' && assets.open && !workspaceBounds ? assetsTop : 0)}px`;
+  column.style.top = `${(workspaceBounds?.top ?? TOP_BAR) + topAssetsHeight}px`;
   column.style.left = workspaceBounds ? `${workspaceBounds.left}px` : layout.side === 'left' ? `${workspaceLeft}px` : 'auto';
   column.style.right = workspaceBounds ? 'auto' : layout.side === 'right' ? '0px' : 'auto';
   column.style.bottom = workspaceBounds ? 'auto' : '0px';
-  column.style.height = workspaceBounds ? `${workspaceBounds.height}px` : 'auto';
+  column.style.height = workspaceBounds ? `${Math.max(0, workspaceBounds.height - topAssetsHeight)}px` : 'auto';
   column.toggleAttribute('data-workspace-bounds', workspaceBounds !== null);
   column.dataset.side = layout.side;
   /* the column never moves or resizes for the assets: the chat shows only its composer then, and the rest of the
@@ -374,6 +376,7 @@ export const host: StudioHost = {
       const current = conversationList.get();
       return current?.projectId === id ? current : native.conversations.list(id);
     },
+    listMany: native.conversations.listMany,
     open: async (id, sessionId) => {
       if (id !== projectId()) return native.conversations.open(id, sessionId);
       selectConversation({ projectId: id, sessionId });
@@ -421,6 +424,13 @@ export const host: StudioHost = {
     native.browser?.onShow?.((shown) => { if (typeof shown?.projectId === 'string') command?.({ type: 'show-workbench', projectId: shown.projectId, workbench: 'browser' }); });
   },
   settings: { onOpen: (listener) => native.onOpenSettings(listener) },
+  ...(native.browser ? { browser: {
+    address: (text: string) => {
+      const address = typedAddress(text, { search: () => '' });
+      return address && /^https?:\/\//i.test(address) ? address : null;
+    },
+    open: (url: string) => native.browser!.open(url),
+  } } : {}),
   /* read live: Studio may read the panel before or after the kept layout arrives */
   panel: {
     label: 'Chat',
@@ -534,6 +544,7 @@ const ready = hello.then((h) => {
   workbench: workbench.get,
   onWorkbench: workbench.on,
   showWorkbench: (projectId: string, id: string) => command?.({ type: 'show-workbench', projectId, workbench: id }),
+  setEditorHidden: (projectId: string, hidden: boolean) => command?.({ type: 'set-editor-hidden', projectId, hidden }),
   /* a conversation of a project shown in its tab; a new one's first message sent by its chat (the chat at home) */
   openConversation: (projectId: string, sessionId: string | null, message?: string) => native.conversations.open(projectId, sessionId, message),
   onChatOpen: chatOpenSignal.on,

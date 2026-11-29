@@ -146,7 +146,7 @@ export const libraryLookPage = (look: CoverLook): string => libraryUrl(lookPath(
 
 /** A cover drawn small, as its card shows it (drawn again when it changes). */
 export const coverThumb = (projectId: string, cover: CoverInfo, w = 320): string =>
-  `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(`${cover.folder}/film.html`)}&ms=0&w=${w}&v=${Math.round(cover.changed)}`;
+  `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(`${cover.folder}/film.html`)}&ms=0&w=${w}&v=${cover.changed}`;
 
 /** The film drawn at `ms`, small, for the strip a cover's moment is picked from. */
 export const filmThumb = (projectId: string, ms: number, w = 160): string =>

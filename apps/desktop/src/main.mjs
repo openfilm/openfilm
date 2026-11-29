@@ -60,7 +60,7 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** Windows' window buttons over the top bar: the board's color, and the text's */
-const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 36 });
+const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#eeeeee', symbolColor: t === 'dark' ? '#ebebed' : '#1c1c1c', height: 36 });
 
 /* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
    launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
@@ -192,7 +192,7 @@ function placeBrowser(raise = false) {
 }
 
 /** the board Studio's panes sit on (its --bg-app), so the window never flashes another color */
-const BACKGROUND = { light: '#e4e4e8', dark: '#141414' };
+const BACKGROUND = { light: '#ededed', dark: '#141414' };
 
 function focusWindow() {
   if (!win) return;
@@ -953,12 +953,19 @@ async function start() {
     }
     toldChats(projectId, page);
   });
-  tabHandle('desktop:conversations:list', async (_self, { projectId }) => {
-    const project = await navigationProject(projectId);
+  const listConversations = project => {
     const published = publishedChats.get(project.id);
     if (published) return published.list;
     const { sessions, last } = readSessions(project.path);
     return navigationSessions(sessions, last);
+  };
+  tabHandle('desktop:conversations:list', async (_self, { projectId }) => listConversations(await navigationProject(projectId)));
+  tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
+    if (!Array.isArray(projectIds) || !projectIds.length) return {};
+    const requested = new Set(projectIds);
+    const { projects } = await studioApi(ALL_PROJECTS);
+    return Object.fromEntries(projects.filter(project => requested.has(project.id) && !project.missing)
+      .map(project => [project.id, listConversations(project)]));
   });
   /* a conversation changed from a sidebar: by the chat that holds it when its project is open in a tab, else on disk.
      Deleted, it is that alone: its files to the system's trash (chat-store.mjs deleteConversation), it off the list.
@@ -988,6 +995,7 @@ async function start() {
       if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
       const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
       if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
+      toldChats(project.id);
       return true;
     }
     if (change.fork) {
@@ -997,9 +1005,11 @@ async function start() {
       const forked = forkConversation(session, chat.turns, { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, title: change.fork, now });
       for (const entry of forked.turns) saveTurn(project.path, entry);
       saveSessions(project.path, { last: kept.last, sessions: [forked.session, ...kept.sessions] });
+      toldChats(project.id);
       return true;
     }
     saveSessions(project.path, { last: kept.last, sessions: kept.sessions.map(session => session.id === sessionId ? { ...session, ...change } : session) });
+    toldChats(project.id);
     return true;
   });
   /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the

@@ -12,11 +12,10 @@
 
    One set of names, a light and a dark value for each. Components use these names and no colors of their own.
 
-   Neutrals are a cool gray, and color is kept for meaning. Backgrounds, from the bottom up: the app (the window, the
-   top bar and the seams between panes), a panel, what is raised over a panel (cards, menus, popovers, dialogs,
-   tooltips). On any of them: a field (inputs, wells, chips), hover, pressed, and selected. Fields, hover and pressed
-   are translucent, so they read the same on every layer. Text: primary, muted (secondary), faint (hints, placeholders,
-   idle icons). Lines: a hairline and a stronger one.
+   Grayscale surfaces keep color for meaning. The app underlies the panes, the title bar and sidebar share a
+   surface, and the editor, conversation and library use the panel surface. Cards, menus and dialogs use raised
+   surfaces. Translucent field, hover and pressed states work on every layer. Text has primary, muted and faint
+   levels. Frame lines separate the window's regions, dock lines separate the editor's panes, and borders group controls.
 
    The main action is ink: near black in light, near white in dark. One accent, the brand teal, for what is selected,
    current or focused (switches, progress, tabs, the frame on the picture); ok, warn and err for states. The timeline
@@ -64,95 +63,92 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  --bg-app: #e4e4e8;
-  --bg-titlebar: var(--bg-app);
-  --bg-panel: #fbfbfc;
+  --bg-app: #ededed;
+  --bg-titlebar: #eeeeee;
+  --bg-panel: #f8f8f8;
   --bg-raised: #ffffff;
-  /* Settings' sidebar */
-  /* the large windows (components/dialog-chrome): their side a quiet step darker than their page */
-  --dialog-side: #f4f4f6;
+  --bg-overlay: var(--bg-raised);
+  --overlay-line: var(--border-strong);
+  --dialog-side: var(--bg-panel);
   --dialog-main: var(--bg-raised);
-  /* the viewer's pane, round the picture: the panels' own white (rgb 251, 251, 252) */
-  --bg-viewer: #fbfbfc;
-  /* the one-pixel lines between the panes and under the top bar (the board under them showing through) */
-  --dock-line: #d2d2d8;
-  --frame-line: var(--dock-line);
-  --bg-field: rgba(16, 16, 24, 0.055);
-  --bg-hover: rgba(16, 16, 24, 0.05);
-  --bg-pressed: rgba(16, 16, 24, 0.09);
-  --bg-selected: rgba(0, 163, 174, 0.13);
+  --bg-viewer: var(--bg-panel);
+  --dock-line: #dedede;
+  --frame-line: #d7d7d7;
+  --bg-field: rgba(0, 0, 0, 0.055);
+  --bg-hover: rgba(0, 0, 0, 0.045);
+  --bg-pressed: rgba(0, 0, 0, 0.095);
+  --bg-selected: color-mix(in srgb, var(--accent) 12%, transparent);
 
-  --text: #161619;
-  --text-muted: #5d5d63;
-  --text-faint: #8b8b92;
-  --editor-control: #222226;
-  --editor-control-disabled: #a6a6ad;
+  --text: #1c1c1c;
+  --text-muted: #525252;
+  --text-faint: #666666;
+  --editor-control: var(--text);
+  --editor-control-disabled: #a6a6a6;
 
-  --border: rgba(16, 16, 24, 0.085);
-  --border-strong: rgba(16, 16, 24, 0.16);
+  --border: rgba(0, 0, 0, 0.085);
+  --border-strong: rgba(0, 0, 0, 0.16);
 
-  --primary: #161619;
-  --primary-hover: #2e2e33;
+  --primary: var(--text);
+  --primary-hover: #353535;
   --on-primary: #ffffff;
 
-  --accent: #0098a3;
-  --accent-soft: rgba(0, 163, 174, 0.12);
+  --accent: #006b73;
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
   --on-accent: #ffffff;
-  /* a switch turned on: the accent a step quieter, so a page of them does not glare */
-  --switch-on: #26b0ba;
-  /* what is picked among choices (tabs, a rail, a list): the accent's words on the accent's own tint, never a grey
-     that reads as merely pointed at */
-  --bg-picked: rgba(0, 163, 174, 0.14);
-  /* words selected in a field */
-  --text-selection: rgba(0, 163, 174, 0.24);
+  --switch-on: #007d85;
+  --bg-picked: var(--bg-selected);
+  --text-selection: color-mix(in srgb, var(--accent) 24%, transparent);
 
-  --ok: #1f8a4c;
-  --warn: #b25e00;
-  --err: #d1342f;
+  --ok: #176a3b;
+  --warn: #914d05;
+  --err: #b92d28;
 
-  --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.05), 0 1px 3px rgba(16, 16, 24, 0.05);
-  --shadow-lg: 0 12px 32px rgba(16, 16, 24, 0.1), 0 4px 8px rgba(16, 16, 24, 0.05);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.055);
 
-  --menu-bg: #ffffff;
-  --menu-border: #e3e3e6;
-  --menu-hover: rgba(16, 16, 24, 0.055);
-  --menu-line: #e8e8eb;
-  --menu-shadow: 0 4px 14px rgba(16, 16, 24, 0.14);
-  --menu-text: #161619;
-  --menu-muted: #6b6b71;
-  --menu-danger: #d1342f;
+  --menu-bg: var(--bg-raised);
+  --menu-border: #dddddd;
+  --menu-hover: var(--bg-hover);
+  --menu-line: var(--border);
+  --menu-shadow: 0 4px 14px rgba(0, 0, 0, 0.13);
+  --menu-text: var(--text);
+  --menu-muted: var(--text-muted);
+  --menu-danger: var(--err);
   --menu-check: var(--accent);
-  --menu-badge: rgba(16, 16, 24, 0.06);
-  --menu-switch-off: rgba(16, 16, 24, 0.2);
+  --menu-badge: var(--bg-field);
+  --menu-switch-off: rgba(0, 0, 0, 0.26);
   /* the chosen one of a row of choices in a menu (the playback speeds): lifted off the row */
-  --menu-segment: #ffffff;
+  --menu-segment: var(--bg-raised);
   /* the desktop sidebar's lines: pointed at, the one shown, the one shown pointed at; the … on a line while pressed */
-  --nav-hover: rgba(16, 16, 24, 0.05);
-  --nav-selected: rgba(16, 16, 24, 0.09);
-  --nav-selected-hover: rgba(16, 16, 24, 0.13);
-  --nav-action: rgba(16, 16, 24, 0.1);
+  --nav-hover: rgba(0, 0, 0, 0.055);
+  --nav-selected: rgba(0, 0, 0, 0.10);
+  --nav-selected-hover: rgba(0, 0, 0, 0.14);
+  --nav-action: var(--bg-pressed);
 
-  --clip-video: #54789d;
-  --clip-image: #497c93;
-  --clip-page: #7968a8;
-  --clip-text: #b5703d;
-  --clip-sticker: #3d8a5c;
-  --clip-filter: #6a5bbf;
-  --clip-effect: #a8538a;
-  --clip-audio: #318383;
+  --clip-video: #466583;
+  --clip-image: #3b6579;
+  --clip-page: #65558e;
+  --clip-text: #8c542f;
+  --clip-sticker: #326b4a;
+  --clip-filter: #584a9e;
+  --clip-effect: #874873;
+  --clip-audio: #296868;
 
   /* the timeline's own: a well (meters), the playhead and the frame of a picked clip, and waveforms drawn lighter
      over a clip's own color (canvas reads these back from the element) */
-  --tl-lane: #f1f1f3;
+  --tl-lane: #e9e9e9;
   /* the track band, the panel between tracks, and the selected track body */
-  --tl-row: #f7f7f8;
-  --tl-head: var(--tl-row);
+  --tl-row: #f1f1f1;
+  --tl-head: #eeeeee;
   --tl-gap: var(--bg-panel);
-  --tl-row-on: #f3f3f4;
+  --tl-row-on: #e5e5e5;
   --tl-toolbar-divider: var(--border);
-  --tl-empty-drop: #efeff1;
-  --tl-playhead: #161619;
-  --tl-select: #161619;
+  --tl-empty-drop: #eaeaea;
+  --tl-playhead: var(--text);
+  --tl-select: var(--text);
+  --tl-zoom-fill: var(--text-muted);
+  --tl-zoom-rail: #b9b9b9;
+  --tl-clip-detail: rgba(255, 255, 255, 0.83);
   --tl-wave: rgba(255, 255, 255, 0.5);
   --tl-wave-band: rgba(255, 255, 255, 0.4);
   /* the part of a waveform a clip's volume pushes past full scale: it will distort */
@@ -177,7 +173,8 @@
   --bg-titlebar: #202020;
   --bg-panel: #191919;
   --bg-raised: #202020;
-  --chat-message-bg: #252525;
+  --bg-overlay: #252525;
+  --overlay-line: #363636;
   /* large windows use the panel color for the sidebar and the raised color for the page */
   --dialog-side: var(--bg-panel);
   --dialog-main: var(--bg-raised);
@@ -254,6 +251,9 @@
   --tl-empty-drop: #282828;
   --tl-playhead: #ffffff;
   --tl-select: #ffffff;
+  --tl-zoom-fill: var(--text);
+  --tl-zoom-rail: #373737;
+  --tl-clip-detail: rgba(255, 255, 255, 0.55);
   --tl-wave: rgba(255, 255, 255, 0.4);
   --tl-wave-band: rgba(255, 255, 255, 0.32);
   --tl-wave-clip: var(--err);
@@ -507,8 +507,6 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
 
 /* The zoom slider: a narrow rounded thumb, the traveled part lit (`--pos` is set by the component). */
 .tl-zoom {
-  --zoom-fill: #f0f0f0;
-  --zoom-rail: #373737;
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
@@ -518,8 +516,8 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
   border-radius: 999px;
   background: linear-gradient(
     to right,
-    var(--zoom-fill) 0 calc(var(--pos, 0) * 100%),
-    var(--zoom-rail) calc(var(--pos, 0) * 100%) 100%
+    var(--tl-zoom-fill) 0 calc(var(--pos, 0) * 100%),
+    var(--tl-zoom-rail) calc(var(--pos, 0) * 100%) 100%
   );
 }
 .tl-zoom::-webkit-slider-thumb {
@@ -529,7 +527,7 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
   height: 13px;
   margin-top: -5px;
   border-radius: 2px;
-  background: var(--zoom-fill);
+  background: var(--tl-zoom-fill);
   cursor: pointer;
 }
 .tl-zoom::-moz-range-track {
@@ -537,8 +535,8 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
   border-radius: 999px;
   background: linear-gradient(
     to right,
-    var(--zoom-fill) 0 calc(var(--pos, 0) * 100%),
-    var(--zoom-rail) calc(var(--pos, 0) * 100%) 100%
+    var(--tl-zoom-fill) 0 calc(var(--pos, 0) * 100%),
+    var(--tl-zoom-rail) calc(var(--pos, 0) * 100%) 100%
   );
 }
 .tl-zoom::-moz-range-thumb {
@@ -546,7 +544,7 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
   height: 12px;
   border: 0;
   border-radius: 2px;
-  background: var(--zoom-fill);
+  background: var(--tl-zoom-fill);
   cursor: pointer;
 }
 
@@ -654,43 +652,40 @@ html[data-file-drag] iframe { pointer-events: none; }
   z-index: 8;
 }
 
-/* the canvas (components/canvas), drawn as the node canvases people know draw theirs: a near-black board with a fine
-   dot grid; cards one step lighter with a grey line, a light grey line when selected; names in grey above them;
-   floating parts (toolbars, panels, menus) a step darker than the cards with a hairline; chips a white wash; the
-   main button white. A wire is grey, and blue and moving while it is the selected node's. */
+/* The canvas uses the panel surface, with a dot grid and outlined cards. Blue connections highlight the selected node. */
 :root,
 [data-theme='light'] {
-  --cv-bg: #f4f4f5;
-  --cv-dot: #c9c9cd;
-  --cv-card: #ffffff;
-  --cv-card-2: #f1f1f2;
-  --cv-line: #d4d4d8;
-  --cv-line-hover: #b4b4ba;
-  --cv-ring: #5c5c62;
-  --cv-label: #77777d;
-  --cv-ghost: #c4c4c8;
-  --cv-ink: #111113;
-  --cv-ink-2: rgba(17, 17, 19, 0.6);
-  --cv-ink-3: rgba(17, 17, 19, 0.32);
-  --cv-edge: #b4b4ba;
-  --cv-edge-lit: #3b82f6;
-  --cv-float: #ffffff;
+  --cv-bg: var(--bg-panel);
+  --cv-dot: #c5c5c5;
+  --cv-card: var(--bg-raised);
+  --cv-card-2: var(--bg-titlebar);
+  --cv-line: #c7c7c7;
+  --cv-line-hover: #999999;
+  --cv-ring: var(--text-muted);
+  --cv-label: var(--text-faint);
+  --cv-ghost: #b8b8b8;
+  --cv-ink: var(--text);
+  --cv-ink-2: var(--text-muted);
+  --cv-ink-3: var(--text-faint);
+  --cv-edge: #858585;
+  --cv-edge-lit: #2160be;
+  --cv-float: var(--bg-raised);
   /* the band round a floating panel's words that holds its tools: a step away from the panel */
-  --cv-float-deep: #f1f1f2;
-  --cv-float-line: rgba(0, 0, 0, 0.08);
-  --cv-float-hover: rgba(0, 0, 0, 0.05);
-  --cv-chip: rgba(0, 0, 0, 0.05);
-  --cv-on: rgba(0, 0, 0, 0.1);
-  --cv-bar: #ffffff;
-  --cv-bar-line: #e4e4e7;
-  --cv-invert: #111113;
-  --cv-on-invert: #ffffff;
+  --cv-float-deep: var(--bg-titlebar);
+  --cv-float-line: var(--border);
+  --cv-float-hover: var(--bg-hover);
+  --cv-chip: var(--bg-field);
+  --cv-on: var(--bg-pressed);
+  --cv-bar: var(--bg-raised);
+  --cv-bar-line: var(--dock-line);
+  --cv-invert: var(--primary);
+  --cv-on-invert: var(--on-primary);
   --cv-shadow: none;
-  --cv-float-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06), 0 16px 24px -8px rgba(0, 0, 0, 0.1), 0 4px 8px -4px rgba(0, 0, 0, 0.06);
-  --cv-modal: #ffffff;
-  --cv-sheet-back: #f3f3f4;
-  --cv-sheet: #ffffff;
-  --cv-group: rgba(0, 0, 0, 0.08);
+  --cv-float-shadow: inset 0 0 0 1px var(--border), var(--shadow-lg);
+  --cv-modal: var(--bg-overlay);
+  --cv-sheet-back: var(--dialog-side);
+  --cv-sheet: var(--dialog-main);
+  --cv-group: var(--bg-field);
 }
 [data-theme='dark'] {
   /* the board, cards and floating surfaces use the panel color, with groups a step lighter */
@@ -804,7 +799,7 @@ html[data-file-drag] iframe { pointer-events: none; }
 @keyframes cv-ants { to { stroke-dashoffset: -40; } }
 .cv-ants { animation: cv-ants 1.2s linear infinite; }
 /* a node found from what is made from it: a ring flashing once round its card */
-@keyframes cv-flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); } 30% { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.55); } }
+@keyframes cv-flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--cv-edge-lit) 55%, transparent); } }
 .openfilm-canvas .react-flow__node.cv-flash [data-canvas-card] { animation: cv-flash 0.7s ease-out; }
 @keyframes cv-caret { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 .cv-streaming .tiptap > :is(p, h1, h2, h3):last-child::after,

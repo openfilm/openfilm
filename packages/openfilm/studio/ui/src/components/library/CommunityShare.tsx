@@ -652,6 +652,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
             <textarea ref={area} value={w.body} onChange={(e) => set({ body: e.target.value })} maxLength={50_000} rows={14} placeholder={t('tutorial.body')} aria-label={t('tutorial.body')}
               className={`${FIELD} h-auto w-full resize-y py-2 font-mono text-[13px] leading-[20px]`} />
           )}
+          {preview ? null : <p className="text-[13px] text-[var(--text-muted)]">{t('communityHome.guideMediaHint')}</p>}
           <p className="text-[13px] text-[var(--text-faint)]">{t('tutorial.chars').replace('{n}', w.body.trim().length.toLocaleString())} · {t('tutorial.pictures').replace('{n}', String(used.length))}</p>
           <div className="mt-2 flex items-center gap-3">
             {w.cover ? <img src={tutorialsApi.pictureUrl(w.cover)} alt="" className="h-[54px] w-[96px] rounded-[6px] object-cover" /> : <span className="h-[54px] w-[96px] rounded-[6px] bg-[var(--bg-field)]" />}

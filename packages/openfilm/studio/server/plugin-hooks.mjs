@@ -66,6 +66,7 @@
  *   derive(root, ask)     → { json } | { picture, changing } | null   what Studio works out of a media file it knows how
  *                                            to (the film's: a web page's facts and frames, a compound clip's sound),
  *                                            before Studio's own; `ask`: { what, path, folder, folderOf, params, look? }
+ *   projectCover(root)    → { version, draw(folder) } | null   the project's designed cover and its revision
  *   poster(root, folder)  → picture | null | undefined   the project's card when it has no cover of its own (null:
  *                                            being drawn; undefined: nothing to show)
  *   repoint(root, from, to) → number   a file of the project moved from `from` to `to` (a folder: what is in it too):
@@ -208,6 +209,20 @@ export async function fromPlugins(name, home) {
     if (value != null) out.push({ id: p.id, value });
   }
   return out;
+}
+
+/** The designed cover, if a plugin has one for the project. Read the providers once for a list of projects. */
+export async function projectCoverReader() {
+  /** @typedef {{ version: string, draw: (folder: string) => Promise<Buffer | null> }} ProjectCover */
+  const hooks = await fromPlugins('projectCover');
+  return async (/** @type {string} */ root) => {
+    for (const { value } of hooks) {
+      if (typeof value !== 'function') continue;
+      const cover = /** @type {ProjectCover | null} */ (await value(root));
+      if (cover) return cover;
+    }
+    return null;
+  };
 }
 
 /**

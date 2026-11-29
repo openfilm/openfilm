@@ -102,8 +102,9 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   /* the workbench shown, as the top bar names it, and its help when requested */
   const guide = useWorkbenchGuide(nowShown, benchPlugins);
   /* ? (not while typing, nor over another dialog): the help of the editor shown, opened or put away */
-  const guideRef = React.useRef({ guide, none: frame.noBench });
-  guideRef.current = { guide, none: frame.noBench };
+  const guideUnavailable = frame.noBench || frame.editorHidden;
+  const guideRef = React.useRef({ guide, none: guideUnavailable });
+  guideRef.current = { guide, none: guideUnavailable };
   React.useEffect(() => {
     const press = (e: KeyboardEvent) => {
       if (e.key !== '?' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -120,11 +121,24 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   }, []);
   const [renaming, setRenaming] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState('');
-  const history = useHistoryWindow(projectId, { projectName: title, onError: toast.showError, className: TOP_BTN });
+  const picking = frame.newWorkbenchTab === 'active';
+  const history = useHistoryWindow(projectId, { available: nowShown === 'cut' && !picking, projectName: title, onError: toast.showError, className: TOP_BTN });
+  const canvasShown = nowShown === 'canvas' && !picking;
+  const layoutButton = canvasShown ? null : <LayoutMenu frame={frame} className={TOP_BTN} />;
+  const historyButton = history.button;
+  const chat = frame.chat;
+  const fullscreenLabel = t(chat?.open ? 'canvas.editorFullscreen' : 'canvas.exitEditorFullscreen');
+  const fullscreenButton = chat && <Tooltip label={fullscreenLabel} side="bottom">
+    <button type="button" data-editor-fullscreen aria-label={fullscreenLabel} className={TOP_BTN} disabled={layoutEditing} onClick={chat.toggle}>
+      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={chat.open ? 'M14 6h4v4 M6 14v4h4' : 'M14 6v4h4 M6 14h4v4'} />
+      </svg>
+    </button>
+  </Tooltip>;
 
   const startRename = () => { setTitleDraft(title); setRenaming(true); };
   /* the film at the playhead as the projects list will show it: the workbench's to make (none shown: not offered) */
-  const coverFromFrame = bar?.coverFromFrame;
   const renameError = (e: unknown, name: string) =>
     toast.showError(e instanceof ApiError && e.body.code === 'agent-running' ? t('projects.agentRunningRename')
       : e instanceof ApiError && e.body.code === 'export-running' ? t('projects.exportRunningRename')
@@ -162,26 +176,26 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
     facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
-    actions={{ onRename: startRename, onCoverFromFrame: coverFromFrame, onReveal: () => reveal('') }}
+    actions={{ onRename: startRename, onReveal: () => reveal('') }}
     onAll={() => setProjectsOpen(true)} />;
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
   const dialogs = <>
     {history.over}
-    {settingsPlugin ? <PluginSettingsDialog plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
+    {settingsPlugin ? <PluginSettingsDialog key={settingsPlugin.id} plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
   </>;
   if (navigation) {
-    const picking = frame.newWorkbenchTab === 'active';
     return <>
       <DesktopHeader frame={frame} navigation={navigation} menu={bar?.menu}>
         {/* each conversation of the chat its own tabs (lib/workbench-start) */}
-        {nowShown && <DesktopWorkbenchTabs key={`${projectId}:${frame.conversation ?? ''}`} projectId={projectId} conversation={frame.conversation} now={nowShown} plugins={benchPlugins}
+        {nowShown && <DesktopWorkbenchTabs key={`${projectId}:${frame.conversation ?? ''}`} projectId={projectId} conversation={frame.conversation} now={nowShown} initialWorkbench={frame.initialWorkbench} plugins={benchPlugins}
           onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
           onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
         <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
-          {!picking && <LayoutMenu frame={frame} className={TOP_BTN} />}
+          {fullscreenButton}
+          {!picking && layoutButton}
           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
-          {history.button}
+          {historyButton}
           {!picking && <>{bar?.tools}{pluginSettingsButton}<PluginTools /></>}
         </div>
       </DesktopHeader>
@@ -197,7 +211,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       </div>}
       <div aria-hidden className={desktopTabs ? tabStyles.windowSpace : 'shrink-0 self-stretch'} style={{ width: 'var(--titlebar-logo-x)' }} />
       <div className={desktopTabs ? tabStyles.system : 'pointer-events-auto relative flex min-w-0 items-center'}>{appButton}</div>
-      {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} onCoverCurrent={coverFromFrame} />}
+      {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} />}
       <div className="pointer-events-auto relative flex min-w-0 items-center gap-1">
         {/* Studio in a browser is the lite edition (the edit and the canvas): the desktop app, first and in the brand's
             colours, beside OpenFilm's mark; what it adds is said in its dialog */}
@@ -214,10 +228,9 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       </div>
       <div className="min-w-0 flex-1" />
       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
-        {/* how the page's panels are arranged */}
-        <LayoutMenu frame={frame} className={TOP_BTN} />
-        {/* the project's version history, whichever workbench is shown */}
-        {history.button}
+        {fullscreenButton}
+        {layoutButton}
+        {historyButton}
         {/* the workbench's own: for the edit its export (the canvas has its own bars) */}
         {bar?.tools}
         {/* the shown plugin's own settings, beside its buttons */}
@@ -270,6 +283,7 @@ type ProjectFrameState = ReturnType<typeof useProjectFrame>;
 export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar' | 'workspaceLeft' | 'layoutEditing' | 'projectsOpen' | 'setProjectsOpen'
   | 'setLoaded' | 'toast' | 'settingsOpen' | 'setSettingsOpen'> & {
   chat?: Pick<NonNullable<ProjectFrameState['chat']>, 'open'> | null | undefined;
+  editorHidden?: boolean;
   freeGeometry: ProjectFrameState['freeGeometry'] | null;
   workspacePrefs: Pick<ProjectFrameState['workspacePrefs'], 'chatSide'>;
   /** the window's home only: its chat shown alone in the place of the pages (after New chat), not a page */
@@ -436,20 +450,22 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     </Tooltip>
     <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
-  const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined}
+  const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
     {corner}
     {menu}
-    <div data-chat-header className={tabStyles.chatHeader} data-split={chatOpen || undefined} data-joined={chatOpen || undefined}
-      data-edge={chatOpen ? 'inner' : undefined}
-      style={chatOpen ? { width: HOST_PANEL_WIDTH } : undefined}>
-      {/* the conversation's title, its new conversation and its More (…) are the chat's own, drawn into the slot */}
-      {chatOpen && <div className={tabStyles.chatTitle}>
-      <div ref={navigation.setTitleSlot} className={tabStyles.titleSlot} />
-    </div>}
-    </div>
+    {chatOpen && (
+      <div data-chat-header className={tabStyles.chatHeader} data-split data-joined
+        data-edge={frame.editorHidden ? undefined : 'inner'}
+        style={frame.editorHidden ? undefined : { width: HOST_PANEL_WIDTH }}>
+        {/* the conversation's title, its new conversation and its More (…) are the chat's own, drawn into the slot */}
+        <div className={tabStyles.chatTitle}>
+          <div ref={navigation.setTitleSlot} className={tabStyles.titleSlot} />
+        </div>
+      </div>
+    )}
     <div className={tabStyles.editorHeader}>{children}</div>
     {open && <aside id={id} ref={sidebar.drawer} data-project-sidebar data-docked={docked || undefined}
       data-studio-host-panel aria-label={t('projectBrowser.sidebar')} className={tabStyles.sidebar}
@@ -494,13 +510,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
 
 /** The projects window and Settings: over the page, before the library's pane. */
 export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const topBar = useWiring('topBar')?.topBar;
   const { projectId, loaded, failure, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen } = frame;
   /* the desktop window shows the projects as a page right of its sidebar (lib/side-page) */
   const host = useSidePageHost();
   if (!loaded || failure) return null;
   const projects = (
-      <ProjectsPopover coverFromFrame={topBar?.coverFromFrame} open={projectsOpen} currentProjectId={projectId} embedded={Boolean(host)}
+      <ProjectsPopover open={projectsOpen} currentProjectId={projectId} embedded={Boolean(host)}
         onOpen={(id) => {
           if (!studioHost?.tabs || host) setProjectsOpen(false);
           if (id !== projectId) openProject(id);

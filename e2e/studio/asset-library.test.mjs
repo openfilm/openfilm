@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -9,13 +9,11 @@ import { editOwnPack } from '../../packages/openfilm/studio/server/own-packs.mjs
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 
-test('the library drawer: the media’s side is Import, Favorites, Library, Projects, then the packs, the person’s folders not among its lines; a section folds from its whole line; other kinds show their packs; a pack of one’s own deleted goes to the recycle bin', { timeout: (process.env.OPENFILM_BROWSER_TIMEOUT_MS ? 180_000 : 90_000) }, async () => {
+test('the library drawer: the media’s side is Import, Favorites, Library, Projects, then the packs, the person’s folders not among its lines; a section folds from its whole line; other kinds show their packs; deleting a pack sends it to the system trash', { timeout: (process.env.OPENFILM_BROWSER_TIMEOUT_MS ? 180_000 : 90_000) }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-folders-'));
-  const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];
-  const before = new Map([...names, 'TRASH_DIR'].map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
+  const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
+  const before = new Map(names.map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
   for (const name of names) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
-  /* deletes go to OpenFilm's own recycle bin, in the shared home above */
-  delete process.env.OPENFILM_TRASH_DIR;
   let studio, browser;
   try {
     await mkdir(process.env.OPENFILM_SAVED, { recursive: true });
@@ -164,20 +162,18 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     for (let i = 0; i < 50 && added.includes('fixture/city'); i++) await page.waitForTimeout(100);
     assert.deepEqual(added, ['fixture/parks']);
 
-    /* a pack of one's own deleted goes to OpenFilm's recycle bin, and comes back from it */
+    /* A deleted pack goes to the system trash, represented by the test trash directory. */
     await drawer.getByRole('button', { name: 'Media', exact: true }).click();
     await section(pack).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Delete pack (to the Recycle Bin)', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete pack (to the system trash)', exact: true }).click();
     await section(pack).waitFor({ state: 'detached' });
-    assert.equal((await readdir(join(process.env.OPENFILM_SHARED_HOME, 'recycle'))).length, 1);
+    assert.equal(await readFile(join(process.env.OPENFILM_TRASH_DIR, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
+    await assert.rejects(readFile(join(logosDir, 'Dark', 'night.svg')), { code: 'ENOENT' });
     await page.getByRole('button', { name: 'Switch project', exact: true }).click();
     await page.getByRole('button', { name: /All projects/ }).click();
     await page.locator('[data-open-recycle-bin]').click();
     const bin = page.locator('[data-recycle-bin]');
-    await bin.locator(`[data-recycled="${logos.id}"]`).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Restore', exact: true }).click();
     await bin.getByText('The Recycle Bin is empty', { exact: true }).waitFor();
-    assert.ok(await readFile(join(logosDir, 'Dark', 'night.svg'), 'utf8'), 'restored where it was');
     await bin.getByRole('button', { name: 'Back', exact: true }).click();
     await page.locator('[data-open-recycle-bin]').waitFor();
     assert.deepEqual(errors, []);

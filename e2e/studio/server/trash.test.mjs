@@ -7,6 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { moveToTrash } from '../../../packages/openfilm/studio/server/trash.mjs';
+import { recycle } from '../../../packages/openfilm/studio/server/recycle-bin.mjs';
 
 const linuxTrash = (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-linux-trash-'));
@@ -40,6 +41,23 @@ test('concurrent moves of files with the same name keep both files and their ori
   assert.ok(paths.every((path) => !existsSync(path)));
   const originals = names.map((name) => decodeURI(readFileSync(join(info, `${name}.trashinfo`), 'utf8').match(/^Path=(.*)$/m)[1]));
   assert.deepEqual(originals.sort(), paths.sort());
+});
+
+test('deleting media and folders uses the system trash with their original locations', async (t) => {
+  const { root, files, info } = linuxTrash(t);
+  const media = join(root, 'sound.wav');
+  const folder = join(root, 'Covers');
+  writeFileSync(media, 'audio');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'cover.png'), 'image');
+  await recycle(media);
+  await recycle(folder, 'folder');
+  assert.equal(readFileSync(join(files, 'sound.wav'), 'utf8'), 'audio');
+  assert.equal(readFileSync(join(files, 'Covers', 'cover.png'), 'utf8'), 'image');
+  for (const [name, original] of [['sound.wav', media], ['Covers', folder]]) {
+    const record = readFileSync(join(info, `${name}.trashinfo`), 'utf8');
+    assert.equal(decodeURI(record.match(/^Path=(.*)$/m)[1]), original);
+  }
 });
 
 test('an existing trash record is not overwritten even when its file is missing', async (t) => {

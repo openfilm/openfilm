@@ -37,7 +37,7 @@ export interface BlockSpec {
   edge: BlockEdge; size: number | null; open: boolean; min: readonly [number, number]; range: readonly [number, number];
 }
 /** An arrangement's blocks, as declared: one is the main block (`center`). */
-export interface ArrangementSpec { name: WorkspaceMode; blocks: readonly BlockSpec[] }
+export interface ArrangementSpec { name: WorkspaceMode; blocks: readonly BlockSpec[]; fixedLayout?: true }
 export interface SavedWorkspace { id: string; name: string; layout: WorkspaceLayout }
 export const WORKSPACES_KEY = 'openfilm.workspaces.v3';
 export const CURRENT_WORKSPACE_KEY = 'openfilm.workspace.current.v3';
@@ -126,14 +126,16 @@ const leavesOf = (node: DockNode): string[] => ('panel' in node ? [node.panel] :
 export function normalizeLayout(layout: WorkspaceLayout, spec: ArrangementSpec): WorkspaceLayout {
   let blocks: Record<string, BlockPlace> | null = null;
   for (const block of spec.blocks) {
-    const place = layout.blocks[block.key];
+    const previous = layout.blocks[block.key];
+    const place = spec.fixedLayout && previous && previous.edge !== block.edge
+      ? { ...previous, edge: block.edge, size: block.size } : previous;
     const next = !place ? placeOf(block)
       : block.edge === 'center' ? (place.open && place.edge === 'center' ? place : { ...place, open: true, edge: 'center' as const })
         : place.edge === 'center' ? { ...place, edge: block.edge }
           : place.size !== null && (place.size < block.range[0] || place.size > block.range[1]) ? { ...place, size: bound(place.size, block.range[0], block.range[1]) } : place;
-    if (next !== place) (blocks ??= { ...layout.blocks })[block.key] = next;
+    if (next !== previous) (blocks ??= { ...layout.blocks })[block.key] = next;
   }
-  let tree = layout.tree && withoutPage(layout.tree);
+  let tree = spec.fixedLayout ? null : layout.tree && withoutPage(layout.tree);
   if (tree) {
     const leaves = leavesOf(tree);
     const center = centerOf(spec)?.key;

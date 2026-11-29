@@ -1,28 +1,25 @@
 /**
- * OpenFilm's recycle bin in the resource center (studio/server/recycle-bin.mjs): what was deleted in OpenFilm, the last
- * first, with where it was and when; put back, deleted for good, or all of it emptied. Laid out as a file manager's bin
- * is: a list with its columns, picked with a click (⌘/Ctrl adds one, ⇧ a run), a right-click menu, the commands on the
- * bar.
- *
- * In the desktop sidebar's projects page it is a page of the projects (components/SidePage): its title the way back
- * (Projects › Recycle bin), Empty the bin at its right; the search, then what to do with what is picked, on the
- * toolbar; Esc goes back to the projects too.
+ * Deleted projects, with their covers, original locations and deletion dates.
  */
 import React from 'react';
-import { ArrowLeft, ArrowUpDown, ChevronRight, File, Film, Folder, Loader2, Mic, MoreHorizontal, Puzzle, Search, Trash2, Undo2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, ChevronRight, Loader2, MoreHorizontal, Search, Trash2, Undo2, X } from 'lucide-react';
 import { useT } from '@/i18n';
-import { refreshSaved } from '@/lib/saved';
 import { formatFileSize } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { ProjectPoster } from './ProjectPoster';
 import shared from './ProjectsView.module.css';
 import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
 import bin from './RecycleBin.module.css';
 
-interface Recycled { id: string; name: string; from: string; at: string; kind: 'file' | 'folder' | 'project' | 'skill' | 'voice' | 'subject'; size: number }
+interface Recycled { id: string; projectId: string; name: string; from: string; at: string; size: number; coverVersion?: string }
 
-const ICON = { file: File, folder: Folder, project: Film, skill: Puzzle, voice: Mic, subject: UserRound };
 const BIN_VIEW_KEY = 'openfilm.recycle-bin.view';
+
+function RecycledPoster({ item }: { item: Recycled }) {
+  const poster = item.coverVersion ? `/api/recycle/${encodeURIComponent(item.id)}/poster?design=${encodeURIComponent(item.coverVersion)}` : undefined;
+  return <ProjectPoster project={{ id: item.projectId, poster }} />;
+}
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api/recycle${path}`, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -35,7 +32,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
   const t = useT();
   const inPage = useInSidePage();
   /* the desktop page's tools: the order, rows or tiles and their size (kept on this computer), a box being dragged */
-  const [order, setOrder] = React.useState<'deleted' | 'name' | 'size' | 'kind'>('deleted');
+  const [order, setOrder] = React.useState<'deleted' | 'name' | 'size'>('deleted');
   const [layout, setLayoutState] = React.useState<'list' | 'grid'>(() => { try { return localStorage.getItem(BIN_VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; } });
   const setLayout = (next: 'list' | 'grid') => { setLayoutState(next); try { localStorage.setItem(BIN_VIEW_KEY, next); } catch { /* private window */ } };
   const [tileSize, setTileSize] = React.useState<TileSize>('medium');
@@ -65,7 +62,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
   };
   const restore = (ids: string[]) => void run(async () => {
     const { restored } = await call<{ restored: unknown[] }>('/restore', { ids });
-    refreshSaved(); onRestored?.();
+    onRestored?.();
     setNotice(t('recycleBin.restored').replace('{n}', String(restored.length)));
   });
   const pick = (id: string, e: React.MouseEvent | React.KeyboardEvent) => {
@@ -103,7 +100,6 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
             </thead>
             <tbody>
               {shown.map((item) => {
-                const Icon = ICON[item.kind] ?? File;
                 const on = picked.includes(item.id);
                 return (
                   <tr key={item.id} data-recycled={item.name} tabIndex={0} aria-selected={on}
@@ -111,7 +107,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
                     onClick={(e) => pick(item.id, e)}
                     onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(item.id, e); } }}
                     onContextMenu={(e) => { e.preventDefault(); const ids = picked.includes(item.id) ? picked : [item.id]; if (!picked.includes(item.id)) { setPicked([item.id]); anchor.current = item.id; } setMenu({ x: e.clientX, y: e.clientY, items: menuFor(ids) }); }}>
-                    <td className="truncate pl-6"><span className="flex min-w-0 items-center gap-2"><Icon size={15} className="shrink-0 text-[var(--text-muted)]" /><span className="truncate" title={item.name}>{item.name}</span></span></td>
+                    <td className="truncate pl-6"><span className="flex min-w-0 items-center gap-2"><span className={bin.tableCover}><RecycledPoster item={item} /></span><span className="truncate" title={item.name}>{item.name}</span></span></td>
                     <td className="truncate text-[var(--text-muted)]" title={item.from}>{where(item.from)}</td>
                     <td className="truncate text-[var(--text-muted)]">{when(item.at)}</td>
                     <td className="truncate pr-6 text-right tabular-nums text-[var(--text-muted)]">{item.size ? formatFileSize(item.size) : ''}</td>
@@ -132,13 +128,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       onCancel={() => setAsking(null)}
       onConfirm={() => { const ids = asking?.ids ?? null; setAsking(null); void run(() => (ids ? call('/delete', { ids }) : call('/empty', {}))); }} />
   </>;
-  /* the desktop's projects page: the bin as one of its pages, with the way back in its title */
-  /* the desktop's projects page: the bin as one of its pages (the bar's way says where it is, and leads back), with
-     the projects' tools: the search, the order in words, rows or tiles (⌘ + the wheel sizes the tiles). What was
-     deleted in rows grouped by when (today, yesterday, this week, before) while it is in that order; each row or tile
-     with its kind's mark, its name and the folder it came from, its size and how long ago. Picked with a click, ⌘/Ctrl
-     and ⇧ as in a file manager, or a box dragged over the empty room; ⌘A all, Esc none
-     (then back to the projects), Delete for good; Restore under the pointer, the rest on the toolbar and right-click. */
+  /* The desktop page groups projects by deletion date in both the list and grid. */
   if (inPage) {
     const day = 86_400_000;
     const now = new Date();
@@ -146,7 +136,6 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
     const timeOf = (item: Recycled) => { const at = new Date(item.at).getTime(); return Number.isFinite(at) ? at : 0; };
     const ordered = [...shown].sort(order === 'name' ? (a, b) => a.name.localeCompare(b.name)
       : order === 'size' ? (a, b) => b.size - a.size
-      : order === 'kind' ? (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name)
       : (a, b) => timeOf(b) - timeOf(a));
     const groups = order === 'deleted' ? [
       { key: 'today', label: t('recycleBin.today'), from: today },
@@ -173,19 +162,18 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
     };
     const ORDERS = [
       { id: 'deleted', label: t('recycleBin.deletedAt') }, { id: 'name', label: t('recycleBin.name') },
-      { id: 'size', label: t('assetLibrary.size') }, { id: 'kind', label: t('desktopNavigation.libKind') },
+      { id: 'size', label: t('assetLibrary.size') },
     ] as const;
     const restoreOne = (item: Recycled) => (
       <button type="button" className={bin.restore} disabled={busy} onClick={(e) => { e.stopPropagation(); restore([item.id]); }}><Undo2 size={14} strokeWidth={1.9} aria-hidden />{t('recycleBin.restore')}</button>
     );
     const row = (item: Recycled) => {
-      const Icon = ICON[item.kind] ?? File;
       const on = picked.includes(item.id);
       return (
         <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} data-recycled-id={item.id} className={bin.row}
           onClick={(e) => pick(item.id, e)} onContextMenu={(e) => rowMenu(e, item)}
           onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(item.id, e); } }}>
-          <span className={bin.mark} data-kind={item.kind}><Icon size={18} strokeWidth={1.6} aria-hidden /></span>
+          <span className={bin.rowCover}><RecycledPoster item={item} /></span>
           <span className={bin.words}>
             <b title={item.name}>{item.name}</b>
             <span title={item.from}>{t('recycleBin.fromPlace').replace('{where}', shortWhere(item.from))}</span>
@@ -203,14 +191,13 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       );
     };
     const tile = (item: Recycled) => {
-      const Icon = ICON[item.kind] ?? File;
       const on = picked.includes(item.id);
       return (
         <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} data-recycled-id={item.id} className={bin.tile}
           onClick={(e) => pick(item.id, e)} onContextMenu={(e) => rowMenu(e, item)}
           onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(item.id, e); } }}>
-          <span className={bin.face} data-kind={item.kind}>
-            <Icon size={34} strokeWidth={1.3} aria-hidden />
+          <span className={bin.face}>
+            <RecycledPoster item={item} />
             <span className={bin.tileRestore}>{restoreOne(item)}</span>
           </span>
           <b title={item.name}>{item.name}</b>

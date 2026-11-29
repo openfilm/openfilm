@@ -3769,7 +3769,7 @@ export const Timeline = React.memo(function Timeline({
                       {textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title}
                     </span>
                     {width > 64 && !textRow ? (
-                      <span className="shrink-0 text-[10px] leading-none tabular-nums text-white/55">
+                      <span className="shrink-0 text-[10px] leading-none tabular-nums text-[var(--tl-clip-detail)]">
                         {block.noLength ? t('plugin.cut.timeline.noLength') : `${((endMs - startMs) / 1000).toFixed(endMs - startMs < 1000 ? 2 : 1)}s`}
                       </span>
                     ) : null}

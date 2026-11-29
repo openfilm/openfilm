@@ -725,9 +725,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const making = React.useMemo(() => {
     const stale = new Set<string>();
     const unused = new Map<string, number>();
-    /* what each would ask to make now, for what it would cost (its Make button) */
-    const requests = new Map<string, { verb: string; args: Record<string, unknown> }>();
-    if (!nodes.some((n) => n.type === 'make')) return { stale, unused, requests };
+    if (!nodes.some((n) => n.type === 'make')) return { stale, unused };
     const doc = fromFlow(nodes, edges);
     for (const n of doc.nodes) {
       if (!n.make) continue;
@@ -735,9 +733,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       if (inputsChanged(n, inputs)) stale.add(n.id);
       const request = makeRequest(n as MakingNode, inputs, '', choiceOf(providers, n.make, n.via, n.model)?.spec);
       if (request.unused) unused.set(n.id, request.unused);
-      requests.set(n.id, { verb: request.verb, args: request.args });
     }
-    return { stale, unused, requests };
+    return { stale, unused };
   }, [nodes, edges, mediaOf, providers]);
   const makeNow = (id: string): Promise<boolean> => {
     const doc = docNow();
@@ -1606,7 +1603,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     error: (id) => runErrors.get(`${projectId}/${id}`),
     stale: making.stale,
     unused: making.unused,
-    request: (id) => making.requests.get(id) ?? null,
     make: (id) => { void makeNow(id); },
     stop: (id) => leaveRun(projectId, id),
     inputs: (id) => inputViews(now.current.nodes, now.current.edges, id, mediaOf),

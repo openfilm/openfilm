@@ -6,7 +6,7 @@
  * Pure: what a change writes (each clip's style, and the files) is worked out here from the clip's style and the texts
  * of its files; lib/color-files reads and writes them.
  */
-import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
+import { chainOf, IMPORTED_LUTS, isImportedLut, ownLayer, parseCube, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
 import { declared, withDeclarations, withGrade } from '@openfilm/film/page';
 
 export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from 'openfilm/color';
@@ -16,7 +16,7 @@ export type ColorClip = { id: string; style: string | undefined };
 /** A file's text as read: null when it is not there; undefined while it is being read. */
 export type ColorText = (path: string) => string | null | undefined;
 /** What a change writes: each clip's style (null: none left), and the files, whole. */
-export type ColorWrite = { styles: { id: string; style: string | null }[]; files: { path: string; text: string }[] };
+export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null }[]; files: { path: string; text: string }[] };
 /** The library's filter as the inspector puts it on: its id, its name, its grade. */
 export type ColorFilter = { id: string; title: string; grade: FilterGrade };
 
@@ -36,6 +36,43 @@ export function clipFilter(clip: ColorClip): { slug: string; amount: number; url
     if (f) return { ...f, url };
   }
   return null;
+}
+
+/** The screen LUT imported in Cut and applied to this clip. */
+export function clipLut(clip: ColorClip): string | null {
+  return chainOf(clip.style).findLast(isImportedLut) ?? null;
+}
+
+/** The file's display name, without the content hash used to avoid overwriting an earlier import. */
+export const lutName = (path: string): string => path.split('/').pop()!.replace(/-[0-9a-f]{16}(?=\.cube$)/i, '');
+
+/** Validate a cube before it can be applied, and copy it under a stable project-relative name. */
+export async function readLut(file: File): Promise<{ path: string; text: string }> {
+  const bytes = await file.arrayBuffer();
+  const text = new TextDecoder().decode(bytes);
+  for (const op of parseCube(text)) {
+    const finite = op.type === 'matrix' ? op.matrix.every(Number.isFinite) && op.offset.every(Number.isFinite)
+      : (op.type === 'lut1d' || op.type === 'lut3d') && op.values.every(Number.isFinite);
+    if (!finite) throw new Error('Non-finite LUT values or input range');
+  }
+  const hash = globalThis.crypto.subtle
+    ? new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes), 0, 8)
+    : globalThis.crypto.getRandomValues(new Uint8Array(8));
+  const suffix = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const name = Array.from(file.name.slice(0, -5).replace(/[^\p{L}\p{M}\p{N} ._-]+/gu, '-').trim().replace(/^\.+|[. ]+$/g, '')).slice(0, 52).join('') || 'LUT';
+  return { path: `${IMPORTED_LUTS}/${name}-${suffix}.cube`, text };
+}
+
+/** Apply or remove the imported look after the clip's grade and library filter. */
+export function lutWrite(clips: readonly ColorClip[], lut: { path: string; text: string } | null): ColorWrite {
+  const styles = clips.flatMap(({ id, style }) => {
+    const paths = chainOf(style);
+    const next = paths.filter((path) => !isImportedLut(path));
+    if (lut) next.push(lut.path);
+    if (paths.length === next.length && paths.every((path, i) => path === next[i])) return [];
+    return [{ id, style: withChain(style, next), expect: style || null }];
+  });
+  return { files: lut ? [lut] : [], styles };
 }
 
 /** Whether a filter (by its slug) is the library item `id`. */
@@ -161,7 +198,8 @@ export function filterWrite(clips: readonly ColorClip[], text: ColorText, filter
   if (filter && url && text(url) == null) out.files.push({ path: url, text: filterCtf(filter.id, filter.title, filter.grade, amount) });
   const seen = new Set(out.files.map((f) => f.path));
   for (const clip of clips) {
-    const chain = withScreen(chainOf(clip.style), url, (u) => filterOfUrl(u) != null);
+    const paths = chainOf(clip.style);
+    const chain = [...withScreen(paths.filter((path) => !isImportedLut(path)), url, (u) => filterOfUrl(u) != null), ...paths.filter(isImportedLut)];
     for (const f of needed(chain, text, standard)) if (!seen.has(f.path)) { seen.add(f.path); out.files.push(f); }
     const css = declared(clip.style ?? '', 'filter');
     const style = css != null ? withDeclarations(clip.style ?? '', { filter: withGrade(css, null) }) : clip.style;

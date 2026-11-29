@@ -45,8 +45,8 @@ export const isKept = (name: string, plugins: readonly Placed[]): boolean => Boo
 export const isWithPage = (name: string, plugins: readonly Placed[]): boolean => Boolean(pluginOf(drawnBy(name, plugins), plugins)?.start);
 
 /** The workbench a project opens on, of those offered (`modes`, in the person's order): the first that says `start`, else the first. */
-export const startOf = (modes: readonly string[], plugins: readonly Placed[]): string | null =>
-  modes.find((name) => pluginOf(name, plugins)?.start) ?? modes[0] ?? null;
+export const startOf = (modes: readonly string[], plugins: readonly Placed[], preferred?: string | null): string | null =>
+  preferred && modes.includes(preferred) ? preferred : modes.find((name) => pluginOf(name, plugins)?.start) ?? modes[0] ?? null;
 
 /**
  * The workbench whose arrangement is laid out among the panels under what has none there (a workbench kept in a box

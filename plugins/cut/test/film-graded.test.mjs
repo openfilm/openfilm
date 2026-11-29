@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -15,7 +15,7 @@ const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: '
 const SWAP = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${g} ${r}`))).join('\n')}\n`;
 const film = (style) => filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'flat.mp4', at: 0, time: [0, 2], ...(style ? { style } : {}) }] }] });
 
-test('the preview plays a clip graded by a LUT from its graded copy, made while it plays the video as it is', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+test('a clip plays with its existing or imported LUT, and returns to the original picture when the LUT is removed', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-film-graded-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR', 'SKILLS_INDEX'];
   const saved = new Map(names.map((n) => [`OPENFILM_${n}`, process.env[`OPENFILM_${n}`]]));
@@ -68,4 +68,30 @@ test('the preview plays a clip graded by a LUT from its graded copy, made while 
   /* the LUT taken off: the video as it is again */
   await writeFile(join(root, 'film.html'), film(''));
   await until((s) => !s.src.includes('of-grade') && s.rgb[2] > 150 && s.rgb[0] < 70, 'the video as it is');
+
+  const video = page.locator('[data-block-kind="video"]').first();
+  await video.click({ position: { x: 20, y: 10 } });
+  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Adjust', exact: true }).click();
+  const importLut = async (name, data) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Import LUT…', exact: true }).click();
+    await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(data) });
+  };
+  await importLut('Invalid.cube', 'LUT_3D_SIZE 2\n0 0 0\n');
+  await page.getByText('Choose a valid .cube LUT file.').waitFor();
+  assert.equal(await readFile(join(root, 'film.html'), 'utf8'), film(''));
+  await importLut('Swap Red Blue.cube', SWAP);
+  await page.getByText('Swap Red Blue.cube', { exact: true }).waitFor();
+  await until((s) => s.src.includes('of-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'the imported LUT is playing');
+  const imported = /looks\/luts\/Swap Red Blue-[0-9a-f]+\.cube/.exec(await readFile(join(root, 'film.html'), 'utf8'))?.[0];
+  assert.ok(imported);
+  assert.equal(await readFile(join(root, imported), 'utf8'), SWAP);
+
+  await page.getByRole('button', { name: 'Remove LUT', exact: true }).click();
+  await until((s) => !s.src.includes('of-grade') && s.rgb[2] > 150 && s.rgb[0] < 70, 'removing the LUT restores the picture');
+  assert.doesNotMatch(await readFile(join(root, 'film.html'), 'utf8'), /--of-lut/);
+
+  await video.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await until((s) => s.src.includes('of-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'undo restores the imported LUT');
 });

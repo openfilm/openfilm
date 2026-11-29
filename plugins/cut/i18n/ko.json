@@ -918,6 +918,13 @@
     "filterAmount": "강도",
     "filterNone": "없음",
     "filterRemove": "필터 제거",
+    "lutImport": "LUT 가져오기…",
+    "lutImporting": "가져오는 중…",
+    "lutRemove": "LUT 제거",
+    "lutMixed": "여러 LUT",
+    "lutInvalid": "유효한 .cube LUT 파일을 선택하세요.",
+    "lutTooLarge": ".cube 파일은 96 MB 이하여야 합니다.",
+    "lutClipChanged": "LUT를 적용하는 동안 선택한 클립이 변경되었습니다. 다시 시도하세요.",
     "fit": "이미지가 상자를 채우는 방식",
     "fitContain": "맞추기",
     "fitCover": "채우기",
@@ -1221,7 +1228,6 @@
     "filmEmptyHint": "미디어를 타임라인으로 끌어와 영상을 시작하거나, 에이전트에게 만들어 달라고 요청하세요.",
     "filmMissing": "film.html이 없습니다. 다시 쓰는 중일 수 있습니다. 보통은 저절로 돌아옵니다. 돌아오지 않으면 버전 기록에서, 또는 에이전트의 턴 이전 상태로 복원하세요.",
     "filmNotReady": "비디오가 아직 준비되지 않았습니다",
-    "noFilmYet": "이 프로젝트에는 아직 필름이 없습니다. 타임라인에 소재를 올리면 시작되며, 빈 필름으로 시작할 수도 있습니다.",
     "previewDetails": "자세히",
     "previewMissing": "미디어를 찾을 수 없음: {file}",
     "previewPrepareFailed": "이 클립은 여기서 재생할 수 없습니다: {reason}",
@@ -1230,7 +1236,6 @@
     "previewPreparingWhy": "이 브라우저는 {file}을(를) 디코딩할 수 없어 Studio가 재생 가능한 사본을 만들고 있습니다. 내보내기에는 원본을 사용합니다.",
     "previewPrevious": "마지막으로 표시할 수 있었던 버전입니다",
     "previewStageMount": "첫 프레임을 그리는 중",
-    "startFilm": "필름 시작",
     "ungraded": "원본(보정 전)"
   },
   "projectMenu": {
@@ -1651,8 +1656,9 @@
     "ratioOriginal": "원본",
     "ratioPhone": "5.8인치",
     "speed": "재생 속도",
-    "stats": "{fps} 프레임/초 · 지연 {late}",
-    "statsRendered": "렌더링에서 재생",
+    "stats": "{fps} 프레임/초 · 새 프레임 누락 {late}회/초",
+    "statsRendered": "렌더링된 구간 재생",
+    "statsLive": "실시간 재생",
     "zoomFit": "화면을 뷰어에 맞추기"
   },
   "voiceSpeak": {

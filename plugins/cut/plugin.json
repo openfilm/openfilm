@@ -244,6 +244,7 @@
       "workbench": "cut",
       "start": true,
       "web": true,
+      "fixedLayout": true,
       "blocks": [
         {
           "id": "layers",

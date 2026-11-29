@@ -16,6 +16,7 @@ import { open } from '../lib/shared.mjs';
 import { builtInRoot, fetchLibrary, libraryAdded, libraryIndex } from 'openfilm/kernel/server/library';
 import { COVERS } from './compound.mjs';
 import { recycle } from 'openfilm/kernel/server/recycle-bin';
+import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { changeProjectFilm } from './film.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
@@ -77,7 +78,9 @@ export async function listCovers(root) {
     const file = join(root, COVERS, name, FILM_FILE);
     const info = await stat(file).catch(() => null);
     if (!info?.isFile()) continue;
-    const { doc } = readFilmFile(await readFile(file, 'utf8'));
+    const text = await readFile(file, 'utf8').catch(() => null);
+    if (text == null) continue;
+    const { doc } = readFilmFile(text);
     if (!doc) continue;
     covers.push({ folder: `${COVERS}/${name}`, name, stage: doc.stage ?? { w: 1920, h: 1080 }, made: info.birthtimeMs, changed: info.mtimeMs });
   }
@@ -86,23 +89,38 @@ export async function listCovers(root) {
 
 /** Studio's note of the cover the film is shown by (its card, its start): `.openfilm/covers.json`, `{ main: <folder> }`. */
 const mainNote = (/** @type {string} */ root) => join(root, '.openfilm', 'covers.json');
+const readMainNote = (/** @type {string} */ root) => readFile(mainNote(root), 'utf8').then((text) => JSON.parse(text)?.main).catch(() => null);
+
+/** @type {Map<string, Promise<unknown>>} */
+const selectionJobs = new Map();
+/** @template T @param {string} root @param {() => Promise<T>} change */
+function changeSelection(root, change) {
+  const next = (selectionJobs.get(root) ?? Promise.resolve()).then(change);
+  const settled = next.catch(() => {});
+  selectionJobs.set(root, settled);
+  void settled.then(() => { if (selectionJobs.get(root) === settled) selectionJobs.delete(root); });
+  return next;
+}
 
 /**
- * The cover the film is shown by: the one named, else the first made; null when there is none.
+ * The cover confirmed in the editor. Designs that have never been selected are not a project's cover.
  * @param {string} root @param {{ folder: string }[]} covers
  */
 export async function mainCover(root, covers) {
-  const named = await readFile(mainNote(root), 'utf8').then((t) => JSON.parse(t).main, () => null);
-  return covers.find((c) => c.folder === named)?.folder ?? covers[0]?.folder ?? null;
+  if (!covers.length) return null;
+  const named = await readMainNote(root);
+  return covers.find((c) => c.folder === named)?.folder ?? null;
 }
 
 /** The cover the film is shown by, from now on. @param {string} root @param {unknown} folder */
-export async function setMainCover(root, folder) {
-  const { rel, abs } = coverFolder(root, folder);
-  if (!existsSync(join(abs, FILM_FILE))) throw new CoverFilmError('no such cover', 404);
-  await mkdir(join(root, '.openfilm'), { recursive: true });
-  await writeFile(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
-  return rel;
+export function setMainCover(root, folder) {
+  return changeSelection(root, async () => {
+    const { rel, abs } = coverFolder(root, folder);
+    if (!existsSync(join(abs, FILM_FILE))) throw new CoverFilmError('no such cover', 404);
+    await mkdir(join(root, '.openfilm'), { recursive: true });
+    await writeAtomic(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
+    return rel;
+  });
 }
 
 /**
@@ -148,10 +166,19 @@ export async function restoreCover(root, folder, text) {
 }
 
 /** A cover made in a design that was cancelled: to the recycle bin, whole. @param {string} root @param {unknown} folder */
-export async function discardCover(root, folder) {
-  const { abs } = coverFolder(root, folder);
-  if (!existsSync(join(abs, FILM_FILE))) throw new CoverFilmError('no such cover', 404);
-  await recycle(abs, 'folder');
+export function discardCover(root, folder) {
+  return changeSelection(root, async () => {
+    const { rel, abs } = coverFolder(root, folder);
+    if (!existsSync(join(abs, FILM_FILE))) throw new CoverFilmError('no such cover', 404);
+    const selected = await readMainNote(root) === rel;
+    if (selected) await rm(mainNote(root), { force: true });
+    try {
+      await recycle(abs, 'folder');
+    } catch (error) {
+      if (selected && existsSync(join(abs, FILM_FILE))) await writeAtomic(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
+      throw error;
+    }
+  });
 }
 
 /** The pictures made for the film's covers (`assets/image/cover-…`), the newest first: what a cover can go back to. @param {string} root */

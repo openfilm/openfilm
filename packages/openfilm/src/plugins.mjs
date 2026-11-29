@@ -67,7 +67,7 @@ export const pluginSkillDir = (id, skill, dir = pluginsDir()) => join(dir, id, '
 const WORKBENCH = NAME;
 
 /**
- * @typedef {{ start?: true, view?: string, kept?: true, web?: true }} Placing
+ * @typedef {{ start?: true, view?: string, kept?: true, web?: true, fixedLayout?: true }} Placing
  *   where Studio's page has a workbench, as its manifest says (each optional; without any, it is laid out among the
  *   page's panels in its blocks once it is first shown, or takes the panes' place whole without blocks): `start`, a
  *   project opens on it when none was chosen there (the first on that says so, in the person's order; else the first
@@ -100,6 +100,7 @@ export function placingOf(raw) {
   if (typeof raw.view === 'string' && WORKBENCH.test(raw.view) && raw.view !== raw.workbench) out.view = raw.view;
   if (raw.kept === true) out.kept = true;
   if (raw.web === true) out.web = true;
+  if (raw.fixedLayout === true) out.fixedLayout = true;
   return out;
 }
 
@@ -348,7 +349,7 @@ function readPlugin(dir, id) {
   if (raw.library === true && !soon) {
     plugin.library = true;
     delete plugin.workbench; delete plugin.blocks; delete plugin.tab; delete plugin.opens;
-    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web;
+    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web; delete plugin.fixedLayout;
     plugin.on = false;
   }
   return plugin;
@@ -450,13 +451,26 @@ export function removePlugin(id, home) {
  */
 export const workbenchOrder = (home) => orderOf(sharedPref('workbenchOrder', home));
 
-/** An order as kept: ids only, each once. @param {unknown} raw @returns {string[]} */
-const orderOf = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9./_-]{0,127}$/i.test(id)))].slice(0, 200) : []);
+const workbenchId = (/** @type {unknown} */ id) => typeof id === 'string' && /^[a-z0-9][a-z0-9./_-]{0,127}$/i.test(id);
+/** An order as kept, with the former Edit id carried over to Cut. @param {unknown} raw @returns {string[]} */
+const orderOf = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter(workbenchId).map((id) => id === 'edit' ? 'cut' : id))].slice(0, 200) : []);
 
 /** Keep the order the person put the workbenches in. Throws for what is no list. @param {unknown} ids @param {string} [home] */
 export function setWorkbenchOrder(ids, home) {
   if (!Array.isArray(ids)) throw new Error('order: a list of ids');
   setSharedPref('workbenchOrder', orderOf(ids), home);
+}
+
+/** The editor to open when a project has no remembered choice. Null follows the plugin defaults. @param {string} [home] */
+export function workbenchStart(home) {
+  const name = sharedPref('workbenchStart', home);
+  return workbenchId(name) ? name : null;
+}
+
+/** @param {unknown} name @param {string} [home] */
+export function setWorkbenchStart(name, home) {
+  if (name !== null && !workbenchId(name)) throw new Error('start: an editor id or null');
+  setSharedPref('workbenchStart', name, home);
 }
 
 /**

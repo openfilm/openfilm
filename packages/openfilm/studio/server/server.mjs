@@ -54,12 +54,12 @@ import { createWatchers } from './watch.mjs';
 import { projectMissing } from './project-presence.mjs';
 import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
-import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
+import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, projectCoverReader, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
 import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
-import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, workbenchOrder } from '../../src/plugins.mjs';
+import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
 import { createReconnector, missingMedia, reconnect } from './media-reconnect.mjs';
 import { clearProjectCache, storage, sweepProjectCopies } from './storage.mjs';
 import { chooseStorage } from './saved-location.mjs';
@@ -71,7 +71,7 @@ import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeS
 import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { isProjectFolder, namesPath, outerProject, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
-import { binDelete, binList, binRestore, recycle } from './recycle-bin.mjs';
+import { binDelete, binList, binProject, binRestore, recycle } from './recycle-bin.mjs';
 import { allowProjectSkill, appIconIn, revocationOf, revokedNow, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
 import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
@@ -111,6 +111,16 @@ const PAGES_BACK_MS = 3000;
 const HOMEPAGE = (() => { try { return String(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).homepage ?? ''); } catch { return ''; } })();
 /** Where the desktop app's installers are (product.json `desktop.updates`): empty in a build from source. */
 const DESKTOP_FILES = (() => { try { return String(JSON.parse(readFileSync(new URL('../../product.json', import.meta.url), 'utf8')).desktop?.updates ?? '').replace(/\/+$/, ''); } catch { return ''; } })();
+
+/** The card retries a poster that is still being drawn. @param {Res} res @param {Buffer | null} picture @param {string} cache */
+function sendPoster(res, picture, cache) {
+  if (!picture) {
+    res.writeHead(503, { 'retry-after': '5', 'cache-control': 'no-store', 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'the poster is being drawn; ask again in a few seconds', code: 'drawing' }));
+  }
+  res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': cache, 'content-length': picture.length });
+  return res.end(picture);
+}
 
 /**
  * The desktop app's installer for a system and chip, as the release publishes it, or null: an unknown system or chip,
@@ -202,7 +212,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
      (their page sources, pages.mjs), read again */
   let pagesTold = () => {};
   const pluginsTurned = () => { void followAgain(); pagesTold(); };
-  /* every change of an open project's folder: a version once it rests, when the person asked for that */
   const watchers = createWatchers({ follows: () => follows, onChange: (root, e) => {
     if (e.type === 'files' || (e.type === 'followed' && !e.missing)) autoVersions.changed(root);
     if (e.type === 'files') mediaIndex.soon(root);
@@ -229,6 +238,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /* the routes OpenFilm's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */
   const pluginServers = createPluginServers({
     emit: (root, event) => watchers.emit(root, event), exampleFolder: exampleFolderHere,
+    projectCoverChanged: (projectId) => toPages({ type: 'project-cover', projectId }),
     translator: (root) => subtitleTranslator(root, { askAgent }), transcriber: subtitleTranscriber,
     folderOf: (project) => pages.folderUrl(project), open: openFile,
   });
@@ -253,14 +263,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
      canvas's boards, history.mjs workbenchState), so every workbench reads what it shows again (its `restored`), its
      undo starting there */
   const folderMoved = (/** @type {string} */ root) => { historyChanged(root, { moved: true }); };
-  /* versions saved on their own (auto-versions.mjs), while the person has Auto versions on */
+  let autoVersionsOn = readPrefs().autoVersions;
   const autoVersions = createAutoVersions({
-    on: () => readPrefs().autoVersions,
+    on: () => autoVersionsOn,
     working: agentIn,
-    roots: () => watchers.roots(),
+    roots: watchers.roots,
     save: async (root, kind) => { if (await saveVersion(root, { kind })) historyChanged(root); },
   });
-  autoVersions.start();
+  if (autoVersionsOn) autoVersions.start();
   /** how many editor pages have connected since Studio started: whether one opened an address `/open` gave out */
   let pagesConnected = 0;
   /** @type {(event: unknown) => void} */
@@ -572,7 +582,24 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* OpenFilm's recycle bin (recycle-bin.mjs): what is in it, put back (a project is listed again), deleted for good,
        emptied */
     if (parts[0] === 'recycle') {
-      if (parts.length === 1 && req.method === 'GET') return json(res, 200, { items: await binList() });
+      if (parts.length === 1 && req.method === 'GET') {
+        const readDesign = await projectCoverReader();
+        const items = await Promise.all((await binList()).map(async ({ path, ...item }) => {
+          const cover = await readDesign(path).catch(() => null);
+          return { ...item, ...(cover ? { coverVersion: cover.version } : {}) };
+        }));
+        return json(res, 200, { items });
+      }
+      if (parts.length === 3 && parts[2] === 'poster' && req.method === 'GET') {
+        const project = await binProject(parts[1]);
+        const readDesign = await projectCoverReader();
+        const design = project && await readDesign(project.path).catch(() => null);
+        if (!project || !design) throw new HttpError(404, 'there is no designed cover to show');
+        const folder = pages.folderUrl({ id: `recycle:${project.id}`, path: project.path });
+        const picture = await design.draw(folder).catch(() => undefined);
+        if (picture === undefined) throw new HttpError(404, 'there is no designed cover to show');
+        return sendPoster(res, picture, 'private, no-cache');
+      }
       const { ids } = /** @type {{ ids?: unknown }} */ (req.method === 'POST' ? await readJson(req) ?? {} : {});
       if (parts[1] === 'restore' && req.method === 'POST') {
         const back = await binRestore(ids);
@@ -748,7 +775,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           await changeStorage(patch.projectsFolder);
           delete patch.projectsFolder;
         }
-        return json(res, 200, writePrefs(patch));
+        const prefs = writePrefs(patch);
+        if (prefs.autoVersions !== autoVersionsOn) {
+          autoVersionsOn = prefs.autoVersions;
+          if (autoVersionsOn) {
+            autoVersions.poll();
+            autoVersions.start();
+          } else autoVersions.stop();
+        }
+        return json(res, 200, prefs);
       }
     }
     /* where new projects go (src/locations.mjs): the folder, its default, and its disk's free space; a POST opens it
@@ -770,7 +805,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     /* OpenFilm's plugins (src/plugins.mjs): each with whether it is on; one turned on or off (PUT plugins/:id { on }),
        answered with them all. 409 for one not made yet */
-    if (parts[0] === 'plugins' && parts.length === 1 && req.method === 'GET') return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder() });
+    if (parts[0] === 'plugins' && parts.length === 1 && req.method === 'GET') return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder(), start: workbenchStart() });
     /* the plugins' actions as an agent's tools, for a project (src/mcp-server.mjs, what `openfilm mcp` serves over standard
        input and output): the Model Context Protocol over HTTP (Streamable HTTP, answered as JSON, no stream of its own),
        which the desktop app gives each agent session in the project with the agents' key (GET mcp/door, the person's:
@@ -837,6 +872,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { order } = /** @type {{ order?: unknown }} */ (await readJson(req) ?? {});
       try { setWorkbenchOrder(order); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
       return json(res, 200, { order: workbenchOrder() });
+    }
+    if (parts[0] === 'plugin-start' && parts.length === 1 && req.method === 'PUT') {
+      const { start } = /** @type {{ start?: unknown }} */ (await readJson(req) ?? {});
+      try { setWorkbenchStart(start); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+      return json(res, 200, { start: workbenchStart() });
     }
     /* an own plugin's routes, `plugins/<id>/…`, from its server.mjs, while it is on (plugin-servers.mjs) */
     if (parts[0] === 'plugins' && parts.length > 2) {
@@ -1003,7 +1043,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           ...(k.blocks && k.installed && !k.core ? { blocks: k.blocks } : {}),
           /* where the page has its workbench: the one a project opens on, a view of another's, one kept in a box of
              its own, one Studio in a browser offers too (src/plugins.mjs placingOf) */
-          ...(k.installed && !k.core ? { ...(k.start ? { start: true } : {}), ...(k.view ? { view: k.view } : {}), ...(k.kept ? { kept: true } : {}), ...(k.web ? { web: true } : {}) } : {}),
+          ...(k.installed && !k.core ? { ...(k.start ? { start: true } : {}), ...(k.view ? { view: k.view } : {}), ...(k.kept ? { kept: true } : {}), ...(k.web ? { web: true } : {}), ...(k.fixedLayout ? { fixedLayout: true } : {}) } : {}),
           /* the workbenches it adds to (src/plugins.mjs extendsOf): its module is loaded while one of them is in the page */
           ...(k.extends?.length && k.installed && !k.core ? { extends: k.extends } : {}),
           /* the commands it brings (src/skills.mjs commandsIn), by name: `openfilm <its name> <command>` */
@@ -1411,7 +1451,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts.length === 1) {
       /* the list the person sees; `?all=1`, every project Studio knows, those taken off the list too: the desktop app's
          tabs, its sidebar's conversations and its agents still work in them */
-      if (req.method === 'GET') return json(res, 200, { projects: (await listProjects({ listedOnly: url.searchParams.get('all') !== '1' })).map((p) => (agentIn(p.path) ? { ...p, working: true } : p)) });
+      if (req.method === 'GET') {
+        const readDesign = await projectCoverReader();
+        const listed = await listProjects({ listedOnly: url.searchParams.get('all') !== '1' });
+        const projects = await Promise.all(listed.map(async (p) => {
+          const cover = p.missing ? null : await readDesign(p.path).catch(() => null);
+          return { ...p, ...(cover ? { coverVersion: cover.version } : {}), ...(agentIn(p.path) ? { working: true } : {}) };
+        }));
+        return json(res, 200, { projects });
+      }
       /* `create` false: only a folder holding a film opens (the editor asks before starting one in a folder) */
       if (req.method === 'POST') {
         const body = /** @type {{ path?: string, name?: string, create?: boolean, subtitleStyle?: unknown }} */ (await readJson(req));
@@ -1844,7 +1892,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* a page as text, read and written by what Studio writes into a page (layers pasted, page-text.mjs) */
     if (rest === 'page' && req.method === 'GET') return json(res, 200, await readPage(project.path, url.searchParams.get('path')));
     if (rest === 'page' && req.method === 'PUT') {
-      const { path: at, text, expect, undo } = /** @type {{ path?: unknown, text?: unknown, expect?: unknown, undo?: unknown }} */ (await readJson(req) ?? {});
+      /* A 129-point cube can hold over two million color triples. Keep the ordinary limit for other text writes. */
+      const cube = url.searchParams.get('path') ?? '';
+      const large = /\.cube$/i.test(cube);
+      const { path: at, text, expect, undo } = /** @type {{ path?: unknown, text?: unknown, expect?: unknown, undo?: unknown }} */ (await readJson(req, large ? 128 << 20 : undefined) ?? {});
+      if (large && at !== cube) throw new HttpError(400, 'the LUT path must match the request');
       if (text !== null && typeof text !== 'string') throw new HttpError(400, 'the page\'s text, please');
       return json(res, 200, await writePage(project.path, at, text, typeof expect === 'string' ? expect : null, { undo: undo === true }));
     }
@@ -1927,9 +1979,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         throw e;
       }
     }
-    /* the project's card in the projects list: its own cover, else what a plugin draws for it (plugin-hooks.mjs
-       `poster`: the film's middle frame) */
+    /* the project's card: the plugin's designed cover, the project's saved picture, or the film's poster */
     if (rest === 'poster' && req.method === 'GET') {
+      const readDesign = await projectCoverReader();
+      const design = await readDesign(project.path).catch(() => null);
+      const drawn = await design?.draw(pages.folderUrl(project)).catch(() => undefined);
+      if (drawn !== undefined) return sendPoster(res, drawn, 'private, no-cache');
+      if (url.searchParams.has('design')) throw new HttpError(404, 'there is no designed cover to show');
       const cover = await readCover(project.path);
       if (cover) {
         const picture = await readFile(cover.path);
@@ -1942,12 +1998,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         if (typeof draw !== 'function') continue;
         const jpeg = await draw(project.path, pages.folderUrl(project));
         if (jpeg === undefined) continue;
-        if (!jpeg) {
-          res.writeHead(503, { 'retry-after': '5', 'cache-control': 'no-store', 'content-type': 'application/json' });
-          return res.end(JSON.stringify({ error: 'the poster is being drawn; ask again in a few seconds', code: 'drawing' }));
-        }
-        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=60', 'content-length': jpeg.length });
-        return res.end(jpeg);
+        return sendPoster(res, jpeg, 'private, max-age=60');
       }
       throw new HttpError(404, 'nothing to show yet');
     }

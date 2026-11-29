@@ -285,14 +285,15 @@
     if (drawing || t === lastT) return;
     lastT = t;
     drawing = true;
-    tally.drawn += 1;
+    const playing = line;
     let timer;
     try {
       const watch = editor()?.watch;
-      const play = { rate: line.rate, now: Math.min(lineAt(now), end) };
-      const waiting = [watch ? watch(t, play) : drawn(up, t), new Promise((done) => { timer = setTimeout(done, FRAME_WAIT_MS); })];
-      if (watch) waiting.push(new Promise((done) => { yieldLiveDraw = done; }));
-      await Promise.race(waiting);
+      const play = { rate: playing.rate, now: Math.min(lineAt(now), end) };
+      const waiting = [watch ? watch(t, play) : drawn(up, t), new Promise((done) => { timer = setTimeout(() => done(false), FRAME_WAIT_MS); })];
+      if (watch) waiting.push(new Promise((done) => { yieldLiveDraw = () => done(false); }));
+      const complete = await Promise.race(waiting);
+      if (line === playing && complete !== false) tally.drawn += 1;
     } catch (e) { fail(e); }
     finally { clearTimeout(timer); yieldLiveDraw = null; }
     drawing = false;
@@ -303,7 +304,7 @@
   function count(t, late) {
     tally.frames += 1;
     tally.late += late;
-    if (editor()?.rendering?.()) tally.rendered = true;
+    tally.rendered = Boolean(editor()?.rendering?.());
     const half = Math.floor(t * 2) / 2;
     if (editor()?.needsDetailedPreview?.(line?.fps > 0 ? 1000 / line.fps : 1000 / 30)) tally.detail.add(half);
     const span = tally.spans.get(half) ?? [0, 0];

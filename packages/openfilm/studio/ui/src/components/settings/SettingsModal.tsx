@@ -3,7 +3,7 @@
  * right as a page of titled groups. General (the account, the theme and the language), Agents (in an app with a chat: the agents
  * it can use), Services (which model makes each kind of media, and the services connected for it), the keyboard
  * shortcuts, Advanced and Developer; the search finds a section by any phrase on it. At the
- * foot of the nav, quietly, where OpenFilm lives: its code, the examples and the website.
+ * foot of the nav, links to OpenFilm's code and website.
  */
 import React from 'react';
 import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
@@ -13,7 +13,7 @@ import { showWhatsNew } from '@/lib/whats-new';
 
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
-import { api, type StudioPrefs, type StudioVersion } from '@/api';
+import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
@@ -43,7 +43,6 @@ const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }>
 /** where OpenFilm lives, linked at the foot of the nav */
 const LINKS = [
   { label: 'settings.links.github', href: 'https://github.com/openfilm/openfilm' },
-  { label: 'settings.links.examples', href: 'https://openfilm.dev/community/films/' },
   { label: 'settings.links.site', href: 'https://openfilm.dev' },
 ];
 
@@ -57,7 +56,7 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
 /** what a search through each section reads: its name and every phrase it shows (Notifications only where it shows:
     inside an app that offers them, lib/host.ts `notifications`) */
 const SECTION_WORDS: Record<OwnSection, string | string[]> = {
-  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions'],
+  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
@@ -189,7 +188,6 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
       {studioHost?.notifications ? <NotificationsGroup /> : null}
-      <VersionsGroup />
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
     </SettingsPage>
   );
@@ -212,30 +210,6 @@ function NotificationsGroup() {
         description={t('settings.notifications.turnsHint')}
         /* drawn once the app has said whether they are on: no switch slid on each time the page opens */
         control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.notifications.turns')} onChange={(next) => { setOn(next); void notifications?.set(next); }} />}
-      />
-    </SettingsGroup>
-  );
-}
-
-/**
- * Versions saved on their own (studio/server/auto-versions.mjs): whether open projects save them while they are worked
- * on. Showing these versions is controlled by the type filter in Version history.
- */
-function VersionsGroup() {
-  const t = useT();
-  const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
-  React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
-  if (!prefs) return null;
-  const change = (patch: { autoVersions?: boolean }) => {
-    setPrefs({ ...prefs, ...patch });
-    void api.setPrefs(patch).then(setPrefs).catch(() => setPrefs(prefs));
-  };
-  return (
-    <SettingsGroup title={t('settings.versions.group')}>
-      <SettingsItem
-        title={t('settings.versions.auto')}
-        description={t('settings.versions.autoHint')}
-        control={<SettingsSwitch checked={prefs.autoVersions === true} onChange={(on) => change({ autoVersions: on })} label={t('settings.versions.auto')} />}
       />
     </SettingsGroup>
   );

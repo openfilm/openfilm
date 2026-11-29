@@ -325,8 +325,20 @@
   box-shadow: 0 1px 4px #00000014;
   margin-bottom: 10px;
 }
-.folderCover {
-  background: transparent;
+.folderArtwork {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: linear-gradient(145deg, color-mix(in srgb, #87a2cf 14%, var(--bg-panel)), var(--bg-panel));
+  color: color-mix(in srgb, #87a2cf 42%, var(--text-muted));
+}
+.folderArtwork[data-drop-target] { color: var(--accent); }
+.folderArtwork svg {
+  width: min(28%, 64px);
+  height: auto;
+  fill: color-mix(in srgb, currentColor 9%, transparent);
 }
 .duration {
   position: absolute;
@@ -425,6 +437,7 @@
   background: var(--bg-field);
   margin-right: 5px;
 }
+.thumbnail .folderArtwork svg { width: 16px; }
 .status {
   display: flex;
   align-items: center;
@@ -675,8 +688,6 @@
 :global([data-side-page-frame='projects']) .card[aria-selected='true'] .cover::after,
 :global([data-side-page-frame='projects']) .card:focus-visible .cover::after { box-shadow: inset 0 0 0 2px var(--accent); }
 :global([data-side-page-frame='projects']) .card:focus-visible { outline: none; }
-:global([data-side-page-frame='projects']) .card .folderCover { background: color-mix(in srgb, var(--text) 4%, transparent); }
-:global([data-side-page-frame='projects']) .card .folderCover svg { width: 44%; height: 44%; }
 :global([data-side-page-frame='projects']) .card .name { gap: 4px; padding-inline: 2px; font-size: 13px; line-height: 20px; }
 :global([data-side-page-frame='projects']) .card .meta { margin-top: 1px; padding-inline: 2px; color: var(--text-muted); font-size: 12px; letter-spacing: 0; }
 :global([data-side-page-frame='projects']) .card .itemMenu { margin-right: -4px; }
@@ -684,12 +695,3 @@
 :global([data-side-page-frame='projects']) .list { padding: 4px var(--page-x) 32px; }
 :global([data-side-page-frame='projects']) .listHeader { background: var(--bg-panel); }
 :global([data-side-page-frame='projects']) .row[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent; }
-
-/* A folder among the projects: drawn as everywhere (FolderArt), its name and count in the middle under it; its menu
-   at the cover's corner, so the name stays in the middle */
-:global([data-side-page-frame='projects']) .card .folderCover { background: transparent; box-shadow: none; }
-:global([data-side-page-frame='projects']) .card .folderCover::after { box-shadow: none; }
-:global([data-side-page-frame='projects']) .card[data-browser-folder] .name { justify-content: center; text-align: center; }
-:global([data-side-page-frame='projects']) .card[data-browser-folder] .meta { text-align: center; }
-:global([data-side-page-frame='projects']) .card[data-browser-folder] .itemMenu { position: absolute; top: 10px; right: 10px; margin: 0; }
-.rowFolder { background: transparent; }

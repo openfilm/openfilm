@@ -924,6 +924,13 @@
     "filterAmount": "强度",
     "filterNone": "无",
     "filterRemove": "移除滤镜",
+    "lutImport": "导入 LUT…",
+    "lutImporting": "正在导入…",
+    "lutRemove": "移除 LUT",
+    "lutMixed": "多个 LUT",
+    "lutInvalid": "请选择有效的 .cube LUT 文件。",
+    "lutTooLarge": "请选择不超过 96 MB 的 .cube 文件。",
+    "lutClipChanged": "套用 LUT 时，选中的片段发生了变化。请重试。",
     "fit": "图片如何填充其框",
     "fitContain": "适应",
     "fitCover": "填充",
@@ -1227,7 +1234,6 @@
     "filmEmptyHint": "把媒体拖到时间轴上开始制作影片，或让智能体帮你做一部。",
     "filmMissing": "film.html 不见了——可能正在被重写。它会自己回来；如果没有，可以从“版本历史”或智能体这一轮之前的状态恢复。",
     "filmNotReady": "视频尚未就绪",
-    "noFilmYet": "这个项目还没有影片。把素材放上时间轴就开始了，也可以先新建一部空的。",
     "previewDetails": "详情",
     "previewMissing": "找不到素材：{file}",
     "previewPrepareFailed": "这个片段无法在这里播放：{reason}",
@@ -1236,7 +1242,6 @@
     "previewPreparingWhy": "这个浏览器无法解码 {file}，Studio 正在制作一份能播放的副本。导出仍使用原文件。",
     "previewPrevious": "当前显示上一可用版本",
     "previewStageMount": "正在绘制第一帧",
-    "startFilm": "新建影片",
     "ungraded": "原片（未调色）"
   },
   "projectMenu": {
@@ -1657,8 +1662,9 @@
     "ratioOriginal": "原始",
     "ratioPhone": "5.8 寸",
     "speed": "播放速度",
-    "stats": "{fps} 帧/秒 · 丢 {late}",
-    "statsRendered": "播放渲染片段",
+    "stats": "{fps} 帧/秒 · 未获新帧 {late} 次/秒",
+    "statsRendered": "播放预渲染片段",
+    "statsLive": "实时播放",
     "zoomFit": "画面适应窗口"
   },
   "voiceSpeak": {

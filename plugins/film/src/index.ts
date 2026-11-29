@@ -21,7 +21,7 @@ import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './libra
 import { CoversPane, type CoversActions, type CoversLine } from './library/CoversPane.tsx';
 import { TextStyleSample } from './library/TextStyleSample.tsx';
 import { TransitionOnPicture } from './library/OnPicture.tsx';
-import { FilmSettings } from './player/settings-rows.tsx';
+import { FilmDeveloperSettings, FilmSettings } from './player/settings-rows.tsx';
 import { gradeFilter, type Grade } from './lib/grade.ts';
 import { FILM } from './lib/film-links.ts';
 import { readLastSubtitleStyle } from './lib/subtitles.ts';
@@ -179,6 +179,7 @@ export function activate({ plugin }: { plugin: string }): void {
   provideParts(plugin, {
     'history.preview': VersionPreview,
     'settings': FilmSettings,
+    'settings.developer': FilmDeveloperSettings,
     'drawer.captions': ({ actions, source }) => React.createElement(CaptionsPane, { actions: actions as CaptionsActions, source: source as CaptionsSource }),
     'drawer.covers': ({ actions, category, line }) => React.createElement(CoversPane, { actions: actions as CoversActions, category, line: line as CoversLine }),
     'library.textSample': TextStyleSample as never,

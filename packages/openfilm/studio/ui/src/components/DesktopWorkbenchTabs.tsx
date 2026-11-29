@@ -67,11 +67,12 @@ function useOpenTabs(projectId: string, conversation: string | null, now: string
   return { names: now && !picking ? withTab(names, now) : names, change };
 }
 
-export function DesktopWorkbenchTabs({ projectId, conversation = null, now, plugins, onPick, newTab, onOpenNewTab, onCloseNewTab, disabled = false }: {
+export function DesktopWorkbenchTabs({ projectId, conversation = null, now, initialWorkbench, plugins, onPick, newTab, onOpenNewTab, onCloseNewTab, disabled = false }: {
   projectId: string;
   /** the conversation shown beside them (the app's chat): its own tabs */
   conversation?: string | null;
   now: string | null;
+  initialWorkbench: string | null;
   plugins: readonly Plugin[];
   onPick: (name: string, options?: { keepNewTab?: boolean }) => void;
   newTab: 'active' | 'inactive' | null;
@@ -81,7 +82,7 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, plug
 }) {
   const t = useT();
   const words = usePluginWords();
-  const { names, change } = useOpenTabs(projectId, conversation, now, newTab === 'active', plugins.find((plugin) => plugin.start)?.workbench ?? null);
+  const { names, change } = useOpenTabs(projectId, conversation, now, newTab === 'active', initialWorkbench);
   // Keep temporarily disabled or still-loading plugin names in storage. Only available editors get a tab.
   const available = new Map(plugins.map(plugin => [plugin.workbench, plugin]));
   const tabs = names.flatMap(name => {

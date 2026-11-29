@@ -11,7 +11,7 @@
  */
 import {
   AlertTriangle, AudioLines, Captions, ChevronDown, Clapperboard, Film, FolderArchive, FolderOpen, Images, Layers, Loader2,
-  Sparkles, X,
+  Sparkles, Upload, X,
 } from 'lucide-react';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -19,7 +19,7 @@ import { createPortal } from 'react-dom';
 import { useLanguage, useT } from 'openfilm/studio/react';
 import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
-import { appHost as studioHost, pickFolder } from 'openfilm/studio';
+import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
 import { CustomFrame } from '../FramePicker';
 import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
@@ -243,6 +243,7 @@ const PICTURE_EXPORTS: ReadonlySet<Dest> = new Set(['video', 'alpha', 'gif', 'im
 export function ExportCenter(props: ExportCenterProps) {
   const { open, onClose, timelineRange, durationMs: totalMs } = props;
   const t = useT();
+  const communityFilm = usePart('community.film');
   const language = useLanguage();
   /** the platforms offered in this language (a platform picked in another and not offered here is not exported) */
   const presets = React.useMemo(() => exportPresetsFor(language), [language]);
@@ -1375,6 +1376,13 @@ export function ExportCenter(props: ExportCenterProps) {
                   </>
                 )}
               </div>
+              {communityFilm && !props.focusClipId ? (
+                <button type="button" disabled={Boolean(working)} onClick={() => { onClose(); shareFilm(props.projectId); }}
+                  className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-[13px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40">
+                  <Upload size={14} />
+                  {t('assetDrawer.shareFilm')}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => void queue(requests)}

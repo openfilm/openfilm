@@ -8,10 +8,10 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Inbox, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
-import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
+import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
 import type { ProjectVersion } from '@/components/project-version';
@@ -80,7 +80,7 @@ import { useLiveActivityFromStore } from '@/lib/live-activity';
 import { loadLastSession, loadSessions, newSession, saveLastSession, saveSessions } from '@/lib/local-sessions';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
 import { conversationAgent, conversationAgentOverrides, conversationPrefs, conversationPrefsAfterTurn, keptPrefs } from '@/lib/conversation-agent';
-import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
+import { isAgentId } from '../../src/agent-definitions.mjs';
 import type { TranscriptItem } from '@/lib/agent-transcript';
 import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
 import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
@@ -176,7 +176,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
 
   const onProject = Boolean(project) && /^\/projects\//.test(location.pathname);
   return (
-    <div className={`relative flex h-full flex-col ${assetsOverlay ? '' : 'bg-[var(--bg-app)]'}`}>
+    <div className={`relative flex h-full flex-col ${assetsOverlay ? '' : 'bg-[var(--bg-panel)]'}`}>
       {addingSkill ? (
         <AddSkillDialog onClose={() => setAddingSkill(false)} onAdded={async () => { window.dispatchEvent(new Event(SKILLS_CHANGED)); }}
           onPick={onProject ? (skill) => app.useSkill?.(skill) : undefined}
@@ -354,7 +354,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const overrides = conversationAgentOverrides(shownSessionItem);
   const lastTurnAgent = asset?.sessionId === sessionId ? asset.localAgent?.id : undefined;
   const usedAgent = [overrides?.agent, lastTurnAgent].find((id): id is LocalAgentId => Boolean(id) && isAgentId(id));
-  const { agent, was: agentWas } = conversationAgent(usedAgent, la.roster, currentAgent(la));
+  const agent = conversationAgent(usedAgent, la.roster, currentAgent(la));
   const agentPrefs = conversationPrefs(la.prefs, overrides?.agentPrefs);
   /** the agent or an option changed in the menu: kept on this conversation, once it has said something (a new one
       takes the pick); not a use of it, so it keeps its place in the list */
@@ -1250,6 +1250,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const titleSlot = React.useSyncExternalStore(app.onConversationTitleSlot, app.conversationTitleSlot);
   /* where this column is (its side, the assets in it or beside it): set from its … menu */
   const placement = React.useSyncExternalStore(app.onPlacement ?? noPlacementChange, () => app.placement?.());
+  const workbench = React.useSyncExternalStore(app.onWorkbench, app.workbench);
+  const editorHidden = Boolean(workbench?.hidden);
+  const toggleEditor = workbench?.projectId === project.id && (workbench.current || editorHidden) && app.setEditorHidden
+    ? () => app.setEditorHidden?.(project.id, !editorHidden) : undefined;
   const managerSlot = React.useSyncExternalStore(app.onConversationManagerSlot, app.conversationManagerSlot);
   const showManagedChat = () => {
     app.setChatOpen(true);
@@ -1312,7 +1316,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, deepseek: { ...s.agentPrefs?.deepseek, [onAccount.configId]: onAccount.value } } }));
     composerRef.current?.focus();
   };
-  const wasName = agentWas === 'byok' ? t('composer.agentOwnKey') : agentWas ? la.roster?.find((a) => a.id === agentWas)?.name ?? AGENT_DEFINITIONS[agentWas]?.name ?? agentWas : '';
 
   const editComposerCard = (
     <div className="flex flex-col gap-1">
@@ -1348,7 +1351,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           attachFiles(filesFromTransfer(event.dataTransfer), { x: event.clientX, y: event.clientY });
         }}
         data-prompt-shell=""
-        className={`rounded-[14px] border bg-[var(--bg-raised)] transition-colors duration-150 dark:bg-[#2b2b2b] ${
+        className={`rounded-[14px] border bg-[var(--chat-composer-bg)] transition-colors duration-150 ${
           dropping ? 'border-[var(--accent)]' : 'border-[var(--border)] focus-within:border-[var(--border-strong)]'
         }`}
       >
@@ -1433,7 +1436,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
             and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
         <Tooltip label={t('project.assets')}>
           <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
-            <AssetsIcon size={16} strokeWidth={1.75} />
+            <Inbox size={16} strokeWidth={1.75} aria-hidden />
           </button>
         </Tooltip>
       </div>
@@ -1467,6 +1470,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   onRename={onRenameSession} onPin={onPinSession} onUnread={onUnreadSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
                   onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}
+                  editorHidden={editorHidden} onToggleEditor={toggleEditor}
                   placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
                   sessions={shownSessions}
@@ -1608,10 +1612,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   ) : null}
                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
-                  {/* the agent this conversation used cannot be used now: the next message goes to the one picked below */}
-                  {agentWas && !closed.has(`was:${sessionId}`) ? (
-                    <Notice onClose={() => close(`was:${sessionId}`)}>{t('composer.agentWas').replace('{name}', wasName)}</Notice>
-                  ) : null}
                   {contextFull ? (
                     <Notice onClose={() => setContextNoticeOff(sessionId)}
                       actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>

@@ -15,14 +15,14 @@
  * where it is.
  */
 import * as React from 'react';
-import { CopyCheck, Minus, RotateCcw } from 'lucide-react';
+import { CopyCheck, Minus, RotateCcw, Upload } from 'lucide-react';
 import { useLanguage, useLibraryIndex, type useT } from 'openfilm/studio/react';
 import { nameOf } from 'openfilm/studio';
 import {
-  ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, ownPath,
+  ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, lutName, lutWrite, ownPath, readLut,
   type Adjust, type AdjustKey, type ColorClip, type ColorWrite,
 } from '../lib/clip-color';
-import { STANDARD, useColorFiles, type ColorHost } from '../lib/color-files';
+import { STANDARD, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
 import { MIXED } from '../lib/mixed';
 import { HSL_COLORS, PLAIN_CURVE, RGB_CURVES, ZONES, ZONE_LIMIT, curvesOf, hslOf, wheelsOf, withAdjust, withCurves, withHsl, withWheels, type HslBand, type HslColor, type Points, type RgbCurve, type Wheel, type Zone, elementsOf, newCtf, setOp } from 'openfilm/color';
 import { CurveEditor } from '../adjust/CurveEditor';
@@ -55,6 +55,7 @@ const PLAIN_WHEEL: Wheel = { r: 1, g: 1, b: 1, m: 1 };
 const AUTO_OP = 'balance';
 /** The filter menu's first choice: none. */
 const NO_FILTER = 'none';
+const MAX_LUT_BYTES = 96 << 20;
 
 const kept = (key: string, fallback: string): string => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* this time only */ } };
@@ -87,6 +88,8 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
   const first = clips[0]!;
   const [why, setWhy] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState<string | null>(null);
+  const [importingLut, setImportingLut] = React.useState(false);
+  const lutInput = React.useRef<HTMLInputElement>(null);
   const [page, setPageState] = React.useState<Page>(() => { const p = kept('openfilm.inspector.colorPage', 'basic') as Page; return PAGES.includes(p) ? p : 'basic'; });
   const setPage = (p: string) => { setPageState(p as Page); keep('openfilm.inspector.colorPage', p); };
   React.useEffect(() => { setSaid(null); setWhy(null); }, [ids.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -130,6 +133,23 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
     return filterWrite(clips, text, f?.grade ? { id: f.id, title: nameOf(f.name, 'en'), grade: f.grade } : null, k, STANDARD);
   };
   const strength = (apply: FieldApply) => filterOf(item?.id ?? '', Math.max(0, Math.min(100, Math.round(apply(amount * 100)))) / 100);
+
+  const appliedLut = common(clipLut);
+  const importLut = async (file: File) => {
+    setWhy(null);
+    setSaid(null);
+    if (!/\.cube$/i.test(file.name)) { setWhy(t('plugin.cut.inspector.lutInvalid')); return; }
+    if (file.size > MAX_LUT_BYTES) { setWhy(t('plugin.cut.inspector.lutTooLarge')); return; }
+    setImportingLut(true);
+    try {
+      const lut = await readLut(file);
+      const next = lutWrite(clips, lut);
+      const existing = await readColorTexts(host.projectId, [lut.path]);
+      if (existing(lut.path) === lut.text) next.files = [];
+      if (next.styles.length || next.files.length) await write(next);
+    } catch { setWhy(t('plugin.cut.inspector.lutInvalid')); }
+    finally { setImportingLut(false); }
+  };
 
   /* ── basic: an Auto adjust a clip has (the color plugin's balance, when it is installed: it adds the button); the
      section's reset takes it off ── */
@@ -198,6 +218,23 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
             <SliderField label={t('plugin.cut.inspector.filterAmount')} value={Math.round(amount * 100)} min={0} max={100} neutral={0} unit="%" disabled={!ready}
               onPreview={(_, apply) => show(strength(apply))} onCommit={(_, apply) => { void write(strength(apply)); }} onRevert={revert} />
           ) : null}
+
+          <div className="flex items-center gap-1.5 border-t border-[var(--border)] pt-1.5">
+            <span className="shrink-0 text-[10.5px] text-[var(--text-muted)]">LUT</span>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text)]" title={typeof appliedLut === 'string' ? lutName(appliedLut) : undefined}>
+              {appliedLut === MIXED ? t('plugin.cut.inspector.lutMixed') : appliedLut && lutName(appliedLut)}
+            </span>
+            {appliedLut && <SectionAction label={t('plugin.cut.inspector.lutRemove')} disabled={importingLut} onClick={() => { void write(lutWrite(clips, null)); }}><Minus size={12} /></SectionAction>}
+            <button type="button" disabled={importingLut} onClick={() => lutInput.current?.click()}
+              className="flex h-[26px] shrink-0 items-center gap-1 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
+              <Upload size={12} aria-hidden />{t(importingLut ? 'plugin.cut.inspector.lutImporting' : 'plugin.cut.inspector.lutImport')}
+            </button>
+            <input ref={lutInput} type="file" accept=".cube" hidden onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void importLut(file);
+            }} />
+          </div>
 
           {GROUPS.map((g) => (
             <div key={g.id} className="flex flex-col gap-2 border-t border-[var(--border)] pt-1.5">

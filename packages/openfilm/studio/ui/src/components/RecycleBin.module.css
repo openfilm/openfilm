@@ -5,7 +5,7 @@
 .group h3 { margin: 0 0 4px; padding: 0 12px; color: var(--text-muted); font-size: 12.5px; font-weight: 500; line-height: 28px; }
 .row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 84px 112px auto;
+  grid-template-columns: 72px minmax(0, 1fr) 84px 112px auto;
   align-items: center;
   gap: 14px;
   min-height: 60px;
@@ -17,9 +17,23 @@
 .row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .row[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-.mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-muted); }
-.mark[data-kind='project'] { background: color-mix(in srgb, #5b8cff 18%, transparent); color: #9db8ff; }
-.mark[data-kind='folder'] { background: color-mix(in srgb, #f2b84b 16%, transparent); color: #f2c56e; }
+.tableCover, .rowCover, .face {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-field);
+}
+.tableCover::after, .rowCover::after, .face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--frame-line);
+  pointer-events: none;
+}
+.tableCover { width: 48px; flex-shrink: 0; border-radius: 4px; }
+.rowCover { border-radius: 6px; }
 .words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .words b { overflow: hidden; color: var(--text); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .words span { overflow: hidden; color: var(--text-muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
@@ -37,18 +51,18 @@
 .empty strong { color: var(--text); font-size: 15px; font-weight: 600; }
 .empty p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.55; }
 .emptyMark { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 4px; border-radius: 50%; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-muted); }
-/* tiles: the kind's mark large, its name, where it came from and when */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--bin-tile, 184px), 1fr)); gap: 18px 16px; padding: 4px 0 8px; }
+/* Project covers, with their original location and deletion date below. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--bin-tile, 184px)), 1fr)); gap: 18px 16px; padding: 4px 0 8px; }
 .tile { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px; border-radius: 12px; cursor: default; outline: none; }
 .tile:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .tile[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .tile:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .tile > b { overflow: hidden; margin-top: 6px; padding: 0 2px; color: var(--text); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .tile > span:last-child { overflow: hidden; padding: 0 2px; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.face { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-muted); }
-.face[data-kind='project'] { background: color-mix(in srgb, #5b8cff 16%, transparent); color: #9db8ff; }
-.face[data-kind='folder'] { background: color-mix(in srgb, #f2b84b 14%, transparent); color: #f2c56e; }
-.tileRestore { position: absolute; right: 8px; bottom: 8px; opacity: 0; transition: opacity 120ms ease; }
+.face { border-radius: 10px; }
+.tileRestore { position: absolute; z-index: 1; right: 8px; bottom: 8px; opacity: 0; transition: opacity 120ms ease; }
+.tileRestore .restore { background: #000a; color: #fff; }
+.tileRestore .restore:hover:not(:disabled) { background: #000c; }
 .tile:hover .tileRestore, .tile:focus-within .tileRestore { opacity: 1; }
 /* what to do with what is picked, beside the search */
 .picking { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 34px; margin-left: 10px; padding: 0 4px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-size: 13px; }

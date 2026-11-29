@@ -150,15 +150,22 @@ test('a cover of a picture of the project, or of a color: filling it, nothing th
   await assert.rejects(coverPicture(root, folder, { picture: 'assets/none.png' }));
 });
 
-test('the cover the film is shown by: the first made, until another is named', async () => {
+test('a cover is main only when chosen, and the selection clears when it is discarded', async () => {
   const root = project();
   assert.equal(await mainCover(root, await listCovers(root)), null);
   const a = await makeCover(root, { name: 'a', stage: { w: 200, h: 200 }, color: '#000000' });
   const b = await makeCover(root, { name: 'b', stage: { w: 200, h: 200 }, color: '#ffffff' });
+  assert.equal(await mainCover(root, await listCovers(root)), null);
+  assert.equal(await setMainCover(root, a), a);
   assert.equal(await mainCover(root, await listCovers(root)), a);
   assert.equal(await setMainCover(root, b), b);
   assert.equal(await mainCover(root, await listCovers(root)), b);
   await assert.rejects(setMainCover(root, 'covers/none'));
+  process.env.OPENFILM_TRASH_DIR = join(root, '.trash');
+  try { await discardCover(root, b); } finally { delete process.env.OPENFILM_TRASH_DIR; }
+  assert.equal(await mainCover(root, await listCovers(root)), null);
+  assert.equal(await makeCover(root, { name: 'b', stage: { w: 200, h: 200 }, color: '#aa0000' }), b);
+  assert.equal(await mainCover(root, await listCovers(root)), null, 'reusing the folder name does not resurrect the selection');
 });
 
 test('a design cancelled: the cover put back as it was, one made in it taken to the recycle bin', async () => {

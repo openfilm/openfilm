@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -63,8 +63,7 @@ const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
 /* a menu line's words, cut short when too long */
 const LABEL = 'min-w-0 flex-1 truncate';
 
-/** The icon of the assets (what a film is made with): their first kind's, 素材 (a frame in front of another, playing),
-    the same wherever they are opened or placed. */
+/** The media icon used for assets in the conversation menu and starter cards. */
 export function AssetsIcon({ size = 16 }: { size?: number; strokeWidth?: number; 'aria-hidden'?: boolean }) {
   return <CategoryIcon id="media" on={false} size={size} />;
 }
@@ -77,7 +76,7 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace }: {
+export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   /** archived: its menu puts it back */
   archived?: boolean;
@@ -95,6 +94,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   /** where this column is, and the way to move it (`openAssets`: the assets opened where they now go) */
   placement?: ChatPlacement;
   onPlace?: (next: ChatPlacement, openAssets?: boolean) => void;
+  editorHidden?: boolean;
+  onToggleEditor?: () => void;
 }) {
   const t = useT();
   const [editing, setEditing] = React.useState(false);
@@ -123,6 +124,9 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
     { id: 'assets', icon: <AssetsIcon aria-hidden />, label: t(above ? 'projectMenu.assetsInChat' : 'projectMenu.assetsTop'), shortcut: 'S',
       run: () => onPlace({ side: placement.side, libraryDock: above ? 'chat' : 'top' }, !above) },
   ] : [];
+  const EditorIcon = placement?.side === 'right'
+    ? (editorHidden ? PanelLeftOpen : PanelLeftClose)
+    : (editorHidden ? PanelRightOpen : PanelRightClose);
   /* what is done with this conversation, as the sidebar's … has it (its pin, name, unread, a fork), where the column
      is, then put away or deleted; each with the letter that runs it while the menu is open, the sidebar's */
   const lines: { id: string; icon: React.ReactNode; label: string; shortcut: string; run: () => void; before?: boolean; danger?: boolean; disabled?: boolean; title?: string }[] = [
@@ -131,6 +135,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
     ...(onUnread ? [{ id: 'unread', icon: <MessageSquareDot aria-hidden />, label: t(unread ? 'projectMenu.markRead' : 'projectMenu.markUnread'), shortcut: 'U', run: () => onUnread(sessionId, !unread) }] : []),
     ...(onFork ? [{ id: 'fork', icon: <GitFork aria-hidden />, label: t('projectMenu.fork'), shortcut: 'F', run: () => onFork(sessionId) }] : []),
     ...place,
+    ...(onToggleEditor ? [{ id: 'editor', icon: <EditorIcon aria-hidden />, label: t(editorHidden ? 'projectMenu.showEditor' : 'projectMenu.hideEditor'), shortcut: 'H',
+      run: () => { onToggleEditor(); moreButton.current?.focus(); } }] : []),
     ...(onArchive ? [archived
       ? { id: 'archive', icon: <ArchiveRestore aria-hidden />, label: t('projectMenu.unarchive'), shortcut: 'A', run: () => onArchive(sessionId, false), before: true }
       : { id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
@@ -187,10 +193,10 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
             }}>
             {lines.map(line => <React.Fragment key={line.id}>
               {line.before ? <div role="separator" className="of-menu-sep" /> : null}
-              <button type="button" role="menuitem" className="of-menu-item" disabled={line.disabled} title={line.title}
+              <button type="button" role="menuitem" className="of-menu-item" aria-keyshortcuts={line.shortcut} disabled={line.disabled} title={line.title}
                 data-danger={line.danger ? '' : undefined} onClick={act(line.run)}>
                 <span className="of-menu-icon">{line.icon}</span><span className={LABEL}>{line.label}</span>
-                <span className="of-menu-hint">{line.shortcut}</span>
+                <span className="of-menu-hint" aria-hidden>{line.shortcut}</span>
               </button>
             </React.Fragment>)}
           </div>

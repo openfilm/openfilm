@@ -42,6 +42,7 @@ interface AppBridge {
   workbench(): HostWorkbench | null;
   onWorkbench(listener: (state: HostWorkbench | null) => void): () => void;
   showWorkbench(projectId: string, workbench: string): void;
+  setEditorHidden?(projectId: string, hidden: boolean): void;
   onChatOpen(listener: (open: boolean) => void): () => void;
   onStudioBrowser(listener: (state: { state: 'downloading' | 'ready' | 'failed'; message?: string }) => void): () => void;
   onStudioFailed(listener: (message: string) => void): () => void;

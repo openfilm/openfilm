@@ -26,11 +26,10 @@ import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder 
 import { stillThere } from '@/lib/project-delete';
 import { studioHost } from '@/lib/host';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
-import { LIST_WAIT_MS, within } from '@/lib/projects-page';
+import { LIST_WAIT_MS, onProjectCoverChange, posterUrl, within } from '@/lib/projects-page';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProjectsView, type LibraryProject } from './ProjectsView';
 import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
-import { ProjectCoverContext, posterUrl, useProjectCover } from './ProjectCover';
 import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
 import resourceStyles from './ProjectsView.module.css';
 import { RecycleBinView } from './RecycleBinView';
@@ -52,8 +51,7 @@ function readProjectsPageView(): ResourceView {
 }
 
 
-/* each card's picture: its own cover, else the film's middle frame, drawn by Studio (cached until film.html changes);
-   none for a project whose folder is gone (its card shows its color) */
+/* Each card shows the editor's confirmed cover, or its own color when none is set. */
 const posterOf = (p: LibraryProject) => (p.missing ? undefined : posterUrl(p));
 
 /*
@@ -91,35 +89,37 @@ function useProjectLibrary(open: boolean) {
     errorTimer.current = setTimeout(() => setError(null), 4000);
   }, []);
 
-  /* Read on open and when coming back to it (focus, shown again), as returning from Finder. External changes need no
-     app restart, and a slow refresh never overlaps the next one or hides the list already shown. Opening a card
-     checks that project again (openListed). */
+  /* Read on open, on returning to the page, and when the editor saves a cover. */
   React.useEffect(() => {
     if (!open) return undefined;
     let alive = true;
     let loading = false;
+    let queued = false;
     setLoadFailed(false);
     const refresh = () => {
-      if (!alive || loading) return;
+      if (!alive) return;
+      if (loading) { queued = true; return; }
+      queued = false;
       loading = true;
       const revision = listRevision.current;
       void Promise.all([within(api.projects(), LIST_WAIT_MS), within(folderApi.list(), LIST_WAIT_MS)]).then(
         ([list, folderList]) => {
-          if (!alive) return;
+          if (!alive || queued) return;
           keepList(list, folderList);
           if (revision === listRevision.current) setProjects(list.map((p) => ({ ...p, poster: posterOf(p) })));
           setFolders(folderList);
           setLoaded(true);
           setLoadFailed(false);
         },
-        () => { if (alive) setLoadFailed(true); },
-      ).finally(() => { loading = false; });
+        () => { if (alive && !queued) setLoadFailed(true); },
+      ).finally(() => { loading = false; if (queued) refresh(); });
     };
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
+    const stop = onProjectCoverChange(refresh);
     window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
-    return () => { alive = false; window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
+    return () => { alive = false; stop(); window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
   }, [open, tries]);
   const retryLoad = React.useCallback(() => setTries((n) => n + 1), []);
 
@@ -129,21 +129,10 @@ function useProjectLibrary(open: boolean) {
     /* a card keeps the picture it shows, unless its cover changed meanwhile (from the editor, or another window) */
     void api.projects().then((list) => {
       if (revision !== listRevision.current) return;
-      setProjects((cur) => list.map((p) => {
-        const shown = cur.find((c) => c.id === p.id);
-        return { ...p, poster: shown && shown.cover === p.cover ? shown.poster ?? posterOf(p) : posterOf(p) };
-      }));
+      setProjects(list.map((p) => ({ ...p, poster: posterOf(p) })));
     }, () => {});
   }, []);
 
-  /** A project's cover set or taken off (null): its card asks for its picture again. */
-  const coverChanged = React.useCallback((id: string, cover: number | null) => {
-    setProjects((list) => list.map((p) => {
-      if (p.id !== id) return p;
-      const next = { ...p, cover: cover ?? undefined };
-      return { ...next, poster: posterOf(next) };
-    }));
-  }, []);
   /* the library moved (Settings): its projects, where they are now */
   React.useEffect(() => {
     if (!open) return undefined;
@@ -274,7 +263,7 @@ function useProjectLibrary(open: boolean) {
     }
   }
 
-  return { projects, folders, loaded, loadFailed, retryLoad, error, flash, reload: reloadFolders, agentRunning, workingIn, removeFromList, deleteProjects, renameProject, createFolder, renameFolder, moveFolder, moveProject, deleteFolder, coverChanged };
+  return { projects, folders, loaded, loadFailed, retryLoad, error, flash, reload: reloadFolders, agentRunning, workingIn, removeFromList, deleteProjects, renameProject, createFolder, renameFolder, moveFolder, moveProject, deleteFolder };
 }
 
 /** The projects, or OpenFilm's recycle bin (the projects' toolbar opens it). */
@@ -290,10 +279,9 @@ export function ProjectsPopover({
   onOpen,
   onCurrentRemoved,
   onClose,
-  coverFromFrame, embedded = false,
+  embedded = false,
 }: {
   embedded?: boolean;
-  coverFromFrame?: () => void;
   open: boolean;
   /** The project open in the editor ("" when none: Studio has no project to show, and this window is all there is). */
   currentProjectId: string;
@@ -309,8 +297,6 @@ export function ProjectsPopover({
 }) {
   const t = useT();
   const lib = useProjectLibrary(open);
-  const { flash } = lib;
-  const cover = useProjectCover(lib.coverChanged, React.useCallback(() => flash(t('projects.coverFailed')), [flash, t]));
   /* each time it opens: the projects */
   const [view, setView] = React.useState<LauncherView>('projects');
   React.useLayoutEffect(() => {
@@ -552,7 +538,6 @@ export function ProjectsPopover({
         onDrop={onDrop}
       >
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {cover.picker}
           {framed(<div className={resourceStyles.resourceFrame}>
             {!embedded && <ProjectsSidebar
               onPlace={() => navigateProjects(null)}
@@ -571,7 +556,6 @@ export function ProjectsPopover({
                 </span>
               </header>}
               {lib.loaded ? (
-            <ProjectCoverContext.Provider value={cover.actions}>
               <ProjectsView
                 {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
                 shown={view === 'projects'}
@@ -582,7 +566,6 @@ export function ProjectsPopover({
                 onNewProject={(folderId) => void newProject(folderId)}
                 onOpenFolder={() => void openFolder()}
                 onGetFromGitHub={() => setGithub({})}
-                coverFromFrame={coverFromFrame ? { projectId: currentProjectId, run: coverFromFrame } : undefined}
                 onLocate={(project) => void locate(project)}
                 /* presence is checked again before opening the editor */
                 onOpen={(project) => { void openListed(project); }}
@@ -617,7 +600,6 @@ export function ProjectsPopover({
                 onMoveToFolder={lib.moveProject}
                 onMoveFolder={lib.moveFolder}
               />
-              </ProjectCoverContext.Provider>
               ) : view !== 'projects' ? null : <>{embedded ? (
                 /* the page's head while the projects are read (they draw it once they are) */
 <>

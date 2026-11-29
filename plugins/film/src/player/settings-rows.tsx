@@ -26,7 +26,7 @@ export function PlaybackRows() {
   );
 }
 
-export function PlaybackStatsRows() {
+export function FilmDeveloperSettings() {
   const t = useT();
   const { stats } = usePreviewPrefs();
   return (
@@ -37,23 +37,19 @@ export function PlaybackStatsRows() {
     />
   );
 }
+FilmDeveloperSettings.searchPhrases = ['plugin.film.settings.developer'];
 
 /**
  * The film's own groups of Settings (studio/parts `settings`), on the page of each plugin that plays a film (Cut's):
- * how the preview plays, and its stats for whoever looks into it.
+ * how the preview plays.
  */
 export function FilmSettings() {
   const t = useT();
   return (
-    <>
-      <SettingsGroup title={t('plugin.film.settings.playbackGroup')}>
-        {/* heavy footage played from a lighter copy: Studio's service, its switch here, not in OpenFilm's Settings */}
-        <ProxySettingsRows />
-        <PlaybackRows />
-      </SettingsGroup>
-      <SettingsGroup title={t('plugin.film.settings.developerGroup')}>
-        <PlaybackStatsRows />
-      </SettingsGroup>
-    </>
+    <SettingsGroup title={t('plugin.film.settings.playbackGroup')}>
+      <ProxySettingsRows />
+      <PlaybackRows />
+    </SettingsGroup>
   );
 }
+FilmSettings.searchPhrases = ['plugin.film.settings.playbackGroup', 'plugin.film.settings.advanced', 'settings.playback'];

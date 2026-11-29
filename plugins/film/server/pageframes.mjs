@@ -243,6 +243,11 @@ const WARM_MS = 10_000;
 /** @type {Map<string, NodeJS.Timeout>} projects whose first poster is about to be drawn */
 const warming = new Map();
 
+/** A designed cover at card size, or null while the first draw is pending. @param {string} root @param {string} base @param {string} path */
+export function designedCoverFrame(root, base, path) {
+  return within(pageFrame(root, base, path, 0, POSTER_W), FIRST_WAIT_MS);
+}
+
 /**
  * The film's poster (pageFrame of the whole film at -1: its fullest moment around the middle), for the project's card
  * in the projects list. Drawing it takes seconds (the whole film opens, every page in it, one frame at a time behind

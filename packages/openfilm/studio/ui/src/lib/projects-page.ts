@@ -6,6 +6,23 @@
 /** How long the list is waited for before the page says it could not load it (and offers to try again). */
 export const LIST_WAIT_MS = 15_000;
 
+/** Only a confirmed cover from the editor belongs on a project card. */
+export function posterUrl(project: { id: string; coverVersion?: string }): string | undefined {
+  if (project.coverVersion) return `/api/projects/${encodeURIComponent(project.id)}/poster?design=${encodeURIComponent(project.coverVersion)}`;
+}
+
+const COVER_EVENT = 'openfilm:project-cover';
+
+export function notifyProjectCoverChanged(projectId: string): void {
+  window.dispatchEvent(new CustomEvent(COVER_EVENT, { detail: projectId }));
+}
+
+export function onProjectCoverChange(notify: (projectId: string) => void): () => void {
+  const change = (event: Event) => notify((event as CustomEvent<string>).detail);
+  window.addEventListener(COVER_EVENT, change);
+  return () => window.removeEventListener(COVER_EVENT, change);
+}
+
 /** What `promise` gives, or a failure once `ms` have passed without it. */
 export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((done, fail) => {

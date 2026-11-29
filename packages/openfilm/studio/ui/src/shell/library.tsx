@@ -185,7 +185,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const library = useWiring('library')?.library;
   const {
     projectId, loaded, failure, mediaSources,
-    onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onSetCover, onNewFolder, reveal,
+    onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
     missingMedia, findMissing, madeWords,
     libraryHere, filesTo, libraryOwner, requestFiles,
     refOfFile, referOutside, onLibraryDownloadFailed, saveFiles,
@@ -326,7 +326,6 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onMoveCheck={onMoveCheck}
       onDelete={onDelete}
       onExtractAudio={onExtractAudio}
-      onSetCover={onSetCover}
       onNewFolder={onNewFolder}
       onDropClips={library?.onDropClipsForAssets}
       onReveal={reveal}

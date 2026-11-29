@@ -1,6 +1,6 @@
 /**
- * What the desktop sidebar keeps across the project tabs (each tab its own page, all of one origin): which projects are
- * open in its tree, and how wide its edge was dragged. In this browser's storage, so every tab reads the same and a
+ * What the desktop sidebar keeps across the project tabs (each tab its own page, all of one origin): which sections
+ * and projects are open in its tree, and how wide its edge was dragged. In browser storage, so every tab reads the same and a
  * change in one reaches the others (the storage event); only for this time if storage cannot be written.
  *
  * Going to another project opens that one in the tree and leaves the others as they were: the tree is the person's,
@@ -11,6 +11,8 @@ import { PROJECT_SIDEBAR_WIDTH } from './hover-open.ts';
 
 const OPEN_KEY = 'openfilm.sidebar.open';
 const WIDTH_KEY = 'openfilm.sidebar.width';
+const COLLAPSED_SECTIONS_KEY = 'openfilm.sidebar.collapsed-sections';
+type SidebarSection = 'pinned' | 'projects';
 /** at most this many projects are remembered open, the latest kept */
 const OPEN_LIMIT = 200;
 
@@ -68,6 +70,19 @@ function kept<T>(key: string, parse: (raw: string | null) => T, write: (value: T
 
 const openStore = kept(OPEN_KEY, parseOpen, (list) => JSON.stringify(list));
 const widthStore = kept(WIDTH_KEY, parseWidth, (width) => String(width));
+const collapsedSectionsStore = kept(COLLAPSED_SECTIONS_KEY,
+  (raw) => (raw ?? '').split(',').filter((name): name is SidebarSection => name === 'pinned' || name === 'projects'),
+  (list) => list.join(','));
+
+export function useCollapsedSidebarSections(): [readonly SidebarSection[], (section: SidebarSection, collapsed: boolean) => void] {
+  const collapsed = React.useSyncExternalStore(collapsedSectionsStore.subscribe, collapsedSectionsStore.get);
+  const set = React.useCallback((section: SidebarSection, hide: boolean) => {
+    const current = collapsedSectionsStore.get();
+    if (current.includes(section) === hide) return;
+    collapsedSectionsStore.set(hide ? [...current, section] : current.filter(name => name !== section));
+  }, []);
+  return [collapsed, set];
+}
 
 /** The width the sidebar's edge was dragged to; null while it never was. */
 export const useSidebarWidth = (): number | null => React.useSyncExternalStore(widthStore.subscribe, widthStore.get, () => null);

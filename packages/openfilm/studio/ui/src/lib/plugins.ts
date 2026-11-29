@@ -43,7 +43,7 @@ export interface Plugin {
    * opens on it, and its element is put in the page with it; `view`, the workbench it is a view of, drawn by that one's
    * element; `kept`, its element kept in a box of its own over the panes; `web`, Studio in a browser offers it too
    */
-  start?: boolean; view?: string; kept?: boolean; web?: boolean;
+  start?: boolean; view?: string; kept?: boolean; web?: boolean; fixedLayout?: boolean;
   /** The workbenches it adds to (its manifest's `extends`): its module is loaded while it is on and one of them is in the page. */
   extends?: readonly string[];
   /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
@@ -84,6 +84,8 @@ let current: readonly Plugin[] | null = null;
 /** The order the person put the workbenches in (plugin ids, uids of those someone made), kept in this browser too. */
 const KEPT_ORDER = 'openfilm.workbenchOrder';
 let order: readonly string[] | null = null;
+const KEPT_START = 'openfilm.workbenchStart';
+let preferredStart: string | null | undefined;
 let asked = false;
 /** Studio has answered since this page opened: what is kept in this browser may be of another launch (addresses change). */
 let answered = false;
@@ -99,12 +101,19 @@ function kept(): readonly Plugin[] {
   return DEFAULT;
 }
 
-function take(next: readonly Plugin[], nextOrder?: unknown): void {
+function take(next: readonly Plugin[], nextOrder?: unknown, nextStart?: unknown): void {
   current = next;
   try { localStorage.setItem(KEPT, JSON.stringify(next)); } catch { /* this session only */ }
   if (Array.isArray(nextOrder)) {
     order = nextOrder.filter((id): id is string => typeof id === 'string');
     try { localStorage.setItem(KEPT_ORDER, JSON.stringify(order)); } catch { /* this session only */ }
+  }
+  if (typeof nextStart === 'string' || nextStart === null) {
+    preferredStart = nextStart;
+    try {
+      if (nextStart === null) localStorage.removeItem(KEPT_START);
+      else localStorage.setItem(KEPT_START, nextStart);
+    } catch { /* this session only */ }
   }
   for (const fn of listeners) fn();
 }
@@ -112,7 +121,7 @@ function take(next: readonly Plugin[], nextOrder?: unknown): void {
 const put = (id: string, on: boolean | null) => fetch(`/api/plugins/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
 
 async function read(): Promise<void> {
-  const body = await fetch('/api/plugins', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown; order?: unknown } | null;
+  const body = await fetch('/api/plugins', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown; order?: unknown; start?: unknown } | null;
   if (!valid(body?.plugins)) return;
   let plugins = body.plugins;
   /* the choice this browser kept before: told to Studio once */
@@ -129,7 +138,7 @@ async function read(): Promise<void> {
     try { localStorage.removeItem(BEFORE); } catch { /* none */ }
   }
   answered = true;
-  take(plugins, body.order);
+  take(plugins, body.order, body.start);
 }
 
 function start(): void {
@@ -137,6 +146,12 @@ function start(): void {
   asked = true;
   void read();
   window.addEventListener('focus', () => { void read(); });
+  window.addEventListener('storage', (event) => {
+    if (event.key === KEPT_ORDER) order = null;
+    else if (event.key === KEPT_START) preferredStart = event.newValue;
+    else return;
+    for (const fn of listeners) fn();
+  });
 }
 
 /** Be told each time the plugins change (one turned on or off, Studio's answer); returns the way to stop. */
@@ -182,25 +197,50 @@ export async function removePlugin(id: string): Promise<void> {
 /** The order the person put the workbenches in: ids first to last (what it leaves out keeps its place after them). */
 export function readWorkbenchOrder(): readonly string[] {
   if (order == null) {
-    try { const raw: unknown = JSON.parse(localStorage.getItem(KEPT_ORDER) ?? '[]'); order = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []; } catch { order = []; }
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(KEPT_ORDER) ?? '[]');
+      order = Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === 'string').map((id) => id === 'edit' ? 'cut' : id))] : [];
+    } catch { order = []; }
   }
   start();
   return order;
 }
 
 /** Put the workbenches in an order (shown at once; Studio keeps it for every OpenFilm on this computer). */
-export async function setWorkbenchOrder(ids: readonly string[]): Promise<void> {
+export async function setWorkbenchOrder(ids: readonly string[]): Promise<boolean> {
   const was = readWorkbenchOrder();
   take(readPlugins(), ids);
   const res = await fetch('/api/plugin-order', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order: ids }) }).catch(() => null);
   const body = await res?.json().catch(() => ({})) as { order?: unknown } | undefined;
-  take(readPlugins(), res?.ok && Array.isArray(body?.order) ? body.order : was);
+  if (!res?.ok || !Array.isArray(body?.order)) { take(readPlugins(), was); return false; }
+  take(readPlugins(), body.order);
+  return true;
 }
 
 export function useWorkbenchOrder(): readonly string[] {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readWorkbenchOrder, () => EMPTY);
 }
 const EMPTY: readonly string[] = [];
+
+function readWorkbenchStart(): string | null {
+  if (preferredStart === undefined) {
+    try { preferredStart = localStorage.getItem(KEPT_START); } catch { preferredStart = null; }
+  }
+  start();
+  return preferredStart;
+}
+
+export function useWorkbenchStart(): string | null {
+  return useSyncExternalStore(onPlugins, readWorkbenchStart, () => null);
+}
+
+export async function setWorkbenchStart(name: string | null): Promise<boolean> {
+  const res = await fetch('/api/plugin-start', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: name }) }).catch(() => null);
+  const body = await res?.json().catch(() => ({})) as { start?: unknown } | undefined;
+  if (!res?.ok || (typeof body?.start !== 'string' && body?.start !== null)) return false;
+  take(readPlugins(), undefined, body.start);
+  return true;
+}
 
 /** A list in the person's order: those they placed first, as placed, then the rest as they were (openfilm/src/plugins.mjs inPersonsOrder). */
 export function inPersonsOrder<T extends { id: string }>(list: readonly T[], ids: readonly string[]): T[] {

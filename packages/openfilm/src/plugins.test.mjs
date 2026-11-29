@@ -208,6 +208,8 @@ test('the person puts the workbenches in their own order; what the order leaves 
   setWorkbenchOrder(['browser', 'someone/bench', 'canvas', 'browser', 7, '../x'], h);
   assert.deepEqual(workbenchOrder(h), ['browser', 'someone/bench', 'canvas']);
   assert.deepEqual(workbenchesOn(h), ['browser', 'canvas', 'cut']);
+  setWorkbenchOrder(['edit', 'canvas', 'cut', 'browser'], h);
+  assert.deepEqual(workbenchOrder(h), ['cut', 'canvas', 'browser'], 'keep Cut in the position of its previous id');
   assert.deepEqual(inPersonsOrder([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['c', 'x', 'a']).map((p) => p.id), ['c', 'a', 'b']);
   assert.throws(() => setWorkbenchOrder('cut', h), /list/);
 });

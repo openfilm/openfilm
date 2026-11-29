@@ -192,6 +192,10 @@
       "description": "Studio in a browser offers its workbench too; without it, only the desktop app does. OpenFilm's Cut and Canvas say so.",
       "const": true
     },
+    "fixedLayout": {
+      "description": "Uses the workbench's declared panel positions and hides layout presets and editing. Panels can still be shown, hidden and resized.",
+      "const": true
+    },
     "opens": {
       "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .openfilm/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
       "type": "array",

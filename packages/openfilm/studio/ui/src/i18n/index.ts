@@ -49,7 +49,11 @@ export function phrasesUnder(path: string, language: Language = current()): stri
     else if (value && typeof value === 'object') for (const v of Object.values(value)) collect(v);
   };
   collect(node(en, path));
-  if (language !== 'en') collect(node(LANGUAGES.find((l) => l.code === language)?.words, path));
+  collect(node(brought.en, path));
+  if (language !== 'en') {
+    collect(node(LANGUAGES.find((l) => l.code === language)?.words, path));
+    collect(node(brought[language], path));
+  }
   return out;
 }
 

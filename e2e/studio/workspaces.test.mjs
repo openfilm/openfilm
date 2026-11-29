@@ -12,7 +12,7 @@ import { showWorkbench } from '../../packages/openfilm/studio/show-workbench.mjs
 
 const output = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
 /* `plugins`: the person's choices of plugins before Studio starts (prefs.json), Screening got for one */
-async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
+async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launcher=false}={}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-workspaces-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -36,7 +36,7 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/library', route => route.fulfill({ json: { items: [], groups: {} } }));
-    if(hasChat)await page.addInitScript(() => {
+    if(hasChat)await page.addInitScript((launcher) => {
       if (window.top !== window) return;
       const state = { bounds: null, open: true, preferredWidth: 420, side: 'left', libraryDock: 'left', assetsTop: 0, assets: { open: false, bottom: 120 } };
       const listeners = new Set();
@@ -55,10 +55,21 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
         setWidth: width => { state.preferredWidth = width; place(); }, setPlacement: next => { Object.assign(state,next); place(); },
         onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       } };
+      if (launcher) {
+        window.testOpenedUrls = [];
+        window.openfilmHost.conversations = {
+          get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }),
+          open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {},
+        };
+        window.openfilmHost.browser = {
+          address: (text) => text === 'example.test' ? 'https://example.test/' : null,
+          open: async (url) => { window.testOpenedUrls.push(url); return 'web-tab'; },
+        };
+      }
       addEventListener('DOMContentLoaded', place); addEventListener('resize', place);
-    });
+    }, launcher);
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
-    await page.locator('[data-work-mode="cut"]').waitFor();
+    await page.locator(launcher ? '[data-workbench-tab="cut"][aria-selected="true"]' : '[data-work-mode="cut"]').waitFor();
     await waitForEditDock(page);
     try { await run(page); assert.deepEqual(errors, []); }
     catch (error) {
@@ -96,13 +107,11 @@ async function closeLayout(page) {
   }
 }
 async function rect(locator) { const value = await locator.boundingBox(); assert.ok(value); return value; }
-async function profile(page, mode = 'cut', { hasTree, libraryDock, changedFrom } = {}) {
-  await page.waitForFunction(({ mode, hasTree, libraryDock, changedFrom }) => {
+async function profile(page, mode = 'cut', { hasTree } = {}) {
+  await page.waitForFunction(({ mode, hasTree }) => {
     const value = JSON.parse(localStorage.getItem('openfilm.workspace.current.v3') ?? 'null')?.arrangements?.[mode];
-    return value && (hasTree === undefined || Boolean(value.tree) === hasTree)
-      && (libraryDock === undefined || value.libraryDock === libraryDock)
-      && (changedFrom === undefined || JSON.stringify(value) !== changedFrom);
-  }, { mode, hasTree, libraryDock, changedFrom });
+    return value && (hasTree === undefined || Boolean(value.tree) === hasTree);
+  }, { mode, hasTree });
   return page.evaluate(mode => JSON.parse(localStorage.getItem('openfilm.workspace.current.v3')).arrangements[mode], mode);
 }
 /* the page's own fields (the chat's column, the library), kept once for every workbench */
@@ -135,6 +144,68 @@ test('the clip inspector scrolls within its pane while its tabs stay in place', 
     await page.mouse.wheel(0, -440);
     await page.waitForFunction(() => document.querySelector('[data-workspace-inspector] [role="tabpanel"]').scrollTop === 0);
   }, { hasChat: false, clips: [{ id: 'shot', src: 'assets/sample.svg', time: [0, 4] }] });
+});
+
+test('the desktop launcher opens editors and URLs, and keeps the startup editor and card order', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const add = page.locator('[data-add-workbench]');
+    const launcher = page.locator('[data-new-workbench-page]');
+    const search = launcher.getByRole('searchbox');
+    const options = launcher.locator('[data-mode-option]');
+    const modes = () => options.evaluateAll(rows => rows.map(row => row.getAttribute('data-mode-option')));
+    const selectedTab = (mode) => page.locator(`[data-workbench-tab="${mode}"][aria-selected="true"]`);
+    const history = page.getByRole('button', { name: 'Version history', exact: true });
+    await history.waitFor();
+
+    await add.click();
+    await launcher.waitFor();
+    assert.equal(await history.count(), 0);
+    assert.deepEqual(await modes(), ['cut', 'canvas', 'browser']);
+    await search.fill('can');
+    assert.deepEqual(await modes(), ['canvas']);
+    await search.press('Enter');
+    await selectedTab('canvas').waitFor();
+    assert.equal(await history.count(), 0);
+
+    await add.click();
+    await search.fill('example.test');
+    await launcher.getByRole('button', { name: /Open in Browser/ }).waitFor();
+    await search.press('Enter');
+    await selectedTab('browser').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.testOpenedUrls), ['https://example.test/']);
+    assert.equal(await history.count(), 0);
+
+    await add.click();
+    await launcher.locator('[data-new-workbench-more]').click();
+    const prefs = page.getByRole('dialog', { name: 'Editor preferences' });
+    const start = prefs.getByLabel('Default startup editor');
+    const startSaved = page.waitForResponse((res) => res.url().endsWith('/api/plugin-start'));
+    await start.selectOption('canvas');
+    assert.ok((await startSaved).ok());
+    const orderSaved = page.waitForResponse((res) => res.url().endsWith('/api/plugin-order'));
+    await prefs.getByRole('button', { name: 'Reorder Canvas' }).press('ArrowUp');
+    assert.ok((await orderSaved).ok());
+    assert.deepEqual(await modes(), ['canvas', 'cut', 'browser']);
+    await page.keyboard.press('Escape');
+    await launcher.waitFor();
+
+    const id = await page.evaluate(async () => {
+      const response = await fetch('/api/projects', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Fresh startup' }),
+      });
+      return (await response.json()).project.id;
+    });
+    const destination = new URL(page.url());
+    destination.pathname = `/projects/${id}`;
+    await page.goto(destination.href);
+    await selectedTab('canvas').waitFor();
+    assert.equal(await page.locator('[data-workbench-tab]').count(), 1);
+    await add.click();
+    await launcher.waitFor();
+    assert.deepEqual(await modes(), ['canvas', 'cut', 'browser']);
+    await launcher.locator('[data-mode-option="cut"]').click();
+    await history.waitFor();
+  }, { launcher: true });
 });
 
 test('dragging the chat edge with its library open keeps the library and active workspace aligned, the chat as wide in every workbench', { timeout: 45_000 }, async () => {
@@ -172,40 +243,84 @@ test('dragging the chat edge with its library open keeps the library and active 
 });
 
 async function beginEdit(page) { await openLayout(page); await menu(page).getByRole('button',{name:'Edit layout',exact:true}).click(); await editor(page).waitFor(); }
-async function dragPanel(page, source, target, edge) {
-  const grip=editor(page).locator(`[data-layout-panel=${source}]`);
-  const from=await rect(grip),to=await rect(editor(page).locator(`[data-layout-panel=${target}]`));
-  const x=edge==='left'?to.x+25:edge==='right'?to.x+to.width-25:to.x+to.width/2;
-  const y=edge==='top'?to.y+25:edge==='bottom'?to.y+to.height-25:to.y+to.height/2;
-  await page.mouse.move(from.x+from.width*.8,from.y+from.height*.55);await page.mouse.down();
-  await page.mouse.move(x,y,{steps:12});
-  assert.equal(await page.locator('[data-layout-drop]').getAttribute('data-layout-drop'),`${target}:${edge}`);
-  await page.mouse.up();
-}
+test('Cut keeps its docked panels with an older custom layout saved', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const cut = await profile(page);
+    await page.addInitScript((cut) => {
+      const key = 'openfilm.workspace.current.v3';
+      cut.blocks.timeline.edge = 'left';
+      cut.tree = { axis: 'x', ratio: 0.5, first: { panel: 'timeline' }, second: { panel: 'viewer' } };
+      localStorage.setItem(key, JSON.stringify({ version: 3, arrangements: { cut } }));
+    }, cut);
+    await page.reload();
+    await waitForEditDock(page);
+    assert.equal(await editor(page).count(), 0);
+    assert.equal(await page.locator('[data-titlebar] [data-layout-trigger]').count(), 0);
+    assert.equal(await page.locator('[data-workspace-seam]').count(), 0);
+  });
+});
 
-test('the layout menu places the workbench\'s own panels: presets stay in the current work mode and leave the chat and the library alone', { timeout:60_000 },async()=>{
-  await withWorkspace(async page=>{
-    assert.equal(await editor(page).count(),0);
-    const chat=await rect(page.locator('#test-chat'));
-    const layout=await openLayout(page);
-    await layout.getByText('Cut layouts',{exact:true}).waitFor();
-    assert.equal(await layout.getByRole('button',{name:'Canvas',exact:true}).count(),0);
-    assert.equal(await layout.getByRole('switch').count(),0);
-    for(const gone of ['Library','Focus'])assert.equal(await layout.getByRole('button',{name:gone,exact:true}).count(),0,`${gone} is the chat's to place`);
-    for(const preset of ['Detail','Default']) {
-      await layout.getByRole('button',{name:preset,exact:true}).click();
-      assert.equal(await page.locator('[data-work-mode="cut"]').count(),1);
-      assert.equal(await editor(page).count(),0);
-      assert.equal(await library(page).isVisible(),false);
-      assert.deepEqual(await rect(page.locator('#test-chat')),chat,'a preset never moves the chat');
-      assert.equal(await page.locator('[data-workspace-layers]').count(),preset==='Detail'?1:0);
-    }
-    await closeLayout(page);await showWorkbench(page, 'canvas');
-    await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
-    await openLayout(page);await layout.getByText('Canvas layouts',{exact:true}).waitFor();
-    assert.equal(await layout.getByRole('button',{name:'Editing',exact:true}).count(),0);
-    assert.equal(await layout.getByRole('button',{name:'Default',exact:true}).count(),0,'one way only: no presets to pick from');
-    await closeLayout(page);
+test('Cut playback statistics are configured in Developer and visible only while playing', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    await page.locator('[data-plugin-settings="cut"]').click();
+    const settings = page.getByRole('dialog', { name: 'Cut settings' });
+    const nav = settings.getByRole('navigation');
+    const search = nav.getByRole('textbox', { name: 'Search' });
+    const general = nav.getByRole('button', { name: 'General', exact: true });
+    const developer = nav.getByRole('button', { name: 'Developer', exact: true });
+    const stats = settings.getByRole('switch', { name: 'Show playback stats' });
+    await nav.getByText('Settings', { exact: true }).locator('..').getByRole('button', { name: 'Keyboard shortcuts' }).waitFor();
+    await nav.getByText('Help', { exact: true }).locator('..').getByRole('button', { name: 'Developer' }).waitFor();
+    await nav.locator('input:focus').waitFor();
+    assert.equal(await nav.getByRole('button', { name: 'Layout', exact: true }).count(), 0);
+    assert.equal(await stats.count(), 0);
+    await search.fill('Render what plays late');
+    await general.waitFor();
+    assert.equal(await developer.count(), 0);
+    await search.fill('no-such-setting');
+    await nav.getByText('No settings match', { exact: true }).waitFor();
+    assert.equal(await nav.getByRole('button').count(), 0);
+    await search.fill('show playback stats');
+    await settings.getByRole('heading', { name: 'Developer', exact: true }).waitFor();
+    assert.equal(await general.count(), 0);
+    await developer.click();
+    await search.clear();
+    assert.equal(await developer.getAttribute('aria-current'), 'page');
+    assert.equal(await stats.getAttribute('aria-checked'), 'false');
+    await stats.click();
+    assert.equal(await stats.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+
+    const viewer = page.locator('[data-viewer-pane]');
+    const overlay = viewer.locator('[data-playback-stats]');
+    assert.equal(await overlay.count(), 0);
+    await viewer.getByRole('button', { name: 'Play', exact: true }).click();
+    await overlay.waitFor();
+    assert.match(await overlay.innerText(), /^[1-9]\d* frames\/s · \d+ missed refreshes\/s · Live playback$/);
+    await viewer.getByRole('button', { name: 'Pause', exact: true }).click();
+    await overlay.waitFor({ state: 'detached' });
+  }, { clips: [{ id: 'preview', src: 'assets/sample.svg', time: [0, 6] }] });
+});
+
+test('auto-save is set from version history and persists when it is reopened', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const button = page.getByRole('button', { name: 'Version history', exact: true }).first();
+    const history = page.getByRole('dialog', { name: 'Version history', exact: true });
+    const autoSave = history.getByRole('switch', { name: 'Auto-save versions' });
+    const ready = () => history.locator('button[role="switch"]:not(:disabled)').waitFor();
+    await button.click();
+    await ready();
+    assert.equal(await autoSave.getAttribute('aria-checked'), 'false');
+    await autoSave.click();
+    await history.locator('button[role="switch"][aria-checked="true"]:not(:disabled)').waitFor();
+    await page.keyboard.press('Escape');
+    await history.waitFor({ state: 'detached' });
+    await button.click();
+    await ready();
+    assert.equal(await autoSave.getAttribute('aria-checked'), 'true');
+    await autoSave.click();
+    await history.locator('button[role="switch"][aria-checked="false"]:not(:disabled)').waitFor();
   });
 });
 
@@ -222,9 +337,6 @@ test('export progress stays in the title bar as the workspace changes', { timeou
     assert.match(await badge.innerText(), /42%/);
     assert.equal(await queue.count(), 0, 'progress does not open an overlay by itself');
 
-    await beginEdit(page);
-    await dragPanel(page, 'timeline', 'viewer', 'right');
-    await editor(page).getByRole('button', { name: 'Done', exact: true }).click();
     await place(page, 'right', 'chat');
     for (const mode of ['cut', 'canvas']) {
       await page.locator(`[data-work-mode="${mode}"]`).waitFor();
@@ -247,112 +359,43 @@ test('export progress stays in the title bar as the workspace changes', { timeou
   });
 });
 
-test('edit mode moves real panels into nested splits, supports undo and cancel, and never persists a draft', { timeout:60_000 },async()=>{
-  await withWorkspace(async page=>{
-    const before = await profile(page);
-    const viewer = await rect(page.locator('[data-viewer-pane]'));
-    const layers = page.locator('[data-workspace-layers]'), inspector = page.locator('[data-workspace-inspector]');
-    await beginEdit(page);
-    assert.equal(await page.locator('[data-work-mode="cut"]').isDisabled(),true);
-    assert.equal(await editor(page).locator('[data-layout-panel=chat],[data-layout-palette=chat],[data-layout-palette=library]').count(),0,'the chat and the library are not the workbench\'s');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(()=>Boolean(document.activeElement?.closest('[data-workspace-editor]'))),true);
-    await dragPanel(page,'timeline','viewer','left');
-    const timeline=await rect(page.locator('[data-workspace-timeline]')),view=await rect(page.locator('[data-viewer-pane]'));
-    assert.ok(timeline.x<view.x);assert.equal(timeline.y,view.y);assert.equal(timeline.height,view.height);
-    await editor(page).locator('[data-layout-palette=layers]').click();
-    await dragPanel(page,'layers','viewer','bottom');
-    assert.equal(await layers.isVisible(),true);
-    assert.equal(await editor(page).locator('[data-layout-palette=layers]').getAttribute('aria-pressed'),'true');
-    await editor(page).getByRole('button',{name:'Hide Inspector',exact:true}).click();
-    assert.equal(await inspector.count(),0);
-    await editor(page).getByRole('button',{name:'Undo layout change'}).click();
-    assert.equal(await inspector.count(),1);
-    await page.keyboard.press('Meta+z');
-    assert.equal(await layers.isVisible(),true,'undoing movement keeps visibility');
-    await page.keyboard.press('Meta+z');
-    assert.equal(await layers.count(),0);
-    await editor(page).getByRole('button',{name:'Redo layout change'}).click();
-    assert.equal(await layers.isVisible(),true);
-    await editor(page).getByRole('button',{name:'Redo layout change'}).click();
-    const chat=await rect(page.locator('#test-chat'));
-    const seam=page.locator('[data-workspace-seam=""]'),edge=await rect(seam),oldInspector=await rect(inspector);
-    await page.mouse.move(edge.x+edge.width/2,edge.y+100);await page.mouse.down();
-    await page.mouse.move(edge.x+50,edge.y+100,{steps:8});
-    assert.ok((await rect(inspector)).width<oldInspector.width-35,'resizing is visible before release');
-    assert.deepEqual(await rect(page.locator('#test-chat')),chat,'the chat stays where it is');
-    await page.mouse.up();
-    assert.deepEqual(await profile(page),before,'draft changes never reach persisted profiles');
-    await shot(page,'workspace-editor-redesign.png');
-    await editor(page).getByRole('button',{name:'Cancel',exact:true}).click();
-    assert.equal(await editor(page).count(),0);assert.equal(await layers.count(),0);
-    assert.deepEqual(await rect(page.locator('[data-viewer-pane]')),viewer);
-    assert.deepEqual(await profile(page),before);
-    await beginEdit(page);
-    const grip=editor(page).locator('[data-layout-panel=viewer]'),at=await rect(grip);
-    await page.mouse.move(at.x+at.width/2,at.y+at.height/2);await page.mouse.down();await page.mouse.move(900,450,{steps:10});
-    await page.keyboard.press('Escape');await page.mouse.up();
-    assert.equal(await editor(page).count(),1,'Escape cancels the drag before cancelling the edit');
-    assert.equal(await layers.count(),0,'cancelling a panel drag leaves visibility unchanged');
-    await page.keyboard.press('Escape');assert.equal(await editor(page).count(),0);
-  });
-});
-
-test('finished layouts persist and restore independently for edit and canvas, in the room the chat and the library leave', { timeout:60_000 },async()=>{
-  await withWorkspace(async page=>{
-    await beginEdit(page);
-    await editor(page).locator('[data-layout-palette=layers]').click();
-    await dragPanel(page,'layers','inspector','top');
-    await editor(page).getByRole('button',{name:'Done',exact:true}).click();
-    assert.equal(await editor(page).count(),0);
-    const chat=await rect(page.locator('#test-chat'));
-    assert.equal(chat.x,0);assert.equal(chat.width,420);assert.equal(chat.y+chat.height,1100);
-    const beside=async()=>{for(const selector of ['[data-viewer-pane]','[data-workspace-timeline]','[data-workspace-layers]','[data-workspace-inspector]'])assert.ok((await rect(page.locator(selector))).x>=chat.x+chat.width,`${selector} right of the chat`);};
-    await beside();
-    const beforeResize=JSON.stringify(await profile(page,'cut',{hasTree:true}));
-    await page.locator('[data-workspace-seam=""]').focus();await page.keyboard.press('ArrowDown');
-    const edit=await profile(page,'cut',{hasTree:true,changedFrom:beforeResize});assert.ok(edit.tree);
-    assert.ok(!JSON.stringify(edit.tree).includes('"chat"')&&!JSON.stringify(edit.tree).includes('"library"'),'no page panel in the tree');
-    assert.deepEqual(await rect(page.locator('#test-chat')),chat,'a split never sizes the chat');
-    await page.reload();await page.locator('[data-work-mode="cut"]').waitFor();
-    assert.deepEqual(await profile(page),edit);
-    assert.deepEqual(await rect(page.locator('#test-chat')),chat);
+test('Canvas hides layout and version history while keeping saved layouts', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const toolbar = page.locator('[data-titlebar]');
+    const history = toolbar.getByRole('button', { name: 'Version history', exact: true });
+    await history.waitFor();
     await showWorkbench(page, 'canvas');
-    await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
-    assert.equal(await library(page).isVisible(),false);
-    assert.equal((await profile(page,'canvas')).tree,null);
-    await beginEdit(page);
-    assert.equal(await editor(page).locator('[data-layout-palette]').count(),0,'the canvas has no panel of its own to hide');
-    await editor(page).getByRole('button',{name:'Done',exact:true}).click();
-    const canvas=await profile(page,'canvas',{hasTree:true});assert.ok(canvas.tree);
-    /* the chat's menu: the chat on the right, the library above it */
-    await place(page,'right','top');
-    await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
-    await library(page).waitFor();
-    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]').getBoundingClientRect(),board=document.querySelector('[data-studio-canvas]').getBoundingClientRect();
-      return chat.right===innerWidth&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1&&Math.abs(lib.bottom-chat.top)<=4&&board.right<=chat.left+1&&board.left<=1;});
-    assert.equal(await page.locator('.react-flow__node').count(),1);
-    await shot(page,'workspace-canvas-redesign.png');
+    const canvas = { ...await profile(page, 'canvas'), tree: { panel: 'canvas' } };
+    await page.addInitScript(layout => {
+      if (window.top !== window) return;
+      const key = 'openfilm.workspace.current.v3';
+      const stored = JSON.parse(localStorage.getItem(key));
+      stored.arrangements.canvas = layout;
+      localStorage.setItem(key, JSON.stringify(stored));
+    }, canvas);
+    await page.reload();
+    await page.locator('[data-work-mode="canvas"]').waitFor();
+    await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
+    assert.equal(await toolbar.locator('[data-layout-trigger], [data-plugin-settings="canvas"]').count(), 0);
+    assert.equal(await history.count(), 0);
+    assert.deepEqual(await profile(page, 'canvas'), canvas);
     await showWorkbench(page, 'cut');
-    assert.deepEqual(await profile(page),edit);
-    await page.waitForFunction(()=>document.querySelector('#test-chat').getBoundingClientRect().right===innerWidth,null,{timeout:3500});
-    assert.deepEqual(await profile(page,'canvas'),canvas);
-    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('openfilm.workspace.page.v1')??'null')?.chatSide==='right',null,{timeout:3500});
-    await page.setViewportSize({width:980,height:600});
-    await page.waitForFunction(() => ['#test-chat','[data-viewer-pane]','[data-workspace-timeline]','[data-workspace-library]'].every(selector => {
-      const box=document.querySelector(selector)?.getBoundingClientRect();
-      return box && box.left>=0 && box.top>=32 && box.right<=980 && box.bottom<=600;
-    }));
-    for(const selector of ['#test-chat','[data-viewer-pane]','[data-workspace-timeline]','[data-workspace-library]']){
-      const box=await rect(page.locator(selector));assert.ok(box.x>=0&&box.y>=32&&box.x+box.width<=980&&box.y+box.height<=600);
-    }
-    assert.deepEqual(await profile(page),edit,'compact-window fitting never overwrites the saved tree');
+    await waitForEditDock(page);
+    assert.deepEqual(await profile(page, 'canvas'), canvas);
+    await history.waitFor();
   });
 });
 
-test('named layouts keep full split trees through updates, rename, undo deletion, import and export', { timeout:60_000 },async()=>{
+test('named layouts keep split trees through updates, rename, undo deletion, import and export', { timeout:60_000 },async()=>{
   await withWorkspace(async page=>{
-    await beginEdit(page);await dragPanel(page,'timeline','viewer','left');
+    await page.route('**/api/plugins', async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const plugins = body.plugins.map(plugin => plugin.id === 'cut' ? { ...plugin, fixedLayout: false } : plugin);
+      await route.fulfill({ response, json: { ...body, plugins } });
+    });
+    await page.reload();
+    await beginEdit(page);
     await editor(page).getByRole('button',{name:'Done',exact:true}).click();
     const layout=await openLayout(page);
     await layout.getByRole('button',{name:'Save current layout',exact:true}).click();
@@ -363,13 +406,13 @@ test('named layouts keep full split trees through updates, rename, undo deletion
     const download=page.waitForEvent('download');await layout.getByRole('button',{name:'Export',exact:true}).click();const exported=await download;
     await layout.getByRole('button',{name:'Options for Cutting'}).click();await layout.getByRole('button',{name:'Delete',exact:true}).click();
     await layout.getByRole('button',{name:'Undo delete',exact:true}).click();
-    await layout.getByRole('button',{name:'Default',exact:true}).click();await layout.getByRole('button',{name:'Cutting',exact:true}).click();
+    await layout.getByRole('button',{name:'Restore default layout',exact:true}).click();await layout.getByRole('button',{name:'Cutting',exact:true}).click();
     assert.equal(await layout.getByRole('button',{name:'Cutting',exact:true}).getAttribute('aria-pressed'),'true');
     await layout.locator('input[type=file]').setInputFiles(await exported.path());
     assert.equal(await layout.getByRole('button',{name:'Cutting',exact:true}).count(),1);
     await shot(page,'workspace-menu-redesign.png');
     await closeLayout(page);
-    assert.ok((await rect(page.locator('[data-workspace-timeline]'))).x<(await rect(page.locator('[data-viewer-pane]'))).x);
+    assert.ok((await profile(page, 'cut', { hasTree: true })).tree);
   });
 });
 
@@ -413,69 +456,4 @@ test('the library\'s place is the app\'s: over the chat or above it, set from th
     await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
     await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect();return lib&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1&&lib.height>chat.height-40;});
   });
-});
-
-test('preset thumbnail panel bounds match actual panels at the current window size, mode and host', { timeout: 90_000 }, async () => {
-  const selectors = {
-    chat: '#test-chat', viewer: '[data-viewer-pane]', canvas: '[data-studio-canvas]', library: '[data-workspace-library]',
-    inspector: '[data-workspace-inspector]', layers: '[data-workspace-layers]', timeline: '[data-workspace-timeline]',
-  };
-  for (const hasChat of [true, false]) await withWorkspace(async page => {
-    for (const viewport of [{ width: 1800, height: 1100 }, { width: 1000, height: 700 }]) {
-      await page.setViewportSize(viewport);
-      /* with a chat: also its column on the right and the library open above it (the chat's menu) */
-      for (const apart of hasChat ? [false, true] : [false]) {
-        const mode = 'cut';
-        if (hasChat) {
-          await place(page, apart ? 'right' : 'left', apart ? 'top' : 'chat');
-          await page.evaluate(open => window.openfilmHost.panel.setAssetsOpen(open), apart);
-          await library(page).waitFor({ state: apart ? 'visible' : 'hidden' });
-        }
-        await waitForEditDock(page);
-        const layout = await openLayout(page);
-        await layout.getByText('Cut layouts', { exact: true }).waitFor();
-        for (const preset of ['Default', 'Detail']) {
-          await layout.getByRole('button', { name: preset, exact: true }).click();
-          const button = layout.getByRole('button', { name: preset, exact: true, pressed: true });
-          const viewBox = `0 0 ${viewport.width} ${viewport.height}`;
-          const svg = button.locator(`[data-workspace-preview][viewBox="${viewBox}"]`);
-          await svg.waitFor();
-          /* Measure a single render of the thumbnail and the real panels. Shell geometry can update after a preset or resize. */
-          const context = { preset, viewBox, mode, hasChat, apart, selectors };
-          const settled = await page.waitForFunction(({ preset, viewBox, mode, hasChat, apart, selectors }) => {
-            const svg = document.querySelector(`[data-layout-menu] button[aria-label="${preset}"][aria-pressed="true"] [data-workspace-preview]`);
-            if (svg?.getAttribute('viewBox') !== viewBox) return false;
-            const preview = new Map([...svg.querySelectorAll('[data-preview-panel]')].map(panel => [panel.dataset.previewPanel, panel]));
-            if (preview.has('chat') !== hasChat || preview.has('library') !== apart) return false;
-            if (!preview.has(mode === 'cut' ? 'viewer' : 'canvas') || (mode === 'cut' && !preview.has('timeline'))) return false;
-            return Object.entries(selectors).every(([panel, selector]) => {
-              const node = document.querySelector(selector);
-              const box = node?.getBoundingClientRect();
-              const visible = box && box.width > 0 && box.height > 0 && !node.closest('[inert]') && getComputedStyle(node).visibility === 'visible';
-              const expected = preview.get(panel);
-              /* the library stands under the desktop's 36 px title bar (lib/host workspaceOrigin), the thumbnail draws it
-                 under 32 px as this page's panes are: 4 px of slack there, since the bar grew (bb2ff95fc) */
-              const slack = panel === 'library' ? 4 : 2;
-              return expected ? visible && ['x', 'y', 'width', 'height'].every(key => Math.abs(box[key] - Number(expected.getAttribute(key))) <= slack) : !visible;
-            });
-          }, context).catch(async error => {
-            /* each panel as the thumbnail draws it and as the page has it */
-            const seen = await page.evaluate(({ preset, selectors }) => {
-              const svg = document.querySelector(`[data-layout-menu] button[aria-label="${preset}"][aria-pressed="true"] [data-workspace-preview]`);
-              const box = r => r && [r.x, r.y, r.width, r.height].map(Number).map(Math.round).join(',');
-              const drawn = el => el && box({ x: el.getAttribute('x'), y: el.getAttribute('y'), width: el.getAttribute('width'), height: el.getAttribute('height') });
-              return Object.fromEntries(Object.entries(selectors).map(([panel, selector]) => {
-                const node = document.querySelector(selector);
-                const shown = node && !node.closest('[inert]') && getComputedStyle(node).visibility === 'visible';
-                return [panel, { page: node ? `${box(node.getBoundingClientRect())}${shown ? '' : ' (hidden)'}` : null, preview: drawn(svg?.querySelector(`[data-preview-panel="${panel}"]`)) ?? null }];
-              }));
-            }, { preset, selectors });
-            throw new Error(`Preset panels did not match: ${mode}/${preset}/${hasChat}/${apart}/${viewport.width} ${JSON.stringify(seen)}`, { cause: error });
-          });
-          await settled.dispose();
-        }
-        await closeLayout(page);
-      }
-    }
-  }, { hasChat });
 });

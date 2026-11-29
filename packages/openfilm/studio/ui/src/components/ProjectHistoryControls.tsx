@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { api } from '@/api';
 import {
   filterHistoryVersions,
   HISTORY_VERSION_TYPES,
@@ -40,6 +41,7 @@ import { usePart } from '@/studio/parts';
 import type { ProjectHistory } from './use-project-history';
 import { recycleRefusalOf, recycleWhyWords } from '@/lib/recycle';
 import type { Kept } from '@/lib/project-history';
+import { SettingsSwitch } from './settings/ui';
 
 type Translate = (key: string) => string;
 type Dialog = { kind: 'save' } | { kind: 'discard' } | { kind: 'restore' | 'copy'; version: Version } | { kind: 'delete'; commits: string[] };
@@ -100,6 +102,9 @@ export function ProjectHistoryControls({
   const t = useT();
   const language = useLanguage();
   const { state, busy, progress, refresh } = history;
+  const [autoVersions, setAutoVersions] = React.useState<boolean | null>(null);
+  const [savingAutoVersions, setSavingAutoVersions] = React.useState(false);
+  const [autoVersionsError, setAutoVersionsError] = React.useState(false);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [deletedView, setDeletedView] = React.useState(false);
   const [deletedState, setDeletedState] = React.useState<HistoryState | null>(null);
@@ -138,7 +143,7 @@ export function ProjectHistoryControls({
   const selectedVersion = all.find((v) => v.commit === selected) ?? null;
   const working = !selectedVersion;
   const isHead = selectedVersion?.commit === status?.head;
-  const shownTypes = typeOverride ?? new Set(HISTORY_VERSION_TYPES.filter((type) => type !== 'auto'));
+  const shownTypes = typeOverride ?? new Set(HISTORY_VERSION_TYPES.filter((type) => type !== 'auto' || autoVersions));
   const filtersActive = shownTypes.size !== HISTORY_VERSION_TYPES.length || namedOnly;
   const dates = React.useMemo(
     () => ({
@@ -225,6 +230,21 @@ export function ProjectHistoryControls({
     if (open) void refresh();
   }, [open, refresh]);
   React.useEffect(() => {
+    if (!open || savingAutoVersions) return;
+    let live = true;
+    void api.prefs().then((prefs) => { if (live) setAutoVersions(prefs.autoVersions); }, () => {
+      if (live) setAutoVersionsError(true);
+    });
+    return () => { live = false; };
+  }, [open, savingAutoVersions]);
+  const changeAutoVersions = async (enabled: boolean) => {
+    setSavingAutoVersions(true);
+    setAutoVersionsError(false);
+    try { setAutoVersions((await api.setPrefs({ autoVersions: enabled })).autoVersions); }
+    catch { setAutoVersionsError(true); }
+    finally { setSavingAutoVersions(false); }
+  };
+  React.useEffect(() => {
     setSelected(null);
     setDeletedView(false);
     setDeletedState(null);
@@ -237,6 +257,7 @@ export function ProjectHistoryControls({
     setFiltersOpen(false);
     setDialog(null);
     setNotice(null);
+    setAutoVersionsError(false);
   }, [open, projectId]);
   React.useEffect(() => {
     if (!open) return;
@@ -428,6 +449,14 @@ export function ProjectHistoryControls({
                 <button type="button" disabled={!!busy} aria-pressed={!deletedView} onClick={() => switchView(false)} className={`rounded-md px-2 py-1.5 text-[11px] ${!deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.savedVersions')}</button>
                 <button type="button" disabled={!!busy} aria-pressed={deletedView} onClick={() => switchView(true)} className={`rounded-md px-2 py-1.5 text-[11px] ${deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.deletedVersions')} {state?.deletedCount ? `(${state.deletedCount})` : ''}</button>
               </div>
+              {!deletedView && <div className="mx-3 mb-3 shrink-0 px-1">
+                <div className="flex items-center justify-between gap-2" title={t('versions.autoSaveHint')}>
+                  <span className="text-[12px] text-[var(--text-muted)]">{t('versions.autoSave')}</span>
+                  <SettingsSwitch label={t('versions.autoSave')} checked={autoVersions === true} disabled={autoVersions === null || savingAutoVersions}
+                    onChange={(enabled) => void changeAutoVersions(enabled)} />
+                </div>
+                {autoVersionsError && <p role="alert" className="mt-1 text-[11px] text-[var(--err)]">{t('versions.autoSaveError')}</p>}
+              </div>}
               <div ref={filterBox} className="relative z-10 mx-3 mb-4 flex shrink-0 gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search

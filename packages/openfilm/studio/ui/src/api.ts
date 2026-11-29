@@ -12,8 +12,8 @@ export interface StudioVersion { version: string; latest: string | null; newer: 
   /** the update Studio runs from the top bar (lib/web-update), or one that failed */
   update?: { status: 'updating' | 'failed'; version: string; error?: string } }
 
-/** `cover`: when the person set a cover of its own (studio/server/cover.mjs), absent when it has none. */
-export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder'; working?: boolean; cover?: number;
+/** `cover`: when a standalone picture was set. `coverVersion`: the editor's designed cover on the projects list. */
+export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder'; working?: boolean; cover?: number; coverVersion?: string;
   /** taken off the desktop sidebar's list (still on the projects list) */
   offSidebar?: boolean };
 /**
@@ -82,10 +82,9 @@ export interface StudioPrefs {
   proxies: { on: boolean; height: 540 | 720 | 1080 };
   seenVersion: string | null;
   projectsFolder: string | null;
+  autoVersions: boolean;
   /** the keyboard shortcuts: the scheme in use and the custom ones (lib/keymap `KeyPrefs`, checked there) */
   keys?: unknown;
-  /** whether open projects save versions on their own (studio/server/auto-versions.mjs) */
-  autoVersions?: boolean;
   /** the library drawer's categories as arranged in Settings › Advanced (lib/library-categories), null: OpenFilm's */
   libraryCategories?: { order: string[]; off: string[] } | null;
   /** names the person gave packs that are not theirs (a note: the pack's own name kept), by the pack's id */
@@ -128,7 +127,7 @@ export const api = {
   problems: () => call<{ problems: StudioProblem[] }>('diagnostics/problems').then((r) => r.problems),
   /** the diagnostic file (server/diagnostics.mjs): `report` and the rest, zipped into the exports folder and shown there */
   exportDiagnostics: (report: string, conversations: boolean) => call<{ path: string; files: string[]; conversations: boolean }>('diagnostics/export', { method: 'POST', json: { report, conversations } }),
-  projects: () => call<{ projects: Project[] }>('projects').then((r) => r.projects),
+  projects: (includeUnlisted = false) => call<{ projects: Project[] }>(`projects${includeUnlisted ? '?all=1' : ''}`).then((r) => r.projects),
   prefs: () => call<StudioPrefs>('prefs'),
   /** where new projects and personal assets go, and the free space on the projects disk */
   locations: () => call<StudioLocations>('locations'),
@@ -147,7 +146,7 @@ export const api = {
   /** one of them in the system's file manager */
   openLocation: (which: keyof StudioLocations) => call<{ ok: true }>(`locations/${which}`, { method: 'POST', json: {} }),
   setPrefs: (patch: { proxies?: Partial<StudioPrefs['proxies']>; seenVersion?: string; projectsFolder?: string | null; keys?: unknown; autoVersions?: boolean; libraryCategories?: StudioPrefs['libraryCategories']; packNames?: StudioPrefs['packNames']; hiddenItems?: StudioPrefs['hiddenItems'] }) => call<StudioPrefs>('prefs', { method: 'PATCH', json: patch }).then((prefs) => {
-    window.dispatchEvent(new Event(PREFS_EVENT));
+    if (patch.autoVersions === undefined || Object.keys(patch).length > 1) window.dispatchEvent(new Event(PREFS_EVENT));
     return prefs;
   }),
   /** the system's folder dialog, opened by Studio (a page in a browser cannot learn a path): the folder, or null when
@@ -264,7 +263,8 @@ export const api = {
   /** a page written (text null: taken away) when it is still the page of rev `expect` (null: none there yet); its new
       rev. `undo`: the write takes back one of Studio's (a paste undone) */
   writePage: (id: string, path: string, text: string | null, expect: string | null, undo = false) => (
-    call<{ rev: string | null }>(`${p(id)}/page`, { method: 'PUT', json: { path, text, expect, ...(undo ? { undo: true } : {}) } }).then((r) => r.rev)
+    call<{ rev: string | null }>(`${p(id)}/page${/\.cube$/i.test(path) ? `?path=${encodeURIComponent(path)}` : ''}`,
+      { method: 'PUT', json: { path, text, expect, ...(undo ? { undo: true } : {}) } }).then((r) => r.rev)
   ),
 };
 
@@ -283,6 +283,7 @@ export type SpendAsk = {
 export type StudioNotice = { id: string; kind: 'balance'; provider: string; providerId: string };
 
 export type FolderEvent = { type: 'followed'; file: string | null; rev?: string; missing?: true } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'open'; to: string }
+  | { type: 'project-cover'; projectId: string }
   | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
   | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project }
   /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */

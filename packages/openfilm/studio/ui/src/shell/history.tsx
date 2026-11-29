@@ -1,7 +1,6 @@
 /**
- * The project's version history, the shell's: its button on the top bar and its window, whichever workbench is shown,
- * and with none. It versions the whole project (film.html, the canvas's boards, the captions, every file the history
- * keeps), so it is not a workbench's. What a workbench must do around it, it gives with its `provide`
+ * The project's version history is opened from Cut and versions the whole project. What a workbench must do
+ * around it, it gives with its `provide`
  * (openfilm/studio): `settle` when the window opens and before a version is saved or files are put back (playing
  * stopped, edits still waiting written), `restored` once a version's files are put back, here or in another window
  * (its undo steps forgotten, the files read again).
@@ -16,7 +15,8 @@ import { useProjectHistory } from '@/components/use-project-history';
 import { settleWorkbenches, tellRestored, tellRestoredOf } from '@/studio/hub';
 
 /** The version history of the project `projectId`: `button`, for the top bar, and `over`, its window over the page. */
-export function useHistoryWindow(projectId: string, { projectName, onError, className }: {
+export function useHistoryWindow(projectId: string, { available, projectName, onError, className }: {
+  available: boolean;
   projectName: string;
   /** A failed action, in a sentence for the person. */
   onError: (message: string) => void;
@@ -24,6 +24,7 @@ export function useHistoryWindow(projectId: string, { projectName, onError, clas
   className: string;
 }) {
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => { if (!available) setOpen(false); }, [available]);
   const history = useProjectHistory(projectId, { onError, beforeChange: settleWorkbenches });
   const refresh = React.useRef(history.refresh);
   refresh.current = history.refresh;
@@ -50,9 +51,9 @@ export function useHistoryWindow(projectId: string, { projectName, onError, clas
     void settleWorkbenches();
     setOpen((v) => !v);
   }, []);
-  const button = <ProjectHistoryButton open={open} onClick={toggle} className={className} />;
+  const button = available ? <ProjectHistoryButton open={open} onClick={toggle} className={className} /> : null;
   const over = (
-    <ProjectHistoryControls projectId={projectId} projectName={projectName} history={history} open={open}
+    <ProjectHistoryControls projectId={projectId} projectName={projectName} history={history} open={open && available}
       onClose={() => setOpen(false)}
       onOpenProject={(id) => { setOpen(false); if (studioHost?.tabs) studioHost.tabs.open(id); else openProject(id); }} />
   );

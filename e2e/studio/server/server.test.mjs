@@ -588,7 +588,7 @@ test('history: the person commits versions; checking one out makes none and tell
   await api(`/api/plugins/film/projects/${project.id}/edit`, { method: 'POST', body: { ops: [{ op: 'stage', w: 800, h: 450 }] } });
   await new Promise((r) => setTimeout(r, 500));
   const before = await (await history()).json();
-  assert.deepEqual(before.versions, [], 'nothing committed by the agent\'s writes or the person\'s edits while Auto versions is off');
+  assert.deepEqual(before.versions, [], 'nothing committed by the agent\'s writes or the person\'s edits');
   assert.deepEqual(before.status.changes.files.map((f) => f.change), ['added'], 'the changes, as files');
   const events = collect(`/api/projects/${project.id}/events`, (e) => e.some((x) => x.type === 'history'));
   const { commit } = await (await history('/save', { message: 'Wide' })).json();

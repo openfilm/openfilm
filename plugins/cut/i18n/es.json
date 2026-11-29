@@ -918,6 +918,13 @@
     "filterAmount": "Intensidad",
     "filterNone": "Ninguno",
     "filterRemove": "Quitar filtro",
+    "lutImport": "Importar LUT…",
+    "lutImporting": "Importando…",
+    "lutRemove": "Quitar LUT",
+    "lutMixed": "LUT distintos",
+    "lutInvalid": "Elige un archivo LUT .cube válido.",
+    "lutTooLarge": "El archivo .cube debe pesar como máximo 96 MB.",
+    "lutClipChanged": "Un clip seleccionado cambió al aplicar el LUT. Inténtalo de nuevo.",
     "fit": "Cómo llena la imagen su caja",
     "fitContain": "Ajustar",
     "fitCover": "Rellenar",
@@ -1221,7 +1228,6 @@
     "filmEmptyHint": "Arrastra medios a la línea de tiempo para empezar tu película, o pide a tu agente que haga una.",
     "filmMissing": "Falta film.html: puede que se esté reescribiendo. Vuelve solo; si no, restáuralo desde el Historial de versiones o desde antes del turno del agente.",
     "filmNotReady": "El video aún no está listo",
-    "noFilmYet": "Este proyecto aún no tiene película. Pon algo en la línea de tiempo para empezarla, o empiézala vacía.",
     "previewDetails": "Detalles",
     "previewMissing": "No se encuentra el medio: {file}",
     "previewPrepareFailed": "Este clip no se puede reproducir aquí: {reason}",
@@ -1230,7 +1236,6 @@
     "previewPreparingWhy": "Este navegador no puede decodificar {file}, así que Studio crea una copia que sí puede reproducir. Las exportaciones usan el original.",
     "previewPrevious": "Se muestra la última versión disponible",
     "previewStageMount": "Dibujando el primer fotograma",
-    "startFilm": "Empezar una película",
     "ungraded": "Original (sin color)"
   },
   "projectMenu": {
@@ -1651,8 +1656,9 @@
     "ratioOriginal": "Original",
     "ratioPhone": "Móvil 5,8″",
     "speed": "Velocidad",
-    "stats": "{fps} fotogramas/s · {late} con retraso",
-    "statsRendered": "desde un render",
+    "stats": "{fps} fotogramas/s · {late} refrescos sin fotograma/s",
+    "statsRendered": "Reproducción renderizada",
+    "statsLive": "Reproducción en directo",
     "zoomFit": "Ajustar la imagen al visor"
   },
   "voiceSpeak": {

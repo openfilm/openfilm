@@ -194,6 +194,9 @@ export function openCommunity(line = 'featured', sub: string | null = null): voi
   openPlugins({ line, sub });
 }
 
+/** Open the Community's publish form for this project. */
+export { askShareFilm as shareFilm } from '@/lib/community-share';
+
 /** Open a plugin's own settings (its button at the top bar's right opens the same window), by its id. */
 export { openPluginSettings } from '@/lib/plugin-settings';
 
@@ -433,6 +436,7 @@ export type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';
  * (`ProjectListing`); what a thing of Saved used here answers (`SavedTaken`, `project(id).takeSaved`).
  */
 export { projectEvents, studioConnection, type Listing as ProjectListing } from '@/api';
+export { onProjectCoverChange } from '@/lib/projects-page';
 export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
 
 

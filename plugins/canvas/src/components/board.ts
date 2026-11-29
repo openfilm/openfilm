@@ -466,8 +466,6 @@ export interface Board {
   error: (id: string) => string | undefined;
   stale: ReadonlySet<string>;
   unused: ReadonlyMap<string, number>;
-  /** what a making node would ask to make now (its verb and options), for what it would cost */
-  request?: (id: string) => { verb: string; args: Record<string, unknown> } | null;
   make: (id: string) => void;
   stop: (id: string) => void;
   /** what is wired into a node, in order; a wire taken out */

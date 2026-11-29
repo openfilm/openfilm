@@ -50,8 +50,8 @@ const unknownSpec = (name: string): ArrangementSpec => { let spec = UNKNOWN.get(
  * workbench draws its blocks now (its plugin on); `rearranging`: written here, whether the panels are being rearranged
  * (the workbench shown stays the one it is meanwhile, shell/workbenches).
  */
-export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean> }) {
-  const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging } = of;
+export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean }) {
+  const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging, hideEditor } = of;
   /* the same list while it names the same ones */
   const keptKey = of.kept.join('\n');
   const kept = React.useMemo(() => (keptKey ? keptKey.split('\n') : []), [keptKey]);
@@ -106,6 +106,8 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
 
   /* ── the app Studio is embedded in (lib/host.ts): its own panel beside the panes, kept in step with the arrangement ── */
   const hostPanel = useHostPanel();
+  const chatOpen = Boolean(hostPanel?.open);
+  const editorHidden = hideEditor && chatOpen;
   /* an app that hosts Studio can keep the media in a drawer of its own panel (window.openfilmHost panel.assets): no
      left pane then, the viewer first on the left */
   const hostAssets = hostPanel?.assets ?? null;
@@ -204,12 +206,13 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   }, [hostPanel?.open, hostPanel?.preferredWidth, hostPanel?.side, hostPanel?.libraryDock, hostAssets?.open, workspaceMode, updateWorkspace]);
   /* a preset or a named layout: the workbench's own blocks and tree, the page's panels left as they are */
   const applyWorkspace = (next: WorkspaceLayout) => {
-    if (next.mode !== workspaceMode) return;
+    if (shownSpec.fixedLayout || next.mode !== workspaceMode) return;
     updateWorkspace(ownOf(next));
   };
   const resetWorkspace = () => applyWorkspace(defaultWorkspace(shownSpec));
   /* begun from the panes as they are drawn now: the blocks among the panels as drawn (none: as stored) */
   const beginLayoutEdit = () => {
+    if (shownSpec.fixedLayout) return;
     const drawn = workspaceMode === among ? Object.fromEntries(Object.entries(amongDrawn).map(([key, block]) => [key, block.size])) : {};
     layoutDraft.begin({ ...workspaceLayout, tree: workspaceLayout.tree ?? defaultDockTree({ ...workspaceLayout, chatWidth: hostPanel?.width || workspaceLayout.chatWidth }, shownSpec, drawn) });
   };
@@ -221,13 +224,13 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     const fits = workspaceMode === among ? Object.fromEntries(Object.entries(amongDrawn).flatMap(([key, block]) => (block.fit != null ? [[key, block.fit]] : []))) : {};
     layoutDraft.change({ ...next, tree: defaultDockTree(next, shownSpec, fits) });
   };
-  /* the chat's column is docked at its side, never in a workbench's tree: the app is told where Studio's room starts
-     (right of the sidebar) */
+  /* The chat sits beside the editor or fills the workspace while the editor is hidden. */
   React.useLayoutEffect(() => {
+    const bounds = editorHidden ? { left: workspaceLeft, top: viewport.top, width: viewport.width - workspaceLeft, height: viewport.height - viewport.top } : null;
     let live = true;
-    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(null, workspaceLeft); });
+    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(bounds, workspaceLeft); });
     return () => { live = false; };
-  }, [workspaceLeft]);
+  }, [editorHidden, workspaceLeft, viewport.top, viewport.width, viewport.height]);
   React.useEffect(() => () => studioHost?.panel?.setBounds?.(null), []);
   const chatWidth = hostPanel?.width ?? 0;
   const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
@@ -269,7 +272,6 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   /* ── what the shell draws with, and what a workbench is told: each the same one until it changes ── */
   /* the app's own panel beside the panes (none: the app has no such panel): whether it is open, and the way to open or fold it */
   const chatThere = Boolean(hostPanel);
-  const chatOpen = Boolean(hostPanel?.open);
   const does = useSteady({
     applyWorkspace, resetWorkspace, beginLayoutEdit, cancelLayoutEdit, finishLayoutEdit, resetLayoutEdit, openLibrary,
     toggleChat: () => hostPanel?.setOpen(!chatOpen),
@@ -288,7 +290,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     rect: inColumn === 'top' ? { ...chatLibraryRect, height: topHeight } : inColumn ? chatLibraryRect : dockGeometry.library,
     under: inColumn === 'chat' ? hostAssets?.bottom ?? 0 : 0, beside: inColumn === 'chat' ? hostAssets?.beside ?? 0 : 0,
     /* the seam that sizes the column, beside the library (the column's own is under it, or below it) */
-    seam: inColumn && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width,
+    seam: !editorHidden && inColumn && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width,
       bottom: inColumn === 'chat' ? hostAssets.bottom : viewport.height - viewport.top - topHeight, side: workspacePrefs.chatSide } : null,
   });
   const layoutEditing = Boolean(layoutDraft.draft);
@@ -302,7 +304,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     workspaceMode, workspacePrefs, shownSpec, workspaceLayout: useSame(workspaceLayout), workspaceViewport, workspaceLeft, workspaceStorageFailed,
     layoutDraft: rearranged, layoutEditing, updateWorkspace, placeBlock, openBlock, previewSizes,
     amongFree, keptFree, freeGeometry, amongDock, keptDocks, places, blockBox, arrangement, amongDrawn, setBlockRoom, drawnIn,
-    chat, chatThere, libraryPane,
+    chat, chatThere, editorHidden, libraryPane,
     applyWorkspace: does.applyWorkspace, resetWorkspace: does.resetWorkspace, beginLayoutEdit: does.beginLayoutEdit,
     cancelLayoutEdit: does.cancelLayoutEdit, finishLayoutEdit: does.finishLayoutEdit, resetLayoutEdit: does.resetLayoutEdit, openLibrary: does.openLibrary, setPanelWidth: does.setPanelWidth,
   };
@@ -315,7 +317,7 @@ export function LayoutMenu({ frame, className }: { frame: ReturnType<typeof useP
   const { workspaceLayout, shownSpec, applyWorkspace, resetWorkspace, beginLayoutEdit, chatThere, workspaceViewport, layoutEditing, workspaceStorageFailed, previewSizes, benchPlugins } = frame;
   /* the words of the workbench whose arrangement it is (one someone made is not among OpenFilm's own plugins) */
   const title = benchPlugins.find((p) => p.workbench === workspaceLayout.mode)?.title;
-  return React.useMemo(() => (
+  return React.useMemo(() => shownSpec.fixedLayout || !shownSpec.blocks.length ? null : (
     <ProjectLayoutMenu className={className}
       value={workspaceLayout} spec={shownSpec} title={title} onChange={applyWorkspace} onReset={resetWorkspace}
       hasChat={chatThere} viewport={workspaceViewport} sizes={previewSizes} onEdit={beginLayoutEdit} layoutEditing={layoutEditing} storageFailed={workspaceStorageFailed} />

@@ -59,10 +59,10 @@ function KeyList({ keys, none }: { keys: readonly string[]; none: string }) {
 }
 
 /** A plugin's keys, in its own settings. */
-export function PluginKeys({ plugin }: { plugin: string }) {
+export function PluginKeys({ plugin, titled = true }: { plugin: string; titled?: boolean }) {
   const t = useT();
   return (
-    <SettingsGroup title={t('pluginSettings.keys')}>
+    <SettingsGroup title={titled ? t('pluginSettings.keys') : undefined}>
       <div className="px-4 py-3"><KeysEditor owner={plugin} /></div>
     </SettingsGroup>
   );

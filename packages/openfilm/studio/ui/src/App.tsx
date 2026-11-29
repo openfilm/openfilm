@@ -19,7 +19,7 @@ import { studioHost } from './lib/host';
 import { go } from './lib/navigate';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
-import { LIST_WAIT_MS, within } from './lib/projects-page';
+import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
 import { useLibraries } from './lib/plugins';
 import { activatePlugin } from './components/surfaces';
 
@@ -49,6 +49,7 @@ export function App() {
     window.addEventListener('popstate', onPop);
     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
     const stop = listen('events', (event) => {
+      if (event.type === 'project-cover') { notifyProjectCoverChanged(event.projectId); return; }
       if (event.type !== 'open') return;
       if (tabs) tabs.openRequest(event.to); else go(event.to);
     }, { watch: true });

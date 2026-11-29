@@ -14,21 +14,19 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  Folders,
   Github,
   LayoutGrid,
   ListX,
   MoreHorizontal,
-  Pencil,
   Plus,
   Search,
   SlidersHorizontal,
   Trash2,
-  Video,
   X,
   List,
 } from 'lucide-react';
 import type { Example } from '@/lib/project-sources';
-import { askShareFilm } from '@/lib/community-share';
 import { ExamplesSection } from './ProjectSources';
 import { useLanguage, useT, type Language } from '@/i18n';
 import { limitTitleWidth, TITLE_MAX_WIDTH } from '@/lib/title';
@@ -42,20 +40,17 @@ import {
   type LibrarySort,
   type ProjectFolder,
 } from '@/lib/project-folders';
-import { posterRetryDelay, posterTry } from '@/lib/projects-page';
 import { ContextMenu } from './ContextMenu';
-import { FolderArt } from './FolderArt';
 import { projectMenuItems } from './ProjectMenu';
+import { ProjectPoster } from './ProjectPoster';
 import type { ContextMenuEntry } from './ContextMenu';
 import { browserSelectionRoots, selectBrowserItems } from '@/lib/project-browser';
 import styles from './ProjectsView.module.css';
-import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
-import { usePart } from '@/studio/parts';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -69,7 +64,6 @@ export function ProjectsView({
   onNewProject,
   onOpenFolder,
   onGetFromGitHub,
-  coverFromFrame,
   onLocate,
   examples = [],
   examplesCollapsed = false,
@@ -108,7 +102,6 @@ export function ProjectsView({
   onOpenFolder: () => void;
   /** "Get from GitHub…": a repository or a folder in one, copied into the library and opened. */
   onGetFromGitHub: () => void;
-  coverFromFrame?: { projectId: string; run: () => void };
   /** A project whose folder is gone: pick the folder it is in now. */
   onLocate: (project: LibraryProject) => void;
   /** The example films (none: the section is not shown), folded away or not, and opening one. */
@@ -147,9 +140,7 @@ export function ProjectsView({
 }) {
   const t = useT();
   /* a project is shared as a film while a plugin makes one of it (the film library: studio/parts `community.film`) */
-  const filmShare = usePart('community.film');
   const language = useLanguage();
-  const cover = React.useContext(ProjectCoverContext);
   /* in the desktop sidebar's page: its bar is the page's (on the window's title bar line), its list the whole page */
   const inPage = useInSidePage();
   const [sort, setSort] = React.useState<LibrarySort>(() =>
@@ -354,46 +345,22 @@ export function ProjectsView({
   const selectionActions = (picked: string[]): ContextMenuEntry[] => {
     const single = entries.find((e) => e.key === picked[0]);
     if (picked.length === 1 && single) {
-      if ('project' in single) {
-        const project = single.project;
-        return projectMenuItems(
-          t,
-          project.missing
-            ? { onLocate: () => onLocate(project), onRemove: () => onRemoveFromList([project.id]) }
-            : {
-                onOpen: () => onOpen(project),
-                onRename: () => rename(single),
-                onDuplicate: () => onDuplicate(project),
-                onMoveToFolder: () => setMoving(picked),
-                onChangeCover: cover ? () => cover.change(project) : undefined,
-                onCoverFromFrame: coverFromFrame?.projectId === project.id ? coverFromFrame.run : undefined,
-                onRestoreCover: cover && project.cover ? () => cover.restore(project) : undefined,
-                onShare: filmShare ? () => askShareFilm(project.id) : undefined,
-                onReveal: () => void api.revealProject(project.id).catch(() => {}),
-                onRemove: () => onRemoveFromList([project.id]),
-                onDelete: () => remove(picked),
-              },
-        );
-      }
-      return [
-        { id: 'open', icon: <FolderOpen size={14} />, label: t('projectMenu.open'), onSelect: () => openEntry(single) },
-        {
-          id: 'rename',
-          icon: <Pencil size={14} />,
-          label: t('projectMenu.rename'),
-          shortcut: 'F2',
-          onSelect: () => rename(single),
-        },
-        { id: 'move', icon: <FolderInput size={14} />, label: t('projects.moveTo'), onSelect: () => setMoving(picked) },
-        { id: 'sep', separator: true },
-        {
-          id: 'delete',
-          icon: <Trash2 size={14} />,
-          label: t('projectMenu.delete'),
-          danger: true,
-          onSelect: () => remove(picked),
-        },
-      ];
+      const actions = {
+        onOpen: () => openEntry(single),
+        onRename: () => rename(single),
+        onMoveToFolder: () => setMoving(picked),
+        onDelete: () => remove(picked),
+      };
+      if ('folder' in single) return projectMenuItems(t, actions);
+
+      const { project } = single;
+      const onRemove = () => onRemoveFromList([project.id]);
+      return projectMenuItems(t, project.missing ? { onLocate: () => onLocate(project), onRemove } : {
+        ...actions,
+        onDuplicate: () => onDuplicate(project),
+        onReveal: () => void api.revealProject(project.id).catch(() => {}),
+        onRemove,
+      });
     }
     return [
       { id: 'move', icon: <FolderInput size={14} />, label: t('projects.moveTo'), onSelect: () => setMoving(picked) },
@@ -591,7 +558,7 @@ export function ProjectsView({
         const picked = selected.has(entry.key) ? [...selected] : [entry.key];
         setSelected(new Set(picked));
         const rect = event.currentTarget.getBoundingClientRect();
-        setContext({ x: rect.right, y: rect.bottom, keys: picked });
+        setContext({ x: rect.left, y: rect.bottom, keys: picked });
       }}
     >
       <MoreHorizontal size={14} />
@@ -600,6 +567,12 @@ export function ProjectsView({
   const renderEntry = (entry: BrowserEntry, index: number) => {
     const folder = 'folder' in entry ? entry.folder : null;
     const project = 'project' in entry ? entry.project : null;
+    const isDropTarget = folder != null && dropTarget === folder.id;
+    const folderArtwork = folder && (
+      <span className={styles.folderArtwork} data-drop-target={isDropTarget || undefined} aria-hidden>
+        <Folder strokeWidth={1.4} />
+      </span>
+    );
     const date = project?.openedAt ?? folder!.createdAt;
     const status = project?.missing
       ? t('projects.missing')
@@ -617,7 +590,7 @@ export function ProjectsView({
         data-browser-index={index}
         data-browser-folder={folder?.id}
         className={`${styles.item} ${view === 'cards' ? styles.card : styles.row} ${
-          folder && dropTarget === folder.id ? styles.dropTarget : ''
+          isDropTarget ? styles.dropTarget : ''
         }`}
         onClick={(event) => choose(entry, event)}
         onDoubleClick={(event) => {
@@ -651,14 +624,12 @@ export function ProjectsView({
       >
         {view === 'cards' ? (
           <>
-            <div className={`${styles.cover} ${folder ? styles.folderCover : ''}`}>
-              {folder ? (
-                <FolderArt open={dropTarget === folder.id} />
-              ) : inPage && project?.missing ? (
+            <div className={styles.cover}>
+              {folderArtwork ?? (inPage && project?.missing ? (
                 <div className={styles.missingCover}><FolderX size={26} strokeWidth={1.5} aria-hidden /></div>
               ) : (
-                <PosterMedia project={project!} />
-              )}
+                <ProjectPoster project={project!} />
+              ))}
               {project?.duration ? <span className={styles.duration}>{formatDuration(project.duration)}</span> : null}
             </div>
             <div className={styles.name}>
@@ -678,13 +649,9 @@ export function ProjectsView({
         ) : (
           <>
             <div className={styles.name}>
-              {folder ? (
-                <span className={`${styles.thumbnail} ${styles.rowFolder}`}><span className="folder-row-icon"><FolderArt mini /></span></span>
-              ) : (
-                <div className={styles.thumbnail}>
-                  <PosterMedia project={project!} />
-                </div>
-              )}
+              <div className={styles.thumbnail}>
+                {folderArtwork ?? <ProjectPoster project={project!} />}
+              </div>
               {itemName(entry)}
             </div>
             <span>{formatDate(date, language)}</span>
@@ -702,25 +669,23 @@ export function ProjectsView({
   return (
     <div className={styles.browser} onKeyDown={onKeyDown} data-project-browser="" data-icon-size={display} style={{ '--resource-tile': `${RESOURCE_TILE_SIZE[display === 'list' ? 'medium' : display]}px`, ...(shown ? {} : { display: 'none' }) } as React.CSSProperties}>
       {inPage ? <>
-        {/* the page's head, as the library's (components/SidePage): where one is as its title (the projects, then the
-            folders opened, each a way back; the results of a search), what the page is, and New at its right */}
+        {/* The breadcrumb and heading follow the current folder. Search filters the contents below. */}
         <SidePageBar>
           <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
-            {folderId || query ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span aria-current="page">{t('projects.sideProjects')}</span>}
+            {folderId ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span aria-current="page">{t('projects.sideProjects')}</span>}
             {trail.map((folder, index) => {
-              const here = !query && index === trail.length - 1;
+              const here = index === trail.length - 1;
               return <React.Fragment key={folder.id}>
                 <ChevronRight size={12} aria-hidden />
                 {here ? <span aria-current="page">{folder.name}</span> : <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}>{folder.name}</button>}
               </React.Fragment>;
             })}
-            {query ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{t('projectBrowser.results')}</span></> : null}
           </nav>
         </SidePageBar>
         {/* the place's head: its name, what the page is (at the top level), the recycle bin and New at its right */}
         <SidePageHead
-          title={<span>{query ? t('projectBrowser.results') : trail.at(-1)?.name ?? t('projects.sideProjects')}</span>}
-          note={!folderId && !query ? t('desktopNavigation.projectsNote') : undefined}
+          title={<span>{trail.at(-1)?.name ?? t('projects.sideProjects')}</span>}
+          note={!folderId ? t('desktopNavigation.projectsNote') : undefined}
           actions={<>
             {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
           </>} />
@@ -817,9 +782,8 @@ export function ProjectsView({
               setMarquee(null);
             }}
           >
-            {/* ways to start (at the top level, not while searching): a new project, a folder on this computer, a
-                repository, side by side */}
-            {!inPage && !folderId && !query ? (
+            {/* The top-level project actions stay above the list and its filter. */}
+            {!inPage && !folderId ? (
               <div className={styles.starts}>
                 <button type="button" className={`${styles.startCard} ${styles.startNew}`} disabled={creating} data-start="new" onClick={() => onNewProject(null)}>
                   <span className={styles.startPlus}><Plus size={20} strokeWidth={2.2} /></span>
@@ -845,19 +809,16 @@ export function ProjectsView({
                   <button type="button" className={styles.iconButton} aria-label={t('projectBrowser.forward')} disabled={location.index === location.entries.length - 1} onClick={() => history(1)}><ArrowRight size={16} /></button>
                 </>
               ) : null}
-              {folderId || query ? (
-                <>
-                  <nav className={styles.path} aria-label={t('projectBrowser.path')}>
-                    <button type="button" onClick={() => navigate(null)} {...dropProps(null)}><span>{t('launcher.projects')}</span></button>
-                    {trail.map((folder) => (
-                      <React.Fragment key={folder.id}>
-                        <ChevronRight size={13} />
-                        <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}><span>{folder.name}</span></button>
-                      </React.Fragment>
-                    ))}
-                    {query ? <><ChevronRight size={13} /><span className="px-1 text-[var(--text-muted)]">{t('projectBrowser.results')}</span></> : null}
-                  </nav>
-                </>
+              {folderId ? (
+                <nav className={styles.path} aria-label={t('projectBrowser.path')}>
+                  <button type="button" onClick={() => navigate(null)} {...dropProps(null)}><span>{t('launcher.projects')}</span></button>
+                  {trail.map((folder) => (
+                    <React.Fragment key={folder.id}>
+                      <ChevronRight size={13} />
+                      <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}><span>{folder.name}</span></button>
+                    </React.Fragment>
+                  ))}
+                </nav>
               ) : (
                 <h3 className={styles.listTitle} {...dropProps(null)}>{t('projects.listTitle')}<small>{entries.length}</small></h3>
               )}
@@ -1142,12 +1103,12 @@ function FolderPicker({
           aria-expanded={kids.length ? open : undefined}
           onClick={() => setPicked(id)}
           onDoubleClick={() => move(id)}
-          style={{ paddingLeft: 6 + depth * 18 }}
+          style={{ paddingInlineStart: 8 + Math.max(0, depth - 1) * 20 }}
           className={`flex h-8 cursor-default select-none items-center gap-1.5 rounded-md pr-2.5 text-[13px] ${
             isPicked ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'
           }`}
         >
-          {kids.length && id !== null ? (
+          {id !== null && (kids.length ? (
             <button
               type="button"
               aria-label={label}
@@ -1155,13 +1116,13 @@ function FolderPicker({
                 event.stopPropagation();
                 toggle(id);
               }}
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100"
+              className="flex h-4 w-3.5 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100"
             >
               <ChevronRight size={13} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
             </button>
           ) : (
-            <span className="w-4 shrink-0" />
-          )}
+            <span className="w-3.5 shrink-0" aria-hidden />
+          ))}
           <span className={`shrink-0 ${isPicked ? '' : 'text-[var(--text-muted)]'}`}>{icon}</span>
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {here ? (
@@ -1173,9 +1134,9 @@ function FolderPicker({
         {open ? (
           <>
             {naming === id ? (
-              <div className="flex h-8 items-center gap-1.5 pr-2.5" style={{ paddingLeft: 6 + (depth + 1) * 18 }}>
-                <span className="w-4 shrink-0" />
-                <Folder size={15} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" />
+              <div className="flex h-8 items-center gap-1.5 pr-2.5" style={{ paddingInlineStart: 8 + depth * 20 }}>
+                <span className="w-3.5 shrink-0" aria-hidden />
+                <Folder size={16} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
                 <InlineNameInput
                   initial=""
                   placeholder={t('projects.newFolderName')}
@@ -1185,7 +1146,7 @@ function FolderPicker({
                 />
               </div>
             ) : null}
-            {kids.map((f) => place(f.id, depth + 1, <Folder size={15} strokeWidth={1.7} />, f.name))}
+            {kids.map((f) => place(f.id, depth + 1, <Folder size={16} strokeWidth={1.7} aria-hidden />, f.name))}
           </>
         ) : null}
       </React.Fragment>
@@ -1234,7 +1195,7 @@ function FolderPicker({
           tabIndex={0}
           className="mx-5 h-[260px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-1 outline-none"
         >
-          {place(null, 0, <LayoutGrid size={15} strokeWidth={1.7} />, t('nav.projects'))}
+          {place(null, 0, <Folders size={16} aria-hidden />, t('nav.projects'))}
         </div>
 
         <div className="flex items-center gap-2 px-5 py-4">
@@ -1266,64 +1227,6 @@ function FolderPicker({
       </div>
     </div>,
     document.body,
-  );
-}
-
-/**
- * The cover, or (none, or it failed to load) a gradient made from the id. While Studio draws it (the first time can
- * take a while) the card shows its plain face with the film mark, not a black frame that reads as a black film. Studio
- * answers at once while it draws a film's first poster (so the card holds none of the browser's few connections to
- * it): the card shows its gradient and asks again a few times.
- */
-function PosterMedia({ project, shade = false }: { project: LibraryProject; shade?: boolean }) {
-  /* the try asked for now (0: the first) and whether it failed, for this poster */
-  const [attempt, setAttempt] = React.useState<{ url: string; n: number; failed: boolean } | null>(null);
-  const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
-  const tried =
-    attempt && attempt.url === project.poster ? attempt : { url: project.poster ?? '', n: 0, failed: false };
-  const again = tried.failed ? posterRetryDelay(tried.n) : null;
-  React.useEffect(() => {
-    if (again == null) return undefined;
-    const timer = setTimeout(() => setAttempt({ url: tried.url, n: tried.n + 1, failed: false }), again);
-    return () => clearTimeout(timer);
-  }, [again, tried.url, tried.n]);
-  /* `shade`: darker toward the bottom, under the length badge; only over a picture (on the plain face it is a smudge) */
-  const shadow = shade ? (
-    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-90" />
-  ) : null;
-  const face = <div className="absolute inset-0 opacity-80" style={{ background: gradientForId(project.id) }} />;
-  if (!project.poster || (tried.failed && again == null))
-    return (
-      <>
-        {face}
-        {shadow}
-      </>
-    );
-  const src = posterTry(project.poster, tried.n);
-  const ready = loadedUrl === src;
-  return (
-    <>
-      {ready ? null : tried.n > 0 || tried.failed ? (
-        face
-      ) : (
-        <span aria-hidden className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]">
-          <Video size={22} strokeWidth={1.5} />
-        </span>
-      )}
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        onLoad={() => setLoadedUrl(src)}
-        onError={() => setAttempt({ url: tried.url, n: tried.n, failed: true })}
-        className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${
-          ready ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-      {ready ? shadow : null}
-    </>
   );
 }
 
@@ -1414,18 +1317,6 @@ function SortButton({ sort, onSort }: { sort: LibrarySort; onSort: (next: Librar
 
 function titleOf(project: LibraryProject, t: (key: string) => string): string {
   return project.name.trim() || t('project.untitled');
-}
-
-/**
- * A card without a cover gets a gradient made from its id, not a random one: people recognize a card by "the blue
- * one at the top left", so it must be the same color every time.
- */
-function gradientForId(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  const hue = hash % 360;
-  const next = (hue + 48 + (hash % 42)) % 360;
-  return `linear-gradient(135deg, hsl(${hue} 58% 34%), hsl(${next} 62% 20%))`;
 }
 
 function formatDuration(seconds: number): string {

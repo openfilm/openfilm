@@ -22,6 +22,7 @@
  *                            outside the project or in its `.openfilm/`
  *   readable(root, rel)      the same, to read it: a linked file is followed to where it is kept
  *   emit(root, data)         told to the pages showing the project at `root`, as `{ type: 'plugin', plugin: id, data }`
+ *   projectCoverChanged(id)  tell open Studio pages to read a project's cover again
  *   exampleFolder(id)        an example film's folder (the Community's), fetched when it is not here yet
  *                            on its stream of events (the editor's lib/plugin-api `events`)
  *   prefs()                  Studio's preferences (prefs.mjs), to read
@@ -70,6 +71,7 @@ export const PLUGIN_SERVER = 'server.mjs';
  *   project: (id: string) => Promise<{ id: string, name: string, path: string }>,
  *   inside: typeof inside, readable: typeof readable,
  *   emit: (root: string, data: unknown) => void,
+ *   projectCoverChanged: (id: string) => void,
  *   exampleFolder: (id: string) => Promise<string>,
  *   prefs: typeof readPrefs,
  *   translator: (root: string) => ReturnType<typeof import('./get.mjs').subtitleTranslator>,
@@ -107,11 +109,11 @@ function routesOf(id, routes) {
  * `translator`, `transcriber`: the person's agent and services, as Studio's own subtitles use them (get.mjs).
  * @param {{
  *   emit: (root: string, event: import('./watch.mjs').FolderEvent) => void, exampleFolder: (id: string) => Promise<string>,
- *   translator: PluginStudio['translator'], transcriber: PluginStudio['transcriber'],
+ *   projectCoverChanged: PluginStudio['projectCoverChanged'], translator: PluginStudio['translator'], transcriber: PluginStudio['transcriber'],
  *   folderOf: PluginStudio['folderOf'], open: PluginStudio['open'],
  * }} o
  */
-export function createPluginServers({ emit, exampleFolder, translator, transcriber, folderOf, open }) {
+export function createPluginServers({ emit, exampleFolder, projectCoverChanged, translator, transcriber, folderOf, open }) {
   /** each plugin's routes, once its default export was called (null: it brings no server code) */
   /** @type {Map<string, Promise<PluginRoute[] | null>>} */
   const loaded = new Map();
@@ -128,7 +130,7 @@ export function createPluginServers({ emit, exampleFolder, translator, transcrib
       },
       inside, readable,
       emit: (root, data) => emit(root, { type: 'plugin', plugin: id, data }),
-      exampleFolder,
+      exampleFolder, projectCoverChanged,
       prefs: readPrefs,
       translator, transcriber, folderOf, open,
       log: {

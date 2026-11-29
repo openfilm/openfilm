@@ -60,7 +60,7 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
       <div className="mx-auto flex w-full shrink-0 flex-col gap-2 px-3 pb-3" style={{ maxWidth: 760 }}>
         {banners}
         {error ? <p role="alert" className="px-1 text-[12px] leading-snug text-[var(--danger,#e5484d)]">{error}</p> : null}
-        <div data-prompt-shell="" className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-raised)] transition-colors duration-150 focus-within:border-[var(--border-strong)] dark:bg-[#2b2b2b]">
+        <div data-prompt-shell="" className="rounded-[14px] border border-[var(--border)] bg-[var(--chat-composer-bg)] transition-colors duration-150 focus-within:border-[var(--border-strong)]">
           <div className="flex items-end gap-1.5 px-3 py-2.5">
             <div className="min-w-0 flex-1">
               <PromptEditor

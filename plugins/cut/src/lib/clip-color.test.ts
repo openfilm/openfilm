@@ -1,10 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustWrite, clipAdjust, clipFilter, draftOf, filterWrite, isFilter, type ColorText } from './clip-color.ts';
+import { adjustWrite, clipAdjust, clipFilter, clipLut, draftOf, filterWrite, isFilter, lutName, lutWrite, readLut, type ColorText } from './clip-color.ts';
+import { chainOf, isImportedLut } from 'openfilm/color';
 import { gradeFilter } from '@openfilm/film/page';
 
 const STANDARD = { 'looks/in-rec709.ctf': '<in/>', 'looks/out-rec709.ctf': '<out/>' };
 const grade = { mix: [1.05, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.95, 0], sat: 0.9 };
+
+test('a project LUT preserves other color layers, stays last and can be replaced or removed', async () => {
+  const cube = 'LUT_1D_SIZE 2\n0 0 0\n1 0.8 1\n';
+  const imported = await readLut(new File([cube], '暖色 Look.cube'));
+  assert.equal(lutName(imported.path), '暖色 Look.cube');
+  assert.equal((await readLut(new File([cube], '暖色 Look.cube'))).path, imported.path);
+  await assert.rejects(readLut(new File(['LUT_1D_SIZE 2\n0 0 0\n1 NaN 1'], 'Broken.cube')));
+  const original = { id: 'a', style: 'opacity: 0.8; --of-lut: url("looks/Existing LUT.cube")' };
+  const other = { id: 'b', style: undefined };
+  const applied = lutWrite([original, other], imported);
+  assert.deepEqual(applied.files, [imported]);
+  assert.deepEqual(chainOf(applied.styles[0]!.style), ['looks/Existing LUT.cube', imported.path]);
+  assert.deepEqual(chainOf(applied.styles[1]!.style), [imported.path]);
+  const withLut = { id: 'a', style: applied.styles[0]!.style! };
+  assert.equal(clipLut(withLut), imported.path);
+  const text: ColorText = () => null;
+  const adjusted = adjustWrite([withLut], text, () => ({ saturation: 20 }), STANDARD);
+  assert.deepEqual(chainOf(adjusted.styles[0]!.style).slice(-2), ['looks/out-rec709.ctf', imported.path]);
+  const filtered = filterWrite([withLut], text, { id: 'filters/warm-film', title: 'Warm film', grade }, 0.8, STANDARD);
+  assert.deepEqual(chainOf(filtered.styles[0]!.style).slice(-2), ['looks/filter-warm-film-80.ctf', imported.path]);
+  const replacement = await readLut(new File([cube.replace('0.8', '0.9')], '暖色 Look.cube'));
+  assert.notEqual(replacement.path, imported.path);
+  const replaced = lutWrite([withLut], replacement);
+  assert.deepEqual(chainOf(replaced.styles[0]!.style).filter(isImportedLut), [replacement.path]);
+  assert.deepEqual(lutWrite([withLut], null).styles[0], { id: 'a', style: original.style, expect: withLut.style });
+});
 
 test('a slider on a clip of ordinary video: its own layer, the parts around it, and back to nothing', () => {
   const files = new Map<string, string>();

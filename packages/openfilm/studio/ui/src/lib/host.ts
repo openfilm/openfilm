@@ -74,6 +74,7 @@ export interface StudioHost {
     get: () => HostProjectConversations | null;
     subscribe: (listener: () => void) => () => void;
     list: (projectId: string) => Promise<HostConversationList>;
+    listMany?: (projectIds: string[]) => Promise<Record<string, HostConversationList>>;
     open: (projectId: string, sessionId: string | null) => Promise<unknown>;
     /** change a conversation of any project (false: it could not be, as one archived or deleted while it works) */
     edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
@@ -84,6 +85,8 @@ export interface StudioHost {
   };
   /** The native Settings menu asks the current page to open General, including the launcher. */
   settings?: { onOpen: (listener: () => void) => () => void };
+  /** Recognize a web address and open it in the current project's built-in browser. */
+  browser?: { address: (text: string) => string | null; open: (url: string) => Promise<string | null> };
   /** the app's name, for the person */
   name?: string;
   /** A successful rename, here or in another page: the chat keeps its identity but uses the new name and folder. */
@@ -516,6 +519,7 @@ export const STUDIO_REF_TYPE = 'application/x-openfilm-ref';
  */
 export type StudioCommand =
   | { type: 'show-workbench'; projectId: string; workbench: string }
+  | { type: 'set-editor-hidden'; projectId: string; hidden: boolean }
   | { type: 'show-file'; path: string }
   /* a link to a thing of the project (lib/links): the workbench that shows its file shown, and showing it */
   | { type: 'open'; link: string }
@@ -534,6 +538,7 @@ export interface HostWorkbench {
   projectId: string;
   current: string | null;
   available: readonly string[];
+  hidden?: boolean;
 }
 
 /**

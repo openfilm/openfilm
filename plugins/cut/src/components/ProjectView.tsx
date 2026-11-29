@@ -24,7 +24,7 @@ import { JUMP_FRAMES, loopBack, playStart, shuttleRate, type CaptionsActions, ty
 import {
   ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
-  libraryUrl, makeMedia, nameOf, pageUrl, parseCombo, parseLink, project, projectEvents, resourceKindOf,
+  libraryUrl, makeMedia, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, project, projectEvents, resourceKindOf,
   savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer,
   type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions, type LibraryItem,
   type LibraryVoice, type MediaSources, type ProjectFile as WorkspaceResource, type ProjectListing as Listing,
@@ -215,7 +215,7 @@ export function ProjectView({ projectId, onProject }: {
   const {
     toast, showToast, loaded: loadedRead, failure, firstRead: firstReadRaw, adoptFilm, readFilm, listFiles, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick,
     folder, mediaSources, listing, mediaMade, setMissingMedia, findMissing,
-    projectApi, onPick, onBring, onImport, coverSet,
+    projectApi, onPick, onBring, onImport,
     slots,
     showWorkbench, keptOpen, workModes,
     libraryIndex, setRevealMedia, showFile, saveThings, folders, onLibraryDownloadFailed,
@@ -230,8 +230,8 @@ export function ProjectView({ projectId, onProject }: {
   const keptOver = keptOpen != null;
   /**
    * film.html not in the folder: `none`, the project has no film yet (it was not there as the project opened, nor since:
-   * a project need not have one, src/project-folder.mjs): an empty film is edited, the first edit written starts it, and
-   * the picture offers to start it; `gone`, it was there and went (an agent writing it again, or it lost): said on the
+   * a project need not have one, src/project-folder.mjs): an empty film is edited, and the first edit written starts it;
+   * `gone`, it was there and went (an agent writing it again, or it lost): said on the
    * picture until it is back, and edits wait. Null: it is there.
    */
   const [filmMissing, setFilmMissing] = React.useState<'none' | 'gone' | null>(null);
@@ -321,6 +321,9 @@ export function ProjectView({ projectId, onProject }: {
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
   const { candidate, present } = film;
+  const value = film.film ?? candidate?.value ?? null;
+  /* On open, use the first read for the transport and pane layout while the preview draws that revision. */
+  const layoutFilm = value ?? (film.broken ? null : initial?.value);
   const previewRevision = React.useMemo(() => {
     return candidate ? { rev: candidate.rev, present: () => present(candidate) } : null;
   }, [candidate, present]);
@@ -644,20 +647,23 @@ export function ProjectView({ projectId, onProject }: {
   const factsRef = React.useRef(facts);
   factsRef.current = facts;
   React.useEffect(() => {
-    probeMedia(film.film?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []);
-  }, [film.film, probeMedia]);
+    probeMedia(layoutFilm?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []);
+  }, [layoutFilm, probeMedia]);
   const [pendingDrops, setPendingDrops] = React.useState<PendingDrop[]>([]);
   const [generationDrop, setGenerationDrop] = React.useState<PendingDrop | null>(null);
   const [generationTrack, setGenerationTrack] = React.useState<number | null>(null);
   /* the caption tracks' files, read: their cues are blocks of their rows (lib/caption-blocks) */
   const captionSrcs = React.useMemo(() => (film.film?.tracks ?? []).flatMap((tr) => (tr.captions ? [tr.captions.src] : [])), [film.film]);
   const cuesOf = useCaptionTracksOf(projectId, captionSrcs);
+  const baseTracks = React.useMemo(() => (
+    layoutFilm ? layoutTracks(filmShape(layoutFilm as unknown as FilmDoc, spans, mediaFacts, Boolean(previewError))) : []
+  ), [layoutFilm, spans, mediaFacts, previewError]);
   const timelineTracks = React.useMemo<TimelineTrack[]>(() => {
     if (!film.film) return [];
-    const base = withCueBlocks(layoutTracks(filmShape(film.film as unknown as FilmDoc, info?.spans ?? [], mediaFacts, Boolean(previewError))), cuesOf);
+    const base = withCueBlocks(baseTracks, cuesOf);
     const drops = generationDrop ? [...pendingDrops, generationDrop] : pendingDrops;
     return drops.length ? withPendingBlocks(base, drops) : base;
-  }, [film.film, info, mediaFacts, pendingDrops, generationDrop, previewError, cuesOf]);
+  }, [film.film, baseTracks, pendingDrops, generationDrop, cuesOf]);
   const tracksRef = React.useRef(timelineTracks);
   tracksRef.current = timelineTracks;
   /* the clips' links (`data-link`, by clip id): clips sharing one are edited together (lib/timeline-edit) */
@@ -678,14 +684,17 @@ export function ProjectView({ projectId, onProject }: {
   }, [editModel]);
   const blocksRef = React.useRef<readonly TimelineBlock[]>([]);
   blocksRef.current = React.useMemo(() => timelineTracks.flatMap((tr) => tr.blocks), [timelineTracks]);
-  /* the film's length: the preview's, unless it could not draw the film; that length is then of the film before
-     (a clip that lost its length still counted at its old one), and the timeline's own reading of film.html stands,
-     less the clips that have no length (drawn at a stand-in one) */
-  const totalMs = previewError || !info ? blocksRef.current.reduce((end, b) => (b.noLength || b.cue ? end : Math.max(end, Math.round(b.endMs))), 0) : drawnMs;
+  /* Until the first draw, use the duration already known for this revision or the length the timeline can read.
+     If the preview fails, use the timeline's length without the stand-ins for clips that have no length. */
+  const cachedDuration = !film.film && !previewError && layoutFilm && initial && (!candidate || candidate.rev === initial.rev)
+    ? loaded?.project.duration ?? 0 : 0;
+  const durationBlocks = film.film ? blocksRef.current : baseTracks.flatMap((track) => track.blocks);
+  const totalMs = info && !previewError ? drawnMs : cachedDuration > 0.001 ? Math.round(cachedDuration * 1000)
+    : durationBlocks.reduce((end, b) => (b.noLength || b.cue ? end : Math.max(end, Math.round(b.endMs))), 0);
   /* before the preview is up (a long film still loading), that reading is the film's length too: the playhead moves
      and plays at once, the picture and the sound join it as they come (see onInfo) */
   React.useEffect(() => {
-    if (!info && totalMs > 0) player.current.duration = totalMs / 1000;
+    if (!info) player.current.duration = totalMs / 1000;
   }, [info, totalMs]);
 
   /* ── the project's editor settings (`.openfilm/settings.json`): its frame rate, its tracks' names ── */
@@ -715,7 +724,9 @@ export function ProjectView({ projectId, onProject }: {
   }), [projectId]);
   const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: rendersOn, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
   /* Settings → Developer: how playing goes, in the viewer's corner, said about once a second */
+  const showingStats = statsOn && playing;
   const [played, setPlayed] = React.useState<PlayedReport | null>(null);
+  React.useEffect(() => { if (!showingStats) setPlayed(null); }, [showingStats]);
   const renderPreview = React.useCallback((clipId?: string) => {
     const range = rangeNowRef.current;
     const block = clipId ? blocksRef.current.find((b) => b.clipId === clipId) : blocksRef.current.find((b) => b.kind === 'video' && b.startMs <= player.current.time() * 1000 && b.endMs > player.current.time() * 1000);
@@ -726,8 +737,8 @@ export function ProjectView({ projectId, onProject }: {
   const visionPreview = { ...previewRenders, render: renderPreview };
   const onPlayed = React.useCallback((report: PlayedReport) => {
     previewRenders.onPlayed(report);
-    if (statsOn) setPlayed(report);
-  }, [previewRenders, statsOn]);
+    if (showingStats) setPlayed(report);
+  }, [previewRenders, showingStats]);
   React.useEffect(() => { setTimecodeFps(projectFps); }, [projectFps]);
   React.useEffect(() => () => setTimecodeFps(30), []);
   const frameRate = React.useMemo(() => ({ fps: projectFps, fromFootage: settings?.fps == null, onChange: (fps: number) => patchSettings({ fps }) }), [projectFps, settings, patchSettings]);
@@ -803,13 +814,14 @@ export function ProjectView({ projectId, onProject }: {
   const layersPaneRef = React.useRef<HTMLDivElement | null>(null);
   const closeInspector = React.useCallback(() => setInspectorOpen(false), [setInspectorOpen]);
   /* the timeline fits its tracks (not taller than they need, up to 45% of the window) unless the person dragged it */
+  const sizingTracks = film.film ? timelineTracks : baseTracks;
   const fitTimelineHeight = React.useRef<number>(TIMELINE_H);
   if (!pendingDrops.length) {
     const cap = Math.round(window.innerHeight * 0.45);
-    fitTimelineHeight.current = Math.max(TIMELINE_H, Math.min(timelineFitHeight(timelineTracks), cap));
+    fitTimelineHeight.current = Math.max(TIMELINE_H, Math.min(timelineFitHeight(sizingTracks), cap));
   }
   const timelineFit = fitTimelineHeight.current;
-  const timelineMin = Math.max(MIN_DOCK_H, timelineMinimumHeight(timelineTracks, trackHeights));
+  const timelineMin = Math.max(MIN_DOCK_H, timelineMinimumHeight(sizingTracks, trackHeights));
 
   /* what is selected in the picture: a layer of a page, or a clip in hand */
   const [stageElement, setStageElement] = React.useState<StageElement | null>(null);
@@ -905,7 +917,7 @@ export function ProjectView({ projectId, onProject }: {
     });
   }, [cuePick]);
   const inspectorIdle = inspectorContent === 'selection' && !stageElement && !selectedBlocks.length;
-  const filmRead = Boolean(film.film);
+  const filmRead = Boolean(layoutFilm);
   /**
    * How the edit's blocks are drawn where the panels are docked, in `room` (the row's width beside the viewer, the
    * column's height; 0: not measured yet), with their places (by id) and, where the panels float, their boxes.
@@ -3447,13 +3459,24 @@ export function ProjectView({ projectId, onProject }: {
       for (const id of ids) void preview.current?.stage?.('grade', { id, draft: write ? draftOf(write, id) : null });
     },
     async commit(write, label) {
-      const current = filmRef.current;
-      const clips = current?.tracks.flatMap((tr) => tr.clips) ?? [];
-      const locked = write.styles.some((w) => current?.tracks.some((tr) => tr.locked && tr.clips.some((c) => c.id === w.id)));
-      if (locked) return t('plugin.cut.timeline.trackLocked');
-      const changed = write.styles.filter((w) => (clips.find((c) => c.id === w.id)?.style ?? null) !== w.style);
+      const check = () => {
+        const tracks = filmRef.current?.tracks ?? [];
+        if (write.styles.some((w) => tracks.some((tr) => tr.locked && tr.clips.some((c) => c.id === w.id)))) return t('plugin.cut.timeline.trackLocked');
+        const clips = tracks.flatMap((tr) => tr.clips);
+        if (write.styles.some((w) => {
+          if (w.expect === undefined) return false;
+          const clip = clips.find((c) => c.id === w.id);
+          return !clip || (clip.style || null) !== w.expect;
+        })) return t('plugin.cut.inspector.lutClipChanged');
+        return clips;
+      };
+      const before = check();
+      if (typeof before === 'string') return before;
       const step = await writeColorFiles(projectId, write.files);
       if (typeof step === 'string') return step;
+      const clips = check();
+      if (typeof clips === 'string') { await step.undo(); return clips; }
+      const changed = write.styles.filter((w) => (clips.find((c) => c.id === w.id)?.style ?? null) !== w.style);
       const ops: Op[] = changed.length ? [{ op: 'props', edits: changed.map((w) => ({ clip: w.id, prop: 'style', value: w.style as never })) }] : [];
       const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
       if (failed) { await step.undo(); return failed; }
@@ -3985,14 +4008,6 @@ export function ProjectView({ projectId, onProject }: {
   const agentWorking = useAgentWorking();
   const unreadableFilm = film.broken ?? (!film.film && loaded && !loaded.doc && !loaded.filmMissing ? loaded : null);
   const filmProblem = filmMissing === 'gone' ? 'missing' : unreadableFilm?.rev ?? null;
-  /* the film started as it is (empty): film.html written, so an agent and every tool see the project's film */
-  const [startingFilm, setStartingFilm] = React.useState(false);
-  const startFilm = React.useCallback(async () => {
-    setStartingFilm(true);
-    try { await filmApi.startFilm(projectId); }
-    catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); }
-    finally { setStartingFilm(false); }
-  }, [projectId, toast]);
   const showFilmProblem = useSettledProblem(filmProblem, agentWorking);
   const timelineTrouble = React.useMemo(() => (agentWorking && [...mediaTrouble.values()].includes('missing')
     ? new Map([...mediaTrouble].map(([src, why]) => [src, why === 'missing' ? 'waiting' as const : why])) : mediaTrouble), [agentWorking, mediaTrouble]);
@@ -4700,18 +4715,20 @@ export function ProjectView({ projectId, onProject }: {
     const tracks = film.film?.tracks ?? [];
     return { title, durationMs: totalMs, tracks: tracks.length, clips: tracks.reduce((n, tr) => n + tr.clips.length, 0), empty, badges: filmTrackBadges(tracks) };
   }, [title, totalMs, film.film?.tracks, empty]);
-  /* the film at the playhead, drawn by Studio as the projects list will show it */
-  const coverFromFrame = () => {
-    if (previewError || totalMs <= 0) { toast.show(t('plugin.cut.project.filmNotReady')); return; }
-    void filmApi.setCover(projectId, { ms: Math.max(0, Math.min(totalMs - 1, timeRef.current)) })
-      .then(coverSet, () => toast.showError(t('plugin.cut.projects.coverFailed')));
-  };
   /* ── the film's covers (lib/covers, plugins/film/server/covers.mjs): the tile at the head of the main track opens the cover
      design, a large window over the edit (components/cover/CoverDesigner); the film stays as it is under it ── */
   const [coverList, setCoverList] = React.useState<CoverList | null>(null);
   const [coverOpen, setCoverOpen] = React.useState(false);
-  const readCovers = React.useCallback(() => void coversApi.list(projectId).then(setCoverList, () => {}), [projectId]);
-  React.useEffect(() => { if (!coverOpen) readCovers(); }, [coverOpen, readCovers]);
+  const coverRequest = React.useRef(0);
+  const readCovers = React.useCallback(() => {
+    const started = ++coverRequest.current;
+    void coversApi.list(projectId).then((list) => { if (started === coverRequest.current) setCoverList(list); }, () => {});
+  }, [projectId]);
+  React.useEffect(() => {
+    if (coverOpen) return;
+    readCovers();
+    return onProjectCoverChange((changed) => { if (changed === projectId) readCovers(); });
+  }, [coverOpen, projectId, readCovers]);
   const mainCoverInfo = coverList?.covers.find((c) => c.folder === coverList.main) ?? null;
   const exportCovers = (folders: string[]) => {
     if (!folders.length) return;
@@ -5013,10 +5030,9 @@ export function ProjectView({ projectId, onProject }: {
   /* the top bar is the shell's (shell/top-bar); what the edit has on it is given here, and drawn there in the shell's
      own React root: the edit's own buttons (its export and the exports' tray: the
      canvas has its own bars), the picked keyframes' menu, which is kept in the bar, what the edit knows of the film
-     for the project's card, and the picture at the playhead made the cover. Each the same one until what it shows
+     for the project's card. Each the same one until what it shows
      changes: the buttons call the edit's functions as the latest render made them */
   const barDoes = useSteady({
-    coverFromFrame,
     askExport: openFilmExport,
   });
   /* the film's export wherever a workbench of the film is shown (the edit, Screening…); not over the canvas, which
@@ -5038,9 +5054,8 @@ export function ProjectView({ projectId, onProject }: {
   const topBarAbout = React.useMemo(() => ({
     shape: { w: stageW, h: stageH },
     facts: [formatDuration(totalMs), `${stageW} × ${stageH}`, `${Math.round(projectFps * 100) / 100} fps`, filmClips === 1 ? t('plugin.cut.switcher.oneClip') : t('plugin.cut.switcher.clips').replace('{n}', String(filmClips))],
-    picture: filmClips > 0 && totalMs > 0,
   }), [totalMs, stageW, stageH, projectFps, filmClips, t]);
-  const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout, coverFromFrame: barDoes.coverFromFrame }), [topBarTools, topBarAbout, barDoes]);
+  const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout }), [topBarTools, topBarAbout]);
   usePublishWiring('cut', React.useMemo(() => ({
     reloadPicture: () => preview.current?.reload?.(),
     srcsInUse: () => blocksRef.current.flatMap((b) => (b.src ? [b.src] : [])),
@@ -5055,7 +5070,6 @@ export function ProjectView({ projectId, onProject }: {
   /* the shell draws the loading screen, and why the project could not be read */
   if (failure || !loaded) return null;
 
-  const value = film.film ?? candidate?.value ?? null;
   const viewerReady = Boolean(info);
   return (
     <>
@@ -5170,14 +5184,6 @@ export function ProjectView({ projectId, onProject }: {
                       <p role="status" className="max-w-[min(30rem,90%)] rounded-lg bg-black/70 px-3.5 py-2 text-center text-[12.5px] leading-snug text-white/90">{t('plugin.cut.project.filmMissing')}</p>
                     </div>
                   ) : null}
-                  {/* no film yet: an empty one is edited (what is put on the timeline starts it), or started here as it is */}
-                  {filmMissing === 'none' && !timelineTracks.some((track) => track.blocks.length) ? (
-                    <div data-film-none="" className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                      <p role="status" className="max-w-[min(26rem,90%)] text-[13px] leading-relaxed text-white/80">{t('plugin.cut.project.noFilmYet')}</p>
-                      <button type="button" data-start-film="" disabled={startingFilm} onClick={() => void startFilm()}
-                        className="pointer-events-auto rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition hover:brightness-110 disabled:opacity-60">{t('plugin.cut.project.startFilm')}</button>
-                    </div>
-                  ) : null}
                   {value ? (
                     <div ref={stageFullRef} className={`relative flex h-full w-full items-center justify-center ${fullscreen ? 'bg-black' : ''}`}
                       data-cover-live={coverLive ? '' : undefined}
@@ -5191,10 +5197,10 @@ export function ProjectView({ projectId, onProject }: {
                         notices={<>
                           {/* a clip under the playhead whose file is gone plays as nothing (src/timeline.mjs, film-missing):
                               said here, over the picture, with what to do; in sight at any zoom */}
-                          {statsOn && playing && played && !coverLiveOn ? (
+                          {showingStats && played && !coverLiveOn ? (
                             <div data-playback-stats="" className="pointer-events-none absolute right-2 top-2 z-10 rounded-[4px] bg-black/75 px-2 py-1 font-mono text-[11px] tabular-nums text-white">
                               {t('plugin.cut.viewer.stats').replace('{fps}', String(Math.round((played.drawn * 1000) / Math.max(1, played.ms)))).replace('{late}', String(Math.round((played.late * 1000) / Math.max(1, played.ms))))}
-                              {played.rendered ? ` · ${t('plugin.cut.viewer.statsRendered')}` : ''}
+                              {' · '}{t(played.rendered ? 'plugin.cut.viewer.statsRendered' : 'plugin.cut.viewer.statsLive')}
                             </div>
                           ) : null}
                           {missingHere && !fullscreen && !agentWorking && !coverLiveOn ? (
@@ -5310,7 +5316,7 @@ export function ProjectView({ projectId, onProject }: {
                       ) : null}
                     </div>
                   ) : (
-                    filmProblem ? null : <p className="max-w-[280px] text-center text-[12.5px] text-[var(--text-faint)]">{t('plugin.cut.project.filmEmptyHint')}</p>
+                    filmProblem || layoutFilm ? null : <p className="max-w-[280px] text-center text-[12.5px] text-[var(--text-faint)]">{t('plugin.cut.project.filmEmptyHint')}</p>
                   )}
                 </div>
                 {showFilmProblem && filmMissing !== 'gone' && unreadableFilm ? (
@@ -5437,11 +5443,11 @@ export function ProjectView({ projectId, onProject }: {
               ) : null}
             </>
 
-            {timelineOpen && value ? (
+            {timelineOpen && layoutFilm ? (
               <InBlock id="timeline">
               <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-timeline
                 onPointerDownCapture={() => { dismissLibraryPreview.current(); if (pickedMedia) pickMedia(null); }}>
-                <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
+                {(film.film || previewError) && <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
                   style={timelineMetersShown ? { right: AUDIO_METERS_WIDTH } : undefined}>
                   <Timeline
                     keepMainOnResize={own.places.timeline?.size != null || own.free != null}
@@ -5521,7 +5527,7 @@ export function ProjectView({ projectId, onProject }: {
                     filmMenuItem={timelineFilmItem}
                     onReplaceDrop={replaceDroppedAsset}
                   />
-                </div>
+                </div>}
                 {timelineMetersShown ? (
                   <div className="absolute inset-y-0 right-0">
                     <AudioMeters levels={tools.levels} playing={playing} onMenu={openMeterMenu} vertical />

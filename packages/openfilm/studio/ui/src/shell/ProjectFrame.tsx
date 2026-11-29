@@ -295,15 +295,6 @@ export function useProjectFrame(projectId: string) {
   const onExtractAudio = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/files/audio`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }),
   })), [projectApi]);
-  /* a picture of the project: the project's card in the projects list */
-  const coverSet = React.useCallback((cover: number | null) => {
-    setLoaded((current) => current?.project.id === projectId
-      ? { ...current, project: { ...current.project, cover: cover ?? undefined } } : current);
-    toast.show(t('projects.coverSet'));
-  }, [projectId, toast, t]);
-  const onSetCover = React.useCallback((path: string) => {
-    void api.setCover(projectId, { path }).then(coverSet, () => toast.showError(t('projects.coverFailed')));
-  }, [projectId, coverSet, toast, t]);
   const onNewFolder = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/folders`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }),
   })), [projectApi]);
@@ -320,12 +311,15 @@ export function useProjectFrame(projectId: string) {
   /* ── the workbench shown (shell/workbenches) ── */
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
   const rearranging = React.useRef(false);
-  const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging);
+  const [hideEditor, setHideEditor] = React.useState(false);
+  const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
   const projectSidebar = useHoverOpen();
   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
-  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging });
+  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor });
+  const chatOpen = layout.chat?.open;
+  React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
 
   /* ── the library: what its pane shows of the project, whichever workbench is shown (shell/library) ── */
   const library = useLibraryShown(projectId, { listing, mediaSources, mediaMade, toast, showing: shown.showing, openLibrary: layout.openLibrary });
@@ -356,6 +350,7 @@ export function useProjectFrame(projectId: string) {
       if (listed) library.showFile(route.file); else openUnlisted(route.file);
       return;
     }
+    setHideEditor(false);
     if ((route.workbench !== showing && route.workbench !== nowShown) || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
     showIn(route.workbench, route.link);
   };
@@ -367,8 +362,17 @@ export function useProjectFrame(projectId: string) {
      whoever listens (openfilm/studio onCommand: the edit) ── */
   const appCommand = React.useRef<(command: StudioCommand) => void>(() => {});
   appCommand.current = (command) => {
+    if (command.type === 'set-editor-hidden') {
+      if (command.projectId !== projectId || (command.hidden && (!chatOpen || !shown.nowShown || rearranging.current))) return;
+      if (!hideEditor && command.hidden) wiringStore.get()?.pause?.();
+      setHideEditor(command.hidden);
+      return;
+    }
     if (command.type === 'show-workbench') {
-      if (command.projectId === projectId && shown.workModes.includes(command.workbench) && (shown.nowShown !== command.workbench || shown.newWorkbenchTab === 'active')) shown.showWorkbench(command.workbench);
+      if (command.projectId === projectId && shown.workModes.includes(command.workbench)) {
+        setHideEditor(false);
+        if (shown.nowShown !== command.workbench || shown.newWorkbenchTab === 'active') shown.showWorkbench(command.workbench);
+      }
       return;
     }
     if (command.type === 'open') { if (typeof command.link === 'string') openLink.current(command.link); return; }
@@ -433,9 +437,9 @@ export function useProjectFrame(projectId: string) {
   }, []);
   React.useEffect(() => {
     if (shown.pluginsRead && loaded?.project.id === projectId) {
-      studioHost?.workbenchChanged?.({ projectId, current: shown.nowShown, available: shown.workModes });
+      studioHost?.workbenchChanged?.({ projectId, current: shown.nowShown, available: shown.workModes, hidden: layout.editorHidden });
     }
-  }, [projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes]);
+  }, [projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes, layout.editorHidden]);
   /* what was asked of a workbench that was not there yet (studio/hub) is not given to one of the next project */
   React.useEffect(() => forgetAsked, [projectId]);
 
@@ -452,7 +456,7 @@ export function useProjectFrame(projectId: string) {
     loaded, setLoaded, failure: read.failure, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
     filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
-    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, coverSet, onSetCover, onNewFolder, reveal,
+    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
     projectSidebar,
     ...shown,
     ...layout,
@@ -485,6 +489,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
   React.useLayoutEffect(() => { setTold(true); }, []);
   const read = Boolean(loaded) && !failure;
   const picking = read && state.newWorkbenchTab === 'active';
+  const editorDisplay = state.editorHidden ? { display: 'none' } : PLACE;
   return (
     <>
       {failure ? (
@@ -498,18 +503,18 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
-            <div className="contents" inert={picking}>
+            <div style={editorDisplay} inert={picking || state.editorHidden}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>
           </div>
         </div>
-        {picking && <NewWorkbenchPage frame={state} />}
-        <div ref={slotRefs.over} style={PLACE} />
+        {picking && <div style={editorDisplay}><NewWorkbenchPage frame={state} /></div>}
+        <div ref={slotRefs.over} style={editorDisplay} />
         <PageWindows frame={state} />
         <LibraryPlace frame={state} />
-        <LayoutOver frame={state} />
-        <div ref={slotRefs.overLibrary} style={PLACE} />
+        {!state.editorHidden && <LayoutOver frame={state} />}
+        <div ref={slotRefs.overLibrary} style={editorDisplay} />
         <PageAsks frame={state} />
       </div>
       {/* in a layer of its own, as the page is one: the toast stays under the dialogs put on the body */}

@@ -12,12 +12,10 @@
  * a version of a large project takes moments and no space.
  *
  * It is git as VS Code's Source Control shows it: the folder's changes against the version checked out, committed
- * as a version (with the person's message, or on its own while they work when they asked for that:
- * auto-versions.mjs), and every version drawn as a graph. Checking one out makes the folder hold its files, as git
+ * as a version when the person saves, and every version drawn as a graph. Checking one out makes the folder hold its files, as git
  * does, and makes no version of its own; with changes it is refused unless they are discarded. A commit on a version
  * checked out on its own goes on main from there; main's later versions stay, on a line of their own. What a version
- * changed is also told in the film's terms (scenes and sounds added, removed, edited: `summary`), which decides
- * whether one is saved on its own.
+ * changed is also told in the film's terms (scenes and sounds added, removed, edited: `summary`).
  *
  * Each version is a commit. Its message is the person's (or what kind of version it is) and a trailer saying its
  * kind: `Openfilm-Version: named` and so on (Kind). Histories of earlier editions had branches, names as tags and

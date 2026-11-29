@@ -142,6 +142,37 @@ test('a drag can draw its own frame while a superseded playback frame is still p
   assert.deepEqual(page.said.filter((m) => m.type === 'seeked').map((m) => [m.t, m.drawn]), [[5, true]]);
 });
 
+test('playback statistics count completed frames and report the current playback source', async () => {
+  const page = filmPage();
+  let rendered = true;
+  page.window.__filmEditor.rendering = () => rendered;
+  await page.settle();
+  page.send({ type: 'play', t: 0, at: page.clock(), rate: 1, fps: 30 });
+  await page.refresh();
+  page.drawn.at(-1).done(true);
+  await page.settle();
+  await page.refresh(40);
+  page.drawn.at(-1).done(false);
+  await page.settle();
+  rendered = false;
+  await page.refresh(1000);
+  const live = page.said.find((message) => message.type === 'played');
+  assert.equal(live.drawn, 1);
+  assert.ok(live.late > 0);
+  assert.equal(live.rendered, false);
+
+  page.drawn.at(-1).done(true);
+  await page.settle();
+  rendered = true;
+  await page.refresh();
+  page.drawn.at(-1).done(true);
+  await page.settle();
+  await page.refresh(1000);
+  assert.equal(page.said.filter((message) => message.type === 'played').at(-1).rendered, true);
+  page.drawn.at(-1).done(true);
+  page.send({ type: 'pause' });
+});
+
 test('a terminal still-frame failure is reported separately from a slow seek', async () => {
   const page = filmPage();
   await page.settle();

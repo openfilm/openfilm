@@ -1,8 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { pictureType } from '../../../packages/openfilm/studio/server/cover.mjs';
@@ -11,6 +13,7 @@ let studio, scratch;
 before(async () => {
   scratch = mkdtempSync(join(tmpdir(), 'of-cover-'));
   process.env.OPENFILM_HOME = join(scratch, 'home');
+  process.env.OPENFILM_SHARED_HOME = join(scratch, 'shared');
   process.env.OPENFILM_LIBRARY = join(scratch, 'library');
   process.env.OPENFILM_TRASH_DIR = join(scratch, 'trash');
   mkdirSync(process.env.OPENFILM_TRASH_DIR);
@@ -90,4 +93,101 @@ test('the film at a moment becomes the cover, a JPEG, in place of a picture set 
   assert.ok(existsSync(join(project.path, '.openfilm', 'cover.jpg')));
   assert.ok(!existsSync(join(project.path, '.openfilm', 'cover.png')), 'the picture before is gone');
   assert.equal((await api(`/api/plugins/film/projects/${project.id}/cover/frame`, { method: 'POST', body: { ms: -1 } })).status, 400);
+});
+
+test('only the main cover confirmed in the editor is available as a designed project poster', async () => {
+  const project = await make('Designed');
+  const covers = `/api/plugins/film/projects/${project.id}/covers`;
+  await api(`/api/projects/${project.id}/cover`, { method: 'PUT', raw: PNG });
+  const makeDesign = async (name, color) => {
+    const res = await api(covers, { method: 'POST', body: { name, color, stage: { w: 480, h: 320 } } });
+    assert.equal(res.status, 200);
+    return (await res.json()).folder;
+  };
+  const blue = await makeDesign('blue', '#0000ff');
+  const red = await makeDesign('red', '#ff0000');
+  const designedPoster = () => api(`/api/projects/${project.id}/poster?design=1`);
+  assert.equal((await listed(project.id)).coverVersion, undefined, 'drafts are not used as project covers');
+  assert.equal((await designedPoster()).status, 404, 'the standalone image does not fill the designed cover');
+  assert.equal((await api(`${covers}/main`, { method: 'POST', body: { folder: blue } })).status, 200);
+  const before = await listed(project.id);
+  const first = await poster(project.id);
+  assert.equal(first.type, 'image/jpeg');
+  assert.equal(typeof before.coverVersion, 'string');
+
+  assert.equal((await api(`${covers}/main`, { method: 'POST', body: { folder: red } })).status, 200);
+  assert.notEqual((await listed(project.id)).coverVersion, before.coverVersion);
+  const second = await poster(project.id);
+  assert.equal(second.type, 'image/jpeg');
+  assert.ok(!second.body.equals(first.body), 'the new main cover replaces the previous image');
+
+  for (const folder of [red, blue]) {
+    assert.equal((await api(`${covers}/discard`, { method: 'POST', body: { folder } })).status, 200);
+  }
+  assert.equal((await listed(project.id)).coverVersion, undefined);
+  assert.equal((await designedPoster()).status, 404, 'the project card has no cover when the main design is removed');
+  assert.ok((await poster(project.id)).body.equals(PNG), 'the generic poster API still serves the legacy picture');
+});
+
+test('the project bin draws the confirmed cover after deletion, and preserves older file entries when emptied', async () => {
+  const project = await make('RecycledCover');
+  const covers = `/api/plugins/film/projects/${project.id}/covers`;
+  const made = await api(covers, { method: 'POST', body: { name: 'Main', color: '#e87041', stage: { w: 480, h: 320 } } });
+  assert.equal(made.status, 200);
+  const { folder } = await made.json();
+  assert.equal((await api(`${covers}/main`, { method: 'POST', body: { folder } })).status, 200);
+  const { coverVersion } = await listed(project.id);
+  assert.ok(coverVersion);
+
+  const oldId = randomUUID();
+  const oldDir = join(process.env.OPENFILM_SHARED_HOME, 'recycle', oldId);
+  const oldFile = join(oldDir, 'old.txt');
+  const oldFrom = join(scratch, 'old.txt');
+  mkdirSync(oldDir, { recursive: true });
+  writeFileSync(oldFile, 'an earlier file');
+  writeFileSync(join(oldDir, 'item.json'), JSON.stringify({ from: oldFrom, at: new Date().toISOString(), kind: 'file' }));
+
+  const removeProject = async () => {
+    const trash = process.env.OPENFILM_TRASH_DIR;
+    delete process.env.OPENFILM_TRASH_DIR;
+    try {
+      assert.equal((await api(`/api/projects/${project.id}`, { method: 'DELETE' })).status, 200);
+    } finally {
+      process.env.OPENFILM_TRASH_DIR = trash;
+    }
+  };
+  const readBin = async () => (await (await api('/api/recycle')).json()).items;
+  await removeProject();
+  const entries = await readBin();
+  assert.equal(entries.length, 1);
+  const [entry] = entries;
+  assert.equal(entry.projectId, project.id);
+  assert.equal(entry.kind, 'project');
+  assert.equal(entry.coverVersion, coverVersion);
+  assert.equal(entry.path, undefined);
+  assert.equal((await api(`/api/recycle/${oldId}/poster`)).status, 404);
+
+  const binPoster = `/api/recycle/${entry.id}/poster`;
+  let picture = await api(binPoster);
+  for (let attempt = 0; picture.status === 503 && attempt < 10; attempt += 1) {
+    await picture.body?.cancel();
+    await wait(300);
+    picture = await api(binPoster);
+  }
+  assert.equal(picture.status, 200);
+  assert.equal(pictureType(Buffer.from(await picture.arrayBuffer())), 'jpg');
+
+  assert.equal((await api('/api/recycle/restore', { method: 'POST', body: { ids: [entry.id] } })).status, 200);
+  assert.ok(existsSync(join(project.path, folder, 'film.html')));
+  assert.equal((await listed(project.id)).coverVersion, coverVersion);
+  assert.deepEqual(await readBin(), []);
+  assert.equal((await api(binPoster)).status, 404);
+
+  await removeProject();
+  assert.equal((await readBin()).length, 1);
+  assert.equal((await api('/api/recycle/empty', { method: 'POST', body: {} })).status, 200);
+  assert.deepEqual(await readBin(), []);
+  assert.equal(readFileSync(oldFile, 'utf8'), 'an earlier file');
+  assert.equal((await api('/api/recycle/restore', { method: 'POST', body: { ids: [oldId] } })).status, 200);
+  assert.equal(readFileSync(oldFrom, 'utf8'), 'an earlier file');
 });

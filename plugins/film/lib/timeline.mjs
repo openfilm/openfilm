@@ -2046,7 +2046,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   /* a render of this stretch plays instead of the clips (see setRenders). Under it they are drawn a few times a
      second, out of sight: what a page loads as it goes (its footage, its pictures) comes as it would, not all at once
      as the render ends, and its footage goes on playing in step */
-  if (live && playRenders(t, playing ? play : null) && Math.abs(t - warmAt) < RENDER_WARM) return;
+  if (live && playRenders(t, playing ? play : null) && Math.abs(t - warmAt) < RENDER_WARM) return true;
   warmAt = t;
   /* the pages' footage plays by itself while the film does (see steerFootage) */
   footageFrame = live ? ++footageFrames : 0;
@@ -2071,6 +2071,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
     /* a drag's frame with a page left out is said so (`partial`, not true): whoever asked may still have the whole
        picture of the moment to show (Studio's bridge, a render of the stretch) */
     if (live && !playing) return complete && partial ? 'partial' : complete;
+    if (playing) return renderOn != null || (complete && !partial);
   } finally {
     if (!live) hideRenders();
     for (const c of coming) if (c.coming === turn) c.coming = 0;

@@ -5,8 +5,8 @@
  * and a cut its own (onto the timeline). Floating, they keep their size however far the board is zoomed.
  */
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, ModelMenu, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
-import { useLanguage, useLibraryVoices, useMediaQuote, useT } from 'openfilm/studio/react';
-import { connectService, openCommunity, quoteWords, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
+import { connectService, openCommunity, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
@@ -941,10 +941,6 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const every = board.allChoices(data.make);
   const fallback = board.fallback(data.make);
   const picked = choices.find((c) => isPick(c, data.via, data.model)) ?? null;
-  /* what making it would cost now, said beside its Make button (the person's credits, their key's service, or free) */
-  const asked = shown ? board.request?.(id) ?? null : null;
-  const runs = picked ?? fallback;
-  const quote = useMediaQuote(asked && runs ? asked.verb : null, asked?.args ?? {}, runs ? { via: runs.via, ...(runs.model ? { model: runs.model } : {}) } : {});
   /* what the model it makes with makes: only that is offered */
   const model = (picked ?? fallback)?.spec;
   /* a voice-over's voice: the library's voices of the service its model is at, or one named by its id */
@@ -1420,7 +1416,6 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           ) : null}
           <span className="flex-1" />
           {unused ? <span className="mr-1 truncate text-[11.5px] text-[var(--cv-label)]">{t('plugin.canvas.canvas.make.unused').replace('{n}', String(unused))}</span> : null}
-          {!run && quoteWords(t, quote) ? <span className="mr-1 shrink-0 text-[11.5px] tabular-nums text-[var(--cv-label)]" data-make-quote="">{quoteWords(t, quote)}</span> : null}
           {run ? (
             <Tooltip label={t('plugin.canvas.canvas.make.stopTip')} wrap>
               <button type="button" aria-label={t('plugin.canvas.canvas.make.stop')} onClick={() => board.stop(id)}

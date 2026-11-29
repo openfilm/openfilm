@@ -25,8 +25,19 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await writeFile(join(recentRoot, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [] }));
     await openProject(recentRoot);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
+    const coverRequest = async (suffix, body) => {
+      const response = await fetch(`${studio.origin}/api/plugins/film/projects/${project.id}/covers${suffix}`, {
+        method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      assert.ok(response.ok, `cover request ${suffix} returned ${response.status}`);
+      return response.json();
+    };
+    const portrait = await coverRequest('', { name: 'portrait', color: '#223344', stage: { w: 720, h: 1280 } });
+    const landscape = await coverRequest('', { name: 'landscape', color: '#aa3322', stage: { w: 1280, h: 720 } });
+    await coverRequest('/main', { folder: portrait.folder });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
-    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
+    const page = await context.newPage();
     let posterRequests = 0;
     await page.route(`**/api/projects/${project.id}/poster*`, (route) => {
       if (++posterRequests === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"code":"drawing"}' });
@@ -56,9 +67,10 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await button.click();
     await card.waitFor({ state: 'visible' });
     await card.hover();
-    for (const name of ['Rename', 'Set current frame as cover', 'Show folder', 'All projects…']) {
+    for (const name of ['Rename', 'Show folder', 'All projects…']) {
       assert.equal(await card.getByRole('button', { name, exact: true }).isVisible(), true, `${name} remains in the project card`);
     }
+    assert.equal(await card.getByRole('button', { name: 'Set current frame as cover', exact: true }).count(), 0);
     /* The card can open while the first film frame is still loading. */
     await card.getByText('1 clip', { exact: true }).waitFor({ state: 'visible' });
     assert.equal(await card.getByRole('button', { name: 'Recent only', exact: true }).count(), 0, 'recent projects stay in All projects');
@@ -67,7 +79,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
       const img = document.querySelector('[data-project-card] img');
       return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0;
     });
-    assert.equal(await card.locator('img').count(), 1, 'the cover remains in a film with content');
+    assert.equal(await card.locator('img').count(), 1, 'the chosen cover is visible in the project card');
     await card.locator('img').evaluate((img) => img.decode());
     assert.ok(posterRequests >= 2, 'a poster still being drawn is asked for again without reopening the card');
     const cover = await card.locator('img').evaluate((img) => ({
@@ -78,18 +90,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     assert.ok(Math.abs(cover.ratio - 720 / 1280) < 0.03, 'a portrait film has a portrait cover box');
     assert.ok(Math.abs(cover.sourceRatio - 720 / 1280) < 0.03, 'the poster retains the film proportions');
     assert.equal(cover.fit, 'contain', 'the cover is shown whole');
-    const oldCover = await card.locator('img').getAttribute('src');
-    const settingCover = page.waitForResponse((response) => response.url().endsWith(`/api/plugins/film/projects/${project.id}/cover/frame`) && response.request().method() === 'POST');
-    await card.getByRole('button', { name: 'Set current frame as cover', exact: true }).click();
-    await arrow.click();
-    const coverResponse = await settingCover;
-    assert.equal(coverResponse.status(), 200);
-    assert.equal(coverResponse.request().postDataJSON().ms, 0, 'the cover is taken from the current playhead');
-    const { cover: coverAt } = await coverResponse.json();
-    const updatedCover = card.locator(`img[src$="?cover=${coverAt}"]`);
-    await updatedCover.waitFor({ state: 'visible' });
-    await updatedCover.evaluate((img) => img.decode());
-    assert.notEqual(await updatedCover.getAttribute('src'), oldCover, 'setting a cover refreshes the hover image without reloading');
+    assert.match(await card.locator('img').getAttribute('src'), /\?design=covers%2Fportrait/);
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'detached' });
     await button.hover();
@@ -106,8 +107,50 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     assert.equal(await card.count(), 0, 'opening Projects dismisses the project card');
     /* recent projects stay reachable in All projects: its Sort has Recently opened */
     await projects.getByRole('button', { name: 'Sort', exact: true }).waitFor();
+    const listedProject = projects.getByRole('option', { name: 'Title alignment', exact: true });
+    await listedProject.hover();
+    const more = listedProject.getByRole('button', { name: 'More', exact: true });
+    await more.click();
+    const menu = page.getByRole('menu');
+    await menu.getByRole('menuitem', { name: 'Open', exact: true }).waitFor();
+    assert.ok(Math.abs((await menu.boundingBox()).x - (await more.boundingBox()).x) < 1, 'the menu aligns with the left edge of More');
+    for (const name of ['Change cover…', 'Set current frame as cover', 'Share to the Community…']) {
+      assert.equal(await menu.getByRole('menuitem', { name, exact: true }).count(), 0, `${name} is absent from the project list`);
+    }
     await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+
+    const editor = await context.newPage();
+    await editor.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+    const tile = editor.locator('[data-cover-tile]');
+    const design = editor.locator('[data-cover-design]');
+    await tile.locator(`img[src*="path=${encodeURIComponent(portrait.folder)}"]`).waitFor();
+    await tile.click();
+    const shape = design.locator(`[data-cover-tab="${landscape.folder}"]`);
+    await shape.click();
+    await shape.and(editor.locator('[aria-selected="true"]')).waitFor();
+    await design.locator('[data-cover-done]').click();
+    await design.waitFor({ state: 'detached' });
+    await tile.locator(`img[src*="path=${encodeURIComponent(landscape.folder)}"]`).waitFor();
+    const updatedCover = listedProject.locator(`img[src*="design=${encodeURIComponent(landscape.folder)}"]`);
+    await updatedCover.waitFor();
+    await updatedCover.evaluate((img) => img.decode());
+
+    /* the covers are taken away from the tile's own menu (the design has only Cancel and Set as cover) */
+    await tile.click({ button: 'right' });
+    await editor.getByRole('menuitem', { name: /^Remove cover/ }).click();
+    await tile.locator('img').waitFor({ state: 'detached' });
+    await listedProject.locator('img').waitFor({ state: 'detached' });
+    await editor.close();
+
+    await projects.getByRole('button', { name: 'Close', exact: true }).click();
     await projects.waitFor({ state: 'detached' });
+
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exports = page.getByRole('dialog', { name: 'Export', exact: true });
+    await exports.getByRole('button', { name: 'Share to the Community…', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await exports.waitFor({ state: 'detached' });
 
     const before = await button.boundingBox();
     const titleBefore = await title.boundingBox();
