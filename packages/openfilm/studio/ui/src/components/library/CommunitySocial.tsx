@@ -1,7 +1,9 @@
 /**
  * Liking, saving and the comments on one thing of the Community, as its page shows them: Like with how many do, Save
  * (to the person's Saved), and under the page what people said, the newest first, each with its answers. Writing
- * needs the person signed in to OpenFilm, and a comment their name in the Community; reading needs nothing.
+ * needs the person signed in to OpenFilm, and a comment their name in the Community: the box to write in is there for
+ * everyone, as YouTube's is, and pressed with no account the sign-in window asks (lib/sign-in-gate), the box ready
+ * once they are. Reading needs nothing.
  */
 import { useCommunityService } from '@/lib/community-service';
 import { ReportButton } from './ReportDialog';
@@ -9,8 +11,9 @@ import * as React from 'react';
 import { Bookmark, Flag, Heart, Languages, LayoutGrid, MessageCircle, Trash2, Reply } from 'lucide-react';
 import { said, type Words } from '@/lib/community-words';
 import { useLanguage, useT } from '@/i18n';
-import { shareApi } from '@/lib/community-share';
+import { refreshOwnProfile, useOwnProfileSeen } from '@/lib/community-profiles';
 import { commentsApi, setLiked, setSaved, SocialError, useSocial, type CommunityComment } from '@/lib/community-social';
+import { askedToSignIn, askSignIn } from '@/lib/sign-in-gate';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { MakerMark } from './CommunityHome';
 
@@ -129,15 +132,24 @@ export function CommentsSection({ entry, inTab = false }: { entry: string; /** u
   const service = useCommunityService();
   const [list, setList] = React.useState<CommunityComment[] | null>(null);
   const [count, setCount] = React.useState(0);
-  const [me, setMe] = React.useState<string | null>(null);
-  const [signedIn, setSignedIn] = React.useState(false);
+  /* who they are in the Community, as the account menu has it (read again at most once a minute; another account, its own) */
+  const seen = useOwnProfileSeen();
+  React.useEffect(() => { void refreshOwnProfile(); }, []);
+  const me = seen?.profile?.name ?? null;
+  /* the box is theirs to write in once they are signed in with a Community page; before, pressing it asks for that */
+  const locked = !(seen?.signedIn && me);
+  const box = React.useRef<HTMLTextAreaElement>(null);
+  const unlock = () => askSignIn('comment', { then: () => box.current?.focus() });
   const [error, setError] = React.useState<string | null>(null);
   const read = React.useCallback(() => commentsApi.list(entry).then((r) => { setList(r.comments); setCount(r.count); }, () => setList([])), [entry]);
   React.useEffect(() => { void read(); }, [read]);
-  React.useEffect(() => { void shareApi.profile().then((r) => { setSignedIn(r.signedIn); setMe(r.profile?.name ?? null); }, () => {}); }, []);
   const post = async (body: string, parent?: string) => {
     setError(null);
-    try { await commentsApi.add(entry, body, parent); await read(); return true; } catch (e) { setError(said(e)); return false; }
+    try { await commentsApi.add(entry, body, parent); await read(); return true; } catch (e) {
+      /* the sign-in ran out: signed in again, what they wrote is still there to post */
+      if (!askedToSignIn(e, 'comment')) setError(said(e));
+      return false;
+    }
   };
   const remove = async (id: string) => {
     setError(null);
@@ -147,15 +159,14 @@ export function CommentsSection({ entry, inTab = false }: { entry: string; /** u
   return (
     <section id={`comments-${entry}`} className={inTab ? 'mt-6 max-w-[760px]' : 'mt-10 scroll-mt-6'} data-comments={entry}>
       {inTab ? null : <h2 className="mb-3 text-[15px] font-semibold text-[var(--text)]">{t('social.comments')}{count ? <span className="ml-2 font-normal text-[var(--text-faint)]">{count.toLocaleString()}</span> : null}</h2>}
-      {signedIn && me ? <Composer onPost={(body) => post(body)} placeholder={t('social.commentPlaceholder')} />
-        : <p className="rounded-[10px] bg-[var(--bg-field)] px-3 py-2.5 text-[13px] text-[var(--text-muted)]">{signedIn ? t('social.nameFirst') : t('social.signInToComment')}</p>}
+      <Composer onPost={(body) => post(body)} placeholder={t('social.commentPlaceholder')} inputRef={box} {...(locked ? { onLocked: unlock } : {})} />
       {error ? <p role="status" className="mt-2 text-[13px] text-[var(--warn)]">{error}</p> : null}
       {list === null ? null : list.length ? (
         <ol className="mt-5 flex flex-col gap-5">
           {list.map((c) => (
             <li key={c.id}>
-              <Comment comment={c} mine={c.author.name === me} entry={entry} onRemove={remove}
-                onReply={signedIn && me && !c.removed ? (body) => post(body, c.id) : null} />
+              <Comment comment={c} mine={c.author.name === me} entry={entry} onRemove={remove} locked={locked}
+                onReply={c.removed ? null : (body) => post(body, c.id)} />
               {c.replies?.length ? (
                 <ol className="mt-3 flex flex-col gap-3 border-l border-[var(--border)] pl-4 ml-4">
                   {c.replies.map((r) => <li key={r.id}><Comment comment={r} mine={r.author.name === me} entry={entry} onRemove={remove} onReply={null} /></li>)}
@@ -169,7 +180,13 @@ export function CommentsSection({ entry, inTab = false }: { entry: string; /** u
   );
 }
 
-export function Composer({ onPost, placeholder, autoFocus = false, onCancel }: { onPost: (body: string) => Promise<boolean>; placeholder: string; autoFocus?: boolean; onCancel?: () => void }) {
+/**
+ * A box to write a comment in, and Post. `onLocked`: not theirs to write in yet (no account, or no Community page):
+ * pressing it or typing in it asks for that instead (the sign-in window), nothing typed.
+ */
+export function Composer({ onPost, placeholder, autoFocus = false, onCancel, onLocked, inputRef }: {
+  onPost: (body: string) => Promise<boolean>; placeholder: string; autoFocus?: boolean; onCancel?: () => void; onLocked?: () => void; inputRef?: React.Ref<HTMLTextAreaElement>;
+}) {
   const t = useT();
   const [body, setBody] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -181,8 +198,13 @@ export function Composer({ onPost, placeholder, autoFocus = false, onCancel }: {
   };
   return (
     <div className="flex flex-col gap-2" data-comment-composer>
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} rows={2} autoFocus={autoFocus} placeholder={placeholder}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
+      <textarea ref={inputRef} value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} rows={2} autoFocus={autoFocus} placeholder={placeholder}
+        readOnly={Boolean(onLocked)} data-comment-locked={onLocked ? '' : undefined}
+        onMouseDown={onLocked ? (e) => { e.preventDefault(); onLocked(); } : undefined}
+        onKeyDown={(e) => {
+          if (onLocked) { if (e.key.length === 1 || e.key === 'Enter') { e.preventDefault(); onLocked(); } return; }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); }
+        }}
         className="min-h-[64px] w-full resize-y rounded-[10px] border border-[var(--border)] bg-transparent px-3 py-2 text-[13.5px] leading-[20px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[color-mix(in_srgb,var(--text)_36%,transparent)]" />
       <div className="flex items-center justify-end gap-2">
         {onCancel ? <button type="button" onClick={onCancel} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button> : null}
@@ -193,8 +215,10 @@ export function Composer({ onPost, placeholder, autoFocus = false, onCancel }: {
   );
 }
 
-export function Comment({ comment, mine, entry, onRemove, onReply }: {
+export function Comment({ comment, mine, entry, onRemove, onReply, locked = false }: {
   comment: CommunityComment; mine: boolean; entry: string; onRemove: (id: string) => Promise<void>; onReply: ((body: string) => Promise<boolean>) | null;
+  /** not theirs to answer yet: Reply asks them to sign in, the answer's box open once they are */
+  locked?: boolean;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -215,7 +239,7 @@ export function Comment({ comment, mine, entry, onRemove, onReply }: {
         </p>
         <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-[20px] text-[var(--text)]">{comment.body}</p>
         <div className="mt-1.5 flex items-center gap-3 text-[12px] text-[var(--text-muted)]">
-          {onReply ? <button type="button" onClick={() => setReplying(true)} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Reply size={12} aria-hidden />{t('social.reply')}</button> : null}
+          {onReply ? <button type="button" onClick={() => (locked ? askSignIn('comment', { then: () => setReplying(true) }) : setReplying(true))} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Reply size={12} aria-hidden />{t('social.reply')}</button> : null}
           {mine ? <button type="button" onClick={() => void onRemove(comment.id)} className="inline-flex items-center gap-1 hover:text-[var(--text)]" data-comment-remove><Trash2 size={12} aria-hidden />{t('social.delete')}</button>
             : <ReportButton entry={entry} comment={comment.id} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Flag size={12} aria-hidden />{t('social.report')}</ReportButton>}
         </div>

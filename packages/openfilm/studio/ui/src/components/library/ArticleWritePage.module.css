@@ -15,10 +15,6 @@
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* not signed in: one quiet line under the bar, its way to sign in at its end */
-.notice { position: sticky; top: 48px; z-index: 19; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 38px; padding: 6px 18px; background: color-mix(in srgb, var(--accent) 8%, var(--bg-app)); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 13px; text-align: center; }
-.notice button { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; white-space: nowrap; }
-.notice button:disabled { color: var(--text-muted); }
 .sheet { position: relative; }
 .sheet.withPanel { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 .column { width: 100%; max-width: 1060px; margin: 0 auto; padding: 32px 40px 160px; display: flex; flex-direction: column; align-items: center; }
@@ -27,7 +23,7 @@
 .cover { position: relative; width: 100%; max-width: 960px; margin: 8px 0 32px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .coverTools { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity .15s ease; }
-.cover:hover .coverTools, .coverTools:focus-within { opacity: 1; }
+.cover:hover .coverTools, .coverTools:focus-within, .coverTools[data-open] { opacity: 1; }
 .coverTools button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; background: rgb(0 0 0 / .55); color: #fff; font-size: 12.5px; backdrop-filter: blur(8px); box-shadow: 0 0 0 1px rgb(255 255 255 / .14); }
 .addCover { align-self: center; display: inline-flex; align-items: center; gap: 6px; width: 100%; max-width: 740px; height: 30px; margin: 4px 0 18px; padding: 0; color: var(--text-faint); font-size: 13px; opacity: .8; }
 .addCover:hover { color: var(--text-muted); opacity: 1; }
@@ -81,3 +77,10 @@
   .sheet.withPanel { grid-template-columns: minmax(0, 1fr); }
   .panel { position: static; width: auto; max-height: none; border-left: 0; }
 }
+
+/* the settings' cover: the one on, or the one it will get, and the way to choose */
+.coverField { display: flex; align-items: center; gap: 12px; }
+.coverField img { flex: none; width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.coverField p { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.coverField button { margin-top: 4px; color: var(--accent); font-size: 13px; font-weight: 600; }
+.coverField button:hover { text-decoration: underline; }

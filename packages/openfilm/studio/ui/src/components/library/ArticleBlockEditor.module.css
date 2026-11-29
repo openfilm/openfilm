@@ -47,3 +47,34 @@
 /* cards and media apart from the words around them (their pictures are inside their block, so the room is outside them) */
 .editor :global(.bn-block-content:is([data-content-type='callout'], [data-content-type='prompt'], [data-content-type='film'], [data-content-type='compare'], [data-content-type='image'], [data-content-type='video'], [data-content-type='audio'])) { padding-block: 10px; }
 .editor :global(.bn-block-content:is([data-content-type='codeBlock'], [data-content-type='table'])) { margin-block: 10px; }
+
+/* blocks chosen as blocks (article-selection): a tint over each, as Notion's; the words' own highlight and caret hidden
+   meanwhile; dimmed while they are dragged */
+.editor :global(.of-block-chosen) { position: relative; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.editor :global(.of-blocks-chosen), .editor :global(.of-blocks-chosen) * { caret-color: transparent; }
+.editor :global(.of-blocks-chosen) ::selection, .editor :global(.of-blocks-chosen)::selection { background: transparent; }
+/* blocks chosen side by side read as one choice, as Notion's do */
+.editor :global(.of-block-chosen:has(+ .of-block-chosen)) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.editor :global(.of-block-chosen + .of-block-chosen) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.editor :global(.of-dragging .of-block-chosen) { opacity: .38; }
+/* the picture the pointer carries is cloned from them: shown whole, untinted */
+:global(.bn-drag-preview) :global(.of-block-chosen) { opacity: 1 !important; background: transparent !important; }
+/* the box being drawn to choose them, over the page */
+:global(.of-marquee) { position: fixed; z-index: 45; pointer-events: none; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+:global(html.of-marquee-on), :global(html.of-marquee-on *) { cursor: default !important; -webkit-user-select: none !important; user-select: none !important; }
+/* where a dragged block will land: a line in the accent, round at its ends */
+:global(.prosemirror-dropcursor-block), :global(.prosemirror-dropcursor-vertical) { border-radius: 4px; background: color-mix(in srgb, var(--accent) 80%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+/* what is dragged, as the pointer carries it: on a card of the page's ground, not words in the air */
+:global(.bn-drag-preview) > div { padding: 6px 10px !important; border-radius: 10px; background: var(--bg-panel) !important; box-shadow: 0 0 0 1px var(--border), 0 14px 32px -10px rgb(0 0 0 / .55); }
+
+/* "+" and the handle: what each does, said over it while the pointer rests on it (its label; a second line in it is a
+   second line) */
+.editor :global(.bn-side-menu .bn-button) { position: relative; color: var(--text-faint); }
+.editor :global(.bn-side-menu .bn-button:hover) { color: var(--text-muted); }
+.editor :global(.bn-side-menu .bn-button[aria-label]:hover::after) {
+  content: attr(aria-label); position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 30; transform: translateX(-50%);
+  padding: 6px 9px; border-radius: 7px; background: var(--tooltip-bg, #1c1c1f); color: #f2f2f2; box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+  font-size: 12px; font-weight: 500; line-height: 1.5; text-align: center; white-space: pre; pointer-events: none;
+  animation: tipIn .12s ease-out .35s both;
+}
+@keyframes tipIn { from { opacity: 0; transform: translate(-50%, 3px); } to { opacity: 1; transform: translate(-50%, 0); } }

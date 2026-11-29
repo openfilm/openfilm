@@ -1,6 +1,8 @@
 /**
  * Writing an article (Publish ▾ Article), on a page laid out as the article will read (library/ArticlePage): Notion's
  * page, with a cover over it, its sort, a title, a line of what it is about, then its blocks (library/ArticleBlockEditor).
+ * A cover is not needed: Add cover puts one of the default covers on (lib/article-covers), Change cover chooses another
+ * or one's own picture (library/ArticleCoverPicker), and one published with none gets its own, drawn from its title.
  * A bar over it: whether the draft is kept, Import (Markdown, a web page, Word, Notion's export), Preview (the page
  * as it will read), Settings (its sort, tags, licence, the checks before it goes out, the word that it is the
  * author's) and Publish. Published, the page becomes the article's own.
@@ -17,8 +19,12 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { ARTICLE_TYPES, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
 import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { IMPORT_ACCEPT, importFile } from '@/lib/article-import';
+import { coverFile, coverThumb, ownCover, randomGradient } from '@/lib/article-covers';
+import { CoverPicker } from './ArticleCoverPicker';
 import { useSaid, useSharing, useWho } from './CommunityShare';
-import { makeOwnProfile } from '@/lib/community-start';
+import { ensureOwnProfile } from '@/lib/community-start';
+import { askSignIn } from '@/lib/sign-in-gate';
+import { useOpenFilmAccount } from '@/lib/providers';
 import { useTypeName } from './ArticlePage';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
@@ -34,11 +40,13 @@ interface ArticleDraft {
   /** its name in the Community once it was shared (its next version keeps it) */
   name: string | null;
   title: string; about: string; type: ArticleType; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
-  /** its cover, `pictures/<sha256>.jpg` */
+  /** its cover, `pictures/<sha256>.jpg`; none: its own is drawn when it is published */
   cover: string | null;
+  /** the default cover it is (lib/article-covers), when it is one */
+  coverStyle?: string | null;
   blocks: DocBlock[];
 }
-const EMPTY: ArticleDraft = { name: null, title: '', about: '', type: 'tutorial', tags: '', license: 'CC0-1.0', cover: null, blocks: [] };
+const EMPTY: ArticleDraft = { name: null, title: '', about: '', type: 'tutorial', tags: '', license: 'CC0-1.0', cover: null, coverStyle: null, blocks: [] };
 
 /* the draft, kept on this computer until it is published, with no time limit: writing is only ever here (nothing of
    it reaches OpenFilm's service before Publish); the share drafts' place, kept a week, read once and let go */
@@ -93,6 +101,7 @@ export function ArticleWritePage() {
   const toast = useToast();
   const said = useSaid();
   const you = useWho();
+  const { own: account } = useOpenFilmAccount();
   const sharing = useSharing(said);
   const [w, setW] = React.useState<ArticleDraft>(() => ({ ...EMPTY, ...(readDraft() ?? {}) }));
   const set = (patch: Partial<ArticleDraft>) => setW((now) => ({ ...now, ...patch }));
@@ -115,8 +124,10 @@ export function ArticleWritePage() {
     if (!you.who?.signedIn || you.who.profile || madeOnce.current) return;
     madeOnce.current = true;
     setMaking(true);
-    void makeOwnProfile({ name: you.who.suggested }).then(() => you.read()).finally(() => setMaking(false));
+    void ensureOwnProfile(account?.profile).then(() => you.read()).finally(() => setMaking(false));
   }, [you.who]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* signed out since it was opened (Publish ▾ asks first): the sign-in window, the settings open once they are */
+  const signIn = () => askSignIn('publish', { then: () => { you.read(); setPanel(true); } });
   const profile = usePublicMaker(me ?? '');
 
   const upload = React.useCallback(async (file: File) => {
@@ -125,18 +136,22 @@ export function ArticleWritePage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const resolve = React.useCallback(async (url: string) => draftMediaUrl(url), []);
 
-  const pickCover = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      setCoverBusy(true);
-      void tutorialsApi.keepPicture(file).then((r) => set({ cover: `pictures/${r.id}.jpg` }), () => toast.showError(t('articleEditor.uploadFailed'))).finally(() => setCoverBusy(false));
-    };
-    input.click();
+  /* the cover: one of the defaults (kept as any picture is), a picture of one's own, or one from a link */
+  const [coverAt, setCoverAt] = React.useState<DOMRect | null>(null);
+  const keepCover = async (file: File, style: string | null) => {
+    setCoverBusy(true);
+    try { set({ cover: `pictures/${(await tutorialsApi.keepPicture(file)).id}.jpg`, coverStyle: style }); } finally { setCoverBusy(false); }
   };
+  const putDefault = (id: string) => { void coverFile(id).then((file) => keepCover(file, id)).catch(() => toast.showError(t('articleEditor.uploadFailed'))); };
+  const coverFromLink = async (url: string) => {
+    setCoverBusy(true);
+    try { set({ cover: `pictures/${(await tutorialsApi.keepPictureFrom(url)).id}.jpg`, coverStyle: null }); } finally { setCoverBusy(false); }
+  };
+  const openCovers = (e: React.MouseEvent<HTMLElement>) => { const box = e.currentTarget.getBoundingClientRect(); setCoverAt((at) => (at ? null : box)); };
+  /* with none chosen, the one it will be published with: its own, from its title */
+  const ownKey = React.useDeferredValue(w.name ?? w.title.trim());
+  const own = React.useMemo(() => ownCover(ownKey), [ownKey]);
+  const ownPicture = React.useMemo(() => (w.cover ? null : coverThumb(own.id, own.seed, preview ? 960 : 320)), [w.cover, own, preview]);
 
   const runImport = () => {
     const input = document.createElement('input');
@@ -167,24 +182,27 @@ export function ArticleWritePage() {
     { ok: Boolean(you.who?.signedIn && me), text: t(you.who?.signedIn ? (me ? 'articleEditor.checkYou' : making ? 'articleEditor.checkMaking' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
     { ok: w.title.trim().length > 0, text: t('articleEditor.checkTitle') },
     { ok: w.about.trim().length >= 10, text: t('articleEditor.checkAbout') },
-    { ok: Boolean(w.cover), text: t('articleEditor.checkCover') },
     { ok: body.length >= 50, text: t('articleEditor.checkBody') },
     { ok: !foreign.length, text: foreign.length ? t('articleEditor.checkForeign').replace('{n}', String(foreign.length)) : t('articleEditor.checkMedia').replace('{n}', String(media.length)) },
   ];
   const ready = checks.every((c) => c.ok);
 
   const publish = () => {
-    /* not signed in: Publish signs in first (in the browser), the settings open to carry on from */
-    if (you.who && !you.who.signedIn) { if (!you.signing) you.signIn(); setPanel(true); return; }
+    if (you.who && !you.who.signedIn) { signIn(); return; }
     if (!ready || !agreed) { setPanel(true); return; }
     const name = w.name ?? articleSlug(w.title);
-    const all = [...new Set([...(w.cover ? [w.cover] : []), ...media])];
-    sharing.start(tutorialsApi.share({
-      language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body, type: w.type,
-      tags: w.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8), license: w.license,
-      cover: MEDIA_PATH.exec(w.cover!)![1]!, pictures: all.filter((p) => p !== w.cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
-      doc: { v: 1, blocks: w.blocks },
-    }), () => {
+    /* no cover chosen: its own, drawn now and kept as any picture is */
+    const send = async () => {
+      const cover = w.cover ?? `pictures/${(await tutorialsApi.keepPicture(await coverFile(own.id, own.seed))).id}.jpg`;
+      const all = [...new Set([cover, ...media])];
+      return tutorialsApi.share({
+        language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body, type: w.type,
+        tags: w.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8), license: w.license,
+        cover: MEDIA_PATH.exec(cover)![1]!, pictures: all.filter((p) => p !== cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
+        doc: { v: 1, blocks: w.blocks },
+      });
+    };
+    sharing.start(send(), () => {
       clearDraft();
       /* published: the page is the article's own now */
       showPluginsLine('tutorials', `${me}/${name}`);
@@ -196,8 +214,8 @@ export function ArticleWritePage() {
   const job = sharing.job;
   const sending = sharing.busy;
   return (
-    <div className={styles.page} data-community-scroll="" data-article-write="">
-      <div className={styles.bar}>
+    <div className={styles.page} data-community-scroll="" data-article-write="" data-marquee-area="">
+      <div className={styles.bar} data-no-marquee="">
         <span className={styles.state}>
           {sending ? <><Loader2 size={13} className={styles.spin} aria-hidden />{job?.state === 'uploading' && job.total ? t('articleEditor.sending').replace('{n}', String(Math.round((job.sent / job.total) * 100))) : t('articleEditor.publishing')}</>
             : savedAt ? <><Check size={13} aria-hidden />{t('articleEditor.saved')}</> : null}
@@ -208,26 +226,22 @@ export function ArticleWritePage() {
         <button type="button" className={styles.go} onClick={publish} disabled={sending} data-article-publish="">{sending ? <Loader2 size={15} className={styles.spin} aria-hidden /> : <Upload size={15} aria-hidden />}{t('articleEditor.publish')}</button>
       </div>
 
-      {you.who && !you.who.signedIn ? (
-        <div className={styles.notice} data-article-signed-out="">
-          <span>{t('articleEditor.signedOut')}</span>
-          <button type="button" onClick={you.signIn} disabled={you.signing}>{you.signing ? <><Loader2 size={13} className={styles.spin} aria-hidden />{t('publishStart.signing')}</> : t('articleEditor.signIn')}</button>
-        </div>
-      ) : null}
       <div className={`${styles.sheet} ${panel ? styles.withPanel : ''}`}>
         <div className={styles.column}>
           {w.cover ? (
             <figure className={styles.cover}>
               <img src={draftMediaUrl(w.cover)} alt="" />
               {!preview ? (
-                <span className={styles.coverTools}>
-                  <button type="button" onClick={pickCover} disabled={coverBusy}><ImagePlus size={14} aria-hidden />{t('articleEditor.changeCover')}</button>
-                  <button type="button" onClick={() => set({ cover: null })} aria-label={t('articleEditor.removeCover')}><Trash2 size={14} aria-hidden /></button>
+                <span className={styles.coverTools} data-open={coverAt ? '' : undefined}>
+                  <button type="button" onClick={openCovers} disabled={coverBusy} data-cover-change="">{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.changeCover')}</button>
+                  <button type="button" onClick={() => set({ cover: null, coverStyle: null })} aria-label={t('articleEditor.removeCover')} title={t('articleEditor.removeCover')}><Trash2 size={14} aria-hidden /></button>
                 </span>
               ) : null}
             </figure>
+          ) : preview && ownPicture ? (
+            <figure className={styles.cover} data-own-cover=""><img src={ownPicture} alt="" /></figure>
           ) : !preview ? (
-            <button type="button" className={styles.addCover} onClick={pickCover} disabled={coverBusy}>{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.addCover')}</button>
+            <button type="button" className={styles.addCover} onClick={() => putDefault(randomGradient())} disabled={coverBusy} data-cover-add="">{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.addCover')}</button>
           ) : null}
           <header className={styles.head}>
             <button type="button" className={styles.type} disabled={preview} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 6 }); }}>
@@ -252,10 +266,18 @@ export function ArticleWritePage() {
         </div>
 
         {panel ? (
-          <aside className={styles.panel} aria-label={t('articleEditor.settings')}>
+          <aside className={styles.panel} aria-label={t('articleEditor.settings')} data-no-marquee="">
             <div className={styles.panelHead}><h2>{t('articleEditor.settings')}</h2><button type="button" onClick={() => setPanel(false)} aria-label={t('articleEditor.close')}><X size={16} aria-hidden /></button></div>
             <div className={styles.field}><span>{t('articleEditor.type')}</span>
               <div className={styles.seg}>{ARTICLE_TYPES.map((k) => <button key={k} type="button" aria-pressed={w.type === k} onClick={() => set({ type: k })}>{typeName(k)}</button>)}</div></div>
+            <div className={styles.field}><span>{t('articleEditor.coverField')}</span>
+              <div className={styles.coverField}>
+                <img src={w.cover ? draftMediaUrl(w.cover) : ownPicture ?? ''} alt="" />
+                <div>
+                  <p>{t(w.cover ? 'articleEditor.coverChosen' : 'articleEditor.coverOwn')}</p>
+                  <button type="button" onClick={openCovers} data-cover-choose="">{t(w.cover ? 'articleEditor.changeCover' : 'articleEditor.coverChoose')}</button>
+                </div>
+              </div></div>
             <label className={styles.field}><span>{t('articleEditor.tags')}</span>
               <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('articleEditor.tagsPlaceholder')} /></label>
             <div className={styles.field}><span>{t('articleEditor.license')}</span>
@@ -263,7 +285,7 @@ export function ArticleWritePage() {
             <div className={styles.field}><span>{t('articleEditor.checks')}</span>
               <ul className={styles.checks}>{checks.map((c) => <li key={c.text} data-ok={c.ok || undefined}>{c.ok ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}{c.text}</li>)}</ul></div>
             {you.who && !you.who.signedIn ? (
-              <button type="button" className={styles.signIn} onClick={you.signIn} disabled={you.signing}>{you.signing ? <><Loader2 size={13} className={styles.spin} aria-hidden />{t('publishStart.signing')}</> : t('articleEditor.signIn')}</button>
+              <button type="button" className={styles.signIn} onClick={signIn}>{t('articleEditor.signIn')}</button>
             ) : null}
             <label className={styles.agree}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>{t('articleEditor.agree')}</span></label>
             {sharing.error ? <p role="alert" className={styles.error}>{sharing.error}</p> : null}
@@ -271,6 +293,10 @@ export function ArticleWritePage() {
           </aside>
         ) : null}
       </div>
+      {coverAt ? (
+        <CoverPicker anchor={coverAt} current={w.cover ? w.coverStyle ?? null : null} covered={Boolean(w.cover)} onClose={() => setCoverAt(null)}
+          onPick={putDefault} onFile={(file) => keepCover(file, null)} onLink={coverFromLink} onRemove={() => set({ cover: null, coverStyle: null })} />
+      ) : null}
       {typeMenu ? (
         <ContextMenu x={typeMenu.x} y={typeMenu.y} onClose={() => setTypeMenu(null)}
           items={ARTICLE_TYPES.map((k) => ({ id: k, label: typeName(k), checked: w.type === k, onSelect: () => set({ type: k }) }))} />

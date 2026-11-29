@@ -7,14 +7,15 @@
  * left to drag it or open its menu (turn into, colour, duplicate, delete), "+" to add one; selected words get a bar
  * (bold, italic, underline, strike, code, link, colour, turn into); Markdown as it is typed (# heading, - list, 1.
  * list, [] to-do, > quote, ``` code, ---, **bold**, *italic*, `code`, ~~strike~~); Tab and Shift+Tab nest; pictures, clips and sounds dropped or pasted in;
- * Markdown and HTML pasted become blocks. In the app's language and shades. Loaded only when an article is written
- * or read (it is large).
+ * Markdown and HTML pasted become blocks. Blocks are chosen as blocks too (article-selection): Esc, or a box drawn from
+ * beside them (in a page that marks itself `data-marquee-area`), then moved, copied, duplicated or taken away together.
+ * In the app's language and shades. Loaded only when an article is written or read (it is large).
  */
 import * as React from 'react';
 import { filterSuggestionItems } from '@blocknote/core';
 import * as locales from '@blocknote/core/locales';
 import { syntaxHighlighter } from '@blocknote/code-block';
-import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react';
+import { SideMenuController, SuggestionMenuController, useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import '@blocknote/mantine/style.css';
 import { useLanguage, useT } from '@/i18n';
@@ -22,9 +23,13 @@ import { useThemeChanges } from '@/lib/theme-changes';
 import type { DocBlock } from '@/lib/article-doc';
 import { articleSchema, slashItems, withKnownLanguages, type ArticleEditor } from './article-blocks';
 import { inlineMarkdown } from './article-marks';
+import { blockChoice, marqueeStarts, startMarquee } from './article-selection';
+import { ArticleSideMenu } from './article-side-menu';
 import styles from './ArticleBlockEditor.module.css';
 
 const DICTIONARY: Record<string, locales.Dictionary> = { en: locales.en, 'zh-CN': locales.zh, ja: locales.ja, ko: locales.ko, es: locales.es };
+/* Option on a Mac, Alt elsewhere: the key "+" is pressed with to add over a block */
+const ALT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌥' : 'Alt';
 
 export interface ArticleBlockEditorProps {
   /** the blocks it opens with (read once, as it mounts) */
@@ -49,19 +54,40 @@ export default function ArticleBlockEditor({ initial, editable, onChange, upload
   const editor = useCreateBlockNote({
     schema: articleSchema,
     ...(initial?.length ? { initialContent: withKnownLanguages(initial) as never } : {}),
-    dictionary: { ...base, placeholders: { ...base.placeholders, emptyDocument: t('articleEditor.placeholder'), default: t('articleEditor.placeholderLine') } },
+    dictionary: {
+      ...base,
+      placeholders: { ...base.placeholders, emptyDocument: t('articleEditor.placeholder'), default: t('articleEditor.placeholderLine') },
+      /* what "+" and the handle do, said over them (ArticleBlockEditor.module.css draws their labels) */
+      side_menu: { ...base.side_menu, add_block_label: t('articleEditor.addTip').replace('{alt}', ALT), drag_handle_label: t('articleEditor.dragTip') },
+    },
     ...(uploadFile ? { uploadFile } : {}),
     ...(resolveFileUrl ? { resolveFileUrl } : {}),
     tables: { splitCells: true, cellBackgroundColor: true, cellTextColor: true, headers: true },
     /* code coloured as it is written and read; **bold**, *italic*, `code`, ~~strike~~ as they are typed */
-    extensions: [syntaxHighlighter, inlineMarkdown],
+    extensions: [syntaxHighlighter, inlineMarkdown, blockChoice()],
+    /* where a dragged block lands: a line in the app's accent (drawn by the stylesheet) */
+    dropCursor: { width: 4, color: false },
     trailingBlock: editable,
   }, [language]);
   React.useEffect(() => { onEditor?.(editor); }, [editor, onEditor]);
+  /* a box drawn from beside the blocks chooses them, as Notion's does */
+  React.useEffect(() => {
+    if (!editable) return undefined;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || e.defaultPrevented || !marqueeStarts(e.target)) return;
+      const area = e.target.closest<HTMLElement>('[data-marquee-area]');
+      if (!area) return;
+      e.preventDefault();
+      startMarquee(editor, e, area.closest<HTMLElement>('[data-community-scroll]') ?? area);
+    };
+    document.addEventListener('pointerdown', down);
+    return () => document.removeEventListener('pointerdown', down);
+  }, [editor, editable]);
   return (
-    <BlockNoteView editor={editor} editable={editable} theme={theme} slashMenu={false} className={styles.editor} data-article-blocks={editable ? 'edit' : 'read'}
+    <BlockNoteView editor={editor} editable={editable} theme={theme} slashMenu={false} sideMenu={false} className={styles.editor} data-article-blocks={editable ? 'edit' : 'read'}
       onChange={() => onChange?.(editor.document as unknown as DocBlock[])}>
       <SuggestionMenuController triggerCharacter="/" getItems={async (query) => filterSuggestionItems(slashItems(editor, t), query)} />
+      {editable ? <SideMenuController sideMenu={ArticleSideMenu} /> : null}
     </BlockNoteView>
   );
 }

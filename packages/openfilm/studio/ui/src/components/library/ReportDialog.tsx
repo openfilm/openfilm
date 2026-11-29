@@ -2,11 +2,13 @@
  * Reporting something in the Community, one comment on it, or someone in it (`user:<name>`, from their profile), from
  * where it is: why, from a short list, and in the person's own words if they like; sent with their account to the
  * Community's reviewers, who answer within a working day. In place of a letter to support, which told nobody anything back.
+ * No one signed in: the sign-in window asks first (lib/sign-in-gate), this one opening once they are.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Flag, X } from 'lucide-react';
 import { useT } from '@/i18n';
+import { askedToSignIn, askSignIn, requireAccount, signedInNow } from '@/lib/sign-in-gate';
 import styles from './ReportDialog.module.css';
 
 const REASONS = ['rights', 'harmful', 'impersonation', 'spam', 'broken', 'other'] as const;
@@ -30,11 +32,20 @@ export function ReportDialog({ entry, comment, onClose }: { entry: string; comme
   const [busy, setBusy] = React.useState(false);
   const [sent, setSent] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  /* reporting is done with the account: signed in first, then this window (Not now there lets go of it) */
+  const [allowed, setAllowed] = React.useState(signedInNow);
+  const askedFirst = React.useRef(false);
   React.useEffect(() => {
+    if (allowed || askedFirst.current) return;
+    askedFirst.current = true;
+    askSignIn('report', { then: () => setAllowed(true), onDismiss: onClose });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    if (!allowed) return undefined;
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); } };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [onClose]);
+  }, [onClose, allowed]);
   const submit = async () => {
     if (!reason) return;
     setBusy(true); setProblem(null);
@@ -42,10 +53,11 @@ export function ReportDialog({ entry, comment, onClose }: { entry: string; comme
       await send({ id: entry, ...(comment ? { comment } : {}), reason, ...(note.trim() ? { note: note.trim() } : {}) });
       setSent(true);
     } catch (e) {
-      const code = (e as { code?: string | null }).code;
-      setProblem(code === 'sign-in' ? t('report.signIn') : t('report.failed').replace('{why}', e instanceof Error ? e.message : String(e)));
+      /* the sign-in ran out: signed in again, it is sent */
+      if (!askedToSignIn(e, 'report', () => void submit())) setProblem(t('report.failed').replace('{why}', e instanceof Error ? e.message : String(e)));
     } finally { setBusy(false); }
   };
+  if (!allowed) return null;
   return createPortal(
     <div className={styles.back} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }} data-report-dialog={entry}>
       <div role="dialog" aria-modal="true" aria-label={title} className={styles.box}>
@@ -93,7 +105,7 @@ export function ReportButton({ entry, comment, className, children }: { entry: s
   const [open, setOpen] = React.useState(false);
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)} data-report={comment ?? entry}>{children}</button>
+      <button type="button" className={className} onClick={() => { if (requireAccount('report', () => setOpen(true))) setOpen(true); }} data-report={comment ?? entry}>{children}</button>
       {open ? <ReportDialog entry={entry} comment={comment} onClose={() => setOpen(false)} /> : null}
     </>
   );

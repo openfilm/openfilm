@@ -7,6 +7,7 @@
 import React from 'react';
 import { openPlugins } from './plugins-window.ts';
 import { SourceError } from './project-sources.ts';
+import { requireAccount } from './sign-in-gate.ts';
 
 /** A person's page in the Community; `id` is their account's UID (a number anyone may see, never changed). */
 /**
@@ -130,8 +131,12 @@ let asked: AskedShare | null = null;
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of listeners) fn(); };
 
+/* Publishing is done with the person's account: no one signed in, the sign-in window asks first, and once they are
+   what they asked carries on (lib/sign-in-gate). */
+
 /** Share these library files (or the files of this folder): opens the Community window's Publish page on them. */
 export function askShare(paths: string[]) {
+  if (!requireAccount('publish', () => askShare(paths))) return;
   asked = paths.length ? { paths } : null;
   tell();
   openPlugins({ line: 'publish' });
@@ -139,6 +144,7 @@ export function askShare(paths: string[]) {
 
 /** Share this project as a film: opens the Community window's Publish page on it. */
 export function askShareFilm(projectId: string) {
+  if (!requireAccount('publish', () => askShareFilm(projectId))) return;
   asked = { film: projectId };
   tell();
   openPlugins({ line: 'publish' });
@@ -146,6 +152,7 @@ export function askShareFilm(projectId: string) {
 
 /** Write a film's notes (from a draft: ones listed, their next version): opens the Community window's Publish page on them. */
 export function askShareTutorial(start: import('./community-tutorials').TutorialDraft | null = null) {
+  if (!requireAccount('publish', () => askShareTutorial(start))) return;
   asked = { tutorial: start };
   tell();
   openPlugins({ line: 'publish' });
@@ -207,6 +214,7 @@ export const worksApi = {
     choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a film's notes,
     their film chosen first). */
 export function askPublishKind(kind: PublishKind, sort?: string) {
+  if (!requireAccount('publish', () => askPublishKind(kind, sort))) return;
   /* an article is written on its own page (library/ArticleWritePage), not over 作品管理 */
   if (kind === 'tutorial') { openPlugins({ line: 'write' }); return; }
   asked = { pick: kind, ...(sort ? { sort } : {}) };

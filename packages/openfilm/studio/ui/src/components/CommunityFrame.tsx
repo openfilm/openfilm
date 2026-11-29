@@ -18,6 +18,7 @@ import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch,
 import styles from './CommunityFrame.module.css';
 import { usePart } from '@/studio/parts';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { requireAccount } from '@/lib/sign-in-gate';
 
 /** The search's key (components/PluginsWindow), as the system writes it. */
 const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
@@ -140,7 +141,12 @@ export function PublishMenu({ label, items, wide = false }: { label: string; ite
   return (
     <div className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
       <button ref={trigger} type="button" className={wide ? styles.publishWideButton : 'side-page-primary'} data-community-publish aria-haspopup="menu" aria-expanded={Boolean(at)}
-        onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6 }); }}>
+        onClick={(event) => {
+          /* publishing is the account's: no one signed in, signing in is asked first, the menu opening once they are */
+          if (!at && !requireAccount('publish', () => trigger.current?.click())) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6 });
+        }}>
         <Upload size={wide ? 15 : 14} strokeWidth={2} aria-hidden />{label}<ChevronDown size={12} strokeWidth={2.2} aria-hidden />
       </button>
       {at ? <ContextMenu x={at.x} y={at.y} align={wide ? 'start' : 'end'} trigger={trigger} items={menuEntries(items)} onClose={() => setAt(null)} /> : null}

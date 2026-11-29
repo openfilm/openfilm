@@ -8,6 +8,7 @@
  */
 import * as React from 'react';
 import type { Example } from './project-sources';
+import { askedToSignIn, requireAccount } from './sign-in-gate';
 
 export interface CommunityComment {
   id: string;
@@ -63,8 +64,24 @@ export function useSocial() {
   return store;
 }
 
-/** Likes an entry, or not: shown at once, then as the service says. Throws a SocialError (`sign-in` …). */
+/* another account in use (signed in, out, switched): its likes and saves, not the last one's */
+let heardAccount: string | null | undefined;
+if (typeof window !== 'undefined') {
+  window.addEventListener('openfilm:account', (event) => {
+    const next = (event as CustomEvent<string | null>).detail ?? null;
+    const first = heardAccount === undefined;
+    heardAccount = next;
+    if (!first) void loadSocial(true);
+  });
+}
+
+/**
+ * Likes an entry, or not: shown at once, then as the service says. No one signed in (or the service says so): the
+ * sign-in window asks, and it is liked once they are, nothing thrown. Throws a SocialError (`rate_limited` …).
+ */
 export async function setLiked(entry: string, on: boolean): Promise<void> {
+  const again = () => { void setLiked(entry, on).catch(() => {}); };
+  if (!requireAccount('like', again)) return;
   const before = { liked: store.liked.has(entry), likes: store.counts[entry]?.likes ?? 0 };
   const shown = (liked: boolean, likes: number) => {
     /* the newest first, as the service lists them (one's profile shows them in this order) */
@@ -76,15 +93,26 @@ export async function setLiked(entry: string, on: boolean): Promise<void> {
   try {
     const r = await call<{ liked: boolean; likes: number }>(`likes?id=${encodeURIComponent(entry)}`, on ? 'PUT' : 'DELETE');
     shown(r.liked, r.likes);
-  } catch (e) { shown(before.liked, before.likes); throw e; }
+  } catch (e) {
+    shown(before.liked, before.likes);
+    if (askedToSignIn(e, 'like', again)) return;
+    throw e;
+  }
 }
 
-/** Saves an entry to come back to, or not. */
+/** Saves an entry to come back to, or not; signing in asked for first, as liking does. */
 export async function setSaved(entry: string, on: boolean): Promise<void> {
+  const again = () => { void setSaved(entry, on).catch(() => {}); };
+  if (!requireAccount('save', again)) return;
   const before = store.saved;
   store.saved = on ? [entry, ...before.filter((s) => s !== entry)] : before.filter((s) => s !== entry);
   changed();
-  try { await call(`saves?id=${encodeURIComponent(entry)}`, on ? 'PUT' : 'DELETE'); } catch (e) { store.saved = before; changed(); throw e; }
+  try { await call(`saves?id=${encodeURIComponent(entry)}`, on ? 'PUT' : 'DELETE'); } catch (e) {
+    store.saved = before;
+    changed();
+    if (askedToSignIn(e, 'save', again)) return;
+    throw e;
+  }
 }
 
 export const commentsApi = {

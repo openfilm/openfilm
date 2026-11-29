@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from 'openfilm/studio-ui/App.tsx';
 import { FocusNav } from 'openfilm/studio-ui/components/FocusNav.tsx';
+import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
 import { applyStudioHost } from 'openfilm/studio-ui/lib/host.ts';
 import { mountChat } from '../chat/src/mount';
 import { CanvasModelPicker, canvasWritingModel } from '../chat/src/components/ModelPopover';
@@ -15,5 +16,5 @@ import '../chat/src/chat.css';
 
 host.canvasWriting = { Picker: CanvasModelPicker, selection: canvasWritingModel };
 applyStudioHost();
-createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /><SignInDialog /></StrictMode>);
 void mountChat(document.getElementById('of-chat')!);

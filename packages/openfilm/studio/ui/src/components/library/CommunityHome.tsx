@@ -25,6 +25,7 @@ import type { Example } from '@/lib/project-sources';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { cached, readCached, setCached } from '@/lib/community-cache';
+import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -556,11 +557,14 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const ordered = (list: CreatorResource[]) => (sort === 'popular' ? [...list].sort((a, b) => likesOf(b) + (b.users ?? 0) - (likesOf(a) + (a.users ?? 0))) : list);
   /* the likes their works got (whatever view is shown) */
   const likes = given.reduce((sum, r) => sum + likesOf(r), 0);
-  const follow = () => {
-    if (!signedIn) { say(t('communityHome.followSignIn')); return; }
+  /* no one signed in: the sign-in window asks, and they follow once they are */
+  const change = (on: boolean) => {
     setBusy(true);
-    void onFollow(!following).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+    void onFollow(on).catch((e: unknown) => {
+      if (!askedToSignIn(e, 'follow', () => change(on), { name: shownName })) say(e instanceof Error ? e.message : String(e));
+    }).finally(() => setBusy(false));
   };
+  const follow = () => { if (signedIn || requireAccount('follow', () => change(true), { name: shownName })) change(!following); };
   const links = (profile?.links ?? []).map((href) => ({ href, platform: platformOf(href) }));
   const bio = profile?.bio || (official ? t('communityHome.officialBio') : '');
   /* their organisation (kept in the profile's headline, ProfileSettings), an @name in it their page, as GitHub's company */
@@ -859,12 +863,16 @@ export function PeopleList({ name, which, onOpen, onChanged }: {
     setCached(key, { ...next, people: next.people.slice(0, cached<Page>(key)?.people.length ?? next.people.length) }, true);
     return next;
   });
-  const follow = (person: CommunityPerson) => {
-    const on = !person.following;
+  const follow = (person: CommunityPerson, on = !person.following) => {
+    const shown = person.displayName || person.name;
+    /* no one signed in: the sign-in window asks, and they follow once they are */
+    if (!requireAccount('follow', () => follow(person, true), { name: shown })) return;
     setBusy(person.name); setSaid(null);
     mark(person.name, on);
-    void shareApi.follow(person.name, on).then((r) => { onChanged?.(); mark(person.name, r.following ?? on); },
-      (e) => { mark(person.name, !on); setSaid(e instanceof Error ? e.message : String(e)); }).finally(() => setBusy(null));
+    void shareApi.follow(person.name, on).then((r) => { onChanged?.(); mark(person.name, r.following ?? on); }, (e: unknown) => {
+      mark(person.name, !on);
+      if (!askedToSignIn(e, 'follow', () => follow(person, on), { name: shown })) setSaid(e instanceof Error ? e.message : String(e));
+    }).finally(() => setBusy(null));
   };
   return (
     <>
