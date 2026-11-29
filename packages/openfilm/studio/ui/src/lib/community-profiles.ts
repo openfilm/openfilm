@@ -164,6 +164,26 @@ export function useOwnProfileSeen(): OwnProfileSeen | null {
   return React.useSyncExternalStore((l) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; }, () => own, () => own);
 }
 
+const publicReads = new Map<string, { at: number; read: Promise<CommunityProfile | null> }>();
+
+/** The same public identity for creator cards, bylines and profile pictures. */
+export function usePublicMaker(name: string): CommunityProfile | null {
+  const key = name.toLowerCase();
+  const ownProfile = useOwnProfileSeen()?.profile;
+  const [loaded, setLoaded] = React.useState<{ key: string; profile: CommunityProfile | null }>();
+  React.useEffect(() => {
+    if (!key || ownProfile?.name === key) return;
+    const kept = publicReads.get(key);
+    const read = kept && Date.now() - kept.at < 60_000 ? kept.read : shareApi.author(key);
+    if (read !== kept?.read) publicReads.set(key, { at: Date.now(), read });
+    let live = true;
+    void read.then(profile => { if (live) setLoaded({ key, profile }); });
+    return () => { live = false; };
+  }, [key, ownProfile?.name]);
+  if (ownProfile && ownProfile.name === key) return ownProfile;
+  return (loaded?.key === key ? loaded.profile : null) ?? profilesSeen.of(key)?.profile ?? null;
+}
+
 const hearOwn = (l: () => void) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; };
 /** The OpenFilm account in use as this page knows it, heard as it changes: what keeps things per account is keyed by it. */
 export function useCurrentAccount(): string | null {

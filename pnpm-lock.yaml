@@ -210,6 +210,9 @@ importers:
       lucide-react:
         specifier: ^0.469.0
         version: 0.469.0(react@19.3.0)
+      marked:
+        specifier: 17.0.6
+        version: 17.0.6
       react:
         specifier: ^19.3.0
         version: 19.3.0

@@ -1,13 +1,7 @@
-/**
- * A film's notes (作品说明) as they are read: the page its author writes for the people who watch it (how it was made,
- * a tip, a thought, anything; no kinds), under the film on its page or on its own (library/ExamplePage,
- * library/CommunityHome TutorialReader). The Community keeps them as its `tutorial`s, each naming its film. Its
- * Markdown is made into elements, never HTML, so nothing in it runs: headings (the contents beside it are made of
- * them), paragraphs, lists, quotes (a note to the reader), code (its language coloured, a copy button), tables,
- * pictures (their words under them), links (https only), emphasis and code in a line.
- */
+/** Shared reader for guides, film notes, and their publishing previews. */
 import * as React from 'react';
-import { BadgeCheck, Check, Copy, Info } from 'lucide-react';
+import { Check, Copy, Info } from 'lucide-react';
+import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
 import { useT } from '@/i18n';
 import styles from './Article.module.css';
 
@@ -23,119 +17,118 @@ export function readingMinutes(text: string): number {
 /* ------------------------------------------------------------------------------------------- Markdown as blocks */
 
 export interface Heading { id: string; text: string; level: 2 | 3 }
-type Align = 'left' | 'center' | 'right';
-export type Block =
-  | { t: 'h'; level: 1 | 2 | 3 | 4; text: string; id: string }
-  | { t: 'p'; text: string }
-  | { t: 'ul' | 'ol'; items: string[]; start: number }
-  | { t: 'note'; text: string }
-  | { t: 'code'; lang: string; code: string }
-  | { t: 'figure'; alt: string; src: string }
-  | { t: 'table'; head: string[]; rows: string[][]; align: Align[] }
-  | { t: 'hr' };
+type Block = { t: 'h'; level: number; text: string; id: string; tokens: Token[] } | { t: 'markdown'; token: Token };
+const markdown = new Marked({ gfm: true });
 
-/* a heading's anchor: its words made safe, unique in the document */
-function anchorOf(text: string, used: Set<string>): string {
-  const base = text.toLowerCase().replace(/[`*_~[\]()#]/g, '').trim().replace(/[\s/\\:;,.!?'"“”‘’，。：；！？、]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'section';
-  let id = base, n = 2;
-  while (used.has(id)) id = `${base}-${n++}`;
-  used.add(id);
-  return id;
+function plainInline(tokens: Token[]): string {
+  return tokens.map(token => {
+    if ('tokens' in token && token.tokens) return plainInline(token.tokens);
+    return 'text' in token ? token.text : token.raw;
+  }).join('');
 }
-const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 
-/** A document's Markdown as its blocks, and the headings its contents list (levels 2 and 3). */
+/** Keep the token tree as data so articles can use Markdown without executing embedded HTML. */
 export function parseDoc(text: string): { blocks: Block[]; headings: Heading[] } {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: Block[] = [];
   const headings: Heading[] = [];
   const used = new Set<string>();
-  let i = 0;
-  const blockStart = /^(```|#{1,4}\s|>\s?|\s*([-*+]|\d+[.)])\s+|!\[[^\]]*\]\([^)]+\)\s*$|\|.*\|\s*$|(-{3,}|\*{3,}|_{3,})\s*$)/;
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (!line.trim()) { i += 1; continue; }
-    const fence = /^```\s*([\w+-]*)/.exec(line);
-    if (fence) {
-      const code: string[] = [];
-      for (i += 1; i < lines.length && !/^```/.test(lines[i]!); i += 1) code.push(lines[i]!);
-      i += 1;
-      blocks.push({ t: 'code', lang: (fence[1] ?? '').toLowerCase(), code: code.join('\n') });
+  for (const token of markdown.lexer(text)) {
+    if (token.type === 'space' || token.type === 'def') continue;
+    if (token.type !== 'heading') {
+      blocks.push({ t: 'markdown', token });
       continue;
     }
-    const heading = /^(#{1,4})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (heading) {
-      const level = heading[1]!.length as 1 | 2 | 3 | 4;
-      const words = heading[2]!;
-      const id = anchorOf(words, used);
-      blocks.push({ t: 'h', level, text: words, id });
-      if (level === 2 || level === 3) headings.push({ id, text: words.replace(/[`*_]/g, ''), level });
-      i += 1;
-      continue;
-    }
-    if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { blocks.push({ t: 'hr' }); i += 1; continue; }
-    const picture = /^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?\s*\)\s*$/.exec(line.trim());
-    if (picture) { blocks.push({ t: 'figure', alt: picture[1] ?? '', src: picture[2]! }); i += 1; continue; }
-    if (/^>\s?/.test(line)) {
-      const quote: string[] = [];
-      for (; i < lines.length && /^>\s?/.test(lines[i]!); i += 1) quote.push(lines[i]!.replace(/^>\s?/, ''));
-      blocks.push({ t: 'note', text: quote.join(' ').trim() });
-      continue;
-    }
-    if (/^\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1]!)) {
-      const head = cells(line);
-      const align = cells(lines[i + 1]!).map((c): Align => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : 'left'));
-      const rows: string[][] = [];
-      for (i += 2; i < lines.length && /^\|.*\|\s*$/.test(lines[i]!); i += 1) rows.push(cells(lines[i]!));
-      blocks.push({ t: 'table', head, rows, align });
-      continue;
-    }
-    const bullet = /^\s*([-*+]|(\d+)[.)])\s+/;
-    const first = bullet.exec(line);
-    if (first) {
-      const ordered = Boolean(first[2]);
-      const items: string[] = [];
-      for (; i < lines.length; i += 1) {
-        const l = lines[i]!;
-        const m = bullet.exec(l);
-        if (m && Boolean(m[2]) === ordered) items.push(l.replace(bullet, ''));
-        else if (!m && l.trim() && /^\s{2,}/.test(l) && items.length) items[items.length - 1] += ` ${l.trim()}`;   // a wrapped item
-        else break;
-      }
-      blocks.push({ t: ordered ? 'ol' : 'ul', items, start: ordered ? Number(first[2]) : 1 });
-      continue;
-    }
-    const para: string[] = [];
-    for (; i < lines.length && lines[i]!.trim() && (para.length === 0 || !blockStart.test(lines[i]!)); i += 1) para.push(lines[i]!.trim());
-    blocks.push({ t: 'p', text: para.join(' ') });
+    const { depth: level, tokens } = token as Tokens.Heading;
+    const label = plainInline(tokens);
+    const base = label.toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'section';
+    let id = base;
+    for (let suffix = 2; used.has(id); suffix += 1) id = `${base}-${suffix}`;
+    used.add(id);
+    blocks.push({ t: 'h', level, text: label, id, tokens });
+    if (level === 2 || level === 3) headings.push({ id, text: label, level });
   }
   return { blocks, headings };
 }
 
-/* ------------------------------------------------------------------------------------------- words in a line */
-
 type Picture = (path: string) => string | null;
+type DocumentLink = (href: string) => { href: string; onOpen?: () => void } | undefined;
+type Rendering = { picture?: Picture | undefined; documentLink?: DocumentLink | undefined };
 
-function inline(text: string, picture: Picture, key: string): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  const pattern = /(!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?\s*\))|(\[([^\]]+)\]\(\s*<?([^)\s>]+)>?\s*\))|(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\*([^*\s][^*]*)\*)|(_([^_\s][^_]*)_)/g;
-  let at = 0, n = 0;
-  for (const m of text.matchAll(pattern)) {
-    if (m.index > at) out.push(text.slice(at, m.index));
-    const k = `${key}-${n++}`;
-    if (m[1]) {
-      const src = picture(m[3]!);
-      out.push(src ? <img key={k} src={src} alt={m[2] ?? ''} loading="lazy" style={{ display: 'inline', maxHeight: '1.6em', verticalAlign: 'middle' }} /> : <span key={k}>[{m[2] || m[3]}]</span>);
-    } else if (m[4]) {
-      const href = m[6]!;
-      out.push(/^https:\/\//.test(href) ? <a key={k} href={href} target="_blank" rel="noreferrer noopener">{inline(m[5]!, picture, k)}</a> : <span key={k}>{m[5]}</span>);
-    } else if (m[7]) out.push(<code key={k}>{m[8]}</code>);
-    else if (m[9]) out.push(<strong key={k}>{inline(m[10]!, picture, k)}</strong>);
-    else out.push(<em key={k}>{m[12] ?? m[14]}</em>);
-    at = m.index + m[0].length;
+function httpsUrl(raw: string): string | null {
+  if (!/^https:\/\//i.test(raw)) return null;
+  try {
+    const url = new URL(raw);
+    return url.username || url.password ? null : url.href;
+  } catch {
+    return null;
   }
-  if (at < text.length) out.push(text.slice(at));
-  return out;
+}
+
+function mediaKind(href: string) {
+  const path = href.split(/[?#]/, 1)[0] ?? '';
+  if (/\.(mp4|m4v|webm|mov|ogv)$/i.test(path)) return 'video';
+  if (/\.(mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i.test(path)) return 'audio';
+  return 'image';
+}
+
+function mediaSource(href: string, options: Rendering): string | null {
+  const remote = httpsUrl(href);
+  if (remote || /^(?:[a-z][\w+.-]*:|\/|\\)/i.test(href)) return remote;
+  return options.picture?.(href) ?? null;
+}
+
+function ArticleMedia({ token, src }: { token: Tokens.Image; src: string }) {
+  const t = useT();
+  const [failed, setFailed] = React.useState(false);
+  const kind = mediaKind(token.href);
+  const caption = token.text;
+  const onError = () => setFailed(true);
+  return (
+    <figure className={styles.figure} data-article-media={kind}>
+      {failed ? <p className={styles.mediaUnavailable} role="status">
+        {httpsUrl(src) ? <a href={src} target="_blank" rel="noreferrer">{t('communityHome.mediaUnavailable')}</a> : t('communityHome.mediaUnavailable')}
+      </p> : kind === 'video' ? (
+        <video src={src} aria-label={caption || undefined} controls playsInline preload="metadata" onError={onError} />
+      ) : kind === 'audio' ? (
+        <audio src={src} aria-label={caption || undefined} controls preload="none" onError={onError} />
+      ) : (
+        <img src={src} alt={caption} loading="lazy" onError={onError} />
+      )}
+      {caption ? <figcaption>{caption}</figcaption> : null}
+    </figure>
+  );
+}
+
+function inline(tokens: readonly Token[], options: Rendering): React.ReactNode[] {
+  return tokens.map((entry, index) => {
+    const token = entry as MarkedToken;
+    switch (token.type) {
+      case 'br': return <br key={index} />;
+      case 'codespan': return <code key={index}>{token.text}</code>;
+      case 'strong': return <strong key={index}>{inline(token.tokens, options)}</strong>;
+      case 'em': return <em key={index}>{inline(token.tokens, options)}</em>;
+      case 'del': return <del key={index}>{inline(token.tokens, options)}</del>;
+      case 'image': {
+        const src = mediaSource(token.href, options);
+        return src && mediaKind(token.href) === 'image' ? <img key={index} className={styles.inlineImage} src={src} alt={token.text} loading="lazy" /> : token.text;
+      }
+      case 'link': {
+        const link = options.documentLink?.(token.href);
+        const href = link?.href ?? httpsUrl(token.href) ?? (/^mailto:[^\s<>]+$/i.test(token.href) ? token.href : null);
+        const children = inline(token.tokens, options);
+        if (!href) return <React.Fragment key={index}>{children}</React.Fragment>;
+        return <a key={index} href={href} target="_blank" rel="noreferrer" onClick={link?.onOpen ? (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          link.onOpen?.();
+        } : undefined}>{children}</a>;
+      }
+      case 'checkbox': return <input key={index} type="checkbox" checked={token.checked} disabled />;
+      case 'text': return token.tokens ? <React.Fragment key={index}>{inline(token.tokens, options)}</React.Fragment> : token.text;
+      case 'escape': return token.text;
+      default: return token.raw;
+    }
+  });
 }
 
 /* ------------------------------------------------------------------------------------------- code, coloured */
@@ -226,37 +219,52 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
 
 /* ------------------------------------------------------------------------------------------- the article */
 
-/** A document's blocks, set as an article. `picture`: the address of a picture it names, or null (its words show). */
-export function ArticleBody({ blocks, picture = () => null }: { blocks: readonly Block[]; picture?: Picture }) {
+function markdownBlock(entry: Token, index: number, options: Rendering): React.ReactNode {
+  const token = entry as MarkedToken;
+  switch (token.type) {
+    case 'space':
+    case 'def': return null;
+    case 'heading': return React.createElement(`h${Math.max(2, token.depth)}`, { key: index }, inline(token.tokens, options));
+    case 'text':
+    case 'paragraph': {
+      const children = token.tokens ?? [token];
+      const media = children[0] as Tokens.Image | undefined;
+      if (children.length === 1 && media?.type === 'image') {
+        const src = mediaSource(media.href, options);
+        return src ? <ArticleMedia key={`${index}:${src}`} src={src} token={media} /> : <p key={index}>{media.text}</p>;
+      }
+      return <p key={index}>{inline(children, options)}</p>;
+    }
+    case 'list': {
+      const Tag = token.ordered ? 'ol' : 'ul';
+      return <Tag key={index} start={token.ordered ? Number(token.start) : undefined}>
+        {token.items.map((item, i) => <li key={i}>{item.tokens.map((child, j) => markdownBlock(child, j, options))}</li>)}
+      </Tag>;
+    }
+    case 'blockquote': return <blockquote key={index} className={styles.note}>
+      <Info size={16} aria-hidden /><div>{token.tokens.map((child, i) => markdownBlock(child, i, options))}</div>
+    </blockquote>;
+    case 'code': return <CodeBlock key={index} lang={token.lang?.split(/\s+/, 1)[0]?.toLowerCase() ?? ''} code={token.text} />;
+    case 'hr': return <hr key={index} />;
+    case 'checkbox': return <input type="checkbox" key={index} checked={token.checked} disabled />;
+    case 'table': return (
+      <div key={index} className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead><tr>{token.header.map((cell, j) => <th key={j} style={{ textAlign: cell.align ?? 'left' }}>{inline(cell.tokens, options)}</th>)}</tr></thead>
+          <tbody>{token.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} style={{ textAlign: cell.align ?? 'left' }}>{inline(cell.tokens, options)}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    );
+    default: return <p key={index}>{token.raw}</p>;
+  }
+}
+
+export function ArticleBody({ blocks, ...options }: { blocks: readonly Block[] } & Rendering) {
   return (
     <div className={styles.body} data-article-body="">
-      {blocks.map((b, i) => {
-        const k = `b${i}`;
-        switch (b.t) {
-          case 'h': return React.createElement(b.level === 1 ? 'h2' : `h${b.level}`, { key: k, id: b.id }, inline(b.text, picture, k));
-          case 'p': return <p key={k}>{inline(b.text, picture, k)}</p>;
-          case 'ul': return <ul key={k}>{b.items.map((it, j) => <li key={j}>{inline(it, picture, `${k}-${j}`)}</li>)}</ul>;
-          case 'ol': return <ol key={k} start={b.start}>{b.items.map((it, j) => <li key={j}>{inline(it, picture, `${k}-${j}`)}</li>)}</ol>;
-          case 'note': return <div key={k} className={styles.note} role="note"><Info size={16} aria-hidden /><div>{inline(b.text, picture, k)}</div></div>;
-          case 'code': return <CodeBlock key={k} code={b.code} lang={b.lang} />;
-          case 'hr': return <hr key={k} />;
-          case 'figure': {
-            const src = picture(b.src);
-            return src ? (
-              <figure key={k} className={styles.figure}><img src={src} alt={b.alt} loading="lazy" />{b.alt ? <figcaption>{b.alt}</figcaption> : null}</figure>
-            ) : null;
-          }
-          case 'table': return (
-            <div key={k} className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead><tr>{b.head.map((h, j) => <th key={j} style={{ textAlign: b.align[j] ?? 'left' }}>{inline(h, picture, `${k}-h${j}`)}</th>)}</tr></thead>
-                <tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((c, j) => <td key={j} style={{ textAlign: b.align[j] ?? 'left' }}>{inline(c, picture, `${k}-${r}-${j}`)}</td>)}</tr>)}</tbody>
-              </table>
-            </div>
-          );
-          default: return null;
-        }
-      })}
+      {blocks.map((block, index) => block.t === 'h'
+        ? React.createElement(`h${Math.max(2, block.level)}`, { key: index, id: block.id }, inline(block.tokens, options))
+        : markdownBlock(block.token, index, options))}
     </div>
   );
 }
@@ -268,19 +276,21 @@ export function ArticleToc({ headings }: { headings: readonly Heading[] }) {
   React.useEffect(() => {
     const els = headings.map((h) => document.getElementById(h.id)).filter((e): e is HTMLElement => Boolean(e));
     if (!els.length) return undefined;
+    const root = els[0]?.closest('[data-community-scroll]') ?? null;
     const seen = new Map<string, boolean>();
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) seen.set(e.target.id, e.isIntersecting);
       /* the first heading in view, else the last one above the view */
       const first = els.find((el) => seen.get(el.id));
       if (first) { setOn(first.id); return; }
-      const above = els.filter((el) => el.getBoundingClientRect().top < 0).at(-1);
+      const top = root?.getBoundingClientRect().top ?? 0;
+      const above = els.filter(el => el.getBoundingClientRect().top <= top + 24).at(-1);
       if (above) setOn(above.id);
-    }, { rootMargin: '0px 0px -65% 0px' });
+    }, { root, rootMargin: '0px 0px -65% 0px' });
     for (const el of els) io.observe(el);
     return () => io.disconnect();
   }, [headings]);
-  if (headings.length < 2) return null;
+  if (!headings.length) return null;
   return (
     <nav aria-label={t('article.contents')}>
       <p className={styles.tocHead}>{t('article.contents')}</p>
@@ -299,9 +309,9 @@ export function ArticleToc({ headings }: { headings: readonly Heading[] }) {
  * A document's head: what it is, in words over its title (`label`: a film's notes, never a kind), the series it is
  * in, its title, what it says, whose, when, how long, its licence.
  */
-export function ArticleHead({ label, series, title, lede, owner, official, date, minutes, license, onOwner }: {
-  label?: string | undefined; series?: string | null | undefined; title: React.ReactNode; lede?: React.ReactNode; owner: string; official?: boolean;
-  date?: string | null | undefined; minutes: number; license: string; onOwner?: (() => void) | undefined;
+export function ArticleHead({ label, series, title, lede, owner, date, minutes, license, onOwner }: {
+  label?: string | undefined; series?: string | null | undefined; title: React.ReactNode; lede?: React.ReactNode; owner: string;
+  date?: string | null | undefined; minutes: number; license?: string | undefined; onOwner?: (() => void) | undefined;
 }) {
   const t = useT();
   const when = date ? new Date(date) : null;
@@ -316,10 +326,10 @@ export function ArticleHead({ label, series, title, lede, owner, official, date,
       <h1 className={styles.title}>{title}</h1>
       {lede ? <p className={styles.lede}>{lede}</p> : null}
       <p className={styles.byline}>
-        <button type="button" className={styles.who} onClick={onOwner} disabled={!onOwner}>@{owner}{official ? <BadgeCheck size={13} strokeWidth={2} aria-label="OpenFilm" /> : null}</button>
+        <button type="button" className={styles.who} onClick={onOwner} disabled={!onOwner}>@{owner}</button>
         {when && !Number.isNaN(when.getTime()) ? <><span className={styles.dot} aria-hidden>·</span><span>{when.toLocaleDateString()}</span></> : null}
         <span className={styles.dot} aria-hidden>·</span><span>{t('article.minutes').replace('{n}', String(minutes))}</span>
-        <span className={styles.dot} aria-hidden>·</span><span>{license === 'CC-BY-4.0' ? 'CC BY 4.0' : 'CC0'}</span>
+        {license ? <><span className={styles.dot} aria-hidden>·</span><span>{license === 'CC-BY-4.0' ? 'CC BY 4.0' : 'CC0'}</span></> : null}
       </p>
     </header>
   );
@@ -329,7 +339,7 @@ export function ArticleHead({ label, series, title, lede, owner, official, date,
 export function ArticleLayout({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
   return (
     <div className={styles.layout}>
-      <div className={styles.main}>{children}</div>
+      <div className={styles.main} data-article-main="">{children}</div>
       {aside ? <aside className={styles.aside}>{aside}</aside> : null}
     </div>
   );

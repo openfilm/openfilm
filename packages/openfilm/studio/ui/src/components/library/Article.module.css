@@ -1,10 +1,22 @@
 /* A document of the Community as it is read (library/Article): set as an article is, in the window's own shades; the
    pictures and the code carry the colour. Reading width about 68 characters; the contents beside it on wide windows. */
 
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 56px; align-items: start; }
-@media (max-width: 1080px) { .layout { grid-template-columns: minmax(0, 1fr); } .aside { display: none; } }
-.main { min-width: 0; }
-.aside { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.layout {
+  --reading-width: 700px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--reading-width)) minmax(0, 1fr);
+  align-items: start;
+}
+.layout:has(.aside) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--reading-width), calc(100% - 356px))) minmax(0, 1fr);
+  column-gap: 24px;
+}
+.main { grid-column: 2; min-width: 0; }
+.aside { grid-column: 3; position: sticky; top: 24px; display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: 208px; min-width: 0; }
+@container (max-width: 850px) {
+  .layout:has(.aside) { grid-template-columns: minmax(0, 1fr) minmax(0, var(--reading-width)) minmax(0, 1fr); column-gap: 0; }
+  .aside { display: none; }
+}
 
 /* the head of a document: what it is in a word (a film's notes), title, what it says, whose and how long */
 .kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12.5px; font-weight: 500; color: var(--text-muted); letter-spacing: .02em; }
@@ -23,6 +35,7 @@
 
 /* the article itself */
 .body { max-width: 70ch; color: color-mix(in srgb, var(--text) 90%, transparent); font-size: 16px; line-height: 1.88; letter-spacing: .005em; font-feature-settings: "palt" 0; }
+.main .body { max-width: none; }
 .body > * + * { margin-top: 1.05em; }
 .body h2, .body h3, .body h4 { color: var(--text); scroll-margin-top: 24px; text-wrap: balance; word-break: keep-all; }
 .body h2 { margin-top: 2.4em; font-size: 23px; font-weight: 650; line-height: 1.4; letter-spacing: -.01em; }
@@ -48,7 +61,7 @@
 
 /* a picture and what it shows */
 .figure { margin: 1.8em 0; }
-.figure img { display: block; width: 100%; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.figure img, .figure video { display: block; width: 100%; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
 .figure figcaption { margin-top: 10px; color: var(--text-faint); font-size: 13px; line-height: 1.5; text-align: center; }
 
 /* code: a panel of its own, its language named, a copy button */
@@ -87,3 +100,18 @@
 
 /* a document's end: who made it, with what */
 .made { margin-top: 3em; padding-top: 18px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 13px; line-height: 1.7; }
+
+.body ul { list-style: disc; }
+.body ol { list-style: decimal; }
+.body li > p { margin: 0; }
+.body li:has(> input[type='checkbox']) { list-style: none; }
+.body li > input[type='checkbox'] + p { display: inline; }
+.body li > ul, .body li > ol { margin: .4em 0; }
+.body li input[type='checkbox'] { margin-inline-end: .45em; accent-color: var(--accent); }
+.note > div { min-width: 0; }
+.note p:first-child { margin-top: 0; }
+.note p:last-child { margin-bottom: 0; }
+.body .inlineImage { display: inline; max-height: 1.6em; vertical-align: middle; }
+.figure video { max-height: 540px; object-fit: contain; }
+.figure audio { display: block; width: 100%; }
+.figure .mediaUnavailable { margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-muted); font-size: 13px; text-align: center; }

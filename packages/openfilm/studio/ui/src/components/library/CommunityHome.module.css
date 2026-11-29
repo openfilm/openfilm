@@ -76,6 +76,7 @@
 .filmFrame, .tutorialFrame { position: relative; display: block; overflow: hidden; border: 1px solid var(--frame-line); border-radius: 14px; background: var(--bg-field); transition: border-color .15s ease; }
 .filmFrame { aspect-ratio: 4 / 3; }
 .tutorialFrame { aspect-ratio: 16 / 9; border-radius: 12px; background: color-mix(in srgb, var(--text) 4%, #121215); }
+.guideThumbnail { width: 100%; height: 100%; object-fit: cover; }
 .film:hover .filmFrame, .tutorial:hover .tutorialFrame { border-color: color-mix(in srgb, var(--text) 28%, transparent); }
 .film:hover .art, .tutorial:hover .art { transform: scale(1.035); }
 .film:focus-visible .filmFrame, .tutorial:focus-visible .tutorialFrame { outline: 2px solid var(--accent); outline-offset: 2px; }

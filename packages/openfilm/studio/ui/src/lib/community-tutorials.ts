@@ -1,39 +1,42 @@
-/**
- * The Community's tutorials: OpenFilm's guides on openfilm.dev, in the page's language where the site has it, and how
- * to publish, read in OpenFilm itself (the creator studio's 发布指南, components/library/PublishGuide). Each is a card
- * on the Community's first page and its Tutorials place (components/library/CommunityHome); its words are the UI's
- * (`communityHome.tutorial_<id>_title`), its picture drawn from its number and colour.
- */
+/** Official guide entries and the community document API. */
 import type { Language } from '@/i18n';
+import manual from '../../../../../../plugins/film/skills/film/SKILL.md?raw';
 
 export interface Tutorial {
   id: 'quickstart' | 'intro' | 'studio' | 'manual' | 'cli' | 'sharing' | 'skills';
-  /** its page under the site's docs ('' is the docs' first page) */
   path: string;
-  /** read in OpenFilm instead of on the site: the creator studio's line it opens (its 发布指南, or one kind's) */
-  inApp?: 'guide' | 'guide:film' | 'guide:plugin' | 'guide:skill' | 'guide:assets';
   level: 'start' | 'advanced';
-  /** the colour its picture is drawn in */
   accent: string;
+  file?: string;
 }
 
 export const TUTORIALS: readonly Tutorial[] = [
-  { id: 'quickstart', path: 'quickstart/', level: 'start', accent: '#3ccbd9' },
-  { id: 'intro', path: '', level: 'start', accent: '#9b85ff' },
-  { id: 'studio', path: 'studio/', level: 'start', accent: '#ff7a45' },
+  { id: 'quickstart', path: 'quickstart/', file: 'quickstart', level: 'start', accent: '#3ccbd9' },
+  { id: 'intro', path: '', file: 'introduction', level: 'start', accent: '#9b85ff' },
+  { id: 'studio', path: 'studio/', file: 'studio', level: 'start', accent: '#ff7a45' },
   { id: 'manual', path: 'manual/', level: 'advanced', accent: '#f5b700' },
-  { id: 'cli', path: 'cli/', level: 'advanced', accent: '#34d399' },
-  { id: 'sharing', path: 'community/', inApp: 'guide', level: 'start', accent: '#ff5fa2' },
-  { id: 'skills', path: 'community/skills/', inApp: 'guide:skill', level: 'advanced', accent: '#5b8cff' },
+  { id: 'cli', path: 'cli/', file: 'cli', level: 'advanced', accent: '#34d399' },
+  { id: 'sharing', path: 'community/', file: 'community', level: 'start', accent: '#ff5fa2' },
+  { id: 'skills', path: 'community/skills/', file: 'community-skills', level: 'advanced', accent: '#5b8cff' },
 ];
 
-/* the languages the site is written in besides English, by its own folder names */
-const SITE: Partial<Record<Language, string>> = { 'zh-CN': 'zh', ja: 'ja', ko: 'ko', es: 'es' };
+export const guideSub = (id: Tutorial['id']) => `guide:${id}`;
+export const guideBySub = (sub?: string | null) => TUTORIALS.find(guide => guideSub(guide.id) === sub);
 
-/** A tutorial's page on openfilm.dev, in this language when the site has it, else English. */
-export function tutorialUrl(tutorial: Tutorial, language: Language): string {
-  const folder = SITE[language];
-  return `https://openfilm.dev/${folder ? `${folder}/` : ''}docs/${tutorial.path}`;
+const documents = import.meta.glob<string>('./community-guides/*/*.md', { query: '?raw', import: 'default' });
+export async function readGuide(guide: Tutorial, language: Language): Promise<{ body: string; language: Language }> {
+  const file = (locale: Language): (() => Promise<string>) | undefined => documents[`./community-guides/${locale}/${guide.file}.md`];
+  const localized = file(language);
+  const load = localized ?? file('en');
+  const source = load ? await load() : manual.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, '');
+  return { body: source.replace(/^# [^\n]+\n+/, ''), language: localized ? language : 'en' };
+}
+
+export function guideFromLink(href: string): Tutorial | undefined {
+  const match = /^(?:https:\/\/openfilm\.dev)?\/(?:zh\/|ja\/|ko\/|es\/)?docs(?:\/(.*?))?\/?$/.exec(href);
+  if (!match) return undefined;
+  const path = match[1] ? `${match[1].replace(/\/$/, '')}/` : '';
+  return TUTORIALS.find(guide => guide.path === path);
 }
 
 /**

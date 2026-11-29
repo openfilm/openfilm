@@ -11,7 +11,7 @@ import { ArrowLeft, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Ell
 import { useLanguage, useT } from '@/i18n';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
-import { shareApi } from '@/lib/community-share';
+import { usePublicMaker } from '@/lib/community-profiles';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { useSocialSaid } from './CommunitySocial';
@@ -163,22 +163,13 @@ export function compactCount(n: number, language?: string): string {
   return new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 }
 
-/* each maker's picture, read once: their Community page's (none: their mark) */
-const pictures = new Map<string, Promise<string | null>>();
-function pictureOf(name: string): Promise<string | null> {
-  const key = name.toLowerCase();
-  let read = pictures.get(key);
-  if (!read) { read = shareApi.author(key).then((p) => p?.avatar ?? null, () => null); pictures.set(key, read); }
-  return read;
-}
-
 /** Someone's picture: their own when their Community page has one, else their mark (`fallback`). */
-export function MakerPicture({ name, size = 24, fallback }: { name: string; size?: number; fallback: React.ReactNode }) {
-  const [src, setSrc] = React.useState<string | null>(null);
-  const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => { let live = true; setSrc(null); setFailed(false); void pictureOf(name).then((s) => { if (live) setSrc(s); }); return () => { live = false; }; }, [name]);
-  if (!src || failed) return <>{fallback}</>;
-  return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="shrink-0 rounded-full bg-[var(--bg-field)] object-cover" style={{ width: size, height: size }} />;
+export function MakerPicture({ name, size = 24, avatar, fallback }: { name: string; size?: number; avatar?: string | null; fallback: React.ReactNode }) {
+  const maker = usePublicMaker(avatar === undefined ? name : '');
+  const src = avatar === undefined ? maker?.avatar : avatar;
+  const [failed, setFailed] = React.useState<string | null>(null);
+  if (!src || src === failed) return <>{fallback}</>;
+  return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} className="shrink-0 rounded-full bg-[var(--bg-field)] object-cover" style={{ width: size, height: size }} />;
 }
 
 /** Whose it is, under its name: their picture, their name (their page), OpenFilm's tick; `after`: how far it is vouched for. */

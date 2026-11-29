@@ -14,19 +14,18 @@ import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPla
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
-import { TUTORIALS, tutorialUrl, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
-import { ArticleBody, ArticleFilmCard, ArticleHead, ArticleHero, ArticleLayout, ArticleToc, parseDoc, readingMinutes } from './Article';
+import { TUTORIALS, guideBySub, guideFromLink, guideSub, readGuide, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
+import { GuidePage } from './GuidePage';
+import { workUrl } from '@/lib/work-links';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
-import type { Example } from '@/lib/project-sources';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
-import { openExample, showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
-import { sourcesApi } from '@/lib/project-sources';
+import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
+import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
-import { useMyName } from '@/lib/community-profiles';
 import { cached, readCached, setCached } from '@/lib/community-cache';
-import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './CommunitySocial';
+import { SaidIn } from './CommunitySocial';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -157,40 +156,40 @@ export function FilmCard({ film, kind, onOpen }: { film: Example; kind: string; 
   );
 }
 
-/** A tutorial: its picture (its number and a sketch of the app, in its colour), its name, how far in it goes. */
 /* each tutorial's mark on its picture */
 const TUTORIAL_ICON: Record<Tutorial['id'], LucideIcon> = { quickstart: Rocket, intro: Clapperboard, studio: Film, manual: Bot, cli: SquareTerminal, sharing: Share2, skills: PenLine };
 
-/** A tutorial: its picture (its mark on a stage of its colour), its title, how far along it is; one of the site's opens
-    there, how to publish opens in OpenFilm (`inApp`). */
+/** An official guide's picture: its mark on a stage of its colour, its number in the corner (filling where it is put). */
+export function TutorialArt({ tutorial }: { tutorial: Tutorial }) {
+  const Icon = TUTORIAL_ICON[tutorial.id];
+  return (
+    <span className={styles.cover} style={{ '--accent': tutorial.accent } as React.CSSProperties} aria-hidden data-guide-art="">
+      <span className={styles.coverRings} />
+      <span className={styles.coverTile}><Icon size={28} strokeWidth={1.8} /></span>
+      <span className={styles.coverNum}>{String(TUTORIALS.indexOf(tutorial) + 1).padStart(2, '0')}</span>
+    </span>
+  );
+}
+
+/** An official guide entry that opens in the Community reader. */
 export function TutorialCard({ tutorial }: { tutorial: Tutorial }) {
   const t = useT();
-  const language = useLanguage();
-  const index = TUTORIALS.indexOf(tutorial) + 1;
-  const accent = tutorial.accent;
-  const Icon = TUTORIAL_ICON[tutorial.id];
-  const inApp = tutorial.inApp;
   const body = (
     <>
-      <span className={styles.tutorialFrame}>
-        <span className={styles.cover} style={{ '--accent': accent } as React.CSSProperties} aria-hidden>
-          <span className={styles.coverRings} />
-          <span className={styles.coverTile}><Icon size={28} strokeWidth={1.8} /></span>
-          <span className={styles.coverNum}>{String(index).padStart(2, '0')}</span>
-        </span>
-      </span>
+      <span className={styles.tutorialFrame}><TutorialArt tutorial={tutorial} /></span>
       <span className={styles.caption}>
         <span className={styles.title}>{t(`communityHome.tutorial_${tutorial.id}_title`)}</span>
         <span className={styles.meta}>
           <span className={styles.level}>{t(tutorial.level === 'start' ? 'communityHome.levelStart' : 'communityHome.levelAdvanced')}</span>
-          <span>{t('communityHome.tutorialKind')}</span>{inApp ? null : <><span aria-hidden>·</span><span>openfilm.dev</span></>}
+          <span>{t('communityHome.tutorialKind')}</span>
         </span>
       </span>
     </>
   );
-  return inApp
-    ? <button type="button" className={styles.tutorial} onClick={() => showPluginsLine('studio', inApp)} data-community-tutorial={tutorial.id}>{body}</button>
-    : <a className={styles.tutorial} href={tutorialUrl(tutorial, language)} target="_blank" rel="noreferrer" data-community-tutorial={tutorial.id}>{body}</a>;
+  return (
+    <button type="button" className={styles.tutorial} onClick={() => showPluginsLine('tutorials', guideSub(tutorial.id))}
+      data-community-tutorial={tutorial.id}>{body}</button>
+  );
 }
 
 /** Someone who shares their work: their mark large, their name, how many things of theirs are here, the way to them. */
@@ -331,51 +330,111 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
   );
 }
 
-/**
- * The Tutorials place: OpenFilm's guides to using it. (The Community's own tutorials, pages to try things in as one
- * reads, are a kind still to come.) A film's notes (作品说明) are not listed here: they are read under their film, on its
- * page (library/ExamplePage). One opened on its own by its maker and name (lib/plugins-window openTutorial: 作品管理's
- * "See in the Community", a link) is read here, as the place's sub-level.
- */
+/** Official guides and existing links to community-authored documents share this route. */
 export function TutorialsPage() {
   const t = useT();
   const win = usePluginsWindow();
-  const asked = win.line === 'tutorials' && win.sub ? win.sub : null;
+  const sub = win.line === 'tutorials' ? win.sub : null;
+  const guide = guideBySub(sub);
+  const asked = guide ? null : sub;
   const [docs, setDocs] = React.useState<CommunityTutorial[] | null>(null);
   React.useEffect(() => {
-    if (!asked) return undefined;
     let live = true;
     void tutorialsApi.list().then((list) => { if (live) setDocs(list); }, () => { if (live) setDocs([]); });
     return () => { live = false; };
-  }, [asked]);
+  }, []);
+  if (guide) return <GuideReader key={guide.id} guide={guide} />;
   const open = asked && docs ? docs.find((d) => `${d.owner}/${d.name}` === asked) ?? null : null;
-  if (open) return <TutorialReader tutorial={open} onBack={() => showPluginsLine('tutorials')} />;
+  if (open) return <TutorialReader key={asked} tutorial={open} />;
   /* the notes asked for, being found: nothing shown for that moment rather than the guides */
   if (asked && docs === null) return <div className={styles.page} data-community-scroll="" />;
   return (
     <div className={styles.page} data-community-scroll="" data-community-tutorials="">
       <div className={styles.column}>
         <CommunityPageHead title={t('communityHome.tutorials')} note={t('communityHome.tutorialsNote')} />
-        <div className={styles.gridTutorialsWide}>{TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
+        <div className={styles.gridTutorialsWide}>
+          {TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}
+          {docs?.filter(tutorial => !tutorial.film).map(tutorial => {
+            const id = `${tutorial.owner}/${tutorial.name}`;
+            return (
+              <button type="button" key={id} className={styles.tutorial} onClick={() => showPluginsLine('tutorials', id)}>
+                <span className={styles.tutorialFrame}><img className={styles.guideThumbnail} src={tutorialsApi.cover(tutorial)} alt="" loading="lazy" /></span>
+                <span className={styles.caption}>
+                  <span className={styles.title}><SaidIn words={tutorial.words} field="title" text={tutorial.title} /></span>
+                  <span className={styles.meta}><Byline owner={tutorial.owner} /></span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 }
 
+function introFilm(catalog: readonly Example[] | null) {
+  return catalog?.find(item => item.id === 'openfilm-intro' || item.id.endsWith('.openfilm-intro')) ?? null;
+}
+
+/* the languages openfilm.dev's guides are written in besides English, by its own folder names */
+const GUIDE_SITE: Partial<Record<string, string>> = { 'zh-CN': 'zh', ja: 'ja', ko: 'ko', es: 'es' };
+
+/** One of OpenFilm's own guides, read in the app (library/GuidePage): the film it makes, its steps, the guides around it. */
+function GuideReader({ guide }: { guide: Tutorial }) {
+  const t = useT();
+  const language = useLanguage();
+  const [read, setRead] = React.useState<Awaited<ReturnType<typeof readGuide>> | 'failed' | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    setRead(null);
+    void readGuide(guide, language).then(
+      result => { if (live) setRead(result); },
+      () => { if (live) setRead('failed'); },
+    );
+    return () => { live = false; };
+  }, [guide, language]);
+  /* the film it makes: OpenFilm's introduction for the first guide */
+  const [film, setFilm] = React.useState(() => (guide.id === 'intro' ? introFilm(seenExamples()) : null));
+  React.useEffect(() => {
+    if (guide.id !== 'intro' || film) return undefined;
+    let live = true;
+    void sourcesApi.examples().then(list => { if (live) setFilm(introFilm(list)); });
+    return () => { live = false; };
+  }, [guide.id, film]);
+  const at = TUTORIALS.indexOf(guide);
+  const neighbour = (other: Tutorial | undefined) => other ? {
+    title: t(`communityHome.tutorial_${other.id}_title`), picture: <TutorialArt tutorial={other} />,
+    onOpen: () => showPluginsLine('tutorials', guideSub(other.id)),
+  } : null;
+  const site = GUIDE_SITE[language];
+  return (
+    <GuidePage key={guide.id} id={guide.id} kind={t('guidePage.kind')} level={t(guide.level === 'start' ? 'communityHome.levelStart' : 'communityHome.levelAdvanced')}
+      title={t(`communityHome.tutorial_${guide.id}_title`)} lede={t(`guidePage.lede_${guide.id}`)} owner="openfilm"
+      languageNote={read && read !== 'failed' && read.language !== language ? t('communityHome.guideEnglish') : null}
+      read={read === 'failed' ? 'failed' : read ? { body: read.body, language: read.language } : null}
+      documentLink={href => {
+        const next = guideFromLink(href);
+        if (next) return { href: `https://openfilm.dev/docs/${next.path}`, onOpen: () => showPluginsLine('tutorials', guideSub(next.id)) };
+        return /^\/(?![\/\\])/.test(href) ? { href: `https://openfilm.dev${href}` } : undefined;
+      }}
+      film={film ? { id: film.id, title: film.title, poster: film.poster, video: film.video, url: film.url, duration: film.duration } : null}
+      link={`https://openfilm.dev/${site ? `${site}/` : ''}docs/${guide.path}`}
+      prev={neighbour(TUTORIALS[at - 1])} next={neighbour(TUTORIALS[at + 1])} />
+  );
+}
+
 /**
- * A film's notes opened on their own: their head (said to be its notes, the title, what they say, whose, when, how
- * long), the film they are about playing at their top (else their cover), the article with its contents beside it and
- * the film's card, then what people said.
+ * A guide someone shared (or a film's notes, shared before notes became its README): the same page as OpenFilm's own,
+ * with its likes, saves and comments, the film it goes with at its top (else its cover), its pictures from the Community.
  */
-function TutorialReader({ tutorial, onBack }: { tutorial: CommunityTutorial; onBack: () => void }) {
+function TutorialReader({ tutorial }: { tutorial: CommunityTutorial }) {
   const t = useT();
   const [read, setRead] = React.useState<CommunityTutorialRead | null | 'failed'>(null);
   React.useEffect(() => { let live = true; void tutorialsApi.read(tutorial.owner, tutorial.name).then((r) => { if (live) setRead(r); }, () => { if (live) setRead('failed'); }); return () => { live = false; }; }, [tutorial.owner, tutorial.name]);
   const pictures = React.useMemo(() => new Map((read && read !== 'failed' ? read.pictures : []).map((p) => [p.path.toLowerCase(), p.url])), [read]);
-  const doc = React.useMemo(() => (read && read !== 'failed' ? parseDoc(read.body) : null), [read]);
-  /* the film it goes with, as the examples list it here (`<owner>.<name>`): its picture, its name, and the film it renders to */
+  /* the film it goes with, as the examples list it here (`<owner>.<name>`): its picture, its name, the film it renders to */
   const filmId = tutorial.film ? tutorial.film.replace(/^example:/, '').replace('/', '.') : null;
-  const [film, setFilm] = React.useState<{ title: string; poster: string | null; video: string | null } | null>(null);
+  const [film, setFilm] = React.useState<Example | null>(null);
   React.useEffect(() => {
     let live = true;
     setFilm(null);
@@ -383,40 +442,22 @@ function TutorialReader({ tutorial, onBack }: { tutorial: CommunityTutorial; onB
     void sourcesApi.examples().then(async (list) => {
       const e = list.find((x) => x.id === filmId);
       if (!e || !live) return;
-      setFilm({ title: e.title, poster: e.poster ?? null, video: e.video ?? null });
+      setFilm(e);
       const video = e.video ?? await sourcesApi.exampleVideo(e.id).catch(() => null);
-      if (live && video) setFilm({ title: e.title, poster: e.poster ?? null, video });
+      if (live && video) setFilm({ ...e, video });
     });
     return () => { live = false; };
   }, [filmId]);
   const entry = `tutorial:${tutorial.owner}/${tutorial.name}`.toLowerCase();
-  const myName = useMyName();
-  const own = Boolean(myName && tutorial.owner.toLowerCase() === myName.toLowerCase());
-  const minutes = read && read !== 'failed' ? readingMinutes(read.body) : Math.max(1, Math.round(tutorial.length / 450));
   return (
-    <div className={styles.page} data-community-scroll="" data-community-tutorial-read={`${tutorial.owner}/${tutorial.name}`}>
-      <div className={styles.column}>
-        <button type="button" onClick={onBack} className="mb-6 inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-muted)] hover:text-[var(--text)]"><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button>
-        <ArticleLayout aside={(
-          <>
-            {doc ? <ArticleToc headings={doc.headings} /> : null}
-            {film && filmId ? <ArticleFilmCard poster={film.poster} title={film.title} meta={t('article.filmMeta')} action={t('article.openFilm')} onOpen={() => openExample(filmId)} /> : null}
-          </>
-        )}>
-          <ArticleHead label={t('article.label')} title={<SaidIn words={tutorial.words} field="title" text={tutorial.title} />}
-            lede={tutorial.description ? <SaidIn words={tutorial.words} field="description" text={tutorial.description} /> : null}
-            owner={tutorial.owner} official={byOpenFilm(tutorial.owner)} date={read && read !== 'failed' ? read.at : null} minutes={minutes} license={tutorial.license}
-            onOwner={() => showPluginsLine(`author:${tutorial.owner}`)} />
-          <div className="mt-5">{own ? <OwnWorkActions entry={entry} /> : <SocialActions entry={entry} />}</div>
-          <ArticleHero video={film?.video} poster={film?.poster ?? tutorialsApi.cover(tutorial)} />
-          <div className="mt-10">
-            {read === null ? <p className="text-[var(--text-faint)]">…</p> : read === 'failed' ? <p role="alert" className="text-[var(--warn)]">{t('tutorial.readFailed')}</p>
-              : doc ? <ArticleBody blocks={doc.blocks} picture={(path) => pictures.get(path.toLowerCase()) ?? null} /> : null}
-          </div>
-          <div className="mt-14 max-w-[760px]"><CommentsSection entry={entry} /></div>
-        </ArticleLayout>
-      </div>
-    </div>
+    <GuidePage id={`${tutorial.owner}/${tutorial.name}`} kind={t(tutorial.film ? 'article.label' : 'guidePage.kind')}
+      title={<SaidIn words={tutorial.words} field="title" text={tutorial.title} />}
+      lede={tutorial.description ? <SaidIn words={tutorial.words} field="description" text={tutorial.description} /> : null}
+      owner={tutorial.owner} date={read && read !== 'failed' ? read.at : null}
+      read={read === 'failed' ? 'failed' : read ? { body: read.body, language: read.language } : null}
+      picture={(path) => pictures.get(path.toLowerCase()) ?? null}
+      film={film ? { id: film.id, title: film.title, poster: film.poster, video: film.video, url: film.url, duration: film.duration } : null}
+      cover={tutorialsApi.cover(tutorial)} entry={entry} link={workUrl(entry)} tags={tutorial.tags} license={tutorial.license} />
   );
 }
 
