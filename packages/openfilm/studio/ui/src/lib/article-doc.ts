@@ -85,7 +85,7 @@ function inlineText(content: unknown): string {
 
 function tableRows(b: DocBlock): string[][] {
   const rows = (b.content as { rows?: Array<{ cells?: unknown[] }> } | undefined)?.rows ?? [];
-  return rows.map((r) => (r.cells ?? []).map((cell) => inlineText(Array.isArray(cell) ? cell : (cell as { content?: unknown })?.content).replace(/\|/g, '\\|')));
+  return rows.map((r) => (r.cells ?? []).map((cell) => inlineText(Array.isArray(cell) ? cell : (cell as { content?: unknown })?.content).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')));
 }
 
 /* words as Markdown: its marks, its links; `<` written so no HTML is read into it */

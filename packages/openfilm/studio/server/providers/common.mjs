@@ -10,9 +10,20 @@ import { basename, extname, join } from 'node:path';
 
 /** @typedef {import('./contract.mjs').RunContext} RunContext */
 
+/** `text` without the runs of `char` at its end, in one pass (`/x+$/` scans each run again). */
+const withoutTrailing = (/** @type {string} */ text, /** @type {string} */ char) => { let b = text.length; while (b > 0 && text[b - 1] === char) b -= 1; return text.slice(0, b); };
+/** A model's answer without the code fence it may come in (```json … ```), read in from both ends. */
+const unfenced = (/** @type {string} */ answer) => {
+  let s = answer.trim();
+  if (s.startsWith('```')) { s = s.slice(3); if (s.slice(0, 4).toLowerCase() === 'json') s = s.slice(4); }
+  s = s.trim();
+  if (s.endsWith('```')) s = s.slice(0, -3);
+  return s.trim();
+};
+
 /** A service's address: the public one, or `OPENFILM_<NAME>_URL` (a test server, a proxy). */
 export const serviceUrl = (/** @type {string} */ name, /** @type {string} */ fallback) =>
-  (process.env[`OPENFILM_${name}_URL`]?.trim() || fallback).replace(/\/+$/, '');
+  withoutTrailing(process.env[`OPENFILM_${name}_URL`]?.trim() || fallback, '/');
 
 /** A service between two of its own processes (a release restarting it), or a gateway before it that lost it a moment. */
 const PASSING = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
@@ -744,7 +755,7 @@ export function translationAsk(/** @type {unknown} */ lines, /** @type {unknown}
 /** The translated lines from a model's answer, one string per line asked. Throws when it does not fit. */
 export function translatedLines(/** @type {string} */ answer, /** @type {number} */ count) {
   let body;
-  try { body = JSON.parse(answer.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('The translation did not come back as JSON.'); }
+  try { body = JSON.parse(unfenced(answer)); } catch { throw new Error('The translation did not come back as JSON.'); }
   const out = body?.lines;
   if (!Array.isArray(out) || out.length !== count || out.some((l) => typeof l !== 'string')) {
     throw new Error(`The translation came back with ${Array.isArray(out) ? out.length : 'no'} lines for ${count}.`);
