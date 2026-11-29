@@ -72,7 +72,7 @@ import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { isProjectFolder, namesPath, outerProject, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
 import { binDelete, binList, binProject, binRestore, recycle } from './recycle-bin.mjs';
-import { allowProjectSkill, appIconIn, revocationOf, revokedNow, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
+import { allowProjectSkill, appIconIn, revocationOf, revokedNow, trustedNow, pluginTrusted, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
 import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
@@ -1020,6 +1020,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
             ...(withdrawn ? { revoked: { reason: withdrawn.reason, ...(withdrawn.note ? { note: withdrawn.note } : {}), ...(withdrawn.advisory ? { advisory: withdrawn.advisory } : {}) } } : { waits: true }) }
           : k;
       };
+      /* what OpenFilm trusts (its index's `trusted`), read once for the list */
+      const trusting = trustedNow();
       const all = [...coreSkills().map((k) => ({ ...k, core: true, installed: true })), ...skills.map((k) => ({ ...withheld(k), core: false, installed: true })),
         ...offered.map((k) => ({ ...k, core: false, installed: false }))];
       return json(res, 200, {
@@ -1059,6 +1061,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           /* the program it brings (src/skills.mjs programIn) serves its surface itself, once started (`start` below),
              which the person lets it or not */
           ...(k.program && !k.core ? { program: true, ...(k.installed && pluginRuns(k, project ?? null) ? { runs: true } : {}) } : {}),
+          /* OpenFilm trusts it (src/skills.mjs pluginTrusted): one installed runs from the start, as OpenFilm's own do */
+          ...(!k.core && pluginTrusted(k, trusting) ? { trusted: true } : {}),
           /* the element it brings (src/skills.mjs elementIn) is put in the editor's own page: `inApp`, and once the
              person lets it run, where its module is (`element`, by the version of its file, so a changed one is
              loaded anew) and where the project's files are for it */

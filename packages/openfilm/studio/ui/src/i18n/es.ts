@@ -171,6 +171,8 @@ export const es: Words = {
     pluginWritesNote: "Desactivado, su página solo lee el proyecto. Activado, también puede escribir archivos en el proyecto que tengas abierto, como tu agente. Actívalo solo si confías en quien lo hizo.",
     pluginRuns: "Permitir que se ejecute en este ordenador",
     pluginRunsNote: "Este editor trae código propio que se ejecuta mientras lo usas, dentro de OpenFilm o como un programa en tu ordenador, con el mismo acceso que tu agente. Actívalo solo si confías en quien lo hizo.",
+    pluginRunsTrusted: "OpenFilm revisó este plugin y confía en él, así que puede ejecutarse desde el principio. Puedes desactivarlo cuando quieras.",
+    trusted: "OpenFilm confía en él: funciona al instalarlo",
     mine: 'Tuya',
     project: 'Este proyecto',
     cat: { launch: 'Lanzamientos', explainer: 'Explicaciones', slides: 'Diapositivas a vídeo', captions: 'Subtítulos y títulos', ads: 'Anuncios', commerce: 'Puntos de venta', music: 'Música' },

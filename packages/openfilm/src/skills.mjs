@@ -157,12 +157,16 @@ export function setPluginWrites(plugin, project, on, home) {
 
 /**
  * Whether the person lets this plugin run its program (programIn) on this computer (the shared prefs.json,
- * `pluginRuns`, kept as pluginWrites is): off until they say.
+ * `pluginRuns`, kept as pluginWrites is): off until they say. One OpenFilm trusts (pluginTrusted) runs from the start,
+ * as OpenFilm's own do: on until they turn it off (`pluginRunsOff`).
  * @param {{ uid: string, source: string }} plugin @param {{ id: string } | null} [project] @param {string} [home]
  */
 export function pluginRuns(plugin, project, home) {
-  const key = writesKey(plugin, project), kept = sharedPref('pluginRuns', home);
-  return key != null && Array.isArray(kept) && kept.includes(key);
+  const key = writesKey(plugin, project);
+  if (key == null) return false;
+  if (pluginTrusted(plugin)) { const off = sharedPref('pluginRunsOff', home); return !(Array.isArray(off) && off.includes(key)); }
+  const kept = sharedPref('pluginRuns', home);
+  return Array.isArray(kept) && kept.includes(key);
 }
 
 /**
@@ -172,10 +176,13 @@ export function pluginRuns(plugin, project, home) {
 export function setPluginRuns(plugin, project, on, home) {
   const key = writesKey(plugin, project);
   if (key == null) throw new Error('A plugin a project brings is allowed in that project: name the project.');
-  const kept = sharedPref('pluginRuns', home);
+  /* one OpenFilm trusts is kept by its being turned off (`pluginRunsOff`), any other by its being let (`pluginRuns`) */
+  const trusted = pluginTrusted(plugin);
+  const pref = trusted ? 'pluginRunsOff' : 'pluginRuns';
+  const kept = sharedPref(pref, home);
   const keys = new Set(Array.isArray(kept) ? kept.filter((k) => typeof k === 'string') : []);
-  if (on) keys.add(key); else keys.delete(key);
-  setSharedPref('pluginRuns', [...keys].sort(), home);
+  if (on !== trusted) keys.add(key); else keys.delete(key);
+  setSharedPref(pref, [...keys].sort(), home);
 }
 /** The project's own skills, beside film.html. */
 export const PROJECT_SKILLS = 'skills';
@@ -738,6 +745,32 @@ export function revocations(list) {
 /** What was withdrawn when the index was last read (none: nothing). @returns {Revocation[]} */
 export function revokedNow() {
   try { return revocations(JSON.parse(readFileSync(join(discoverDir(), REVOKED_FILE), 'utf8'))); } catch { return []; }
+}
+
+/**
+ * What OpenFilm trusts, by its index's `trusted` (studio/server/skill-catalog.mjs keeps the last one read beside the
+ * index, as it keeps `revoked`): plugins by uid, each one its reviewers vouch for. One of them installed from Discover
+ * runs from the start, as OpenFilm's own do, until the person turns it off (pluginRuns).
+ */
+export const TRUSTED_FILE = 'trusted.json';
+
+/** The well-formed uids of an index's `trusted`, each once. @param {unknown} list @returns {string[]} */
+export function trustedUids(list) {
+  return [...new Set((Array.isArray(list) ? list : []).filter((u) => typeof u === 'string' && SKILL_UID.test(u)))];
+}
+
+/** What OpenFilm trusted when the index was last read (none: nothing). @returns {string[]} */
+export function trustedNow() {
+  try { return trustedUids(JSON.parse(readFileSync(join(discoverDir(), TRUSTED_FILE), 'utf8'))); } catch { return []; }
+}
+
+/**
+ * Whether OpenFilm trusts this plugin: one installed from Discover (OpenFilm's own index, whose uids no other index
+ * takes) that its index's `trusted` names; the person's own or a project's of that name is not it.
+ * @param {{ uid: string, source: string }} plugin @param {string[]} [list]
+ */
+export function pluginTrusted(plugin, list = trustedNow()) {
+  return plugin.source === 'official' && list.includes(plugin.uid);
 }
 
 /**

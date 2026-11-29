@@ -29,7 +29,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setSharedPref, setSharedPrefs, sharedHome, sharedPref } from '../../src/locations.mjs';
-import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn } from '../../src/skills.mjs';
+import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn, trustedUids } from '../../src/skills.mjs';
 import { communityService, fetchCommunityIndex } from './community-index.mjs';
 import { downloadFiles, listFiles } from './fetch-github.mjs';
 import { moveToTrash } from './trash.mjs';
@@ -301,6 +301,10 @@ async function refresh({ signal, hosts, get }) {
   const withdrawn = `${join(catalogDir(), REVOKED_FILE)}.${randomUUID()}.tmp`;
   await writeFile(withdrawn, `${JSON.stringify(revocations(index.revoked), null, 2)}\n`);
   await rename(withdrawn, join(catalogDir(), REVOKED_FILE));
+  /* what OpenFilm trusts, kept as its own index said it (src/skills.mjs pluginTrusted): one installed runs from the start */
+  const trusting = `${join(catalogDir(), TRUSTED_FILE)}.${randomUUID()}.tmp`;
+  await writeFile(trusting, `${JSON.stringify(trustedUids(index.trusted), null, 2)}\n`);
+  await rename(trusting, join(catalogDir(), TRUSTED_FILE));
   const temporary = `${indexFile()}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(catalog, null, 2)}\n`);
   await rename(temporary, indexFile());

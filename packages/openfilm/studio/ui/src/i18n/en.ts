@@ -174,6 +174,8 @@ export const en = {
     pluginWritesNote: "Off, its page only reads the project. On, it can also write files in the project you have open, as your agent can. Turn it on only for a maker you trust.",
     pluginRuns: "Allow it to run on this computer",
     pluginRunsNote: "This editor brings code of its own that runs while you use it, in OpenFilm itself or as a program on your computer, with the access your agent has. Turn it on only for a maker you trust.",
+    pluginRunsTrusted: "OpenFilm reviewed this plugin and trusts it, so it may run from the start. You can turn it off at any time.",
+    trusted: "Trusted by OpenFilm: it runs once installed",
     mine: 'Yours',
     project: 'This project',
     cat: { launch: 'Product launches', explainer: 'Explainers', slides: 'Slides to video', captions: 'Captions and titles', ads: 'Ads', commerce: 'Selling points', music: 'Music' },

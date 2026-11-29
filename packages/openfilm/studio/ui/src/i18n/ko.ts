@@ -166,6 +166,8 @@ export const ko: Words = {
     pluginWritesNote: "꺼져 있으면 이 화면은 프로젝트 파일을 읽기만 합니다. 켜면 열려 있는 프로젝트의 파일을 고쳐 쓸 수도 있습니다(에이전트와 같습니다). 신뢰하는 제작자의 것만 켜세요.",
     pluginRuns: "이 컴퓨터에서 실행 허용",
     pluginRunsNote: "이 에디터에는 자체 코드가 들어 있어 사용하는 동안 OpenFilm 안에서, 또는 내 컴퓨터의 프로그램으로 실행됩니다. 권한은 에이전트와 같습니다. 신뢰하는 제작자의 것만 켜세요.",
+    pluginRunsTrusted: "OpenFilm이 검토하고 신뢰하는 플러그인이라 처음부터 실행됩니다. 언제든 끌 수 있어요.",
+    trusted: "OpenFilm이 신뢰함: 설치하면 바로 실행돼요",
     mine: '내 스킬',
     project: '이 프로젝트',
     cat: { launch: '제품 출시', explainer: '해설', slides: '슬라이드를 영상으로', captions: '자막과 타이틀', ads: '광고', commerce: '판매 포인트', music: '음악' },

@@ -93,6 +93,8 @@ export type SkillEntry = {
   program?: true; runs?: true;
   /** it brings an element put in the editor's own page (`inApp`); `element`: where its module is, once the person lets it run */
   inApp?: true; element?: string;
+  /** OpenFilm trusts it (its index's `trusted`): installed, it runs from the start, as OpenFilm's own do, until the person turns it off */
+  trusted?: true;
   /** its surface is a tab of the library instead of a workbench: its name and mark, its own where left out */
   tab?: PluginTab;
   /** the blocks its workbench is laid out in among the page's panels (lib/blocks), as its openfilm.json declares them */

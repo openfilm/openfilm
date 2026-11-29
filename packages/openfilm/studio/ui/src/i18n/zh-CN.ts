@@ -173,6 +173,8 @@ export const zhCN: Words = {
     pluginWritesNote: "关着时，它的界面只能读取项目文件。打开后，它还能改写你打开的项目里的文件，和智能体一样。只对你信任的作者打开。",
     pluginRuns: "允许它在这台电脑上运行",
     pluginRunsNote: "这个编辑器带了自己的代码，在你使用它时运行：在 OpenFilm 里面，或者作为你电脑上的一个程序，权限和智能体一样。只对你信任的作者打开。",
+    pluginRunsTrusted: "OpenFilm 审核过并信任这个插件，所以它默认就能运行，你可以随时关掉。",
+    trusted: "OpenFilm 信任它：装好就能运行",
     mine: '我的',
     project: '本项目',
     cat: { launch: '产品发布', explainer: '科普讲解', slides: '幻灯片转视频', captions: '字幕与花字', ads: '广告', commerce: '电商卖点', music: '音乐' },
