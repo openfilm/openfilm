@@ -8,6 +8,7 @@
 import type { CSSProperties } from 'react';
 import { logoOf } from '@/lib/maker-logos';
 import { MARKS } from '@/lib/provider-marks';
+import { providerIcon } from '@/lib/providers';
 
 /** Each company's colours, from its own brand: the tile, and the mark on it. */
 const BRAND: Record<string, { bg: string; fg: string }> = {
@@ -73,7 +74,9 @@ export function BrandIcon({ id, name, size = 48, round = false, logo }: {
 }) {
   const colored = COLOR_MARKS[id];
   const mark = colored ? undefined : MARKS[id];
-  const picture = colored || mark ? null : logo ?? logoOf(name);
+  /* a service Studio has no mark of: its plugin's own icon, as a logo is drawn */
+  const own = colored || mark || logo ? undefined : providerIcon(id);
+  const picture = colored || mark ? null : logo ?? (own ? { src: own, fill: false } : logoOf(name));
   const brand = picture ? { bg: '#ffffff', fg: '#111111' } : BRAND[id] ?? { bg: 'linear-gradient(180deg, #4a4a50 0%, #2c2c31 100%)', fg: '#ffffff' };
   const form = round ? { borderRadius: '50%' } : shape(size);
   const ink = Math.round(size * (round ? 0.62 : 0.54));

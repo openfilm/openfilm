@@ -51,6 +51,8 @@ writeFileSync(join(folder, 'plugin.json'), JSON.stringify({
   } },
 }));
 writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: 'acme', scripts: { start: 'node server.mjs' } }));
+/* its own icon: what Studio draws for the service, having no mark of its own for it */
+writeFileSync(join(folder, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>');
 writeFileSync(join(folder, 'server.mjs'), `import { createServer } from 'node:http';
 createServer(async (req, res) => {
   let body = '';
@@ -88,6 +90,10 @@ test('a plugin\'s service makes media through the door: the key put in by Studio
   assert.equal(listed.plugin, 'local/acme');
   assert.deepEqual(listed.title, { en: 'Acme', 'zh-CN': 'Acme 图片' });
   assert.deepEqual(listed.models.image.map((m) => m.id), ['acme-1']);
+  assert.match(listed.icon ?? '', /^\/api\/skills\/[^/]+\/icon\?v=icon\.svg/, 'its plugin\'s own icon');
+  const icon = await fetch(`${studio.origin}${listed.icon}`, { headers: { 'x-studio-key': studio.key } });
+  assert.equal(icon.status, 200);
+  assert.match(await icon.text(), /^<svg/);
   assert.equal(listed.source, null);
   /* the person adds its key; a run before they let its program run is refused, saying so */
   assert.equal((await api('providers/acme/key', { method: 'PUT', body: JSON.stringify({ key: KEY }) })).status, 200);

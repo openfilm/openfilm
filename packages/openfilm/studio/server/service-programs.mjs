@@ -59,6 +59,7 @@ export function programProvider(skill) {
     models: decl.models,
     ...(decl.keyless ? { keyless: true } : {}),
     plugin: skill.uid,
+    ...(skill.appIcon ? { appIcon: skill.appIcon } : {}),
     title: skill.shown?.title ?? { en: name },
     summary: skill.shown?.summary ?? {},
     checkKey: (/** @type {string} */ value) => checkPasted({ key: decl.key }, value),

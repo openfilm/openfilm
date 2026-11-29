@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { codePart, OFFICIAL_SERVICES, servicePlugins } from '../../../scripts/service-plugins.mjs';
 import { serviceOf } from '../../../packages/openfilm/src/service-manifest.mjs';
+import { appIconIn } from '../../../packages/openfilm/src/skills.mjs';
 import { listProviders, servicesReady } from '../../../packages/openfilm/studio/server/providers/index.mjs';
 
 const PLUGINS = fileURLToPath(new URL('../../../plugins/', import.meta.url));
@@ -74,6 +75,16 @@ test('each service says where its key goes, and holds a pasted key to its rules'
     for (const host of provider.key.hosts) assert.match(host, /^(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, `${id}: ${host}`);
     for (const name of provider.key.urls ?? []) assert.match(name, /^OPENFILM_[A-Z0-9_]+_URL$/, `${id}: ${name}`);
     assert.equal(typeof provider.checkKey, 'function', `${id}: checkKey`);
+  }
+});
+
+test('each service plugin brings its own icon: its mark, drawn in one color on a clear ground', () => {
+  for (const id of services) {
+    const file = appIconIn(join(PLUGINS, id));
+    assert.equal(file, 'icon.svg', `${id}: icon.svg`);
+    const svg = readFileSync(join(PLUGINS, id, file), 'utf8');
+    assert.match(svg, /^<svg [^>]*viewBox="0 0 24 24"/, `${id}: a 24 × 24 drawing`);
+    assert.match(svg, /<path d="[Mm]/, `${id}: its mark's paths`);
   }
 });
 

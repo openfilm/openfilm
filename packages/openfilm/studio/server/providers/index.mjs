@@ -18,9 +18,11 @@ import { cancelSignIn, signInState, signOut, startSignIn } from '../sign-in.mjs'
 import { desktopAccount, lastAccountConnection } from '../account.mjs';
 import { accountProfile, lastAccountProfile } from '../account-profile.mjs';
 import { accountId, forgetAccount, signedIn, signedInAccounts, useAccount } from '../accounts.mjs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
+import { appIconIn } from '../../../src/skills.mjs';
 import openfilm, { runsAt } from './openfilm.mjs';
 import local from './local.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
@@ -79,6 +81,23 @@ export function servicesReady() {
   })();
 }
 void servicesReady();
+
+/**
+ * The address of a service's own icon, its plugin's (icon.svg, .png or .webp in its folder: src/skills.mjs appIconIn),
+ * by the version of its file, so a new one is not hidden by a copy kept; null without one. OpenFilm's own are served by
+ * their plugin's id, one a plugin of the person's brings by that plugin's uid.
+ * @param {Provider & { plugin?: string, appIcon?: string }} p
+ */
+function iconOf(p) {
+  if (p.plugin) return p.appIcon ? `/api/skills/${encodeURIComponent(p.plugin)}/icon?v=${encodeURIComponent(p.appIcon)}` : null;
+  if (!DECLARED.has(p.id)) return null;
+  const folder = join(pluginsDir(), p.id), file = appIconIn(folder);
+  if (!file) return null;
+  try {
+    const drawn = statSync(join(folder, file));
+    return `/api/plugin-icon/${p.id}?v=${encodeURIComponent(`${file}-${drawn.size.toString(36)}-${Math.round(drawn.mtimeMs).toString(36)}`)}`;
+  } catch { return null; }
+}
 
 /**
  * Which services are the person's (installed): OpenFilm's own two always (its account, this computer's models), the
@@ -278,6 +297,8 @@ async function state() {
         id: p.id, name: p.name, verbs: p.verbs, models: p.models ?? {}, keysUrl: p.keysUrl, pricingUrl: p.pricingUrl, env: key?.env ?? inEnv?.env ?? p.env, envKey: Boolean(inEnv),
         ...(plugin ? { title: plugin.title, summary: plugin.summary, ...(plugin.service?.site ? { site: plugin.service.site } : {}), ...(plugin.service?.group ? { group: plugin.service.group } : {}) }
           : brought.plugin ? { plugin: brought.plugin, title: brought.title, summary: brought.summary } : {}),
+        /* its plugin's own icon, which Studio draws where it has no mark of its own for it (lib/provider-marks) */
+        ...((icon) => (icon ? { icon } : {}))(iconOf(p)),
         /* `keyless`: it connects without a key; connected so, it has no last four */
         ...(p.keyless ? { keyless: true } : {}),
         /* `noKey`: it takes no key at all (a local service): connected and disconnected with one click */

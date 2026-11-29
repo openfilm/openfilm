@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { changeSettings, cleanKey, modelFor, providerKey, providersFile, readSettings } from './keys.mjs';
 import { listProviders } from './providers/index.mjs';
 
-/** A service as Settings shows it, without what its plugin says of it (its name and what it is by language, its website). */
-const ownPart = ({ title: _title, summary: _summary, site: _site, group: _group, ...p }) => p;
+/** A service as Settings shows it, without what its plugin says of it (its name and what it is by language, its website, its icon). */
+const ownPart = ({ title: _title, summary: _summary, site: _site, group: _group, icon: _icon, ...p }) => p;
 import { agentKeyOf } from './projects.mjs';
 import { personsSay, startStudio } from './server.mjs';
 
@@ -79,6 +79,7 @@ test('the providers API: keys go in and never come back out; choices for each ki
   const openai = state.providers.find((p) => p.id === 'openai');
   assert.deepEqual([openai.title.en, openai.title['zh-CN'], openai.site], ['OpenAI', 'OpenAI', 'openai.com'], 'what its plugin says of it');
   assert.match(openai.summary['zh-CN'], /ChatGPT/);
+  assert.match(openai.icon, /^\/api\/plugin-icon\/openai\?v=icon\.svg-/, 'its plugin\'s own icon');
   assert.deepEqual(ownPart(openai), { id: 'openai', name: 'OpenAI', verbs: ['image', 'asr', 'translate'], models: listProviders().find((p) => p.id === 'openai').models, keysUrl: 'https://platform.openai.com/api-keys', pricingUrl: 'https://developers.openai.com/api/docs/pricing', env: 'OPENAI_API_KEY', envKey: false, source: 'file', last4: '9876', signIn: false, account: null });
   /* a new key takes the kinds nothing serves yet, and only those it can do */
   assert.equal(state.use.image, 'openai');

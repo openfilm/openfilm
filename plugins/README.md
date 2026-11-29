@@ -293,7 +293,10 @@ group `key` is the secret, the others are given to the code), `valid` and `inval
 fails it, `sign` a signature the door makes with it (`aws4`, `volc4`, `tc3`, `basic`). `keyless`: it also works with no
 key. `links` are its own pages for a key, a balance and its prices; `site` its website as people know it; `group`
 another service's plugin id it is shown as part of (one card, a key for each); `comesWith` one of the person's services
-from the start. The plugin's `title` and `summary` are its name and what it is, in five languages.
+from the start. The plugin's `title` and `summary` are its name and what it is, in five languages, and its `icon.svg`
+(or `.png`, `.webp`) its logo: Settings › Services, the model menus and the Community's Services draw it where Studio
+has no mark of its own for the service, in the text's color where marks are one color, so draw it as a mark on a
+clear ground (24 × 24, like OpenFilm's own services' icons).
 
 Its code never has the key. OpenFilm's own run in Studio: the folder's `<id>.mjs`, whose default export is
 `service({ … })` from `openfilm/service` (the one module of OpenFilm a service imports), keeping the contract in

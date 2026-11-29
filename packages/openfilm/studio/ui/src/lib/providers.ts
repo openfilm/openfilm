@@ -38,6 +38,8 @@ export interface OwnProvider {
   summary?: Record<string, string>;
   site?: string;
   group?: string;
+  /** its plugin's own icon (its address at Studio), drawn where Studio has no mark of its own for it */
+  icon?: string;
   /** where its key comes from: kept by Studio, the environment, or none (not connected) */
   source: 'file' | 'env' | null;
   /** the environment has a key for it, connected or not: connecting can use that one */
@@ -363,6 +365,8 @@ export function providerName(p: Pick<OwnProvider, 'id' | 'name' | 'title'>, lang
 
 /** What a service is, in a language, as its plugin says (none for the kernel's two: Studio's words say theirs). */
 export const providerAbout = (p: Pick<OwnProvider, 'summary'>, language: Language): string | null => p.summary?.[language] ?? p.summary?.en ?? null;
+/** A service's own icon, its plugin's, as Studio last said (none before it has, or for one without). */
+export const providerIcon = (id: string): string | undefined => snapshot?.providers.find((p) => p.id === id)?.icon;
 /** A service's website as people know it: its plugin's, else Studio's own for OpenFilm. */
 export const siteOf = (p: Pick<OwnProvider, 'id' | 'site'>): string | undefined => p.site ?? PROVIDER_SITES[p.id];
 
