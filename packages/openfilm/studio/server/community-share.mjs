@@ -30,8 +30,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { clipKind } from '../../src/media-kind.mjs';
@@ -65,20 +64,7 @@ export const SHARE_MEDIA = /** @type {const} */ ({
 export const PICTURE_MAX_BYTES = MIB;
 const PICTURE_WIDTHS = [1280, 960, 640];
 /** The items one share may hold (the service's own limit). */
-export const SHARE_MAX_ITEMS = 200;
-/** What the Community lists a person's media as: pictures and videos, stickers, music, sounds. */
-export const SHARE_KINDS = ['media', 'sticker', 'music', 'sound'];
-/**
- * Beyond what its media takes, each kind's own (the service's rules): a sticker is a PNG or WebP picture of at most
- * THING_MAX_BYTES and STICKER_MAX_SIDE pixels a side, sent with its size; a sound or a piece of music an M4A or MP3 of
- * at most THING_MAX_BYTES (one of a WAV, or larger, is made into an M4A here), sent with its waveform.
- */
-export const THING_MAX_BYTES = 8 * MIB;
-const STICKER_EXTS = ['png', 'webp'];
-const STICKER_MAX_SIDE = 4096;
-const SOUND_EXTS = ['m4a', 'mp3'];
-/** The licences a person shares media under: CC0, or CC BY 4.0 (a film using it credits them). */
-export const SHARE_LICENSES = ['CC0-1.0', 'CC-BY-4.0'];
+export const SHARE_MAX_ITEMS = 40;
 export const LANGUAGES = ['en', 'zh-CN', 'ja', 'ko', 'es'];
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -513,37 +499,6 @@ export async function pictureOf(/** @type {string} */ abs, /** @type {'video' | 
   throw new HttpError(422, 'No poster could be drawn from this file.', { code: 'poster' });
 }
 
-/**
- * A sound as the Community lists one: an M4A (AAC) small enough to be one of its files (THING_MAX_BYTES), as good as
- * that leaves room for (192 kb/s at most, 64 at least), made in a folder of its own that the caller removes.
- * @param {string} abs @param {number} durationMs @returns {Promise<{ dir: string, abs: string, bytes: number }>}
- */
-export async function soundAsM4a(abs, durationMs) {
-  const dir = await mkdtemp(join(tmpdir(), 'openfilm-share-'));
-  const out = join(dir, 'sound.m4a');
-  const kbps = Math.max(64, Math.min(192, Math.floor((THING_MAX_BYTES * 8 * 0.94) / Math.max(1, durationMs / 1000) / 1000)));
-  const made = await new Promise((resolve) => {
-    execFile('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', abs, '-vn', '-map_metadata', '-1', '-c:a', 'aac', '-b:a', `${kbps}k`, '-movflags', '+faststart', out],
-      { windowsHide: true, timeout: 300_000 }, (error) => resolve(!error));
-  });
-  const bytes = made ? (await stat(out).catch(() => null))?.size ?? 0 : 0;
-  if (!bytes || bytes > THING_MAX_BYTES) {
-    await rm(dir, { recursive: true, force: true });
-    throw new HttpError(422, 'This sound could not be made small enough to share (8 MB).', { code: 'too-big' });
-  }
-  return { dir, abs: out, bytes };
-}
-
-/** A sound's waveform as the Community's are drawn (its assets/scripts/build.mjs): white on clear, 960 × 80, a PNG. */
-export async function waveOf(/** @type {string} */ abs) {
-  const png = await new Promise((resolve) => {
-    execFile('ffmpeg', ['-v', 'error', '-nostdin', '-i', abs, '-filter_complex', 'showwavespic=s=960x80:colors=white', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1'],
-      { encoding: 'buffer', maxBuffer: 4 * MIB, windowsHide: true, timeout: 120_000 }, (error, stdout) => resolve(error ? null : stdout));
-  });
-  if (!(png instanceof Buffer) || !png.length || png.length > PICTURE_MAX_BYTES) throw new HttpError(422, 'No waveform could be drawn from this sound.', { code: 'format' });
-  return png;
-}
-
 export const sha256Of = (/** @type {Uint8Array} */ bytes) => createHash('sha256').update(bytes).digest('hex');
 /** A file's SHA-256, read through once, never held whole. */
 export async function sha256OfFile(/** @type {string} */ abs) {
@@ -623,12 +578,9 @@ function readRequest(/** @type {unknown} */ raw) {
   const notes = text(r.notes, 1, 500);
   /* the picture its maker chose for its cover: one of its own pictures or videos (none: its first, as before) */
   const coverPath = pack && typeof r.pack?.cover === 'string' && items.some((it) => it.path === r.pack.cover) ? r.pack.cover : null;
-  /* what it is in the Community: pictures and videos, stickers, music or sounds (the service lists it so) */
-  const category = typeof r.category === 'string' && SHARE_KINDS.includes(r.category) ? r.category : null;
-  /* its licence: CC0, or CC BY 4.0 for the person's own (a CC0 work from elsewhere stays CC0) */
-  const license = r.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0';
-  if (license === 'CC-BY-4.0' && items.some((it) => it.source.kind === 'cc0')) throw wrong('A CC0 work from elsewhere is shared under CC0, not CC BY.');
-  return { language: /** @type {string} */ (r.language), items, pack, ...(notes ? { notes } : {}), ...(coverPath ? { coverPath } : {}), ...(category ? { category } : {}), license };
+  /* what it is in the Community: pictures and videos, stickers, music or sounds (sent for the service to list it so) */
+  const category = typeof r.category === 'string' && ['media', 'sticker', 'music', 'sound'].includes(r.category) ? r.category : null;
+  return { language: /** @type {string} */ (r.language), items, pack, ...(notes ? { notes } : {}), ...(coverPath ? { coverPath } : {}), ...(category ? { category } : {}) };
 }
 
 /* how long a file waits before its next try: a connection dropping for half a minute (a network changing, a laptop
@@ -672,43 +624,16 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
   /** @type {ShareJob & { at: number }} */
   const job = { state: 'preparing', sent: 0, total: 0, at: now };
   jobs.set(id, job);
-  /** @type {string[]} the folders of what is made here for this share (a sound made an M4A), gone with it */
-  const temp = [];
   void (async () => {
-    /* each file as it is on disk now: what it is, its SHA-256, a video's poster; a sticker's size; a sound's waveform,
-       the sound made an M4A first when it is a WAV or too large */
+    /* each file as it is on disk now: what it is, its SHA-256, a video's poster */
     const local = new Map();
     const items = [];
-    const kind = asked.category ?? 'media';
     for (const it of asked.items) {
       const facts = await shareable(library, it.path);
       if (facts.problem || !facts.media) throw new HttpError(422, `${it.title} cannot be shared as it is.`, { code: facts.problem ?? 'not-media', item: it.path });
-      let abs = readable(library, libraryRel(it.path));
-      let { ext, bytes } = facts;
-      /** @type {Record<string, unknown>} */
-      let own = {};
-      if (kind === 'sticker') {
-        if (facts.media !== 'image' || !STICKER_EXTS.includes(ext)) throw new HttpError(422, `${it.title}: a sticker is a PNG or WebP picture, its background see-through.`, { code: 'format', item: it.path });
-        if (bytes > THING_MAX_BYTES) throw new HttpError(422, `${it.title} is larger than a sticker may be.`, { code: 'too-big', item: it.path });
-        const size = await probe(library, libraryRel(it.path)).catch(() => null);
-        if (!size?.width || !size?.height) throw new HttpError(422, `${it.title} cannot be shared as it is.`, { code: 'format', item: it.path });
-        if (size.width > STICKER_MAX_SIDE || size.height > STICKER_MAX_SIDE) throw new HttpError(422, `${it.title} is larger than a sticker may be.`, { code: 'too-large', item: it.path });
-        own = { w: size.width, h: size.height };
-      } else if (kind === 'music' || kind === 'sound') {
-        if (facts.media !== 'audio') throw new HttpError(422, `${it.title} is not a sound.`, { code: 'format', item: it.path });
-        if (!SOUND_EXTS.includes(ext) || bytes > THING_MAX_BYTES) {
-          const made = await soundAsM4a(abs, facts.durationMs).catch((e) => { throw new HttpError(422, `${it.title}: ${e instanceof Error ? e.message : String(e)}`, { code: 'too-big', item: it.path }); });
-          temp.push(made.dir);
-          ({ abs, bytes } = made);
-          ext = 'm4a';
-        }
-        const png = await waveOf(abs);
-        const wave = { bytes: png.length, sha256: sha256Of(png) };
-        local.set(wave.sha256, { bytes: png.length, data: png });
-        own = { wave };
-      }
+      const abs = readable(library, libraryRel(it.path));
       const sha256 = await sha256OfFile(abs);
-      local.set(sha256, { abs, bytes });
+      local.set(sha256, { abs, bytes: facts.bytes });
       let poster;
       if (facts.media === 'video') {
         const jpeg = await pictureOf(abs, 'video', facts.durationMs);
@@ -716,12 +641,12 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
         local.set(poster.sha256, { bytes: jpeg.length, data: jpeg });
       }
       const { path: _path, keywords, part: _part, ...words } = it;
-      items.push({ ...words, ...(keywords.length ? { keywords } : {}), media: facts.media, ext, durationMs: facts.durationMs, file: { bytes, sha256 }, ...(poster ? { poster } : {}), ...own, abs });
+      items.push({ ...words, ...(keywords.length ? { keywords } : {}), media: facts.media, ext: facts.ext, durationMs: facts.durationMs, file: { bytes: facts.bytes, sha256 }, ...(poster ? { poster } : {}), abs });
     }
     /* a pack's cover: the picture or video its maker chose, else its first video's poster, else its first picture, small;
-       none for stickers (its card shows four of them whole), music or sounds */
+       none for sound alone */
     let cover;
-    if (asked.pack && kind === 'media') {
+    if (asked.pack) {
       const chosen = asked.coverPath ? items[asked.items.findIndex((it) => it.path === asked.coverPath)] : undefined;
       const first = (chosen && (chosen.poster || chosen.media === 'image') ? chosen : undefined) ?? items.find((it) => it.poster) ?? items.find((it) => it.media === 'image');
       if (first?.poster) cover = first.poster;
@@ -737,7 +662,6 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
       ...(asked.pack ? { pack: { ...asked.pack, ...(cover ? { cover } : {}) } } : {}),
       ...(asked.notes ? { notes: asked.notes } : {}),
       ...(asked.category ? { category: asked.category } : {}),
-      ...(asked.license === 'CC-BY-4.0' ? { license: asked.license } : {}),
     };
     const made = await ask('POST', '/v1/community/submissions', { key, body, fetch: get, timeoutMs: 60_000 });
     job.submission = made.submission;
@@ -779,7 +703,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
     if (typeof extra?.code === 'string') job.code = extra.code;
     if (typeof extra?.item === 'string') job.item = extra.item;
     if (extra?.submission && typeof extra.submission === 'object') job.submission = /** @type {Submission} */ (extra.submission);
-  }).finally(() => Promise.all(temp.map((dir) => rm(dir, { recursive: true, force: true }).catch(() => {}))));
+  });
   return { job: id };
 }
 
