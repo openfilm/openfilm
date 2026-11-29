@@ -103,7 +103,9 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
   const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
   /* a film is offered while a plugin makes one of a project (the film library: studio/parts `community.film`) */
   const filmShare = usePart('community.film');
-  /* assets by their sorts, grouped as the Community's Assets chip groups them */
+  /* assets by the sorts a person can publish (pictures and videos, stickers, music, sounds: what the Community takes from
+     anyone; a template's, a text's, an effect's, a transition's or a filter's pages are not taken from people yet, and
+     offering them led to a pack of media) */
   const assetKind = (kind: string) => ({ id: `pack:${kind}`, label: kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`), onPick: () => askPublishKind('pack', kind) });
   return [
     { id: 'tutorial', label: t('works.choose_lesson'), icon: <Newspaper {...mark} />, onPick: () => askPublishKind('tutorial') },
@@ -112,7 +114,7 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
     { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <Sparkles {...mark} />, onPick: () => askPublishKind('code', 'skill') },
     {
       id: 'pack', label: t('communityHome.creatorKind_assets'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack'),
-      submenu: [assetKind('template'), { rule: true }, ...['media', 'sticker', 'text'].map(assetKind), { rule: true }, ...['effect', 'transition', 'filter'].map(assetKind), { rule: true }, ...['music', 'sound'].map(assetKind)],
+      submenu: [...['media', 'sticker'].map(assetKind), { rule: true }, ...['music', 'sound'].map(assetKind)],
     },
     { rule: true } as const,
     { id: 'guide', label: t('studio.guide'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },

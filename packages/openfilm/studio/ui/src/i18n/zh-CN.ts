@@ -2442,4 +2442,19 @@ export const zhCN: Words = {
     part: '片段',
     service: '服务',
   },
+  /* 社区素材：素材页、单个素材、保存素材包（library/PluginsPane、AssetDetail） */
+  communityAssets: {
+    title: '素材',
+    note: '模板、文字、贴纸、特效、音乐……保存到资源库，剪辑时就能用。都可以免费商用。',
+    kindNote: '社区里的{kind}，都可以免费商用。保存后，剪辑时在「素材 › {kind}」里直接用。',
+    publishCall: '做了好用的{kind}？发布到社区，大家都能用。',
+    saved: '已保存「{name}」：剪辑时在「素材 › {kind}」里用',
+    syncNote: '作者更新它时，资源库里会提示新版本。',
+    factKind: '类别',
+    lic_ccby: '可以用在任何作品里，需要署名',
+    lic_mit: '可以用在任何作品里，片尾保留它的版权声明',
+    lic_ofl: '字体，可以用在任何作品里',
+    creditNote: '想致谢时可以这样写',
+    creditNeeded: '片尾这样署名',
+  },
 };

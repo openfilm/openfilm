@@ -415,7 +415,7 @@ function PickPack({ sort, onPicked, onClose }: { /** the Publish menu's sort of 
   const [making, setMaking] = React.useState(false);
   return (
     <Shell kind="pick-pack" title={t('publish.titlePack')} onClose={onClose}>
-      {making || !packs.length ? <NewPack onMade={(path) => onPicked([path])} onBack={packs.length ? () => setMaking(false) : null} /> : (
+      {making || !packs.length ? <NewPack sort={sort} onMade={(path) => onPicked([path])} onBack={packs.length ? () => setMaking(false) : null} /> : (
         <section data-publish-pick="pack">
           <h3 className="text-[18px] font-semibold text-[var(--text)]">{t('publish.pickPackTitle')}</h3>
           <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{t('publish.pickPackNote')}</p>
@@ -454,10 +454,10 @@ const PUBLISHABLE_KINDS = OWN_KINDS.filter((k) => k === 'media' || k === 'sticke
  * A new pack made from files of this computer: its name, what kind of things it holds, and its files (dropped here, or
  * picked in the system's window); made in the library (OpenFilm Packs), its files brought in, then published.
  */
-function NewPack({ onMade, onBack }: { onMade: (path: string) => void; onBack: (() => void) | null }) {
+function NewPack({ sort, onMade, onBack }: { /** the sort asked for from Publish ▾ 素材: the kind it starts as */ sort?: string | undefined; onMade: (path: string) => void; onBack: (() => void) | null }) {
   const t = useT();
   const [name, setName] = React.useState('');
-  const [kind, setKind] = React.useState<string>('media');
+  const [kind, setKind] = React.useState<string>(() => (sort && (PUBLISHABLE_KINDS as readonly string[]).includes(sort) ? sort : 'media'));
   const [files, setFiles] = React.useState<File[]>([]);
   const [paths, setPaths] = React.useState<string[]>([]);
   const [over, setOver] = React.useState(false);

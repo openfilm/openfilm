@@ -8,6 +8,10 @@
 .fill > div > video, .fill > div > img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; border-radius: 0; box-shadow: none; }
 .ground { background: radial-gradient(ellipse 70% 80% at 50% 46%, #3a3a3f 0%, #26262a 58%, #1c1c1f 100%); }
 .live { position: absolute; border: 0; color-scheme: normal; pointer-events: none; }
+/* a sticker's live page fades in once it has drawn, its picture held where it will be until then */
+.live { opacity: 0; transition: opacity .2s ease; }
+.live.drawn { opacity: 1; }
+.waiting { position: absolute; pointer-events: none; }
 .count { position: absolute; top: 16px; left: 18px; color: rgba(255, 255, 255, .6); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .arrow { position: absolute; top: 50%; display: grid; width: 44px; height: 44px; place-items: center; transform: translateY(-50%); border-radius: 50%; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .85); transition: background .15s ease; }
 .arrow:hover { background: rgba(255, 255, 255, .16); color: #fff; }

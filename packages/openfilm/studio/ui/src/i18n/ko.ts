@@ -2410,4 +2410,19 @@ export const ko: Words = {
     part: '구간',
     service: '서비스',
   },
+  /* 커뮤니티 소재: 소재 페이지, 소재 하나, 소재 팩 저장 (library/PluginsPane, AssetDetail) */
+  communityAssets: {
+    title: '소재',
+    note: '템플릿, 텍스트, 스티커, 효과, 음악… 라이브러리에 저장하면 편집할 때 바로 쓸 수 있어요. 모두 상업적으로도 무료예요.',
+    kindNote: '커뮤니티의 {kind}, 모두 상업적으로도 무료예요. 저장하면 편집할 때 「소재 › {kind}」에서 바로 써요.',
+    publishCall: '다른 사람도 쓸 만한 {kind}, 만들었나요? 커뮤니티에 공개해 함께 써요.',
+    saved: '「{name}」 저장됨: 편집할 때 「소재 › {kind}」에 있어요',
+    syncNote: '만든 사람이 업데이트하면 라이브러리에 새 버전이 표시돼요.',
+    factKind: '종류',
+    lic_ccby: '어떤 작품에도 쓸 수 있어요. 출처 표시가 필요해요',
+    lic_mit: '어떤 작품에도 쓸 수 있어요. 크레딧에 저작권 표시를 남겨 주세요',
+    lic_ofl: '글꼴: 어떤 작품에도 쓸 수 있어요',
+    creditNote: '크레딧에 쓴다면',
+    creditNeeded: '크레딧에 이렇게 표시하세요',
+  },
 };

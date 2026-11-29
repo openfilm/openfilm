@@ -11,7 +11,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
-import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
+import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, posterUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
 import type { FeatureKind } from '../feature-kinds';
 import { KindIcon } from '../feature-kinds';
@@ -48,15 +48,19 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
   const got = pack ? packIn(pack) : false;
   const by = item.by ?? pack?.by;
   const kind = t(`assetDrawer.cat_${item.cat}`);
-  const license = item.license ?? (pack?.license || t('assetDrawer.licenseFree'));
-  const seconds = item.durationMs ? Math.round(item.durationMs / 100) / 10 : null;
+  const license = item.license ?? pack?.license ?? null;
+  /* a length is said for what plays (a sound, music, a video, a template, an effect, a transition, a text's motion), not
+     for a sticker or a still picture, whose length is only how long it is put on the timeline at first */
+  const plays = item.kind === 'sound' || item.kind === 'group' || item.cat === 'effect' || item.cat === 'transition' || item.kind === 'textmotion'
+    || (item.kind === 'file' && item.media !== 'image') || (item.cat === 'text' && item.kind === 'page');
+  const length = plays && item.durationMs ? clock(item.durationMs) : null;
   /* its details as every work's page lists them (WorkPage SideRows): an icon, its words, what they mean under them */
   const rows = [
-    { key: 'kind', icon: <KindIcon kind={item.cat as FeatureKind} size={16} />, text: kind, ...(pack ? { note: t('assetDrawer.inPackTitle') } : {}) },
-    { key: 'license', icon: Scale, text: license, note: t('work.licenseNote_assets') },
+    { key: 'kind', icon: <KindIcon kind={item.cat as FeatureKind} size={16} />, text: kind, note: t('communityAssets.factKind') },
+    { key: 'license', icon: Scale, text: license ?? t('assetDrawer.licenseFree'), note: licenseNote(license, t) },
     item.w && item.h ? { key: 'size', icon: Ruler, text: `${item.w} × ${item.h}`, note: t('desktopNavigation.libDimensions') } : null,
-    seconds ? { key: 'length', icon: Timer, text: `${seconds}s`, note: t('desktopNavigation.libDuration') } : null,
-    item.credit ? { key: 'credit', icon: Quote, text: item.credit, note: t('assetDrawer.factCredit') } : null,
+    length ? { key: 'length', icon: Timer, text: length, note: t('desktopNavigation.libDuration') } : null,
+    item.credit ? { key: 'credit', icon: Quote, text: item.credit, note: t(license === 'CC-BY-4.0' ? 'communityAssets.creditNeeded' : 'communityAssets.creditNote') } : null,
   ];
   /* reported as the pack it is in, what the Community lists (one of OpenFilm's own is not reported from here) */
   const reportOn = pack && pack.by && !byOpenFilm(pack.by) ? packEntry(pack) : null;
@@ -65,7 +69,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
       <div role="dialog" aria-modal="true" aria-label={name} className={styles.panel}>
         <div className={styles.stage}>
           {items.length > 1 ? <span className={styles.count}>{at + 1} / {items.length}</span> : null}
-          <div className={styles.room}><Stage key={item.id} item={item} lang={lang} live={got} /></div>
+          <div className={styles.room}><Stage key={item.id} item={item} lang={lang} /></div>
           {items.length > 1 ? <>
             <button type="button" className={`${styles.arrow} ${styles.left}`} aria-label={t('assetDrawer.previous')} onClick={() => step(-1)}><ChevronLeft size={22} aria-hidden /></button>
             <button type="button" className={`${styles.arrow} ${styles.right}`} aria-label={t('assetDrawer.next')} onClick={() => step(1)}><ChevronRight size={22} aria-hidden /></button>
@@ -127,8 +131,9 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
  * rest that moves or is a picture fills a 16:9 frame (its preview is a film's picture, drawn on one); a sound, a look
  * (before and after) and a text style as the viewer shows them (components/viewer ItemStage).
  */
-function Stage({ item, lang, live }: { item: LibraryItem; lang: Language; live: boolean }) {
+function Stage({ item, lang }: { item: LibraryItem; lang: Language }) {
   const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
+  const [drawn, setDrawn] = React.useState(false);
   const seen = React.useRef<ResizeObserver | null>(null);
   const measure = React.useCallback((el: HTMLDivElement | null) => {
     seen.current?.disconnect();
@@ -140,13 +145,44 @@ function Stage({ item, lang, live }: { item: LibraryItem; lang: Language; live: 
   }, []);
   const own = item.kind === 'sound' || (item.kind === 'file' && item.media === 'audio') || item.kind === 'look' || item.kind === 'textstyle' || item.id === TEXT_COMPONENT;
   if (own) return <ItemStage item={item} lang={lang} />;
-  if (live && item.cat === 'sticker' && item.kind === 'page' && item.src) {
+  /* a sticker or a text drawn by a page is drawn by that page, sharp and moving, its files fetched as it opens (got or not:
+     Studio fetches a Community thing's files when they are asked for), its picture held in its place until then */
+  if (item.kind === 'page' && item.src && (item.cat === 'sticker' || item.cat === 'text')) {
     const box = size ? libraryBox({ ...item, fit: 0.6, low: false }, size) ?? { x: 0, y: 0, ...size } : null;
     return (
       <div ref={measure} className={`${styles.frame} ${styles.ground}`} data-asset-stage="live">
-        {box ? <iframe title={nameOf(item.name, lang)} src={pageUrl(item)} tabIndex={-1} className={styles.live} style={{ left: box.x, top: box.y, width: box.w, height: box.h }} /> : null}
+        {/* its picture at once, where its page will draw it, until the page has drawn (a second or more the first time) */}
+        {drawn || !box ? null : <Waiting item={item} box={box} />}
+        {box ? <iframe title={nameOf(item.name, lang)} src={pageUrl(item)} tabIndex={-1} onLoad={() => window.setTimeout(() => setDrawn(true), 120)}
+          className={`${styles.live} ${drawn ? styles.drawn : ''}`} style={{ left: box.x, top: box.y, width: box.w, height: box.h }} /> : null}
       </div>
     );
   }
   return <div className={`${styles.frame} ${styles.fill}`} data-asset-stage="preview"><ItemStage item={item} lang={lang} /></div>;
+}
+
+/** A length as a clock says it: 0:03, 1:42. */
+const clock = (ms: number) => { const sec = Math.max(1, Math.round(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+
+/** What a licence lets one do, in a line: every licence the Community takes lets it be used in any work, sold ones too. */
+export function licenseNote(license: string | null | undefined, t: (path: string) => string): string {
+  return license === 'CC-BY-4.0' ? t('communityAssets.lic_ccby') : license === 'MIT' ? t('communityAssets.lic_mit') : license === 'OFL-1.1' ? t('communityAssets.lic_ofl') : t('work.licenseNote_assets');
+}
+
+/**
+ * A sticker's picture while its page loads, where the page will draw it (`box`): its own picture fills the box; a poster
+ * of its page (the page in its 16:9 frame, on a dark ground) is cut to the box and drawn so that what is on it lands
+ * there, its ground giving way to the stage's (lighten), so nothing jumps or changes shade when the page takes over.
+ */
+function Waiting({ item, box }: { item: LibraryItem; box: { x: number; y: number; w: number; h: number } }) {
+  const at = /\/poster\.jpe?g$/.test(item.poster ?? '') ? libraryBox(item, { w: 1600, h: 900 }) : null;
+  const place = { left: box.x, top: box.y, width: box.w, height: box.h };
+  if (!at) return <img src={posterUrl(item)} alt="" aria-hidden className={styles.waiting} style={{ ...place, objectFit: 'contain' }} />;
+  const w = box.w / (at.w / 1600);
+  const h = (w * 9) / 16;
+  return (
+    <span aria-hidden className={styles.waiting} style={{ ...place, overflow: 'hidden', mixBlendMode: 'lighten' }}>
+      <img src={posterUrl(item)} alt="" style={{ position: 'absolute', left: -(at.x / 1600) * w, top: -(at.y / 900) * h, width: w, height: h, maxWidth: 'none' }} />
+    </span>
+  );
 }

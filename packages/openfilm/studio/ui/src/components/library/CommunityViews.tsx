@@ -8,11 +8,11 @@
  */
 import * as React from 'react';
 import { backgroundCss } from '@/lib/profile-backgrounds';
-import { AudioLines, Check, ChevronDown, ChevronRight, Music, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { KindIcon, type FeatureKind } from '../feature-kinds';
 import type { Plugin } from '@/lib/plugins';
-import { libraryUrl, makerName, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
+import { libraryBox, libraryUrl, makerName, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import { AppIcon } from '../AppIcon';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { PLAIN } from '@/lib/plain-picture';
@@ -198,18 +198,101 @@ export const ASSET_GRID: Record<Exclude<AssetShape, 'sound'>, string> = {
   words: 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-3 gap-y-4',
 };
 
+/** A frame's width for its height, as a kind's things are drawn: a sticker square, words 2:1, a moving picture 16:9. */
+export const frameOf = (shape: AssetShape): number => (shape === 'sticker' || shape === 'sound' ? 1 : shape === 'words' ? 2 : 16 / 9);
+
+/**
+ * How a page's poster is drawn in a frame `frame` wide for its height, so that what is on it fills most of the frame. A
+ * page (a sticker, a text template) is drawn in the middle of a 16:9 frame at `fit` of its height (near its foot when
+ * `low`), as Studio places it (lib/library libraryBox), so its poster is mostly the empty frame around a small thing:
+ * drawn as it is, a tile showed a dark picture with a speck in it. Null: the poster is the thing itself (a sticker's own
+ * picture, a pack's emoji), or it is not a page's.
+ */
+export function framedPoster(item: LibraryItem, frame: number): React.CSSProperties | null {
+  if (item.kind !== 'page' || !item.w || !item.h || !/\/poster\.jpe?g$/.test(item.poster ?? '')) return null;
+  const box = libraryBox(item, { w: 1600, h: 900 });
+  if (!box) return null;
+  const bw = box.w / 1600, bh = box.h / 900, cy = (box.y + box.h / 2) / 900;
+  /* the poster's width in the frame's widths: what is on it at most 78% as wide and 66% as tall as the frame, the poster
+     still covering the whole frame */
+  const scale = Math.max(1, 16 / 9 / frame, Math.min(0.78 / bw, (0.66 * 16) / (9 * bh * frame)));
+  const height = scale * (9 / 16) * frame;
+  const top = Math.min(0, Math.max(1 - height, 0.5 - cy * height));
+  return { position: 'absolute', maxWidth: 'none', width: `${scale * 100}%`, height: `${height * 100}%`, left: `${(0.5 - scale / 2) * 100}%`, top: `${top * 100}%` };
+}
+
+/** A pack's own picture, or one of its things', filling its frame as the Community's cards draw one (Picture). */
+export function CoverPicture({ src, cat }: { src: string; cat: string }) {
+  return <Picture key={src} src={src} cat={cat} />;
+}
+
+/** Four of a pack's stickers as a sheet, as an icon site's packs are shown: each whole, on the field's grey. */
+export function StickerSheet({ items, lang }: { items: readonly LibraryItem[]; lang: Lang }) {
+  return (
+    <div aria-hidden className="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-px bg-[var(--border)]" data-sticker-sheet="">
+      {items.slice(0, 4).map((it) => <span key={it.id} className="relative overflow-hidden bg-[var(--bg-field)]"><AssetCover item={it} lang={lang} frame={1} /></span>)}
+    </div>
+  );
+}
+
+/**
+ * A pack's things at the head of its page, each as its kind is seen and whole in its frame: four moving pictures, texts or
+ * covers in 16:9 frames (a frame the page's 16:9 stage cuts in four, so nothing of them is cut off), a sheet of twelve
+ * stickers; its All under them, to its things. In place of a large first picture cut to a near square (titles cut, a
+ * 320 px preview blown up) and four small ones.
+ */
+export function PackSheet({ items, shape, lang, all, onAll }: { items: readonly LibraryItem[]; shape: AssetShape; lang: Lang; all: string; onAll: () => void }) {
+  const stickers = shape === 'sticker';
+  const shown = items.slice(0, stickers ? 12 : 4);
+  return (
+    <div className={`absolute inset-0 grid gap-1.5 p-1.5 ${stickers ? 'grid-cols-4 grid-rows-3' : 'grid-cols-2 grid-rows-2'}`} data-pack-sheet={shape}>
+      {shown.map((it) => (
+        <div key={it.id} className="relative min-h-0 min-w-0 overflow-hidden rounded-[12px] bg-[var(--bg-field)]">
+          <AssetCover item={it} lang={lang} frame={stickers ? 4 / 3 : 16 / 9} />
+        </div>
+      ))}
+      <button type="button" onClick={onAll} data-pack-sheet-all=""
+        className="absolute bottom-4 right-4 z-[2] inline-flex h-8 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,#0c0c0e_70%,transparent)] px-3 text-[12.5px] font-semibold text-white backdrop-blur-[10px] hover:bg-[color-mix(in_srgb,#0c0c0e_86%,transparent)]">
+        {all}<ChevronRight size={14} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A picture filling its frame, as the Community's cards draw one: a quiet shimmer until it is here, then fading in; one
+ * that cannot be had shows its kind's mark (never the browser's broken picture). `style`: drawn where it says, not filling.
+ */
+function Picture({ src, cat, className = 'object-cover', style, idle }: { src: string; cat: string; className?: string; style?: React.CSSProperties | null; idle?: string | undefined }) {
+  const [state, setState] = React.useState<'loading' | 'here' | 'failed'>('loading');
+  if (state === 'failed') return <KindCover cat={cat} />;
+  return (
+    <>
+      {state === 'loading' ? <span aria-hidden data-picture-loading="" className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--text)_6%,var(--bg-field))]" /> : null}
+      <img src={src} alt="" loading="lazy" decoding="async" draggable={false} data-sticker-idle={idle} onLoad={() => setState('here')} onError={() => setState('failed')}
+        className={`absolute ${style ? '' : `inset-0 h-full w-full ${className}`} transition-opacity duration-300 ${state === 'here' ? 'opacity-100' : 'opacity-0'}`} style={style ?? undefined} />
+    </>
+  );
+}
+
 /**
  * One of the library's things as its card in the library draws it: a look on its sample picture, a text style in words
- * of the app's language, a sticker whole, a sound or a piece of music by its mark, the rest by its poster.
+ * of the app's language, a sticker whole, a piece of music by its cover (a sound, or music with none, by a waveform of
+ * its own), a page by its poster drawn large in `frame` (framedPoster), the rest by its poster.
  */
-export function AssetCover({ item, lang }: { item: LibraryItem; lang: Lang }) {
+export function AssetCover({ item, lang, frame }: { item: LibraryItem; lang: Lang; /** the frame it fills, its width for its height */ frame?: number }) {
   const TextStyleSample = usePart('library.textSample');
-  if (item.kind === 'sound') return <GradientCover hue={item.cat === 'music' ? 286 : 200} Icon={item.cat === 'music' ? Music : AudioLines} />;
-  if (item.kind === 'file' && item.media === 'audio') return <GradientCover Icon={AudioLines} />;
-  if (item.kind === 'look') return <img src={item.sample ? libraryUrl(item.sample) : PLAIN} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ filter: item.filter }} />;
+  if (item.kind === 'sound' || (item.kind === 'file' && item.media === 'audio')) {
+    return item.cover ? <Picture key={item.cover} src={libraryUrl(item.cover)} cat={item.cat} /> : <SoundCover cat={item.cat === 'music' ? 'music' : 'sound'} seed={item.id} />;
+  }
+  if (item.kind === 'look') {
+    const src = item.sample ? libraryUrl(item.sample) : PLAIN;
+    return <Picture key={src} src={src} cat={item.cat} style={item.filter ? { inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: item.filter } : null} />;
+  }
   if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) return TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} /> : null;
-  return <img src={posterUrl(item)} alt="" loading="lazy" decoding="async" draggable={false} data-sticker-idle={item.idle}
-    className={`absolute inset-0 h-full w-full ${item.cat === 'sticker' ? 'object-contain p-3' : 'object-cover'}`} />;
+  const src = posterUrl(item);
+  const framed = frame ? framedPoster(item, frame) : null;
+  return <Picture key={src} src={src} cat={item.cat} idle={item.idle} style={framed} className={item.cat === 'sticker' ? 'object-contain p-3' : 'object-cover'} />;
 }
 
 /** A picture for what has none: its mark on a default app tile (components/AppIcon), on the field's grey. */
@@ -221,35 +304,38 @@ export function GradientCover({ Icon }: { hue?: number; Icon: LucideIcon }) {
   );
 }
 
-/** The moving picture of a thing that moves (a template's example, an effect, a transition), else none. */
-const movingOf = (item: LibraryItem): string | null => (item.kind === 'file' ? (item.media === 'video' ? libraryUrl(item.id) : null) : item.kind === 'group' ? templatePreviewUrl(item)
-  : item.cat === 'effect' || item.cat === 'transition' ? previewUrl(item) : null);
+/**
+ * The moving picture of a thing that moves, else none: a template's example, a video, an effect's or a transition's
+ * preview, and a text's or a sticker's drawn by a page (its motion is what tells one from another: a text animation's
+ * poster is the same words for each).
+ */
+export const movingOf = (item: LibraryItem): string | null => (item.kind === 'file' ? (item.media === 'video' ? libraryUrl(item.id) : null) : item.kind === 'group' ? templatePreviewUrl(item)
+  : item.cat === 'effect' || item.cat === 'transition' ? previewUrl(item)
+    : (item.cat === 'text' && (item.kind === 'textmotion' || item.kind === 'page')) || (item.cat === 'sticker' && item.kind === 'page' && !item.still && /\/poster\.jpe?g$/.test(item.poster ?? '')) ? previewUrl(item) : null);
 
 /**
  * One of the library's things in a grid: its picture (moving while pointed at, when it moves), its name and, when
- * someone sent it, whose; its star and its Add on the picture while pointed at (the star stays once starred). A click
- * opens its page.
+ * someone sent it, whose. A click opens its page.
  */
 export function AssetTile({ item, lang, onOpen, maker = true }: { item: LibraryItem; lang: Lang; onOpen: () => void; /** its maker's name under it (not on its pack's own page) */ maker?: boolean }) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = React.useState(false);
+  const [near, setNear] = React.useState(false);
   const [still, setStill] = React.useState(false);
+  const [playing, setPlaying] = React.useState(false);
   const shape = shapeOf(item.cat);
-  /* what moves plays on its own while it is in view (the pack is what is got: nothing to do on a single thing here) */
-  React.useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
-    const watch = new IntersectionObserver(([entry]) => setSeen(Boolean(entry?.isIntersecting)), { rootMargin: '120px' });
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  const moving = seen && !still ? movingOf(item) : null;
+  const frame = frameOf(shape);
+  /* what moves plays while it is pointed at or focused, as stock sites and CapCut's panels preview one. Not every one in
+     view at once: those videos held the connections the posters waited on, and a page of tiles stayed grey */
+  const moving = near && !still ? movingOf(item) : null;
+  const framed = moving ? framedPoster(item, frame) : null;
   const name = nameOf(item.name, lang);
+  const away = () => { setNear(false); setPlaying(false); };
   return (
-    <div ref={ref} {...opener(onOpen)} data-store-card={name} className="group min-w-0 cursor-pointer outline-none">
+    <div {...opener(onOpen)} data-store-card={name} className="group min-w-0 cursor-pointer outline-none"
+      onMouseEnter={() => setNear(true)} onMouseLeave={away} onFocus={() => setNear(true)} onBlur={away}>
       <div className={`relative overflow-hidden rounded-[14px] bg-[var(--bg-field)] ring-1 ring-[var(--border)] transition duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)] group-hover:ring-[var(--border-strong)] group-focus-visible:ring-[var(--accent)] ${shape === 'sticker' ? 'aspect-square' : shape === 'words' ? 'aspect-[2/1]' : 'aspect-video'}`}>
-        <AssetCover item={item} lang={lang} />
-        {moving ? <video key={moving} src={moving} autoPlay muted loop playsInline onError={() => setStill(true)} className="absolute inset-0 h-full w-full object-cover" /> : null}
+        <AssetCover item={item} lang={lang} frame={frame} />
+        {moving ? <video key={moving} src={moving} autoPlay muted loop playsInline onPlaying={() => setPlaying(true)} onError={() => setStill(true)}
+          className={`absolute ${framed ? '' : 'inset-0 h-full w-full object-cover'} transition-opacity duration-200 ${playing ? 'opacity-100' : 'opacity-0'}`} style={framed ?? undefined} /> : null}
       </div>
       <div className={`mt-1.5 truncate text-[13px] text-[var(--text)] ${shape === 'sticker' ? 'text-center text-[12px]' : ''}`}>{name}</div>
       {maker && item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}</div> : null}

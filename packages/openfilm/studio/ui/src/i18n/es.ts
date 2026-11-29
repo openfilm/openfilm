@@ -2416,4 +2416,19 @@ export const es: Words = {
     part: 'Parte',
     service: 'Servicio',
   },
+  /* los recursos de la Comunidad: sus páginas, uno solo, guardar un paquete (library/PluginsPane, AssetDetail) */
+  communityAssets: {
+    title: 'Recursos',
+    note: 'Plantillas, texto, pegatinas, efectos, música… Guárdalos en tu biblioteca y úsalos al editar. Todos gratis, también para uso comercial.',
+    kindNote: '{kind} de la Comunidad, todos gratis para uso comercial. Guardados, están en Recursos › {kind} al editar.',
+    publishCall: '¿Hiciste {kind} que otros podrían usar? Publícalos en la Comunidad.',
+    saved: 'Guardado {name}: al editar, está en Recursos › {kind}',
+    syncNote: 'Cuando su autor lo actualice, tu biblioteca avisará de la nueva versión.',
+    factKind: 'Tipo',
+    lic_ccby: 'Úsalo en cualquier obra, citando a su autor',
+    lic_mit: 'Úsalo en cualquier obra; deja su aviso de copyright en los créditos',
+    lic_ofl: 'Una fuente: úsala en cualquier obra',
+    creditNote: 'Cómo citarlo, si lo haces',
+    creditNeeded: 'Cítalo así',
+  },
 };

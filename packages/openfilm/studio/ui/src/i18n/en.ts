@@ -2443,4 +2443,19 @@ export const en = {
     part: 'Part',
     service: 'Service',
   },
+  /* the Community's assets: their pages, a thing on its own, saving a pack (library/PluginsPane, AssetDetail) */
+  communityAssets: {
+    title: 'Assets',
+    note: 'Templates, text, stickers, effects, music… Save them to your Library and use them while you edit. All free, commercial use included.',
+    kindNote: 'The Community’s {kind}, all free for commercial use. Saved, they are in Assets › {kind} while you edit.',
+    publishCall: 'Made {kind} others could use? Publish them to the Community.',
+    saved: 'Saved {name}: while you edit, it is in Assets › {kind}',
+    syncNote: 'When its maker updates it, your Library says there is a new version.',
+    factKind: 'Kind',
+    lic_ccby: 'Use it in any work, crediting its maker',
+    lic_mit: 'Use it in any work; keep its copyright line in your credits',
+    lic_ofl: 'A font: use it in any work',
+    creditNote: 'How to credit it, if you do',
+    creditNeeded: 'Credit it like this',
+  },
 };

@@ -87,11 +87,13 @@ import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
-import { compactCount, MakerPicture, MediaGallery, MediaStage, PackMosaic, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './WorkPage';
+import { compactCount, MakerPicture, MediaGallery, MediaStage, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './WorkPage';
 import { workUrl } from '@/lib/work-links';
 import { CommentsSection, SaidIn } from './CommunitySocial';
 import { wordIn } from '@/lib/community-words';
-import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackSheet, PackTile, packGrid, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { licenseNote } from './AssetDetail';
+import { Toast, useToast } from '../Toast';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
 export function usePluginWords() {
@@ -236,9 +238,15 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* the community's packs and things added to the library; OpenFilm's own are in it unless taken out of the drawer */
   const added = useLibraryAdded();
   const packIn = (p: LibraryPack) => added.includes(p.id);
-  /* a pack got: in the library under 社区, media too (kept in 我的 as well only when the person says so, from the drawer) */
+  /* a pack saved into the Library: said at the window's foot, with where it is used now and the way to it (Saved, and
+     nothing else, was all the button said before) */
+  const savedNote = useToast();
   const addPack = (p: LibraryPack) => {
     setAdded(p.id, true); seePackVersion(p);
+    const cat: string = p.cats[0] ?? '';
+    const where = seeInLibraryOf(p);
+    savedNote.show(t('communityAssets.saved').replace('{name}', nameOf(p.name, lang)).replace('{kind}', cat === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${cat}`)),
+      where ? { label: t('desktopNavigation.libSeeInLibrary'), run: where } : undefined);
   };
   /* a thing alone got: in the library under 社区 */
   /* a pack taken out of the library: let go (media saved into a folder of the person's stay theirs) */
@@ -640,13 +648,13 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       onOpen={() => open(`${PACK_PAGE}${p.id}`)} onAdd={() => addPack(p)} />
   );
   /* one of the library's things large over the page: what to do with it is its pack's, got whole */
-  const lightbox = preview ? (
+  const lightbox = <>{preview ? (
     <AssetDetail items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
       packOf={(it) => packOf(library, it)} packIn={packIn} packCover={(p) => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />}
       onGetPack={addPack} onPack={(p) => { setPreview(null); open(`${PACK_PAGE}${p.id}`); }}
       onAuthor={(who) => { setPreview(null); showPluginsLine(`author:${who.toLowerCase()}`); }}
-      {...(studioHost?.conversations ? { onSeeInLibrary: (p: LibraryPack) => { setPreview(null); closePlugins(); sideHistory.open({ page: 'library', place: (p.cats[0] as string) === 'media' ? `cat:media:${p.group}` : `cat:${p.cats[0]}:${p.group}`, at: '' }); } } : {})} />
-  ) : null;
+      {...(studioHost?.conversations ? { onSeeInLibrary: (p: LibraryPack) => { setPreview(null); seeInLibraryOf(p)?.(); } } : {})} />
+  ) : null}<Toast toast={savedNote.current} /></>;
   /* the Community's packs of a kind (none: of every kind); a thing listed alone is among the things, not here */
   const packsOf = (kind: FeatureKind | null) => (library?.packs ?? [])
     .filter((p) => !p.retired && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
@@ -1283,7 +1291,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     /* the home: every kind a card of its own, then the packs of each kind that has some */
     const rows = kinds.map((k) => ({ k, packs: packsOf(k) })).filter((x) => x.packs.length);
     return (
-      <PluginsPage key={line} title={t('assetDrawer.tab_assets')} note={q ? undefined : t('assetDrawer.note_assets')}>
+      <PluginsPage key={line} title={t('communityAssets.title')} note={q ? undefined : t('communityAssets.note')}>
         {status}
         {q ? null : (
           <div className="mb-12 grid grid-cols-1 gap-3 min-[720px]:grid-cols-2 min-[1040px]:grid-cols-3" data-store-kinds="">
@@ -1301,14 +1309,14 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           </StoreSection>
         ))}
         {q && !rows.length ? <Empty text={t('assetDrawer.noSkillsFound')} /> : null}
-        {q ? null : publishCall(t('assetDrawer.kindNone').replaceAll('{kind}', t('assetDrawer.tab_assets')))}
+        {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', t('communityAssets.title')))}
         {lightbox}
       </PluginsPage>
     );
   }
   const packs = packsOf(kind);
   return (
-    <PluginsPage key={line} title={kindName(kind)} note={q ? undefined : t('assetDrawer.note_kindAsset').replaceAll('{kind}', kindName(kind))}>
+    <PluginsPage key={line} title={kindName(kind)} note={q ? undefined : t('communityAssets.kindNote').replaceAll('{kind}', kindName(kind))}>
       {status}
       {packs.length ? (
         <StoreSection title={kindPacks(kind)} note={t('assetDrawer.kindPacksCount').replace('{n}', packs.length.toLocaleString()).replaceAll('{kind}', kindName(kind))}>
@@ -1324,7 +1332,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             <StoreSection title={t('assetDrawer.allItems')} badge={<SoonPill />} note={t('assetDrawer.kindPlaceholder').replaceAll('{kind}', kindName(kind))}>
               <GhostThings kind={kind} count={shapeOf(kind) === 'sound' ? 8 : shapeOf(kind) === 'sticker' ? 14 : 8} />
             </StoreSection>
-            {publishCall(t('assetDrawer.kindNone').replaceAll('{kind}', kindName(kind)))}
+            {publishCall(t('communityAssets.publishCall').replaceAll('{kind}', kindName(kind)))}
           </>
         )}
       {lightbox}
@@ -1504,7 +1512,7 @@ function AgentLine({ title, detail, control }: { title: string; detail: string; 
 }
 
 /* the library's kinds in the desktop's Community page, as its 素材 menu lists them: pictures, then sounds */
-const IN_PAGE_KINDS: readonly FeatureKind[] = ['template', 'text', 'sticker', 'effect', 'transition', 'filter', 'media', 'music', 'sound'];
+const IN_PAGE_KINDS: readonly FeatureKind[] = ['template', 'media', 'sticker', 'text', 'effect', 'transition', 'filter', 'music', 'sound'];
 
 /** Nothing to list: a word under the title, and where to go instead. */
 function Empty({ text, action }: { text: string; action?: { label: string; run: () => void } | undefined }) {
@@ -1624,13 +1632,27 @@ function seenPackVersion(pack: LibraryPack): number {
   return pack.version ?? 0;
 }
 
-/** A pack's picture: its own, else its first thing's. */
+/** Where a saved pack is on the Library page (its kind's place, the pack picked), as the way there; none outside the desktop. */
+function seeInLibraryOf(pack: LibraryPack): (() => void) | null {
+  const cat = pack.cats[0] as string | undefined;
+  if (!studioHost?.conversations || !cat) return null;
+  return () => { closePlugins(); sideHistory.open({ page: 'library', place: cat === 'media' ? `cat:media:${pack.group}` : `cat:${cat}:${pack.group}`, at: '' }); };
+}
+
+/** A pack's picture: its own, a sheet of its stickers, else its first thing's. */
 export function PackCover({ pack, first, lang }: { pack: LibraryPack; first: LibraryItem | undefined; lang: ReturnType<typeof useLanguage> }) {
-  if (pack.cover) return <img src={libraryUrl(pack.cover)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
-  if (first?.cover) return <img src={libraryUrl(first.cover)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
+  const library = useLibraryIndex();
+  const cat = pack.cats[0] ?? first?.cat ?? 'sound';
+  if (pack.cover) return <CoverPicture src={libraryUrl(pack.cover)} cat={cat} />;
+  /* stickers as a sheet of four of them, as an icon site's packs are shown (one alone read as a picture of one) */
+  if (cat === 'sticker') {
+    const some = packItems(library, pack).slice(0, 4);
+    if (some.length === 4) return <StickerSheet items={some} lang={lang} />;
+  }
+  if (first?.cover) return <CoverPicture src={libraryUrl(first.cover)} cat={cat} />;
   /* sounds and music, or nothing to show: its kind's own cover */
-  if (!first || first.kind === 'sound' || (first.kind === 'file' && first.media === 'audio')) return <KindCover cat={pack.cats[0] ?? first?.cat ?? 'sound'} seed={pack.id} />;
-  return <AssetCover item={first} lang={lang} />;
+  if (!first || first.kind === 'sound' || (first.kind === 'file' && first.media === 'audio')) return <KindCover cat={cat} seed={pack.id} />;
+  return <AssetCover item={first} lang={lang} frame={shapeOf(cat) === 'sticker' ? 1 : 16 / 9} />;
 }
 
 /* how many of a pack's things a page of it shows: small squares more, a list of sounds fewer */
@@ -1705,7 +1727,7 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
   const [tab, setTab] = React.useState<'items' | 'comments'>('items');
   const [reporting, setReporting] = React.useState(false);
   const tabsAt = React.useRef<HTMLDivElement>(null);
-  const seeInLibrary = studioHost?.conversations && pack.cats[0] ? () => { closePlugins(); sideHistory.open({ page: 'library', place: (pack.cats[0] as string) === 'media' ? `cat:media:${pack.group}` : `cat:${pack.cats[0]}:${pack.group}`, at: '' }); } : null;
+  const seeInLibrary = seeInLibraryOf(pack);
   /* what to do: get it into the Library; once there, see it there, and its update */
   const main = !here ? <WorkButton onClick={onAdd}>{t('assetDrawer.get')}</WorkButton>
     : newer ? <WorkButton onClick={onUpdate}><RefreshCw size={14} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</WorkButton>
@@ -1731,10 +1753,10 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
         ],
         maker: <WorkMaker name={pack.by ?? 'openfilm'} mark={<MakerMark name={pack.by ?? 'openfilm'} size={24} />} {...(onAuthor ? { onOpen: onAuthor } : {})} />,
         actions: <>{main}{entry && !own ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
-        status: here ? (own ? t('ownWork.yours') : t('assetDrawer.packSyncNote')) : undefined,
+        status: here && own ? t('ownWork.yours') : undefined,
         notice: pack.about ? <p className="max-w-[760px] text-[15px] leading-[1.7] text-[var(--text)]"><SaidIn words={pack.words} field="about" text={pack.about} /></p> : undefined,
       }}
-      media={<MediaStage><PackMosaic pictures={items.slice(0, 5).map((it) => <AssetCover key={it.id} item={it} lang={lang} />)} all={t('work.allItems').replace('{n}', items.length.toLocaleString())} onAll={toItems} /></MediaStage>}
+      media={<MediaStage ratio="16 / 9"><PackSheet items={items} shape={shape} lang={lang} all={t('work.allItems').replace('{n}', items.length.toLocaleString())} onAll={toItems} /></MediaStage>}
       bar={<>{main}{entry && !own ? <WorkSocial entry={entry} compact /> : null}</>}
       tabs={<div ref={tabsAt}><WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, ...(entry ? [{ id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }] : [])]} at={tab} onAt={setTab} /></div>}
       side={
@@ -1742,9 +1764,9 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
           <SideBlock title={t('work.details')} data="details">
             <SideRows rows={[
               { key: 'kind', icon: Boxes, text: kinds, note: t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString()) },
-              { key: 'license', icon: Scale, text: pack.license ?? t('assetDrawer.licenseFree'), note: t('work.licenseNote_assets') },
               pack.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${pack.version}` } : null,
-              here ? { key: 'here', icon: Check, text: t('assetDrawer.stateGot'), note: t('assetDrawer.packSyncNote') } : null,
+              { key: 'license', icon: Scale, text: pack.license ?? t('assetDrawer.licenseFree'), note: licenseNote(pack.license, t) },
+              here ? { key: 'here', icon: Check, text: t('assetDrawer.stateGot'), note: t('communityAssets.syncNote') } : null,
             ]} />
           </SideBlock>
           {entry ? <SideBlock title={t('work.share')} data="share"><ShareRow url={workUrl(entry)} title={name} /></SideBlock> : null}
