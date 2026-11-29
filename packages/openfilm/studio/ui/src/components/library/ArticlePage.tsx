@@ -321,6 +321,8 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
 
   return (
     <div className={styles.page} data-community-scroll="" data-community-article={`${owner}/${name}`}>
+      {/* its cover: the top of the page behind its head, as a Notion page's cover is, not the start of its words */}
+      <div className={styles.backdrop} aria-hidden data-article-backdrop=""><img src={tutorialsApi.cover({ owner, name })} alt="" /></div>
       <div className={styles.column}>
         <header className={styles.head}>
           <p className={styles.kicker}>
@@ -368,20 +370,21 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
           </div>
         </header>
 
-        <figure className={styles.cover} data-article-film={film?.id ?? ''}>
-          <div className={styles.coverFrame}>
-            {film?.video ? <video src={film.video} poster={film.poster ?? undefined} controls playsInline preload="metadata" />
-              : <img src={film?.poster ?? tutorialsApi.cover({ owner, name })} alt="" />}
-          </div>
-          {film ? (
+        {/* the film it goes with, when it has one: what it is about, before its words */}
+        {film ? (
+          <figure className={styles.cover} data-article-film={film.id}>
+            <div className={styles.coverFrame}>
+              {film.video ? <video src={film.video} poster={film.poster ?? undefined} controls playsInline preload="metadata" />
+                : <img src={film.poster ?? tutorialsApi.cover({ owner, name })} alt="" />}
+            </div>
             <figcaption className={styles.caption}>
               <button type="button" className={styles.filmLink} onClick={() => openExample(film.id)}>
                 <Film size={14} aria-hidden />{t('articles.filmCaption').replace('{title}', film.title)}{lengthOf(film.duration) ? ` · ${lengthOf(film.duration)}` : ''}
               </button>
               {openFilmProject ? <button type="button" className={styles.project} onClick={openFilmProject} data-article-project=""><FolderOpen size={14} aria-hidden />{t('articles.openProject')}</button> : null}
             </figcaption>
-          ) : null}
-        </figure>
+          </figure>
+        ) : null}
 
         <div className={styles.reading} data-article-steps={doc?.steps || undefined}
           style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>

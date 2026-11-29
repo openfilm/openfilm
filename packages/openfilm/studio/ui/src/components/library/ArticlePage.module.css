@@ -1,10 +1,17 @@
 /* An article as it is read (library/ArticlePage), set as Linear's and Vercel's blogs set theirs (measured): one
-   column 740 wide for the head and the words, its cover or film wider (960), the contents in the right margin
-   (168, held as the page scrolls) only when the window has room for them. In the window's own shades; the cover,
-   the pictures and an article's own blocks carry the colour. */
+   column 740 wide for the head and the words, its cover across the top of the page behind its head (as a Notion
+   page's cover), a film it goes with wider (960), the contents in the right margin (168, held as the page scrolls)
+   only when the window has room for them. In the window's own shades; the cover, the pictures and an article's own
+   blocks carry the colour. */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
 .column { width: 100%; max-width: 1300px; margin: 0 auto; padding: 56px 40px 104px; display: flex; flex-direction: column; align-items: center; }
+
+/* ---- its cover: the page's top, edge to edge, fading into the page; the head starts over its faded foot */
+.backdrop { position: relative; height: clamp(200px, 30vh, 340px); overflow: hidden; background: var(--bg-field); }
+.backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 42%, color-mix(in srgb, var(--bg-panel) 62%, transparent) 76%, var(--bg-panel) 100%); }
+.backdrop + .column { position: relative; margin-top: -88px; }
 
 /* ---- the head: one line of what it is, the title, what it is about, whose with what people do with it */
 .head { width: 100%; max-width: 740px; }
@@ -31,7 +38,7 @@
 .act.liked, .bigLike.liked { color: #ff5c76; }
 .act.saved { color: var(--accent); }
 
-/* ---- its cover, or the film it goes with, wider than the words; what it is and its project under it */
+/* ---- the film it goes with, wider than the words; what it is and its project under it */
 .cover { width: 100%; max-width: 960px; margin: 40px 0 0; }
 .coverFrame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: #000; box-shadow: 0 0 0 1px var(--border), 0 32px 72px -40px rgb(0 0 0 / .75); }
 .coverFrame video, .coverFrame img { position: absolute; inset: 0; width: 100%; height: 100%; }

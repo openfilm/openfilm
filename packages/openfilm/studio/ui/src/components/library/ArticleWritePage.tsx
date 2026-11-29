@@ -151,7 +151,7 @@ export function ArticleWritePage() {
   /* with none chosen, the one it will be published with: its own, from its title */
   const ownKey = React.useDeferredValue(w.name ?? w.title.trim());
   const own = React.useMemo(() => ownCover(ownKey), [ownKey]);
-  const ownPicture = React.useMemo(() => (w.cover ? null : coverThumb(own.id, own.seed, preview ? 960 : 320)), [w.cover, own, preview]);
+  const ownPicture = React.useMemo(() => (w.cover ? null : coverThumb(own.id, own.seed, preview ? 1600 : 320)), [w.cover, own, preview]);
 
   const runImport = () => {
     const input = document.createElement('input');
@@ -228,20 +228,23 @@ export function ArticleWritePage() {
       </div>
 
       <div className={`${styles.sheet} ${panel ? styles.withPanel : ''}`}>
+        <div className={styles.main}>
+        {/* its cover: across the top of the page behind its head, as it will be read (ArticlePage) and as Notion's is */}
+        {w.cover ? (
+          <figure className={styles.cover} data-no-marquee="">
+            <img src={draftMediaUrl(w.cover)} alt="" />
+            {!preview ? (
+              <span className={styles.coverTools} data-open={coverAt ? '' : undefined}>
+                <button type="button" onClick={openCovers} disabled={coverBusy} data-cover-change="">{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.changeCover')}</button>
+                <button type="button" onClick={() => set({ cover: null, coverStyle: null })} aria-label={t('articleEditor.removeCover')} title={t('articleEditor.removeCover')}><Trash2 size={14} aria-hidden /></button>
+              </span>
+            ) : null}
+          </figure>
+        ) : preview && ownPicture ? (
+          <figure className={styles.cover} data-own-cover="" data-no-marquee=""><img src={ownPicture} alt="" /></figure>
+        ) : null}
         <div className={styles.column}>
-          {w.cover ? (
-            <figure className={styles.cover}>
-              <img src={draftMediaUrl(w.cover)} alt="" />
-              {!preview ? (
-                <span className={styles.coverTools} data-open={coverAt ? '' : undefined}>
-                  <button type="button" onClick={openCovers} disabled={coverBusy} data-cover-change="">{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.changeCover')}</button>
-                  <button type="button" onClick={() => set({ cover: null, coverStyle: null })} aria-label={t('articleEditor.removeCover')} title={t('articleEditor.removeCover')}><Trash2 size={14} aria-hidden /></button>
-                </span>
-              ) : null}
-            </figure>
-          ) : preview && ownPicture ? (
-            <figure className={styles.cover} data-own-cover=""><img src={ownPicture} alt="" /></figure>
-          ) : !preview ? (
+          {!w.cover && !preview ? (
             <button type="button" className={styles.addCover} onClick={() => putDefault(randomGradient())} disabled={coverBusy} data-cover-add="">{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.addCover')}</button>
           ) : null}
           <header className={styles.head}>
@@ -264,6 +267,7 @@ export function ArticleWritePage() {
                 onChange={(blocks) => set({ blocks })} uploadFile={upload} resolveFileUrl={resolve} onEditor={(ed) => { editor.current = ed; }} />
             </React.Suspense>
           </div>
+        </div>
         </div>
 
         {panel ? (
