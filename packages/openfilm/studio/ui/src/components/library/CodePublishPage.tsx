@@ -19,6 +19,7 @@ import { usePublicMaker } from '@/lib/community-profiles';
 import { showPluginsLine, showPluginsPage } from '@/lib/plugins-window';
 import { isPlugin } from '@/lib/project-plugins';
 import { makerName } from '@/lib/library';
+import { compareVersions } from '@/lib/whats-new';
 import { SkillMark, useSkillWords } from '../SkillPage';
 import { AppIcon } from '../AppIcon';
 import { useSaid, useSharing, useWho } from './CommunityShare';
@@ -58,9 +59,15 @@ export function CodePublishPage({ uid }: { uid: string }) {
 
   /* the person's own plugin or skill, as Studio lists it (undefined: still asked; null: there is none of that name) */
   const [skill, setSkill] = React.useState<SkillEntry | null | undefined>(undefined);
+  /* Discover's, to find the one the Community lists under the person's name, of its name: sharing it again is its next version */
+  const [offered, setOffered] = React.useState<SkillEntry[]>([]);
   React.useEffect(() => {
     let live = true;
-    void sourcesApi.skills(null).then((list) => { if (live) setSkill(list.find((k) => k.uid === uid && k.source === 'mine') ?? null); }, () => { if (live) setSkill(null); });
+    void sourcesApi.skills(null).then((list) => {
+      if (!live) return;
+      setSkill(list.find((k) => k.uid === uid && k.source === 'mine') ?? null);
+      setOffered(list.filter((k) => k.source === 'official' && !k.core));
+    }, () => { if (live) setSkill(null); });
     return () => { live = false; };
   }, [uid]);
   /* the Community's checks of its folder, made again when asked (the person had its folder changed meanwhile) */
@@ -126,12 +133,20 @@ export function CodePublishPage({ uid }: { uid: string }) {
   const plugin = found ? found.kind === 'workbench' : skill ? isPlugin(skill) : false;
   const high = found?.findings.filter((f) => f.severity === 'high') ?? [];
   const signedIn = Boolean(you.who?.signedIn);
+  /* the one the Community lists now, under the person's name (none: this is its first version) */
+  const listed = me && skill ? offered.find((k) => k.uid === `${me}/${skill.name}`) ?? null : null;
+  const version = found?.version ?? skill?.version ?? null;
   const checks: Array<{ ok: boolean; text: string }> = [
     { ok: Boolean(signedIn && me), text: t(signedIn ? (me ? 'articleEditor.checkYou' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
     { ok: d.title.trim().length > 0, text: t('publish.checkTitle') },
     { ok: d.about.trim().length >= 10 && d.about.trim().length <= 300, text: t('publish.checkAbout') },
     { ok: Boolean(found) && !found?.missing.length, text: t('codePublish.checkFiles') },
     { ok: Boolean(found) && !high.length, text: t('codePublish.checkSafe') },
+    /* its next version: said what changed in (people read it before they update), and numbered above the one listed */
+    ...(listed ? [
+      { ok: d.notes.trim().length > 0, text: t('codePublish.checkNotes') },
+      { ok: Boolean(version && listed.version && compareVersions(version, listed.version) > 0), text: t('codePublish.checkNewer').replace('{version}', listed.version ?? '') },
+    ] : []),
   ];
   const ready = checks.every((c) => c.ok);
   const signIn = () => askSignIn('publish', { then: () => { you.read(); setPanel(true); } });
@@ -150,7 +165,7 @@ export function CodePublishPage({ uid }: { uid: string }) {
       <div className={page.page} data-community-scroll="" data-code-publish={uid}>
         <div className={styles.column}>
           <div className={styles.banner} data-code-review="">
-            <b>{t('filmPublish.review')}</b><span>{t('codePublish.reviewText')}</span>
+            <b>{t('filmPublish.review')}</b><span>{t(listed ? 'codePublish.reviewTextUpdate' : 'codePublish.reviewText')}</span>
             <button type="button" onClick={() => showPluginsPage(uid)}>{t('codePublish.seePage')}</button>
             <button type="button" onClick={() => showPluginsLine('publish')}>{t('studio.works')}</button>
           </div>
@@ -289,8 +304,9 @@ export function CodePublishPage({ uid }: { uid: string }) {
             <div className={page.field}><span>{t('codePublish.kind')}</span>
               <p className={styles.fact}>{t(plugin ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill')}{found?.version ? <em>v{found.version}</em> : null}</p>
               <small className={styles.factNote}>{t('codePublish.kindNote')}</small></div>
-            <label className={page.field}><span>{t('publish.notes')}</span>
-              <input value={d.notes} onChange={(e) => set({ notes: e.target.value })} placeholder={t('publish.notesHint')} maxLength={500} /></label>
+            {/* what changed: asked for when this is its next version (the Community refuses one without), else not shown as needed */}
+            <label className={page.field}><span>{t(listed ? 'codePublish.notesUpdate' : 'publish.notes')}</span>
+              <input value={d.notes} onChange={(e) => set({ notes: e.target.value })} placeholder={t(listed ? 'codePublish.notesUpdateHint' : 'publish.notesHint')} maxLength={500} data-code-publish-notes="" /></label>
             <div className={page.field}><span>{t('articleEditor.checks')}</span>
               <ul className={page.checks}>{checks.map((c) => <li key={c.text} data-ok={c.ok || undefined}>{c.ok ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}{c.text}</li>)}</ul>
               {found?.scripts ? <small className={styles.factNote}>{t('codePublish.scriptsNote')}</small> : null}</div>
