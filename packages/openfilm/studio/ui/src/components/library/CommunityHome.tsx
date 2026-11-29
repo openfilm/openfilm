@@ -9,23 +9,22 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Newspaper, Paintbrush, Pause, Play, Plus, Puzzle, Shapes, Share2, Sparkles, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
-import { TUTORIALS, guideBySub, guideFromLink, guideSub, readGuide, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
-import { GuidePage } from './GuidePage';
-import { workUrl } from '@/lib/work-links';
+import { articleEntry, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { ArticlePage } from './ArticlePage';
+import { ArticleCard, ArticleRow, ArticlesPage } from './ArticlesPage';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
-import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
+import type { Example } from '@/lib/project-sources';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { cached, readCached, setCached } from '@/lib/community-cache';
-import { SaidIn } from './CommunitySocial';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -156,42 +155,6 @@ export function FilmCard({ film, kind, onOpen }: { film: Example; kind: string; 
   );
 }
 
-/* each tutorial's mark on its picture */
-const TUTORIAL_ICON: Record<Tutorial['id'], LucideIcon> = { quickstart: Rocket, intro: Clapperboard, studio: Film, manual: Bot, cli: SquareTerminal, sharing: Share2, skills: PenLine };
-
-/** An official guide's picture: its mark on a stage of its colour, its number in the corner (filling where it is put). */
-export function TutorialArt({ tutorial }: { tutorial: Tutorial }) {
-  const Icon = TUTORIAL_ICON[tutorial.id];
-  return (
-    <span className={styles.cover} style={{ '--accent': tutorial.accent } as React.CSSProperties} aria-hidden data-guide-art="">
-      <span className={styles.coverRings} />
-      <span className={styles.coverTile}><Icon size={28} strokeWidth={1.8} /></span>
-      <span className={styles.coverNum}>{String(TUTORIALS.indexOf(tutorial) + 1).padStart(2, '0')}</span>
-    </span>
-  );
-}
-
-/** An official guide entry that opens in the Community reader. */
-export function TutorialCard({ tutorial }: { tutorial: Tutorial }) {
-  const t = useT();
-  const body = (
-    <>
-      <span className={styles.tutorialFrame}><TutorialArt tutorial={tutorial} /></span>
-      <span className={styles.caption}>
-        <span className={styles.title}>{t(`communityHome.tutorial_${tutorial.id}_title`)}</span>
-        <span className={styles.meta}>
-          <span className={styles.level}>{t(tutorial.level === 'start' ? 'communityHome.levelStart' : 'communityHome.levelAdvanced')}</span>
-          <span>{t('communityHome.tutorialKind')}</span>
-        </span>
-      </span>
-    </>
-  );
-  return (
-    <button type="button" className={styles.tutorial} onClick={() => showPluginsLine('tutorials', guideSub(tutorial.id))}
-      data-community-tutorial={tutorial.id}>{body}</button>
-  );
-}
-
 /** Someone who shares their work: their mark large, their name, how many things of theirs are here, the way to them. */
 export function CreatorCard({ name, count, onOpen }: { name: string; count: number; onOpen: () => void }) {
   const t = useT();
@@ -304,12 +267,8 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
         {/* plugins of every kind (editors, connectors, service providers, models) and skills: rows, as Figma lists them */}
         {plugins.length ? <Shelf title={t('assetDrawer.tab_plugins')} note={t('communityHome.pluginsNote')} all={onPlugins}><div className={styles.gridRows}>{plugins}</div></Shelf> : null}
         {skills.length ? <Shelf title={t('assetDrawer.tab_skills')} note={t('communityHome.skillsNote')} all={onSkills}><div className={styles.gridRows}>{skills}</div></Shelf> : null}
-        {/* OpenFilm's guides: one row of them (the Tutorials place has all) */}
-        {!searching ? (
-          <Shelf title={t('communityHome.tutorials')} note={t('communityHome.tutorialsShort')} all={onTutorials}>
-            <div className={styles.gridTutorialsRow}>{TUTORIALS.slice(0, 4).map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
-          </Shelf>
-        ) : null}
+        {/* the Community's articles: one row of them (the Articles place has all) */}
+        {!searching ? <HomeArticles onAll={onTutorials} /> : null}
         {packs.length ? <Shelf title={t('communityHome.assets')} note={t('communityHome.assetsNote')} all={onPacks}><div className={styles.gridCards}>{packs}</div></Shelf> : null}
         {results}
         {!searching ? (
@@ -330,138 +289,33 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
   );
 }
 
-/** Official guides and existing links to community-authored documents share this route. */
-export function TutorialsPage() {
+/** The home's row of articles: the most liked, newest first among equals, four across (library/ArticlesPage's cards). */
+function HomeArticles({ onAll }: { onAll: () => void }) {
   const t = useT();
-  const win = usePluginsWindow();
-  const sub = win.line === 'tutorials' ? win.sub : null;
-  const guide = guideBySub(sub);
-  const asked = guide ? null : sub;
-  const [docs, setDocs] = React.useState<CommunityTutorial[] | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    void tutorialsApi.list().then((list) => { if (live) setDocs(list); }, () => { if (live) setDocs([]); });
-    return () => { live = false; };
-  }, []);
-  if (guide) return <GuideReader key={guide.id} guide={guide} />;
-  const open = asked && docs ? docs.find((d) => `${d.owner}/${d.name}` === asked) ?? null : null;
-  if (open) return <TutorialReader key={asked} tutorial={open} />;
-  /* the notes asked for, being found: nothing shown for that moment rather than the guides */
-  if (asked && docs === null) return <div className={styles.page} data-community-scroll="" />;
+  const social = useSocial();
+  const { articles } = useArticles();
+  if (!articles?.length) return null;
+  const likes = (a: CommunityTutorial) => social.counts[articleEntry(a)]?.likes ?? 0;
+  const shown = [...articles].sort((a, b) => likes(b) - likes(a) || (b.at ?? '').localeCompare(a.at ?? '')).slice(0, 4);
   return (
-    <div className={styles.page} data-community-scroll="" data-community-tutorials="">
-      <div className={styles.column}>
-        <CommunityPageHead title={t('communityHome.tutorials')} note={t('communityHome.tutorialsNote')} />
-        <div className={styles.gridTutorialsWide}>
-          {TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}
-          {docs?.filter(tutorial => !tutorial.film).map(tutorial => {
-            const id = `${tutorial.owner}/${tutorial.name}`;
-            return (
-              <button type="button" key={id} className={styles.tutorial} onClick={() => showPluginsLine('tutorials', id)}>
-                <span className={styles.tutorialFrame}><img className={styles.guideThumbnail} src={tutorialsApi.cover(tutorial)} alt="" loading="lazy" /></span>
-                <span className={styles.caption}>
-                  <span className={styles.title}><SaidIn words={tutorial.words} field="title" text={tutorial.title} /></span>
-                  <span className={styles.meta}><Byline owner={tutorial.owner} /></span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function introFilm(catalog: readonly Example[] | null) {
-  return catalog?.find(item => item.id === 'openfilm-intro' || item.id.endsWith('.openfilm-intro')) ?? null;
-}
-
-/* the languages openfilm.dev's guides are written in besides English, by its own folder names */
-const GUIDE_SITE: Partial<Record<string, string>> = { 'zh-CN': 'zh', ja: 'ja', ko: 'ko', es: 'es' };
-
-/** One of OpenFilm's own guides, read in the app (library/GuidePage): the film it makes, its steps, the guides around it. */
-function GuideReader({ guide }: { guide: Tutorial }) {
-  const t = useT();
-  const language = useLanguage();
-  const [read, setRead] = React.useState<Awaited<ReturnType<typeof readGuide>> | 'failed' | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    setRead(null);
-    void readGuide(guide, language).then(
-      result => { if (live) setRead(result); },
-      () => { if (live) setRead('failed'); },
-    );
-    return () => { live = false; };
-  }, [guide, language]);
-  /* the film it makes: OpenFilm's introduction for the first guide */
-  const [film, setFilm] = React.useState(() => (guide.id === 'intro' ? introFilm(seenExamples()) : null));
-  React.useEffect(() => {
-    if (guide.id !== 'intro' || film) return undefined;
-    let live = true;
-    void sourcesApi.examples().then(list => { if (live) setFilm(introFilm(list)); });
-    return () => { live = false; };
-  }, [guide.id, film]);
-  const at = TUTORIALS.indexOf(guide);
-  const neighbour = (other: Tutorial | undefined) => other ? {
-    title: t(`communityHome.tutorial_${other.id}_title`), picture: <TutorialArt tutorial={other} />,
-    onOpen: () => showPluginsLine('tutorials', guideSub(other.id)),
-  } : null;
-  const site = GUIDE_SITE[language];
-  return (
-    <GuidePage key={guide.id} id={guide.id} kind={t('guidePage.kind')} level={t(guide.level === 'start' ? 'communityHome.levelStart' : 'communityHome.levelAdvanced')}
-      title={t(`communityHome.tutorial_${guide.id}_title`)} lede={t(`guidePage.lede_${guide.id}`)} owner="openfilm"
-      languageNote={read && read !== 'failed' && read.language !== language ? t('communityHome.guideEnglish') : null}
-      read={read === 'failed' ? 'failed' : read ? { body: read.body, language: read.language } : null}
-      documentLink={href => {
-        const next = guideFromLink(href);
-        if (next) return { href: `https://openfilm.dev/docs/${next.path}`, onOpen: () => showPluginsLine('tutorials', guideSub(next.id)) };
-        return /^\/(?![\/\\])/.test(href) ? { href: `https://openfilm.dev${href}` } : undefined;
-      }}
-      film={film ? { id: film.id, title: film.title, poster: film.poster, video: film.video, url: film.url, duration: film.duration } : null}
-      link={`https://openfilm.dev/${site ? `${site}/` : ''}docs/${guide.path}`}
-      prev={neighbour(TUTORIALS[at - 1])} next={neighbour(TUTORIALS[at + 1])} />
+    <Shelf title={t('communityHome.tutorials')} note={t('communityHome.tutorialsShort')} all={onAll}>
+      <div className={styles.gridTutorialsRow}>{shown.map((a) => <ArticleCard key={`${a.owner}/${a.name}`} article={a} />)}</div>
+    </Shelf>
   );
 }
 
 /**
- * A guide someone shared (or a film's notes, shared before notes became its README): the same page as OpenFilm's own,
- * with its likes, saves and comments, the film it goes with at its top (else its cover), its pictures from the Community.
+ * The Articles place: every article the Community lists (library/ArticlesPage); one of them by its owner and name
+ * (`<owner>/<name>`, its sub-level: a card, a link, 作品管理's "See in the Community") read (library/ArticlePage).
  */
-function TutorialReader({ tutorial }: { tutorial: CommunityTutorial }) {
-  const t = useT();
-  const [read, setRead] = React.useState<CommunityTutorialRead | null | 'failed'>(null);
-  React.useEffect(() => { let live = true; void tutorialsApi.read(tutorial.owner, tutorial.name).then((r) => { if (live) setRead(r); }, () => { if (live) setRead('failed'); }); return () => { live = false; }; }, [tutorial.owner, tutorial.name]);
-  const pictures = React.useMemo(() => new Map((read && read !== 'failed' ? read.pictures : []).map((p) => [p.path.toLowerCase(), p.url])), [read]);
-  /* the film it goes with, as the examples list it here (`<owner>.<name>`): its picture, its name, the film it renders to */
-  const filmId = tutorial.film ? tutorial.film.replace(/^example:/, '').replace('/', '.') : null;
-  const [film, setFilm] = React.useState<Example | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    setFilm(null);
-    if (!filmId) return () => { live = false; };
-    void sourcesApi.examples().then(async (list) => {
-      const e = list.find((x) => x.id === filmId);
-      if (!e || !live) return;
-      setFilm(e);
-      const video = e.video ?? await sourcesApi.exampleVideo(e.id).catch(() => null);
-      if (live && video) setFilm({ ...e, video });
-    });
-    return () => { live = false; };
-  }, [filmId]);
-  const entry = `tutorial:${tutorial.owner}/${tutorial.name}`.toLowerCase();
-  return (
-    <GuidePage id={`${tutorial.owner}/${tutorial.name}`} kind={t(tutorial.film ? 'article.label' : 'guidePage.kind')}
-      title={<SaidIn words={tutorial.words} field="title" text={tutorial.title} />}
-      lede={tutorial.description ? <SaidIn words={tutorial.words} field="description" text={tutorial.description} /> : null}
-      owner={tutorial.owner} date={read && read !== 'failed' ? read.at : null}
-      read={read === 'failed' ? 'failed' : read ? { body: read.body, language: read.language } : null}
-      picture={(path) => pictures.get(path.toLowerCase()) ?? null}
-      film={film ? { id: film.id, title: film.title, poster: film.poster, video: film.video, url: film.url, duration: film.duration } : null}
-      cover={tutorialsApi.cover(tutorial)} entry={entry} link={workUrl(entry)} tags={tutorial.tags} license={tutorial.license} />
-  );
+export function TutorialsPage() {
+  const win = usePluginsWindow();
+  const sub = win.line === 'tutorials' ? win.sub : null;
+  const [owner, name] = sub?.split('/') ?? [];
+  if (owner && name) return <ArticlePage key={sub} owner={owner} name={name} />;
+  return <ArticlesPage />;
 }
 
-/** The Creators place: everyone with work here, the most first. */
 export function CreatorsPage({ makers, onMaker }: { makers: ReadonlyArray<{ name: string; count: number }>; onMaker: (name: string) => void }) {
   const t = useT();
   return (
@@ -492,11 +346,13 @@ export interface CreatorResource {
   entry?: string | null;
   /** a plugin's or a skill's mark, its row's (they are rows, as Figma lists plugins), and what it does in a line */
   icon?: React.ReactNode;
+  /** an article: drawn as its row (library/ArticlesPage ArticleRow) */
+  article?: CommunityTutorial;
   summary?: string;
   onOpen: () => void;
 }
 /* the sorts of work a page has, in the order its tabs list them (a film's notes are read under their film) */
-const CREATOR_KINDS = ['films', 'plugins', 'skills', 'assets'] as const;
+const CREATOR_KINDS = ['films', 'articles', 'plugins', 'skills', 'assets'] as const;
 export type CreatorKind = (typeof CREATOR_KINDS)[number];
 
 /** What a maker's page says, and what of it its owner writes. */
@@ -569,7 +425,7 @@ export function VerifiedTick({ size = 16, className }: { size?: number; classNam
 }
 
 /* each sort's mark, at its card's foot (Figma's cards say their kind so) */
-const KIND_MARK: Record<CreatorKind, LucideIcon> = { films: Clapperboard, plugins: Puzzle, skills: Sparkles, assets: Shapes };
+const KIND_MARK: Record<CreatorKind, LucideIcon> = { films: Clapperboard, articles: Newspaper, plugins: Puzzle, skills: Sparkles, assets: Shapes };
 
 /** A work's numbers in a line, each its mark and count, its word when pointed at: likes, how many got it, comments. */
 function WorkStats({ resource }: { resource: CreatorResource }) {
@@ -710,7 +566,9 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const at: CreatorKind | 'all' = tab !== 'all' && kinds.includes(tab) ? tab : 'all';
   const shown = ordered(at === 'all' ? resources : resources.filter((r) => r.kind === at));
   /* a sort's works in its own cards: plugins and skills rows, films and assets pictures */
-  const works = (list: CreatorResource[], k: CreatorKind) => (k === 'plugins' || k === 'skills'
+  const works = (list: CreatorResource[], k: CreatorKind) => (k === 'articles'
+    ? <div className={styles.articleRows} data-creator-grid={k}>{list.map((r) => (r.article ? <ArticleRow key={r.key} article={r.article} /> : null))}</div>
+    : k === 'plugins' || k === 'skills'
     ? <div className={styles.rows} data-creator-grid={k}>{list.map((r) => <RowCard key={r.key} resource={r} />)}</div>
     : <div className={styles.resources} data-creator-grid={k}>{list.map((r) => <VisualCard key={r.key} resource={r} />)}</div>);
   const more = (
@@ -834,7 +692,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
               return (
                 <section key={k} className={styles.kindSection} data-creator-section={k}>
                   <h2><button type="button" onClick={() => setTab(k)}>{label(k)}<ChevronRight size={16} aria-hidden /></button></h2>
-                  {works(list.slice(0, rows ? 6 : 8), k)}
+                  {works(list.slice(0, k === 'articles' ? 3 : rows ? 6 : 8), k)}
                 </section>
               );
             }) : works(shown, at === 'all' ? kinds[0]! : at)

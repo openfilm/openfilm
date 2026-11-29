@@ -255,7 +255,7 @@ export function readFeatured(raw) {
 /**
  * A tutorial the Community lists (its index's `tutorials`): its words, licence, how long it is and how many pictures
  * it holds, the film it goes with; its Markdown and pictures are fetched when it is opened (community-share.mjs).
- * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string }} Tutorial
+ * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string }} Tutorial
  */
 
 /** The tutorials an index lists, those well formed. @param {any} raw @returns {Tutorial[]} */
@@ -266,10 +266,13 @@ export function readTutorials(raw) {
       || typeof t.title !== 'string' || !t.title.trim()) return [];
     return [{
       owner: t.owner, name: t.name, title: t.title.slice(0, 80), description: typeof t.description === 'string' ? t.description.slice(0, 300) : '',
-      language: typeof t.language === 'string' ? t.language : 'en', tags: Array.isArray(t.tags) ? t.tags.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [],
+      language: typeof t.language === 'string' ? t.language : 'en',
+      languages: Array.isArray(t.languages) ? t.languages.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [typeof t.language === 'string' ? t.language : 'en'],
+      type: ['tutorial', 'making-of', 'lessons', 'review'].includes(t.type) ? t.type : 'tutorial', tags: Array.isArray(t.tags) ? t.tags.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [],
       license: typeof t.license === 'string' ? t.license : 'CC0-1.0', version: Number.isInteger(t.version) ? t.version : 1,
       length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
       ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),
+      ...(typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at)) ? { at: t.at } : {}),
       ...(wordsOf(t.words) ? { words: wordsOf(t.words) } : {}),
     }];
   });

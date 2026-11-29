@@ -353,6 +353,8 @@
 .stat { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .stat[data-on] { color: #ff5c76; }
 .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 32px; }
+/* a maker's articles: one a row, words at the left and the cover at the right (library/ArticlesPage ArticleRow) */
+.articleRows { display: flex; flex-direction: column; max-width: 860px; }
 .rcard { display: flex; align-items: flex-start; gap: 16px; min-width: 0; margin: 0 -12px; padding: 12px; border-radius: 12px; color: inherit; text-align: start; transition: background .15s ease; }
 .rcard:hover { background: var(--bg-hover); }
 .rcard:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

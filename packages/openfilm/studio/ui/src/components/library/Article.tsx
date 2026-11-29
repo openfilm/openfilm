@@ -208,11 +208,11 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   };
   return (
     <div className={styles.code} data-code-lang={lang || 'text'}>
-      <div className={styles.codeHead}>
-        <span>{lang ? lang.toUpperCase() : t('article.code')}</span>
-        <button type="button" className={styles.copy} onClick={copy}>{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}{copied ? t('article.copied') : t('article.copy')}</button>
-      </div>
       <pre><code>{colour(code, lang)}</code></pre>
+      {/* as the best docs and blogs keep their code: no bar over it, the copy button in its corner */}
+      <button type="button" className={styles.copy} onClick={copy} title={copied ? t('article.copied') : t('article.copy')} aria-label={copied ? t('article.copied') : t('article.copy')}>
+        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      </button>
     </div>
   );
 }

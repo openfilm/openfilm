@@ -212,12 +212,17 @@ test('GitHub\'s index with no examples yet (or unreadable): the examples shown s
   assert.ok((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).length > 0, 'still there after GitHub answered');
 });
 
-test('the tutorials an index lists: those well formed, their words, licence, length and film', () => {
+test('the articles an index lists: those well formed, their words, sort, languages, licence, length and film', () => {
   const raw = { tutorials: [
-    { kind: 'tutorial', owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', tags: ['editing', 3], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night' },
+    { kind: 'tutorial', owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', tags: ['editing', 3], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
+    { kind: 'tutorial', owner: 'aki', name: 'first-cut', title: 'A first cut', language: 'ja', type: 'diary' },
     { kind: 'tutorial', owner: 'Not A Name', name: 'x', title: 'Bad owner' },
     { kind: 'example', owner: 'mika', name: 'other', title: 'Not a tutorial' },
   ] };
-  assert.deepEqual(readTutorials(raw), [{ owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', tags: ['editing'], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night' }]);
+  assert.deepEqual(readTutorials(raw), [
+    { owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', tags: ['editing'], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
+    /* one shared before articles had sorts and languages: a tutorial, in its one language */
+    { owner: 'aki', name: 'first-cut', title: 'A first cut', description: '', language: 'ja', languages: ['ja'], type: 'tutorial', tags: [], license: 'CC0-1.0', version: 1, length: 0, pictures: 0 },
+  ]);
   assert.deepEqual(readTutorials({}), []);
 });

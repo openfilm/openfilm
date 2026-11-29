@@ -969,10 +969,15 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
-/** A tutorial the Community lists, its Markdown and where to fetch its pictures for a while; null when it lists none such. */
-export async function communityTutorial(/** @type {string} */ owner, /** @type {string} */ name, { fetch: get } = /** @type {Options} */ ({})) {
+/**
+ * A tutorial the Community lists, its Markdown and where to fetch its pictures for a while; null when it lists none
+ * such. `lang`: in that language when its author wrote it in that one too.
+ * @param {string} owner @param {string} name @param {Options & { lang?: string }} [o]
+ */
+export async function communityTutorial(owner, name, { fetch: get, lang } = /** @type {Options & { lang?: string }} */ ({})) {
   if (!MAKER.test(makerName(owner)) || !SLUG.test(name) || name.length > 40) return null;
-  try { return (await ask('GET', `/v1/community/tutorials/${makerName(owner)}/${name}`, { fetch: get, timeoutMs: 15_000 })).tutorial ?? null; }
+  const asked = lang && /^[a-z]{2}(?:-[A-Z]{2})?$/.test(lang) ? `?lang=${lang}` : '';
+  try { return (await ask('GET', `/v1/community/tutorials/${makerName(owner)}/${name}${asked}`, { fetch: get, timeoutMs: 15_000 })).tutorial ?? null; }
   catch (e) { if (e instanceof HttpError && e.status === 404) return null; throw e; }
 }
 

@@ -1257,7 +1257,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'GET') return json(res, 200, { tutorials: await listTutorials() });
     if (parts[0] === 'community' && parts[1] === 'tutorials' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'cover')) && req.method === 'GET') {
-      const tutorial = await communityTutorial(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
+      /* in the language asked for (`?lang=`) when its author wrote it in that one too */
+      const lang = parts.length === 4 ? url.searchParams.get('lang') ?? undefined : undefined;
+      const tutorial = await communityTutorial(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]), { ...(lang ? { lang } : {}) });
       if (!tutorial) throw new HttpError(404, 'No such tutorial is listed in the Community.');
       if (parts.length === 5) { res.writeHead(302, { location: tutorial.cover, 'cache-control': 'private, max-age=600' }); res.end(); return; }
       return json(res, 200, { tutorial });

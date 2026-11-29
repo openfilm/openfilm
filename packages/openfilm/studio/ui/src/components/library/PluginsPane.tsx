@@ -82,7 +82,7 @@ import { AuthorHead, CodeShareFlow, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
-import { tutorialsApi } from '@/lib/community-tutorials';
+import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
@@ -167,6 +167,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const own = usePlugins();
   /* what the person bookmarked in the Community (its 已收藏) */
   const social = useSocial();
+  /* the Community's articles, for a maker's page (their articles, after their films) */
+  const { articles } = useArticles();
   /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
      submissions is read again after each) */
   const [sharing, endSharing] = useAskedShare();
@@ -691,8 +693,21 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
         };
       };
+      const articleWork = (a: CommunityTutorial): CreatorResource => ({
+        key: `article:${a.owner}/${a.name}`, kind: 'articles', title: articleTitle(a, lang), entry: articleEntry(a), article: a,
+        cover: () => <img src={tutorialsApi.cover(a)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />,
+        onOpen: () => showPluginsLine('tutorials', `${a.owner}/${a.name}`),
+      });
+      const theirArticles = (articles ?? []).filter((a) => a.owner.toLowerCase() === who && matches(articleTitle(a, lang), a.description))
+        /* the newest first, as a maker's page lists what they wrote */
+        .sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
       const resources: CreatorResource[] = [
         ...theirFilms.map(filmWork),
+        ...theirArticles.map(articleWork),
+        ...mine.map(skillWork),
+        /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches and connectors, not those
+           still to come) are its works too, on its page as anyone's plugins are on theirs, each opening its own page */
+
         ...mine.map(skillWork),
         /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches and connectors, not those
            still to come) are its works too, on its page as anyone's plugins are on theirs, each opening its own page */
@@ -711,6 +726,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       const byEntry = new Map<string, CreatorResource>();
       if (line === 'me') {
         for (const e of examples) { const r = filmWork(e); if (r.entry) byEntry.set(r.entry, r); }
+        for (const a of articles ?? []) { const r = articleWork(a); byEntry.set(r.entry!, r); }
         for (const k of skills) if (k.source === 'official' && !k.core) byEntry.set(skillEntry(k.uid), skillWork(k));
         for (const p of library?.packs ?? []) { const entry = packEntry(p); if (entry && !p.retired) byEntry.set(entry, packWork(p)); }
       }

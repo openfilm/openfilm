@@ -12,7 +12,8 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { CategoryIcon } from './library/icons';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
+import { articleTitle, useArticle } from '@/lib/community-tutorials';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { useSidePageHost } from '@/lib/side-page';
@@ -30,6 +31,7 @@ const ICON = { size: 18, strokeWidth: 1.6 } as const;
 export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string | null; onWorkbenchOn?: (plugin: Plugin) => void }) {
   const t = useT();
   const { open, line, page, query: asked, sub } = usePluginsWindow();
+  const language = useLanguage();
   const account = useCurrentAccount();
   /* the desktop window draws it as a page right of its sidebar (lib/side-page), else it is a window of its own */
   const host = useSidePageHost();
@@ -39,6 +41,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const [pageTitle, setPageTitle] = React.useState<string | null>(null);
   /* the name of the work opened in the creator studio's Works (`publish` and a work), the last level of the way to it */
   const [workTitle, setWorkTitle] = React.useState<string | null>(null);
+  /* the article read (the Articles line's sub-level, `<owner>/<name>`), its title the way's last word */
+  const article = useArticle(open && line === 'tutorials' ? sub : null);
   const search = React.useRef<HTMLInputElement>(null);
   /* the search: what is typed (`query`, its quick results under the field while `menuOpen`), and what was asked for
      with Enter or "See all results" (`committed`: the page of everything that matches) */
@@ -168,6 +172,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
             : [
               /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */
               ...(where && line !== 'featured' ? [{ label: where, onPick: () => { leaveSearch(); showPluginsLine(line.startsWith('author:') ? line : shown); } }] : []),
+              ...(line === 'tutorials' && sub ? [{ label: article ? articleTitle(article, language) : t('desktopNavigation.libDetails') }] : []),
               ...(below ? [{ label: below, onPick: () => { leaveSearch(); showPluginsLine(line, line.startsWith('kind:') ? null : sub ?? null); } }] : []),
               ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : []),
             ]}
