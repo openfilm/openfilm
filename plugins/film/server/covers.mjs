@@ -288,13 +288,6 @@ function closeKept() {
   void was.queue.then(() => was.film).then((f) => f.close(), () => {});
 }
 
-/**
- * The film drawn at `at` seconds into a cover's folder, big enough to fill `stage` (its short side covers the cover's,
- * never smaller than the film is laid out), as a clip that fills the cover centered, cropped at its edges where the
- * shapes differ: moved or scaled in the editor as any picture.
- * @param {string} root @param {string} abs @param {number} at @param {{ w: number, h: number }} stage
- * @returns {Promise<Clip>}
- */
 /** The film's own stage (what its pictures are laid out at), and the scale a cover of `stage` is drawn sharp at. @param {string} root @param {{ w: number, h: number }} stage */
 async function filmScale(root, stage) {
   const own = await readFile(join(root, FILM_FILE), 'utf8').catch(() => null);
@@ -331,6 +324,13 @@ export async function coverPeek(root, at, w) {
   });
 }
 
+/**
+ * The film drawn at `at` seconds into a cover's folder, big enough to fill `stage` (its short side covers the cover's,
+ * never smaller than the film is laid out), as a clip that fills the cover centered, cropped at its edges where the
+ * shapes differ: moved or scaled in the editor as any picture.
+ * @param {string} root @param {string} abs @param {number} at @param {{ w: number, h: number }} stage
+ * @returns {Promise<Clip>}
+ */
 async function frameClip(root, abs, at, stage) {
   const { meta, scale } = await filmScale(root, stage);
   /* `scale` goes on to the film's page (host.mjs FilmPage.open), as an export's does; one kept at a larger scale takes
@@ -440,7 +440,8 @@ export async function makeCover(root, ask) {
 /**
  * A moment of the film drawn for a cover already made, beside its other files, as the clip its picture becomes: the
  * editor puts it in place of the picture it had (an edit, so it is undone as one).
- * @param {string} root @param {unknown} folder @param {unknown} at
+ * @param {string} root @param {unknown} folder @param {unknown} at @param {unknown} [still] the editor's own picture of
+ * that moment (stillClip), when it sent one
  */
 export async function coverFrame(root, folder, at, still) {
   const { abs } = coverFolder(root, folder);
