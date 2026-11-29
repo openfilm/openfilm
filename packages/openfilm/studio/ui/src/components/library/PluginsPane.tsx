@@ -439,7 +439,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const ended = () => { endSharing(); setCodeShare(null); setShared((n) => n + 1); };
     const closed = () => { endSharing(); setCodeShare(null); };
     const coding = codeShare === 'github' ? 'github' : ownSkills.find((k) => k.uid === codeShare) ?? null;
-    const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title }));
+    const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, plugin: isPlugin(k) }));
     const body = (
       <>
         <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />

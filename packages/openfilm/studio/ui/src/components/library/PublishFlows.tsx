@@ -688,10 +688,10 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
 /* —— choosing what —— */
 
 /** A pack to publish: one of the person's own, or a new one made here from files of this computer. */
-function PickPack({ onPicked, onClose }: { onPicked: (paths: string[]) => void; onClose: () => void }) {
+function PickPack({ sort, onPicked, onClose }: { /** the Publish menu's sort of assets: only packs of it */ sort?: string | undefined; onPicked: (paths: string[]) => void; onClose: () => void }) {
   const t = useT();
   const language = useLanguage();
-  const packs = useOwnPacks();
+  const packs = useOwnPacks().filter((p) => !sort || p.kind === sort);
   const [making, setMaking] = React.useState(false);
   return (
     <Shell kind="pick-pack" title={t('publish.titlePack')} onClose={onClose}>
@@ -832,8 +832,12 @@ function PickFilm({ onPicked, onClose }: { onPicked: (projectId: string) => void
 }
 
 /** A plugin or skill of one's own to publish, or the developers' ways (GitHub, the command line). */
-function PickCode({ ownSkills, onPicked, onGithub, onClose }: { ownSkills: Array<{ uid: string; title: string }>; onPicked: (uid: string) => void; onGithub: () => void; onClose: () => void }) {
+function PickCode({ ownSkills: all, only, onPicked, onGithub, onClose }: {
+  ownSkills: Array<{ uid: string; title: string; plugin?: boolean }>; /** the Publish menu's 插件 or 技能: only those */ only?: string | undefined;
+  onPicked: (uid: string) => void; onGithub: () => void; onClose: () => void;
+}) {
   const t = useT();
+  const ownSkills = only === 'plugin' || only === 'skill' ? all.filter((k) => Boolean(k.plugin) === (only === 'plugin')) : all;
   return (
     <Shell kind="pick-code" title={t('publish.titleCode')} onClose={onClose}>
       <section className="mx-auto max-w-[640px]" data-publish-pick="code">
@@ -862,7 +866,7 @@ function PickCode({ ownSkills, onPicked, onGithub, onClose }: { ownSkills: Array
  * `onShareSkill` and `onGithub` hand code to its own flow (PluginsPane's SkillShare, CodeShareFlow), in `CodeWindow`.
  */
 export function PublishWindow({ asked, ownSkills, onShareSkill, onGithub, onClose, onDone, renderTutorial }: {
-  asked: AskedShare; ownSkills: Array<{ uid: string; title: string }>; onShareSkill: (uid: string) => void; onGithub: () => void;
+  asked: AskedShare; ownSkills: Array<{ uid: string; title: string; plugin?: boolean }>; onShareSkill: (uid: string) => void; onGithub: () => void;
   /** closed half done (a draft kept) */
   onClose: () => void;
   /** sent: back to 作品管理, read again */
@@ -873,9 +877,9 @@ export function PublishWindow({ asked, ownSkills, onShareSkill, onGithub, onClos
   const [picked, setPicked] = React.useState<{ paths: string[] } | { film: string } | null>(null);
   const now = picked ?? asked;
   if ('pick' in now) {
-    if (now.pick === 'pack') return <PickPack onPicked={(paths) => setPicked({ paths })} onClose={onClose} />;
+    if (now.pick === 'pack') return <PickPack sort={now.sort} onPicked={(paths) => setPicked({ paths })} onClose={onClose} />;
     if (now.pick === 'film') return <PickFilm onPicked={(film) => setPicked({ film })} onClose={onClose} />;
-    return <PickCode ownSkills={ownSkills} onPicked={onShareSkill} onGithub={onGithub} onClose={onClose} />;
+    return <PickCode ownSkills={ownSkills} only={now.sort} onPicked={onShareSkill} onGithub={onGithub} onClose={onClose} />;
   }
   if ('paths' in now) return <PackPublish key={now.paths.join('\n')} paths={now.paths} onClose={onClose} onDone={onDone} />;
   if ('film' in now) return <FilmPublish key={now.film} projectId={now.film} onClose={onClose} onDone={onDone} />;

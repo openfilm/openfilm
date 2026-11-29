@@ -1,13 +1,13 @@
 /* An article as it is read (library/ArticlePage), set as Linear's and Vercel's blogs set theirs (measured): one
-   column 680 wide for the head and the words, its cover or film wider (880), the contents in the right margin
+   column 740 wide for the head and the words, its cover or film wider (960), the contents in the right margin
    (168, held as the page scrolls) only when the window has room for them. In the window's own shades; the cover,
    the pictures and an article's own blocks carry the colour. */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
-.column { width: 100%; max-width: 1240px; margin: 0 auto; padding: 56px 40px 104px; display: flex; flex-direction: column; align-items: center; }
+.column { width: 100%; max-width: 1300px; margin: 0 auto; padding: 56px 40px 104px; display: flex; flex-direction: column; align-items: center; }
 
 /* ---- the head: one line of what it is, the title, what it is about, whose with what people do with it */
-.head { width: 100%; max-width: 680px; }
+.head { width: 100%; max-width: 740px; }
 .kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--text-faint); font-size: 13px; }
 .type { color: var(--accent); font-weight: 600; }
 .title { margin: 14px 0 0; color: var(--text); font-size: 40px; font-weight: 700; line-height: 1.22; letter-spacing: -.015em; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
@@ -33,23 +33,23 @@
 .act.saved { color: var(--accent); }
 
 /* ---- its cover, or the film it goes with, wider than the words; what it is and its project under it */
-.cover { width: 100%; max-width: 880px; margin: 40px 0 0; }
+.cover { width: 100%; max-width: 960px; margin: 40px 0 0; }
 .coverFrame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: #000; box-shadow: 0 0 0 1px var(--border), 0 32px 72px -40px rgb(0 0 0 / .75); }
 .coverFrame video, .coverFrame img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .coverFrame video { object-fit: contain; }
 .coverFrame img { object-fit: cover; }
-.caption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 680px; margin: 12px auto 0; }
+.caption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 740px; margin: 12px auto 0; }
 .filmLink { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--text-faint); font-size: 13px; text-align: left; }
 .filmLink:hover { color: var(--text-muted); }
 .project { display: inline-flex; align-items: center; gap: 7px; height: 30px; margin-left: auto; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .project:hover { background: var(--bg-hover); }
 
 /* ---- the words, with the contents in the right margin */
-.reading { position: relative; width: 100%; max-width: 680px; margin-top: 48px; }
+.reading { position: relative; width: 100%; max-width: 740px; margin-top: 48px; }
 .article { min-width: 0; }
 .margin { position: absolute; top: 0; bottom: 0; left: calc(100% + 48px); width: 168px; }
-/* room for it: the column, its margin and the contents on both sides of the words (680 + 2 × 216, the page's padding) */
-@container (max-width: 1191px) { .margin { display: none; } }
+/* room for it: the column, its margin and the contents on both sides of the words (740 + 2 × 216, the page's padding) */
+@container (max-width: 1251px) { .margin { display: none; } }
 .contents { position: sticky; top: 32px; }
 .contents p { margin: 0 0 10px; color: var(--text-faint); font-size: 12px; }
 .contents ol { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
@@ -88,7 +88,7 @@
 .aside [data-article-body] > :first-child { margin-top: 0; }
 
 /* ---- its end: the like again, its tags, its author, the next one, what people said */
-.foot { width: 100%; max-width: 680px; margin-top: 56px; display: flex; flex-direction: column; gap: 28px; }
+.foot { width: 100%; max-width: 740px; margin-top: 56px; display: flex; flex-direction: column; gap: 28px; }
 .thanks { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-muted); font-size: 13.5px; }
 .bigLike { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; color: var(--text-muted); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); transition: background .15s ease, color .15s ease, transform .15s ease; }
 .bigLike:hover { color: #ff5c76; background: color-mix(in srgb, #ff5c76 8%, transparent); }

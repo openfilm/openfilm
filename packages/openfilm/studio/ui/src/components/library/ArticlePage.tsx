@@ -1,6 +1,6 @@
 /**
  * An article as it is read, OpenFilm's own and everyone's on one page, set as the best blogs set theirs (Linear's and
- * Vercel's, measured: one column about 680 wide, pictures wider than the words, nothing over the words but them). Its
+ * Vercel's, measured, a little wider: one column 740 wide, pictures wider than the words, nothing over the words but them). Its
  * head: its sort and how long it takes, its title and what it is about, whose it is with what people do with it at the
  * row's right (like, comments, save, share, ⋯; Manage on one's own). Its cover, or the film it goes with, wider than
  * the words, the way to its example project under it. Then the words, with the contents in the right margin on wide

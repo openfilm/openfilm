@@ -123,7 +123,7 @@ export type PublishKind = 'pack' | 'film' | 'tutorial' | 'code';
  * What was asked to be published: files of the library, a project as a film, a film's notes (a draft to start from:
  * their next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
  */
-export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'> };
+export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'>; /** a plugin or a skill (code); an asset's sort (pack) */ sort?: string };
 
 /* taken up by the Publish page */
 let asked: AskedShare | null = null;
@@ -206,8 +206,8 @@ export const worksApi = {
 /** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from
     choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a film's notes,
     their film chosen first). */
-export function askPublishKind(kind: PublishKind) {
-  asked = kind === 'tutorial' ? { tutorial: null } : { pick: kind };
+export function askPublishKind(kind: PublishKind, sort?: string) {
+  asked = kind === 'tutorial' ? { tutorial: null } : { pick: kind, ...(sort ? { sort } : {}) };
   tell();
   openPlugins({ line: 'publish' });
 }

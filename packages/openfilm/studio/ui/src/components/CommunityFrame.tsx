@@ -10,7 +10,7 @@
  * window; what is pressed in it does not.
  */
 import * as React from 'react';
-import { Blocks, BookOpen, Boxes, ChevronDown, ChevronRight, Clapperboard, LayoutDashboard, Upload } from 'lucide-react';
+import { Blocks, BookOpen, Boxes, ChevronDown, ChevronRight, Clapperboard, LayoutDashboard, Newspaper, Sparkles, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
 import { askPublishKind } from '@/lib/community-share';
 import { useMyName } from '@/lib/community-profiles';
@@ -25,7 +25,7 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
 
 /** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), or a rule between groups (a group's name is drawn as a rule too). */
-export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void } | { heading: string } | { rule: true };
+export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void; /** its own kinds, a menu beside it */ submenu?: readonly CommunityMenuItem[] } | { heading: string } | { rule: true };
 
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
 
@@ -97,10 +97,10 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
 }
 
 /**
- * What Publish offers, the same wherever it is (the Community's bar, the creator studio): each kind of work with its mark
- * and what it is, in the order the Community lists them everywhere (films, plugins and skills, assets), then the
- * creator studio (what was published, and how it does). A film's description is written as it is published (its
- * README.md), not published apart; tutorials are OpenFilm's own for now, so only its account is offered one.
+ * What Publish offers, the same wherever it is (the Community's bar, the creator studio): the five kinds of work, each
+ * its mark and its name alone, in the order River set (articles, films, plugins, skills, assets: its sorts beside it),
+ * then the guide and the creator studio. Articles are offered to OpenFilm's account until the article editor opens
+ * them to everyone; a film while a plugin makes one of a project.
  */
 export function usePublishItems(studio = true): CommunityMenuItem[] {
   const t = useT();
@@ -108,21 +108,30 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
   const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
   /* a film is offered while a plugin makes one of a project (the film library: studio/parts `community.film`) */
   const filmShare = usePart('community.film');
+  /* assets by their sorts, grouped as the Community's Assets chip groups them */
+  const assetKind = (kind: string) => ({ id: `pack:${kind}`, label: kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`), onPick: () => askPublishKind('pack', kind) });
   return [
-    ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') }] : []),
-    { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code') },
-    { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack') },
-    ...(me && byOpenFilm(me) ? [{ id: 'tutorial', label: t('works.choose_lesson'), note: t('works.choose_lessonNote'), icon: <BookOpen {...mark} />, onPick: () => askPublishKind('tutorial') }] : []),
+    ...(me && byOpenFilm(me) ? [{ id: 'tutorial', label: t('works.choose_lesson'), icon: <Newspaper {...mark} />, onPick: () => askPublishKind('tutorial') }] : []),
+    ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') }] : []),
+    { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
+    { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <Sparkles {...mark} />, onPick: () => askPublishKind('code', 'skill') },
+    {
+      id: 'pack', label: t('communityHome.creatorKind_assets'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack'),
+      submenu: [assetKind('template'), { rule: true }, ...['media', 'sticker', 'text'].map(assetKind), { rule: true }, ...['effect', 'transition', 'filter'].map(assetKind), { rule: true }, ...['music', 'sound'].map(assetKind)],
+    },
     { rule: true } as const,
-    { id: 'guide', label: t('studio.guide'), note: t('publishGuide.menuNote'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },
-    ...(studio ? [{ id: 'studio', label: t('studio.title'), note: t('studio.menuNote'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
+    { id: 'guide', label: t('studio.guide'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },
+    ...(studio ? [{ id: 'studio', label: t('studio.title'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
   ];
 }
 
 /** A community menu's lines as the app's menus are drawn (ContextMenu, globals.css .of-menu): a group's name is a rule. */
 const menuEntries = (items: readonly CommunityMenuItem[]): ContextMenuEntry[] => items.map((item, i) => ('rule' in item || 'heading' in item
   ? { id: `rule-${i}`, separator: true as const }
-  : { id: item.id, label: item.badge ? `${item.label}  ${item.badge}` : item.label, ...(item.icon ? { icon: item.icon } : {}), ...(item.note ? { note: item.note } : {}), onSelect: item.onPick }));
+  : {
+    id: item.id, label: item.badge ? `${item.label}  ${item.badge}` : item.label, ...(item.icon ? { icon: item.icon } : {}), ...(item.note ? { note: item.note } : {}),
+    ...(item.submenu ? { submenu: menuEntries(item.submenu) } : {}), onSelect: item.onPick,
+  }));
 
 /**
  * Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is, drawn as every menu of
