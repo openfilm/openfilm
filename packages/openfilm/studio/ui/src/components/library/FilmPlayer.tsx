@@ -22,6 +22,8 @@ export interface FilmPlayerHandle {
   /** To `t` seconds, playing from there when `play`. */
   seek(t: number, play?: boolean): void;
   pause(): void;
+  /** Where it is, in seconds. */
+  time(): number;
 }
 
 /* how the person likes to watch, kept for the window's life and on this computer */
@@ -167,7 +169,7 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
     setEnded(false);
     if (andPlay) play();
   }, [length, play]);
-  React.useImperativeHandle(ref, () => ({ seek, pause }), [seek, pause]);
+  React.useImperativeHandle(ref, () => ({ seek, pause, time: () => video.current?.currentTime ?? 0 }), [seek, pause]);
 
   const fullscreen = React.useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});

@@ -65,9 +65,15 @@ export interface FilmShareable {
   render: { name: string; bytes: number; at: string; stale: boolean } | null;
   /** the name it was shared under before (kept in the project): shared again under it, its next version */
   shared: { name: string } | null;
+  /** its chapters as its timeline gives them (its named markers, or its picture track's clips), known once its length is */
+  chapters?: { title: string; from: number; to: number }[];
   problem?: FilmProblem; file?: string;
 }
-export interface FilmRequest { language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string }
+export interface FilmRequest {
+  language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
+  /** its chapters as the person left them (none: an empty list); what to find it by; what is spoken in it (`none`: no words) */
+  chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
+}
 export interface ShareJob { state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string }
 
 async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
@@ -124,7 +130,7 @@ export type PublishKind = 'pack' | 'film' | 'tutorial' | 'code';
  * What was asked to be published: files of the library, a project as a film, a film's notes (a draft to start from:
  * their next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
  */
-export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'>; /** a plugin or a skill (code); an asset's sort (pack) */ sort?: string };
+export type AskedShare = { paths: string[] } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'>; /** a plugin or a skill (code); an asset's sort (pack) */ sort?: string };
 
 /* taken up by the Publish page */
 let asked: AskedShare | null = null;
@@ -142,12 +148,10 @@ export function askShare(paths: string[]) {
   openPlugins({ line: 'publish' });
 }
 
-/** Share this project as a film: opens the Community window's Publish page on it. */
+/** Share this project as a film: its own Publish page in the Community window (library/FilmPublishPage). */
 export function askShareFilm(projectId: string) {
   if (!requireAccount('publish', () => askShareFilm(projectId))) return;
-  asked = { film: projectId };
-  tell();
-  openPlugins({ line: 'publish' });
+  openPlugins({ line: `film-publish:${projectId}` });
 }
 
 /** Write a film's notes (from a draft: ones listed, their next version): opens the Community window's Publish page on them. */

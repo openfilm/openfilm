@@ -51,10 +51,12 @@ const inFolder = (path: string) => { let p = path.replace(/^<|>$/g, '').replace(
  * shared before that has its notes instead (the Community's document naming it as its film). Null while neither is
  * read, or when it has none. A first heading that only says its name is left out (the page says it).
  */
-function useFilmReadme(id: string, title: string) {
-  const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null } | null>(null);
+function useFilmReadme(id: string, title: string, given?: { body: string; picture: (path: string) => string | null } | null) {
+  const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null } | null>(given ?? null);
   React.useEffect(() => {
     let live = true;
+    /* one not listed yet says its own (Publish's) */
+    if (given !== undefined) { setSaid(given); return () => { live = false; }; }
     setSaid(null);
     const notes = async () => {
       /* from before README.md: the Community's document whose film is this one (`<owner>.<name>` here, `example:<owner>/<name>` there), its maker's only */
@@ -73,7 +75,7 @@ function useFilmReadme(id: string, title: string) {
       return notes();
     }).catch(() => notes().catch(() => {}));
     return () => { live = false; };
-  }, [id]);
+  }, [id, given]);
   return React.useMemo(() => {
     if (!said) return null;
     const { blocks } = parseDoc(said.body);
@@ -197,7 +199,7 @@ function UpNext({ film, films }: { film: FilmExample; films: readonly FilmExampl
   );
 }
 
-export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKept, onBack }: {
+export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKept, onBack, pending }: {
   film: FilmExample;
   /** every film the Community lists, for what to watch next */
   films: readonly FilmExample[];
@@ -207,6 +209,11 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   onUseKept?: ((film: FilmExample, kept: ExampleKept) => void) | undefined;
   /** a way back, outside the desktop's Community page */
   onBack?: (() => void) | undefined;
+  /**
+   * A film not listed yet, as Publish shows it (library/FilmPublishPage): its preview, or once published its page under
+   * review. Said over it (`banner`), its 说明 its own (`readme`); nothing to comment on or make one's own yet.
+   */
+  pending?: { banner: React.ReactNode; readme: { body: string; picture: (path: string) => string | null } | null } | undefined;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -224,7 +231,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const title = film.title;
   const kind = kindOf(film.category);
   const length = lengthOf(film.duration);
-  const readme = useFilmReadme(film.id, film.title);
+  const readme = useFilmReadme(film.id, film.title, pending ? pending.readme : undefined);
 
   /* what plugins kept of it beside its pages (a board it was made on), each drawn by the plugin whose workbench opens that file */
   const plugins = usePlugins();
@@ -381,6 +388,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
 
       <div className={styles.layout}>
         <main className={styles.main}>
+          {pending ? pending.banner : null}
           {onBack ? <button type="button" className={styles.back} onClick={onBack}><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button> : null}
           <div className={styles.stage}>
             <FilmPlayer ref={player} src={playable} poster={film.poster} duration={film.duration} chapters={chapters} label={title}
@@ -471,9 +479,9 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
           </section>
 
-          {!own ? <FilmGets film={film} onRemix={remix} /> : null}
+          {!own && !pending ? <FilmGets film={film} onRemix={remix} /> : null}
 
-          {entry ? <div id={`comments-${entry}`} className={styles.comments}><CommentsSection entry={entry} /></div> : null}
+          {entry && !pending ? <div id={`comments-${entry}`} className={styles.comments}><CommentsSection entry={entry} /></div> : null}
         </main>
 
         <aside className={styles.rail}>
