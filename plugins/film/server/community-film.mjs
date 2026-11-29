@@ -47,6 +47,8 @@ const isRenderOf = (/** @type {string} */ root, /** @type {string} */ name) => !
 const NOTICE = /^(?:licen[cs]e|copying|notice|credits|authors|attribution|ofl)(?:[-_. ][^/]*)?$/i;
 const isNotice = (/** @type {string} */ name) => NOTICE.test(name) && (!name.includes('.') || /\.(?:txt|md|markdown|rst|text)$/i.test(name) || /^(?:LICEN[CS]E|COPYING)\.[A-Z0-9-]+$/.test(name));
 const FOLDER_README = /^readme(?:\.(?:md|markdown|txt|rst))?$/i;
+/** Its 说明 written in another language beside README.md, as GitHub's projects write them: README.zh-CN.md. */
+const README_IN = /^readme\.[a-z]{2,3}(?:-[a-z0-9]{2,8})?\.md$/i;
 /** A part of a large file, and how many go at once. */
 const PART_TRIES = [1000, 3000, 8000, 15000, 30000];
 const PARTS_AT_ONCE = 3;
@@ -109,6 +111,11 @@ export async function filmParts(root) {
   const readme = [...all.keys()].find((name) => README.test(name));
   const described = new Set(readme ? [readme] : []);
   if (readme) for (const path of readmePictures(await readFile(/** @type {FilmFile} */ (all.get(readme)).file, 'utf8').catch(() => ''))) if (all.has(path)) described.add(path);
+  /* and its 说明 in other languages beside it (README.zh-CN.md), with the pictures each shows: its page shows the person's */
+  for (const written of [...all.keys()].filter((name) => README_IN.test(name))) {
+    described.add(written);
+    for (const path of readmePictures(await readFile(/** @type {FilmFile} */ (all.get(written)).file, 'utf8').catch(() => ''))) if (all.has(path)) described.add(path);
+  }
   /* what each plugin keeps of it: the film library's own state goes with the edit, another's is its part */
   const byPlugin = await sharedParts(root);
   const shared = new Set(byPlugin.flatMap((p) => p.files.filter((f) => f.startsWith('.openfilm/'))));
@@ -238,7 +245,7 @@ export async function filmShareable(root, /** @type {number | null | undefined} 
   const own = basename(root);
   const made = parts.edit.find((f) => !f.name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(f.name) && f.name.replace(/\.[^.]+$/, '') === own);
   const at = made ? (await stat(made.file).catch(() => null))?.mtimeMs ?? 0 : 0;
-  const newest = Math.max(0, ...(await Promise.all(parts.edit.filter((f) => f !== made && !f.name.startsWith('.openfilm/') && !README.test(f.name)).map((f) => stat(f.file).then((s) => s.mtimeMs, () => 0)))));
+  const newest = Math.max(0, ...(await Promise.all(parts.edit.filter((f) => f !== made && !f.name.startsWith('.openfilm/') && !README.test(f.name) && !README_IN.test(f.name)).map((f) => stat(f.file).then((s) => s.mtimeMs, () => 0)))));
   const render = made ? { name: made.name, bytes: made.size, at: new Date(at).toISOString(), stale: newest > at + 1000 } : null;
   /* the name it was shared under before, kept in the project (FILM_SHARED_AS): shared again, its next version */
   const before = await readFile(join(root, FILM_SHARED_AS), 'utf8').then((text) => JSON.parse(text)?.name, () => null);

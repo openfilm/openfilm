@@ -13,7 +13,7 @@ import { useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { openExample } from '@/lib/plugins-window';
-import { filmEntry, lengthOf, useFilmKind, type FilmExample } from '@/lib/film-pages';
+import { filmEntry, lengthOf, spokenMark, spokenName, useFilmKind, type FilmExample } from '@/lib/film-pages';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
 import styles from './FilmCard.module.css';
@@ -62,6 +62,9 @@ function Cover({ film, pointed, radius }: { film: FilmExample; pointed: boolean;
     return () => window.clearTimeout(wait);
   }, [pointed, film.video]);
   const length = lengthOf(film.duration);
+  /* what is spoken in it, when that is not the person's language */
+  const language = useLanguage();
+  const spoken = spokenMark(film.spoken, language);
   return (
     <span className={styles.cover} data-previewing={playing || undefined} style={radius ? { borderRadius: radius } : undefined}>
       {film.poster && !failed ? <img src={film.poster} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
@@ -73,6 +76,7 @@ function Cover({ film, pointed, radius }: { film: FilmExample; pointed: boolean;
           <span className={styles.progress} aria-hidden><i style={{ width: `${progress * 100}%` }} /></span>
         </>
       ) : null}
+      {spoken ? <span className={styles.spoken} title={spokenName(film.spoken, language) ?? undefined} data-film-spoken={film.spoken}>{spoken}</span> : null}
       {length ? <span className={styles.length}>{length}</span> : null}
     </span>
   );

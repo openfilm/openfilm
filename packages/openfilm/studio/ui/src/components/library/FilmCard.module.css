@@ -10,6 +10,7 @@
 .card:focus-visible .cover, .row:focus-visible .cover, .featureCover:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
 .placeholder { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(135deg, var(--bg-field), var(--bg-pressed, var(--bg-hover))); color: var(--text-faint); }
 .length { position: absolute; z-index: 2; right: 8px; bottom: 8px; height: 19px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .66); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; }
+.spoken { position: absolute; z-index: 2; left: 8px; bottom: 8px; height: 19px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .66); color: #fff; font-size: 11px; font-weight: 700; line-height: 19px; letter-spacing: .02em; }
 .muted { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgb(0 0 0 / .55); color: #fff; }
 .progress { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(255 255 255 / .24); }
 .progress i { display: block; height: 100%; background: #fff; }

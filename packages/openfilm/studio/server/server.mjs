@@ -895,11 +895,22 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'video' && req.method === 'GET') {
       return json(res, 200, { path: exampleVideo(await exampleFolderHere(decodeURIComponent(parts[1]))) });
     }
-    /* an example's description (README.md at its top, any case), read on its page; its pictures are its `files` below */
+    /* an example's description (README.md at its top, any case), read on its page; its pictures are its `files` below.
+       Written in other languages beside it too (README.zh-CN.md, as GitHub's projects write them): the one in `lang`
+       when there is one (its language said), and which there are (`languages`) */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'readme' && req.method === 'GET') {
       const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
-      const name = (await readdir(folder).catch(() => [])).find((n) => README.test(n));
-      return json(res, 200, { readme: name ? { path: name, text: await readFile(join(folder, name), 'utf8').catch(() => '') } : null });
+      const names = await readdir(folder).catch(() => []);
+      const name = names.find((n) => README.test(n));
+      const written = names.flatMap((n) => { const m = /^readme\.([a-z]{2,3}(?:-[a-z0-9]{2,8})?)\.md$/i.exec(n); return m ? [{ name: n, language: /** @type {string} */ (m[1]) }] : []; });
+      const asked = (url.searchParams.get('lang') ?? '').toLowerCase();
+      const base = (/** @type {string} */ code) => code.split('-')[0];
+      const pick = asked ? written.find((w) => w.language.toLowerCase() === asked) ?? written.find((w) => base(w.language.toLowerCase()) === base(asked)) : undefined;
+      const shown = pick?.name ?? name;
+      return json(res, 200, {
+        readme: shown ? { path: shown, text: await readFile(join(folder, shown), 'utf8').catch(() => ''), ...(pick ? { language: pick.language } : {}) } : null,
+        languages: written.map((w) => w.language),
+      });
     }
     /* what plugins keep of an example beside its pages (in its folder's TOOL_DIR): for each plugin on whose workbench
        shows such a file (its `opens`), the first of them it shows, as the file holds it, for that plugin to draw it to

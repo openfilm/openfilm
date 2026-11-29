@@ -28,6 +28,17 @@ export function dayOf(at: string | undefined, language: string): string | null {
   return when.toLocaleDateString(language, { month: 'long', day: 'numeric', ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 }
 
+/**
+ * The mark a film's card wears when what is spoken in it is not the person's language (EN, 中, JA…): null when it is
+ * theirs, when it has no words, or when it is not said.
+ */
+export function spokenMark(spoken: string | undefined, language: string): string | null {
+  if (!spoken || spoken === 'none') return null;
+  const base = (code: string) => code.split('-')[0]!.toLowerCase();
+  if (base(spoken) === base(language)) return null;
+  return base(spoken) === 'zh' ? '中' : base(spoken).toUpperCase();
+}
+
 /** What is spoken in it, in the person's language: a language's name (English, 英语…), or null for `none` and when not said. */
 export function spokenName(spoken: string | undefined, language: string): string | null {
   if (!spoken || spoken === 'none') return null;

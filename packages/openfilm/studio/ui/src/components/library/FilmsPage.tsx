@@ -5,13 +5,13 @@
  * publish one's own. A search narrows them by name, words and sort.
  */
 import * as React from 'react';
-import { ArrowUpDown, ListFilter, Plus } from 'lucide-react';
+import { ArrowUpDown, Languages, ListFilter, Plus } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm } from '@/lib/library';
 import { askPublishKind, askShareFilm } from '@/lib/community-share';
 import { useSocial } from '@/lib/community-social';
 import type { Example } from '@/lib/project-sources';
-import { filmEntry, filmSort, useFilmKind, useFilms, type FilmExample } from '@/lib/film-pages';
+import { filmEntry, filmSort, spokenName, useFilmKind, useFilms, type FilmExample } from '@/lib/film-pages';
 import { SidePageMenuButton } from '../SidePage';
 import { FilmCard, FilmFeature } from './FilmCard';
 import { useRemix } from './ExamplePage';
@@ -22,7 +22,7 @@ type Order = 'popular' | 'newest' | 'length' | 'title';
 const ALL = '*';
 
 /* what the person chose last, for the next visit in this window */
-let chosen: { sort: string; source: Source; order: Order } = { sort: ALL, source: 'all', order: 'popular' };
+let chosen: { sort: string; source: Source; order: Order; spoken: string } = { sort: ALL, source: 'all', order: 'popular', spoken: ALL };
 
 export function FilmsPage({ examples, query = '', projectId }: {
   /** the films, when the caller has read them (else read here) */
@@ -41,10 +41,15 @@ export function FilmsPage({ examples, query = '', projectId }: {
   const likes = (f: FilmExample) => { const e = filmEntry(f); return e ? social.counts[e]?.likes ?? 0 : 0; };
   const sorts = [...new Set(all.map((f) => filmSort(f.category)).filter(Boolean))].sort((a, b) => (kindOf(a) ?? a).localeCompare(kindOf(b) ?? b, language));
   const sort = choice.sort !== ALL && sorts.includes(choice.sort) ? choice.sort : ALL;
+  /* what is spoken in them: each language some film is in, and none (no words) */
+  const spokens = [...new Set(all.map((f) => f.spoken).filter((s): s is string => Boolean(s)))].sort((a, b) => (a === 'none' ? 1 : b === 'none' ? -1 : a.localeCompare(b)));
+  const spoken = choice.spoken !== ALL && spokens.includes(choice.spoken) ? choice.spoken : ALL;
+  const spokenWords = (s: string) => (s === ALL ? t('film.languageAll') : s === 'none' ? t('film.noDialogue') : spokenName(s, language) ?? s);
   const q = query.trim().toLowerCase();
   const list = all
     .filter((f) => sort === ALL || filmSort(f.category) === sort)
     .filter((f) => choice.source === 'all' || byOpenFilm(f.owner) === (choice.source === 'official'))
+    .filter((f) => spoken === ALL || (f.spoken ?? '') === spoken)
     .filter((f) => !q || [f.title, f.description, kindOf(f.category) ?? '', f.owner ?? ''].some((w) => w.toLowerCase().includes(q)))
     .sort((a, b) => (choice.order === 'title' ? a.title.localeCompare(b.title, language)
       : choice.order === 'newest' ? (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0) || a.title.localeCompare(b.title, language)
@@ -77,6 +82,10 @@ export function FilmsPage({ examples, query = '', projectId }: {
               items={(['all', 'official', 'creators'] as const).map((s) => ({ id: s, label: sourceWords[s], checked: choice.source === s, onSelect: () => choose({ source: s }) }))} />
             <SidePageMenuButton icon={<ArrowUpDown size={15} aria-hidden />} label={orderWords[choice.order]}
               items={(['popular', 'newest', 'length', 'title'] as const).map((o) => ({ id: o, label: orderWords[o], checked: choice.order === o, onSelect: () => choose({ order: o }) }))} />
+            {spokens.length > 1 ? (
+              <SidePageMenuButton icon={<Languages size={15} aria-hidden />} label={spokenWords(spoken)}
+                items={[ALL, ...spokens].map((s) => ({ id: s, label: spokenWords(s), checked: spoken === s, onSelect: () => choose({ spoken: s }) }))} />
+            ) : null}
           </div>
         </div>
 

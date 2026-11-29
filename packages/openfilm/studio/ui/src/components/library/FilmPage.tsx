@@ -51,8 +51,9 @@ const inFolder = (path: string) => { let p = path.replace(/^<|>$/g, '').replace(
  * shared before that has its notes instead (the Community's document naming it as its film). Null while neither is
  * read, or when it has none. A first heading that only says its name is left out (the page says it).
  */
-function useFilmReadme(id: string, title: string, given?: { body: string; picture: (path: string) => string | null } | null) {
-  const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null } | null>(given ?? null);
+function useFilmReadme(id: string, title: string, given?: { body: string; picture: (path: string) => string | null } | null, language: string | null = null) {
+  /* `language`: the one it is read in when it was written in it too (README.zh-CN.md); null, its own */
+  const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null; language?: string | undefined; languages?: string[] } | null>(given ?? null);
   React.useEffect(() => {
     let live = true;
     /* one not listed yet says its own (Publish's) */
@@ -69,20 +70,23 @@ function useFilmReadme(id: string, title: string, given?: { body: string; pictur
       const pictures = new Map(read.pictures.map((p) => [p.path.toLowerCase(), p.url]));
       if (live) setSaid({ body: read.body, picture: (path) => pictures.get(path.toLowerCase()) ?? null });
     };
-    void sourcesApi.exampleReadme(id).then((readme) => {
+    void sourcesApi.exampleReadmeIn(id, language).then(({ readme, languages }) => {
       if (!live) return undefined;
-      if (readme?.text.trim()) { setSaid({ body: readme.text, picture: (path) => (/^[a-z][\w+.-]*:/i.test(path) ? null : sourcesApi.exampleFileUrl(id, inFolder(path))) }); return undefined; }
+      if (readme?.text.trim()) {
+        setSaid({ body: readme.text, picture: (path) => (/^[a-z][\w+.-]*:/i.test(path) ? null : sourcesApi.exampleFileUrl(id, inFolder(path))), language: readme.language, languages: languages ?? [] });
+        return undefined;
+      }
       return notes();
     }).catch(() => notes().catch(() => {}));
     return () => { live = false; };
-  }, [id, given]);
+  }, [id, given, language]);
   return React.useMemo(() => {
     if (!said) return null;
     const { blocks } = parseDoc(said.body);
     const plain = (text: string) => text.replace(/[`*_~]/g, '').trim().toLowerCase();
     const first = blocks[0];
     const shown = first?.t === 'h' && first.level === 1 && plain(first.text) === plain(title) ? blocks.slice(1) : blocks;
-    return shown.length ? { blocks: shown, picture: said.picture } : null;
+    return shown.length ? { blocks: shown, picture: said.picture, language: said.language, languages: said.languages ?? [] } : null;
   }, [said, title]);
 }
 
@@ -231,7 +235,9 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const title = film.title;
   const kind = kindOf(film.category);
   const length = lengthOf(film.duration);
-  const readme = useFilmReadme(film.id, film.title, pending ? pending.readme : undefined);
+  /* its 说明 in the person's language when it was written in it too, else its own; the person may read either */
+  const [readmeIn, setReadmeIn] = React.useState<string | null>(language);
+  const readme = useFilmReadme(film.id, film.title, pending ? pending.readme : undefined, readmeIn);
 
   /* what plugins kept of it beside its pages (a board it was made on), each drawn by the plugin whose workbench opens that file */
   const plugins = usePlugins();
@@ -467,6 +473,13 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
             {readme ? (
               <>
+                {readme.languages.length ? (
+                  <p className={styles.readmeLanguages} data-film-readme-languages="">
+                    {[...readme.languages.map((l) => ({ code: l as string | null, name: spokenName(l, language) ?? l })), { code: null, name: t('film.readmeOriginal') }].map((v) => (
+                      <button key={v.code ?? 'own'} type="button" aria-pressed={(readme.language ?? null) === v.code} onClick={() => setReadmeIn(v.code)}>{v.name}</button>
+                    ))}
+                  </p>
+                ) : null}
                 <div ref={readmeBox} className={styles.readme} data-folded={folded || undefined} data-film-readme="">
                   <ArticleBody blocks={readme.blocks} picture={readme.picture} />
                 </div>

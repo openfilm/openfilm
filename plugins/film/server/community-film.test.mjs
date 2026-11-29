@@ -169,6 +169,20 @@ test('a film\'s description, its README.md, goes with its edit always, and so do
   assert.deepEqual(readmePictures('![a](pictures/a.jpg) ![b](./b.png) ![c](data:image/png;base64,AA) ![d](/abs.png) ![e](pictures/a.jpg)'), ['pictures/a.jpg', 'b.png']);
 });
 
+test('its 说明 in other languages beside README.md (README.zh-CN.md) goes with its edit, with the pictures each shows', async (t) => {
+  const { root } = project(t, { more: {
+    'README.md': '# Rain\n\n![](pictures/rain.jpg)',
+    'README.zh-CN.md': '# 雨\n\n![](pictures/雨.jpg)',
+    'README.ja.md': '# 雨',
+    'README.draft.md': 'not a language',
+    'pictures/rain.jpg': 'rain', 'pictures/雨.jpg': '雨', 'pictures/other.jpg': 'other',
+  } });
+  const { parts } = await filmParts(root);
+  const edit = parts.edit.map((f) => f.name);
+  for (const name of ['README.md', 'README.zh-CN.md', 'README.ja.md', 'pictures/rain.jpg', 'pictures/雨.jpg']) assert.ok(edit.includes(name), name);
+  assert.deepEqual(parts.media.map((f) => f.name).filter((n) => /readme|pictures/i.test(n)), ['README.draft.md', 'pictures/other.jpg']);
+});
+
 test('licences, credits and notices go with the edit where they speak for it: at its top, in or above a folder of it, with that folder\'s README', async (t) => {
   const { root } = project(t, { more: {
     'CREDITS.md': '# Credits',

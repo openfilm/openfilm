@@ -231,6 +231,10 @@ export const sourcesApi = {
     .then((r) => (r.path ? `/api/examples/${encodeURIComponent(id)}/files/${r.path.split('/').map(encodeURIComponent).join('/')}` : null)),
   /** an example's description, the README.md at its top (null: it has none), fetched with its folder; its pictures are its files */
   exampleReadme: (id: string) => call<{ readme: { path: string; text: string } | null }>(`examples/${encodeURIComponent(id)}/readme`).then((r) => r.readme),
+  /** its 说明 in `language` when it was written in it too (README.zh-CN.md), else its own; which languages it was written in */
+  exampleReadmeIn: (id: string, language: string | null) => call<{ readme: { path: string; text: string; language?: string } | null; languages?: string[] }>(
+    `examples/${encodeURIComponent(id)}/readme${language ? `?lang=${encodeURIComponent(language)}` : ''}`,
+  ),
   /** where an example's file is fetched from here (a picture its description shows) */
   exampleFileUrl: (id: string, path: string) => `/api/examples/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
   skills: (projectId?: string | null) => {
