@@ -40,7 +40,9 @@ export interface ShareRequest {
 }
 export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn';
 export interface Submission {
-  id: string; state: SubmissionState; title: string; items: { id: string; title: string; version: number }[];
+  id: string; state: SubmissionState; title: string;
+  /** its first item (the list asks for no more), and how many it holds */
+  items: { id: string; title: string; version: number }[]; itemCount?: number;
   pack?: { id: string; title: string }; film?: { id: string; title: string; version: number }; review?: string; note?: string; createdAt: string; updatedAt: string;
   code?: { id: string; kind: 'skill' | 'workbench' | 'connector'; title: string; version: number }; tutorial?: { id: string; title: string; version: number };
 }
