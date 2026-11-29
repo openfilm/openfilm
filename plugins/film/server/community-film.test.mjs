@@ -128,6 +128,24 @@ test('a film\'s description, its README.md, goes with its edit always, and so do
   assert.deepEqual(readmePictures('![a](pictures/a.jpg) ![b](./b.png) ![c](data:image/png;base64,AA) ![d](/abs.png) ![e](pictures/a.jpg)'), ['pictures/a.jpg', 'b.png']);
 });
 
+test('licences, credits and notices go with the edit where they speak for it: at its top, in or above a folder of it, with that folder\'s README', async (t) => {
+  const { root } = project(t, { more: {
+    'CREDITS.md': '# Credits',
+    'LICENSE': 'MIT',
+    'assets/OFL.txt': 'SIL Open Font License',
+    'assets/LICENSE-clip.txt': 'the clip\'s licence',
+    'assets/README.md': 'where these came from',
+    'assets/credits.mp4': 'a credits roll nothing plays',
+    'make/LICENSE': 'the scripts\' licence',
+    'make/README.md': 'how it was made',
+    'make/render.sh': 'echo',
+  } });
+  const { parts } = await filmParts(root);
+  assert.deepEqual(parts.edit.map((f) => f.name), ['.openfilm/settings.json', '.openfilm/subtitles.json', 'CREDITS.md', 'LICENSE', 'assets/LICENSE-clip.txt', 'assets/OFL.txt', 'assets/README.md', 'assets/clip.mp4', 'assets/still.png', 'film.html']);
+  /* a video called credits is not a notice; a folder that holds nothing of the edit keeps its own */
+  assert.deepEqual(parts.media.map((f) => f.name), ['assets/credits.mp4', 'assets/unused.mov', 'make/LICENSE', 'make/README.md', 'make/render.sh']);
+});
+
 test('a file the film plays that cannot go (empty, too large, a name not taken) stops it being shared, and says which', async (t) => {
   const { root } = project(t, { more: { 'assets/still.png': '' } });
   const shown = await filmShareable(root);

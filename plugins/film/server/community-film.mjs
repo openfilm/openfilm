@@ -36,6 +36,14 @@ const PART = /^[a-z][a-z0-9-]{0,39}$/;
 export const FILM_LIMITS = { files: 1500, bytes: 1024 * MIB, fileBytes: 1024 * MIB, renderBytes: 1024 * MIB };
 /** Its render: `<folder>.mp4` beside film.html, as `openfilm render` and Publish write it. */
 const isRenderOf = (/** @type {string} */ root, /** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === basename(root);
+/**
+ * What says whose a film's files are and on what terms, by its name: a licence (`LICENSE`, `OFL.txt`,
+ * `LICENSE-pdoom-video.txt`, `COPYING.LESSER`), its credits, a notice; a text file or one with no extension, never a
+ * video or page called `credits`. A folder's README says it too (whose its code is, where it came from).
+ */
+const NOTICE = /^(?:licen[cs]e|copying|notice|credits|authors|attribution|ofl)(?:[-_. ][^/]*)?$/i;
+const isNotice = (/** @type {string} */ name) => NOTICE.test(name) && (!name.includes('.') || /\.(?:txt|md|markdown|rst|text)$/i.test(name) || /^(?:LICEN[CS]E|COPYING)\.[A-Z0-9-]+$/.test(name));
+const FOLDER_README = /^readme(?:\.(?:md|markdown|txt|rst))?$/i;
 /** A part of a large file, and how many go at once. */
 const PART_TRIES = [1000, 3000, 8000, 15000, 30000];
 const PARTS_AT_ONCE = 3;
@@ -81,7 +89,9 @@ export function readmePictures(text) {
  * something of it (by its name: the canvas's boards and the files only they show), then `media`. A file the film plays
  * is its edit's, even when a board shows it too, and so are its description (README.md) and the pictures that shows,
  * the film's own render (`<folder>.mp4` beside film.html, as `openfilm render` writes it), which its page in the
- * Community plays, and what the film library shares of Studio's folder; what another plugin shares of that folder and
+ * Community plays, and what the film library shares of Studio's folder; so are the licences, credits and notices at its
+ * top and in each folder that holds a file of its edit or above one, and those folders' READMEs (the fonts' OFL.txt
+ * beside them, the LICENSE of code it plays), which go wherever what they speak for goes; what another plugin shares of that folder and
  * the files that names (project-folder.mjs sharedParts) are that plugin's part; the rest is other media. `left`: what
  * cannot go and why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one
  * file may be), with the part it would have gone in (one the film plays stops it being shared: filmShareable).
@@ -109,11 +119,27 @@ export async function filmParts(root) {
   out.parts.media = [];
   const own = basename(root);
   const isRender = (/** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === own;
-  for (const file of [...all.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+  const files = [...all.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  /** @type {Map<string, string | null>} path → its part, or null when it is not shared */
+  const partOf = new Map(files.map((file) => {
     const plugin = theirs.get(file.name);
-    const part = file.name === 'film.html' || played.has(file.name) || described.has(file.name) || ownState.has(file.name) || isRender(file.name) ? 'edit'
+    return [file.name, file.name === 'film.html' || played.has(file.name) || described.has(file.name) || ownState.has(file.name) || isRender(file.name) ? 'edit'
       : plugin && out.parts[plugin] ? plugin
-        : file.name.startsWith('.openfilm/') ? null : 'media';
+        : file.name.startsWith('.openfilm/') ? null : 'media'];
+  }));
+  /* the folders that hold a file of its edit, and every folder above one, its top among them */
+  const folderOf = (/** @type {string} */ name) => (name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '');
+  const editFolders = new Set(['']);
+  for (const [name, part] of partOf) {
+    if (part !== 'edit') continue;
+    for (let dir = folderOf(name); dir && !editFolders.has(dir); dir = folderOf(dir)) editFolders.add(dir);
+  }
+  for (const file of files) {
+    const name = file.name.slice(file.name.lastIndexOf('/') + 1);
+    if (partOf.get(file.name) === 'media' && editFolders.has(folderOf(file.name)) && (isNotice(name) || FOLDER_README.test(name))) partOf.set(file.name, 'edit');
+  }
+  for (const file of files) {
+    const part = partOf.get(file.name);
     if (!part) continue;
     if (!filmPath(file.name, shared)) out.left.push({ path: file.name, why: 'name', part });
     else if (!file.size) out.left.push({ path: file.name, why: 'empty', part });

@@ -137,6 +137,30 @@ test('a folder without film.html holds no film', async () => {
   assert.equal((await filmClosure(folderView(root))).size, 0);
 });
 
+test('a file name made whole at run time takes the small code, data and fonts of the folder it names, not its pictures or what is not named', async () => {
+  const root = folder({
+    'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'c', src: 'page.html', at: 0, time: [0, 1] }] }] }),
+    'page.html': '<script type="module" src="src/type.js"></script>',
+    'src/type.js': [
+      'const NAMES = {};',
+      'export const font = (file) => fetch(`assets/fonts/${file}`);',
+      'export const stroke = (k) => fetch(`assets/fonts/stroke/${NAMES[k]}`);',
+      'export const any = (x) => fetch(`${x}`);',
+      'export const here = (f) => fetch(`./${f}`);',
+      'export const up = (f) => fetch(`../${f}`);',
+    ].join('\n'),
+    'assets/fonts/A.ttf': 'font',
+    'assets/fonts/B.woff2': 'font',
+    'assets/fonts/OFL.txt': 'licence',
+    'assets/fonts/cover.png': 'a picture',
+    'assets/fonts/stroke/Hershey.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    'out/take1.mp4': 'a take',
+    'out/frames.json': '{}',
+  });
+  const closure = await filmClosure(folderView(root));
+  assert.deepEqual([...closure.keys()].filter((k) => /^(assets|out)\//.test(k)).sort(), ['assets/fonts/A.ttf', 'assets/fonts/B.woff2', 'assets/fonts/stroke/Hershey.svg']);
+});
+
 test('a reference made a project path, or nothing', () => {
   assert.equal(projectPath('../a%20b.png?x=1#t=2', 'scenes/one'), 'scenes/a b.png');
   assert.equal(projectPath('/lib/x.js', 'scenes'), 'lib/x.js');

@@ -8,7 +8,9 @@
  *   what a page loads          relative `src` / `href` / `srcset` and the like in its HTML, `url()` and `@import` in
  *                              its CSS, imports in its scripts (an import map is followed), and any string in its
  *                              scripts and JSON that names a file of the project (`fetch('lib/plan.json')`); a
- *                              template string names every file it can match in one folder (`thumbs/${n}.png`)
+ *                              template string names every file it can match in one folder (`thumbs/${n}.png`),
+ *                              and one whose file name is made whole at run time (`fonts/${file}`) the small code,
+ *                              data and fonts of the folder it names, as beside a page
  *   beside a page              the small code, data and font files in the page's own folder, in case it loads one in
  *                              a way not read above
  *   beside a video or sound    its subtitles and transcripts (`a.mp4` → `a.vtt`, `a.zh.vtt`, `a.srt`)
@@ -199,8 +201,9 @@ export async function filmClosure(view) {
   /** @type {{ path: string, page: string, imports: Record<string, string> }[]} */
   const queue = [];
   const read = new Set();
-  /** pages whose folder was looked through, and media whose sidecars were */
+  /** pages whose folder was looked through, folders named for files made at run time, and media whose sidecars were */
   const pageDirs = new Set();
+  const namedDirs = new Set();
   const mediaSeen = new Set();
 
   /** Take a file that exists; read it later for what it names. */
@@ -237,22 +240,43 @@ export async function filmClosure(view) {
     }
   };
 
-  /** A name with parts made at run time (`\0`): every file of the one folder it names whose name matches. */
+  /**
+   * A name with parts made at run time (`\0`): every file of the one folder it names whose name matches. A name made
+   * whole at run time (`fonts/${file}`, `${a}` alone matching anything) names the small code, data and fonts of a folder
+   * named by name, as beside a page (not its pictures, video or sound: a folder of frames or takes).
+   */
   const template = async (/** @type {string} */ raw, /** @type {string[]} */ bases, /** @type {string} */ page) => {
     const clean = raw.replace(/[?#].*$/, '');
     const slash = clean.lastIndexOf('/');
     const dirPart = slash < 0 ? '' : clean.slice(0, slash);
     const name = clean.slice(slash + 1);
-    /* only what is said enough of: a known folder and a name with something fixed in it (`${a}` alone names anything) */
-    if (dirPart.includes('\0') || !name.replace(/\0/g, '') || (!dirPart && !/\.[A-Za-z0-9]+$/.test(name))) return;
+    const whole = !name.replace(/\0/g, '');
+    /* only what is said enough of: a known folder, and a name with something fixed in it or a folder named by name */
+    if (dirPart.includes('\0')) return;
+    if (whole ? !dirPart.replace(/^(\.{1,2}\/)+/, '').replace(/^\.{1,2}$/, '') : !dirPart && !/\.[A-Za-z0-9]+$/.test(name)) return;
     const pattern = new RegExp(`^${name.split('\0').map((s) => s.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&')).join('[^/]*')}$`);
     for (const base of bases) {
       const dir = dirPart ? projectPath(dirPart, base) : (base || '');
       if (dir == null) continue;
       const names = await listOf(dir);
       if (!names) continue;
+      if (whole) { if (dir) await smallFilesIn(dir, page); return; }
       for (const n of names) if (pattern.test(n)) await take(dir ? `${dir}/${n}` : n, page);
       return;
+    }
+  };
+
+  /** The small code, data and fonts of a folder a page loads files from by names made at run time, each read in turn. */
+  const smallFilesIn = async (/** @type {string} */ dir, /** @type {string} */ page) => {
+    const key = `${dir}\n${page}`;
+    if (namedDirs.has(key)) return;
+    namedDirs.add(key);
+    for (const n of (await listOf(dir)) ?? []) {
+      const ext = extOf(n);
+      if (!BESIDE_PAGE.has(ext)) continue;
+      const path = `${dir}/${n}`;
+      const size = await sizeOf(path);
+      if (size != null && size <= (FONT.has(ext) ? FONT_MAX : BESIDE_MAX)) await take(path, page);
     }
   };
 
