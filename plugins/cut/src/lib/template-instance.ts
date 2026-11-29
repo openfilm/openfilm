@@ -19,7 +19,7 @@ export const TEMPLATE_ATTR = 'data-template';
 export const isSlotSrc = (src: string | undefined): boolean => /^saved\/openfilm\/templates-[^/]+\/slot\.html$/.test(src?.split('#')[0] ?? '');
 
 const PAGE = /\.html?$/i;
-const SOUND = /\.(mp3|m4a|wav|aac|ogg|oga|opus|flac|aif|aiff|weba)$/i;
+const SOUND = /\.(mp3|m4a|qta|wav|aac|ogg|oga|opus|flac|aif|aiff|aifc|caf|weba)$/i;
 
 /** What a clip of a template is, as far as this needs to know. */
 export interface TemplateClip {

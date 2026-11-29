@@ -3778,16 +3778,19 @@ export function ProjectView({ projectId, onProject }: {
   const mtimeOf = React.useMemo(() => new Map([...(rawListing?.files ?? []), ...(rawListing?.pages ?? [])].map((f) => [f.path, f.mtime])), [rawListing]);
   /* a sound made again in place is heard as it is now, not as it was decoded */
   React.useEffect(() => { player.current.setVersions((src) => mtimeOf.get(src)); }, [mtimeOf]);
-  /* the preview heard at the loudness the film is delivered at (lib/delivery-loudness): the mix measured as it is
-     (again once its sounds, or a file of theirs, change; a moment after the last change), turned by the difference */
+  /* the preview heard at the loudness the film is delivered at (lib/delivery-loudness): as mixed (each sound as loud
+     as its file at its clip's volume, as the library plays it) until the person picks a target at export; then the
+     mix measured as it is (again once its sounds, or a file of theirs, change; a moment after the last change), turned
+     by the difference. As mixed, nothing is measured */
   const [deliveryLufs, setDeliveryLufs] = React.useState(deliveryLoudness);
   React.useEffect(() => onDeliveryLoudness(setDeliveryLufs), []);
   const mixKey = React.useMemo(() => (info?.sounds.length
     ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.at, s.from, s.to, s.volume, s.speed, s.reverse, s.fade, mtimeOf.get(s.src)])])
     : ''), [info, mtimeOf]);
   const [mixLufs, setMixLufs] = React.useState<{ key: string; lufs: number | null } | null>(null);
+  const toTarget = deliveryLufs != null;
   React.useEffect(() => {
-    if (!mixKey || !info) return undefined;
+    if (!mixKey || !info || !toTarget) return undefined;
     let live = true;
     const sounds = info.sounds, duration = info.duration;
     const wait = window.setTimeout(() => {
@@ -3795,7 +3798,7 @@ export function ProjectView({ projectId, onProject }: {
     }, 800);
     return () => { live = false; window.clearTimeout(wait); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, mixKey]);
+  }, [projectId, mixKey, toTarget]);
   /* while a change is measured, the last measure stands: the sound does not jump to as-mixed and back */
   React.useEffect(() => { player.current.setDelivery(deliveryGainDb(deliveryLufs, mixKey ? mixLufs?.lufs : null)); }, [deliveryLufs, mixLufs, mixKey]);
   refSource.current = { projectId, version: (path) => mtimeOf.get(path) };

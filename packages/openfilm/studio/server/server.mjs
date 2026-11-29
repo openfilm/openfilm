@@ -26,7 +26,7 @@ import { spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
-import { MediaError, frame, loudness, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
+import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -704,7 +704,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         if (where) reveal(original ? realpathSync.native(readable(lib, where)) : inside(lib, where)); else openFile(lib);
         return json(res, 200, {});
       }
-      if (sub === 'file' && req.method === 'GET') return sendMedia(req, res, readable(lib, rel(at)));
+      /* a file's bytes; a sound file a browser does not play as it is (AIFF, CAF, Apple Lossless) as its WAV, made once */
+      if (sub === 'file' && req.method === 'GET') {
+        const file = rel(at);
+        const played = await playsAsIs(lib, file).catch(() => true) ? null : await playableSound(lib, file).catch(() => null);
+        return sendMedia(req, res, played ?? readable(lib, file));
+      }
       if (sub === 'playback' && (req.method === 'GET' || req.method === 'POST')) return sendPlayback(req, res, lib, rel(at), url);
       if (sub === 'poster' && req.method === 'GET') return sendMedia(req, res, await savedCall(() => bundlePoster(at)));
       if (sub === 'media' && req.method === 'GET') {
@@ -2421,7 +2426,7 @@ function sendMedia(req, res, file, { keep = false, check = false } = {}) {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.svg': 'image/svg+xml',
     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
     '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.ogv': 'video/ogg',
-    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.weba': 'audio/webm',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.qta': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.weba': 'audio/webm',
   }[extname(file).toLowerCase()] ?? 'application/octet-stream';
   const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
   const [from, to] = range ? [range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2])), range[2] && range[1] ? Math.min(size - 1, Number(range[2])) : size - 1] : [0, size - 1];

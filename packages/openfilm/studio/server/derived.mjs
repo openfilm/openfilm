@@ -573,26 +573,100 @@ export function peakCounter() {
   };
 }
 
-/** Sound files small and compressed enough to be played as they are. */
-const COMPACT = /\.(mp3|m4a|aac|ogg|oga|opus)$/i;
+/** Sound files small and compressed enough to be played as they are (when a browser decodes them: playsAsIs). */
+const COMPACT = /\.(mp3|m4a|qta|aac|ogg|oga|opus)$/i;
 const COMPACT_BYTES = 16 << 20;
 /** @type {Map<string, Promise<string | null>>} copies being made, by where they go */
 const makingSound = new Map();
 
+/** Sound files no browser plays, whatever they hold: AIFF (macOS's `say` writes it), Core Audio's CAF. */
+const NEVER_PLAYED = /\.(aif|aiff|aifc|caf)$/i;
 /**
- * The sound of a media file as the editor plays it, small: a compressed sound file of up to COMPACT_BYTES is its
- * own; any other (a video, a WAV, a long recording) gets a copy of its sound in `.openfilm/cache/audio/`, AAC in .m4a:
- * the file's own AAC as it is, any other sound encoded at 128 kb/s, stereo at most. Made once per version of the
- * file; returns the path to play, or null when there is no sound in it. Exports mix from the files themselves.
- * `stream`: which of the file's sounds, from 1 (film.html's #track=): another than the first always gets a copy of
- * its own (a browser plays a file's first).
+ * Sound files that may hold a sound no browser decodes: Apple Lossless (ALAC), as Voice Memos and QuickTime keep a
+ * recording made in their lossless quality, in an .m4a or a QuickTime Audio file (.qta, Voice Memos' own since iOS 26).
+ */
+const MAYBE_UNDECODED = /\.(m4a|qta)$/i;
+/** The sounds Chrome, Safari and Firefox decode in those. */
+const DECODED_SOUNDS = new Set(['aac', 'mp3', 'opus', 'flac']);
+/** @type {Map<string, Promise<boolean>>} whether a file's sound is decoded, by its cache key */
+const decodedSounds = new Map();
+
+/**
+ * Whether every browser plays a sound file as it is: not AIFF or CAF, nor Apple Lossless in an .m4a or .qta (its codec
+ * probed once per version of the file, then kept). The editor's mixer is given a copy of any other (soundOf), and so
+ * is a preview of the file (playableSound). Anything that is not a sound file (a video, a page) is taken as played.
+ * @param {string} root @param {string} rel
+ */
+export async function playsAsIs(root, rel) {
+  if (clipKind(rel) !== 'sound') return true;
+  if (NEVER_PLAYED.test(rel)) return false;
+  if (!MAYBE_UNDECODED.test(rel)) return true;
+  const { abs, key } = await source(root, rel);
+  let known = decodedSounds.get(`${abs}\0${key}`);
+  if (!known) {
+    known = cached(root, 'probe', `${key}.sound-codec.json`, async () => {
+      const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'json', abs])).toString());
+      return Buffer.from(JSON.stringify({ codec: String(out.streams?.[0]?.codec_name ?? '') }));
+    }).then((bytes) => {
+      const { codec } = JSON.parse(bytes.toString());
+      /* no sound in it at all: nothing to copy, and the mixer is told so (soundOf) */
+      return !codec || DECODED_SOUNDS.has(codec);
+    });
+    decodedSounds.set(`${abs}\0${key}`, known);
+    known.catch(() => decodedSounds.delete(`${abs}\0${key}`));
+  }
+  return known;
+}
+
+const PLAYABLE_DIR = join(TOOL_DIR, 'cache', 'playable');
+/** @type {Map<string, Promise<string | null>>} playable copies being made, by where they go */
+const makingPlayable = new Map();
+
+/**
+ * A copy of a sound file a browser plays (playsAsIs said it does not play the file as it is): a WAV in
+ * `.openfilm/cache/playable/`, named by the file's version, made once; what a preview of the file plays (the projects'
+ * origin, pages.mjs, and Saved's files). Null when ffmpeg cannot read it. The editor's mixer has its own (soundOf).
+ * @param {string} root @param {string} rel
+ */
+export async function playableSound(root, rel) {
+  const { abs, key } = await source(root, rel);
+  const out = join(root, PLAYABLE_DIR, `${key}.wav`);
+  if (existsSync(out)) return out;
+  let made = makingPlayable.get(out);
+  if (!made) {
+    made = (async () => {
+      await mkdir(join(root, PLAYABLE_DIR), { recursive: true });
+      const part = `${out}.part.wav`;
+      try {
+        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', abs, '-map', '0:a:0', '-vn', '-sn', '-dn', '-c:a', 'pcm_s16le', part], SOUND_SLOTS);
+        await rename(part, out);
+        return out;
+      } catch {
+        await rm(part, { force: true });
+        return null;
+      }
+    })().finally(() => makingPlayable.delete(out));
+    makingPlayable.set(out, made);
+  }
+  return made;
+}
+
+/**
+ * The sound of a media file as the editor plays it, small: a compressed sound file of up to COMPACT_BYTES that every
+ * browser decodes (playsAsIs) is its own; any other (a video, a WAV, a long recording, Apple Lossless) gets a copy of
+ * its sound in `.openfilm/cache/audio/`, AAC in .m4a: the file's own AAC as it is, any other sound encoded at 128 kb/s,
+ * stereo at most. Made once per version of the file; returns the path to play, or null when there is no sound in it.
+ * Exports mix from the files themselves. `stream`: which of the file's sounds, from 1 (film.html's #track=): another
+ * than the first always gets a copy of its own (a browser plays a file's first). `copy`: the copy whatever the file is
+ * (the mixer asks for it when its browser did not decode the file as it is).
  * @param {string} root @param {string} rel @param {number} [stream]
  * @param {[number, number]} [reverse] The source interval to cache in reverse order, starting at time zero in the copy.
+ * @param {{ copy?: boolean }} [how]
  */
-export async function soundOf(root, rel, stream = 1, reverse) {
+export async function soundOf(root, rel, stream = 1, reverse, { copy = false } = {}) {
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
-  if (!reverse && !index && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES) return abs;
+  if (!reverse && !index && !copy && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES && await playsAsIs(root, rel)) return abs;
   const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}${reverse ? `.reverse-${reverse.join('-')}` : ''}.m4a`);
   if (existsSync(out)) return out;
   let made = makingSound.get(out);

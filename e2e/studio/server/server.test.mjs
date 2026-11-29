@@ -1052,6 +1052,41 @@ test('a sound a browser cannot play (AIFF) reaches the preview as a WAV, made on
   assert.equal((await fetch(`${folder}assets/missing.aiff`)).status, 404);
 });
 
+test('Apple Lossless (Voice Memos\' lossless quality, in an .m4a or a .qta) and CAF, which no browser plays, reach a preview as a WAV and the mixer as AAC; AAC is played as it is', { skip: !hasFfprobe }, async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Lossless') } })).json();
+  const assets = join(project.path, 'assets');
+  mkdirSync(assets, { recursive: true });
+  const tone = ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5'];
+  execFileSync('ffmpeg', [...tone, '-c:a', 'alac', join(assets, 'memo.m4a')]);
+  execFileSync('ffmpeg', [...tone, '-c:a', 'alac', '-f', 'mov', join(assets, 'memo.qta')]);
+  execFileSync('ffmpeg', [...tone, '-c:a', 'pcm_s16le', join(assets, 'take.caf')]);
+  execFileSync('ffmpeg', [...tone, '-c:a', 'aac', join(assets, 'voice.m4a')]);
+  const { folder } = await (await api(`/api/projects/${project.id}`)).json();
+  const codecOf = async (/** @type {Response} */ res, /** @type {string} */ name) => {
+    const at = join(scratch, `served-${name}`);
+    writeFileSync(at, Buffer.from(await res.arrayBuffer()));
+    return execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', at]).toString().trim();
+  };
+  for (const name of ['memo.m4a', 'memo.qta', 'take.caf']) {
+    const preview = await fetch(`${folder}assets/${name}`);
+    assert.equal(preview.status, 200, name);
+    assert.equal(preview.headers.get('content-type'), 'audio/wav', `${name}: a preview plays its WAV`);
+    assert.equal(await codecOf(preview, `${name}.wav`), 'pcm_s16le');
+    const mixed = await fetch(`${folder}assets/${name}?sound=1`);
+    assert.equal(mixed.status, 200, name);
+    assert.equal(await codecOf(mixed, `${name}.m4a`), 'aac', `${name}: the mixer decodes its copy`);
+  }
+  assert.equal(readdirSync(join(project.path, '.openfilm', 'cache', 'playable')).filter((f) => f.endsWith('.wav')).length, 3);
+  /* AAC in an .m4a: played as it is, by a preview and the mixer; its copy only when the mixer's browser asks for one */
+  const own = readFileSync(join(assets, 'voice.m4a'));
+  assert.deepEqual(Buffer.from(await (await fetch(`${folder}assets/voice.m4a`)).arrayBuffer()), own);
+  assert.deepEqual(Buffer.from(await (await fetch(`${folder}assets/voice.m4a?sound=1`)).arrayBuffer()), own);
+  const copy = await fetch(`${folder}assets/voice.m4a?sound=1&sound-copy=1`);
+  assert.equal(copy.status, 200);
+  assert.equal(await codecOf(copy, 'voice-copy.m4a'), 'aac');
+  assert.equal(readdirSync(join(project.path, '.openfilm', 'cache', 'audio')).filter((f) => f.endsWith('.m4a')).length, 4);
+});
+
 test('the preview\'s mixer gets a file\'s sound alone (?sound), never the whole video: small, made once, 204 when there is none', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Sound') } })).json();
   mkdirSync(join(project.path, 'assets'), { recursive: true });

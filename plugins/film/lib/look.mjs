@@ -10,7 +10,7 @@ import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, h
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
 import { watch } from './watch.mjs';
 
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|gif|mp3|wav|m4a|aac|ogg|flac)$/i;
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|gif|mp3|wav|m4a|qta|aac|ogg|flac|aiff?|caf)$/i;
 const CELL_WIDTH = 480;
 /* the long edge of a single frame look writes: about what a model service reads a picture at without shrinking it */
 const FRAME_EDGE = 1568;

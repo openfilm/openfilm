@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fsPromises from 'node:fs/promises';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,7 +35,7 @@ async function fixture(run, { followProjects = false } = {}) {
       assert.equal(response.status, expected, `${method} ${path}: ${JSON.stringify(value)}`);
       return value;
     };
-    await run({ call, scratch, saved });
+    await run({ call, scratch, saved, studio });
   } finally {
     await studio?.close();
     for (const [key, value] of before) {
@@ -426,3 +427,16 @@ test('the library page: tags, stars and notes; collections; by tag, collection, 
     await call('saved/meta', 'PATCH', { paths: ['../escape'] }, 400);
   });
 });
+
+test('a sound in Saved that no browser plays as it is (Apple Lossless, as Voice Memos keeps a lossless recording) reaches a preview as a WAV, made once', async () =>
+  fixture(async ({ saved, studio }) => {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5', '-c:a', 'alac', join(saved, 'memo.m4a')]);
+    const file = () => fetch(`${studio.origin}/api/saved/file?path=${encodeURIComponent('saved/memo.m4a')}`, { headers: { 'x-studio-key': studio.key } });
+    for (const _ of [1, 2]) {
+      const res = await file();
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-type'), 'audio/wav');
+      assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString(), 'RIFF');
+    }
+    assert.equal((await readdir(join(saved, '.openfilm', 'cache', 'playable'))).filter((f) => f.endsWith('.wav')).length, 1);
+  }));
