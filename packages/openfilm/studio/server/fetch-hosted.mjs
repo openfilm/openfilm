@@ -33,6 +33,11 @@ export function hostedAddress(/** @type {string} */ owner, /** @type {string} */
   return `${service()}/v1/community/films/${owner}/${name}${manifest ? `#${manifest}` : ''}`;
 }
 
+/** Where OpenFilm's service gives a listed article's cover, without the article (a 302 to where anyone fetches it). */
+export function tutorialCoverAddress(/** @type {string} */ owner, /** @type {string} */ name) {
+  return `${service()}/v1/community/tutorials/${owner}/${name}/cover`;
+}
+
 /**
  * A listed film's address as its parts, or null when it is not one: only an address of OpenFilm's own service is.
  * @param {unknown} url @returns {{ owner: string, name: string, manifest: string | null } | null}

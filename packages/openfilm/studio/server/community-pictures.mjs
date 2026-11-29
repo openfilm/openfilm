@@ -25,6 +25,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sharedHome } from '../../src/locations.mjs';
+import { tutorialCoverAddress } from './fetch-hosted.mjs';
 
 /** @typedef {{ color: string, lqip: string }} PictureLook */
 /** @typedef {string | (() => Promise<string | null | undefined>)} PictureAddress */
@@ -137,6 +138,18 @@ function pump() {
     running += 1;
     void fetchOnce(next.key, next.address).finally(() => { running -= 1; pump(); });
   }
+}
+
+/**
+ * Where an article's cover is fetched from: OpenFilm's service's address for it alone (sending on to where anyone
+ * fetches it); from a service that has none yet, where reading the article (`read`) says it is.
+ * @param {string} owner @param {string} name @param {(owner: string, name: string) => Promise<{ cover?: string } | null | undefined>} read
+ */
+export async function tutorialCover(owner, name, read) {
+  const direct = tutorialCoverAddress(owner, name);
+  const asked = await fetch(direct, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (asked && asked.status >= 300 && asked.status < 400 && asked.headers.get('location')) return direct;
+  return (await read(owner, name))?.cover ?? null;
 }
 
 /** A film's poster: kept by its owner, name and version (its manifest's address). @param {{ owner?: string | null, id: string, url?: string }} film */

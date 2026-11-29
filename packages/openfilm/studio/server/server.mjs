@@ -80,7 +80,7 @@ import { communityStats, countInstall } from './community-stats.mjs';
 import { searchCommunity } from './community-search.mjs';
 import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedProject, hostedAddress, parseHosted } from './fetch-hosted.mjs';
-import { picture, tutorialPictureKey, withFilmPictures, withTutorialPictures } from './community-pictures.mjs';
+import { picture, tutorialCover, tutorialPictureKey, withFilmPictures, withTutorialPictures } from './community-pictures.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
 import { freshProviders, providersRoute } from './providers/index.mjs';
@@ -1277,7 +1277,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'GET') {
       /* each with its cover's look once kept (community-pictures.mjs) */
-      return json(res, 200, { tutorials: await withTutorialPictures(await listTutorials(), async (owner, name) => (await communityTutorial(owner, name))?.cover) });
+      return json(res, 200, { tutorials: await withTutorialPictures(await listTutorials(), (owner, name) => tutorialCover(owner, name, communityTutorial)) });
     }
     /* a listed film's poster and an article's cover as Studio keeps them (community-pictures.mjs): from this computer at
        once, fetched from OpenFilm's service and kept the first time; asked for by its version (`v`), kept for good */
@@ -1288,7 +1288,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const v = (url.searchParams.get('v') ?? '').slice(0, 64);
       const jpeg = parts[1] === 'films'
         ? await picture(`film:${owner}.${name}@${v}`, `${hostedAddress(owner, name)}/poster`, { versioned: Boolean(v) })
-        : await picture(tutorialPictureKey(owner, name, v), async () => (await communityTutorial(owner, name))?.cover, { versioned: Boolean(v) });
+        : await picture(tutorialPictureKey(owner, name, v), () => tutorialCover(owner, name, communityTutorial), { versioned: Boolean(v) });
       if (!jpeg) throw new HttpError(404, 'There is no picture to show.');
       res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': jpeg.length, 'cache-control': v ? 'public, max-age=31536000, immutable' : 'private, max-age=300' });
       return res.end(jpeg);
