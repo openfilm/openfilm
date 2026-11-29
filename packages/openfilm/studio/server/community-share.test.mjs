@@ -332,7 +332,7 @@ test('publishing under the person\'s name is the person\'s to say: an agent read
 
 test('a skill shared from its folder: every file but dotfiles listed, those the service lacks uploaded, then in review; from GitHub, named', async (t) => {
   fixture(t);
-  const { codeFiles, startCodeShare, shareCodeNow } = await import('./community-share.mjs');
+  const { codeFiles, startCodeShare } = await import('./community-share.mjs');
   const folder = mkdtempSync(join(tmpdir(), 'of-code-share-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const brief = '---\nname: beat\ndescription: Cuts on the beat\n---\n\nFind the beats.\n';
@@ -359,8 +359,8 @@ test('a skill shared from its folder: every file but dotfiles listed, those the 
   assert.deepEqual([...cloud.puts.keys()], ['https://storage.test/script']);
   assert.equal(cloud.puts.get('https://storage.test/script').bytes.toString(), script);
   /* from GitHub: the repository named, nothing uploaded */
-  const shared = await shareCodeNow({ ...words, from: { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: '/skills/beat/', ref: 'v1' } }, { fetch: cloud.get });
-  assert.equal(shared?.state, 'reviewing');
+  const github = await done((await startCodeShare({ ...words, from: { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: '/skills/beat/', ref: 'v1' } }, { fetch: cloud.get })).job);
+  assert.deepEqual([github.state, github.submission?.state], ['done', 'reviewing']);
   assert.deepEqual(cloud.calls.at(-1)?.body.from, { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: 'skills/beat', ref: 'v1' });
   /* not as it should be: said before anything is sent */
   await assert.rejects(startCodeShare({ ...words, kind: 'film', from: { kind: 'folder', folder } }), /a skill, a workbench or a connector/);

@@ -806,20 +806,6 @@ export async function startCodeShare(raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
-/**
- * Shares a skill, workbench or connector and waits for it (`openfilm publish --share`): the submission as the service
- * answered it once it is in review (or refused). Throws as startCodeShare's job would fail.
- * @param {unknown} raw @param {Options & { onProgress?: (job: ShareJob) => void }} [o] @returns {Promise<Submission | undefined>}
- */
-export async function shareCodeNow(raw, { fetch: get = fetch, onProgress } = {}) {
-  const key = await accountKey();
-  if (!key) throw signInFirst();
-  /** @type {ShareJob & { at: number }} */
-  const job = { state: 'preparing', sent: 0, total: 0, at: Date.now() };
-  await runCodeShare(readCodeRequest(raw), key, get, job, onProgress);
-  return job.submission;
-}
-
 /** A job that failed, saying why. @param {ShareJob} job @param {unknown} e */
 export function failed(job, e) {
   job.state = 'failed';
