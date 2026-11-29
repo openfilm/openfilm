@@ -11,9 +11,9 @@
  * is shared (`pictures/<sha256>.<ext>`, as the Community names them).
  */
 import * as React from 'react';
-import { BadgeCheck, Check, ChevronDown, Eye, FileUp, ImagePlus, Loader2, PenLine, Settings2, Trash2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, Eye, FileUp, ImagePlus, Loader2, PenLine, Settings2, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { byOpenFilm, makerName } from '@/lib/library';
+import { makerName } from '@/lib/library';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { ARTICLE_TYPES, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
@@ -253,7 +253,7 @@ export function ArticleWritePage() {
               : <Words className={styles.about} value={w.about} onChange={(about) => set({ about })} placeholder={t('articleEditor.aboutPlaceholder')} max={300} />}
             <div className={styles.byline}>
               {me ? <MakerPicture name={me} size={36} avatar={profile?.avatar ?? null} fallback={<MakerMark name={me} size={36} />} /> : <span className={styles.nobody} />}
-              <span className={styles.who}><b>{shownName}{me && byOpenFilm(me) ? <BadgeCheck size={15} className={styles.tick} aria-hidden /> : null}</b>
+              <span className={styles.who}><b>{shownName}</b>
                 <small>{t('articleEditor.draftLine').replace('{n}', String(Math.max(1, Math.round(plainText(w.blocks).length / (/^(zh|ja|ko)/.test(language) ? 450 : 1000)))))}</small></span>
             </div>
           </header>

@@ -40,7 +40,6 @@
 .who { display: flex; flex-direction: column; line-height: 1.35; }
 .who b { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 14.5px; font-weight: 600; }
 .who small { color: var(--text-faint); font-size: 12.5px; }
-.tick { color: var(--accent); }
 
 /* its blocks: the editor keeps 54 each side for a block's handle, so it is 54 wider than the column */
 .blocks { width: calc(100% + 108px); max-width: 848px; margin-top: 28px; }

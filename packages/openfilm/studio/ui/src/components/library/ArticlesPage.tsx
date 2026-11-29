@@ -14,14 +14,14 @@ import { askPublishKind } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { ARTICLE_TYPES, articleAbout, articleEntry, articleMinutes, articleSub, articleTitle, tutorialsApi, useArticles, type ArticleType, type CommunityTutorial } from '@/lib/community-tutorials';
 import { useTypeName } from './ArticlePage';
-import { MakerMark, VerifiedTick } from './CommunityHome';
+import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
 import { ContextMenu } from '../ContextMenu';
 import styles from './ArticlesPage.module.css';
 
 const open = (a: CommunityTutorial) => showPluginsLine('tutorials', articleSub(a));
 
-/** Whose an article is, as a card's foot says it: their picture, their name, OpenFilm's tick. */
+/** Whose an article is, as a card's foot says it: their picture and their name (the verified tick is on profiles only). */
 function ArticleBy({ owner }: { owner: string }) {
   const profile = usePublicMaker(owner);
   const official = byOpenFilm(owner);
@@ -29,7 +29,6 @@ function ArticleBy({ owner }: { owner: string }) {
     <span className={styles.by}>
       <MakerPicture name={owner} size={20} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={20} />} />
       <span className={styles.byName}>{profile?.displayName || (official ? 'OpenFilm' : makerName(owner))}</span>
-      {official ? <VerifiedTick size={12} /> : null}
     </span>
   );
 }

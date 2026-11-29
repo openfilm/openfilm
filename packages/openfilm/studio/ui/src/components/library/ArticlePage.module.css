@@ -18,7 +18,6 @@
 .whoName { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 14.5px; font-weight: 600; }
 .who:hover .whoName { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent); }
 .whoMeta { color: var(--text-faint); font-size: 12.5px; }
-.tick { flex: none; color: var(--accent); }
 .follow, .following, .followSolid { display: inline-flex; align-items: center; height: 28px; padding: 0 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: background .15s ease, color .15s ease, opacity .15s ease; }
 .follow { border: 1px solid color-mix(in srgb, var(--text) 26%, transparent); color: var(--text); }
 .follow:hover { background: var(--bg-hover); }

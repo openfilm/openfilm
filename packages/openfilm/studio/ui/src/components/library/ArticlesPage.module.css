@@ -55,7 +55,7 @@
 .card:hover .cover img { transform: scale(1.035); }
 .card:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card .kicker { margin-top: 12px; }
-.cardTitle { margin-top: 4px; min-height: 2.9em; color: var(--text); font-size: 15.5px; font-weight: 650; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cardTitle { margin-top: 4px; color: var(--text); font-size: 15.5px; font-weight: 650; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .meta { margin-top: 10px; }
 
 /* ---- a maker's page's row: words at the left, the cover at the right */

@@ -6,7 +6,7 @@
  * one the Films place puts first, large (`FilmFeature`).
  */
 import * as React from 'react';
-import { BadgeCheck, Clapperboard, CopyPlus, Heart, Play, VolumeX } from 'lucide-react';
+import { Clapperboard, CopyPlus, Heart, Play, VolumeX } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { useSocial } from '@/lib/community-social';
@@ -18,7 +18,7 @@ import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
 import styles from './FilmCard.module.css';
 
-/** Whose it is: their picture and name (OpenFilm's with its tick). */
+/** Whose it is: their picture and name (the verified tick is on profiles only). */
 export function FilmBy({ owner, size = 18 }: { owner: string | undefined; size?: number }) {
   const profile = usePublicMaker(owner ?? '');
   if (!owner) return null;
@@ -27,7 +27,6 @@ export function FilmBy({ owner, size = 18 }: { owner: string | undefined; size?:
     <span className={styles.by}>
       <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />
       <span className={styles.byName}>{profile?.displayName || (official ? 'OpenFilm' : makerName(owner))}</span>
-      {official ? <BadgeCheck size={13} className={styles.tick} aria-hidden /> : null}
     </span>
   );
 }

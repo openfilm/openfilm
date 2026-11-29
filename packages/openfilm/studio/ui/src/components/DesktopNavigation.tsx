@@ -379,7 +379,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           { id: 'unlist', label: t('desktopNavigation.removeFromList'), shortcut: 'D', danger: true, onSelect: () => void unlist(id, tab) },
         ];
         return <div key={id}>
-          <div className={styles.projectRow} data-project-tab={tab?.id} data-with-location={location ? true : undefined}
+          <div className={styles.projectRow} data-project-tab={tab?.id}
             data-expanded={isExpanded || undefined} data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
             onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>
             <button type="button" className={styles.disclosure} aria-expanded={isExpanded} aria-controls={isExpanded ? childrenId : undefined} data-navigation-disclosure={id}
@@ -393,7 +393,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
               /* a project's line folds and unfolds its conversations; a conversation, or New chat at its right, opens it */
               : <button type="button" className={styles.projectName} data-navigation-project={id} aria-expanded={isExpanded}
                   aria-controls={isExpanded ? childrenId : undefined} title={path || name} onClick={() => toggle(id)}>
-                  <span className={styles.projectLabel}><span>{name}</span>{location && <small>{location}</small>}</span>
+                  <span className={styles.projectLabel}><span>{name}</span></span>
                 </button>}
             {renaming !== id && <span className={styles.rowActions}>
               <button type="button" className={styles.rowAction} data-project-more={id} aria-haspopup="menu" aria-expanded={menu?.owner === `project:${id}`}

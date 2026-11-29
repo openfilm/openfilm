@@ -13,7 +13,7 @@
  * A link to another article opens it here.
  */
 import * as React from 'react';
-import { ArrowRight, BadgeCheck, Bookmark, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Heart, Info, Lightbulb, Link2, MessageCircle, MessageSquareText, Share, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Heart, Info, Lightbulb, Link2, MessageCircle, MessageSquareText, Share, TriangleAlert } from 'lucide-react';
 import type { Token } from 'marked';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -333,7 +333,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
             <button type="button" className={styles.who} onClick={toAuthor} data-article-author={owner}>
               {avatar(40)}
               <span className={styles.whoWords}>
-                <span className={styles.whoName}>{shownName}{official ? <BadgeCheck size={15} className={styles.tick} aria-label={t('communityHome.official')} /> : null}</span>
+                <span className={styles.whoName}>{shownName}</span>
                 <span className={styles.whoMeta}>
                   {when ? new Date(when).toLocaleDateString(language, { year: 'numeric', month: 'long', day: 'numeric' }) : `@${owner}`}
                   {writtenIn ? <> · {t('articles.writtenIn').replace('{lang}', writtenIn)}</> : null}
@@ -408,7 +408,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
           <div className={styles.author}>
             <button type="button" className={styles.authorPicture} onClick={toAuthor} aria-label={shownName}>{avatar(56)}</button>
             <div className={styles.authorWords}>
-              <button type="button" onClick={toAuthor} className={styles.authorName}>{shownName}{official ? <BadgeCheck size={16} className={styles.tick} aria-hidden /> : null}</button>
+              <button type="button" onClick={toAuthor} className={styles.authorName}>{shownName}</button>
               <p>{profile?.bio || (official ? t('communityHome.officialBio') : `@${owner}`)}</p>
               <small>
                 {t('articles.authorCount').replace('{n}', String(Math.max(1, theirCount)))}

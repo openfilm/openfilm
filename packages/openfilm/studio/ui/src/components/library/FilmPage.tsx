@@ -12,7 +12,7 @@
  * What it does with the film (getting it, putting it in the chat) is its holder's (library/ExamplePage).
  */
 import * as React from 'react';
-import { ArrowLeft, BadgeCheck, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, ExternalLink, Flag, FolderOpen, Heart, Link2, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Share, Workflow } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, ExternalLink, Flag, FolderOpen, Heart, Link2, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Share, Workflow } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { shareApi } from '@/lib/community-share';
@@ -398,7 +398,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
               <button type="button" className={styles.who} onClick={() => showPluginsLine(`author:${owner.toLowerCase()}`)} data-film-author={owner}>
                 {avatar(40)}
                 <span className={styles.whoWords}>
-                  <span className={styles.whoName}>{shownName}{official ? <BadgeCheck size={15} className={styles.tick} aria-label={t('communityHome.official')} /> : null}</span>
+                  <span className={styles.whoName}>{shownName}</span>
                   <span className={styles.whoMeta}>{profile?.followers != null ? t('communityHome.followersMany').replace('{n}', compactCount(profile.followers, language)) : `@${owner}`}</span>
                 </span>
               </button>
