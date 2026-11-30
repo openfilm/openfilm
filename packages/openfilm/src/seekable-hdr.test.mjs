@@ -22,9 +22,10 @@ function clip(file, transfer) {
     /* the stream's own tags, which x264 is not given HLG's by its options */
     '-bsf:v', `h264_metadata=video_full_range_flag=0:colour_primaries=${hdr ? 9 : 1}:matrix_coefficients=${hdr ? 9 : 1}:transfer_characteristics=${{ 'arib-std-b67': 18, smpte2084: 16, bt709: 1 }[transfer]}`, file]);
 }
-/** The middle pixel of `file`'s first picture, as R'G'B' 0–255, read through `filters` (none: as its tags say). */
-function middle(file, filters = '') {
-  const out = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `${filters ? `${filters},` : ''}format=rgb24,crop=1:1:32:32`, '-f', 'rawvideo', '-']);
+/** The middle pixel of `file`'s first picture, as R'G'B' 0–255, read through `filters` (none: as its tags say), run in
+ * `cwd` (a filter names its files from there: a Windows path, with its drive's colon and its backslashes, is not one). */
+function middle(file, filters = '', cwd = undefined) {
+  const out = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `${filters ? `${filters},` : ''}format=rgb24,crop=1:1:32:32`, '-f', 'rawvideo', '-'], { cwd });
   return [...out.subarray(0, 3)];
 }
 
@@ -51,7 +52,7 @@ test('HDR footage is turned into SDR as the browser shows it before its grade, u
   const [copy] = graded.values();
   assert.ok(copy, 'its graded copy is made');
   assert.equal(tables().length, 1);
-  const expected = middle(hlg, `scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp16le,lut3d=file=${join(TRANSFORMS, 'hdr-hlg-sdr.cube')}:interp=tetrahedral`);
+  const expected = middle(hlg, 'scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp16le,lut3d=file=hdr-hlg-sdr.cube:interp=tetrahedral', TRANSFORMS);
   const read = middle(copy);
   assert.ok(read.every((v, i) => Math.abs(v - expected[i]) <= 3), `the copy shows ${read}, the browser ${expected}`);
   /* read as it is in the file (as before), it was far from that: flat and grey */
