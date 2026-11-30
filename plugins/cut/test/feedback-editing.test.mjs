@@ -169,17 +169,25 @@ test('editing feedback: nested video sound, overlapping group move, vertical sel
       await size.press(`${mod}+a`);
       await size.pressSequentially('60', { delay: 650 });
       await page.waitForTimeout(650);
+      /* the text refits after each commit: a slow machine can show the size before for a moment more (the CI's Mac
+         runner, 400 ms after an 80), so the size is checked where it settles: shown, and still shown 400 ms on; one
+         that never settles says what the film holds */
+      const settles = async (value) => {
+        for (let i = 0; i < 40; i++) {
+          if ((await size.inputValue()) === value) {
+            await page.waitForTimeout(400);
+            if ((await size.inputValue()) === value) return;
+          } else await page.waitForTimeout(100);
+        }
+        const words = (await film()).tracks[0].clips[0];
+        assert.fail(`the size did not settle on ${value}: the field shows ${await size.inputValue()}, the film holds ${JSON.stringify(words.overrides?.[0]?.style?.['--size'])} in the box ${JSON.stringify(words.box)}`);
+      };
       await size.press('Enter');
-      await until(async () => (await size.inputValue()) === '60');
-      await page.waitForTimeout(500);
-      assert.equal(await size.inputValue(), '60');
+      await settles('60');
       for (const value of ['80', '60']) {
         await size.fill(value);
         await size.press('Enter');
-        /* the text refits after each commit: a slow machine takes longer than 400 ms to show the size kept */
-        await until(async () => (await size.inputValue()) === value);
-        await page.waitForTimeout(400);
-        assert.equal(await size.inputValue(), value);
+        await settles(value);
       }
     });
     assert.deepEqual(errors, []);
