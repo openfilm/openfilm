@@ -56,7 +56,8 @@ test('seeking past a loading chapter responds at once, and playback can still wa
     await page.waitForFunction(() => window.returned);
     assert.equal(await page.evaluate(() => window.slowSeeks), 0, 'the new frame did not have to wait out the cold chapter');
     const film = page.frameLocator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
-    assert.equal(await film.locator('iframe[data-film-src^="chapter.html"]').getAttribute('src'), 'about:blank', 'the unused page was closed');
+    /* the unused page is closed (at once on a Mac, a moment later on the CI's runners) */
+    await film.locator('iframe[data-film-src^="chapter.html"][src="about:blank"]').waitFor({ state: 'attached', timeout: 10_000 });
     await page.evaluate(() => window.studioCommand({ type: 'seek', time: 14 }));
     await page.waitForFunction(() => window.slowSeeks === 1);
     await viewer.getByRole('button', { name: 'Play', exact: true }).click();
