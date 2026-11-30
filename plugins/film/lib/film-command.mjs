@@ -10,6 +10,7 @@ import { setPriority } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { nodeProgram } from 'openfilm/node-program';
 import { UsageError } from './shared.mjs';
 
 const FFMPEG_HELP = 'macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg';
@@ -19,7 +20,9 @@ const noFfmpeg = () => ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-ver
 function installChromium(say, run) {
   const cli = join(dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')), 'cli.js');
   say(`${run}: first run on this machine, downloading the browser films are drawn in (about 100 MB, once)`);
-  const r = spawnSync(process.execPath, [cli, 'install', 'chromium-headless-shell'], { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+  /* on OpenFilm's Node (openfilm/node-program): in the desktop app Studio runs on Electron, which never runs as Node there */
+  const node = nodeProgram();
+  const r = spawnSync(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true, env: node.env });
   if (r.status !== 0) throw new Error('could not download the browser; run `npx playwright-core install chromium-headless-shell` and try again');
 }
 

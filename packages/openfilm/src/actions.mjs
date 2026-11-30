@@ -41,6 +41,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { checkJson } from './json-schema.mjs';
+import { nodeProgram } from './node-program.mjs';
 import { isName } from './plugin-rules.mjs';
 
 /** What asking for an action does. */
@@ -239,10 +240,12 @@ function answerOf(raw, action) {
  */
 function runApart(action, input, context) {
   const runner = fileURLToPath(new URL('./action-run.mjs', import.meta.url));
+  /* on OpenFilm's Node (node-program.mjs): in the desktop app Studio runs on Electron, which never runs as Node there */
+  const node = nodeProgram();
   return new Promise((done) => {
-    const child = spawn(process.execPath, [runner, action.run.file, action.run.export], {
-      cwd: context.cwd, stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
+    const child = spawn(node.command, [node.file(runner), action.run.file, action.run.export], {
+      cwd: context.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
