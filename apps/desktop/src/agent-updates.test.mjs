@@ -229,7 +229,7 @@ test('terminal completion records only the exit code, with quoted multilingual r
 });
 
 test('Antigravity updates with its own agy update, never its installer, which leaves an installed agy as it is', () => {
-  const native = { realpath: (p) => p, read: () => { throw new Error('no package.json'); } };
+  /* the file's own `native` (a Mac or Linux, whatever this test runs on) */
   assert.equal(agentUpdatePlan({ id: 'antigravity', path: '/Users/me/.local/bin/agy' }, native).command, "'/Users/me/.local/bin/agy' update");
   assert.equal(agentUpdatePlan({ id: 'antigravity', path: 'C:\\Users\\you\\AppData\\Local\\agy\\bin\\agy.exe' }, { ...native, win: true }).command,
     "& 'C:\\Users\\you\\AppData\\Local\\agy\\bin\\agy.exe' update");
