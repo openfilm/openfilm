@@ -28,7 +28,7 @@
  *   · Footage drawn so (`originals`: Premiere Pro and DaVinci Resolve's XML) has its original on a track just under the
  *     drawing, as a VFX shot sits over its plate: the same cut, speed and place, its handles, its sound linked to it,
  *     the track switched off. The timeline looks as the film does; the original track switched on (the drawing's off)
- *     is footage to cut and grade in the editor (2026-11-30: "视频又被重新编码了，没法在pr里面随意剪辑了").
+ *     is footage to cut and grade in the editor (2026-11-30: a person found the video re-encoded in Premiere, with nothing to cut it from).
  */
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
