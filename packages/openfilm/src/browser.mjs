@@ -34,9 +34,16 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
   const args = ['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars',
     ...engineArgs(process.platform, { features }), ...extra.filter((a) => !featuresOf(a).length)];
   const open = async (/** @type {string[]} */ angle) => {
+    const switches = [...args, ...angle];
+    const backend = switches.findLast((arg) => arg.startsWith('--use-angle='));
+    const hasRasterTileBug = !headed && process.platform === 'win32'
+      && (backend === '--use-angle=vulkan' || backend === '--use-angle=swiftshader');
+    const drawing = hasRasterTileBug
+      ? [...switches.filter((arg) => arg !== '--enable-gpu-rasterization' && arg !== '--disable-gpu-rasterization'), '--disable-gpu-rasterization']
+      : switches;
     /* a switch of no meaning to Chromium, so its process (and every one it starts) is found to be watched */
     const marker = `--openfilm-browser=${randomUUID()}`;
-    const browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: !headed, args: [...args, ...angle, marker], ...(env ? { env } : {}) });
+    const browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: !headed, args: [...drawing, marker], ...(env ? { env } : {}) });
     guard(browser, marker);
     return browser;
   };

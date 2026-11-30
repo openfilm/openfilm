@@ -10,6 +10,7 @@
  * (apps/desktop/src/engine-match.test.mjs).
  */
 export const ENGINE_CHROMIUM = 156;
+export const HEADLESS_RASTER_VERSION = process.platform === 'win32' ? 'win32-raster-1' : '';
 
 /**
  * Chromium's features as one `--enable-features` value. Chromium keeps only the last `--enable-features` switch it is

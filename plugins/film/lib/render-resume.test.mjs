@@ -133,6 +133,31 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
   }
 });
 
+test('Windows 不续用修复前渲染的视频分块', { skip: process.platform !== 'win32' }, async () => {
+  const dir = scratch();
+  const renderDir = join(dir, 'render');
+  const out = join(dir, 'film.mp4');
+  const { version } = JSON.parse(readFileSync(new URL(import.meta.resolve('openfilm/package.json')), 'utf8'));
+  const settings = { fps: '30' };
+  const old = JSON.stringify({ openfilm: version, ...settings });
+  const [part] = chunksOf(0, 30, 30);
+  let store = chunkStore(renderDir, out, '.mp4');
+  try {
+    await store.start(old);
+    writeFileSync(store.drawing(part), '旧画面');
+    store.finished(part, new Map());
+    store.close(false);
+
+    store = chunkStore(renderDir, out, '.mp4');
+    assert.equal(store.kept, old);
+    await store.start(settingsOf(settings));
+    assert.equal(store.done(part), false);
+  } finally {
+    store.close(true);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a second render of the same file while one draws it draws apart, and takes its own folder away however it ends', async () => {
   const dir = scratch();
   const renderDir = join(dir, 'render');

@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmHtml } from '../lib/film-doc.mjs';
-import { ensurePreviews, isPreviewKey, previewDir, previewKey } from './preview-cache.mjs';
+import { filmHead, filmHtml, readFilmFile } from '../lib/film-doc.mjs';
+import { ensurePreviews, isPreviewKey, previewDir, previewKey, projectPrint } from './preview-cache.mjs';
 import { startPages } from 'openfilm/kernel/server/pages';
+import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 
 const page = (word) => `<!doctype html><body style="margin:0;background:#123"><p>${word}</p><script>window.film={duration:2,frame(){}}</script></body>`;
 
@@ -54,6 +56,28 @@ test('a page replaced under the same name, size and date is a new picture, not t
   utimesSync(part, atime, mtime); /* a copy on some disks keeps the old date */
   renameSync(part, at); /* how an import lands: a whole new file, all at once */
   assert.notEqual(previewKey(dir, 0, 1, 30, 540), before, 'the replaced page is not the old one');
+});
+
+test('Windows 不使用修复前渲染的预览片段', { skip: process.platform !== 'win32' }, () => {
+  const dir = project();
+  try {
+    const text = readFileSync(join(dir, 'film.html'), 'utf8');
+    const named = filmHead(text) + JSON.stringify(readFilmFile(text).doc);
+    const version = '3:' + Object.values(VISION_MODELS).map((model) => model.sha256).join(':');
+    const old = createHash('sha1').update([version, named, projectPrint(dir), 0, 1, 30, 540].join('\0')).digest('hex').slice(0, 20);
+    const cache = previewDir(dir);
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, 'late.json'), JSON.stringify({ ranges: [[0, 1]] }));
+    writeFileSync(join(cache, `${old}.mp4`), '旧画面');
+
+    const read = () => ensurePreviews(dir, [[0, 1]], 30, 540, undefined, { schedule: false })[0];
+    const next = read();
+    assert.equal(next.state, 'waiting');
+    writeFileSync(join(cache, `${next.key}.mp4`), '新画面');
+    assert.equal(read().state, 'ready');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('renders are made one at a time, on the frame grid; asked again under other names, the old ones are let go', async () => {
