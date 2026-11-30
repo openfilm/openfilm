@@ -88,6 +88,13 @@ test('English: sentences end at full stops, not at abbreviations, initials or de
   assert.deepEqual(texts(cut('J. K. Rowling wrote it in 1997. It sold well.', 5000)), ['J. K. Rowling wrote it in 1997.', 'It sold well.']);
 });
 
+test('Portuguese and Spanish: a title before a name (Sra., Dra., Profa., Exmo.) does not end the sentence', () => {
+  assert.deepEqual(texts(cut('A Sra. Silva chegou cedo e a Dra. Souza também.', 6000)), ['A Sra. Silva chegou cedo', 'e a Dra. Souza também.']);
+  assert.deepEqual(texts(cut('A Profa. Ana explicou tudo.', 4000)), ['A Profa. Ana explicou tudo.']);
+  assert.deepEqual(texts(cut('O Exmo. Sr. Prefeito falou.', 4000)), ['O Exmo. Sr. Prefeito falou.']);
+  assert.deepEqual(texts(cut('La Srta. Ruiz llegó.', 4000)), ['La Srta. Ruiz llegó.']);
+});
+
 test('a number keeps its unit, however tight the line', () => {
   assert.deepEqual(texts(cut('渲染一帧只要 3.5 秒，比以前快了 10 倍。', 4000)), ['渲染一帧只要 3.5 秒', '比以前快了 10 倍']);
   const tight = { ...SUBTITLE_SEGMENT_RULES, maxChars: 12 };
