@@ -145,7 +145,7 @@ test('Windows 不续用修复前渲染的视频分块', { skip: process.platform
   try {
     await store.start(old);
     writeFileSync(store.drawing(part), '旧画面');
-    store.finished(part, new Map());
+    await store.finished(part, new Map());
     store.close(false);
 
     store = chunkStore(renderDir, out, '.mp4');
