@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-Community fixes from people's reports. A work's page (a pack, a film, a plugin, a skill) keeps its own 1,280 px column in a wide window: the room either side grew with the window, so in a full-screen window the details column lay over the pack's things. A published article's next version, started from Works, opens in the article editor as it was published, with its cover, pictures, clips, sounds and other languages, and a line for what changed; it opened the film-notes form, which asked for a film an article does not have, so its Share never lit. In the article editor, a press or a drag anywhere in the editor, its margin and the room between its blocks included, writes and selects words; only a box drawn from beside the editor chooses whole blocks (a drag begun just left of a line chose blocks, and Backspace then took them away). The cover's size is said where it is chosen: 16:9, 1600×900 or larger, whole on its card, its middle band at the top of the article.

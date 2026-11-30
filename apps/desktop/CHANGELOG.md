@@ -1,5 +1,12 @@
 # @openfilm/desktop
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [[`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`5da8f4f`](https://github.com/openfilm/openfilm/commit/5da8f4fe7848f65f37d6ddf4b293ddd34d469d8e), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed), [`40e7729`](https://github.com/openfilm/openfilm/commit/40e772913206332b23ac4d6510e26bde293869ed)]:
+  - openfilm@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes
