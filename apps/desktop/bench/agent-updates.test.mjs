@@ -30,6 +30,10 @@ test('agent update help checks versions, queues a busy update and shows newly di
             catalog: { models: [{ id: 'old', name: 'Previous model', shown: true }] } },
           { id: 'codex', name: 'Codex', shown: true, status: 'ready', path: '/Applications/Codex.app/Contents/Resources/codex',
             update: { status: 'unknown', version: '0.166.0', error: 'Version service answered 503.', action: { kind: 'link', url: 'https://chatgpt.com/download/' } } },
+          { id: 'cursor', name: 'Cursor', shown: true, status: 'ready', path: '/Users/test/.local/bin/cursor',
+            update: { status: 'unconfirmed', version: '1.0.0', latestVersion: '1.2.0', checkedAt: Date.now(),
+              error: 'The update command started, but its result could not be confirmed because the terminal closed. Retry the update, or run the command manually and check the version.',
+              action: { kind: 'command', command: "'/Users/test/.local/bin/cursor' update" } } },
           { id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready', update: { status: 'managed', version: '0.3.2', action: { kind: 'desktop' } } },
         ];
         const publish = (id, status) => { agents = agents.map(a => a.id === id ? { ...a, update: { ...a.update, status } } : a); listeners.forEach(fn => fn(agents)); };
@@ -47,6 +51,13 @@ test('agent update help checks versions, queues a busy update and shows newly di
       }, locale);
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/agent-updates-ui`);
       const all = { en: 'Check all updates', 'zh-CN': '检查全部更新', es: 'Buscar todas las actualizaciones', ja: 'すべての更新を確認', ko: '모든 업데이트 확인' }[locale];
+      const labels = {
+        en: { unknown: 'Could not check', unconfirmed: 'Update result unconfirmed' },
+        'zh-CN': { unknown: '无法检查', unconfirmed: '更新结果未确认' },
+        es: { unknown: 'No se pudo comprobar', unconfirmed: 'Resultado de actualización sin confirmar' },
+        ja: { unknown: '確認できませんでした', unconfirmed: '更新結果を確認できませんでした' },
+        ko: { unknown: '확인할 수 없음', unconfirmed: '업데이트 결과 미확인' },
+      }[locale];
       await page.getByRole('button', { name: all, exact: true }).waitFor({ timeout: 10000 }).catch(async e => { throw new Error(JSON.stringify({ locale, errors, text: await page.locator('body').innerText(), original: e.message })); });
       await page.getByRole('button', { name: all, exact: true }).click();
       await page.getByRole('button', { name: /Claude Code/ }).click();
@@ -64,9 +75,18 @@ test('agent update help checks versions, queues a busy update and shows newly di
       assert.equal(await section.getByRole('button').count(), 1, 'verified current version no longer offers an upgrade');
       if (process.env.OPENFILM_UPDATES_PREVIEW) await page.screenshot({ path: `${process.env.OPENFILM_UPDATES_PREVIEW}-${locale}.png`, fullPage: true });
       await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: labels.unknown, exact: true }).waitFor();
+      await page.getByRole('button', { name: labels.unconfirmed, exact: true }).waitFor();
       await page.getByRole('button', { name: /Codex/ }).click();
+      await dialog.getByText(labels.unknown, { exact: true }).waitFor();
       await dialog.getByRole('alert').filter({ hasText: 'Version service answered 503.' }).waitFor();
       assert.equal(await dialog.getByText('0.166.0', { exact: true }).isVisible(), true);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: /Cursor/ }).click();
+      await dialog.getByText(labels.unconfirmed, { exact: true }).waitFor();
+      await dialog.getByRole('alert').filter({ hasText: 'terminal closed' }).waitFor();
+      assert.equal(await dialog.getByText('1.0.0', { exact: true }).isVisible(), true);
+      assert.equal(await dialog.getByText('1.2.0', { exact: true }).isVisible(), true);
       assert.deepEqual(errors, []);
       await page.close();
     }

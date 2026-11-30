@@ -2086,6 +2086,7 @@ export const es: Words = {
         current: "No necesita actualizarse",
         available: "Actualización disponible",
         unknown: "No se pudo comprobar",
+        unconfirmed: "Resultado de actualización sin confirmar",
         managed: "Se actualiza desde su aplicación",
         queued: "Se actualizará al terminar la tarea",
         updating: "Actualizando…",

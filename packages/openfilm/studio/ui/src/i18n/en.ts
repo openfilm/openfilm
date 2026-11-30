@@ -2113,6 +2113,7 @@ export const en = {
         current: "No update needed",
         available: "Update available",
         unknown: "Could not check",
+        unconfirmed: "Update result unconfirmed",
         managed: "Updated by its desktop app",
         queued: "Updates after the current task",
         updating: "Updating…",

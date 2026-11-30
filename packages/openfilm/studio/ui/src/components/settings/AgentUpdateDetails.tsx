@@ -32,7 +32,7 @@ export function AgentUpdateDetails({ agent }: { agent: HostAgent }) {
       {info.latestVersion ? <> · {text('latest')}: <span className="font-mono">{info.latestVersion}</span></> : null}</p> : null}
     {info?.checkedAt ? <p className="mt-1 text-[12px] text-[var(--text-faint)]">{text('checked')}: {new Date(info.checkedAt).toLocaleString()}</p> : null}
     {info?.action?.command && status !== 'current' ? <code className="mt-2 block break-all rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2 font-mono text-[12px] text-[var(--text)]">{info.action.command}</code> : null}
-    {host.update && (internal || status === 'available' || status === 'managed' || status === 'unknown' || status === 'error') && info?.action ? <SettingsButton variant="quiet" disabled={busy}
+    {host.update && (internal || status === 'available' || status === 'managed' || status === 'unknown' || status === 'unconfirmed' || status === 'error') && info?.action ? <SettingsButton variant="quiet" disabled={busy}
       onClick={() => void run(() => host.update!(agent.id))}>
       {info.action.kind === 'link' ? <ExternalLink size={14} /> : <Download size={14} />}
       {text(internal ? 'desktop' : info.action.kind === 'link' ? 'official' : 'update')}
