@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen, Cloud, Cpu,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -104,9 +104,10 @@ const FOLD_KEY = 'openfilm.library-page.folded';
 const TOOLS_KEY = 'openfilm.library-page.tools';
 /** 插件和技能's five sorts by their names, as the Community names its kinds (tools:<sort>). */
 const TOOL_SORT_TITLES: Readonly<Record<string, string>> = {
-  editors: 'desktopNavigation.libEditors', connectors: 'desktopNavigation.libConnectors',
-  services: 'assetDrawer.shelfServices', models: 'assetDrawer.shelfModels', skills: 'desktopNavigation.libSkills',
+  editors: 'desktopNavigation.libEditors', connectors: 'desktopNavigation.libConnectors', skills: 'desktopNavigation.libSkills',
 };
+/** A place kept from before by where it is now: the services and the models went to Settings › Services. */
+const placeNow = (place: string) => (place === 'tools:services' || place === 'tools:models' ? 'tools' : place);
 /** The kinds shown across every folder, each a place of the page's own. */
 const KIND_PLACES = ['video', 'image', 'audio', 'page'] as const;
 type KindPlace = (typeof KIND_PLACES)[number];
@@ -142,7 +143,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* the place shown: all, recent, starred, unused, duplicates, kind:<kind>, a folder (its saved/ path),
      collection:<id> or smart:<id>, tag:<tag>; opened by Back or Forward (lib/side-history), the one it was on then */
   const [opening] = React.useState(() => sideHistory.pending('library'));
-  const [spot, setSpot] = React.useState<string>(() => { if (opening?.place) return opening.place; try { return localStorage.getItem(PLACE_KEY) ?? 'all'; } catch { return 'all'; } });
+  const [spot, setSpot] = React.useState<string>(() => { if (opening?.place) return placeNow(opening.place); try { return placeNow(localStorage.getItem(PLACE_KEY) ?? 'all'); } catch { return 'all'; } });
   const folder = spot.startsWith(`${SAVED}/`) ? folders.find((f) => f.path === spot) ?? null : null;
   const kindPlace = spot.startsWith('kind:') ? spot.slice(5) as KindPlace : null;
   const collection = spot.startsWith('collection:') || spot.startsWith('smart:') ? shelf?.collections.find((c) => c.id === spot.slice(spot.indexOf(':') + 1)) ?? null : null;
@@ -151,8 +152,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
      media's packs too (cat:media:<pack>); its Tools (plugins and skills) and its packs, drawn as the Community's pane */
   /* 素材 › a kind (cat:<kind>): the chat's Assets' own side for it, browsed */
   const kindSpot = spot.startsWith('cat:') ? { cat: spot.slice(4).split(':')[0] || 'media' } : null;
-  /* 插件和技能 (tools, or one sort of them, the Community's five: tools:editors, tools:connectors, tools:services,
-     tools:models, tools:skills) and the saved packs, drawn as the Community's pane draws them */
+  /* 插件和技能 (tools, or one sort of them: tools:editors, tools:connectors, tools:skills) and the saved packs, drawn as
+     the Community's pane draws them */
   const paneSpot = spot === 'tools' || spot.startsWith('tools:') ? 'tools' as const : null;
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
   const view = spot;
@@ -357,7 +358,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
   const note = projectsSpot ? t('desktopNavigation.libProjectsNote') : projectSpot ? t('desktopNavigation.libProjectNote') : kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
     : spot === 'packs' ? t('desktopNavigation.libPacksNote')
-    : paneSpot ? t(toolSort === 'services' ? 'assetDrawer.note_shelfServices' : toolSort === 'models' ? 'assetDrawer.note_shelfModels' : 'desktopNavigation.libToolsNote')
+    : paneSpot ? t('desktopNavigation.libToolsNote')
     : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
     : collection ? t(collection.rule ? 'desktopNavigation.libSmartNote' : 'desktopNavigation.libCollectionNote')
     : tag ? t('desktopNavigation.libTagNote') : spot === 'film' ? t('desktopNavigation.libInFilmNote') : spot === 'recent' ? t('desktopNavigation.libRecentNote') : spot === 'starred' ? t('desktopNavigation.libStarredNote')
@@ -432,11 +433,18 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 </button>
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
               </>;
-            })() : paneSpot ? (
+            })() : paneSpot ? <>
+              {/* one's own, as Obsidian takes a plugin folder: a folder or a GitHub address, its kind read from what it is
+                  (a skill, a plugin, a connector's plugin; the desktop app's dialog, apps/desktop/chat AddSkill) */}
+              {studioHost?.skills?.add ? (
+                <button type="button" className="side-page-quiet" data-library-import-code="" onClick={() => studioHost?.skills?.add?.()}>
+                  <Upload size={14} strokeWidth={2.2} aria-hidden />{t('assetDrawer.importAny')}
+                </button>
+              ) : null}
               <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
                 <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
-            ) : !browsing ? null : (
+            </> : !browsing ? null : (
               /* Import, and every other way in under its arrow (as the projects' New project): only where things are
                  kept (全部文件, a folder); a place that only gathers (最近添加, 星标…) has none, as Finder's and Explorer's */
               <span className="side-page-split" data-library-import="">
@@ -875,14 +883,12 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           </div>
         </> : null}
       </>)}
-      {/* 插件和技能: what the person has of them, by sort, the Community's five in its order: its four kinds of plugin
-          (editors, connectors, providers, models), then skills */}
+      {/* 插件和技能: what the person has of them, by sort, in the Community's order: its two kinds of plugin (editors,
+          connectors), then skills; the services and the models on this computer are Settings' */}
       {section('tools', t('desktopNavigation.libTools'), (
         <div className="library-nav-group">
           {item('tools:editors', <Blocks {...mark} />, t('desktopNavigation.libEditors'), { extra: <UpdatesBadge n={updates.editors} label={t('assetDrawer.updates')} /> })}
           {item('tools:connectors', <Plug {...mark} />, t('desktopNavigation.libConnectors'))}
-          {item('tools:services', <Cloud {...mark} />, t('assetDrawer.shelfServices'))}
-          {item('tools:models', <Cpu {...mark} />, t('assetDrawer.shelfModels'))}
           {item('tools:skills', <BookOpenText {...mark} />, t('desktopNavigation.libSkills'), { extra: <UpdatesBadge n={updates.skills} label={t('assetDrawer.updates')} /> })}
         </div>
       ))}

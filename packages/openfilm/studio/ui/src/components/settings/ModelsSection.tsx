@@ -1,9 +1,10 @@
 /**
- * Settings → Services: the person's services, then what each kind of media is made with.
+ * Settings → Services: every service, then what each kind of media is made with. Services and models are Settings'
+ * alone (River 11-29: not the Community's); each service is still a plugin of its own underneath.
  *
  * First the services as chips (ServicesBar): OpenFilm's account (credits), the connected ones, the recommended ones,
- * this computer's models (LocalModels), and the rest found in the Community's Services. A chip opens its card (a key
- * pasted, changed or taken away; an account signed in to).
+ * this computer's models (LocalModels), and the rest behind "N more". A chip opens its card (a key pasted, changed or
+ * taken away; an account signed in to).
  * Then the defaults, one line per kind (Default models): the model tag every place that makes media shows
  * (components/models/ModelMenu), here setting what the kind is made with (Settings, or a place's "Set as default").
  * A model that cannot run now opens the card of what it needs (a key, or the OpenFilm account), here or asked for from
@@ -20,8 +21,6 @@ import { useT } from '@/i18n';
 import { SERVICE_VERBS, groupLead, offered, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { keyOf, madeWithOf } from '@/lib/models';
 import { useConnectAsk } from '@/lib/service-connect';
-import { openPlugins } from '@/lib/plugins-window';
-import { frameStore } from '@/shell/frame';
 import { Popover } from '@/components/Popover';
 import { ModelTag } from '@/components/models/ModelMenu';
 import { ProviderMark } from './ProviderMark';
@@ -37,12 +36,6 @@ interface Choice {
   provider: string;
   name: string;
   model: string;
-}
-
-/** The Community's Services, where every other service is found (Settings closed, the Community shown). */
-export function moreServices(): void {
-  frameStore.get()?.setSettingsOpen(null);
-  openPlugins({ line: 'plugins', sub: 'services' });
 }
 
 export function ModelsSection() {
@@ -67,7 +60,7 @@ export function ModelsSection() {
     <SettingsPage note={t('settings.models.desc')}>
       {state ? (
         <>
-          <ServicesBar hook={hook} onOpen={setCard} onMore={moreServices} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
+          <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
           <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.defaultsNote')}>
             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
@@ -98,7 +91,7 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
       control={(
         <ModelTag verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
           onPick={(pick) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), pick.via); }}
-          onConnect={onConnect} onMore={moreServices}
+          onConnect={onConnect}
           none={audio ? { label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.choose(verb, '') } : undefined} />
       )}
     />

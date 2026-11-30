@@ -3,11 +3,10 @@
  * Settings → Services): the model and the mark of the service that runs it.
  *
  * The menu lists the kind's models by service, as Settings always has (lib/models `menuGroupsOf`): the connected
- * services first (OpenFilm's own leading), each its name over its models, then those not connected that come with
- * OpenFilm (OpenAI, Google, ElevenLabs), whose models are shown as what connecting brings: choosing one opens that
- * service's card to connect it (`onConnect`), and it can be chosen once connected. More services are in the Community
- * (`onMore`). A place that can follow the default has that line first (`follow`); one that is not the kind's default
- * can be made it (`onSetDefault`).
+ * services first (OpenFilm's own leading), each its name over its models, then every service not connected (OpenAI,
+ * Google and ElevenLabs first), whose models are shown as what connecting brings: choosing one opens that service's
+ * card to connect it (`onConnect`), and it can be chosen once connected. A place that can follow the default has that
+ * line first (`follow`); one that is not the kind's default can be made it (`onSetDefault`).
  *
  *   <ModelTag verb="video" state={providers.state} pick={node.pick} follow onPick={…} onConnect={…} />
  *   <ModelMenu …same… />   inside a popover of the caller's own
@@ -35,8 +34,6 @@ export interface ModelMenuProps {
   onSetDefault?: (pick: Pick) => void;
   /** open Settings → Services */
   onManage?: () => void;
-  /** find more services: the Community's Services */
-  onMore?: () => void;
   /** only the models a place can use (a sticker's: transparent) */
   filter?: (model: MenuModel) => boolean;
   /** a line to make nothing (music and sound effects in Settings), with its words */
@@ -44,7 +41,7 @@ export interface ModelMenuProps {
 }
 
 /** The menu's lines; the caller puts it in its own popover. */
-export function ModelMenu({ verb, state, pick, follow, onPick, onConnect, onSetDefault, onManage, onMore, filter, none }: ModelMenuProps) {
+export function ModelMenu({ verb, state, pick, follow, onPick, onConnect, onSetDefault, onManage, filter, none }: ModelMenuProps) {
   const t = useT();
   const [query, setQuery] = React.useState('');
   const q = query.trim().toLowerCase();
@@ -142,10 +139,9 @@ export function ModelMenu({ verb, state, pick, follow, onPick, onConnect, onSetD
         ) : null}
         {!connected.length && !waiting.length ? <div className="of-menu-header">{t('models.empty')}</div> : null}
       </div>
-      {onManage || onMore ? (
+      {onManage ? (
         <div className="flex border-t border-[var(--menu-border,var(--border))] p-[var(--menu-pad)]">
-          {onMore ? <button type="button" onClick={onMore} data-models-more="" className="of-menu-item min-w-0 flex-1 text-[var(--menu-muted)]">{t('models.more')}</button> : null}
-          {onManage ? <button type="button" onClick={onManage} className="of-menu-item w-auto shrink-0 justify-end text-[var(--menu-muted)]">{t('models.manage')}</button> : null}
+          <button type="button" onClick={onManage} className="of-menu-item min-w-0 flex-1 text-[var(--menu-muted)]">{t('models.manage')}</button>
         </div>
       ) : null}
     </div>
@@ -177,7 +173,7 @@ export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boo
   return (
     <Popover open={open} onOpenChange={setOpen} placement="auto" align="end" layer={layer ?? 10060} trigger={trigger}>
       <div className="of-menu p-0">
-        <ModelMenu {...props} onPick={close(props.onPick)!} onConnect={close(props.onConnect)!} onSetDefault={close(props.onSetDefault)} onManage={close(props.onManage)} onMore={close(props.onMore)}
+        <ModelMenu {...props} onPick={close(props.onPick)!} onConnect={close(props.onConnect)!} onSetDefault={close(props.onSetDefault)} onManage={close(props.onManage)}
           none={none ? { ...none, pick: () => { setOpen(false); none.pick(); } } : undefined} />
       </div>
     </Popover>

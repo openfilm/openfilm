@@ -212,7 +212,7 @@
       "uniqueItems": true
     },
     "service": {
-      "description": "The service it brings: somewhere media is made, found or searched for with an account the person connects (a key they paste, or none for a free tier). Studio's Settings › Services and the Community's Services show it, and `openfilm get` and the canvas use it once it is connected. What it declares is what the person and Studio need before any of its code runs; the door holds its key to it (its key goes to `key.hosts` and nowhere else). OpenFilm's own run their code in Studio (`<id>.mjs` in the plugin's folder); one made by anyone else runs as its program. See packages/openfilm/src/service-manifest.mjs.",
+      "description": "The service it brings: somewhere media is made, found or searched for with an account the person connects (a key they paste, or none for a free tier). Studio's Settings › Services shows it, and `openfilm get` and the canvas use it once it is connected. What it declares is what the person and Studio need before any of its code runs; the door holds its key to it (its key goes to `key.hosts` and nowhere else). OpenFilm's own run their code in Studio (`<id>.mjs` in the plugin's folder); one made by anyone else runs as its program. See packages/openfilm/src/service-manifest.mjs.",
       "type": "object",
       "required": [
         "name",
@@ -384,7 +384,7 @@
           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
         },
         "comesWith": {
-          "description": "It is one of the person's services from the start (OpenFilm's OpenAI, Google and ElevenLabs); the others are got from the Community's Services first. Any can be removed.",
+          "description": "One of the services Settings › Services shows first (OpenFilm's OpenAI, Google and ElevenLabs), the others behind \"N more\". Every service is listed there.",
           "const": true
         }
       }

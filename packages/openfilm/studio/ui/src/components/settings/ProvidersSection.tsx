@@ -16,7 +16,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, isInstalled, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { customProblem } from './CustomServices';
 import { ProviderMark } from './ProviderMark';
 import { DialogClose, DialogIdentity } from './DialogIdentity';
@@ -41,18 +41,19 @@ export const KIND_ICON: Partial<Record<ProviderVerb, React.ComponentType<{ size?
 const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[14px] transition hover:border-[var(--border-strong)] hover:text-[var(--text)]';
 
 /**
- * The person's services as chips: OpenFilm's own first, then the connected ones (with a dot), the recommended ones, each
- * part in the default order (lib/providers providerOrder); then `local` (this computer's models), and the others found
- * in the Community (`onMore`). A chip opens the service's card (`onOpen` with its id).
+ * Every service as chips: OpenFilm's own first, then the connected ones (with a dot), the recommended ones, each part in
+ * the default order (lib/providers providerOrder); then `local` (this computer's models), and "N more" opening the rest.
+ * A chip opens the service's card (`onOpen` with its id).
  */
-export function ServicesBar({ hook, onOpen, local, onMore }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode; onMore: () => void }) {
+export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {
   const t = useT();
-  /* the person's services (installed) as they see them (Volcengine's Ark and Doubao Speech one) */
-  const rows = foldGroups(hook.state?.providers ?? []).filter((p) => isInstalled(hook.state, p));
+  /* the services as the person sees them (Volcengine's Ark and Doubao Speech one) */
+  const rows = foldGroups(hook.state?.providers ?? []);
   /* OpenFilm's own first, then the others */
   const own = rows.find((p) => p.id === 'openfilm');
   /* Local services has its own chip (`local`) */
   const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local'));
+  const [all, setAll] = React.useState(false);
   const chip = (p: OwnProvider) => (
     <button key={p.id} type="button" onClick={() => onOpen(p.id)}
       className={`${chipClass} ${p.source ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
@@ -68,13 +69,15 @@ export function ServicesBar({ hook, onOpen, local, onMore }: { hook: ProvidersHo
         {own ? chip(own) : null}
         {order.connected.map(chip)}
         {order.recommended.map(chip)}
+        {all ? order.more.map(chip) : null}
         {local}
-        {/* every other service, and anyone's, is found in the Community's Services */}
-        <button type="button" onClick={onMore} data-services-more=""
-          className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-[14px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
-          {t('settings.providers.moreInCommunity')}
-          <ChevronRight size={14} aria-hidden />
-        </button>
+        {order.more.length ? (
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} data-services-more=""
+            className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-[14px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
+            {all ? t('settings.providers.fewer') : t('settings.providers.moreCount').replaceAll('{n}', String(order.more.length))}
+            <ChevronRight size={14} className={`transition-transform ${all ? 'rotate-180' : ''}`} aria-hidden />
+          </button>
+        ) : null}
       </div>
       {/* a key that was refused says why in its card; a custom service's under its form */}
       {hook.problem && !rows.some((p) => p.id === hook.problemFor) && !customProblem(hook) ? <p className={settingsError}>{hook.problem}</p> : null}
@@ -174,8 +177,8 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
   );
 }
 
-/** Every kind a service could make, with its models (or a dash): its card's list, and its page's in the Community. */
-export function ProviderMakes({ provider, kinds = SERVICE_VERBS }: { provider: OwnProvider; kinds?: readonly ProviderVerb[] }) {
+/** Every kind a service could make, with its models (or a dash): its card's list. */
+function ProviderMakes({ provider, kinds = SERVICE_VERBS }: { provider: OwnProvider; kinds?: readonly ProviderVerb[] }) {
   const t = useT();
   return (
     <div className="flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]" data-provider-makes={provider.id}>
@@ -204,7 +207,7 @@ export function ProviderMakes({ provider, kinds = SERVICE_VERBS }: { provider: O
  * it, the key's field while one is being pasted, and why the last try failed. Connect signs in (OpenFilm), connects at
  * once (a keyless one), or asks for the key; Microsoft Azure's key comes with its region (`<region>:<key>`).
  */
-export function Connection({ provider, hook, header }: {
+function Connection({ provider, hook, header }: {
   provider: OwnProvider;
   hook: ProvidersHook;
   header: (status: React.ReactNode, action: React.ReactNode) => React.ReactNode;

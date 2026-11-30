@@ -2155,8 +2155,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
    * (its package.json's `browser`, src/skills.mjs elementIn), on the plugins' origin as anyone's is, and the commands it
    * brings, by name (src/skills.mjs commandsIn). Its own ship with OpenFilm, so they are not asked leave to run.
    */
-  /* the plugins the page lists and turns; one that brings a service is shown as a service (Settings › Services, the
-     Community's Services: /api/providers), not among them */
+  /* the plugins the page lists and turns; one that brings a service is shown as a service (Settings › Services:
+     /api/providers), not among them */
   const pluginsShown = () => pluginStates().filter((p) => !p.service).map((p) => {
     const folder = join(pluginsDir(), p.id);
     const module = p.soon ? null : elementIn(folder), commands = p.soon ? null : commandsIn(folder, p.id);

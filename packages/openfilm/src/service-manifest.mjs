@@ -21,8 +21,8 @@
  *   site      its website as people know it (`elevenlabs.io`, `brave.com/search/api`), shown on its page
  *   group     the service it is shown as part of, by that one's plugin id (Doubao Speech is Volcano Engine's): one card,
  *             a key for each
- *   comesWith it is one of the person's services from the start (OpenAI, Google, ElevenLabs): the others are got from
- *             the Community's Services first; any can be removed
+ *   comesWith one of the services Settings › Services shows first (OpenAI, Google, ElevenLabs), the others behind
+ *             "N more" (the Studio UI's lib/providers RECOMMENDED_PROVIDERS, in that order); every service is listed there
  *
  * OpenFilm's own services' plugins declare what their code says (the repository's scripts/service-plugins.mjs writes
  * them, e2e's service-plugins test holds them to it) and run their code in Studio (`<id>.mjs` in their folder). A

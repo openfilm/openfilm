@@ -5,7 +5,7 @@ conversation (a workbench in Studio, actions). The plugins that come with OpenFi
 (`browser`), on from the start; the connectors to Dropbox, Frame.io, Notion, Adobe, Canva and Vimeo (`dropbox`,
 `frameio`, `notion`, `adobe`, `canva`, `vimeo`), an `mcp.json` each, which the Community lists as OpenFilm's own and the
 person installs; the services media is made with on the person's own key (ElevenLabs, OpenAI, Google, fal.ai and the
-others, a `service` each: below), which Settings › Services and the Community's Services list the same way; and the
+others, a `service` each: below), every one of which Settings › Services lists (services are not in the Community); and the
 film and media libraries they build on (`film`, `media`). They are made the same way as anyone's; OpenFilm's other
 plugins reach people as anyone's do, through the Community.
 
@@ -292,9 +292,9 @@ test server is set in, `shape` how what is pasted is read when it is more than t
 group `key` is the secret, the others are given to the code), `valid` and `invalid` the secret's pattern and why one
 fails it, `sign` a signature the door makes with it (`aws4`, `volc4`, `tc3`, `basic`). `keyless`: it also works with no
 key. `links` are its own pages for a key, a balance and its prices; `site` its website as people know it; `group`
-another service's plugin id it is shown as part of (one card, a key for each); `comesWith` one of the person's services
-from the start. The plugin's `title` and `summary` are its name and what it is, in five languages, and its `icon.svg`
-(or `.png`, `.webp`) its logo: Settings › Services, the model menus and the Community's Services draw it where Studio
+another service's plugin id it is shown as part of (one card, a key for each); `comesWith` one that Settings ›
+Services shows first, the others behind "N more". The plugin's `title` and `summary` are its name and what it is, in
+five languages, and its `icon.svg` (or `.png`, `.webp`) its logo: Settings › Services and the model menus draw it where Studio
 has no mark of its own for the service, in the text's color where marks are one color, so draw it as a mark on a
 clear ground (24 × 24, like OpenFilm's own services' icons).
 
@@ -305,8 +305,7 @@ header, the address) and sends through `ctx.door` (`call` does). `node scripts/s
 repository's root, writes its `service` from what its code says, and e2e's service-plugins test holds the two
 together; its tests run against a fake service on 127.0.0.1 (`groq/` is a small one to start from). A plugin someone
 else makes runs its service as its program (package.json `scripts.start`), reaching the service through the door the
-same way. Settings › Services lists every service the person has, and the Community's Services the rest, each with
-Install, then Add a key.
+same way. Settings › Services lists every service, OpenFilm's own and those plugins bring, each with Add a key.
 
 ### `look`: what an agent sees of your dimension
 

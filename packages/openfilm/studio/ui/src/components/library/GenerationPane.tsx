@@ -5,7 +5,6 @@ import { MenuSelect, type MenuChoice } from '../MenuSelect';
 import { ModelTag } from '@/components/models/ModelMenu';
 import { useT } from '@/i18n';
 import { connectService, openSettings } from '@/studio';
-import { openPlugins } from '@/lib/plugins-window';
 import { IMAGE_RATIOS, MAKE_SECONDS, VIDEO_RATIOS } from '@/lib/make';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { useLibraryVoices } from '@/lib/library-voices';
@@ -126,7 +125,7 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
                   onPick={(pick) => setChosen((was) => { const next = { ...was }; if (pick) next[kind] = pick; else delete next[kind]; return next; })}
                   onConnect={(provider) => connectService(provider)}
                   onSetDefault={(pick) => void providers.chooseModel(verb, modelKey(pick.via, pick.model), pick.via)}
-                  onManage={() => openSettings('models')} onMore={() => openPlugins({ line: 'plugins', sub: 'services' })} />
+                  onManage={() => openSettings('models')} />
               ) : (
                 <button type="button" onClick={() => openSettings('models')}
                   className={`${field} min-h-8 justify-between text-left hover:bg-[var(--bg-hover)] hover:text-[var(--text)]`}>

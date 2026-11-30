@@ -27,11 +27,10 @@ export type PluginsLine = 'mine' | 'featured' |
   | 'tutorials' | 'benchmark' | 'creators';
 export interface PluginsWindowState { open: boolean; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }
 
+/** The Community's kinds of plugins. The services and the models on this computer are Settings' (Settings › Services). */
 export const PLUGIN_CATEGORIES = [
   { key: 'editors', title: 'assetDrawer.shelfEditors' },
   { key: 'connectors', title: 'assetDrawer.shelfConnectors' },
-  { key: 'services', title: 'assetDrawer.shelfServices' },
-  { key: 'models', title: 'assetDrawer.shelfModels' },
 ] as const;
 
 /** Where it opens: what the Community puts forward. */
