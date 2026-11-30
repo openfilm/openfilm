@@ -220,8 +220,13 @@ function withoutLeftOut(html) {
     const open = LEFT_OUT.exec(html);
     if (!open) return out + html.slice(at);
     out += `${html.slice(at, open.index)} `;
-    const close = open[1] ? new RegExp(`</${open[1]}\\s*>`, 'gi') : /-->/g;
-    close.lastIndex = open.index + open[0].length;
+    /* as a browser ends them: an element at its end tag, whatever follows its name (`</script foo>`); a comment at
+       `-->` or `--!>`, and `<!-->` or `<!--->` is one with nothing in it */
+    const inside = open.index + open[0].length;
+    const empty = open[1] ? 0 : html.startsWith('>', inside) ? 1 : html.startsWith('->', inside) ? 2 : 0;
+    if (empty) { at = inside + empty; continue; }
+    const close = open[1] ? new RegExp(`</${open[1]}\\b[^>]*>`, 'gi') : /--!?>/g;
+    close.lastIndex = inside;
     const end = close.exec(html);
     if (!end) return out;
     at = end.index + end[0].length;
