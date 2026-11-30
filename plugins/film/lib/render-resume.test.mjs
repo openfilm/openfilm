@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
@@ -129,6 +129,31 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
     store.close(true);
     assert.equal(existsSync(store.folder), false);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Windows 不续用修复前渲染的视频分块', { skip: process.platform !== 'win32' }, async () => {
+  const dir = scratch();
+  const renderDir = join(dir, 'render');
+  const out = join(dir, 'film.mp4');
+  const { version } = JSON.parse(readFileSync(new URL(import.meta.resolve('openfilm/package.json')), 'utf8'));
+  const settings = { fps: '30' };
+  const old = JSON.stringify({ openfilm: version, ...settings });
+  const [part] = chunksOf(0, 30, 30);
+  let store = chunkStore(renderDir, out, '.mp4');
+  try {
+    await store.start(old);
+    writeFileSync(store.drawing(part), '旧画面');
+    store.finished(part, new Map());
+    store.close(false);
+
+    store = chunkStore(renderDir, out, '.mp4');
+    assert.equal(store.kept, old);
+    await store.start(settingsOf(settings));
+    assert.equal(store.done(part), false);
+  } finally {
+    store.close(true);
     rmSync(dir, { recursive: true, force: true });
   }
 });

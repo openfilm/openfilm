@@ -18,13 +18,14 @@ import { setPriority } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead } from '../lib/film-doc.mjs';
+import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
 /** Changing how renders are made names them anew. */
-const VERSION = '3:' + Object.values(VISION_MODELS).map((model) => model.sha256).join(':');
+const VERSION = ['3', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
 /** Files whose change cannot change the picture. */
 const SOUNDS = new Set(['.mp3', '.wav', '.m4a', '.qta', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.aifc', '.caf', '.weba']);
 /** Most files of a project read for its fingerprint (a folder of thousands of frames is taken as a whole beyond that). */

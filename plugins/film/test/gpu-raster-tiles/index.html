@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { width: 1920px; height: 1080px; margin: 0; overflow: hidden; background: #04112a; }
+  main { position: absolute; inset: 0; overflow: hidden; background: #04112a; }
+  main::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 170px 32px #000b; }
+  .plane, .blend, svg { position: absolute; }
+  .plane {
+    left: -10%; right: -10%; bottom: -26%; height: 76%; opacity: .45;
+    background: #102733; transform: rotateX(62deg); transform-origin: center bottom;
+  }
+  .blend { inset: 0; opacity: .12; background: #fff2; mix-blend-mode: soft-light; }
+  svg { z-index: 4; left: 68px; top: 168px; }
+</style>
+<main>
+  <div class="plane"></div>
+  <div class="blend"></div>
+  <svg width="1320" height="790" viewBox="0 0 1320 790" fill="none">
+    <rect x="460" y="340" width="120" height="75" fill="#f00022"/>
+    <circle cx="500" cy="325" r="75" stroke="#ffb65b" pathLength="1000"/>
+    <circle cx="650" cy="375" r="100" stroke="#ffb65b" pathLength="1000"/>
+    <circle cx="800" cy="325" r="75" stroke="#ffb65b" pathLength="1000"/>
+    <path d="M220 280H480M975 400H1190" stroke="#59d8df" pathLength="1000"/>
+    <path d="M82 694H1246M132 736V52" stroke="#80bfff66"/>
+  </svg>
+</main>
+<script>
+  const lines = document.querySelectorAll('[pathLength]');
+  window.film = {
+    width: 1920, height: 1080, duration: 3,
+    frame(t) {
+      lines.forEach((line, i) => { line.style.strokeDasharray = String(720 + i + t * 120); });
+    },
+  };
+</script>

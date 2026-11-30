@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { hash } from 'openfilm/kernel/media-tools';
 
 /* the openfilm package's version: a render of another OpenFilm starts again clean */
@@ -48,7 +49,7 @@ export function chunksOf(f0, f1, fps, least = 1) {
 }
 
 /** A render's settings as kept with its chunks, with the OpenFilm that drew them (another may draw differently). @param {Record<string, unknown>} settings */
-export const settingsOf = (settings) => JSON.stringify({ openfilm: VERSION, ...settings });
+export const settingsOf = (settings) => JSON.stringify({ openfilm: VERSION, ...settings, ...(HEADLESS_RASTER_VERSION ? { raster: HEADLESS_RASTER_VERSION } : {}) });
 
 /** The folder a render of `out` keeps its chunks in, beside the project's other renders. @param {string} renderDir @param {string} out */
 export const chunkFolder = (renderDir, out) => join(renderDir, `.chunks-${hash(Buffer.from(resolve(out)))}`);
