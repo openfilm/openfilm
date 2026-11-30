@@ -145,6 +145,19 @@ test('"um" is printed where it is a word: in Portuguese and German, not in Engli
   assert.equal(captionText('Um ano depois.'), 'ano depois.');
 });
 
+test('"um" is printed in a short Portuguese line as well, not only in a long transcript', async () => {
+  for (const line of ['Tenho um cachorro e um gato.', 'Comprei um presente para minha mãe.', 'Foi um dia incrível.', 'Vou fazer um bolo hoje.', 'Quero um café, por favor.', 'Obrigado por um ano incrível.', 'Vocês querem um café?']) {
+    assert.equal(captionText(line), line);
+  }
+  /* a voice-over of one short line: its transcript is that line */
+  const vtt = 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nTenho um cachorro e um gato.\n';
+  const root = project([{ clips: [{ id: 'vo', src: 'assets/vo.mp3' }] }], { 'assets/vo.vtt': vtt });
+  assert.deepEqual((await filmCaptions(root, noProbe)).cues.map((c) => c.text), ['Tenho um cachorro e um gato.']);
+  /* English "um" is still a hesitation */
+  assert.equal(captionText('Um, I went pro.'), 'I went pro.');
+  assert.equal(captionText('Um, so we start at eight.'), 'so we start at eight.');
+});
+
 test('a voice clip says its transcript\'s lines where it sits on the film, each word timed, each line traced to its source', async () => {
   const root = project([{ clips: [{ id: 'vo', src: 'assets/vo.mp3', at: 10 }] }], { 'assets/vo.vtt': VTT });
   const { cues, untranscribed } = await filmCaptions(root, noProbe);

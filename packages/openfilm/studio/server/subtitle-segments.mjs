@@ -132,9 +132,12 @@ const LEANS_FORWARD = new Set(['a', 'an', 'the', 'to', 'of', 'in', 'on', 'at', '
    only where it is not a word (umIsWord) */
 const FILLERS = new Set(['\u5443', '\u55ef', '\u989d', 'uh', 'um', 'erm', 'mm', 'mmm', 'hmm', 'mhm']);
 /* common words of Portuguese ("um": a, one) and German ("um": around, at), none of them English or Spanish ("die",
-   "den", "mit" are left out: they are English words too) */
+   "den", "mit" are left out: they are English words too; "para", "de", "que" are Spanish ones). Pronouns, possessives
+   and everyday verbs too, so a short line has one: "Tenho um cachorro.", "Comprei um presente para minha mãe." */
 const UM_IS_A_WORD_IN = new Set(['n\u00e3o', '\u00e9', 'em', 'com', 'uma', 'isso', 'esse', 'essa', 'est\u00e1',
   's\u00e3o', 'voc\u00ea', 'ele', 'ela', 'eu', 'muito', 'tamb\u00e9m', 'das', 'ao', 'pelo', 'pela', 'num', 'numa',
+  'voc\u00eas', 'n\u00f3s', 'eles', 'elas', 'meu', 'minha', 'seu', 'sua', 'nosso', 'nossa', 'tenho', 'tem', 'foi', 'vou', 'vai',
+  'quero', 'estou', 'pra', 'mais', 'hoje', 'j\u00e1', 's\u00f3', 'at\u00e9', 'tudo', 'ent\u00e3o', 'obrigado', 'obrigada',
   'und', 'der', 'ist', 'nicht', 'ich', 'zu', 'sich', 'ein', 'eine', 'einen', 'auf', 'wir', 'sie', 'auch', 'dem', 'uhr']);
 
 /**
