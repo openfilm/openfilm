@@ -83,7 +83,8 @@ test('voice-over is the library’s, captions the timeline’s: recording is a l
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    /* Windows holds the recording a moment after Studio closes (EBUSY on the runner) */
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 });
 
@@ -166,6 +167,6 @@ test('a pack of the library’s side bar held and moved: the others make room as
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
