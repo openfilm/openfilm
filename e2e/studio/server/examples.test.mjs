@@ -94,6 +94,8 @@ test('featured: the shelves a maintainer picked, each thing by its kind and the 
         { id: 'plain', title: { en: 'Plain' }, items: ['skill:someone/board'] },
       ],
       makers: ['mira', 'Mira', 'mira', '../x', 'some-one', 4],
+      /* posts pinned over the others: a post by its owner and name, once, and nothing else */
+      pins: ['tutorial:mira/beat-cuts', 'tutorial:mira/beat-cuts', 'example:openfilm/one-prompt', 'tutorial:Mira/x', 'tutorial:aki/first-cut', 3],
     },
   });
   assert.deepEqual(featured, {
@@ -106,11 +108,12 @@ test('featured: the shelves a maintainer picked, each thing by its kind and the 
       { id: 'plain', title: { en: 'Plain' }, text: {}, items: [{ kind: 'skill', id: 'someone/board' }] },
     ],
     makers: ['mira', 'some-one'],
+    pins: ['mira/beat-cuts', 'aki/first-cut'],
   });
   /* an index without shelves, or none at all: no shelves */
-  assert.deepEqual(readFeatured({ examples: [] }), { shelves: [], makers: [] });
-  assert.deepEqual(readFeatured({ featured: { shelves: 'all' } }), { shelves: [], makers: [] });
-  assert.deepEqual(readFeatured(null), { shelves: [], makers: [] });
+  assert.deepEqual(readFeatured({ examples: [] }), { shelves: [], makers: [], pins: [] });
+  assert.deepEqual(readFeatured({ featured: { shelves: 'all' } }), { shelves: [], makers: [], pins: [] });
+  assert.deepEqual(readFeatured(null), { shelves: [], makers: [], pins: [] });
   /* more than a page holds is cut: 8 shelves, 12 things each */
   const many = readFeatured({ featured: { shelves: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, title: { en: 'S' }, items: Array.from({ length: 14 }, (_, n) => `skill:a/b${n}`) })) } });
   assert.deepEqual([many.shelves.length, many.shelves[0].items.length], [8, 12]);
@@ -120,8 +123,8 @@ test('the index read once gives the shelves too; one that cannot be read gives n
   const dir = mkdtempSync(join(tmpdir(), 'of-featured-'));
   const file = join(dir, 'index.json');
   writeFileSync(file, JSON.stringify({ examples: [hosted('one')], featured: { shelves: [{ id: 'picks', title: { en: 'Picks' }, items: ['example:openfilm/one'] }], makers: ['openfilm'] } }));
-  assert.deepEqual(await listFeatured({ source: file }), { shelves: [{ id: 'picks', title: { en: 'Picks' }, text: {}, items: [{ kind: 'example', id: 'openfilm.one' }] }], makers: ['openfilm'] });
-  assert.deepEqual(await listFeatured({ source: join(dir, 'missing.json') }), { shelves: [], makers: [] });
+  assert.deepEqual(await listFeatured({ source: file }), { shelves: [{ id: 'picks', title: { en: 'Picks' }, text: {}, items: [{ kind: 'example', id: 'openfilm.one' }] }], makers: ['openfilm'], pins: [] });
+  assert.deepEqual(await listFeatured({ source: join(dir, 'missing.json') }), { shelves: [], makers: [], pins: [] });
 });
 
 test('a duration is seconds or m:ss', () => {
@@ -234,15 +237,15 @@ test('a share gone live is in the next list at once: forgetting the index read h
 
 test('the articles an index lists: those well formed, their words, sort, languages, licence, length and film', () => {
   const raw = { tutorials: [
-    { kind: 'tutorial', owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', tags: ['editing', 3], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
+    { kind: 'tutorial', owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', cover: true, coverDrawn: true, tags: ['editing', 3], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
     { kind: 'tutorial', owner: 'aki', name: 'first-cut', title: 'A first cut', language: 'ja', type: 'diary' },
     { kind: 'tutorial', owner: 'Not A Name', name: 'x', title: 'Bad owner' },
     { kind: 'example', owner: 'mika', name: 'other', title: 'Not a tutorial' },
   ] };
   assert.deepEqual(readTutorials(raw), [
-    { owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', tags: ['editing'], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
-    /* one shared before articles had sorts and languages: a tutorial, in its one language */
-    { owner: 'aki', name: 'first-cut', title: 'A first cut', description: '', language: 'ja', languages: ['ja'], type: 'tutorial', tags: [], license: 'CC0-1.0', version: 1, length: 0, pictures: 0 },
+    { owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', cover: true, coverDrawn: true, tags: ['editing'], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
+    /* one shared before articles had sorts and languages: a tutorial, in its one language, of words only (no cover) */
+    { owner: 'aki', name: 'first-cut', title: 'A first cut', description: '', language: 'ja', languages: ['ja'], type: 'tutorial', cover: false, tags: [], license: 'CC0-1.0', version: 1, length: 0, pictures: 0 },
   ]);
   assert.deepEqual(readTutorials({}), []);
 });
