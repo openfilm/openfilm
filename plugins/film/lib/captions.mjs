@@ -83,13 +83,29 @@ export function timedText(text, start, end) {
 /* ── its CSS ────────────────────────────────────────────────────────────── */
 
 /**
+ * A style sheet without its comments, as `css.replace(/\/\*[\s\S]*?\*\//g, '')` has it, in one pass: one never closed
+ * stays with what follows it (no other closes after it either).
+ * @param {string} css
+ */
+function withoutComments(css) {
+  let out = '', i = 0;
+  for (;;) {
+    const open = css.indexOf('/*', i);
+    const close = open < 0 ? -1 : css.indexOf('*/', open + 2);
+    if (close < 0) return out + css.slice(i);
+    out += css.slice(i, open);
+    i = close + 2;
+  }
+}
+
+/**
  * The top-level pieces of a style sheet: each rule's prelude and block, an at-rule's too (`@keyframes`, `@media`,
  * `@font-face`), comments dropped.
  * @param {string} css @returns {{ prelude: string, block: string }[]}
  */
 export function cssRules(css) {
   const out = [];
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const text = withoutComments(css);
   let i = 0;
   while (i < text.length) {
     const open = text.indexOf('{', i);

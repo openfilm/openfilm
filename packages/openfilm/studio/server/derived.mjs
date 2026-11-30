@@ -180,16 +180,8 @@ export async function poster(/** @type {string} */ root, /** @type {string} */ r
   const still = clipKind(rel) === 'still';
   /* a picture's is kept under a name of its own: one kept before could be empty (below) */
   return cached(root, 'posters', `${key}${still ? '.p' : ''}.${clear ? 'png' : 'jpg'}`, async () => {
-    const grab = (/** @type {string[]} */ reading, turned = '') => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', `${turned}scale=480:-2`, '-f', 'image2pipe', ...as, '-']);
-    if (still) {
-      /* a picture has one frame, at no moment: sought (even to 0), a JPEG gives none (ffmpeg 8), and the poster kept
-         was an empty file. A photograph is turned as its Exif says, as a browser shows it: said here, since an ffmpeg
-         before 7 does not turn it by itself, and the thumbnail lay on its side */
-      const turned = /\.jpe?g$/i.test(rel) ? TURNED[await jpegOrientation(abs)] ?? '' : null;
-      const made = await grab(turned == null ? [] : ['-noautorotate'], turned ?? '');
-      if (!made.length) throw new MediaError(`no picture could be read from ${rel}`);
-      return made;
-    }
+    if (still) return stillPicture(abs, rel, 480, as);
+    const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', 'scale=480:-2', '-f', 'image2pipe', ...as, '-']);
     const frame = await grab(['-ss', '1']).catch(() => Buffer.alloc(0));
     return frame.length ? frame : grab(['-ss', '0']);
   });
@@ -225,6 +217,21 @@ async function jpegOrientation(/** @type {string} */ abs) {
 }
 
 /**
+ * A still picture made `w` px wide, as `as` says (a poster, a frame the person's agent looks at). A picture has one
+ * frame, at no moment: sought (even to 0), a JPEG gives none (ffmpeg 8), and what was kept was an empty file. A
+ * photograph is turned as its Exif says, as a browser shows it: said here, since an ffmpeg before 7 does not turn it by
+ * itself. Refused when nothing could be read, so no empty picture is kept.
+ * @param {string} abs @param {string} rel @param {number} w @param {string[]} as
+ */
+async function stillPicture(abs, rel, w, as) {
+  const turned = /\.jpe?g$/i.test(rel) ? TURNED[await jpegOrientation(abs)] ?? '' : null;
+  const made = await tool('ffmpeg', ['-v', 'error', ...(turned == null ? [] : ['-noautorotate']), '-i', abs, '-frames:v', '1',
+    '-vf', `${turned ?? ''}scale=${w}:-2`, '-f', 'image2pipe', ...as, '-']);
+  if (!made.length) throw new MediaError(`no picture could be read from ${rel}`);
+  return made;
+}
+
+/**
  * The input options that decode a video's picture on the graphics chip, where that is the faster way to its
  * thumbnails; none where the processor is. Measured on Apple silicon, 4K: an HEVC file's key frames come 1.4 times
  * sooner from the chip, a frame deep in a long group of pictures twice, the whole file three times; H.264 is the other
@@ -237,12 +244,15 @@ async function chipDecoding(root, rel) {
   return codec === 'hevc' ? hardwareDecoding().catch(() => []) : [];
 }
 
-/** The frame of a video at `ms`, `width` px wide (the timeline's thumbnails). */
+/** The frame of a video at `ms`, `width` px wide (the timeline's thumbnails), or a picture's (the agent looks at). */
 export async function frame(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ ms, /** @type {number} */ width, /** @type {string | null} */ lighter = null) {
   if (!(Number.isFinite(ms) && ms >= 0)) throw new MediaError('which moment?', 400);
   const w = Math.max(32, Math.min(640, Math.round(width / 2) * 2 || 160));
   const { abs, key } = await source(root, rel);
-  const cut = (/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
+  /* a picture is the same at every moment (stillPicture): one kept at each width, under a name of its own, since one
+     kept before was sought and empty (a cover's picture the agent was to look at, 2026-11-30) */
+  if (clipKind(rel) === 'still') return cached(root, 'frames', `${key}-${w}.p.jpg`, () => stillPicture(abs, rel, w, ['-vcodec', 'mjpeg', '-q:v', '5']));
+  const cut =(/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
     '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
   ]);
   /* from the file itself, on the graphics chip where that is the faster way (chipDecoding), else by the processor */

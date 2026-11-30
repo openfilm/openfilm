@@ -28,7 +28,7 @@ import {
 } from '@openfilm/film/page';
 import { type Clip, type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
-import { ConfirmDialog, LargeDialog } from 'openfilm/studio/ui';
+import { ConfirmDialog, LargeDialog, Toast, useToast } from 'openfilm/studio/ui';
 import { coverClock, CoverActionBar, CoverCanvasTools, CoverFooter, CoverTopBar, type CoverLayer } from './CoverChrome';
 import { CoverStrip } from './CoverStrip';
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverLookPreview, lookDefault, lookText, madePath, readLooksAhead, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
@@ -52,7 +52,7 @@ type Open = { folder: string; id: string };
 type Stage = { w: number; h: number };
 type Rect = { left: number; top: number; width: number; height: number };
 
-/** How the design says what happened (the edit's toast). */
+/** How the design says what happened: its own toast, in its window (the edit's is under the windows over it). */
 export type CoverSay = { show: (message: string) => void; showError: (message: string) => void };
 
 /** Where the edit's player is shown over the cover while a moment is picked: its box on screen, and what of it is seen. */
@@ -88,12 +88,11 @@ export interface CoverFilm {
   player: CoverPlayer;
 }
 
-export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
+export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
   /** the film the covers are of */
   projectId: string;
   filmTitle: string;
   film: CoverFilm;
-  toast: CoverSay;
   /** closed; once set, the covers whose quick pictures are to be drawn again sharp */
   onClose: (done?: { sharpen: string[] }) => void;
 }) {
@@ -124,6 +123,9 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
   /* the cover opened first, which shows at once what the edit was showing (`film.instant`) */
   const firstOpened = React.useRef<string | null>(null);
   const filmShape = shapeOf(film.stage);
+  /* what went wrong, said in the design's own window: the edit's toast is drawn under the windows over the edit, so a
+     subject that could not be cut out said nothing (2026-11-30, "抠出主体点了没反应") */
+  const toast = useToast();
   const failed = React.useCallback((e: unknown) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e))), [t, toast]);
   const reload = React.useCallback(() => coversApi.list(projectId).then(setList, () => {}), [projectId]);
   /* Each step done once the one before it is (`chain`); what takes a while (a picture made with AI, a subject cut out,
@@ -238,6 +240,7 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
       </div>
       <ConfirmDialog open={asking} danger title={t('plugin.cut.covers.discardTitle')} confirmLabel={t('plugin.cut.covers.discardGo')} cancelLabel={t('plugin.cut.covers.keepEditing')}
         initialFocus="cancel" onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); discard(); }} />
+      <Toast toast={toast.current} />
     </LargeDialog>
   );
 }

@@ -61,7 +61,8 @@ const savedIndex = (/** @type {string} */ home) => join(home, 'cache', 'examples
  *   `id` as OpenFilm knows the thing: a skill's `owner/name`, an example's id here, a pack's `by/slug`, an asset's
  *   `category/slug`
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, items: FeaturedItem[] }} FeaturedShelf
- * @typedef {{ shelves: FeaturedShelf[], makers: string[] }} Featured
+ * @typedef {{ shelves: FeaturedShelf[], makers: string[], pins: string[] }} Featured
+ *   `pins`: the posts pinned over the others, by their owner and name (`<owner>/<name>`)
  */
 
 /**
@@ -196,7 +197,7 @@ export function readNews(raw, today = new Date().toLocaleDateString('sv')) {
 
 /* a thing on a shelf, as the Community's featured.json names it: its kind, then its owner (or category) and its name */
 const FEATURED_ITEM = /^(skill|example|pack|asset):([a-z0-9][\w.-]{0,99})\/([a-z0-9][\w.-]{0,99})$/;
-const NO_SHELVES = () => /** @type {Featured} */ ({ shelves: [], makers: [] });
+const NO_SHELVES = () => /** @type {Featured} */ ({ shelves: [], makers: [], pins: [] });
 
 /**
  * The shelves an index puts forward (its `featured`: what a maintainer picked, in their order) and the makers it
@@ -209,6 +210,11 @@ const NO_SHELVES = () => /** @type {Featured} */ ({ shelves: [], makers: [] });
 export function readFeatured(raw) {
   const index = /** @type {any} */ (raw);
   const out = NO_SHELVES();
+  /* the posts pinned (`tutorial:<owner>/<name>`), whatever shelves there are */
+  for (const pin of Array.isArray(index?.featured?.pins) ? index.featured.pins.slice(0, 6) : []) {
+    const at = typeof pin === 'string' ? /^tutorial:([a-z0-9][\w-]{0,38})\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(pin) : null;
+    if (at && !out.pins.includes(`${at[1]}/${at[2]}`)) out.pins.push(`${at[1]}/${at[2]}`);
+  }
   const list = index?.featured?.shelves;
   if (!Array.isArray(list)) return out;
   for (const shelf of list.slice(0, 8)) {
@@ -227,7 +233,7 @@ export function readFeatured(raw) {
     }
     if (items.length) out.shelves.push({ id: shelf.id, title, text: words(shelf.text, 140) ?? {}, items });
   }
-  for (const maker of Array.isArray(index.featured.makers) ? index.featured.makers.slice(0, 12) : []) {
+  for (const maker of Array.isArray(index.featured?.makers) ? index.featured.makers.slice(0, 12) : []) {
     if (typeof maker === 'string' && /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/.test(maker) && !out.makers.includes(maker)) out.makers.push(maker);
   }
   return out;
@@ -238,8 +244,15 @@ export function readFeatured(raw) {
 /**
  * A tutorial the Community lists (its index's `tutorials`): its words, licence, how long it is and how many pictures
  * it holds, the film it goes with; its Markdown and pictures are fetched when it is opened (community-share.mjs).
- * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string }} Tutorial
+ * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string, cover: boolean, coverDrawn?: boolean }} Tutorial
+ *   `cover`: false for a post of words only; `coverDrawn`: its cover is one of OpenFilm's drawn ones, not a picture of its own
  */
+
+/**
+ * The boards a post goes in (the Community's COMMUNITY_ARTICLE_TYPES): the four articles had, then a film shown, a
+ * question, a talk, people sought to make one with. One it does not know is read as a tutorial.
+ */
+export const POST_BOARDS = ['tutorial', 'making-of', 'lessons', 'review', 'showcase', 'question', 'discussion', 'collab'];
 
 /** The tutorials an index lists, those well formed. @param {any} raw @returns {Tutorial[]} */
 export function readTutorials(raw) {
@@ -251,7 +264,7 @@ export function readTutorials(raw) {
       owner: t.owner, name: t.name, title: t.title.slice(0, 80), description: typeof t.description === 'string' ? t.description.slice(0, 300) : '',
       language: typeof t.language === 'string' ? t.language : 'en',
       languages: Array.isArray(t.languages) ? t.languages.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [typeof t.language === 'string' ? t.language : 'en'],
-      type: ['tutorial', 'making-of', 'lessons', 'review'].includes(t.type) ? t.type : 'tutorial', tags: Array.isArray(t.tags) ? t.tags.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [],
+      type: POST_BOARDS.includes(t.type) ? t.type : 'tutorial', cover: Boolean(t.cover), ...(t.cover && t.coverDrawn === true ? { coverDrawn: true } : {}), tags: Array.isArray(t.tags) ? t.tags.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [],
       license: typeof t.license === 'string' ? t.license : 'CC0-1.0', version: Number.isInteger(t.version) ? t.version : 1,
       length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
       ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),

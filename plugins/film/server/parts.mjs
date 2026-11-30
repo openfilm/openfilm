@@ -8,6 +8,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { COVERS, PARTS, srcInto } from './compound.mjs';
+import { trimEnds } from '../lib/text-scan.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
 
@@ -22,7 +23,7 @@ function headFrom(/** @type {string} */ text, /** @type {string} */ folder) {
 
 /** A folder under parts/ no film is in yet: `parts/<name>`, else `parts/<name>-2`… */
 function freeFolder(/** @type {string} */ root, /** @type {string} */ name) {
-  const stem = name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'compound';
+  const stem = trimEnds(name.replace(/[^\p{L}\p{N}_-]+/gu, '-'), (c) => c === '-') || 'compound';
   for (let n = 1; ; n++) {
     const folder = `${PARTS}/${n === 1 ? stem : `${stem}-${n}`}`;
     if (!existsSync(join(root, folder))) return folder;

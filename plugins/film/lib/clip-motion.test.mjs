@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { animationsOf, effectsOf, readMotion, shiftMotion, valueAt, withAnimations, withEffects, withPreset, writeMotion } from './clip-motion.mjs';
+import { animationsOf, eased, effectsOf, readMotion, shiftMotion, valueAt, withAnimations, withEffects, withPreset, writeMotion } from './clip-motion.mjs';
 
 const clip = { id: 'intro', style: 'object-fit: cover; animation: shake .3s linear both' };
 const motion = {
@@ -62,4 +62,16 @@ test('effects: each a custom property its filter reads, after the filter the cli
   const written = writeMotion({ id: 'c', style }, { blur: [{ t: 0, v: 0 }, { t: 2, v: 12 }] });
   assert.equal(written.keyframes['c--blur'], '0% { --fx-blur: 0px } 100% { --fx-blur: 12px }');
   assert.deepEqual(readMotion({ id: 'c', style: written.style }, written.keyframes), { blur: [{ t: 0, v: 0 }, { t: 2, v: 12 }] });
+});
+
+test('keyframes and an easing made to be slow (a body with no braces, bezier after bezier never closed) are read at once', () => {
+  const started = performance.now();
+  assert.deepEqual(readMotion({ id: 'c', style: 'animation: c--scale 1s linear both' }, { 'c--scale': 'z'.repeat(100_000) }), {});
+  assert.equal(eased('cubic-bezier(('.repeat(25_000), 0.5), 0.5);
+  assert.ok(performance.now() - started < 2000, `read in ${Math.round(performance.now() - started)} ms`);
+  /* as before: the first bezier with something in it, an empty one passed over */
+  assert.equal(eased('cubic-bezier() cubic-bezier(0, 0, 1, 1)', 0.25), eased('cubic-bezier(0, 0, 1, 1)', 0.25));
+  assert.ok(Math.abs(eased('cubic-bezier(0, 0, 1, 1)', 0.25) - 0.25) < 1e-6);
+  /* a stray `x {` passed over, the frame after it read */
+  assert.deepEqual(readMotion({ id: 'c', style: 'animation: c--scale 2s linear both' }, { 'c--scale': '0% { scale: 1 } x { 100% { scale: 2 }' }).scale, [{ t: 0, v: 1 }, { t: 2, v: 2 }]);
 });

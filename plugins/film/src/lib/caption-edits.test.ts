@@ -191,3 +191,19 @@ test('rewriting across timed or styled spans does not guess where new words were
     assert.equal(setCueText(v, 'missing', 'Other').cues[0], v.cues[0], 'other cues are untouched');
   }
 });
+
+test('a cue and a style made to be slow (thousands of tags never closed, a long run of spaces) are corrected at once', () => {
+  const one = (text: string, style = '::cue { color: #fff; }') => readVtt(`WEBVTT\n\nSTYLE\n${style}\n\nx\n00:00:00.000 --> 00:00:01.000\n${text}\n`);
+  const started = performance.now();
+  assert.equal(setCueText(one('<'.repeat(100_000)), 'x', 'hello').cues[0]!.text, 'hello');
+  assert.match(setCueRule(one('a', `::cue(#x) { color: red;${' '.repeat(100_000)}x }`), '::cue', { color: '#000' }).styles[0]!, /::cue\(#x\) \{ color: red; +x \}/);
+  assert.ok(performance.now() - started < 2000, `corrected in ${Math.round(performance.now() - started)} ms`);
+});
+
+test('a correction after a stray \'<\' lands in the word cueNodes reads there, its tags kept', () => {
+  const vtt = readVtt('WEBVTT\n\nx\n00:00:00.000 --> 00:00:01.000\nx<y <b>word</b>\n');
+  assert.equal(cuePlain(vtt.cues[0]!.text), 'xy word');
+  const text = setCueText(vtt, 'x', 'xy sword').cues[0]!.text;
+  assert.equal(text, 'x<y <b>sword</b>');
+  assert.equal(cuePlain(text), 'xy sword');
+});

@@ -12,6 +12,7 @@
  * server's edits and the editor read and write keyframes alike.
  */
 import { EFFECTS, declarations } from './film-doc.mjs';
+import { braceBlocks } from './text-scan.mjs';
 
 export { EFFECTS };
 
@@ -97,9 +98,9 @@ export function withAnimations(/** @type {string | undefined} */ style, /** @typ
 /** A keyframes body's stops: each percentage (`from` 0, `to` 100) with its declarations. */
 function stops(/** @type {string} */ body) {
   const out = [];
-  for (const m of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const at = m[1].split(',').map((s) => s.trim()).map((s) => (s === 'from' ? 0 : s === 'to' ? 100 : Number.parseFloat(s)));
-    const d = Object.fromEntries(decls(m[2]));
+  for (const [sel, block] of braceBlocks(body)) {
+    const at = sel.split(',').map((s) => s.trim()).map((s) => (s === 'from' ? 0 : s === 'to' ? 100 : Number.parseFloat(s)));
+    const d = Object.fromEntries(decls(block));
     for (const pct of at) if (Number.isFinite(pct)) out.push({ pct, d });
   }
   return out.sort((a, b) => a.pct - b.pct);
@@ -190,8 +191,20 @@ export function eased(/** @type {string | undefined} */ ease, /** @type {number}
   const name = ease && ease in EASES ? EASES[/** @type {keyof EASES} */ (ease)] : ease ?? 'linear';
   if (name === 'linear') return x;
   if (name.startsWith('steps')) return x < 1 ? 0 : 1;
-  const m = /cubic-bezier\(([^)]+)\)/.exec(name);
-  return m ? bezier(m[1].split(',').map(Number), x) : x;
+  const args = bezierArgs(name);
+  return args ? bezier(args.split(',').map(Number), x) : x;
+}
+/**
+ * What the first `cubic-bezier(…)` with something in it says, as `/cubic-bezier\(([^)]+)\)/` finds it, in one pass
+ * (null: none, or none closed).
+ */
+function bezierArgs(/** @type {string} */ name) {
+  for (let at = name.indexOf('cubic-bezier('); at >= 0; at = name.indexOf('cubic-bezier(', at + 1)) {
+    const from = at + 'cubic-bezier('.length, close = name.indexOf(')', from);
+    if (close < 0) return null;
+    if (close > from) return name.slice(from, close);
+  }
+  return null;
 }
 
 /** A property's value at a clip's second `t`, as its keyframes have it (none: its rest). */

@@ -60,10 +60,12 @@ export function agentUpdatePlan(agent, { win = process.platform === 'win32', rea
     if (beforeModules === dir) return { kind: 'link', url, managed: true };
     return { kind: 'command', command: `npm install -g --prefix ${quote(prefix, win)} ${pkg.name}@${tag}` };
   }
+  /* Antigravity's own `agy update`: its installer only installs, and one already there it leaves as it is (Windows,
+     2026-11-30: every update of an installed agy "failed", the update terminal closed before completion) */
   const command = { codex: 'update', claude: 'update', cursor: 'update', opencode: 'upgrade', copilot: 'update stable', codebuddy: 'update', kimi: 'upgrade', minimax: 'update',
-    qoder: 'update', grok: 'update', kiro: 'update', mimo: 'upgrade', devin: 'update', hermes: 'update' }[id];
+    qoder: 'update', grok: 'update', kiro: 'update', mimo: 'upgrade', devin: 'update', hermes: 'update', antigravity: 'update' }[id];
   if (command) return { kind: 'command', command: `${win ? '& ' : ''}${quote(agent.path, win)} ${command}` };
-  if (id === 'qwen' || id === 'antigravity') return { kind: 'command', command: installCommand(id, { win }) };
+  if (id === 'qwen') return { kind: 'command', command: installCommand(id, { win }) };
   return { kind: 'link', url, managed: true };
 }
 

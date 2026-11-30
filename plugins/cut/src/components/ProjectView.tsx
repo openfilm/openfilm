@@ -4484,6 +4484,10 @@ export function ProjectView({ projectId, onProject }: {
   /* the keys, read fresh each time (they act on what is selected and marked now) */
   const keyNowRef = React.useRef<(event: KeyboardEvent) => void>(() => {});
   keyNowRef.current = (event) => {
+    /* the edit's keys are its own while it is shown: not under a page drawn over it (the Community, the library: the
+       editor is inert then), nor while another workbench is shown in its place */
+    const viewer = stageFullRef.current;
+    if (viewer && (viewer.closest('[inert]') || !viewer.getClientRects().length)) return;
     if (referKeysRef.current(event)) return;
     const el = event.target as HTMLElement | null;
     /* the cover design (a window over the edit) has keys of its own */
@@ -5590,7 +5594,7 @@ export function ProjectView({ projectId, onProject }: {
           shell/library, shell/layout), drawn between these two places */}
       {/* the cover design: a large window over the edit */}
       {coverOpen ? (
-        <CoverDesigner projectId={projectId} filmTitle={title} toast={toast} onClose={closeCover}
+        <CoverDesigner projectId={projectId} filmTitle={title} onClose={closeCover}
           film={{ ms: totalMs, atMs: coverAtMs, stage: film.film?.stage ?? { w: 1920, h: 1080 }, frameAt: coverFrameAt, shots: coverShots, instant: coverInstant, player: coverPlayer }} />
       ) : null}
       {ReactDOM.createPortal(<>

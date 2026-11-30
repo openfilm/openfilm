@@ -103,7 +103,7 @@ export const shareApi = {
   follow: (name: string, on: boolean | null = null) => call<{ signedIn: boolean; following?: boolean; followers?: number }>(`community/follows/${encodeURIComponent(name)}`, on === null ? 'GET' : on ? 'PUT' : 'DELETE'),
   /** Who follows someone (`followers`) or whom they follow (`following`), 50 at a time from `before`; signed in, whether the person follows each. */
   people: (name: string, which: 'followers' | 'following', before?: string | null) =>
-    call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+    call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean; unnamed?: number }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
   author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
   /** anyone's page, and whether OpenFilm's service was reached (`unreached`: not known now, which is not a name with no account) */
@@ -185,6 +185,23 @@ export function askShareTutorial(start: import('./community-tutorials').Tutorial
   openPlugins({ line: 'publish' });
 }
 
+/**
+ * The next version of one of the person's listed articles: one written in the article editor opens there again, on its
+ * own page (`write:<owner>/<name>`, library/ArticleWritePage), as it was written; a film's notes (or one written before
+ * the editor) in their own form, made a draft again. The form asked for a film an article does not have, so its
+ * Share never lit (a person's report, 2026-11-29).
+ */
+export async function shareTutorialAgain(owner: string, name: string) {
+  const { tutorialsApi, tutorialAgain } = await import('./community-tutorials');
+  const read = await tutorialsApi.read(owner, name);
+  if (read.doc && !read.film) {
+    if (!requireAccount('publish', () => { void shareTutorialAgain(owner, name); })) return;
+    openPlugins({ line: `write:${owner}/${name}` });
+    return;
+  }
+  askShareTutorial(await tutorialAgain(owner, name));
+}
+
 /** The project a film was shared from on this computer, by the name it was shared under; null when none here. */
 export function filmProject(name: string): string | null {
   try {
@@ -240,10 +257,16 @@ export const worksApi = {
 /** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from
     choosing what (a pack of one's own or new files, a project), or writing (a film's notes, their film chosen first).
     An article, a plugin and a skill are published on pages of their own instead. */
+/* the board a post was asked for in (the Posts page with a board chosen): the write page takes it once */
+let boardAsked: string | null = null;
+/** The board a post being written was asked for in, once (null: none, or already taken). */
+export function takeAskedBoard(): string | null { const b = boardAsked; boardAsked = null; return b; }
+
+/** `sort`: an asset's sort; for a post (`tutorial`), the board it is written in. */
 export function askPublishKind(kind: PublishKind, sort?: string) {
   if (!requireAccount('publish', () => askPublishKind(kind, sort))) return;
-  /* an article is written on its own page (library/ArticleWritePage), not over 作品管理 */
-  if (kind === 'tutorial') { openPlugins({ line: 'write' }); return; }
+  /* a post is written on its own page (library/ArticleWritePage), not over 作品管理 */
+  if (kind === 'tutorial') { boardAsked = sort ?? null; openPlugins({ line: 'write', sub: `new:${Date.now().toString(36)}` }); return; }
   /* a plugin or a skill too, chosen on that page first (library/CodeSourcePage) */
   if (kind === 'code') { openPlugins({ line: `code-publish:${sort === 'skill' ? 'skill' : 'plugin'}` }); return; }
   asked = { pick: kind, ...(sort ? { sort } : {}) };

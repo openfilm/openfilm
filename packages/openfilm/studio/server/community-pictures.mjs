@@ -149,7 +149,8 @@ export async function tutorialCover(owner, name, read) {
   const direct = tutorialCoverAddress(owner, name);
   const asked = await fetch(direct, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(15_000) }).catch(() => null);
   if (asked && asked.status >= 300 && asked.status < 400 && asked.headers.get('location')) return direct;
-  return (await read(owner, name))?.cover ?? null;
+  /* a post of words only has none ('') */
+  return (await read(owner, name))?.cover || null;
 }
 
 /** A film's poster: kept by its owner, name and version (its manifest's address). @param {{ owner?: string | null, id: string, url?: string }} film */
@@ -202,6 +203,8 @@ export async function withTutorialPictures(tutorials, coverAt) {
   /** @type {Array<{ key: string, address: PictureAddress }>} */
   const ahead = [];
   const out = await Promise.all(tutorials.map(async (t, i) => {
+    /* a post of words only: no cover to fetch */
+    if ('cover' in t && t.cover === false) return t;
     const key = tutorialPictureKey(t.owner, t.name, t.version);
     const look = await lookOf(key);
     if (!look && i < AHEAD_OF_LIST) ahead.push({ key, address: () => coverAt(t.owner, t.name) });

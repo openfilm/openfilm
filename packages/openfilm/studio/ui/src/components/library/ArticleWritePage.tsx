@@ -1,8 +1,10 @@
 /**
- * Writing an article (Publish ▾ Article), on a page laid out as the article will read (library/ArticlePage): Notion's
- * page, with a cover over it, its sort, a title, a line of what it is about, then its blocks (library/ArticleBlockEditor).
- * A cover is not needed: Add cover puts one of the default covers on (lib/article-covers), Change cover chooses another
- * or one's own picture (library/ArticleCoverPicker), and one published with none gets its own, drawn from its title.
+ * Writing a post (Publish ▾ Post, or Create post on the Posts page), on a page laid out as Notion's: a cover over it
+ * when it has one, its board (as Reddit's Create post asks for its community first; the board the person was in, when
+ * they came from one), a title, a line of what it is about if they like, then its blocks (library/ArticleBlockEditor).
+ * A post may be a title alone. A cover is not needed: Add cover puts one of the default covers on (lib/article-covers),
+ * Change cover chooses another or one's own picture (library/ArticleCoverPicker); one published with none is a post
+ * of words only. With no line about it, its first words are its line.
  * A bar over it: whether the draft is kept, Import (Markdown, a web page, Word, Notion's export), Preview (the page
  * as it will read), Settings (its sort, tags, licence, the checks before it goes out, the word that it is the
  * author's) and Publish. Published, the page becomes the article's own.
@@ -16,21 +18,24 @@
  * otherwise); its pictures are all of theirs together.
  */
 import * as React from 'react';
-import { Check, ChevronDown, Eye, FileUp, ImagePlus, Loader2, PenLine, Plus, Settings2, Trash2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, Eye, FileText, FileUp, ImagePlus, Loader2, PenLine, Plus, Settings2, Trash2, Upload, X } from 'lucide-react';
 import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { makerName } from '@/lib/library';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { showPluginsLine } from '@/lib/plugins-window';
-import { ARTICLE_TYPES, refreshArticles, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
+import { askPublishKind, takeAskedBoard } from '@/lib/community-share';
+import { ago } from './CommunitySocial';
+import { ARTICLE_TYPES, articleAgain, refreshArticles, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
 import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { IMPORT_ACCEPT, importFile } from '@/lib/article-import';
-import { coverFile, coverThumb, ownCover, randomGradient } from '@/lib/article-covers';
+import { coverFile, randomGradient } from '@/lib/article-covers';
 import { CoverPicker } from './ArticleCoverPicker';
 import { useSaid, useSharing, useWho } from './CommunityShare';
 import { ensureOwnProfile } from '@/lib/community-start';
 import { askSignIn } from '@/lib/sign-in-gate';
 import { useOpenFilmAccount } from '@/lib/providers';
 import { useTypeName } from './ArticlePage';
+import { BoardFlair } from './ArticlesPage';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
 import { ContextMenu } from '../ContextMenu';
@@ -45,7 +50,7 @@ interface ArticleDraft {
   /** its name in the Community once it was shared (its next version keeps it) */
   name: string | null;
   title: string; about: string; type: ArticleType; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
-  /** its cover, `pictures/<sha256>.jpg`; none: its own is drawn when it is published */
+  /** its cover, `pictures/<sha256>.jpg`; none: a post of words only */
   cover: string | null;
   /** the default cover it is (lib/article-covers), when it is one */
   coverStyle?: string | null;
@@ -54,29 +59,66 @@ interface ArticleDraft {
   language?: string | null;
   /** the same article in other languages its author writes, by language */
   versions?: Record<string, ArticleVersion>;
+  /** what changed, said with a listed one's next version */
+  notes?: string;
 }
 /** The article in another language: its title, its line, its blocks (none: its readers there read the original's). */
 interface ArticleVersion { title: string; about: string; blocks: DocBlock[] }
-const EMPTY: ArticleDraft = { name: null, title: '', about: '', type: 'tutorial', tags: '', license: 'CC0-1.0', cover: null, coverStyle: null, blocks: [] };
+const EMPTY: ArticleDraft = { name: null, title: '', about: '', type: 'discussion', tags: '', license: 'CC0-1.0', cover: null, coverStyle: null, blocks: [] };
+/** A post's first words, as its line when it has none (at most 200 characters, cut at a word). */
+export function excerptOf(words: string): string {
+  const flat = words.replace(/\s+/g, ' ').trim();
+  if (flat.length <= 200) return flat;
+  const cut = flat.slice(0, 200);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > 120 ? cut.slice(0, at) : cut).replace(/[\s,，、.。;；:：]+$/, '')}…`;
+}
 /* a language by its own name */
 const nameOf = (code: string) => LANGUAGES.find((l) => l.code === code)?.name ?? code;
 
 /* the draft, kept on this computer until it is published, with no time limit: writing is only ever here (nothing of
-   it reaches OpenFilm's service before Publish); the share drafts' place, kept a week, read once and let go */
+   it reaches OpenFilm's service before Publish); the share drafts' place, kept a week, read once and let go. A listed
+   article's next version has a draft of its own (`:<owner>/<name>`), so writing it never takes a new one's place. */
 const DRAFT_AT = 'openfilm.article-draft';
 const OLD_DRAFT_AT = 'openfilm.share-draft:article';
-function readDraft(): Partial<ArticleDraft> | null {
+const draftAt = (of: string | null) => (of ? `${DRAFT_AT}:${of}` : DRAFT_AT);
+function readDraft(of: string | null): Partial<ArticleDraft> | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(DRAFT_AT) ?? localStorage.getItem(OLD_DRAFT_AT) ?? 'null') as unknown;
+    const raw = JSON.parse(localStorage.getItem(draftAt(of)) ?? (of ? null : localStorage.getItem(OLD_DRAFT_AT)) ?? 'null') as unknown;
     if (!raw || typeof raw !== 'object') return null;
     return ('value' in raw && 'at' in raw ? (raw as { value: Partial<ArticleDraft> }).value : raw) as Partial<ArticleDraft>;
   } catch { return null; }
 }
-function keepDraft(draft: ArticleDraft) {
-  try { localStorage.setItem(DRAFT_AT, JSON.stringify(draft)); localStorage.removeItem(OLD_DRAFT_AT); } catch { /* storage full or off: not kept */ }
+function keepDraft(of: string | null, draft: ArticleDraft) {
+  try { localStorage.setItem(draftAt(of), JSON.stringify(draft)); if (!of) localStorage.removeItem(OLD_DRAFT_AT); } catch { /* storage full or off: not kept */ }
 }
-function clearDraft() {
-  try { localStorage.removeItem(DRAFT_AT); localStorage.removeItem(OLD_DRAFT_AT); } catch { /* off */ }
+function clearDraft(of: string | null) {
+  try { localStorage.removeItem(draftAt(of)); if (!of) localStorage.removeItem(OLD_DRAFT_AT); } catch { /* off */ }
+}
+
+/* new posts' drafts, as Reddit keeps them: each 发帖 starts a new one, and those written before wait in the Drafts
+   menu, the latest first (twenty at most). The one draft kept before there were many is the first of them. */
+const DRAFTS_AT = 'openfilm.post-drafts';
+interface KeptDraft { id: string; at: number; draft: Partial<ArticleDraft> }
+/* whether a draft has anything in it worth keeping */
+const written = (d: Partial<ArticleDraft>) => Boolean(d.title?.trim() || d.about?.trim() || d.cover || (d.blocks?.length && (plainText(d.blocks).trim() || mediaOf(d.blocks).length)));
+export function readDrafts(): KeptDraft[] {
+  let list: KeptDraft[] = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(DRAFTS_AT) ?? '[]') as unknown;
+    if (Array.isArray(raw)) list = raw.filter((d): d is KeptDraft => Boolean(d && typeof d === 'object' && typeof (d as KeptDraft).id === 'string' && (d as KeptDraft).draft));
+    /* the one draft of before: the first of the list, its place freed */
+    const earlier = readDraft(null);
+    if (earlier && written(earlier) && !list.some((d) => d.id === 'd-earlier')) list = [{ id: 'd-earlier', at: Date.now(), draft: earlier }, ...list];
+    if (earlier) { localStorage.setItem(DRAFTS_AT, JSON.stringify(list)); clearDraft(null); }
+  } catch { /* storage off */ }
+  return list.sort((a, b) => b.at - a.at);
+}
+function keepPostDraft(id: string, draft: ArticleDraft) {
+  try { localStorage.setItem(DRAFTS_AT, JSON.stringify([{ id, at: Date.now(), draft }, ...readDrafts().filter((d) => d.id !== id)].slice(0, 20))); } catch { /* full or off */ }
+}
+function dropPostDraft(id: string) {
+  try { localStorage.setItem(DRAFTS_AT, JSON.stringify(readDrafts().filter((d) => d.id !== id))); } catch { /* off */ }
 }
 
 /** Where a medium the article names is shown from while it is written: Studio's copy of it. */
@@ -107,7 +149,12 @@ function Words({ value, onChange, placeholder, className, max, onEnter }: { valu
   );
 }
 
-export function ArticleWritePage() {
+/**
+ * `of`: one of the person's listed articles (`<owner>/<name>`), its next version written: opened as it was published
+ * (lib/community-tutorials articleAgain: its blocks, cover, media and other languages kept here again), or as its own
+ * draft left it.
+ */
+export function ArticleWritePage({ of = null, start = null }: { of?: string | null; /** the write line's sub: `draft:<id>` takes that draft up again; anything else, a new post */ start?: string | null } = {}) {
   const t = useT();
   const language = useLanguage();
   const typeName = useTypeName();
@@ -116,10 +163,36 @@ export function ArticleWritePage() {
   const you = useWho();
   const { own: account } = useOpenFilmAccount();
   const sharing = useSharing(said);
-  const [w, setW] = React.useState<ArticleDraft>(() => ({ ...EMPTY, ...(readDraft() ?? {}) }));
+  /* which draft this is: a listed one's next version has its own; a new post a new one, or one taken up again */
+  const [draftId] = React.useState<string | null>(() => {
+    if (of) return null;
+    const again = /^draft:(.+)$/.exec(start ?? '')?.[1];
+    return again && readDrafts().some((d) => d.id === again) ? again : `d-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  });
+  /* a new post asked for in a board (the Posts page with one chosen) is written in it */
+  const [w, setW] = React.useState<ArticleDraft>(() => {
+    if (of) return { ...EMPTY, ...(readDraft(of) ?? {}) };
+    const kept = readDrafts().find((d) => d.id === draftId)?.draft;
+    if (kept) { takeAskedBoard(); return { ...EMPTY, ...kept }; }
+    const asked = takeAskedBoard();
+    return asked && (ARTICLE_TYPES as readonly string[]).includes(asked) ? { ...EMPTY, type: asked as ArticleType } : { ...EMPTY };
+  });
+  /* the person's other drafts, for the Drafts menu */
+  const [drafts, setDrafts] = React.useState<KeptDraft[]>(() => (of ? [] : readDrafts()));
+  const [draftsMenu, setDraftsMenu] = React.useState<{ x: number; y: number } | null>(null);
   const set = (patch: Partial<ArticleDraft>) => setW((now) => ({ ...now, ...patch }));
+  /* a listed one's next version with no draft of it here yet: read as it was published first (failed: tried again) */
+  const [opening, setOpening] = React.useState<'reading' | 'failed' | null>(() => (of && !readDraft(of) ? 'reading' : null));
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
-  React.useEffect(() => { const id = window.setTimeout(() => { keepDraft(w); setSavedAt(Date.now()); }, 400); return () => window.clearTimeout(id); }, [w]);
+  React.useEffect(() => {
+    if (opening) return undefined;
+    const id = window.setTimeout(() => {
+      if (of) { keepDraft(of, w); setSavedAt(Date.now()); }
+      /* a new post is kept once it has something in it, so opening 发帖 and leaving keeps no empty draft */
+      else if (draftId && written(w)) { keepPostDraft(draftId, w); setSavedAt(Date.now()); }
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [w, opening]); // eslint-disable-line react-hooks/exhaustive-deps
   const [preview, setPreview] = React.useState(false);
   const [panel, setPanel] = React.useState(false);
   /* the language being written: its own (null), or one of its other versions */
@@ -141,6 +214,18 @@ export function ArticleWritePage() {
   /* the editor's blocks and itself (for imports); a fresh one after an import or a preview */
   const editor = React.useRef<ArticleEditor | null>(null);
   const [round, setRound] = React.useState(0);
+  React.useEffect(() => {
+    if (opening !== 'reading' || !of) return undefined;
+    let live = true;
+    const [owner = '', name = ''] = of.split('/');
+    void articleAgain(owner, name).then((draft) => {
+      if (!live) return;
+      setW({ ...EMPTY, ...(draft as Partial<ArticleDraft>), name });
+      setRound((n) => n + 1);
+      setOpening(null);
+    }, () => { if (live) setOpening('failed'); });
+    return () => { live = false; };
+  }, [opening, of]);
   const me = you.who?.profile?.name ?? null;
   /* signed in with no Community page yet: one made for them (a name of OpenFilm's picking, theirs to change), once */
   const [making, setMaking] = React.useState(false);
@@ -173,10 +258,6 @@ export function ArticleWritePage() {
     try { set({ cover: `pictures/${(await tutorialsApi.keepPictureFrom(url)).id}.jpg`, coverStyle: null }); } finally { setCoverBusy(false); }
   };
   const openCovers = (e: React.MouseEvent<HTMLElement>) => { const box = e.currentTarget.getBoundingClientRect(); setCoverAt((at) => (at ? null : box)); };
-  /* with none chosen, the one it will be published with: its own, from its title */
-  const ownKey = React.useDeferredValue(w.name ?? w.title.trim());
-  const own = React.useMemo(() => ownCover(ownKey), [ownKey]);
-  const ownPicture = React.useMemo(() => (w.cover ? null : coverThumb(own.id, own.seed, preview ? 1600 : 320)), [w.cover, own, preview]);
 
   const runImport = () => {
     const input = document.createElement('input');
@@ -207,13 +288,10 @@ export function ArticleWritePage() {
   const checks: Array<{ ok: boolean; text: string }> = [
     { ok: Boolean(you.who?.signedIn && me), text: t(you.who?.signedIn ? (me ? 'articleEditor.checkYou' : making ? 'articleEditor.checkMaking' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
     { ok: w.title.trim().length > 0, text: t('articleEditor.checkTitle') },
-    { ok: w.about.trim().length >= 10, text: t('articleEditor.checkAbout') },
-    { ok: body.length >= 50, text: t('articleEditor.checkBody') },
     { ok: !foreign.length, text: foreign.length ? t('articleEditor.checkForeign').replace('{n}', String(foreign.length)) : t('articleEditor.checkMedia').replace('{n}', String(media.length)) },
     /* each other language: its title and line, its words (when written) long enough to be read */
     ...Object.entries(versions).map(([code, v]) => {
-      const words = docToMarkdown(v.blocks);
-      return { ok: v.title.trim().length > 0 && v.about.trim().length >= 10 && (!words.trim() || words.length >= 50), text: t('articleEditor.checkVersion').replace('{lang}', nameOf(code)) };
+      return { ok: v.title.trim().length > 0, text: t('articleEditor.checkVersion').replace('{lang}', nameOf(code)) };
     }),
   ];
   const ready = checks.every((c) => c.ok);
@@ -222,25 +300,26 @@ export function ArticleWritePage() {
     if (you.who && !you.who.signedIn) { signIn(); return; }
     if (!ready || !agreed) { setPanel(true); return; }
     const name = w.name ?? articleSlug(w.title);
-    /* no cover chosen: its own, drawn now and kept as any picture is */
+    /* no cover chosen: a post of words only; no line about it: its first words */
     const send = async () => {
-      const cover = w.cover ?? `pictures/${(await tutorialsApi.keepPicture(await coverFile(own.id, own.seed))).id}.jpg`;
-      const all = [...new Set([cover, ...media])];
+      const cover = w.cover;
+      const all = [...new Set([...(cover ? [cover] : []), ...media])];
       /* the other languages: each its title and line, its words and blocks when written */
       const translations = Object.fromEntries(Object.entries(versions).map(([code, v]) => {
         const words = docToMarkdown(v.blocks);
-        return [code, { title: v.title.trim(), about: v.about.trim(), ...(words.trim() ? { body: words, doc: { v: 1, blocks: v.blocks } } : {}) }];
+        return [code, { title: v.title.trim(), about: v.about.trim() || excerptOf(plainText(v.blocks)), ...(words.trim() ? { body: words, doc: { v: 1, blocks: v.blocks } } : {}) }];
       }));
       return tutorialsApi.share({
-        language: writtenIn, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body, type: w.type,
+        language: writtenIn, agreed: true, name, title: w.title.trim(), about: w.about.trim() || excerptOf(plainText(w.blocks)), body, type: w.type,
         tags: w.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8), license: w.license,
-        cover: MEDIA_PATH.exec(cover)![1]!, pictures: all.filter((p) => p !== cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
+        ...(cover ? { cover: MEDIA_PATH.exec(cover)![1]!, ...(w.coverStyle ? { coverDrawn: true } : {}) } : {}), pictures: all.filter((p) => p !== cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
         doc: { v: 1, blocks: w.blocks },
+        ...(of && w.notes?.trim() ? { notes: w.notes.trim().slice(0, 500) } : {}),
         ...(Object.keys(translations).length ? { translations } : {}),
       });
     };
     sharing.start(send(), () => {
-      clearDraft();
+      if (of) clearDraft(of); else if (draftId) dropPostDraft(draftId);
       /* published: listed at once wherever articles show (not after the list's two minutes), the page the article's own now */
       refreshArticles();
       showPluginsLine('tutorials', `${me}/${name}`);
@@ -249,6 +328,16 @@ export function ArticleWritePage() {
   };
 
   const shownName = profile?.displayName || (me ? makerName(me) : t('articleEditor.you'));
+  if (opening) {
+    return (
+      <div className={styles.page} data-community-scroll="" data-article-write="" data-article-opening={opening}>
+        <div className={styles.opening}>
+          {opening === 'reading' ? <><Loader2 size={18} className={styles.spin} aria-hidden /><p>{t('articleEditor.opening')}</p></>
+            : <><p role="alert">{t('articleEditor.openFailed')}</p><button type="button" className={`${styles.tool} ${styles.line}`} onClick={() => setOpening('reading')}>{t('articleEditor.openAgain')}</button></>}
+        </div>
+      </div>
+    );
+  }
   const job = sharing.job;
   const sending = sharing.busy;
   return (
@@ -258,6 +347,12 @@ export function ArticleWritePage() {
           {sending ? <><Loader2 size={13} className={styles.spin} aria-hidden />{job?.state === 'uploading' && job.total ? t('articleEditor.sending').replace('{n}', String(Math.round((job.sent / job.total) * 100))) : t('articleEditor.publishing')}</>
             : savedAt ? <><Check size={13} aria-hidden />{t('articleEditor.saved')}</> : null}
         </span>
+        {!of ? (
+          <button type="button" className={styles.tool} aria-haspopup="menu" aria-expanded={Boolean(draftsMenu)} data-article-drafts={drafts.length}
+            onClick={(e) => { setDrafts(readDrafts()); const r = e.currentTarget.getBoundingClientRect(); setDraftsMenu(draftsMenu ? null : { x: r.left, y: r.bottom + 6 }); }}>
+            <FileText size={15} aria-hidden />{t('articleEditor.drafts')}{drafts.filter((d) => d.id !== draftId).length ? <span className={styles.toolCount}>{drafts.filter((d) => d.id !== draftId).length}</span> : null}
+          </button>
+        ) : null}
         <button type="button" className={styles.tool} onClick={runImport} disabled={importing || preview} data-article-import="">{importing ? <Loader2 size={15} className={styles.spin} aria-hidden /> : <FileUp size={15} aria-hidden />}{t('articleEditor.import')}</button>
         <button type="button" className={styles.tool} aria-pressed={preview} onClick={() => { setPreview((p) => !p); setRound((n) => n + 1); }}>{preview ? <PenLine size={15} aria-hidden /> : <Eye size={15} aria-hidden />}{t(preview ? 'articleEditor.edit' : 'articleEditor.preview')}</button>
         <button type="button" className={`${styles.tool} ${styles.line}`} aria-pressed={panel} onClick={() => setPanel((p) => !p)}><Settings2 size={15} aria-hidden />{t('articleEditor.settings')}</button>
@@ -277,8 +372,6 @@ export function ArticleWritePage() {
               </span>
             ) : null}
           </figure>
-        ) : preview && ownPicture ? (
-          <figure className={styles.cover} data-own-cover="" data-no-marquee=""><img src={ownPicture} alt="" /></figure>
         ) : null}
         <div className={styles.column}>
           {!w.cover && !preview ? (
@@ -300,8 +393,10 @@ export function ArticleWritePage() {
             </div>
           ) : null}
           <header className={styles.head} lang={at ?? writtenIn}>
-            <button type="button" className={styles.type} disabled={preview} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 6 }); }}>
-              {typeName(w.type)}{preview ? null : <ChevronDown size={13} aria-hidden />}
+            {/* its board first, as Reddit's Create post asks for its community */}
+            <button type="button" className={styles.type} disabled={preview} aria-label={t('articleEditor.pickBoard')} title={t('articleEditor.pickBoard')} data-article-board={w.type}
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 6 }); }}>
+              <BoardFlair type={w.type} />{preview ? null : <ChevronDown size={13} aria-hidden />}
             </button>
             {preview ? <h1 className={styles.titleRead}>{cur.title || t('articleEditor.untitled')}</h1>
               : <Words className={styles.title} value={cur.title} onChange={(title) => setCur({ title })} placeholder={t('articleEditor.untitled')} max={80} />}
@@ -330,7 +425,7 @@ export function ArticleWritePage() {
               <div className={styles.seg}>{ARTICLE_TYPES.map((k) => <button key={k} type="button" aria-pressed={w.type === k} onClick={() => set({ type: k })}>{typeName(k)}</button>)}</div></div>
             <div className={styles.field}><span>{t('articleEditor.coverField')}</span>
               <div className={styles.coverField}>
-                <img src={w.cover ? draftMediaUrl(w.cover) : ownPicture ?? ''} alt="" />
+                {w.cover ? <img src={draftMediaUrl(w.cover)} alt="" /> : null}
                 <div>
                   <p>{t(w.cover ? 'articleEditor.coverChosen' : 'articleEditor.coverOwn')}</p>
                   <button type="button" onClick={openCovers} data-cover-choose="">{t(w.cover ? 'articleEditor.changeCover' : 'articleEditor.coverChoose')}</button>
@@ -355,6 +450,10 @@ export function ArticleWritePage() {
               <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('articleEditor.tagsPlaceholder')} /></label>
             <div className={styles.field}><span>{t('articleEditor.license')}</span>
               <div className={styles.seg}>{(['CC0-1.0', 'CC-BY-4.0'] as const).map((l) => <button key={l} type="button" aria-pressed={w.license === l} onClick={() => set({ license: l })}>{l === 'CC0-1.0' ? 'CC0' : 'CC BY 4.0'}</button>)}</div></div>
+            {of ? (
+              <label className={styles.field}><span>{t('articleEditor.notes')}</span>
+                <textarea rows={2} maxLength={500} value={w.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} placeholder={t('articleEditor.notesPlaceholder')} data-article-notes="" /></label>
+            ) : null}
             <div className={styles.field}><span>{t('articleEditor.checks')}</span>
               <ul className={styles.checks}>{checks.map((c) => <li key={c.text} data-ok={c.ok || undefined}>{c.ok ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}{c.text}</li>)}</ul></div>
             {you.who && !you.who.signedIn ? (
@@ -374,9 +473,27 @@ export function ArticleWritePage() {
         <ContextMenu x={langMenu.x} y={langMenu.y} onClose={() => setLangMenu(null)}
           items={addable.map((code) => ({ id: code, label: nameOf(code), onSelect: () => addLanguage(code) }))} />
       ) : null}
+      {draftsMenu ? (
+        <ContextMenu x={draftsMenu.x} y={draftsMenu.y} onClose={() => setDraftsMenu(null)} items={[
+          { id: 'new', label: t('articleEditor.draftNew'), icon: <Plus size={16} aria-hidden />, onSelect: () => askPublishKind('tutorial') },
+          ...(drafts.length ? [{ id: 'sep', separator: true as const }] : []),
+          ...drafts.map((d) => ({
+            id: d.id, label: d.draft.title?.trim() || t('articleEditor.draftUntitled'),
+            note: `${d.id === draftId ? `${t('articleEditor.draftThis')} · ` : ''}${typeName((d.draft.type ?? 'discussion') as ArticleType)} · ${ago(new Date(d.at).toISOString(), language)}`,
+            checked: d.id === draftId,
+            submenu: [
+              ...(d.id === draftId ? [] : [{ id: `${d.id}:open`, label: t('articleEditor.draftContinue'), onSelect: () => showPluginsLine('write', `draft:${d.id}`) }]),
+              { id: `${d.id}:delete`, label: t('articleEditor.draftDelete'), danger: true, icon: <Trash2 size={16} aria-hidden />, onSelect: () => {
+                dropPostDraft(d.id);
+                if (d.id === draftId) askPublishKind('tutorial'); else setDrafts(readDrafts());
+              } },
+            ],
+          })),
+        ]} />
+      ) : null}
       {typeMenu ? (
         <ContextMenu x={typeMenu.x} y={typeMenu.y} onClose={() => setTypeMenu(null)}
-          items={ARTICLE_TYPES.map((k) => ({ id: k, label: typeName(k), checked: w.type === k, onSelect: () => set({ type: k }) }))} />
+          items={ARTICLE_TYPES.map((k) => ({ id: k, label: typeName(k), note: t(`articles.board_${k.replace('-', '')}`), checked: w.type === k, onSelect: () => set({ type: k }) }))} />
       ) : null}
       <Toast toast={toast.current} />
     </div>

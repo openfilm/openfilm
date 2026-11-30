@@ -53,14 +53,15 @@ import { keptServices } from './custom-services.mjs';
  * `off`: the providers disconnected while the environment has a key for them (that key is not used). `custom`: the
  * person's own services. `others`: the accounts signed in to a provider besides the one in use (`keys`, `accounts`),
  * the last used first. `libraryOff`: the library is searched by its words alone, not by meaning at OpenFilm's
- * service (src/library-semantic.mjs). `use` and `model`: the model the person chose for a kind of media, as who runs it
+ * service (src/library-semantic.mjs). `translateWith`: the agent, model and thinking the person chose to translate
+ * with (subtitles, posts, comments), as the agent's model picker says them; none: the agent the chat is on. `use` and `model`: the model the person chose for a kind of media, as who runs it
  * and its id there (providers/catalog.mjs); `pin`: the kinds whose way of running it they chose too (else their own key
- * first, then credits). `installed`: the third-party services the person installed (null: those that come with
- * OpenFilm, providers/index.mjs COMES_WITH); OpenFilm's own and Local services always are.
+ * first, then credits). Every service is the person's (Settings › Services lists them all): none is installed.
  * @typedef {{ email: string | null, key: string }} OtherAccount
- * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, pin: string[], installed: string[] | null, off: string[],
+ * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, pin: string[], off: string[],
  *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>,
- *   others: Record<string, OtherAccount[]>, libraryOff: boolean }} ProviderSettings
+ *   others: Record<string, OtherAccount[]>, libraryOff: boolean, translateWith?: TranslateWith | null }} ProviderSettings
+ * @typedef {{ agent: string, options: Record<string, string | number | boolean> }} TranslateWith
  */
 
 /** Where the keys and choices are kept: ~/.openfilm/providers.json. */
@@ -179,14 +180,24 @@ export async function readSettings(file = providersFile(), { strict = false } = 
     }
     const accounts = strings(raw.accounts);
     const pin = Array.isArray(raw.pin) ? raw.pin.filter((verb) => typeof verb === 'string') : [];
-    const installed = Array.isArray(raw.installed) ? raw.installed.filter((id) => typeof id === 'string') : null;
-    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, installed, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true });
+    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true, translateWith: translateWithOf(raw.translateWith) });
   } catch (e) {
     /* Non-strict callers can work with defaults. An account read must distinguish a failed read from a missing file. */
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
     if (strict && code !== 'ENOENT') throw e;
-    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, pin: [], installed: null, off: [], custom: [], accounts: {}, others: {}, libraryOff: false });
+    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, pin: [], off: [], custom: [], accounts: {}, others: {}, libraryOff: false });
   }
+}
+
+/** The translating agent as kept, or null when it is not one well formed. @param {unknown} raw @returns {TranslateWith | null} */
+export function translateWithOf(raw) {
+  const r = /** @type {{ agent?: unknown, options?: unknown }} */ (raw && typeof raw === 'object' ? raw : {});
+  if (typeof r.agent !== 'string' || !/^[a-z0-9][\w.-]{0,63}$/i.test(r.agent)) return null;
+  const options = /** @type {Record<string, string | number | boolean>} */ ({});
+  for (const [k, v] of Object.entries(r.options && typeof r.options === 'object' ? r.options : {}).slice(0, 20)) {
+    if (/^[\w.-]{1,64}$/.test(k) && (typeof v === 'string' ? v.length <= 200 : typeof v === 'number' || typeof v === 'boolean')) options[k] = v;
+  }
+  return { agent: r.agent, options };
 }
 
 /**

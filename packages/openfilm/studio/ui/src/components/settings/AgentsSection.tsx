@@ -394,15 +394,17 @@ export function AgentsSection() {
                 <p className="text-[14px] leading-relaxed text-[var(--text)]">
                   {switchHow === 'here'
                     ? t(agent.id === 'openfilm' ? 'settings.agents.openfilmSwitch' : 'settings.agents.switchConfirm').replaceAll('{name}', agent.name)
-                    : t('settings.agents.switchElsewhere').replaceAll('{name}', agent.name).replace('{where}', where)}
+                    : switchHow === 'terminal'
+                      ? t('settings.agents.switchTerminal').replaceAll('{name}', agent.name).replace('{command}', agent.switchIn ?? '/logout')
+                      : t('settings.agents.switchElsewhere').replaceAll('{name}', agent.name).replace('{where}', where)}
                 </p>
                 <div className="flex justify-end gap-1.5">
                   <SettingsButton variant="quiet" onClick={() => setSwitching(null)}>{t('settings.agents.cancel')}</SettingsButton>
                   <SettingsButton variant="primary" onClick={() => {
                     setSwitching(null);
-                    act(agent.id, () => (switchHow === 'here' ? host.switchAccount!(agent.id) : host.connect(agent.id)));
+                    act(agent.id, () => (switchHow === 'elsewhere' ? host.connect(agent.id) : host.switchAccount!(agent.id)));
                   }}>
-                    {switchHow === 'here' ? t('settings.agents.switchRun') : t('settings.agents.switchDone')}
+                    {switchHow === 'here' ? t('settings.agents.switchRun') : switchHow === 'terminal' ? t('settings.agents.switchOpen') : t('settings.agents.switchDone')}
                   </SettingsButton>
                 </div>
               </SettingsInset>

@@ -92,8 +92,8 @@ test('OpenFilm comes with the cut, the canvas and the browser, the connectors, t
   /* a library has no switch: what is listed for the person is what can be turned; the cut, the canvas and the browser
      are on from the start, a connector is OpenFilm's for the person to install, as a service is */
   const CONNECTORS = ['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'];
-  /* the services, in the order Settings lists them: a service is a plugin that brings one (Settings › Services and the
-     Community's Services show it, src/service-manifest.mjs), installed there, so off as a plugin */
+  /* the services, in the order Settings lists them: a service is a plugin that brings one (Settings › Services shows
+     it, src/service-manifest.mjs), so off as a plugin */
   const SERVICES = ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable'];
   assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true], ...CONNECTORS.map((id) => [id, false]), ...SERVICES.map((id) => [id, false])]);
   assert.deepEqual(PLUGINS.filter((p) => p.mcpServers).map((p) => p.id), CONNECTORS, 'a connector is a plugin with MCP servers, and only one');
@@ -171,7 +171,7 @@ test('every plugin says what it is for, and names skills there are', async () =>
 test('each plugin of OpenFilm\'s own is in one category, and one made is rated, for whom and at what cost, in every language', () => {
   const langs = ['en', 'zh-CN', 'ja', 'ko', 'es'];
   /* a library is in no list of the person's, so in no category: what the others build on; a service is shown as a
-     service (Settings › Services, the Community's Services), not among the plugins */
+     service (Settings › Services), not among the plugins */
   for (const p of PLUGINS.filter((q) => !q.library && !q.service)) {
     assert.ok(CATEGORIES.includes(p.profile?.category ?? ''), `${p.id}: its category`);
     for (const lang of langs) assert.ok(p.profile?.audience?.[lang], `${p.id}: who it is for, ${lang}`);

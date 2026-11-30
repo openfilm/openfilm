@@ -1,5 +1,17 @@
 # openfilm
 
+## 0.5.1
+
+### Patch Changes
+
+- [`f8eef40`](https://github.com/openfilm/openfilm/commit/f8eef40cab0d3ec0b5c7c4186b31594480444fbf) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Exports work again in the desktop app. In 0.5.0, every render failed in the installed app with "child_process.fork() is not supported when the runAsNode fuse is disabled". That covered videos, GIFs and image sequences, Premiere Pro XML and 剪映 drafts, and the preview's cached frames. Studio started each render in a child process with `fork()`, which runs the app itself as Node, and 0.5.0 turned that off. Renders now start on the Node the app brings, the way it already runs its other programs. A plugin's actions and the first download of the browser films are drawn in start the same way.
+
+- [`98bd2a7`](https://github.com/openfilm/openfilm/commit/98bd2a7ad974a6aebba0a5c46b9f1d0a857b8002) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Services and models live in Settings again, and the Library takes your own plugins and skills:
+
+  - **Every service is in Settings › Services.** OpenFilm's own services, and any a plugin brings, are listed there from the start. The recommended ones come first and the rest sit behind "N more". You add a key and it works, with nothing to install first. The model menus list every service too, and choosing one that is not connected opens its card. Your computer's models are in Settings as before.
+  - **The Community no longer lists services or models.** Its plugins are the workbenches and the connectors. Underneath, each service is still a plugin of its own.
+  - **Import in the Library.** The Library's pages for plugins, connectors and skills have Import beside Get from the Community. It takes a folder or a GitHub address, and works out whether it is a skill or a plugin.
+
 ## 0.5.0
 
 ### Minor Changes

@@ -37,4 +37,7 @@ test('a connected agent switches account here when it signs out with its own com
   assert.equal(switchOffer({ id: 'claude', status: 'ready', signOut: true }, { switchAccount: false }), 'elsewhere', 'an older app');
   assert.equal(switchOffer({ id: 'claude', status: 'off', signOut: true }, host), null);
   assert.equal(switchOffer({ id: 'byok', status: 'ready' }, host), null);
+  /* CodeBuddy: no sign-out command, its own session opened in Terminal (an older app: told where, as before) */
+  assert.equal(switchOffer({ id: 'codebuddy', status: 'ready', switchIn: '/logout' }, host), 'terminal');
+  assert.equal(switchOffer({ id: 'codebuddy', status: 'ready', switchIn: '/logout' }, { switchAccount: false }), 'elsewhere');
 });

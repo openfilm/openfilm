@@ -79,7 +79,7 @@ import { doorRoute, useServicePrograms } from './service-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
 import { searchCommunity } from './community-search.mjs';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, readPublicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { addComment, keepCommentPicture, communityProfile, communityService, entryComments, likedComments, setCommentLike, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, readPublicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, articleAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedProject, hostedAddress, parseHosted } from './fetch-hosted.mjs';
 import { picture, tutorialCover, tutorialPictureKey, withFilmPictures, withTutorialPictures } from './community-pictures.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
@@ -1258,6 +1258,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, parts[1] === 'likes' ? await setLike(id, req.method === 'PUT') : await setSave(id, req.method === 'PUT'));
     }
     if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'GET') return json(res, 200, await entryComments(url.searchParams.get('id')));
+    /* which of an entry's comments the person liked (GET `comments/liked?id=`); a comment liked or not (PUT/DELETE `comment-likes?comment=`) */
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts[2] === 'liked' && parts.length === 3 && req.method === 'GET') return json(res, 200, await likedComments(url.searchParams.get('id')));
+    if (parts[0] === 'community' && parts[1] === 'comment-likes' && parts.length === 2 && (req.method === 'PUT' || req.method === 'DELETE')) return json(res, 200, await setCommentLike(url.searchParams.get('comment'), req.method === 'PUT'));
     if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') return json(res, 200, await addComment(await readJson(req)));
     /* a report of something the Community lists, or of a comment on it (community-share.mjs reportEntry) */
     if (parts[0] === 'community' && parts[1] === 'reports' && parts.length === 2 && req.method === 'POST') return json(res, 200, await reportEntry(await readJson(req)));
@@ -1381,10 +1384,43 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'POST') return json(res, 200, await startTutorialShare(await readJson(req, 1 << 20)));
     /* one of the person's listed tutorials made a draft again, its pictures kept here: to share its next version */
+    /* one of the person's listed articles made the article editor's draft again, its media kept here: its next version */
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 5 && parts[4] === 'article-again' && req.method === 'POST') {
+      const draft = await articleAgain(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
+      if (!draft) throw new HttpError(404, 'No such article is listed in the Community.');
+      return json(res, 200, { draft });
+    }
     if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 5 && parts[4] === 'again' && req.method === 'POST') {
       const draft = await tutorialAgain(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
       if (!draft) throw new HttpError(404, 'No such tutorial is listed in the Community.');
       return json(res, 200, { draft });
+    }
+    /* a post's or a comment's words put in another language (POST `translate` { lines, language } → { lines }): by the
+       agent, model and thinking chosen in Settings › Services › Translate (else the chat's agent), as subtitles are;
+       409 { code: 'no-translator' } when nothing can */
+    if (parts[0] === 'community' && parts[1] === 'translate' && parts.length === 2 && req.method === 'POST') {
+      const { lines, language } = /** @type {{ lines?: unknown, language?: unknown }} */ (await readJson(req, 1 << 20));
+      if (!Array.isArray(lines) || !lines.length || lines.length > 300 || lines.some((l) => typeof l !== 'string') || lines.join('').length > 40_000) throw new HttpError(400, 'lines: up to 300 strings, 40,000 characters in all');
+      if (typeof language !== 'string' || !/^[a-z]{2}(?:-[A-Z]{2})?$/.test(language)) throw new HttpError(400, 'language: a code such as zh-CN');
+      const translator = await subtitleTranslator(studioHome(), { askAgent });
+      if (!translator) throw new HttpError(409, 'Choose an agent to translate with in Settings › Services.', { code: 'no-translator' });
+      const controller = new AbortController();
+      res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+      try {
+        const got = await translator(/** @type {Parameters<NonNullable<typeof translator>>[0]} */ (/** @type {unknown} */ ({ src: 'community', language, lines, times: [], text: lines.join('\n'), words: [], dur: 0, signal: controller.signal, kind: 'text' })));
+        return json(res, 200, { lines: got });
+      } catch (e) {
+        const err = /** @type {{ code?: unknown, status?: unknown, message?: unknown }} */ (e);
+        if (err?.code === 'not-connected' || err?.status === 401) throw new HttpError(409, 'Choose an agent to translate with in Settings › Services.', { code: 'no-translator' });
+        throw new HttpError(502, String(err?.message ?? e));
+      }
+    }
+    /* a picture for a comment (community-share.mjs keepCommentPicture): made a JPEG, given to the Community → { picture } */
+    if (parts[0] === 'community' && parts[1] === 'comment-pictures' && parts.length === 2 && req.method === 'PUT') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) { size += chunk.length; if (size > 40 << 20) throw new HttpError(413, 'A picture of at most 40 MB.'); chunks.push(chunk); }
+      return json(res, 200, { picture: await keepCommentPicture(Buffer.concat(chunks)) });
     }
     if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts.length === 2 && req.method === 'PUT') {
       const chunks = [];
@@ -2155,8 +2191,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
    * (its package.json's `browser`, src/skills.mjs elementIn), on the plugins' origin as anyone's is, and the commands it
    * brings, by name (src/skills.mjs commandsIn). Its own ship with OpenFilm, so they are not asked leave to run.
    */
-  /* the plugins the page lists and turns; one that brings a service is shown as a service (Settings › Services, the
-     Community's Services: /api/providers), not among them */
+  /* the plugins the page lists and turns; one that brings a service is shown as a service (Settings › Services:
+     /api/providers), not among them */
   const pluginsShown = () => pluginStates().filter((p) => !p.service).map((p) => {
     const folder = join(pluginsDir(), p.id);
     const module = p.soon ? null : elementIn(folder), commands = p.soon ? null : commandsIn(folder, p.id);

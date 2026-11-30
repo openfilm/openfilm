@@ -16,13 +16,14 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { MonitorDown, Puzzle, Settings } from 'lucide-react';
-import { api, ApiError, type ProjectRead } from '@/api';
+import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
+import { renameProjectError } from '@/lib/rename-error';
 import { leaveProject, openProject } from '@/lib/navigate';
-import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
+import { setSidePageHost, setSidePageShown, useSidePageHost } from '@/lib/side-page';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
@@ -142,10 +143,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const startRename = () => { setTitleDraft(title); setRenaming(true); };
   /* the film at the playhead as the projects list will show it: the workbench's to make (none shown: not offered) */
   const renameError = (e: unknown, name: string) =>
-    toast.showError(e instanceof ApiError && e.body.code === 'agent-running' ? t('projects.agentRunningRename')
-      : e instanceof ApiError && e.body.code === 'export-running' ? t('projects.exportRunningRename')
-      : e instanceof ApiError && e.body.code === 'folder-busy' ? t('projects.folderBusyRename')
-      : e instanceof ApiError && e.status === 409 ? t('projects.renameTaken').replace('{name}', name) : t('project.renameFailed'));
+    toast.showError(renameProjectError(e, name, t));
   const commitTitle = async (draft = titleDraft) => {
     setRenaming(false);
     const next = draft.trim();
@@ -325,6 +323,8 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const homeChatShown = home && Boolean(frame.homeChat) && chatOpen;
   const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
   const { setProjectsOpen, setLoaded, setHomeChat } = frame;
+  /* a page over the editor makes it inert (shell/ProjectFrame): its workbench's keys are not the page's */
+  React.useEffect(() => { setSidePageShown(page !== null); return () => setSidePageShown(false); }, [page]);
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {

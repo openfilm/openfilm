@@ -13,9 +13,9 @@ regexTarget = "secret"
 regexes = ['''0123456789|12345678|123456|abcdef1234|ABCDEFGH9876|a1b2c3d4e5''', '''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^aW53b3JsZC10ZXN0''']
 
 [[allowlists]]
-description = "the library's ids in the order of its vectors, and numbers, nothing else: the emoji keycap-… reads as a key"
-paths = ['''(^|/)packages/openfilm/library/vectors\.json$''']
+description = "the library's ids in the order of its vectors, and numbers, nothing else, and its old ids moved to new ones (moved.json, in the history before the library left the package): the emoji keycap-… reads as a key"
+paths = ['''(^|/)packages/openfilm/library/(vectors|moved)\.json$''']
 
 [[allowlists]]
-description = "the libraries the engine suite vendors byte for byte from npm (the film library's test/engine/vendor, each file's sha256 in vendor.json, checked by packages/openfilm/src/engine.test.mjs): minified code whose identifiers read as keys"
-paths = ['''(^|/)plugins/film/test/engine/vendor/[\w.-]+/(build|dist|lib)/[\w.-]+\.js$''']
+description = "the libraries the engine suite vendors byte for byte from npm (the film library's test/engine/vendor, packages/openfilm/test/engine/vendor before the film left the kernel, each file's sha256 in vendor.json, checked by packages/openfilm/src/engine.test.mjs): minified code whose identifiers read as keys"
+paths = ['''(^|/)(plugins/film|packages/openfilm)/test/engine/vendor/[\w.-]+/(build|dist|lib)/[\w.-]+\.js$''']

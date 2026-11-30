@@ -74,7 +74,7 @@ export function studioKey() {
  */
 export const agentKeyOf = (key) => createHmac('sha256', key).update('openfilm-agent').digest('hex').slice(0, 48);
 
-/** Where new projects go: the folder chosen in Settings, else ~/Movies/OpenFilm/Projects on macOS, ~/Videos/OpenFilm/Projects elsewhere (src/locations.mjs). */
+/** Where new projects go: the folder chosen in Settings, else ~/Movies/OpenFilm/Projects on macOS, OpenFilm/Projects in the Videos folder elsewhere (src/locations.mjs). */
 export { libraryRoot };
 
 /**

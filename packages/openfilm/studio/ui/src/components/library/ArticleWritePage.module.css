@@ -53,7 +53,10 @@
 /* its head: as the reading page's, written in place */
 .head { width: 100%; max-width: 740px; }
 .type:disabled { opacity: 1; }
-.type { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-size: 12.5px; font-weight: 600; }
+/* its board: the board's flair with a chevron, as Reddit's Create post's community picker */
+.type { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 4px; margin-left: -4px; border-radius: 99px; color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
+.type:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
+.type [data-board] { height: 24px; padding: 0 10px; font-size: 12.5px; }
 .title, .titleRead { display: block; width: 100%; margin: 14px 0 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text); font: inherit; font-size: 40px; font-weight: 700; line-height: 1.22; letter-spacing: -.015em; }
 .title::placeholder, .about::placeholder { color: color-mix(in srgb, var(--text) 24%, transparent); }
 .about, .aboutRead { display: block; width: 100%; margin: 12px 0 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text-muted); font: inherit; font-size: 18px; line-height: 1.7; }
@@ -66,6 +69,9 @@
 /* its blocks: the editor keeps 54 each side for a block's handle, so it is 54 wider than the column */
 .blocks { width: calc(100% + 108px); max-width: 848px; margin-top: 28px; }
 .loading { padding: 0 54px; color: var(--text-faint); }
+/* a listed article's next version while it is read back as it was published */
+.opening { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 60vh; color: var(--text-muted); font-size: 13.5px; }
+.opening p { margin: 0; }
 
 /* its settings: a panel at the right, the page moved over for it */
 .panel { position: sticky; top: 48px; z-index: 15; display: flex; flex-direction: column; gap: 18px; width: 320px; max-height: calc(100vh - 120px); min-height: 420px; padding: 18px; overflow-y: auto; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); border-bottom-left-radius: 12px; background: var(--bg-panel); font-size: 13px; }
@@ -77,6 +83,8 @@
 .field > span { color: var(--text-faint); font-size: 12px; }
 .field input { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; }
 .field input:focus { box-shadow: 0 0 0 1.5px var(--accent); }
+.field textarea { min-height: 58px; padding: 8px 10px; border: 0; border-radius: 8px; outline: 0; resize: vertical; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; }
+.field textarea:focus { box-shadow: 0 0 0 1.5px var(--accent); }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .seg button { height: 28px; padding: 0 11px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); }
 .seg button[aria-pressed='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
@@ -105,3 +113,5 @@
 .coverField p { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
 .coverField button { margin-top: 4px; color: var(--accent); font-size: 13px; font-weight: 600; }
 .coverField button:hover { text-decoration: underline; }
+/* how many drafts wait, beside the Drafts button */
+.toolCount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }

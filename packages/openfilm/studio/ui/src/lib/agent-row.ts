@@ -13,12 +13,14 @@ export function missingActions(agent: Pick<HostAgent, 'setupRequired' | 'install
 
 /**
  * How a connected agent switches account: `here`, one that signs out with its own command (the app signs it out and
- * opens its sign-in); `elsewhere`, in the agent itself or its maker's app, as the row then says. Null for the own key
- * and for one not connected.
+ * opens its sign-in); `terminal`, one that switches in a session of its own (`switchIn`), which the app opens in
+ * Terminal; `elsewhere`, in the agent itself or its maker's app, as the row then says. Null for the own key and for one
+ * not connected.
  */
-export function switchOffer(agent: Pick<HostAgent, 'id' | 'status' | 'signOut'>, host: { switchAccount: boolean }): 'here' | 'elsewhere' | null {
+export function switchOffer(agent: Pick<HostAgent, 'id' | 'status' | 'signOut' | 'switchIn'>, host: { switchAccount: boolean }): 'here' | 'terminal' | 'elsewhere' | null {
   if (agent.id === 'byok' || agent.status !== 'ready') return null;
-  return agent.signOut && host.switchAccount ? 'here' : 'elsewhere';
+  if (!host.switchAccount) return 'elsewhere';
+  return agent.signOut ? 'here' : agent.switchIn ? 'terminal' : 'elsewhere';
 }
 
 /**

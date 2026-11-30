@@ -243,8 +243,9 @@ function correctedText(payload: string, text: string): string {
   const to = plain.length - before.slice(before.length - last).join('').length;
   const replacement = after.slice(first, after.length - last).join('');
   let offset = 0;
-  /* Match the same text spans as cueNodes; cuePlain decodes their entities before comparing character offsets. */
-  for (const m of payload.matchAll(/<[^>]*>|([^<]+)/g)) {
+  /* Match the same text spans as cueNodes (a tag's inside stops at the next '<' too, so many '<' and no '>' are read
+     once); cuePlain decodes their entities before comparing character offsets. */
+  for (const m of payload.matchAll(/<[^<>]*>|([^<]+)/g)) {
     if (m[1] == null) continue;
     const span = cuePlain(m[1]), end = offset + span.length;
     /* At a boundary an insertion belongs to the next span, except when appending to the end of the cue. */
@@ -371,6 +372,8 @@ export function resizeCues(vtt: Vtt, ids: ReadonlySet<string> | null, width: num
 /* ── the look: the STYLE's rules ── */
 
 const norm = (prelude: string) => prelude.replace(/\s+/g, ' ').trim();
+/** A one-line block with one space inside each brace: the spaces at its ends made one, in one pass (no expression going back over them). */
+const spacedBlock = (block: string) => { const t = block.trim(); return t ? ` ${t} ` : ' '; };
 
 /** A rule's declarations, in order (`color: #fff; font-weight: 800` → [['color', '#fff'], …]). */
 export function declarationsOf(block: string): [string, string][] {
@@ -409,7 +412,7 @@ export function setCueRule(vtt: Vtt, prelude: string, set: Record<string, string
   /* `::cue` first, then the rules for single cues, each where it was */
   const list = [...kept];
   if (line) list.splice(at >= 0 ? Math.min(at, list.length) : want === '::cue' ? 0 : list.length, 0, line);
-  const css = list.map((r) => `${norm(r.prelude)} {${r.block.includes('\n') ? r.block : r.block.replace(/^\s*/, ' ').replace(/\s*$/, ' ')}}`).join('\n');
+  const css = list.map((r) => `${norm(r.prelude)} {${r.block.includes('\n') ? r.block : spacedBlock(r.block)}}`).join('\n');
   return { ...vtt, styles: css ? [css] : [] };
 }
 
@@ -423,6 +426,6 @@ export function setCueBlock(vtt: Vtt, prelude: string, block: string | null): Vt
   const at = rules.findIndex((r) => norm(r.prelude) === want);
   const list = rules.filter((r) => norm(r.prelude) !== want);
   if (block != null) list.splice(at >= 0 ? at : list.length, 0, { prelude: want, block: ` ${block.trim()} ` });
-  const css = list.map((r) => `${norm(r.prelude)} {${r.block.includes('\n') ? r.block : r.block.replace(/^\s*/, ' ').replace(/\s*$/, ' ')}}`).join('\n');
+  const css = list.map((r) => `${norm(r.prelude)} {${r.block.includes('\n') ? r.block : spacedBlock(r.block)}}`).join('\n');
   return { ...vtt, styles: css ? [css] : [] };
 }

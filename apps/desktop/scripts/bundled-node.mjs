@@ -6,12 +6,14 @@
  * SHASUMS256.txt). Only the program and its license are kept.
  *
  * On a Mac the program comes signed by the Node.js Foundation: that signature is checked too (`nodeSignedByItsMakers`)
- * before the release signs it again as OpenFilm's, with only what Node needs (build/entitlements.node.plist).
+ * before the release signs it again as OpenFilm's, with only what Node needs on the chip it is for (`nodeEntitlements`),
+ * and then checks what it signed (`checkSignedNode`).
  */
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { download, retried, unzipEntry } from '../src/ffmpeg-runtime.mjs';
 
@@ -61,6 +63,74 @@ export function nodeSignedByItsMakers(program) {
   if (spawnSync('/usr/bin/codesign', ['--verify', '--strict', program]).status !== 0) return false;
   const shown = spawnSync('/usr/bin/codesign', ['--display', '--verbose=2', program], { encoding: 'utf8' });
   return `${shown.stdout}${shown.stderr}`.split('\n').includes(`TeamIdentifier=${NODE_TEAM}`);
+}
+
+/**
+ * What the release signs a Mac's Node with, by the chip it is for: JavaScript's compiler and nothing more. On an Apple
+ * chip V8 keeps its code in MAP_JIT memory (allow-jit); on an Intel one it also makes memory it reserved otherwise
+ * executable, which the hardened runtime refuses without allow-unsigned-executable-memory (build/entitlements.node.x64.plist):
+ * signed with allow-jit alone, the Intel Node of 0.5.0 and 0.5.1 stopped as it started (openfilm/openfilm#549).
+ * @param {string} arch 'arm64' | 'x64'
+ */
+export function nodeEntitlements(arch) {
+  if (arch !== 'arm64' && arch !== 'x64') throw new Error(`There is no Mac Node for ${arch}.`);
+  return fileURLToPath(new URL(`../build/entitlements.node${arch === 'x64' ? '.x64' : ''}.plist`, import.meta.url));
+}
+
+/** A property list (a file's bytes, or what codesign printed) as JSON. @param {Buffer | string} plist */
+const plistJson = (plist) => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '-'], { input: plist, encoding: 'utf8' }));
+/** entitlements in one order, to compare @param {Record<string, unknown>} list */
+const ordered = (list) => JSON.stringify(Object.keys(list).sort().map((key) => [key, list[key]]));
+
+/** What a signed program is signed with: the hardened runtime or not, and its entitlements. @param {string} program */
+export function signedWith(program) {
+  const shown = spawnSync('/usr/bin/codesign', ['--display', '--verbose=1', program], { encoding: 'utf8' });
+  if (shown.status !== 0) throw new Error(`${program} is not signed: ${shown.stderr.trim()}`);
+  const xml = execFileSync('/usr/bin/codesign', ['--display', '--entitlements', '-', '--xml', program], { stdio: ['ignore', 'pipe', 'ignore'] });
+  return {
+    runtime: /^CodeDirectory .*\bflags=0x[0-9a-f]+\([^)]*\bruntime\b/m.test(shown.stderr),
+    entitlements: xml.length ? plistJson(xml) : {},
+  };
+}
+
+/* what the check runs: V8 compiles and optimizes, WebAssembly runs, a second isolate (a worker) starts */
+const STARTS = `const { Worker } = require('node:worker_threads');
+const wasm = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]))).exports.add(2, 3);
+let hot = 0; for (let i = 0; i < 3e6; i++) hot = (hot + i) | 0;
+new Worker('require("node:worker_threads").parentPort.postMessage(2)', { eval: true })
+  .once('message', (worker) => console.log(JSON.stringify({ version: process.version, arch: process.arch, wasm, worker })));`;
+
+/**
+ * The release's check of the Mac Node it signed: the hardened runtime, exactly the entitlements meant for its chip, and
+ * it starts and runs JavaScript (STARTS). An Intel build is run under Rosetta on an Apple chip, as the release runner
+ * builds it there; an Apple-chip build cannot run on an Intel Mac, where only its signature is checked (`ran: false`).
+ * Throws what is wrong.
+ * @param {string} program
+ * @param {{ arch: string, entitlements?: string, version?: string }} options `entitlements`: the file it was meant to
+ *   be signed with (`nodeEntitlements(arch)`); `version`: the Node it is (NODE_VERSION's)
+ */
+export function checkSignedNode(program, { arch, entitlements = nodeEntitlements(arch), version = `v${NODE_VERSION}` }) {
+  const signed = signedWith(program);
+  if (!signed.runtime) throw new Error(`${program} is not signed with the hardened runtime.`);
+  const meant = plistJson(readFileSync(entitlements));
+  if (ordered(signed.entitlements) !== ordered(meant)) {
+    throw new Error(`${program} is signed with the entitlements ${JSON.stringify(signed.entitlements)}, not ${entitlements}'s ${JSON.stringify(meant)}.`);
+  }
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  /* Rosetta translates an Intel program the first time it runs it: give that time */
+  const ran = spawnSync('/usr/bin/arch', [arch === 'x64' ? '-x86_64' : '-arm64', program, '-e', STARTS], { encoding: 'utf8', env, timeout: 180_000 });
+  if (/Bad CPU type/i.test(ran.stderr ?? '')) {
+    if (arch === 'arm64') return { ran: false };
+    throw new Error(`${program} is for an Intel Mac and this Mac cannot run it to check it: install Rosetta (softwareupdate --install-rosetta --agree-to-license).`);
+  }
+  let said = null;
+  try { said = JSON.parse(ran.stdout.trim().split('\n').pop() ?? ''); } catch { /* it said nothing */ }
+  if (ran.status !== 0 || said?.version !== version || said.arch !== arch || said.wasm !== 5 || said.worker !== 2) {
+    const how = ran.error ? ran.error.message : ran.signal ? `stopped by ${ran.signal}` : `exit ${ran.status}`;
+    throw new Error(`${program} (${arch}) does not start as signed (${how}):\n${`${ran.stdout}\n${ran.stderr}`.trim()}`);
+  }
+  return { ran: true };
 }
 
 /**

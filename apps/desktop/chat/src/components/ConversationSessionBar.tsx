@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, GitFork, Inbox, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -11,7 +11,6 @@ import type { ChatPlacement } from '@/app-bridge';
 import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
 import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
 import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
-import { CategoryIcon } from 'openfilm/studio-ui/components/library/icons.tsx';
 import menu from 'openfilm/studio-ui/components/WorkspaceMenu.module.css';
 
 /** What a conversation's menus do: rename, pin, archive. */
@@ -63,9 +62,9 @@ const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
 /* a menu line's words, cut short when too long */
 const LABEL = 'min-w-0 flex-1 truncate';
 
-/** The media icon used for assets in the conversation menu and starter cards. */
-export function AssetsIcon({ size = 16 }: { size?: number; strokeWidth?: number; 'aria-hidden'?: boolean }) {
-  return <CategoryIcon id="media" on={false} size={size} />;
+/** The icon for the conversation's assets panel. */
+export function AssetsIcon({ size = 16 }: { size?: number }) {
+  return <Inbox size={size} strokeWidth={1.75} aria-hidden />;
 }
 /** A new conversation: a plus, as the sidebar's, the same wherever one is begun. */
 export const NewChatIcon = Plus;
@@ -121,7 +120,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
     { id: 'side', icon: placement.side === 'left' ? <PanelRight aria-hidden /> : <PanelLeft aria-hidden />,
       label: t(placement.side === 'left' ? 'projectMenu.chatRight' : 'projectMenu.chatLeft'), shortcut: 'M', before: true,
       run: () => onPlace({ side: placement.side === 'left' ? 'right' : 'left', libraryDock: above ? 'top' : 'chat' }) },
-    { id: 'assets', icon: <AssetsIcon aria-hidden />, label: t(above ? 'projectMenu.assetsInChat' : 'projectMenu.assetsTop'), shortcut: 'S',
+    { id: 'assets', icon: <AssetsIcon />, label: t(above ? 'projectMenu.assetsInChat' : 'projectMenu.assetsTop'), shortcut: 'S',
       run: () => onPlace({ side: placement.side, libraryDock: above ? 'chat' : 'top' }, !above) },
   ] : [];
   const EditorIcon = placement?.side === 'right'

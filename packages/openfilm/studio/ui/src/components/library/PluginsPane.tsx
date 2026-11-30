@@ -62,13 +62,6 @@ import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded,
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
-import { foldGroups, isInstalled as serviceInstalled, membersOf, providerAbout, providerName, providerOrder, type OwnProvider } from '@/lib/providers';
-import { SERVICE_PAGE, ServicePage } from './ServicePage';
-import { BrandIcon, makerMarkOf } from './BrandIcon';
-
-const providerVerbs = (provider: OwnProvider) => provider.verbs.filter(verb => verb !== 'voice' && verb !== 'web-fetch');
-import { LocalModelPage, MODEL_PAGE } from './LocalModelPage';
-import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, WorkTabs } from './Store';
@@ -200,7 +193,9 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const [discover, setDiscover] = React.useState<'reading' | 'read' | 'failed' | 'partial'>(() => (seenCatalog() ? discoverFailed ?? 'read' : 'reading'));
   const [retry, setRetry] = React.useState(0);
   React.useEffect(() => {
-    if (!line.startsWith('kind:')) return;
+    /* the places that list Discover's plugins and skills (the home's shelves, Plugins, Skills): what failed to come down
+       as Studio started (a plugin of many files on a slow connection) is asked again here, not hours later */
+    if (line !== 'featured' && line !== 'plugins' && line !== 'skills') return;
     let live = true;
     const request = ++discoverRequest;
     setDiscover(seenCatalog() ? 'read' : 'reading');
@@ -277,8 +272,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     onOpen(null);
     showPluginsLine(`kind:${it.cat}`);
   }, [opened, library, onOpen]);
-  /* the services the person has (the Services kind: `providers`) and this computer's models (the Models kind) */
-  const localModels = useLocalModels();
   const skillPanel = React.useId();
   const searchPanel = React.useId();
   const searchPacksPanel = React.useId();
@@ -420,19 +413,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const related = (items: ReturnType<typeof relatedFor>) => (items.length ? <RelatedList items={items} /> : undefined);
 
   /* the page opened, by its name (the Library's bar shows it after the place) */
-  const openedModel = opened?.startsWith(MODEL_PAGE) ? localModels.models?.find((m) => m.id === opened.slice(MODEL_PAGE.length)) : undefined;
-  const openedTitle = !opened ? null : opened.startsWith(MODEL_PAGE) ? (openedModel ? `${openedModel.by}/${openedModel.name}` : null)
-    : opened.startsWith(SERVICE_PAGE) ? foldGroups(membersOf(opened.slice(SERVICE_PAGE.length), providers.state?.providers ?? []))[0]?.name ?? null
-    : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
+  const openedTitle = !opened ? null : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
     : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
     : opened.startsWith(PLUGIN_PAGE)
     ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
     : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
   React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
-  /* a local model's page (the Community's Models) */
-  if (opened?.startsWith(MODEL_PAGE)) return <LocalModelPage id={opened.slice(MODEL_PAGE.length)} onBack={() => open(null)} />;
-  /* a service provider's page (the Community's Providers) */
-  if (opened?.startsWith(SERVICE_PAGE)) return <ServicePage id={opened.slice(SERVICE_PAGE.length)} onBack={() => open(null)} />;
   /* an example film's page: the Community's, where it is watched, copied into a project or pointed at */
   if (opened?.startsWith(EXAMPLE_PAGE)) return <ExamplePage id={opened.slice(EXAMPLE_PAGE.length)} projectId={projectId} onBack={() => open(null)} />;
   /* a page: one of OpenFilm's own plugins, or a skill asked for by uid or by the name agents know it by (the chat's) */
@@ -602,41 +588,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         : p.mcpServers && connectorStates ? <ConnectorMark state={connectorStates.get(p.id)} onConnect={() => { void connectConnector(p.id); }} />
         : openBench(p, title)} />;
   };
-  /* a provider (makes media with the person's own key): Install; once theirs, Add a key (Connect, for one that needs
-     none) until it is connected, then said connected. Its line: what it makes and how many models; under it, what it is */
-  const serviceCard = (p: OwnProvider) => {
-    const models = new Set(Object.values(p.models).flatMap((list) => (list ?? []).map((m) => m.id))).size;
-    const got = serviceInstalled(providers.state, p);
-    const makes = providerVerbs(p).map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep'));
-    const aboutKey = `settings.providers.about.${p.id}`;
-    const about = providerAbout(p, lang) ?? (t(aboutKey) === aboutKey ? '' : t(aboutKey));
-    const name = providerName(p, lang);
-    return (
-    <StoreCard key={`service:${p.id}`} icon={<BrandIcon id={p.id} name={p.name} size={48} />}
-      title={name} summary={about || makes}
-      meta={[about ? makes : '', models ? t('communityHome.statModels').replace('{n}', String(models)) : ''].filter(Boolean).join(' · ') || undefined}
-      onOpen={() => open(`${SERVICE_PAGE}${p.id}`)}
-      action={!got ? step(t('gallery.install'), name, () => {
-          void (async () => { for (const m of membersOf(p.id, providers.state?.providers ?? [])) await providers.install(m.id); })()
-            .then(() => consent.told(t('assetDrawer.installedService').replace('{name}', name), { label: t(p.keyless ? 'assetDrawer.connectorConnect' : 'settings.providers.addKey'), run: () => open(`${SERVICE_PAGE}${p.id}`) }));
-        })
-        : p.source ? <InMark label={t('assetDrawer.connectorConnected')} />
-        : step(t(p.keyless ? 'assetDrawer.connectorConnect' : 'settings.providers.addKey'), name, () => open(`${SERVICE_PAGE}${p.id}`))} />
-    );
-  };
-  /* a model that runs on this computer, named by its maker ("OpenAI/Whisper Small"), its icon its maker's: Install (it
-     downloads, how far said meanwhile); once here it is used by itself, said installed; Turn on when off */
-  const modelCard = (m: LocalModel) => (
-    <StoreCard key={`model:${m.id}`} icon={<BrandIcon id={makerMarkOf(m.by)} name={m.by} size={48} />} prefix={m.by}
-      title={m.name} meta={[t(`settings.providers.verbs.${m.kind}`), sizeText(m.bytes), m.license, t('work.free')].join(' · ')}
-      summary={t(`settings.local.about.${m.id}`)} dim={m.installed && !m.on}
-      onOpen={() => open(`${MODEL_PAGE}${m.id}`)}
-      action={m.installing
-        ? <span className="inline-flex h-7 items-center gap-1.5 px-1 text-[12.5px] tabular-nums text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" aria-hidden />{t('settings.local.installing').replace('{n}', String(Math.round(100 * m.installing.bytes / Math.max(1, m.bytes))))}</span>
-        : !m.installed ? step(t('gallery.install'), m.name, () => void localModels.install(m.id))
-        : !m.on ? step(t('assetDrawer.manageOn'), m.name, () => void localModels.turn(m.id, true))
-        : <StateMark />} />
-  );
   /* a plugin or a skill of the catalog (OpenFilm's or the community's): Install, asked first when it runs code of
      someone else's; once here, Open (a plugin) or Try now (a skill), Update, Turn on. A skill says its category before
      its counts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
@@ -885,14 +836,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
      (`tools`: plugins, skills, connectors, their updates) and its packs (`packs`: the Community's saved) */
   if (line === 'mine' || line === 'tools' || line === 'packs') {
     const tools = line === 'tools';
-    /* one sort of them, as the Library's side lists them, the Community's five: the editors (plugins with a workbench),
-       the connectors, the providers, the models on this computer, the skills */
+    /* one sort of them, as the Library's side lists them: the editors (plugins with a workbench), the connectors, the
+       skills (the services and the models on this computer are Settings') */
     const sort = tools ? sub : null;
     const showEditors = tools && (!sort || sort === 'editors');
     const showConnectors = tools && (!sort || sort === 'connectors');
     const showSkills = tools && (!sort || sort === 'skills');
-    const showServices = tools && (!sort || sort === 'services');
-    const showModels = tools && (!sort || sort === 'models');
     const group = (title: string, note: string | undefined, children: React.ReactNode) => sort && bare
       ? <div className="library-pane-group">{note ? <p className="library-pane-hint">{note}</p> : null}{children}</div>
       : <Shelf title={title} note={note}>{children}</Shelf>;
@@ -950,33 +899,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             items={manageItems({ on: !k.off, title: words(k).title, onTurn: (on) => turnSkill(k, on), onRemove: k.core ? undefined : () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} />,
       })),
     ];
-    /* 服务商: the providers that are the person's (OpenFilm's own, those that come with it, those got from the
-       Community), each said connected or not, its page where its key is added; the local services are 模型's */
-    const serviceRows: GroupItem[] = !tools ? [] : foldGroups(providers.state?.providers ?? [])
-      .filter((p) => !p.noKey && serviceInstalled(providers.state, p) && matches(providerName(p, lang), p.name, p.id))
-      .map((p): GroupItem => {
-        const name = providerName(p, lang);
-        return { key: `service:${p.id}`, icon: <BrandIcon id={p.id} name={p.name} size={36} />, title: name, dim: !p.source,
-          summary: p.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep')),
-          onOpen: () => open(`${SERVICE_PAGE}${p.id}`),
-          control: p.source ? <span className="rounded-full bg-[var(--bg-pressed)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-muted)]">{t('assetDrawer.connectorConnected')}</span>
-            : <AddButton label={`${t('assetDrawer.connectorConnect')} ${name}`} text={t('assetDrawer.connectorConnect')} onClick={() => open(`${SERVICE_PAGE}${p.id}`)} /> };
-      });
-    /* 模型: the models on this computer (installed, or coming), each on its switch, named by its maker; its page says
-       where it is used and removes it */
-    const modelRows: GroupItem[] = !tools ? [] : (localModels.models ?? [])
-      .filter((m) => (m.installed || m.installing) && matches(m.name, m.by, m.id))
-      .map((m): GroupItem => {
-        const title = `${m.by}/${m.name}`;
-        return { key: `model:${m.id}`, icon: <BrandIcon id={makerMarkOf(m.by)} name={m.by} size={36} />, title, dim: !m.installed || !m.on,
-          summary: [t(`settings.providers.verbs.${m.kind}`), sizeText(m.bytes), t(`settings.local.about.${m.id}`)].join(' · '),
-          onOpen: () => open(`${MODEL_PAGE}${m.id}`),
-          control: m.installing
-            ? <span className="inline-flex items-center gap-1.5 text-[12.5px] tabular-nums text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" aria-hidden />
-              {t('settings.local.installing').replace('{n}', String(Math.round(100 * m.installing.bytes / Math.max(1, m.bytes))))}</span>
-            : <MineControl off={!m.on} label={t('assetDrawer.manageNamed').replace('{name}', title)}
-              items={manageItems({ on: m.on, title, onTurn: (on) => { void localModels.turn(m.id, on); }, onOpen: () => open(`${MODEL_PAGE}${m.id}`) })} /> };
-      });
     /* the library's packs the person got from the Community (OpenFilm's own taken out are put back from the drawer's + 添加) */
     const packThumb = (p: LibraryPack) => (
       <span className="relative block h-9 w-9 overflow-hidden rounded-[9px] bg-[var(--bg-pressed)]"><PackCover pack={p} first={packItems(library, p)[0]} lang={lang} /></span>
@@ -1005,8 +927,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const benchShown = benchItems.filter((it) => kept(it.plugin.on));
     const connectorShown = connectorRows.filter((it) => kept(!it.dim));
     const skillShown = skillRows.filter((it) => kept(!it.dim));
-    const serviceShown = serviceRows.filter((it) => kept(!it.dim));
-    const modelShown = modelRows.filter((it) => kept(!it.dim));
     const agentSkills = state === 'all' ? agentsOwn : [];
     const agentConnectors = state === 'all' ? connectors : [];
     /* dragged while some are filtered out: those keep their places, the ones shown take theirs in the new order */
@@ -1018,11 +938,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const selfFresh = selfUpdates.filter((u) => u.at > selfSeen);
     const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
       : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length))
-        && !(showServices && serviceShown.length) && !(showModels && modelShown.length) && !(showSkills && (skillShown.length || agentSkills.length));
+        && !(showSkills && (skillShown.length || agentSkills.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
       <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors'
-          : sort === 'services' ? 'assetDrawer.shelfServices' : sort === 'models' ? 'assetDrawer.shelfModels' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
+          : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
         : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools || sort ? undefined : count}>
         {consent.dialog}
         {status}
@@ -1083,8 +1003,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             ))}
           </>)
         ) : null}
-        {showServices && serviceShown.length ? group(t('assetDrawer.shelfServices'), undefined, <GroupList items={serviceShown} />) : null}
-        {showModels && modelShown.length ? group(t('assetDrawer.shelfModels'), undefined, <GroupList items={modelShown} />) : null}
         {showSkills && (skillShown.length || agentSkills.length) ? (
           group(t('assetDrawer.tab_skills'), undefined, <>
             {skillShown.length ? <GroupList items={skillShown} /> : null}
@@ -1107,8 +1025,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ) : null}
         {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
           : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
-          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : sort === 'services' ? 'assetDrawer.note_shelfServices' : sort === 'models' ? 'assetDrawer.note_shelfModels' : 'assetDrawer.mineNone')}
-            action={q || state !== 'all' ? undefined : { label: t(sort === 'services' || sort === 'models' ? 'assetDrawer.getMore' : sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'),
+          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : 'assetDrawer.mineNone')}
+            action={q || state !== 'all' ? undefined : { label: t(sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'),
               run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
       </PluginsPage>
     );
@@ -1123,6 +1041,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       /* OpenFilm's own plugins are @openfilm's works, its connectors not (OpenFilm's as its providers are) */
       ...ownPlugins.filter(plugin => !plugin.skill && !plugin.soon && !plugin.mcpServers).map(() => 'openfilm'),
       ...examples.map(example => example.owner),
+      /* their posts, which their page counts among their works too */
+      ...(articles ?? []).map(article => article.owner),
       ...assets.packs.map(pack => pack.by),
       ...assets.items.map(item => item.by),
     ];
@@ -1194,7 +1114,9 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
 
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers */
   if (line === 'tutorials') return <TutorialsPage />;
-  if (line === 'write') return <ArticleWritePage />;
+  /* a post: a new one each time (`new:…`), or a draft of the person's taken up again (`draft:<id>`) */
+  if (line === 'write') return <ArticleWritePage key={sub ?? 'write'} start={sub} />;
+  if (line.startsWith('write:')) return <ArticleWritePage key={line} of={line.slice('write:'.length)} />;
   if (line.startsWith('film-publish:')) return <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} />;
   if (line.startsWith('pack-publish:')) { const paths = packPublishPaths(line); return paths ? <PackPublishPage key={line} paths={paths} /> : null; }
   /* a plugin or a skill published: which one first (`code-publish:plugin`, `code-publish:skill`), then its page (its uid) */
@@ -1210,16 +1132,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const community = byInstalls(catalogPlugins.filter((k) => communityOf(k)));
     const editors = listed.filter((p) => !p.mcpServers);
     const connectors = listed.filter((p) => p.mcpServers);
-    /* the services that make media with the person's own key (not OpenFilm's, whose credits are the account's), and
-       the models that run on this computer */
-    const serviceOrder = providerOrder(foldGroups(providers.state?.providers ?? []).filter((p) => p.id !== 'openfilm' && !p.noKey));
-    const serviceList = [...serviceOrder.connected, ...serviceOrder.recommended, ...serviceOrder.more].filter((p) => !q || p.name.toLowerCase().includes(q));
-    const modelList = (localModels.models ?? []).filter((m) => !q || m.name.toLowerCase().includes(q));
+    /* the services and the models on this computer are Settings' (Settings › Services), not the Community's */
     const cards = {
       editors: () => [...editors.map(pluginCard), ...officialCatalog.map(catalogCard), ...community.map(catalogCard)],
       connectors: () => connectors.map(pluginCard),
-      services: () => serviceList.map(serviceCard),
-      models: () => modelList.map(modelCard),
     };
     return PLUGIN_CATEGORIES.map(({ key, title }) => {
       const list = cards[key]();

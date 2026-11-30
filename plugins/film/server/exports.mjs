@@ -69,15 +69,15 @@
  * Time-based exports also accept `ranges: [[from, to], ...]` (1–100, seconds) to join the selections in their given
  * order, with the picture, sound and subtitles on the joined clock. Choose either `range` or `ranges`.
  */
-import { execFile, fork, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { FilmPage, launch } from '../lib/host.mjs';
+import { startRenderWorker } from './render-process.mjs';
 import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../lib/shared.mjs';
 import { defaultWorkers, machine, renderWorkerLimit } from '../lib/render.mjs';
@@ -1783,7 +1783,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
 
       const timeline = planNleTimeline({ stage: doc.stage, duration: duration || 0.001, pictures, sounds },
         { title, fps, audio: mode, media: ask.media ?? 'copy', mediaDir: join(final, 'media'), stems: [...stems.keys()],
-          audioTracks: fcp || app ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), footage: ask.footage ?? 'auto' });
+          audioTracks: fcp || app ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), footage: ask.footage ?? 'auto',
+          /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing */
+          originals: xmeml });
       const staged = (/** @type {import('./nle.mjs').NleFile} */ f) => join(staging, 'media', basename(f.path));
       const cache = app ? draftCache(root, `${await draftEngineVersion()}:${browserVersion}`) : null;
       const rgbProfile = alpha === 'auto' && have.has('libx264rgb') ? await draftRgbProfile(app) : null;
@@ -2327,7 +2329,7 @@ function render(args, opts) {
   const { signal, onProgress, onPrepare, onSoftware, onEncoder, onPhase, onAudioPhase, ...rest } = opts;
   return new Promise((done, fail) => {
     if (signal?.aborted) return fail(new Error('cancelled'));
-    const child = fork(fileURLToPath(new URL('./render-worker.mjs', import.meta.url)), [], { stdio: ['ignore', 'inherit', 'pipe', 'ipc'] });
+    const child = startRenderWorker([], ['ignore', 'inherit', 'pipe', 'ipc']);
     /* before it is told what to render, so every browser and encoder it starts starts below too */
     below(child);
     let said = '';
@@ -2368,7 +2370,7 @@ function render(args, opts) {
  * A process that dies fails every render still in it.
  */
 function drawer() {
-  const child = fork(fileURLToPath(new URL('./render-worker.mjs', import.meta.url)), ['--pool'], { stdio: ['ignore', 'inherit', 'pipe', 'ipc'] });
+  const child = startRenderWorker(['--pool'], ['ignore', 'inherit', 'pipe', 'ipc']);
   below(child);
   let said = '';
   child.stderr?.on('data', (d) => { said = (said + d).slice(-4000); process.stderr.write(d); });

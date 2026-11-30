@@ -333,7 +333,7 @@ function readPlugin(dir, id) {
   if (shortcuts) plugin.shortcuts = shortcuts;
   const profile = profileOf(raw, byLanguage);
   /* a service it brings (src/service-manifest.mjs): Studio's providers run OpenFilm's own from its folder, Settings ›
-     Services and the Community's Services show it (not among the plugins) */
+     Services shows it (not among the plugins) */
   if (raw.service !== undefined && !soon) {
     const read = serviceOf(raw.service);
     if ('service' in read) plugin.service = read.service;

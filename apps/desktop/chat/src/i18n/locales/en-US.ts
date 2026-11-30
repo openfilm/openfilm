@@ -335,7 +335,6 @@ export const enUS = {
     subtitle: 'Describe the film you want and your agent makes it, or start with your material.',
     communityName: 'Community',
     communityNote: 'Add plugins, skills and material',
-    libraryName: 'Library',
     libraryNote: 'Import media, find templates, music and effects',
     title: 'What do you want to make?',
   },

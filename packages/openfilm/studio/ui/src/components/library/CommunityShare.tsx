@@ -15,12 +15,12 @@ import React from 'react';
 import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Flag, Loader2, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import {
-  askPublishKind, askShareFilm, askShareTutorial, filmProject, namesFor, shareApi, wordsOf, worksApi,
+  askPublishKind, askShareFilm, filmProject, namesFor, shareTutorialAgain, shareApi, wordsOf, worksApi,
   type CommunityProfile, type ShareJob, type ShareProblem, type Submission, type SubmissionState,
   nameTyped,
 } from '@/lib/community-share';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
-import { tutorialAgain, tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/community-tutorials';
+import { tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/community-tutorials';
 import { exampleEntry } from '@/lib/community-social';
 import { wordIn } from '@/lib/community-words';
 import { byOpenFilm } from '@/lib/library';
@@ -419,7 +419,7 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
     if (!s.tutorial) return;
     const [, owner = '', name = ''] = s.tutorial.id.split('/');
     setAgain(s.id); setProblem(null);
-    void tutorialAgain(owner, name).then((draft) => askShareTutorial(draft), (e) => setProblem({ id: s.id, text: e instanceof Error ? e.message : String(e) })).finally(() => setAgain(null));
+    void shareTutorialAgain(owner, name).catch((e) => setProblem({ id: s.id, text: e instanceof Error ? e.message : String(e) })).finally(() => setAgain(null));
   };
   return (
     <SettingsGroup title={t('assetDrawer.submissionsTitle')}>

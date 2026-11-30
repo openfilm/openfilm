@@ -213,19 +213,21 @@ export const blockChoice = createExtension(({ editor }: { editor: Editor }) => (
 }));
 
 /**
- * What a box may not be started on: a block's own content (its words, a card), and anything pressed or typed in. Beside
- * the blocks, and in the editor's own margin around them, it may.
+ * What a box may not be started on: the editor itself (its words, its cards, the margin its handles sit in, the room
+ * between its blocks: a press there writes and a drag selects words, as in any editor), and anything pressed or typed
+ * in. Beside the editor, in the page around it, it may. A box once started in the editor's own margin and between its
+ * blocks too, and a drag begun just left of a line or between two chose whole blocks where words were meant (Backspace
+ * then took the blocks away: a person's report, 2026-11-29).
  */
-const NO_MARQUEE = '.bn-block-content, button, a, input, textarea, select, label, [contenteditable="false"], [role="menu"], [role="dialog"], [role="listbox"], [data-no-marquee], .bn-side-menu, .bn-toolbar, .bn-menu-dropdown, .bn-suggestion-menu';
+const NO_MARQUEE = '.ProseMirror, .bn-block-content, button, a, input, textarea, select, label, [contenteditable], [role="menu"], [role="dialog"], [role="listbox"], [data-no-marquee], .bn-side-menu, .bn-toolbar, .bn-menu-dropdown, .bn-suggestion-menu';
 
 /** Whether a box may be started where the pointer went down. */
-export const marqueeStarts = (target: EventTarget | null): target is Element => target instanceof Element && !target.closest(NO_MARQUEE)
-  && !(target.closest('[contenteditable="true"]') && !target.closest('.ProseMirror'));
+export const marqueeStarts = (target: EventTarget | null): target is Element => target instanceof Element && !target.closest(NO_MARQUEE);
 
 /**
- * A box drawn from where the pointer went down (beside the blocks): every block of the page's list it crosses is
- * chosen as it is drawn; the page scrolls when it is drawn to its top or bottom edge. A press that draws nothing puts
- * the cursor where it was, in the editor's margin (as a press there would), and elsewhere lets go of chosen blocks.
+ * A box drawn from where the pointer went down (beside the editor): every block of the page's list it crosses is
+ * chosen as it is drawn; the page scrolls when it is drawn to its top or bottom edge. A press that draws nothing lets
+ * go of chosen blocks.
  */
 export function startMarquee(editor: Editor, down: PointerEvent, scroller: HTMLElement | null): void {
   const view = editor.prosemirrorView;
@@ -296,12 +298,6 @@ export function startMarquee(editor: Editor, down: PointerEvent, scroller: HTMLE
     if (box) {
       box.remove();
       if (chosenOf(view.state)) view.focus();
-      return;
-    }
-    /* a press in the editor's margin: the cursor at the nearest words, as a press there puts it */
-    if (down.target instanceof Node && view.dom.contains(down.target)) {
-      const hit = view.posAtCoords({ left: x0, top: y0 });
-      if (hit) { view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(hit.pos)))); view.focus(); }
       return;
     }
     /* a press beside the blocks: chosen blocks let go of */

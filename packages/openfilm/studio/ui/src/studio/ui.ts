@@ -14,6 +14,9 @@ export { ContextMenu, type ContextMenuEntry, type ContextMenuItem, type ContextM
 export { MenuSelect, type MenuChoice, type MenuGroup } from '@/components/MenuSelect';
 /** Dialogs: a question to confirm, and a large one with a side and pages (its chrome's sizes too). */
 export { ConfirmDialog } from '@/components/ConfirmDialog';
+/** The one-line pill that says what happened and goes away on its own, for a window of a plugin's own over the page
+    (the page's toast is drawn under the windows over it). */
+export { Toast, useToast, type ToastState } from '@/components/Toast';
 export { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '@/components/LargeDialog';
 export { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_COLUMN, LARGE_DIALOG_SIDE, LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from '@/components/dialog-chrome';
 /** A color, picked or shown as a swatch. */

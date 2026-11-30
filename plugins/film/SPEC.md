@@ -101,7 +101,10 @@ where, and CSS that says how each looks. A page draws a shot.
     `style="--of-lut: url(looks/in-sony-slog3.ctf) url(looks/beach.ctf) url(looks/out-rec709.ctf)"`. Each is an
     OpenColorIO Common Transform Format file (`.ctf`), an Academy/ASC Common LUT Format file (`.clf`), or a `.cube` LUT.
     The first takes the file's R′G′B′ code values (full range, 0–1); the last gives what the screen shows (BT.709
-    primaries). Clips that name the same file are graded by it together. A page or a still clip is graded by
+    primaries). A video shot in HDR (HLG, PQ: an iPhone's) is SDR first, as a browser shows it, and its first file
+    takes that picture as it would an ordinary video's; unless the first is an input for HDR itself (`in-hlg.ctf`,
+    `in-pq.ctf`), which takes the file's own code values. A film shows HDR footage and pictures in SDR everywhere,
+    on an HDR screen too. Clips that name the same file are graded by it together. A page or a still clip is graded by
     `--of-lut` too, its picture being what the screen shows (sRGB): an input (`in-*.ctf`) or an output (`out-*.ctf`)
     is not applied, the files between work on it in ACEScct (reached by the sRGB curve and ACEScct's, the primaries
     as they are) and back, and a file after the output on the picture as shown. What changes each channel by itself,

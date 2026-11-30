@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "inworld",
-  "description": "Inworld's realtime voices: expressive speech timed word by word, in hundreds of languages.",
+  "description": "Inworld's realtime voices: expressive speech timed word by word, in hundreds of languages; and clips with sound from MiniMax's Hailuo 3 Turbo.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -20,11 +20,11 @@
         "es": "Inworld"
       },
       "summary": {
-        "en": "Inworld's realtime voices: expressive speech timed word by word, in hundreds of languages.",
-        "zh-CN": "Inworld 的实时语音：富有表现力、逐词计时的配音，支持数百种语言。",
-        "ja": "Inworld のリアルタイム音声：表現豊かで単語単位のタイミング付きナレーション。数百の言語に対応。",
-        "ko": "Inworld의 실시간 음성: 표현력 있고 단어 단위 타이밍이 있는 내레이션, 수백 개 언어 지원.",
-        "es": "Las voces en tiempo real de Inworld: voz en off expresiva con cada palabra en su tiempo, en cientos de idiomas."
+        "en": "Inworld's realtime voices: expressive speech timed word by word, in hundreds of languages; and clips with sound from MiniMax's Hailuo 3 Turbo.",
+        "zh-CN": "Inworld 的实时语音：富有表现力、逐词计时的配音，支持数百种语言；还有 MiniMax 海螺 3 Turbo 生成的带声音视频。",
+        "ja": "Inworld のリアルタイム音声：表現豊かで単語単位のタイミング付きナレーション。数百の言語に対応。MiniMax の Hailuo 3 Turbo による音付きの動画も作れます。",
+        "ko": "Inworld의 실시간 음성: 표현력 있고 단어 단위 타이밍이 있는 내레이션, 수백 개 언어 지원. MiniMax Hailuo 3 Turbo로 소리가 있는 영상도 만듭니다.",
+        "es": "Las voces en tiempo real de Inworld: voz en off expresiva con cada palabra en su tiempo, en cientos de idiomas; y clips con sonido de Hailuo 3 Turbo de MiniMax."
       },
       "about": "Inworld, with the person's own key",
       "on": false,
@@ -32,7 +32,8 @@
         "name": "Inworld",
         "verbs": [
           "voice",
-          "tts"
+          "tts",
+          "video"
         ],
         "models": {
           "tts": [
@@ -43,6 +44,12 @@
             {
               "id": "inworld-tts-2-flash",
               "name": "TTS-2 Flash"
+            }
+          ],
+          "video": [
+            {
+              "id": "minimax-h3-turbo",
+              "name": "MiniMax Hailuo 3 Turbo"
             }
           ]
         },

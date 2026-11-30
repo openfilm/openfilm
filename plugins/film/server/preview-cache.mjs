@@ -11,12 +11,11 @@
  * stretch, the rate and the size. Any change makes another name, so a stale render is never played; renders asked for
  * under names no longer current are let go.
  */
-import { fork } from 'node:child_process';
+import { startRenderWorker } from './render-process.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead } from '../lib/film-doc.mjs';
 import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
@@ -222,7 +221,7 @@ const num = (n) => String(Number(n.toFixed(6)));
 function renderApart(root, a, b, fps, height, out, signal, progress) {
   return new Promise((done, fail) => {
     if (signal.aborted) { fail(new Error('cancelled')); return; }
-    const child = fork(fileURLToPath(new URL('./render-worker.mjs', import.meta.url)), [], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    const child = startRenderWorker([], ['ignore', 'ignore', 'ignore', 'ipc']);
     try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
     const cancel = () => {
       if (child.connected) child.send({ type: 'cancel' });

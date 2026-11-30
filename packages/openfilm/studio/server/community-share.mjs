@@ -38,7 +38,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { probe } from './derived.mjs';
 import { readable } from './files.mjs';
 import { HttpError } from './http.mjs';
-import { forgetIndex } from './examples.mjs';
+import { forgetIndex, POST_BOARDS } from './examples.mjs';
 import { providerKey, readSettings } from './keys.mjs';
 import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
@@ -222,9 +222,10 @@ export async function readPublicProfile(asked, { fetch: get, now = Date.now(), t
 /**
  * Who follows someone in the Community (`followers`), or whom they follow (`following`): the latest first, 50 at a time,
  * read on from `before` (the last answer's `next`). Signed in, each says whether the person follows them, and which is
- * the person themselves.
+ * the person themselves. `unnamed`: how many more there are with no Community page of their own (no name to list them
+ * by), as the service says it on the first page.
  * @param {string} asked their name, in any case @param {'followers' | 'following'} which @param {string | null} before @param {Options} [o]
- * @returns {Promise<{ people: Array<{ name: string, displayName: string, avatar: string | null, headline: string | null, following?: boolean, self?: boolean }>, next: string | null, signedIn: boolean }>}
+ * @returns {Promise<{ people: Array<{ name: string, displayName: string, avatar: string | null, headline: string | null, following?: boolean, self?: boolean }>, next: string | null, signedIn: boolean, unnamed?: number }>}
  */
 export async function people(asked, which, before = null, { fetch: get } = {}) {
   const name = makerName(asked);
@@ -233,9 +234,10 @@ export async function people(asked, which, before = null, { fetch: get } = {}) {
   const key = await accountKey();
   /* who the person is, asked beside the list rather than after it: one wait, not two, on a slow connection */
   const me = key ? ask('GET', '/v1/community/profile', { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ profile: null })) : null;
-  const { people: list, next } = await ask('GET', `/v1/community/profiles/${name}/${which}${at}`, { fetch: get, timeoutMs: 10_000 });
+  const { people: list, next, unnamed: more } = await ask('GET', `/v1/community/profiles/${name}/${which}${at}`, { fetch: get, timeoutMs: 10_000 });
   const shown = Array.isArray(list) ? list : [];
-  if (!key || !shown.length) return { people: shown, next: typeof next === 'string' ? next : null, signedIn: Boolean(key) };
+  const unnamed = Number.isSafeInteger(more) && more > 0 ? { unnamed: more } : {};
+  if (!key || !shown.length) return { people: shown, next: typeof next === 'string' ? next : null, signedIn: Boolean(key), ...unnamed };
   const [{ following }, mine] = await Promise.all([
     ask('GET', `/v1/community/follows?names=${shown.map((p) => p.name).join(',')}`, { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ following: [] })),
     me,
@@ -244,7 +246,7 @@ export async function people(asked, which, before = null, { fetch: get } = {}) {
   const self = mine?.profile?.name ?? null;
   return {
     people: shown.map((p) => ({ ...p, following: followed.has(p.name), ...(p.name === self ? { self: true } : {}) })),
-    next: typeof next === 'string' ? next : null, signedIn: true,
+    next: typeof next === 'string' ? next : null, signedIn: true, ...unnamed,
   };
 }
 
@@ -267,8 +269,9 @@ export async function follow(asked, on = null, { fetch: get } = {}) {
   return { signedIn: true, following: Boolean(following), followers: Number(followers) || 0 };
 }
 
-/* an entry of the Community people like, save and comment on: `skill:…`, `example:…`, `pack:…`, `asset:…` */
-const ENTRY = /^(?:skill|example|pack|asset):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/i;
+/* an entry of the Community people like, save and comment on: `skill:…`, `example:…`, `pack:…`, `asset:…`, and a post
+   (`tutorial:…`, as the service names them) */
+const ENTRY = /^(?:skill|example|pack|asset|tutorial):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/i;
 const entryOf = (/** @type {unknown} */ id) => {
   if (typeof id !== 'string' || !ENTRY.test(id)) throw new HttpError(400, 'Not an entry of the Community.');
   return id;
@@ -338,13 +341,41 @@ export async function entryComments(id, { fetch: get } = {}) {
  * @param {unknown} body `{ id, body, parent? }` @param {Options} [o]
  */
 export async function addComment(body, { fetch: get } = {}) {
-  const { id, body: words, parent } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
+  const { id, body: words, parent, pictures } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
+  /* the pictures it shows, each given first (keepCommentPicture), by SHA-256 */
+  const shown = Array.isArray(pictures) ? pictures.filter((p) => typeof p === 'string' && /^[a-f0-9]{64}$/.test(p)).slice(0, 4) : [];
   const entry = entryOf(id);
   const key = await accountKey();
   if (!key) throw signInFirst();
-  const { comment } = await ask('POST', '/v1/community/comments', { key, fetch: get, body: { id: entry, body: typeof words === 'string' ? words : '', ...(typeof parent === 'string' ? { parent } : {}) }, timeoutMs: 10_000 });
+  const { comment } = await ask('POST', '/v1/community/comments', { key, fetch: get, body: { id: entry, body: typeof words === 'string' ? words : '', ...(typeof parent === 'string' ? { parent } : {}), ...(shown.length ? { pictures: shown } : {}) }, timeoutMs: 10_000 });
   counted = null;
   return { comment };
+}
+
+/**
+ * Likes a comment, or not (a post's comments are put in order by their likes, as Reddit's by their votes).
+ * @param {unknown} comment @param {boolean} on @param {Options} [o] @returns {Promise<{ liked: boolean, likes: number }>}
+ */
+export async function setCommentLike(comment, on, { fetch: get } = {}) {
+  if (typeof comment !== 'string' || !/^[0-9a-f-]{36}$/i.test(comment)) throw new HttpError(404, 'No such comment.');
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const { liked, likes } = await ask(on ? 'PUT' : 'DELETE', `/v1/community/comment-likes?comment=${comment}`, { key, fetch: get, timeoutMs: 10_000 });
+  return { liked: Boolean(liked), likes: Number(likes) || 0 };
+}
+
+/**
+ * Which of an entry's comments the person liked; none when they are not signed in (or the service is one of before).
+ * @param {unknown} id @param {Options} [o] @returns {Promise<{ liked: string[] }>}
+ */
+export async function likedComments(id, { fetch: get } = {}) {
+  const entry = entryOf(id);
+  const key = await accountKey();
+  if (!key) return { liked: [] };
+  try {
+    const { liked } = await ask('GET', `/v1/community/comments/liked?id=${encodeURIComponent(entry)}`, { key, fetch: get, timeoutMs: 10_000 });
+    return { liked: Array.isArray(liked) ? liked.filter((x) => typeof x === 'string') : [] };
+  } catch (e) { if (e instanceof HttpError && (e.status === 404 || e.status === 401)) return { liked: [] }; throw e; }
 }
 
 /** Why something can be reported (the Community's own reasons). */
@@ -1077,23 +1108,24 @@ export async function keepTutorialPictureFrom(raw, { fetch: get = fetch } = {}) 
   return keepTutorialPicture(bytes);
 }
 
-/** What the editor asked to share as a tutorial, read strictly. @param {unknown} raw */
+/** What the editor asked to share as a post (a tutorial, as the Community keeps it), read strictly. @param {unknown} raw */
 function readTutorialRequest(raw) {
   const r = /** @type {Record<string, any>} */ (raw && typeof raw === 'object' ? raw : {});
   if (r.agreed !== true) throw wrong('Say first that this tutorial is yours to share.');
   if (!LANGUAGES.includes(r.language)) throw wrong('language: the language it is written in');
   if (typeof r.name !== 'string' || !SLUG.test(r.name) || r.name.length > 40) throw wrong('It needs a short name of lowercase letters, digits and dashes.');
-  const title = text(r.title, 1, 80), about = text(r.about, 10, 300), body = text(r.body, 50, 50_000);
+  /* a post: its title; a line about it, its words and its cover when it has them (a title alone is a post too) */
+  const title = text(r.title, 1, 80), about = r.about == null || r.about === '' ? '' : text(r.about, 1, 300), body = r.body == null || r.body === '' ? '' : text(r.body, 1, 50_000);
   if (!title) throw wrong('It needs a title of at most 80 characters.');
-  if (!about) throw wrong('It needs a description of 10 to 300 characters.');
-  if (!body) throw wrong('Write the tutorial: 50 to 50,000 characters of Markdown.');
-  if (typeof r.cover !== 'string' || !DRAFT_ID.test(r.cover)) throw wrong('cover: a picture for it');
+  if (about === null) throw wrong('Its description: at most 300 characters.');
+  if (body === null) throw wrong('Its words: at most 50,000 characters of Markdown.');
+  if (r.cover != null && (typeof r.cover !== 'string' || !DRAFT_ID.test(r.cover))) throw wrong('cover: a picture for it');
   const pictures = Array.isArray(r.pictures) ? r.pictures.map((/** @type {any} */ p) => {
     if (!p || typeof p.id !== 'string' || !DRAFT_ID.test(p.id) || typeof p.as !== 'string' || !/^pictures\/[\w.-]{1,80}\.(jpg|mp4|webm|mov|mp3|m4a|wav|ogg)$/.test(p.as)) throw wrong('pictures: each kept, and named pictures/<name>.<jpg, mp4, webm, mov, mp3, m4a, wav or ogg>');
     return { id: /** @type {string} */ (p.id), as: /** @type {string} */ (p.as) };
   }) : [];
   /* an article written in the article editor: its sort, and its blocks (lib/article-doc in the app) */
-  const type = ['tutorial', 'making-of', 'lessons', 'review'].includes(r.type) ? /** @type {string} */ (r.type) : null;
+  const type = POST_BOARDS.includes(r.type) ? /** @type {string} */ (r.type) : null;
   const doc = r.doc && typeof r.doc === 'object' && r.doc.v === 1 && Array.isArray(r.doc.blocks) ? r.doc : null;
   if (doc && JSON.stringify(doc).length > 2_000_000) throw wrong('The article is too long to share.');
   const tags = Array.isArray(r.tags) ? r.tags.filter((/** @type {unknown} */ t) => typeof t === 'string' && t.trim()).map((/** @type {string} */ t) => t.trim().slice(0, 24)).slice(0, 8) : [];
@@ -1107,16 +1139,16 @@ function readTutorialRequest(raw) {
   if (r.translations && typeof r.translations === 'object') {
     for (const [lang, v] of Object.entries(/** @type {Record<string, any>} */ (r.translations))) {
       if (!LANGUAGES.includes(lang) || lang === r.language || !v || typeof v !== 'object') continue;
-      const vTitle = text(v.title, 1, 80), vAbout = text(v.about, 10, 300);
-      if (!vTitle || !vAbout) throw wrong(`${lang}: a title of at most 80 characters and a description of 10 to 300.`);
-      const vBody = typeof v.body === 'string' && v.body.trim() ? text(v.body, 50, 50_000) : null;
-      if (typeof v.body === 'string' && v.body.trim() && !vBody) throw wrong(`${lang}: 50 to 50,000 characters of Markdown.`);
+      const vTitle = text(v.title, 1, 80), vAbout = v.about == null || v.about === '' ? '' : text(v.about, 1, 300);
+      if (!vTitle || vAbout === null) throw wrong(`${lang}: a title of at most 80 characters and a description of at most 300.`);
+      const vBody = typeof v.body === 'string' && v.body.trim() ? text(v.body, 1, 50_000) : null;
+      if (typeof v.body === 'string' && v.body.trim() && !vBody) throw wrong(`${lang}: at most 50,000 characters of Markdown.`);
       const vDoc = v.doc && typeof v.doc === 'object' && v.doc.v === 1 && Array.isArray(v.doc.blocks) ? v.doc : null;
       if (vDoc && JSON.stringify(vDoc).length > 2_000_000) throw wrong('The article is too long to share.');
       translations[lang] = { title: vTitle, about: vAbout, ...(vBody ? { body: vBody, ...(vDoc ? { doc: vDoc } : {}) } : {}) };
     }
   }
-  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, body, tags, license, cover: /** @type {string} */ (r.cover), pictures, ...(film ? { film } : {}), ...(notes ? { notes } : {}), ...(type ? { type } : {}), ...(doc ? { doc } : {}), ...(Object.keys(translations).length ? { translations } : {}) };
+  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, body, tags, license, cover: typeof r.cover === 'string' ? r.cover : null, ...(typeof r.cover === 'string' && r.coverDrawn === true ? { coverDrawn: true } : {}), pictures, ...(film ? { film } : {}), ...(notes ? { notes } : {}), ...(type ? { type } : {}), ...(doc ? { doc } : {}), ...(Object.keys(translations).length ? { translations } : {}) };
 }
 
 /**
@@ -1145,11 +1177,12 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
       local.set(draft, { abs, bytes: info.size });
       return { bytes: info.size, sha256: draft };
     };
-    const cover = await fileOf(asked.cover);
+    /* a post of words only has no cover */
+    const cover = asked.cover ? await fileOf(asked.cover) : null;
     const pictures = [];
     for (const p of asked.pictures) pictures.push({ path: p.as, ...(await fileOf(p.id, p.as)) });
     const { cover: _cover, pictures: _pictures, ...words } = asked;
-    const made = await ask('POST', '/v1/community/tutorials', { key, body: { ...words, agreed: true, cover, pictures }, fetch: get, timeoutMs: 60_000 });
+    const made = await ask('POST', '/v1/community/tutorials', { key, body: { ...words, agreed: true, ...(cover ? { cover } : {}), pictures }, fetch: get, timeoutMs: 60_000 });
     job.submission = made.submission;
     /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
     const uploads = Array.isArray(made.uploads) ? made.uploads : [];
@@ -1193,7 +1226,7 @@ export async function tutorialAgain(owner, name, { fetch: get = fetch } = {}) {
     if (!res.ok) throw new HttpError(502, 'A picture of the tutorial could not be fetched. Try again.', { code: 'network' });
     return (await keepTutorialPicture(new Uint8Array(await res.arrayBuffer()))).id;
   };
-  const cover = await keepFrom(t.cover);
+  const cover = t.cover ? await keepFrom(t.cover) : null;
   const pictures = [];
   for (const p of t.pictures) pictures.push({ id: await keepFrom(p.url), as: String(p.path).replace(/\.(png|webp|jpe?g)$/i, '.jpg') });
   /* a picture kept as a JPEG under another name than it had: the Markdown names it so too */
@@ -1201,6 +1234,64 @@ export async function tutorialAgain(owner, name, { fetch: get = fetch } = {}) {
   for (const p of t.pictures) body = body.split(`(${p.path})`).join(`(${String(p.path).replace(/\.(png|webp|jpe?g)$/i, '.jpg')})`);
   return { name: t.name, title: t.title, about: t.about, body, tags: (t.tags ?? []).join(', '), license: t.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0', cover, pictures,
     film: t.film ? `@${String(t.film).replace(/^example:/, '')}` : '', notes: '' };
+}
+
+/** The languages an article may be written in besides its own (the Community's five). */
+const ARTICLE_LANGUAGES = ['en', 'zh-CN', 'ja', 'ko', 'es'];
+
+/**
+ * A listed article of the person's, written in the article editor (it has blocks), made the article editor's draft
+ * again to write and publish its next version: its words, sort, tags and licence as listed, its blocks, its cover and
+ * every picture, clip and sound fetched and kept here as a new article's are (each named in the blocks by where it is
+ * kept now), and each other language its author wrote (its title and line; its blocks when it has its own words).
+ * Null when it is not listed or has no blocks (a film's notes, or one written before the editor: their own form).
+ * @param {string} owner @param {string} name @param {Options} [o]
+ */
+export async function articleAgain(owner, name, { fetch: get = fetch } = {}) {
+  const t = await communityTutorial(owner, name, { fetch: get });
+  if (!t || !t.doc || !Array.isArray(t.doc.blocks)) return null;
+  /** @type {Map<string, Promise<string>>} what each was named by, where it is kept now (`pictures/<id>.<ext>`) */
+  const kept = new Map();
+  const keep = (/** @type {string} */ path, /** @type {string} */ url) => {
+    let got = kept.get(path);
+    if (!got) {
+      got = (async () => {
+        const res = await get(url, { signal: AbortSignal.timeout(120_000) });
+        if (!res.ok || !res.body) throw new HttpError(502, 'A picture, clip or sound of the article could not be fetched. Try again.', { code: 'network' });
+        const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '';
+        if (ext in MEDIA_KIND) {
+          const media = await keepTutorialMedia(/** @type {AsyncIterable<Uint8Array>} */ (/** @type {unknown} */ (res.body)), { name: path, type: res.headers.get('content-type') ?? '' });
+          return `pictures/${media.id}.${media.ext}`;
+        }
+        return `pictures/${(await keepTutorialPicture(new Uint8Array(await res.arrayBuffer()))).id}.jpg`;
+      })();
+      kept.set(path, got);
+    }
+    return got;
+  };
+  /* blocks naming what is kept here now: each path named in them, the one it is kept as */
+  const blocksOf = async (/** @type {unknown[]} */ blocks) => {
+    let text = JSON.stringify(blocks);
+    for (const p of t.pictures) if (text.includes(`"${p.path}"`)) text = text.split(`"${p.path}"`).join(`"${await keep(p.path, p.url)}"`);
+    return JSON.parse(text);
+  };
+  const cover = t.cover ? await keep('cover.jpg', t.cover) : null;
+  const blocks = await blocksOf(t.doc.blocks);
+  /* each other language: asked for, it says its own title and line (its blocks too when its author wrote its words) */
+  const own = JSON.stringify(t.doc.blocks);
+  /** @type {Record<string, { title: string, about: string, blocks: unknown[] }>} */
+  const versions = {};
+  for (const lang of ARTICLE_LANGUAGES.filter((l) => l !== t.language)) {
+    const v = await communityTutorial(owner, name, { fetch: get, lang });
+    if (!v) continue;
+    const words = v.language === lang && v.doc && Array.isArray(v.doc.blocks) && JSON.stringify(v.doc.blocks) !== own;
+    if (!words && v.title === t.title && v.about === t.about) continue;
+    versions[lang] = { title: v.title, about: v.about, blocks: words ? await blocksOf(v.doc.blocks) : [] };
+  }
+  return {
+    name: t.name, title: t.title, about: t.about, type: t.type ?? 'tutorial', tags: (t.tags ?? []).join(', '),
+    license: t.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0', cover, coverStyle: null, blocks, language: t.language, versions,
+  };
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -1322,6 +1413,28 @@ export async function setAvatar(bytes, { fetch: get = fetch } = {}) {
   const { upload } = await ask('POST', '/v1/community/profile/avatar', { key, body: { sha256, bytes: jpeg.length }, fetch: get });
   if (upload) await put(upload, { bytes: jpeg }, get, () => {});
   return (await ask('POST', '/v1/community/profile/avatar/commit', { key, body: { sha256 }, fetch: get })).profile;
+}
+
+/**
+ * A picture for a comment, from any picture: made a JPEG again (nothing of where or with what it was taken kept, as
+ * every picture given to the Community), uploaded when the Community lacks it, checked and published there. → its
+ * SHA-256 (what the comment names) and where anyone fetches it. @param {Uint8Array} bytes @param {Options} [o]
+ */
+export async function keepCommentPicture(bytes, { fetch: get = fetch } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  if (!bytes.length || bytes.length > 40 * MIB) throw new HttpError(400, 'A picture of at most 40 MB.', { code: 'invalid' });
+  const dir = join(sharedHome(), 'drafts');
+  await mkdir(dir, { recursive: true });
+  const raw = join(dir, `.comment-${randomUUID()}`);
+  await writeFile(raw, bytes);
+  let jpeg;
+  try { jpeg = await pictureOf(raw, 'image', 0); } finally { await rm(raw, { force: true }); }
+  if (jpeg.length > 5 * MIB) throw new HttpError(400, 'That picture is too large for a comment, even as a JPEG.', { code: 'invalid' });
+  const sha256 = sha256Of(jpeg);
+  const { upload } = await ask('POST', '/v1/community/comment-pictures', { key, body: { sha256, bytes: jpeg.length }, fetch: get });
+  if (upload) await put(upload, { bytes: jpeg }, get, () => {});
+  return (await ask('POST', '/v1/community/comment-pictures/commit', { key, body: { sha256 }, fetch: get })).picture;
 }
 
 /** The account's picture taken away (its page shows the first letter of its name). → the profile. @param {Options} [o] */

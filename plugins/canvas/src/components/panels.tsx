@@ -6,7 +6,7 @@
  */
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, ModelMenu, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
 import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
-import { connectService, openCommunity, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { connectService, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
@@ -1284,7 +1284,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                   onPick={(pick) => { keepLastModel(data.make, pick); set({ via: pick?.via, model: pick?.model }); setOpen(null); }}
                   onConnect={(provider) => { setOpen(null); connectService(provider); }}
                   onSetDefault={board.setDefaultModel ? (pick) => { setOpen(null); board.setDefaultModel!(data.make, pick); } : undefined}
-                  onManage={() => { setOpen(null); board.openSettings(); }} onMore={() => { setOpen(null); openCommunity('plugins', 'services'); }} />
+                  onManage={() => { setOpen(null); board.openSettings(); }} />
               </div>
             </Popover>
           ) : (

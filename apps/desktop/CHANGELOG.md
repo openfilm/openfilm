@@ -1,5 +1,12 @@
 # @openfilm/desktop
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [[`f8eef40`](https://github.com/openfilm/openfilm/commit/f8eef40cab0d3ec0b5c7c4186b31594480444fbf), [`98bd2a7`](https://github.com/openfilm/openfilm/commit/98bd2a7ad974a6aebba0a5c46b9f1d0a857b8002)]:
+  - openfilm@0.5.1
+
 ## 0.5.0
 
 ### Minor Changes

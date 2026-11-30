@@ -2,11 +2,12 @@
 import React from 'react';
 import { Check, Download, GripVertical, MoreHorizontal, PanelsRightBottom, Pencil, Plus, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { MAX_WORKSPACES, WORKSPACES_KEY, keepWorkspace, pageOf, parseWorkspaces, readSavedWorkspaces, sameWorkspace, serializeWorkspaces, workspacePresets, type ArrangementSpec, type SavedWorkspace, type WorkspaceLayout } from '@/lib/workspaces';
+import { LAYOUT_SHAPES, MAX_WORKSPACES, WORKSPACES_KEY, keepWorkspace, pageOf, parseWorkspaces, readSavedWorkspaces, sameWorkspace, serializeWorkspaces, workspacePresets, type ArrangementSpec, type LayoutShape, type SavedWorkspace, type WorkspaceLayout } from '@/lib/workspaces';
 import type { BlockRoom, DrawnBlock } from '@/lib/workspace-preview';
 import { usePlugins } from '@/lib/plugins';
 import { WorkspacePreview } from './WorkspacePreview';
 import { Popover } from './Popover';
+import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import styles from './ProjectLayoutMenu.module.css';
 
 /** The words naming an arrangement's layouts and its rearranging, with its workbench's name. */
@@ -101,4 +102,35 @@ export function ProjectLayoutMenu({ className, value, spec, title, onChange, onR
       {notice||storageFailed?<p role="status" className={styles.notice}>{notice||t('layout.storageFailed')}</p>:null}
     </div>
   </Popover>;
+}
+
+/**
+ * The layouts of an arrangement whose panels keep their places (`fixedLayout`, Cut's), as 剪映's layout menu offers
+ * them: as declared, the viewer a full-height column on the right or the left for vertical films (lib/workspaces
+ * LAYOUT_SHAPES), and the one shown put back as it first was. Nothing is rearranged by hand.
+ */
+export function LayoutShapeMenu({ className, shape, onPick, onReset }: {
+  className?: string; shape: LayoutShape; onPick: (shape: LayoutShape) => void; onReset: () => void;
+}) {
+  const t = useT();
+  const [at, setAt] = React.useState<{ x: number; y: number; flip: number } | null>(null);
+  const button = React.useRef<HTMLButtonElement>(null);
+  const label = t('layout.title');
+  const NAMES: Record<LayoutShape, string> = { standard: 'layout.shape_standard', 'portrait-right': 'layout.shape_portraitRight', 'portrait-left': 'layout.shape_portraitLeft' };
+  const items: ContextMenuEntry[] = [
+    ...LAYOUT_SHAPES.map((id) => ({ id, label: t(NAMES[id]), checked: id === shape, onSelect: () => onPick(id) })),
+    { id: 'rule', separator: true as const },
+    { id: 'reset', label: t('layout.shape_reset'), onSelect: onReset },
+  ];
+  return <>
+    <button ref={button} data-layout-trigger type="button" className={className} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={Boolean(at)}
+      onClick={() => {
+        if (at) { setAt(null); return; }
+        const r = button.current?.getBoundingClientRect();
+        if (r) setAt({ x: r.right, y: r.bottom + 4, flip: r.top - 4 });
+      }}>
+      <PanelsRightBottom size={16} aria-hidden />
+    </button>
+    {at ? <ContextMenu x={at.x} y={at.y} flipTo={at.flip} align="end" dense items={items} trigger={button} onClose={() => setAt(null)} /> : null}
+  </>;
 }

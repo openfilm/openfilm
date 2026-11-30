@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from './ops.mjs';
-import { compoundOf, dissolvedOf, srcInto, srcOutOf } from './compound.mjs';
+import { compoundFolder, compoundOf, dissolvedOf, srcInto, srcOutOf } from './compound.mjs';
 
 const film = () => ({
   stage: { w: 1920, h: 1080 },
@@ -76,4 +76,13 @@ test('a clip of its film whose name is taken here gets another, its keyframes re
   assert.equal(again.id, 'title-2');
   assert.equal(again.style, 'animation: title-2--scale 1s linear both');
   assert.ok(back.keyframes['title-2--scale']);
+});
+
+test('a compound clip\'s folder is read from its source at once, however it is made', () => {
+  const started = performance.now();
+  assert.equal(compoundFolder(`${'#'.repeat(100_000)}\nx`), null);
+  assert.ok(performance.now() - started < 2000, `read in ${Math.round(performance.now() - started)} ms`);
+  assert.equal(compoundFolder('parts/intro/film.html#t=2'), 'parts/intro');
+  assert.equal(compoundFolder('parts/intro/film.html'), 'parts/intro');
+  assert.equal(compoundFolder('assets/intro.html'), null);
 });

@@ -1,7 +1,9 @@
 /* A work's page, one layout for every kind (WorkPage.tsx): what it is at the left and it shown large at the right,
    then its tabs across, what the tab says beside its details; a bar at the top once its head is scrolled away. */
 .scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.page { max-width: 1280px; margin: 0 auto; padding: 28px var(--page-x, 40px) 96px; }
+/* its own column, 1,280 at most, centred: the room either side is the page's 40 (32 where the Community's is), never the
+   window's --page-x, whose share of a wide window inside 1,280 left the details over the things (a 2,000 px window) */
+.page { max-width: 1280px; margin: 0 auto; padding: 28px min(var(--page-x, 40px), 40px) 96px; }
 
 .back { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin: 0 0 18px -8px; padding: 0 10px 0 6px; border-radius: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
 .back:hover { background: var(--bg-hover); color: var(--text); }
@@ -13,7 +15,9 @@
 .info { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 4px 0; }
 .mark { margin-bottom: 22px; }
 .title { margin: 0; color: var(--text); font-size: 30px; font-weight: 700; line-height: 1.17; letter-spacing: -.022em; overflow-wrap: anywhere; }
+/* its badges (built in, beta) a little apart from its name and from each other, on its middle */
 .title > :global([data-badge]), .title > span:last-child:not(:first-child) { margin-left: 10px; vertical-align: 6px; }
+.title > :global([data-badge]) + :global([data-badge]) { margin-left: 6px; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 12px; color: var(--text-muted); font-size: 14px; line-height: 20px; }
 .facts > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .facts > span + span::before { margin: 0 9px; color: var(--text-faint); content: '·'; }

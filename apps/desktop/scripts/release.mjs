@@ -44,7 +44,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fetchNode, nodeSignedByItsMakers } from './bundled-node.mjs';
+import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
 import { programFiles, unlistedProgramFiles } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
@@ -232,6 +232,11 @@ await builder.build({
   },
 });
 
+if (!unsigned && !win) {
+  /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
+  const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
+  checkedNode(join(app, 'Contents/Resources/runtime/node/node'));
+}
 if (!unsigned && !win && FEED) {
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
@@ -256,13 +261,24 @@ if (FEED && !existsSync(join(out, win ? 'latest.yml' : 'latest-mac.yml'))) proce
 
 /**
  * The app's Node, signed as OpenFilm's before electron-builder signs the rest (which leaves it be: mac.signIgnore),
- * with only what Node needs (build/entitlements.node.plist): not the app's camera and microphone, which every other
- * program in the app is signed with. @param {{ appOutDir: string }} context
+ * with only what Node needs on the chip built for (bundled-node.mjs `nodeEntitlements`): not the app's camera and
+ * microphone, which every other program in the app is signed with. Then checked, before the app is signed and
+ * notarized: an Intel Node signed as the Apple-chip one stops as it starts (openfilm/openfilm#549).
+ * @param {{ appOutDir: string }} context
  */
 function signNode(context) {
   const program = join(context.appOutDir, `${NAME}.app`, 'Contents/Resources/runtime/node/node');
   execFileSync('/usr/bin/codesign', ['--force', '--sign', `Developer ID Application: ${IDENTITY}`, '--options', 'runtime', '--timestamp',
-    '--identifier', `${appId}.node`, '--entitlements', join(desktop, 'build/entitlements.node.plist'), program], { stdio: 'inherit' });
+    '--identifier', `${appId}.node`, '--entitlements', nodeEntitlements(arch), program], { stdio: 'inherit' });
+  checkedNode(program);
+}
+
+/** The app's Node, checked as signed for `arch` (bundled-node.mjs `checkSignedNode`), and said so. @param {string} program */
+function checkedNode(program) {
+  const { ran } = checkSignedNode(program, { arch });
+  console.log(ran
+    ? `${program}: signed for ${arch} (${basename(nodeEntitlements(arch))}), and it starts.`
+    : `${program}: signed for ${arch} (${basename(nodeEntitlements(arch))}); not started: this Mac cannot run an Apple-chip program.`);
 }
 
 /** An unsigned Mac app signed ad hoc (no identity), all of it, so it starts. @param {{ appOutDir: string }} context */

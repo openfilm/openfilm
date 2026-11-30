@@ -259,18 +259,10 @@ test('strict: a settings file that is there but cannot be read throws instead of
   assert.deepEqual((await readSettings(join(folder, 'none.json'), { strict: true })).keys, {});
 });
 
-test('a service is installed and uninstalled: OpenFilm\'s own two always are; uninstalling one forgets its key', async () => {
-  let state = await (await api('/api/providers')).json();
-  assert.ok(['openfilm', 'local', 'openai', 'google', 'elevenlabs'].every((id) => state.installed.includes(id)), 'OpenFilm\'s own, and the third-party ones that come with it');
-  assert.ok(!state.installed.includes('fal'), 'the others are found in the Community');
-  state = await (await api('/api/providers/fal/install', { method: 'PUT' })).json();
-  assert.ok(state.installed.includes('fal'));
-  await api('/api/providers/openai/key', { method: 'PUT', body: { key: 'sk-test-OPENAI00001' } });
-  state = await (await api('/api/providers/openai/install', { method: 'DELETE' })).json();
-  assert.ok(!state.installed.includes('openai'));
-  assert.equal(state.providers.find((p) => p.id === 'openai').source, null, 'its key forgotten');
-  assert.equal((await api('/api/providers/openfilm/install', { method: 'DELETE' })).status, 400, 'OpenFilm\'s own cannot be');
-  state = await (await api('/api/providers/openai/install', { method: 'PUT' })).json();
-  state = await (await api('/api/providers/fal/install', { method: 'DELETE' })).json();
-  assert.ok(state.installed.includes('openai') && !state.installed.includes('fal'));
+test('every service is the person\'s, as Settings › Services lists them: none is installed or uninstalled', async () => {
+  const state = await (await api('/api/providers')).json();
+  const ids = state.providers.map((p) => p.id);
+  assert.ok(['openfilm', 'local', 'openai', 'google', 'elevenlabs', 'fal', 'volcengine', 'pexels'].every((id) => ids.includes(id)), 'OpenFilm\'s own two and every service plugin, connected or not');
+  assert.equal(state.installed, undefined, 'no list of the ones installed');
+  assert.equal((await api('/api/providers/fal/install', { method: 'PUT' })).status, 404, 'nothing to install');
 });

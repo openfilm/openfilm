@@ -24,6 +24,7 @@ import { recycleRefusalOf, recycleRefusalWords, type RecycleRefusal } from '@/li
 import { useT } from '@/i18n';
 import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder } from '@/lib/project-folders';
 import { stillThere } from '@/lib/project-delete';
+import { renameProjectError } from '@/lib/rename-error';
 import { studioHost } from '@/lib/host';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
 import { LIST_WAIT_MS, onProjectCoverChange, posterUrl, within } from '@/lib/projects-page';
@@ -256,10 +257,7 @@ function useProjectLibrary(open: boolean) {
     } catch (e) {
       setProjects(before);
       /* a name that is taken: retrying can't help, so the message says what to do instead */
-      flash(e instanceof ApiError && e.body.code === 'agent-running' ? t('projects.agentRunningRename')
-        : e instanceof ApiError && e.body.code === 'export-running' ? t('projects.exportRunningRename')
-        : e instanceof ApiError && e.body.code === 'folder-busy' ? t('projects.folderBusyRename')
-        : e instanceof ApiError && e.status === 409 ? t('projects.renameTaken').replace('{name}', name.trim()) : t('project.renameFailed'));
+      flash(renameProjectError(e, name, t));
     }
   }
 

@@ -334,7 +334,6 @@ export const es: Words = {
     subtitle: 'Describe la película que quieres y tu agente la hace, o empieza con tu material.',
     communityName: 'Comunidad',
     communityNote: 'Añade plugins, habilidades y material',
-    libraryName: 'Biblioteca',
     libraryNote: 'Importa medios, busca plantillas, música y efectos',
     title: '¿Qué quieres hacer?',
   },

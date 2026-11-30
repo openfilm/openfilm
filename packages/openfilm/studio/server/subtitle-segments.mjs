@@ -163,6 +163,9 @@ export function subtitleCells(t) {
   return n;
 }
 
+/** What a Chinese (Japanese, Korean) subtitle drops at its end: spaces, commas, full stops, semicolons, colons. */
+const SUBTITLE_DROPS = /[\s\uff0c,\u3001\u3002\uff0e.\uff1b;\uff1a:]/u;
+
 /**
  * The end of a subtitle as it is printed. Chinese (and Japanese, Korean) subtitles drop a trailing ，。、；： (the
  * subtitle's end is the pause); a question, an exclamation, an ellipsis and closing quotes stay, they say something.
@@ -171,8 +174,11 @@ export function subtitleCells(t) {
  */
 export function subtitleEnd(text) {
   const t = text.trimEnd();
-  if (!cjkText(t) || /(?:\.{2,}|\u2026)$/.test(t)) return t;
-  return t.replace(/[\s\uff0c,\u3001\u3002\uff0e.\uff1b;\uff1a:]+$/u, '');
+  if (!cjkText(t) || t.endsWith('..') || t.endsWith('\u2026')) return t;
+  /* from the end, a character at a time: /[…]+$/ would go back over a long run of them from each one */
+  let end = t.length;
+  while (end > 0 && SUBTITLE_DROPS.test(t[end - 1])) end -= 1;
+  return t.slice(0, end);
 }
 
 /* ── words ───────────────────────────────────────────────────────────────── */

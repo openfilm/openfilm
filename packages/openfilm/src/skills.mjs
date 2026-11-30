@@ -9,8 +9,8 @@
  * name are both had; an agent, which reads skills by name alone, is given the second as `owner-name` (agentNames).
  * Three places hold them, the first a uid is found in winning:
  *   project    `<project>/skills/<name>/`, kept with the project, so a film carries the ways it was made
- *   mine       `Skills/` beside the projects library (~/Movies/OpenFilm/Skills on macOS, ~/Videos/OpenFilm/Skills
- *              elsewhere; OPENFILM_SKILLS to name another): the person's own, and those they added. In sight beside
+ *   mine       `Skills/` beside the projects library (~/Movies/OpenFilm/Skills on macOS, OpenFilm\Skills in the
+ *              Videos folder elsewhere; OPENFILM_SKILLS to name another): the person's own, and those they added. In sight beside
  *              their Projects and Exports, backed up with them, and never in Studio's own folder, which a reset clears.
  *              Skills kept in Studio's home before (~/.openfilm/skills) are moved there (migrateMySkills).
  *   official   `skills-installed/` in the shared home (~/.openfilm): those installed from the openfilm/community index
@@ -250,7 +250,7 @@ export function discoverSkills() {
 }
 /**
  * The person's own skills: OPENFILM_SKILLS, else `Skills/` beside the default projects library (OPENFILM_LIBRARY, else
- * ~/Movies/OpenFilm/Projects on macOS, ~/Videos/OpenFilm/Projects elsewhere: locations.mjs libraryDefault). They stay
+ * ~/Movies/OpenFilm/Projects on macOS, OpenFilm/Projects in the Videos folder elsewhere: locations.mjs libraryDefault). They stay
  * there when new projects are set to go elsewhere.
  */
 export const mySkillsDir = () => process.env.OPENFILM_SKILLS || join(dirname(libraryDefault()), 'Skills');

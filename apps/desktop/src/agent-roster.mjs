@@ -288,7 +288,7 @@ export function createRoster(deps) {
       if (found.signedIn === false) return { status: live.waiting[id] ? 'waiting' : 'sign-in', ...where };
       return { status: 'ready', ...where, ...(found.account ? { account: { ...found.account } } : {}), ...(found.problem ? { problem: found.problem } : {}),
         ...(found.outdated ? { outdated: { ...found.outdated } } : {}),
-        ...(found.signOut && deps.signOut ? { signOut: true } : {}) };
+        ...(found.signOut && deps.signOut ? { signOut: true } : {}), ...(!found.signOut && found.switchIn ? { switchIn: found.switchIn } : {}) };
     }
     if (choices.disconnected.includes(id)) return { status: 'off' };
     if (!keyed().length) return { status: 'key' };
@@ -489,6 +489,18 @@ export function createRoster(deps) {
      */
     async switchAccount(id) {
       if (id === 'openfilm') return deps.openfilm?.switchAccount() ?? { ok: false, error: 'The OpenFilm agent is unavailable.' };
+      /* one that switches in a session of its own (CodeBuddy: /logout there, then its sign-in): its sessions close, so
+         the next message starts on the account signed in then, and that session opens in Terminal. Its "Done" alone
+         changed nothing: nothing said where to switch, and nothing opened (2026-11-30, a Windows report) */
+      const found = isOwn(id) ? local?.find((a) => a.id === id) : null;
+      if (found && !found.signOut && found.switchIn) {
+        delete live.errors[id];
+        cancelSignIn(id);
+        deps.closeSessions(id);
+        const opened = await deps.openSignIn(id);
+        if (!opened.ok) { live.errors[id] = opened.error ?? 'Terminal did not open.'; changed(); return { ok: false, error: live.errors[id] }; }
+        return { ok: true };
+      }
       if (!isOwn(id) || !deps.signOut) return { ok: false, error: `No agent ${id}` };
       delete live.errors[id];
       cancelSignIn(id);

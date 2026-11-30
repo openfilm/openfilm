@@ -15,6 +15,7 @@ import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs
 import { open } from '../lib/shared.mjs';
 import { builtInRoot, fetchLibrary, libraryAdded, libraryIndex } from 'openfilm/kernel/server/library';
 import { COVERS } from './compound.mjs';
+import { trimEnds } from '../lib/text-scan.mjs';
 import { recycle } from 'openfilm/kernel/server/recycle-bin';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { changeProjectFilm } from './film.mjs';
@@ -58,7 +59,7 @@ export function coverFolder(root, folder) {
 
 /** A folder under covers/ no cover is in yet: `covers/<name>`, else `covers/<name>-2`… @param {string} root @param {string} name */
 function freeFolder(root, name) {
-  const stem = name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'cover';
+  const stem = trimEnds(name.replace(/[^\p{L}\p{N}_-]+/gu, '-'), (c) => c === '-') || 'cover';
   for (let n = 1; ; n++) {
     const rel = `${COVERS}/${n === 1 ? stem : `${stem}-${n}`}`;
     if (!existsSync(join(root, rel))) return rel;

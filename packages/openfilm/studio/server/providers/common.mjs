@@ -738,11 +738,20 @@ export const billedBy = (/** @type {string} */ service) => ({ note: `billed by $
  * Subtitle translation's instruction: one request for all the lines (strings, or `{ text }`), the answer as
  * `{ "lines": [...] }` with exactly one translated line per line given, in order (the lines keep their own times).
  */
-export function translationAsk(/** @type {unknown} */ lines, /** @type {unknown} */ language) {
+export function translationAsk(/** @type {unknown} */ lines, /** @type {unknown} */ language, /** @type {'subtitles' | 'text'} */ kind = 'subtitles') {
   const texts = (Array.isArray(lines) ? lines : []).map((l) => text(typeof l === 'object' && l ? /** @type {{ text?: unknown }} */ (l).text : l));
   const target = text(language);
   if (!target) throw new Error('translate needs a language.');
   if (!texts.length) throw new Error('translate needs lines.');
+  /* a post or a comment: each string a paragraph of it, its Markdown kept as it is */
+  if (kind === 'text') {
+    return {
+      count: texts.length,
+      system: `Translate each string into the language with the code "${target}". Keep Markdown, links, code, names and emoji as they are. `
+        + `Answer with JSON only: {"lines": [string, ...]} holding exactly ${texts.length} strings, in order. A string already in that language stays as it is.`,
+      user: JSON.stringify({ language: target, lines: texts }),
+    };
+  }
   return {
     count: texts.length,
     system: `You translate video subtitles into the language with the code "${target}". Answer with JSON only, no other text: `
