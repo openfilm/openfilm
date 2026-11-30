@@ -369,6 +369,33 @@ test('Windows: a film whose video Vulkan never showed, though its check passed, 
   assert.equal(await pick.videoNotShown(), false, 'no other way left to move to');
 });
 
+for (const angle of ['vulkan', 'swiftshader']) {
+  test(`Windows 无界面渲染不会把图形复制到下一块（${angle}）`, { skip: process.platform !== 'win32', timeout: 60_000 }, async (t) => {
+    const site = await serve(join(import.meta.dirname, '..', 'test', 'gpu-raster-tiles'));
+    t.after(() => site.close());
+    const browser = await launch({ args: [`--use-angle=${angle}`] });
+    t.after(() => browser.close());
+    const film = await FilmPage.open(browser, site.url, 'index.html');
+    for (const frame of [40, 41]) {
+      await film.seek(frame / 30);
+      await film.capture();
+    }
+    await film.seek(42 / 30);
+    const picture = await film.capture();
+    const [marker, below] = await film.page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+      return [520, 805].map((y) => {
+        ctx.drawImage(image, 565, y, 1, 1, 0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data];
+      });
+    }, picture.toString('base64'));
+    assert.deepEqual(marker, [240, 0, 34, 255], '图形应位于原位置');
+    assert.ok(below[0] < 40 && below[3] === 255, `图形下方应只有背景，实际像素为 ${below}`);
+  });
+}
+
 test('a browser shows a paused video\'s frame once sought; one that never presents it is told', { timeout: 60_000 }, async () => {
   const browser = await launch();
   try {

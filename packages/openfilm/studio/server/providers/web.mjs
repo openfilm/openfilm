@@ -203,15 +203,52 @@ function entities(s) {
   });
 }
 
+/** The elements a page's text leaves out, what is in them too. */
+const LEFT_OUT = /<!--|<(script|style|noscript|svg|template|iframe|head|nav|footer|aside|button|select)\b/gi;
+
+/**
+ * `html` without its comments and the elements LEFT_OUT, each found once from where the last ended: a page however it
+ * is made (thousands of `<script` never closed) is read in one pass, where a pattern looking for each one's end from
+ * each start took time as the square of the page (CodeQL js/polynomial-redos). One never closed runs to the page's
+ * end, as a browser reads it.
+ * @param {string} html
+ */
+function withoutLeftOut(html) {
+  let out = '', at = 0;
+  for (;;) {
+    LEFT_OUT.lastIndex = at;
+    const open = LEFT_OUT.exec(html);
+    if (!open) return out + html.slice(at);
+    out += `${html.slice(at, open.index)} `;
+    /* as a browser ends them: an element at its end tag, whatever follows its name (`</script foo>`); a comment at
+       `-->` or `--!>`, and `<!-->` or `<!--->` is one with nothing in it */
+    const inside = open.index + open[0].length;
+    const empty = open[1] ? 0 : html.startsWith('>', inside) ? 1 : html.startsWith('->', inside) ? 2 : 0;
+    if (empty) { at = inside + empty; continue; }
+    const close = open[1] ? new RegExp(`</${open[1]}\\b[^>]*>`, 'gi') : /--!?>/g;
+    close.lastIndex = inside;
+    const end = close.exec(html);
+    if (!end) return out;
+    at = end.index + end[0].length;
+  }
+}
+
+/** Pages longer than this are read to here: what an agent reads of one is far shorter. */
+const MAX_HTML = 4 << 20;
+
 /**
  * A page's title and its text from its HTML: its one article (else its main part, else its body) without scripts, styles,
  * navigation, asides and footers; headings as `#`, list items as `-`, one blank line between blocks.
  * @param {string} html
  */
 export function htmlText(html) {
-  const title = entities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').replace(/\s+/g, ' ').trim();
-  let s = html.replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|noscript|svg|template|iframe|head|nav|footer|aside|button|select)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  if (html.length > MAX_HTML) html = html.slice(0, MAX_HTML);
+  /* the title: from its tag's end to the first close after it, once */
+  const opened = html.search(/<title\b/i);
+  const from = opened < 0 ? -1 : html.indexOf('>', opened);
+  const to = from < 0 ? -1 : html.toLowerCase().indexOf('</title>', from);
+  const title = entities(to < 0 ? '' : html.slice(from + 1, to)).replace(/\s+/g, ' ').trim();
+  let s = withoutLeftOut(html);
   /* one article is the page's; many are a list of them (a blog's front page), read whole */
   const articles = [...s.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/gi)].map((m) => m[1]);
   const part = (articles.length === 1 ? articles[0] : null) ?? /<main\b[^>]*>([\s\S]*?)<\/main\s*>/i.exec(s)?.[1] ?? /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(s)?.[1] ?? s;

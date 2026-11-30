@@ -50,19 +50,11 @@ const COLOR_MARKS: Record<string, { viewBox: string; paths: ReadonlyArray<{ d: s
   ] },
 };
 
-/** A model's maker, as its catalog names it, to the company whose mark it is. */
-const MAKER_MARK: Record<string, string> = {
-  openai: 'openai', google: 'google', 'google deepmind': 'google', meta: 'meta', alibaba: 'dashscope', qwen: 'qwen',
-  bytedance: 'volcengine', deepseek: 'deepseek', 'moonshot ai': 'kimi', minimax: 'minimax', anthropic: 'claude',
-  elevenlabs: 'elevenlabs', xiaomi: 'mimo',
-};
-export const makerMarkOf = (maker: string): string => MAKER_MARK[maker.trim().toLowerCase()] ?? maker.trim().toLowerCase();
-
 /** The rounded square every icon is drawn in (as components/AppIcon's). */
 const shape = (size: number): CSSProperties => ({ borderRadius: Math.round(size * 0.3), cornerShape: 'squircle' } as CSSProperties);
 
 export function BrandIcon({ id, name, size = 48, round = false, logo }: {
-  /** the company's mark (a provider's id, or makerMarkOf a model's maker) */
+  /** the company's mark (a provider's id, or a model maker's) */
   id: string;
   /** its name: its logo's (lib/maker-logos) when it has no mark, else the initial shown */
   name: string;

@@ -175,13 +175,13 @@ test('who follows someone and whom they follow: read with no key, each marked as
   fixture(t);
   const two = [{ name: 'wen', displayName: 'Wen', avatar: null, headline: null }, { name: 'mika', displayName: 'Mika', avatar: null, headline: 'Shoots rain' }];
   const cloud = service({
-    'GET /v1/community/profiles/noor/followers': { people: two, next: '2026-11-20T00:00:00.000Z' },
+    'GET /v1/community/profiles/noor/followers': { people: two, next: '2026-11-20T00:00:00.000Z', unnamed: 11 },
     'GET /v1/community/profiles/noor/followers?before=2026-11-20T00%3A00%3A00.000Z': { people: [], next: null },
     'GET /v1/community/follows?names=wen,mika': { following: ['wen'] },
     'GET /v1/community/profile': { profile: { name: 'mika' } },
   });
   assert.deepEqual(await people('noor', 'followers', null, { fetch: cloud.get }), {
-    people: [{ ...two[0], following: true }, { ...two[1], following: false, self: true }], next: '2026-11-20T00:00:00.000Z', signedIn: true,
+    people: [{ ...two[0], following: true }, { ...two[1], following: false, self: true }], next: '2026-11-20T00:00:00.000Z', signedIn: true, unnamed: 11,
   });
   assert.deepEqual(await people('noor', 'followers', '2026-11-20T00:00:00.000Z', { fetch: cloud.get }), { people: [], next: null, signedIn: true });
   /* the list itself is anyone's: asked with no key */
@@ -212,6 +212,11 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   assert.deepEqual(cloud.calls.find((c) => c.what === 'POST /v1/community/comments')?.body, { id, body: 'Lovely.' });
   assert.deepEqual(await removeComment(comment.id, { fetch: cloud.get }), { removed: true });
   for (const bad of ['../x', 'skill:', 'film:a/b']) await assert.rejects(setLike(bad, true, { fetch: cloud.get }), (e) => e.status === 400);
+  /* a post is an entry too, as the service names it */
+  const post = 'tutorial:mika/first-cut';
+  const posted = service({ [`PUT /v1/community/likes?id=${encodeURIComponent(post)}`]: { liked: true, likes: 1 }, [`GET /v1/community/comments?id=${encodeURIComponent(post)}`]: { comments: [], count: 0 } });
+  assert.deepEqual(await setLike(post, true, { fetch: posted.get }), { liked: true, likes: 1 });
+  assert.deepEqual(await entryComments(post, { fetch: posted.get }), { comments: [], count: 0 });
   /* the comments are read with no key */
   assert.equal(cloud.calls.find((c) => c.what.startsWith('GET /v1/community/comments'))?.authorization, null);
 });
@@ -504,7 +509,9 @@ test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 
   assert.ok(cloud.puts.get(`https://storage.test/staging/${cover.id}`).bytes.equals(kept));
   /* not well formed: refused here, nothing sent */
   const never = { fetch: async () => { throw new Error('nothing is sent'); } };
-  await assert.rejects(startTutorialShare({ ...request, body: 'too short' }, never), (e) => e.status === 400);
+  /* a post may be short, but never without its title, nor with a line about it longer than 300 */
+  await assert.rejects(startTutorialShare({ ...request, title: ' ' }, never), (e) => e.status === 400);
+  await assert.rejects(startTutorialShare({ ...request, about: 'x'.repeat(301) }, never), (e) => e.status === 400);
   await assert.rejects(startTutorialShare({ ...request, pictures: [{ id: cover.id, as: '../escape.jpg' }] }, never), (e) => e.status === 400);
 });
 

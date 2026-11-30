@@ -5,6 +5,7 @@
 import { rowBadges, trackKind } from '../../server/track-layout.mjs';
 import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipKind, isPage, isStill, kindOf, soundRole } from '../../lib/film-doc.mjs';
 import type { FilmBox, FilmClip, FilmClipKind as FilmSrcKind, FilmDoc, FilmOverride, FilmTrack } from '../../lib/film-doc.d.mts';
+import { beforeMark } from '../../lib/text-scan.mjs';
 
 export type { FilmBox, FilmClip, FilmDoc, FilmOverride, FilmSrcKind, FilmTrack };
 
@@ -41,7 +42,7 @@ export const filmTrackKind = trackKind;
  * compound clip's) is called by its folder (`parts/intro/film.html` → `intro`).
  */
 export function fileStem(path: string): string {
-  const parts = path.replace(/[#?].*$/, '').split('/');
+  const parts = beforeMark(path, '#?').split('/');
   if (parts.length > 1 && parts[parts.length - 1] === 'film.html') return parts[parts.length - 2]!;
   const base = path.split('/').pop() ?? path;
   return base.replace(/\.[a-z0-9]{1,5}$/i, '') || base;

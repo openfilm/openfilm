@@ -14,6 +14,7 @@
 import type { Clip, Op } from './records.ts';
 import { filmClipKind, filmSrcKind } from './film.ts';
 import { freshLink, soundTrackFor, type EditClip, type EditModel, type EditTrack, type TrackDest } from './timeline-edit.ts';
+import { trimEnds } from '../../lib/text-scan.mjs';
 
 /** What probing a file told of its sounds (workspace-resources MediaFacts): how many, and its length. */
 export type FileSounds = (src: string) => { sounds?: number | undefined; durationMs?: number | undefined } | undefined;
@@ -42,7 +43,7 @@ export function missingStreams(tracks: readonly { clips: readonly Clip[] }[], vi
 const isVideo = (clip: Partial<Clip> & { src?: unknown }): clip is Clip => typeof clip.src === 'string' && filmSrcKind(clip.src) === 'video' && !clip.sound;
 
 /** A name for a link, from a file's: its name without folders or ending, as a clip's id is (`rec`). */
-const stemOf = (src: string) => src.slice(src.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'clip';
+const stemOf = (src: string) => trimEnds(src.slice(src.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-'), (c) => c === '-') || 'clip';
 
 /**
  * The ops of a placement (clips put in: `insert`, and what makes room for them) with each video's other sounds put in

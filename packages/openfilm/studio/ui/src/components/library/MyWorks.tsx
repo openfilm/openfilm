@@ -16,8 +16,8 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, Clapperboard, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, MessageCircle, PencilLine, Puzzle, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
 import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { wordsApi, type EditedField, type WorkWords, type WordsBy } from '@/lib/community-words';
-import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
-import { refreshArticles, tutorialAgain, type TutorialDraft } from '@/lib/community-tutorials';
+import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, shareTutorialAgain, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
+import { refreshArticles, type TutorialDraft } from '@/lib/community-tutorials';
 import { CardButton } from '../Card';
 import { useOwnPacks } from '@/lib/own-packs';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
@@ -309,7 +309,7 @@ function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; titl
     if (project) { askShareFilm(project); return; }
     if (pack) { askShare([pack.path]); return; }
     if (skill) { onShareSkill(skill.uid); return; }
-    if (work.kind === 'tutorial') askShareTutorial(await tutorialAgain(owner, name));
+    if (work.kind === 'tutorial') await shareTutorialAgain(owner, name);
   };
   /* the listed version's submission; one only in review: that one */
   const listed = work.versions.find((v) => v.state === 'approved')?.id ?? (work.state === 'reviewing' || work.state === 'uploading' ? work.latest : null);

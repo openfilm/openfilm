@@ -21,9 +21,11 @@ const hasFfmpeg = (() => {
     return false;
   }
 })();
+/** How long a model may take to be ready: seconds on a Mac, past Playwright's 30 s on GitHub's macOS runner. */
+const READY = 60_000;
 test(
   'video effects inspector persists controls, recovers a failed model load, compares and undoes edits',
-  { timeout: 120000, skip: !cached ? 'vision models not cached' : !hasFfmpeg ? 'no ffmpeg' : false },
+  { timeout: 240_000, skip: !cached ? 'vision models not cached' : !hasFfmpeg ? 'no ffmpeg' : false },
   async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'of-vision-ui-'));
     const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];
@@ -132,7 +134,7 @@ test(
         page.waitForRequest(failure),
         page.getByRole('button', { name: 'Retry processing' }).click(),
       ]);
-      await page.locator('[data-vision-status="ready"]').waitFor();
+      await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
       let heldSubject;
       const blockedSubject = '**/__film/vision/subject.onnx';
       await page.context().route(blockedSubject, (route) => {
@@ -144,7 +146,7 @@ test(
       await page.locator('[data-vision-status="loading"]').waitFor();
       await page.getByRole('button', { name: 'Cutout method', exact: true }).click();
       await page.getByRole('option', { name: 'Portrait detail · built in', exact: true }).click();
-      await page.locator('[data-vision-status="ready"]').waitFor();
+      await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
       assert.ok(
         (await style()).includes('--of-cutout-mode: 1'),
         'switching back does not wait for the optional model download',
@@ -165,7 +167,7 @@ test(
         await until(async () => Boolean(heldParse), 'semantic face model starts only when chosen and a face is present');
         await page.getByRole('button', { name: 'Face processing', exact: true }).click();
         await page.getByRole('option', { name: 'Landmarks · Built in', exact: true }).click();
-        await page.locator('[data-vision-status="ready"]').waitFor();
+        await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
         await heldParse.abort().catch(() => {});
       }
       await page.context().unroute(blockedParse);
@@ -180,7 +182,7 @@ test(
       await page.keyboard.press('End');
       await page.keyboard.press('Tab');
       await until(async () => (await style()).includes('--of-beauty-light: 1'), 'the retouching slider commits');
-      await page.locator('[data-vision-status="ready"]').waitFor();
+      await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
       const compare = page.getByRole('button', { name: 'Hold to see original' });
       const bounds = await compare.boundingBox();
       assert.ok(bounds);
@@ -192,7 +194,7 @@ test(
       await page.keyboard.press('ControlOrMeta+z');
       await until(async () => (await style()).includes('--of-beauty-light: 0.15'), 'retouching is undoable');
       if (process.env.OPENFILM_VISION_TEST_SCREENSHOT) {
-        await page.locator('[data-vision-status="ready"]').waitFor();
+        await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
         await page.locator('[data-section="cutout"]').scrollIntoViewIfNeeded();
         await page.screenshot({ path: process.env.OPENFILM_VISION_TEST_SCREENSHOT });
       }

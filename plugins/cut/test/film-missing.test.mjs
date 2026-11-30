@@ -307,7 +307,8 @@ test('a write between the first project read and the event subscription is picke
   const { page } = await open(t, 'Opening race', async ({ root, page, address }) => {
     await writeFile(join(root, 'card2.html'), card('Changed while opening'));
     await page.routeWebSocket((url) => url.pathname === `/api${address}/events`, async (ws) => {
-      await page.locator('[data-block-title="card"]').waitFor({ timeout: 5000 });
+      /* the first read drawn: 2 s here, past 5 s on GitHub's macOS runner */
+      await page.locator('[data-block-title="card"]').waitFor({ timeout: 15_000 });
       await writeFile(join(root, 'film.html'), film('card2.html'));
       ws.connectToServer();
     });

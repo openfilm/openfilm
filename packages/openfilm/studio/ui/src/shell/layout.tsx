@@ -21,8 +21,8 @@ import { useStudioPlugins } from '@/lib/plugins';
 import { useWorkspaceDraft, useWorkspaceLayouts } from '@/lib/use-workspaces';
 import { defaultDockTree, dockFrames, panelMinimum, visibleDockPanels, type DockRect } from '@/lib/workspace-dock';
 import { dockedSizes, type BlockRoom, type DrawnBlock } from '@/lib/workspace-preview';
-import { centerOf, defaultWorkspace, ownOf, pageOf, workspaceChatWidth, workspaceGeometry, type ArrangementSpec, type BlockPlace, type BlockSpec, type WorkspaceLayout } from '@/lib/workspaces';
-import { ProjectLayoutMenu } from '@/components/ProjectLayoutMenu';
+import { centerOf, defaultWorkspace, ownOf, pageOf, shapeTree, workspaceChatWidth, workspaceGeometry, type ArrangementSpec, type BlockPlace, type BlockSpec, type LayoutShape, type WorkspaceLayout } from '@/lib/workspaces';
+import { LayoutShapeMenu, ProjectLayoutMenu } from '@/components/ProjectLayoutMenu';
 import { WorkspaceEditor, WorkspaceSeams } from '@/components/WorkspaceEditor';
 import type { useProjectFrame } from './ProjectFrame';
 import { useSteady, useWiringsOf } from './frame';
@@ -210,6 +210,18 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     updateWorkspace(ownOf(next));
   };
   const resetWorkspace = () => applyWorkspace(defaultWorkspace(shownSpec));
+  /* a fixed arrangement laid out another way (LAYOUT_SHAPES, as 剪映's layouts): its shape's tree made anew */
+  const applyShape = (shape: LayoutShape) => {
+    if (!shownSpec.fixedLayout) return;
+    updateWorkspace(shape === 'standard' ? { shape: null, tree: null } : { shape, tree: shapeTree(shownSpec, shape) });
+  };
+  /* the shape shown as it first is: its splits made anew, its blocks as wide and tall as declared (shown or not as now) */
+  const resetShape = () => {
+    if (!shownSpec.fixedLayout) return;
+    const shape = workspacePrefs.shape ?? null;
+    const blocks = Object.fromEntries(shownSpec.blocks.map((b) => [b.key, { open: workspacePrefs.blocks[b.key]?.open ?? b.open, edge: b.edge, size: b.size }]));
+    updateWorkspace({ shape, tree: shape ? shapeTree(shownSpec, shape) : null, blocks });
+  };
   /* begun from the panes as they are drawn now: the blocks among the panels as drawn (none: as stored) */
   const beginLayoutEdit = () => {
     if (shownSpec.fixedLayout) return;
@@ -273,7 +285,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   /* the app's own panel beside the panes (none: the app has no such panel): whether it is open, and the way to open or fold it */
   const chatThere = Boolean(hostPanel);
   const does = useSteady({
-    applyWorkspace, resetWorkspace, beginLayoutEdit, cancelLayoutEdit, finishLayoutEdit, resetLayoutEdit, openLibrary,
+    applyWorkspace, resetWorkspace, applyShape, resetShape, beginLayoutEdit, cancelLayoutEdit, finishLayoutEdit, resetLayoutEdit, openLibrary,
     toggleChat: () => hostPanel?.setOpen(!chatOpen),
     /* sizes the app's panel (`done`: the drag is over) */
     setPanelWidth: (width: number, done?: boolean) => { hostPanel?.setWidth(width, done); },
@@ -305,7 +317,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     layoutDraft: rearranged, layoutEditing, updateWorkspace, placeBlock, openBlock, previewSizes,
     amongFree, keptFree, freeGeometry, amongDock, keptDocks, places, blockBox, arrangement, amongDrawn, setBlockRoom, drawnIn,
     chat, chatThere, editorHidden, libraryPane,
-    applyWorkspace: does.applyWorkspace, resetWorkspace: does.resetWorkspace, beginLayoutEdit: does.beginLayoutEdit,
+    applyWorkspace: does.applyWorkspace, resetWorkspace: does.resetWorkspace, applyShape: does.applyShape, resetShape: does.resetShape, beginLayoutEdit: does.beginLayoutEdit,
     cancelLayoutEdit: does.cancelLayoutEdit, finishLayoutEdit: does.finishLayoutEdit, resetLayoutEdit: does.resetLayoutEdit, openLibrary: does.openLibrary, setPanelWidth: does.setPanelWidth,
   };
 }
@@ -314,14 +326,18 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
  * Workspace presets and the layout editor, opened from the top bar.
  */
 export function LayoutMenu({ frame, className }: { frame: ReturnType<typeof useProjectFrame>; className?: string }) {
-  const { workspaceLayout, shownSpec, applyWorkspace, resetWorkspace, beginLayoutEdit, chatThere, workspaceViewport, layoutEditing, workspaceStorageFailed, previewSizes, benchPlugins } = frame;
+  const { workspaceLayout, shownSpec, applyWorkspace, resetWorkspace, applyShape, resetShape, beginLayoutEdit, chatThere, workspaceViewport, layoutEditing, workspaceStorageFailed, previewSizes, benchPlugins } = frame;
   /* the words of the workbench whose arrangement it is (one someone made is not among OpenFilm's own plugins) */
   const title = benchPlugins.find((p) => p.workbench === workspaceLayout.mode)?.title;
-  return React.useMemo(() => shownSpec.fixedLayout || !shownSpec.blocks.length ? null : (
+  return React.useMemo(() => !shownSpec.blocks.length ? null : shownSpec.fixedLayout ? (
+    /* panels that keep their places: a few ways to lay them out (vertical films), nothing rearranged by hand; none for
+       one block alone (the canvas), which has nothing to lay out */
+    shownSpec.blocks.length < 2 ? null : <LayoutShapeMenu className={className} shape={workspaceLayout.shape ?? 'standard'} onPick={applyShape} onReset={resetShape} />
+  ) : (
     <ProjectLayoutMenu className={className}
       value={workspaceLayout} spec={shownSpec} title={title} onChange={applyWorkspace} onReset={resetWorkspace}
       hasChat={chatThere} viewport={workspaceViewport} sizes={previewSizes} onEdit={beginLayoutEdit} layoutEditing={layoutEditing} storageFailed={workspaceStorageFailed} />
-  ), [className, workspaceLayout, shownSpec, title, applyWorkspace, resetWorkspace, chatThere, workspaceViewport, previewSizes, beginLayoutEdit, layoutEditing, workspaceStorageFailed]);
+  ), [className, workspaceLayout, shownSpec, title, applyWorkspace, resetWorkspace, applyShape, resetShape, chatThere, workspaceViewport, previewSizes, beginLayoutEdit, layoutEditing, workspaceStorageFailed]);
 }
 
 /**

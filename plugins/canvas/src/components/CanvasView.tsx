@@ -1771,6 +1771,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
      board covers the edit, so Studio's ⌘Z, Space and the rest are not to act on a film out of sight ── */
   const onKeyDown = (event: KeyboardEvent) => {
     if (!shown || !fitted) return;
+    /* not under a page drawn over the editor (the Community, the library: the editor is inert then) */
+    if (rootRef.current?.closest('[inert]')) return;
     const target = event.target as HTMLElement;
     if (target !== document.body && !rootRef.current?.contains(target)) return;
     /* a menu open has the keys (its Escape closes it, and only it); a dialog over the board has them all (its own undo) */

@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { hash } from 'openfilm/kernel/media-tools';
 
 /* the openfilm package's version: a render of another OpenFilm starts again clean */
@@ -48,7 +49,7 @@ export function chunksOf(f0, f1, fps, least = 1) {
 }
 
 /** A render's settings as kept with its chunks, with the OpenFilm that drew them (another may draw differently). @param {Record<string, unknown>} settings */
-export const settingsOf = (settings) => JSON.stringify({ openfilm: VERSION, ...settings });
+export const settingsOf = (settings) => JSON.stringify({ openfilm: VERSION, ...settings, ...(HEADLESS_RASTER_VERSION ? { raster: HEADLESS_RASTER_VERSION } : {}) });
 
 /** The folder a render of `out` keeps its chunks in, beside the project's other renders. @param {string} renderDir @param {string} out */
 export const chunkFolder = (renderDir, out) => join(renderDir, `.chunks-${hash(Buffer.from(resolve(out)))}`);
@@ -84,14 +85,16 @@ function ownerOf(folder) {
 const HELD = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY']);
 
 /**
- * Remove `path` once it is let go: an encoder ended with its browser keeps its file for a moment on Windows.
- * @param {string} path @param {import('node:fs').RmOptions} options
- * @param {{ rm?: typeof rmSync, limit?: number, every?: number }} [wait] how long and how often, in ms
+ * `act` done once the files it works on are let go: on Windows another program can hold a file a moment after it is
+ * written (an encoder ended with its browser, a virus scanner, the search indexer, a program backing the folder up), and
+ * removing it, or renaming it or onto it, is refused meanwhile (EBUSY, EPERM, EACCES). Tried again for `limit` ms.
+ * @template T @param {() => T} act @param {{ limit?: number, every?: number }} [wait] how long and how often, in ms
+ * @returns {Promise<T>}
  */
-export async function removeLetGo(path, options, { rm = rmSync, limit = 10_000, every = 100 } = {}) {
+export async function whileHeld(act, { limit = 10_000, every = 100 } = {}) {
   const until = Date.now() + limit;
   for (;;) {
-    try { return rm(path, options); }
+    try { return act(); }
     catch (e) {
       if (!HELD.has(/** @type {{ code?: string }} */ (e).code ?? '') || Date.now() >= until) throw e;
       await new Promise((resolve) => setTimeout(resolve, every));
@@ -99,10 +102,13 @@ export async function removeLetGo(path, options, { rm = rmSync, limit = 10_000, 
   }
 }
 
-/** Write `data` to `file` whole: beside it first, then renamed onto it. @param {string} file @param {string} data */
-function writeWhole(file, data) {
-  writeFileSync(`${file}.new`, data);
-  renameSync(`${file}.new`, file);
+/**
+ * Remove `path` once it is let go (whileHeld).
+ * @param {string} path @param {import('node:fs').RmOptions} options
+ * @param {{ rm?: typeof rmSync, limit?: number, every?: number }} [wait] how long and how often, in ms
+ */
+export async function removeLetGo(path, options, { rm = rmSync, limit, every } = {}) {
+  return whileHeld(() => rm(path, options), { limit, every });
 }
 
 /**
@@ -135,9 +141,16 @@ export function sweep(renderDir, now = Date.now()) {
  * far, then renames a chunk drawn whole into place. `close(ok)`: a render that ended (or was cancelled) removes the
  * folder, one that stopped on its own keeps its whole chunks. When another render of the same file is drawing (`private`), this one draws in a
  * folder of its own, removed however it ends.
+ *
+ * Keeping chunks never stops a render: on Windows another program can hold the folder's files for a while (a virus
+ * scanner, the search indexer, a program backing the folder up), and a rename refused for longer than `wait` leaves the
+ * chunk where it was drawn, used from there, and the render goes on keeping nothing for a later one (2026-11-30: a
+ * 剪映 draft's every export failed with "EBUSY: resource busy or locked, rename … resume.json.new -> … resume.json").
  * @param {string} renderDir @param {string} out @param {string} ext the chunks' container (`.mp4`)
+ * @param {{ rename?: (from: string, to: string) => void, wait?: { limit?: number, every?: number } }} [o] the rename
+ *   (for tests), and how long and how often a held file is tried again
  */
-export function chunkStore(renderDir, out, ext) {
+export function chunkStore(renderDir, out, ext, { rename = renameSync, wait } = {}) {
   sweep(renderDir);
   const shared = chunkFolder(renderDir, out);
   const busy = ownerOf(shared) !== null;
@@ -155,11 +168,33 @@ export function chunkStore(renderDir, out, ext) {
   /** @type {Record<string, string>} */
   let files = manifest?.files ?? {};
   let settings = '';
+  /* the manifest could not be written: what this render draws is not kept for a later one, which could not know
+     what it was drawn from */
+  let unkept = false;
+  /** @type {Map<string, string>} chunks drawn whole but left under the name they were drawn under (a program held them) */
+  const left = new Map();
   const name = (/** @type {{ a: number, b: number }} */ c) => `chunk-${c.a}-${c.b}${ext}`;
-  const save = () => { if (!busy) writeWhole(join(folder, MANIFEST), JSON.stringify({ settings, files })); };
+  const drawing = (/** @type {{ a: number, b: number }} */ c) => join(folder, `drawing-${c.a}-${c.b}${ext}`);
+  /** The manifest written whole (beside its name, then renamed onto it), one write after another. */
+  let saving = Promise.resolve();
+  const save = () => {
+    saving = saving.then(async () => {
+      if (busy || unkept) return;
+      const file = join(folder, MANIFEST);
+      try {
+        await whileHeld(() => writeFileSync(`${file}.new`, JSON.stringify({ settings, files })), wait);
+        await whileHeld(() => rename(`${file}.new`, file), wait);
+      } catch {
+        unkept = true;
+        /* none left to be read as this render's: the chunks already in place were drawn from what it said */
+        for (const gone of [`${file}.new`, file]) try { rmSync(gone, { force: true }); } catch { /* still held */ }
+      }
+    });
+    return saving;
+  };
   /** Everything in the folder but who owns it. */
   const empty = async () => {
-    for (const entry of readdirSync(folder)) if (entry !== OWNER) await removeLetGo(join(folder, entry), { recursive: true, force: true });
+    for (const entry of readdirSync(folder)) if (entry !== OWNER) await removeLetGo(join(folder, entry), { recursive: true, force: true }, wait);
   };
 
   return {
@@ -170,24 +205,30 @@ export function chunkStore(renderDir, out, ext) {
     async start(next) {
       if (next !== manifest?.settings || busy) { await empty(); files = {}; }
       /* a chunk cut off as it was drawn (the process ended): drawn again */
-      else for (const entry of readdirSync(folder)) if (entry.startsWith('drawing-')) await removeLetGo(join(folder, entry), { force: true });
+      else for (const entry of readdirSync(folder)) if (entry.startsWith('drawing-')) await removeLetGo(join(folder, entry), { force: true }, wait);
       manifest = null;
       settings = next;
-      save();
+      await save();
     },
     /** @param {{ a: number, b: number }} c */
     done: (c) => existsSync(join(folder, name(c))),
     /** @param {{ a: number, b: number }} c */
-    file: (c) => join(folder, name(c)),
-    /** @param {{ a: number, b: number }} c */
-    drawing: (c) => join(folder, `drawing-${c.a}-${c.b}${ext}`),
+    file: (c) => left.get(name(c)) ?? join(folder, name(c)),
+    drawing,
     /** @param {{ a: number, b: number }} c @param {Map<string, string>} used */
-    finished(c, used) {
+    async finished(c, used) {
       /* the files it was drawn from first, then the chunk: a process ending between the two leaves no chunk whose
-         files are not known */
-      for (const [file, was] of used) files[file] ??= was;
-      save();
-      renameSync(join(folder, `drawing-${c.a}-${c.b}${ext}`), join(folder, name(c)));
+         files are not known. The manifest is written again only for a file it did not name yet (most chunks use the
+         files the first ones did), and waited for either way: one being written may be the one naming this chunk's */
+      let more = false;
+      for (const [file, was] of used) if (!Object.hasOwn(files, file)) { files[file] = was; more = true; }
+      if (more) save();
+      await saving;
+      const from = drawing(c);
+      if (!unkept) {
+        try { await whileHeld(() => rename(from, join(folder, name(c))), wait); return; } catch { /* still held: used where it is */ }
+      }
+      left.set(name(c), from);
     },
     /** @param {boolean} ok */
     close(ok) {
@@ -195,7 +236,7 @@ export function chunkStore(renderDir, out, ext) {
       /* what is left behind is never told in place of how the render ended: Windows lets go of a file a moment after
          ffmpeg exits, and later still after one that failed */
       try {
-        if (ok || busy) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+        if (ok || busy || unkept) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
         else {
           for (const entry of readdirSync(folder)) if (entry.startsWith('drawing-')) rmSync(join(folder, entry), { recursive: true, force: true, maxRetries: 5 });
           rmSync(join(folder, OWNER), { force: true });

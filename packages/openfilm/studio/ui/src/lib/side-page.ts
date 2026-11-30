@@ -17,3 +17,16 @@ export function setSidePageHost(node: HTMLElement | null): void {
 export function useSidePageHost(): HTMLElement | null {
   return React.useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => host);
 }
+
+/* whether a page is shown over the editor now (DesktopHeader says): the editor under it is inert, so a workbench's
+   keys (Cut's Space, its speed, its delete) never act on what is hidden under the Community or the library */
+let shown = false;
+const shownListeners = new Set<() => void>();
+export function setSidePageShown(on: boolean): void {
+  if (on === shown) return;
+  shown = on;
+  for (const listener of shownListeners) listener();
+}
+export function useSidePageShown(): boolean {
+  return React.useSyncExternalStore((listener) => { shownListeners.add(listener); return () => { shownListeners.delete(listener); }; }, () => shown);
+}

@@ -11,9 +11,10 @@
  *
  * Reads no Studio module, so the command can use it.
  */
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statfsSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { isProjectFolder } from './project-folder.mjs';
 
 /** Studio's own home (its settings and keys, not the person's work): OPENFILM_HOME, else ~/.openfilm. */
@@ -53,24 +54,114 @@ export function setSharedPrefs(patch, home = sharedHome()) {
   renameSync(`${at}.${process.pid}.tmp`, at);
 }
 
-/** Where new projects go unless the person chose: OPENFILM_LIBRARY, else ~/Movies/OpenFilm/Projects on macOS, ~/Videos/OpenFilm/Projects elsewhere. */
-export const libraryDefault = () => process.env.OPENFILM_LIBRARY
-  || join(homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos', 'OpenFilm', 'Projects');
+/**
+ * A registry export's (`reg export`) text values by name, in its first key (not its subkeys): a REG_SZ value
+ * ("D:\\Videos") as it is, a REG_EXPAND_SZ one (hex(2): its UTF-16 bytes) as written (`%USERPROFILE%` not expanded).
+ * @param {string} text
+ */
+export function parseRegExport(text) {
+  /** @type {Record<string, string>} */
+  const values = {};
+  let keys = 0;
+  for (const line of String(text ?? '').replace(/^\uFEFF/, '').replace(/\\\r?\n\s*/g, '').split(/\r?\n/)) {
+    if (line.startsWith('[') && ++keys > 1) break;
+    const m = /^"((?:[^"\\]|\\.)*)"=(?:"((?:[^"\\]|\\.)*)"|hex\(2\):([0-9a-f,]*))\s*$/i.exec(line);
+    if (!m) continue;
+    const unescape = (/** @type {string} */ t) => t.replace(/\\(.)/g, '$1');
+    values[unescape(m[1])] = m[2] !== undefined ? unescape(m[2])
+      : Buffer.from(m[3].split(',').filter(Boolean).map((b) => parseInt(b, 16))).toString('utf16le').replace(/\0+$/, '');
+  }
+  return values;
+}
+
+/**
+ * A registry key's text values (Windows), or null when it cannot be read. Exported to a file, which reg writes in
+ * UTF-16 whatever the console's code page (GBK on a Chinese Windows, where `reg query` garbles a folder named in
+ * Chinese), and without changing that code page in the person's own terminal. @param {string} key
+ */
+export function regValues(key) {
+  let dir;
+  try {
+    dir = mkdtempSync(join(tmpdir(), 'openfilm-reg-'));
+    const file = join(dir, 'key.reg');
+    execFileSync(win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['export', key, file, '/y'], { stdio: 'ignore', timeout: 10_000, windowsHide: true });
+    return parseRegExport(readFileSync(file, 'utf16le'));
+  } catch {
+    return null;
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer';
+/** @type {Map<string, Record<string, string> | null>} */
+const shellFolders = new Map();
+/** Explorer's `User Shell Folders` or `Shell Folders`, read once. @param {string} key */
+const readShellFolders = (key) => {
+  if (!shellFolders.has(key)) shellFolders.set(key, regValues(`${SHELL_FOLDERS}\\${key}`));
+  return shellFolders.get(key) ?? null;
+};
+
+/**
+ * One of the person's folders Windows lets them move (its Properties › Location: Videos onto another disk; OneDrive's
+ * backup moves the Desktop into OneDrive), where Windows keeps it: Explorer's `User Shell Folders` (its `%USERPROFILE%`
+ * and other variables expanded), else its `Shell Folders`, else the folder of that name in the home folder.
+ * `read` and `env` are for tests.
+ * @param {'My Video' | 'Desktop'} name
+ * @param {{ read?: (key: string) => Record<string, string> | null, env?: NodeJS.ProcessEnv, home?: string }} [o]
+ */
+export function windowsFolder(name, { read = readShellFolders, env = process.env, home = homedir() } = {}) {
+  const vars = new Map(Object.entries(env).map(([k, v]) => [k.toLowerCase(), v]));
+  for (const key of ['User Shell Folders', 'Shell Folders']) {
+    const raw = Object.entries(read(key) ?? {}).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
+    const path = raw?.replace(/%([^%]+)%/g, (all, v) => vars.get(v.toLowerCase()) ?? all);
+    /* a disk's folder (D:\Videos, F:\) or a network one (\\server\share\Videos), every variable known */
+    if (path && /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(path) && !path.includes('%')) return win32.normalize(path);
+  }
+  return win32.join(home, name === 'My Video' ? 'Videos' : 'Desktop');
+}
+
+/** Whether an OpenFilm folder holds the person's work: something in its Projects, Saved or Skills. @param {string} folder */
+const holdsWork = (folder) => ['Projects', 'Saved', 'Skills'].some((name) => {
+  try { return readdirSync(join(folder, name)).some((entry) => !entry.startsWith('.')); } catch { return false; }
+});
+
+/**
+ * The person's videos folder, where OpenFilm keeps its folder: ~/Movies on macOS; on Windows the Videos folder where
+ * Windows keeps it (windowsFolder). OpenFilm 0.5.1 and before took %USERPROFILE%\Videos whatever Windows said: work
+ * already in an OpenFilm folder there stays found there, until the person moves it in Settings. ~/Videos elsewhere.
+ * @param {{ platform?: string, home?: string, windows?: () => string }} [o] for tests
+ */
+export function videosFolder({ platform = process.platform, home = homedir(), windows = () => windowsFolder('My Video') } = {}) {
+  if (platform === 'darwin') return join(home, 'Movies');
+  if (platform !== 'win32') return join(home, 'Videos');
+  const earlier = join(home, 'Videos');
+  return holdsWork(join(earlier, 'OpenFilm')) ? earlier : windows();
+}
+
+/** Where new projects go unless the person chose: OPENFILM_LIBRARY, else OpenFilm/Projects in the videos folder (~/Movies on macOS). */
+export const libraryDefault = () => process.env.OPENFILM_LIBRARY || join(videosFolder(), 'OpenFilm', 'Projects');
 
 /**
  * Where exports go unless a folder is picked when exporting: OPENFILM_EXPORTS, else `exports` in OPENFILM_HOME when
  * that is set (a Studio kept apart, for work on OpenFilm itself, leaves nothing in the person's own folder), else the
- * Desktop.
+ * Desktop (on Windows where Windows keeps it, as the desktop app's own `app.getPath('desktop')`).
  */
 export const exportsDefault = () => process.env.OPENFILM_EXPORTS
   || (process.env.OPENFILM_HOME ? join(process.env.OPENFILM_HOME, 'exports') : '')
-  || join(homedir(), 'Desktop');
+  || (process.platform === 'win32' ? windowsFolder('Desktop') : join(homedir(), 'Desktop'));
 
 const savedDefault = () => join(dirname(libraryDefault()), 'Saved');
 
-/** Where Saved goes with the selected projects folder. Keep the original layout at the default. */
+/**
+ * Where Saved goes with the projects folder chosen: beside it in OpenFilm's own layout (a folder named Projects:
+ * E:\OpenFilm\Projects keeps it in E:\OpenFilm\Saved, as the default does), inside any other folder (D:\Films keeps it
+ * in D:\Films\Saved: nothing is made in a folder above the one the person chose).
+ */
 export function savedTarget(projects = chosenFolder('projectsFolder')) {
-  return process.env.OPENFILM_SAVED || (projects && relative(libraryDefault(), projects) ? join(projects, 'Saved') : savedDefault());
+  if (process.env.OPENFILM_SAVED) return process.env.OPENFILM_SAVED;
+  if (!projects || !relative(libraryDefault(), projects)) return savedDefault();
+  return basename(projects).toLowerCase() === 'projects' ? join(dirname(projects), 'Saved') : join(projects, 'Saved');
 }
 
 /** The active library stays readable at its original location until the move finishes. */

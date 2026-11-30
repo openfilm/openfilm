@@ -20,6 +20,7 @@ import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
+import { renameProjectError } from '@/lib/rename-error';
 import { useCollapsedSidebarSections, useOpenProjects } from '@/lib/sidebar-state';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -43,6 +44,15 @@ const NEW_CHAT = 'new-chat';
 /** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
     moves the list under the pointer */
 const SCROLL_KEY = 'openfilm.sidebar.scroll';
+/** the projects as the list last read them, shown at once as the app opens, until Studio says them again: only the open
+    tabs' projects were there at first, the others a few seconds later, as Studio started (2026-11-30, a report) */
+const LIST_KEY = 'openfilm.sidebar.projects';
+const keptProjects = (): Project[] => {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(LIST_KEY) ?? 'null');
+    return Array.isArray(kept) ? kept.filter((p): p is Project => typeof p?.id === 'string' && typeof p?.name === 'string') : [];
+  } catch { return []; }
+};
 
 /**
  * How many times this page was shown again (another tab's page was in front meanwhile): what the sidebar read then
@@ -220,7 +230,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
 }) {
   const t = useT();
   const { tabs, self } = useHostTabs();
-  const [projects, setProjects] = React.useState<Project[]>([]);
+  const [projects, setProjects] = React.useState<Project[]>(keptProjects);
   const [failed, setFailed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
@@ -248,6 +258,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [load, tabProjects, shownAgain]);
+  /* kept as it is now (read, renamed, taken off), for the next time the app opens */
+  React.useEffect(() => { try { localStorage.setItem(LIST_KEY, JSON.stringify(projects)); } catch { /* shown when read, then */ } }, [projects]);
   /* the tree scrolled as the other pages' are (SCROLL_KEY): told by the one in front, taken up by the others */
   const tree = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -280,7 +292,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   }, []);
   React.useEffect(() => {
     if (!error) return;
-    const timer = setTimeout(() => setError(null), 4000);
+    /* a longer one (why a rename was refused, and what to do) stays long enough to be read */
+    const timer = setTimeout(() => setError(null), Math.max(4000, error.length * 70));
     return () => clearTimeout(timer);
   }, [error]);
   const leave = () => onPage(null);
@@ -311,8 +324,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     try {
       const project = await onRename(id, name);
       setProjects(list => list.map(item => (item.id === id ? project : item)));
-    } catch {
-      setError(t('desktopNavigation.renameFailed'));
+    } catch (e) {
+      /* why, as every other place that renames a project says it (an agent or an export at work, Windows holding the folder) */
+      setError(renameProjectError(e, name, t));
     }
   };
   /* off this list (the sidebar's only: the projects list keeps it), its tab closed; the project shown here too: its page

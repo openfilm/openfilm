@@ -128,7 +128,7 @@ export interface StudioHost {
   serve?: (studio: StudioReferences) => void;
   /** The desktop composer's model picker and the options to use for the next canvas writing request. */
   canvasWriting?: {
-    Picker: React.ComponentType<{ triggerClassName?: string; isolated?: boolean; onSelection?: (model: HostWritingModel | null) => void }>;
+    Picker: React.ComponentType<{ triggerClassName?: string; isolated?: boolean; onSelection?: (model: HostWritingModel | null) => void; initial?: HostWritingModel | null }>;
     selection: () => HostWritingModel | null;
   };
   /**
@@ -419,6 +419,9 @@ export interface HostAgent {
   account?: HostAgentAccount;
   /** It signs out with its own command, so the app can switch its account (`agents.switchAccount`); else that is done in the agent itself. */
   signOut?: boolean;
+  /** Without a sign-out command, it switches in a session of its own, which the app opens in Terminal: the command that
+      signs out there (`/logout`). */
+  switchIn?: string;
   /** The own key's models, each set up on its own; the first is the one a conversation starts on. */
   byok?: { models: HostOwnModel[] };
   openfilm?: { order: string[]; hidden: string[]; defaultOrder: string[]; model?: string; models: HostOpenFilmModel[] };

@@ -94,3 +94,36 @@ test('Premiere XML writes a mono-only lane with one source channel', () => {
   assert.equal(clip.source, 1);
   assert.deepEqual(clip.frames, [25, 50, 0, 25]);
 });
+
+test('Premiere XML keeps footage drawn with its look editable: its original under the drawing, switched off, its sound linked to it', () => {
+  /* a look Premiere cannot hold (a CSS filter), at twice the speed: drawn for its cut, and the footage itself under it */
+  const styled = { ...camera, id: 'graded', speed: 2, styled: true };
+  const ownSound = { ...sound('graded', 'footage', 2, 1), src: camera.src, path: camera.path, from: 2, to: 6, speed: 2, picture: 'graded', facts: camera.facts };
+  const timeline = planNleTimeline({ stage: { w: 160, h: 90 }, duration: 5, pictures: [styled], sounds: [ownSound] },
+    { title: 'Premiere originals', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media', footage: 'auto', originals: true });
+  assert.deepEqual(timeline.video.map((t) => [t.name, t.enabled]), [['Track 1 original', false], ['Track 1', true]], 'the original under the drawing, switched off');
+  const [plate] = timeline.video[0].clips;
+  const [drawn] = timeline.video[1].clips;
+  const fileOf = (clip) => timeline.files.find((f) => f.id === clip.fileId);
+  assert.equal(fileOf(drawn).job.kind, 'render');
+  assert.deepEqual(fileOf(plate).job, { kind: 'copy', from: camera.path }, 'the footage as it is, never drawn again');
+  assert.equal(fileOf(plate).durationFrames, 200, 'all of it: handles to trim into');
+  assert.deepEqual([plate.start, plate.end, plate.in, plate.out, plate.speed, plate.enabled], [25, 75, 50, 150, 2, true], 'the same cut and speed as the film');
+  assert.deepEqual([drawn.start, drawn.end], [plate.start, plate.end]);
+  const [heard] = timeline.audio.flatMap((t) => t.clips);
+  assert.equal(heard.fileId, plate.fileId);
+  assert.ok(plate.linkGroup && heard.linkGroup === plate.linkGroup, 'its sound moves and trims with the original');
+  /* in the XML: V1 the original (its own file, all of it, switched off), V2 the drawing over it */
+  const video = xml => xml.slice(xml.indexOf('<video>'), xml.indexOf('</video>\n      <audio>'));
+  const tracks = [...video(xmemlDocument(timeline)).matchAll(/<track>([\s\S]*?)<\/track>/g)].map(([, body]) => ({
+    file: /<pathurl>[^<]*\/([^/<]+)<\/pathurl>/.exec(body)?.[1], on: /<\/clipitem>\s*<enabled>(\w+)<\/enabled>/.exec(body)?.[1] }));
+  assert.deepEqual(tracks, [{ file: 'camera.mov', on: 'FALSE' }, { file: 'graded.mov', on: 'TRUE' }]);
+
+  /* without it (a 剪映 draft, Final Cut Pro), and for footage drawn with no look of its own, as before */
+  const before = planNleTimeline({ stage: { w: 160, h: 90 }, duration: 5, pictures: [styled], sounds: [ownSound] },
+    { title: 'Premiere originals', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media', footage: 'auto' });
+  assert.deepEqual(before.video.map((t) => t.name), ['Track 1']);
+  const plain = planNleTimeline({ stage: { w: 160, h: 90 }, duration: 5, pictures: [{ ...camera }], sounds: [] },
+    { title: 'Premiere originals', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media', footage: 'auto', originals: true });
+  assert.deepEqual(plain.video.map((t) => t.name), ['Track 1'], 'footage with no look is the original already');
+});

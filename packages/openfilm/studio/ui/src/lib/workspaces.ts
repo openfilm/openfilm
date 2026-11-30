@@ -16,6 +16,13 @@ export type BlockEdge = 'left' | 'right' | 'top' | 'bottom' | 'center';
 /** A block as an arrangement has it: shown or not, its edge, and its size (width beside the main block, height above or
  *  below it; null: as its plugin fits it). */
 export interface BlockPlace { open: boolean; edge: BlockEdge; size: number | null }
+/**
+ * The ways an arrangement whose panels keep their places (`fixedLayout`) can be laid out, as 剪映's layouts are: as
+ * declared (`standard`), or for vertical films, the main block (the viewer) as a full-height column on the right or the
+ * left and the other blocks beside it, the timeline under the rest (2026-11-30, a person's "这个布局剪竖屏视频很不方便").
+ */
+export const LAYOUT_SHAPES = ['standard', 'portrait-right', 'portrait-left'] as const;
+export type LayoutShape = typeof LAYOUT_SHAPES[number];
 export interface WorkspaceLayout {
   mode: WorkspaceMode;
   tree: DockNode | null;
@@ -25,6 +32,8 @@ export interface WorkspaceLayout {
   assetsWidth: number; libraryHeight: number; chatWidth: number;
   /** The workbench's blocks, by key: a block's id for its workbench's own, `owner:id` for another workbench's. */
   blocks: Readonly<Record<string, BlockPlace>>;
+  /** A fixed arrangement's shape other than as declared (LAYOUT_SHAPES); its tree is that shape's, resized as dragged. */
+  shape?: Exclude<LayoutShape, 'standard'> | null;
 }
 /**
  * A block an arrangement is made of, as its workbench declares it: `key` as the arrangement names it, the workbench
@@ -75,6 +84,27 @@ export const defaultWorkspace = (spec: ArrangementSpec): WorkspaceLayout => ({
 });
 /** The main block of an arrangement (`center`; the first, when none says so). */
 export const centerOf = (spec: ArrangementSpec): BlockSpec | undefined => spec.blocks.find((b) => b.edge === 'center') ?? spec.blocks[0];
+
+/**
+ * A shape's tree of splits (LAYOUT_SHAPES), from the blocks as declared: the main block a full-height column on its
+ * side, near two fifths of the room, and the rest beside it: the blocks declared beside the main block in a row (those
+ * on its left first, each as wide as declared, the last taking what is left), those above it over the row, those below
+ * it (the timeline) under it, half the height when none says how tall. A hidden block's place is kept, its room given
+ * to the others.
+ */
+export function shapeTree(spec: ArrangementSpec, shape: Exclude<LayoutShape, 'standard'>): DockNode {
+  const center = centerOf(spec);
+  const main: DockNode = { panel: center?.key ?? 'main' };
+  const others = spec.blocks.filter((b) => b !== center);
+  const leaf = (b: BlockSpec): DockNode => ({ panel: b.key });
+  const beside = [...others.filter((b) => b.edge === 'left'), ...others.filter((b) => b.edge === 'right')];
+  let rest: DockNode | null = beside.length ? leaf(beside.at(-1)!) : null;
+  for (const b of beside.slice(0, -1).reverse()) rest = { axis: 'x', ratio: 0.5, first: leaf(b), second: rest!, size: b.size ?? 240, anchor: 'first' };
+  for (const b of others.filter((b) => b.edge === 'top').reverse()) rest = rest ? { axis: 'y', ratio: 0.5, first: leaf(b), second: rest, size: b.size ?? 200, anchor: 'first' } : leaf(b);
+  for (const b of others.filter((b) => b.edge === 'bottom')) rest = rest ? { axis: 'y', ratio: 0.5, first: rest, second: leaf(b), ...(b.size != null ? { size: b.size, anchor: 'second' as const } : {}) } : leaf(b);
+  if (!rest) return main;
+  return shape === 'portrait-right' ? { axis: 'x', ratio: 0.6, first: rest, second: main } : { axis: 'x', ratio: 0.4, first: main, second: rest };
+}
 const bound = (v: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, v)));
 const cleanName = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 40);
 const EDGES: readonly BlockEdge[] = ['left', 'right', 'top', 'bottom', 'center'];
@@ -106,7 +136,9 @@ export function readWorkspaceLayout(value: unknown): WorkspaceLayout | null {
   }
   const tree = d.tree == null ? null : readDockTree(d.tree);
   if (d.tree != null && !tree) return null;
+  const shape = d.shape === 'portrait-right' || d.shape === 'portrait-left' ? d.shape : null;
   return {
+    ...(shape ? { shape } : {}),
     mode: d.mode, tree: tree && withoutPage(tree), assets: d.assets as boolean, chat: d.chat as boolean,
     libraryDock: d.libraryDock as LibraryDock, chatSide: d.chatSide as PanelSide,
     assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound(d.libraryHeight as number, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800),
@@ -135,8 +167,11 @@ export function normalizeLayout(layout: WorkspaceLayout, spec: ArrangementSpec):
           : place.size !== null && (place.size < block.range[0] || place.size > block.range[1]) ? { ...place, size: bound(place.size, block.range[0], block.range[1]) } : place;
     if (next !== previous) (blocks ??= { ...layout.blocks })[block.key] = next;
   }
-  let tree = spec.fixedLayout ? null : layout.tree && withoutPage(layout.tree);
-  if (tree) {
+  /* a fixed arrangement has a tree only for its shape: as it was resized, or the shape's as made (shapeTree) */
+  let tree = spec.fixedLayout
+    ? (layout.shape ? (layout.tree && readDockTree(withoutPage(layout.tree), spec.blocks.map((b) => b.key)) ? layout.tree : shapeTree(spec, layout.shape)) : null)
+    : layout.tree && withoutPage(layout.tree);
+  if (tree && !spec.fixedLayout) {
     const leaves = leavesOf(tree);
     const center = centerOf(spec)?.key;
     for (const key of spec.blocks.map((b) => b.key)) {

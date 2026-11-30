@@ -17,7 +17,12 @@ export interface CommunityComment {
   editedAt: string | null;
   removed: boolean;
   author: { name: string; displayName: string; avatar: string | null };
+  /** its answers, the oldest first, each with theirs (a service of before: one level) */
   replies?: CommunityComment[];
+  /** how many liked it (a service of before says nothing) */
+  likes?: number;
+  /** the pictures it shows under its words, where they are fetched */
+  pictures?: string[];
 }
 
 /** Studio said no: its words, and the service's code (`sign-in`, `profile_required`, `rate_limited` …) */
@@ -117,12 +122,23 @@ export async function setSaved(entry: string, on: boolean): Promise<void> {
 
 export const commentsApi = {
   list: (entry: string) => call<{ comments: CommunityComment[]; count: number }>(`comments?id=${encodeURIComponent(entry)}`),
-  add: async (entry: string, body: string, parent?: string) => {
-    const r = await call<{ comment: CommunityComment }>('comments', 'POST', { id: entry, body, ...(parent ? { parent } : {}) });
+  add: async (entry: string, body: string, parent?: string, pictures: string[] = []) => {
+    const r = await call<{ comment: CommunityComment }>('comments', 'POST', { id: entry, body, ...(parent ? { parent } : {}), ...(pictures.length ? { pictures } : {}) });
     store.counts = { ...store.counts, [entry]: { likes: store.counts[entry]?.likes ?? 0, comments: (store.counts[entry]?.comments ?? 0) + 1 } };
     changed();
     return r.comment;
   },
+  /** a picture for a comment, given to the Community now (made a JPEG first): its SHA-256, which the comment names, and where it is seen */
+  keepPicture: async (file: Blob) => {
+    const res = await fetch('/api/community/comment-pictures', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
+    const body = await res.json().catch(() => ({})) as { picture?: { sha256: string; url: string }; error?: string; code?: string };
+    if (!res.ok || !body.picture) throw new SocialError(String(body.error ?? `Studio answered ${res.status}`), typeof body.code === 'string' ? body.code : null);
+    return body.picture;
+  },
+  /** which of an entry's comments the person liked (none when they are not signed in) */
+  liked: (entry: string) => call<{ liked: string[] }>(`comments/liked?id=${encodeURIComponent(entry)}`).then((r) => r.liked, () => [] as string[]),
+  /** a comment liked or not: liked or not now, and by how many */
+  like: (comment: string, on: boolean) => call<{ liked: boolean; likes: number }>(`comment-likes?comment=${encodeURIComponent(comment)}`, on ? 'PUT' : 'DELETE'),
   remove: async (entry: string, comment: string) => {
     await call(`comments/${encodeURIComponent(comment)}`, 'DELETE');
     store.counts = { ...store.counts, [entry]: { likes: store.counts[entry]?.likes ?? 0, comments: Math.max(0, (store.counts[entry]?.comments ?? 1) - 1) } };

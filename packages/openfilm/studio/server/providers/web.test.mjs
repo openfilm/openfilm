@@ -28,6 +28,18 @@ test('a page\'s text: its article, headings and list items kept, scripts, naviga
   assert.equal(page.text, '# Brass keys\n\nOld keys are heavy.\nVery!\n\n- One\n- Two');
 });
 
+test('a page made to be slow to read (thousands of comments, scripts and titles never closed) is read at once', () => {
+  const started = performance.now();
+  for (const piece of ['<!--', '<script>', '<style>', '<title>']) htmlText(`<body><p>kept</p>${piece.repeat(40_000)}`);
+  assert.ok(performance.now() - started < 2000, `read in ${Math.round(performance.now() - started)} ms`);
+  /* one never closed leaves out the rest of the page, as a browser reads it; what comes before it is kept */
+  assert.equal(htmlText('<body><p>kept</p><script>var a = 1;<p>gone</p></body>').text, 'kept');
+  assert.equal(htmlText('<body><p>a</p><!-- x --><p>b</p><!-- open <p>c</p>').text, 'a\n\nb');
+  /* ended as a browser ends them: a comment at --> or --!>, <!--> and <!---> empty, an end tag whatever follows its name */
+  assert.equal(htmlText('<body><p>a</p><!-- x --!><p>b</p><!--><p>c</p><!---><p>d</p><script>x()</script foo><p>e</p><STYLE>p{}</style\n><p>f</p>').text, 'a\n\nb\n\nc\n\nd\n\ne\n\nf');
+  assert.equal(htmlText('<title>T</title><body>x').title, 'T');
+});
+
 test('the page is read in the character set it says it is in', async () => {
   reading.publicOnly = false;
   try {

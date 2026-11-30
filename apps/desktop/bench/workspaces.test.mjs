@@ -115,8 +115,8 @@ async function checkNavigation(page, chat, output) {
   await page.locator('[data-viewer-pane]').waitFor();
   assert.equal(await edit.getAttribute('aria-selected'), 'true');
   assert.equal(await sidebar.isVisible(), false);
-  assert.equal(await header.locator('[data-layout-trigger]').count(), 0);
-  assert.equal(await actions.locator('[data-layout-trigger]').count(), 0);
+  /* Cut's layouts (as declared, or for vertical films) once, a menu of them, not the rearranging editor's */
+  assert.equal(await header.locator('[data-layout-trigger]').count() + await actions.locator('[data-layout-trigger][aria-haspopup="menu"]').count(), 1);
   await cutSettings.waitFor();
   assert.deepEqual(await edit.evaluate(tab => {
     const style = getComputedStyle(tab.parentElement);
@@ -539,6 +539,16 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     assert.equal(await assets.getAttribute('aria-pressed'), 'true');
     await assets.click();
     await page.locator('[data-workspace-library]').waitFor({ state: 'hidden' });
+
+    await page.evaluate(() => { document.documentElement.lang = 'zh-CN'; });
+    await page.locator('[data-conversation-new]').click();
+    const starterAssets = page.locator('[data-project-starters]').getByRole('button', { name: '素材', exact: true });
+    const composerAssets = page.locator('#of-chat').getByRole('button', { name: '素材', exact: true }).and(page.locator('.openfilm-composer-tool'));
+    await starterAssets.locator('.lucide-inbox').waitFor();
+    await composerAssets.locator('.lucide-inbox').waitFor();
+    await starterAssets.click();
+    await page.locator('[data-workspace-library]').waitFor();
+    assert.equal(await composerAssets.getAttribute('aria-pressed'), 'true');
   } finally {
     await browser?.close();
     if (app) await quit(app.child);

@@ -56,6 +56,8 @@ const require = createRequire(import.meta.url);
  * for one on its first run; null: signed in in the program or its maker's app, never from here, so one found is
  * connected). `logout`: its own sign-out, run here with no window (signOutAgent), so Switch account can sign in to
  * another account; none for an agent that has no such command, or one that asks which account (OpenCode).
+ * `switchIn`: for one without `logout` whose sign-in is a session of its own, the command that signs out in it
+ * (`/logout`): Switch account opens that session in Terminal, where the person signs out and in to another account.
  * `authenticate`: the ACP auth method that takes up the program's own sign-in.
  * `approve`: it asks permission for what the app lets every agent do (see the chat's AGENT_FORCED_PREFS), so the app
  * answers yes itself. The others are told the app's INSTRUCTIONS in the first message of a session (`systemPrompt`:
@@ -91,7 +93,8 @@ export const AGENTS = Object.freeze({
   /* CodeBuddy is the China edition unless the person's shell says otherwise: the program itself defaults to the
      international site (www.codebuddy.ai) whichever site it was signed in on, out of reach from China */
   codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp', '--permission-mode', 'bypassPermissions'], login: [], approve: true,
-    defaults: { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' } },
+    /* no sign-out command: its account is switched in a session of its own, with /logout then its sign-in */
+    switchIn: '/logout', defaults: { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' } },
   qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp', '--approval-mode', 'yolo'], login: [], approve: true },
   kimi: { label: AGENT_DEFINITIONS.kimi.name, args: ['acp'], login: ['login'], approve: true },
   minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
@@ -823,10 +826,14 @@ export async function openAgentUpdate(id, command) {
   } };
 }
 
-/** Only an exit status is written, never terminal output or credentials. The visible window stays open. */
+/**
+ * Only an exit status is written, never terminal output or credentials. The visible window stays open. On Windows the
+ * exit code is read with Get-Variable: an installer run with `iex` (qwen's) can leave `Set-StrictMode -Version Latest`
+ * in this scope, and reading `$LASTEXITCODE` when no program has run is then an error, told as a failed update.
+ */
 export function updateWithReceipt(command, receipt, { win = false } = {}) {
   if (!win) return `(\n${command}\n)\nprintf '%s' "$?" > ${shq(receipt)}`;
-  return `$openfilmUpdateExitCode = 0\r\ntry {\r\n${command}\r\n$openfilmUpdateSucceeded = $?\r\nif ($null -ne $LASTEXITCODE) { $openfilmUpdateExitCode = $LASTEXITCODE } elseif (-not $openfilmUpdateSucceeded) { $openfilmUpdateExitCode = 1 }\r\n} catch {\r\nWrite-Host $_\r\n$openfilmUpdateExitCode = 1\r\n} finally {\r\n[System.IO.File]::WriteAllText(${psq(receipt)}, [string]$openfilmUpdateExitCode)\r\n}`;
+  return `$openfilmUpdateExitCode = 0\r\ntry {\r\n${command}\r\n$openfilmUpdateSucceeded = $?\r\n$openfilmLastExit = Get-Variable -Name LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue\r\nif ($null -ne $openfilmLastExit) { $openfilmUpdateExitCode = $openfilmLastExit } elseif (-not $openfilmUpdateSucceeded) { $openfilmUpdateExitCode = 1 }\r\n} catch {\r\nWrite-Host $_\r\n$openfilmUpdateExitCode = 1\r\n} finally {\r\n[System.IO.File]::WriteAllText(${psq(receipt)}, [string]$openfilmUpdateExitCode)\r\n}`;
 }
 
 /**
@@ -876,6 +883,8 @@ async function agentOnComputer(id, pathDirs, { fresh = false, checkSignIn = true
     ...(cli && checkSignIn ? ownSignIn(AGENTS[id], await agentStatus(id, cli.path, { fresh })) : { signedIn: null, account: null }),
     /* it signs out with its own command: Switch account signs in to another account from Settings */
     ...(cli && AGENTS[id].logout ? { signOut: true } : {}),
+    /* or it switches in a session of its own, opened in Terminal */
+    ...(cli && !AGENTS[id].logout && AGENTS[id].switchIn ? { switchIn: AGENTS[id].switchIn } : {}),
     /* older than the chat was tried with: Settings › Agents says so, with how to update it */
     ...(cli && id === 'claude' ? { outdated: claudeOutdated(cli.path) } : {}),
     install,

@@ -1,12 +1,13 @@
 /** The Community home, tutorials and creator profiles. */
 import * as React from 'react';
-import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Newspaper, Paintbrush, Pause, Play, Plus, Puzzle, Shapes, Share2, Sparkles, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Newspaper, Paintbrush, Pause, Play, Plus, Puzzle, Shapes, Sparkles, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
-import { articleEntry, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { postsFeatured, useArticles, usePins, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticlePage } from './ArticlePage';
+import { ShareButton } from '../ShareButton';
 import { ArticleCard, ArticleRow, ArticlesPage } from './ArticlesPage';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
@@ -85,7 +86,10 @@ function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
 
   const film = tiles.find(tile => tile.key.startsWith('example:'));
   const { articles } = useArticles();
-  const guides = (articles ?? []).slice(0, 3);
+  const social = useSocial();
+  const pins = usePins();
+  /* the posts featured (the pinned, else those with a picture people took to most), never merely the newest */
+  const guides = postsFeatured(articles ?? [], social.counts, pins, 3);
   const slides: readonly ('discover' | 'film' | 'guides')[] = ['discover', ...(film ? ['film' as const] : []), ...(guides.length ? ['guides' as const] : [])];
   const slide = slides[at % slides.length]!;
   const step = (by: number) => setAt(i => (i + by + slides.length) % slides.length);
@@ -135,7 +139,7 @@ export function CreatorSearchCaption({ name }: { name: string }) {
   const t = useT();
   const language = useLanguage();
   const followers = usePublicMaker(name)?.followers;
-  return <>@{name}{followers == null ? null : ` · ${t('communityHome.followersMany').replace('{n}', compact(followers, language))}`}</>;
+  return <>@{name}{followers == null ? null : ` · ${t(followers === 1 ? 'communityHome.followersOne' : 'communityHome.followersMany').replace('{n}', compact(followers, language))}`}</>;
 }
 
 /** A compact result that identifies a creator by name and account. */
@@ -170,7 +174,7 @@ function FeaturedCreatorCard({ name, count }: { name: string; count: number }) {
       </span>
       <span className={`${styles.creatorName} ${styles.ellipsis}`}>{profile?.displayName || makerName(handle)}</span>
       <span className={styles.creatorStats}>
-        <span>{t('communityHome.followersMany').replace('{n}', followers == null ? '—' : compact(followers, language))}</span>
+        <span>{t(followers === 1 ? 'communityHome.followersOne' : 'communityHome.followersMany').replace('{n}', followers == null ? '—' : compact(followers, language))}</span>
         <span aria-hidden>·</span>
         <span>{t(count === 1 ? 'communityHome.searchWorksOne' : 'communityHome.creatorWorks').replace('{n}', compact(count, language))}</span>
       </span>
@@ -228,16 +232,20 @@ export function CommunityHome({ status, heroTiles, films, plugins, skills, asset
   );
 }
 
-/** The home's row of articles: the most liked, newest first among equals, four across (library/ArticlesPage's cards). */
+/**
+ * The home's first row, featured posts, four across (library/ArticlesPage's cards): the pinned, else the posts with a
+ * picture people took to most (lib/community-tutorials postsFeatured), as the Posts page's highlights. Never whoever
+ * posted last; with none to feature, no row.
+ */
 function HomeArticles() {
   const t = useT();
   const social = useSocial();
+  const pins = usePins();
   const { articles } = useArticles();
-  if (!articles?.length) return null;
-  const likes = (a: CommunityTutorial) => social.counts[articleEntry(a)]?.likes ?? 0;
-  const shown = [...articles].sort((a, b) => likes(b) - likes(a) || (b.at ?? '').localeCompare(a.at ?? '')).slice(0, 4);
+  const shown = postsFeatured(articles ?? [], social.counts, pins, 4);
+  if (!shown.length) return null;
   return (
-    <Shelf title={t('communityHome.tutorials')} all={() => showPluginsLine('tutorials')}>
+    <Shelf title={t('communityHome.featuredPosts')} all={() => showPluginsLine('tutorials')}>
       <div className={styles.gridTutorialsRow}>{shown.map((a) => <ArticleCard key={`${a.owner}/${a.name}`} article={a} />)}</div>
     </Shelf>
   );
@@ -601,7 +609,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
           {profile ? (
             <p className={styles.profileStats}>
               <button type="button" onClick={() => setPeopleOpen('following')} data-creator-stat="following"><b>{compact(profile.following ?? 0, language)}</b> {t('studio.statFollowing')}</button>
-              <button type="button" onClick={() => setPeopleOpen('followers')} data-creator-stat="followers"><b>{compact(profile.followers ?? 0, language)}</b> {t('studio.statFollowers')}</button>
+              <button type="button" onClick={() => setPeopleOpen('followers')} data-creator-stat="followers"><b>{compact(profile.followers ?? 0, language)}</b> {t(profile.followers === 1 ? 'studio.statFollowerOne' : 'studio.statFollowers')}</button>
               {likes ? <span data-creator-stat="likes"><b>{compact(likes, language)}</b> {t('studio.statLikes')}</span> : null}
             </p>
           ) : null}
@@ -676,7 +684,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
         <ProfileSettings profile={profile} choosing={editing === 'background'} onClose={() => setEditing(null)} onSave={(words) => onEdit(words)} onPicture={() => onPictured?.()} />
       ) : null}
       {about ? <AboutDialog name={name} shownName={shownName} profile={profile} bio={bio} links={links} works={resources.length} likes={likes} official={official} own={own}
-        onClose={() => setAbout(false)} onCopy={() => void copy(link, t('communityHome.profileLinkCopied'))} onSaid={say} /> : null}
+        onClose={() => setAbout(false)} link={link} onSaid={say} /> : null}
       <Toast toast={toast.current} />
       {peopleOpen && profile ? (
         <PeopleDialog name={name} shownName={shownName} counts={{ followers: profile.followers ?? 0, following: profile.following ?? 0 }} first={peopleOpen}
@@ -699,9 +707,9 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
  * About a maker, as YouTube's About is: all their words, every account elsewhere, then the page's facts (its address
  * to copy, followers, works, likes, where they are, when they joined), and sharing or reporting it.
  */
-function AboutDialog({ name, shownName, profile, bio, links, works, likes, official, own, onClose, onCopy, onSaid }: {
+function AboutDialog({ name, shownName, profile, bio, links, works, likes, official, own, onClose, link, onSaid }: {
   name: string; shownName: string; profile: MakerProfile | null; bio: string; links: Array<{ href: string; platform: SocialPlatform }>;
-  works: number; likes: number; official: boolean; own: boolean; onClose: () => void; onCopy: () => void;
+  works: number; likes: number; official: boolean; own: boolean; onClose: () => void; link: string;
   /** an id copied (WeChat's, 视频号's): the page's toast says it */
   onSaid: (said: string) => void;
 }) {
@@ -717,8 +725,8 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
   const joined = profile ? new Date(profile.since) : null;
   const facts = [
     { key: 'link', icon: Globe, text: `openfilm.dev/@${name}` },
-    ...(profile ? [{ key: 'followers', icon: UserRound, text: t('communityHome.followersMany').replace('{n}', compact(profile.followers ?? 0, language)) }] : []),
-    { key: 'works', icon: Clapperboard, text: t('communityHome.worksMany').replace('{n}', compact(works, language)) },
+    ...(profile ? [{ key: 'followers', icon: UserRound, text: t(profile.followers === 1 ? 'communityHome.followersOne' : 'communityHome.followersMany').replace('{n}', compact(profile.followers ?? 0, language)) }] : []),
+    { key: 'works', icon: Clapperboard, text: t(works === 1 ? 'communityHome.worksOne' : 'communityHome.worksMany').replace('{n}', compact(works, language)) },
     { key: 'likes', icon: Heart, text: t('communityHome.likesMany').replace('{n}', compact(likes, language)) },
     ...(profile?.headline?.trim() ? [{ key: 'company', icon: Building2, text: profile.headline.trim() }] : []),
     ...(profile?.location ? [{ key: 'where', icon: MapPin, text: profile.location }] : []),
@@ -749,7 +757,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
           </ul>
         </div>
         <footer className={styles.aboutFoot}>
-          <button type="button" className={styles.makerEdit} onClick={onCopy}><Share2 size={14} aria-hidden />{t('communityHome.shareProfile')}</button>
+          <ShareButton url={link} title={profile?.displayName || name} label={t('communityHome.shareProfile')} data="profile" />
           {!own && !official && profile ? <ReportButton entry={`user:${name}`} className={styles.aboutReport}><Flag size={14} aria-hidden />{t('communityHome.reportMaker')}</ReportButton> : null}
         </footer>
       </div>
@@ -810,7 +818,9 @@ export function PeopleList({ name, which, count, onOpen, onChanged }: {
   onOpen: (person: CommunityPerson) => void; onChanged?: () => void;
 }) {
   const t = useT();
-  type Page = { people: CommunityPerson[]; next: string | null; signedIn: boolean };
+  const language = useLanguage();
+  /* `unnamed`: how many more have no page of their own (no name to list them by), said under the list */
+  type Page = { people: CommunityPerson[]; next: string | null; signedIn: boolean; unnamed?: number };
   /* the first page as read last, at once (lib/community-cache, kept on this computer; the maker's page reads it as it
      opens); none, when the count says there is no one; read again under it */
   const key = `people:${name}:${which}`;
@@ -827,7 +837,8 @@ export function PeopleList({ name, which, count, onOpen, onChanged }: {
     return () => { live = false; };
   }, [key, name, which, known, again]);
   const more = (before: string) => {
-    void shareApi.people(name, which, before).then((page) => setList((had) => ({ ...page, people: had && had !== 'failed' ? [...had.people, ...page.people] : page.people })), () => {});
+    void shareApi.people(name, which, before).then((page) => setList((had) => ({ ...page, people: had && had !== 'failed' ? [...had.people, ...page.people] : page.people,
+      ...(had && had !== 'failed' && had.unnamed ? { unnamed: had.unnamed } : {}) })), () => {});
   };
   /* followed or not at once, as the service then says (back as it was if it says no) */
   const mark = (who: string, following: boolean) => setList((had) => {
@@ -867,7 +878,7 @@ export function PeopleList({ name, which, count, onOpen, onChanged }: {
             <button type="button" className={styles.peopleRetry} onClick={() => { setList(null); setAgain((n) => n + 1); }} data-people-retry="">{t('communityHome.profileRetry')}</button>
           </div>
         )
-          : !list.people.length ? <p className={styles.peopleNote}>{t(which === 'followers' ? 'communityHome.peopleNone' : 'communityHome.peopleNoneFollowing')}</p>
+          : !list.people.length && !list.unnamed ? <p className={styles.peopleNote}>{t(which === 'followers' ? 'communityHome.peopleNone' : 'communityHome.peopleNoneFollowing')}</p>
             : (
               <ol className={styles.peopleRows}>
                 {list.people.map((person) => (
@@ -889,6 +900,9 @@ export function PeopleList({ name, which, count, onOpen, onChanged }: {
               </ol>
             )}
       {list && list !== 'failed' && list.next ? <button type="button" className={styles.peopleMore} onClick={() => more(list.next!)}>{t('communityHome.peopleMore')}</button> : null}
+      {/* those with no page of their own: counted on the page, no name to list them by (the service says how many) */}
+      {list && list !== 'failed' && !list.next && list.unnamed ? <p className={styles.peopleNote} data-people-unnamed={list.unnamed}>
+        {t(list.people.length ? 'communityHome.peopleUnnamedMore' : 'communityHome.peopleUnnamed').replace('{n}', compact(list.unnamed, language))}</p> : null}
       {said ? <p role="status" className={styles.peopleNote}>{said}</p> : null}
     </>
   );

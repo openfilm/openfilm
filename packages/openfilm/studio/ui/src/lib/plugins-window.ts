@@ -21,17 +21,17 @@ export type PluginsLine = 'mine' | 'featured' |
   /* the person's own profile (made there when they have none); their creator studio (its dashboard, comments and
      followers by `sub`; its works are 'publish') */
   | 'me' | 'studio'
-  /* an article being written (library/ArticleWritePage: Publish ▾ Article); a film being published, by its project (library/FilmPublishPage) */
-  | 'write' | `film-publish:${string}` | `code-publish:${string}`
+  /* an article being written (library/ArticleWritePage: Publish ▾ Article; `write:<owner>/<name>`, a listed one's next
+     version); a film being published, by its project (library/FilmPublishPage) */
+  | 'write' | `write:${string}` | `film-publish:${string}` | `code-publish:${string}`
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers (library/CommunityHome) */
   | 'tutorials' | 'benchmark' | 'creators';
 export interface PluginsWindowState { open: boolean; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }
 
+/** The Community's kinds of plugins. The services and the models on this computer are Settings' (Settings › Services). */
 export const PLUGIN_CATEGORIES = [
   { key: 'editors', title: 'assetDrawer.shelfEditors' },
   { key: 'connectors', title: 'assetDrawer.shelfConnectors' },
-  { key: 'services', title: 'assetDrawer.shelfServices' },
-  { key: 'models', title: 'assetDrawer.shelfModels' },
 ] as const;
 
 /** Where it opens: what the Community puts forward. */

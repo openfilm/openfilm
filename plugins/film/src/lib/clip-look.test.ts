@@ -146,3 +146,14 @@ test('words: the color they are drawn in, and a new one written over a fill of t
   assert.equal(textColorOf(gradient), '#ffffff', 'see-through words (a gradient behind them) show their color');
   assert.deepEqual(textColorCss(gradient, '#a08b63'), { color: '#a08b63', '-webkit-text-fill-color': 'currentcolor' }, 'a color picked fills them');
 });
+
+test('a crop and an opacity made to be slow (long runs of spaces and digits) are read at once, as before', () => {
+  const started = performance.now();
+  assert.equal(cropOf(`inset(${' '.repeat(100_000)}x`), null);
+  assert.equal(cropOf(`inset(round ${' '.repeat(100_000)}x`), null);
+  assert.equal(ownedDeclaration('opacity', `${'0'.repeat(100_000)}x`, () => undefined), false);
+  assert.ok(performance.now() - started < 2000, `read in ${Math.round(performance.now() - started)} ms`);
+  assert.deepEqual(cropOf('inset( 10%  round 8px )'), [10, 10, 10, 10]);
+  assert.deepEqual(cropOf('INSET(10% 5%round 4px)'), [10, 5, 10, 5]);
+  assert.deepEqual(['.5', '0.25', '1', '1.', '1.2.3', ''].map((v) => ownedDeclaration('opacity', v, () => undefined)), [true, true, true, false, false, false]);
+});

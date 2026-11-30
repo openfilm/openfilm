@@ -6,6 +6,7 @@
  * Pure: no React, no DOM, so `node --test` runs it.
  */
 import { animationsOf, withAnimations } from '../../lib/clip-motion.mjs';
+import { braceBlocks } from '../../lib/text-scan.mjs';
 
 export type PresetSlot = 'in' | 'out' | 'loop';
 export const PRESET_SLOTS: readonly PresetSlot[] = ['in', 'out', 'loop'];
@@ -59,21 +60,25 @@ export function takesMotion(block: { kind: string; src?: string | undefined }): 
  * A motion's keyframes made for a small square card showing the clip: lengths of the stage (`vw`, `vh`) as the card's
  * own (a percentage of the picture moved), and blurs scaled by `blur` (a card is a fraction of the stage, so a
  * stage's blur would hardly show).
+ *
+ * As /(-?\d*\.?\d+)v[wh]\b/g → `$1%` would, a run of digits at a time: that expression goes back over a long run from
+ * each of its digits (a preset from someone else can be made to be slow that way). A run ending in a digit before
+ * `vw` or `vh` keeps what comes before its number, so only the unit changes.
  */
 export function cardBody(body: string, blur: number): string {
   return body
-    .replace(/(-?\d*\.?\d+)v[wh]\b/g, '$1%')
-    .replace(/blur\((\d*\.?\d+)px\)/g, (_, n: string) => `blur(${Math.round(Number(n) * blur * 10) / 10}px)`);
+    .replace(/-?[\d.]+(v[wh]\b)?/g, (run: string, unit?: string) => (unit && /\d/.test(run.charAt(run.length - 3)) ? `${run.slice(0, -2)}%` : run))
+    .replace(/blur\((\d+(?:\.\d+)?|\.\d+)px\)/g, (_, n: string) => `blur(${Math.round(Number(n) * blur * 10) / 10}px)`);
 }
 
 /** A keyframes body's frames, by where they are (`from` 0, `to` 100; `0%, 100%` one for each), in order. */
 function framesOf(body: string): [number, string][] {
   const out: [number, string][] = [];
-  for (const m of body.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    for (const sel of m[1]!.split(',')) {
+  for (const [sels, block] of braceBlocks(body, true)) {
+    for (const sel of sels.split(',')) {
       const s = sel.trim();
       const at = s === 'from' ? 0 : s === 'to' ? 100 : Number.parseFloat(s);
-      if (Number.isFinite(at)) out.push([at, m[2]!.trim()]);
+      if (Number.isFinite(at)) out.push([at, block.trim()]);
     }
   }
   return out.sort((a, b) => a[0] - b[0]);

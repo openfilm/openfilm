@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
@@ -95,7 +95,7 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
     assert.equal(store.kept, null);
     await store.start(settings);
     draw(store, c0);
-    store.finished(c0, used);
+    await store.finished(c0, used);
     draw(store, c1); // cut off as it was drawn
     store.close(false);
     assert.deepEqual(readdirSync(store.folder).sort(), ['chunk-0-30.mp4', 'resume.json']);
@@ -106,7 +106,7 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
     await store.start(settings);
     assert.deepEqual([c0, c1, c2].map((c) => store.done(c)), [true, false, false]);
     draw(store, c1);
-    store.finished(c1, used);
+    await store.finished(c1, used);
     store.close(false);
 
     /* a file the chunks were drawn from changed: nothing is used */
@@ -116,7 +116,7 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
     await store.start(settings);
     assert.deepEqual([c0, c1].map((c) => store.done(c)), [false, false]);
     draw(store, c0);
-    store.finished(c0, new Map([[asset, signature(asset)]]));
+    await store.finished(c0, new Map([[asset, signature(asset)]]));
     store.close(false);
 
     /* other settings: nothing is used */
@@ -129,6 +129,31 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
     store.close(true);
     assert.equal(existsSync(store.folder), false);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Windows 不续用修复前渲染的视频分块', { skip: process.platform !== 'win32' }, async () => {
+  const dir = scratch();
+  const renderDir = join(dir, 'render');
+  const out = join(dir, 'film.mp4');
+  const { version } = JSON.parse(readFileSync(new URL(import.meta.resolve('openfilm/package.json')), 'utf8'));
+  const settings = { fps: '30' };
+  const old = JSON.stringify({ openfilm: version, ...settings });
+  const [part] = chunksOf(0, 30, 30);
+  let store = chunkStore(renderDir, out, '.mp4');
+  try {
+    await store.start(old);
+    writeFileSync(store.drawing(part), '旧画面');
+    await store.finished(part, new Map());
+    store.close(false);
+
+    store = chunkStore(renderDir, out, '.mp4');
+    assert.equal(store.kept, old);
+    await store.start(settingsOf(settings));
+    assert.equal(store.done(part), false);
+  } finally {
+    store.close(true);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -221,4 +246,61 @@ test('a held file is tried again until it is let go or the wait ends; any other 
   tries = 0;
   await assert.rejects(removeLetGo('x', {}, { rm: () => { tries++; throw held('EISDIR'); } }), { code: 'EISDIR' });
   assert.equal(tries, 1);
+});
+
+test('a manifest or chunk another program holds (Windows: EBUSY) is waited for, and one held past the wait never stops the render', async () => {
+  const held = (from, to) => Object.assign(new Error(`EBUSY: resource busy or locked, rename '${from}' -> '${to}'`), { code: 'EBUSY' });
+  const dir = scratch();
+  const renderDir = join(dir, 'render');
+  const out = join(dir, 'film.mp4');
+  const asset = join(dir, 'a.png');
+  const draw = (store, c) => writeFileSync(store.drawing(c), `frames ${c.a}`);
+  try {
+    writeFileSync(asset, 'picture');
+    const used = new Map([[asset, signature(asset)]]);
+    const [c0, c1, c2] = chunksOf(0, 90, 30);
+
+    /* held a moment (a virus scanner reading the manifest just written): renamed once let go, the chunks kept */
+    let refusals = 2;
+    let store = chunkStore(renderDir, out, '.mp4', { wait: { every: 1 }, rename: (from, to) => {
+      if (to.endsWith('resume.json') && refusals-- > 0) throw held(from, to);
+      renameSync(from, to);
+    } });
+    await store.start('a');
+    draw(store, c0);
+    await store.finished(c0, used);
+    assert.equal(store.file(c0), join(store.folder, 'chunk-0-30.mp4'));
+    store.close(false);
+    assert.deepEqual(readdirSync(store.folder).sort(), ['chunk-0-30.mp4', 'resume.json']);
+
+    /* held for good, as 2026-11-30's 剪映 drafts: every chunk is still there to join, from where it was drawn, and the
+       render keeps nothing (a later one could not know what its chunks were drawn from) */
+    store = chunkStore(renderDir, out, '.mp4', { wait: { limit: 5, every: 1 }, rename: (from, to) => {
+      if (to.endsWith('resume.json')) throw held(from, to);
+      renameSync(from, to);
+    } });
+    await store.start('b');
+    for (const c of [c0, c1, c2]) {
+      draw(store, c);
+      await store.finished(c, used);
+    }
+    assert.deepEqual([c0, c1, c2].map((c) => readFileSync(store.file(c), 'utf8')), ['frames 0', 'frames 30', 'frames 60']);
+    assert.equal(existsSync(join(store.folder, 'resume.json')), false, 'no manifest left to be resumed from');
+    store.close(false);
+    assert.equal(existsSync(store.folder), false);
+
+    /* a chunk itself held past the wait (a program backing the folder up, reading it): used where it was drawn */
+    store = chunkStore(renderDir, out, '.mp4', { wait: { limit: 5, every: 1 }, rename: (from, to) => {
+      if (to.endsWith('.mp4')) throw held(from, to);
+      renameSync(from, to);
+    } });
+    await store.start('c');
+    draw(store, c0);
+    await store.finished(c0, used);
+    assert.equal(store.file(c0), store.drawing(c0));
+    assert.equal(readFileSync(store.file(c0), 'utf8'), 'frames 0');
+    store.close(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

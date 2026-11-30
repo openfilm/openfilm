@@ -25,6 +25,10 @@
  *     from the file's start, which is the clip's, so editors that count keyframes from either agree).
  *   · Automatic exports keep complete source videos and convert formats that need it. Effects that cannot be
  *     carried over as settings are drawn for the used range; the complete footage is still available.
+ *   · Footage drawn so (`originals`: Premiere Pro and DaVinci Resolve's XML) has its original on a track just under the
+ *     drawing, as a VFX shot sits over its plate: the same cut, speed and place, its handles, its sound linked to it,
+ *     the track switched off. The timeline looks as the film does; the original track switched on (the drawing's off)
+ *     is footage to cut and grade in the editor (2026-11-30: a person found the video re-encoded in Premiere, with nothing to cut it from).
  */
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -57,7 +61,9 @@ import { cssRules } from '../lib/captions.mjs';
  *   2`), copied into the media folder even when the others are linked
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
  * @typedef {{ title: string, fps: number, audio: 'clips' | 'stems', media: 'copy' | 'link', mediaDir: string,
- *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, footage?: 'auto' | 'source' | 'render' }} NlePlanOptions
+ *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, footage?: 'auto' | 'source' | 'render',
+ *   originals?: boolean }} NlePlanOptions
+ *   `originals`: footage drawn with its look also comes as itself, on a track switched off under it (with complete sources kept)
  * @typedef {'png' | 'prores4444'} NleAlpha How a picture with alpha is written, in a MOV (default ProRes 4444)
  * @typedef {{ timebase: number, ntsc: boolean, fps: number }} NleRate
  * @typedef {{ value: string, rate: NleRate }} NleTimecode
@@ -384,7 +390,7 @@ export function planNleTimeline(film, opts) {
   };
 
   /* ── pictures ── */
-  /** @type {{ track: number, start: number, end: number, clip: NleClip }[]} */
+  /** @type {{ track: number, start: number, end: number, clip: NleClip, original?: boolean }[]} */
   const visual = [];
   /** Footage with its original sound, including rendered footage when the draft keeps sound in its video. */
   /** @type {Map<string, { clip: NleClip, file: NleFile, picture: NlePicture }>} */
@@ -418,6 +424,20 @@ export function planNleTimeline(film, opts) {
         ...(full && p.speed !== 1 ? { speed: p.speed } : {}), ...link };
       if (sound) footage.set(p.id, { clip, file, picture: p });
       visual.push({ track: p.track, ...span, clip });
+      /* the footage itself under its drawing, editable, its sound linked to it */
+      if (opts.originals && keepSources && !sound && p.kind === 'video' && !p.reverse && p.facts && p.facts.hasVideo !== false) {
+        const original = sourceFile(p, 'video', toFrame(p.from, rate) + Math.round(len * p.speed));
+        const inFrame = toFrame(p.from, rate);
+        const out = reach(original, inFrame + Math.round(len * p.speed));
+        if (out > inFrame) {
+          const placement = containMotion(p.facts, stage, p.box, { fit: p.fit, position: p.position });
+          /** @type {NleClip} */
+          const plate = { id: clipId(), name: p.id, fileId: original.id, start: span.start, end: span.start + Math.round((out - inFrame) / p.speed), in: inFrame, out,
+            enabled: !p.hidden, ...(p.speed !== 1 ? { speed: p.speed } : {}), ...link, ...(placement.kind === 'motion' ? { motion: placement.motion } : {}) };
+          footage.set(p.id, { clip: plate, file: original, picture: p });
+          visual.push({ track: p.track, start: plate.start, end: plate.end, clip: plate, original: true });
+        }
+      }
     };
     /* a clip with a look of its own (the film's CSS: a crop, round corners) is drawn as the film draws it */
     if (p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || p.faded || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6)) { bake(); continue; }
@@ -443,12 +463,16 @@ export function planNleTimeline(film, opts) {
   /** @type {NleTrack[]} */
   const video = [];
   for (const index of [...new Set(visual.map((v) => v.track))].sort((a, b) => b - a)) {
-    const items = visual.filter((v) => v.track === index).sort((a, b) => a.start - b.start);
-    const lanes = allocateLanes(items);
-    const count = Math.max(0, ...lanes) + 1;
-    for (let lane = 0; lane < count; lane++) {
-      const clips = items.filter((_, i) => lanes[i] === lane).map((v) => v.clip);
-      video.push({ name: `Track ${index + 1}${count > 1 ? ` (${lane + 1})` : ''}`, enabled: clips.some((c) => c.enabled), clips, sourceTrack: index });
+    /* the originals of what was drawn on a track first, under it, switched off */
+    for (const original of [true, false]) {
+      const items = visual.filter((v) => v.track === index && Boolean(v.original) === original).sort((a, b) => a.start - b.start);
+      if (!items.length) continue;
+      const lanes = allocateLanes(items);
+      const count = Math.max(0, ...lanes) + 1;
+      for (let lane = 0; lane < count; lane++) {
+        const clips = items.filter((_, i) => lanes[i] === lane).map((v) => v.clip);
+        video.push({ name: `Track ${index + 1}${original ? ' original' : ''}${count > 1 ? ` (${lane + 1})` : ''}`, enabled: !original && clips.some((c) => c.enabled), clips, sourceTrack: index });
+      }
     }
   }
 

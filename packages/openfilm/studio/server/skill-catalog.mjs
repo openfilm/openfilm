@@ -164,7 +164,8 @@ async function downloadHosted(e, dir, { signal, get }) {
   const res = await get(`${communityService()}/v1/community/skills/${e.owner}/${e.name}`, { signal, headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`OpenFilm's service answered ${res.status} for ${e.owner}/${e.name}.`);
   const served = /** @type {{ skill?: { files?: Array<{ path: string, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
-  for (const file of e.files ?? []) {
+  /** @param {CatalogFile} file */
+  const take = async (file) => {
     const at = served.find((f) => f.path === file.path && f.sha256 === file.sha256)?.url;
     if (typeof at !== 'string' || !/^https?:\/\//.test(at)) throw new Error(`${file.path} is not served.`);
     const got = await get(at, { signal });
@@ -174,8 +175,23 @@ async function downloadHosted(e, dir, { signal, get }) {
     const parts = file.path.split('/');
     await mkdir(join(dir, ...parts.slice(0, -1)), { recursive: true });
     await writeFile(join(dir, ...parts), bytes);
-  }
+  };
+  /* a few at a time: a plugin of many files, one after another, ran past Discover's whole time on a slow connection
+     and was left out until it was read again; the first that fails stops the rest from starting, and every one under
+     way ends before this does, so nothing is written into the folder after it is let go */
+  const queue = [...(e.files ?? [])];
+  /** @type {unknown} */
+  let failed = null;
+  const worker = async () => {
+    for (let file = queue.shift(); file && !failed; file = queue.shift()) {
+      try { await take(file); } catch (error) { failed ??= error; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(HOSTED_AT_ONCE, queue.length) }, worker));
+  if (failed) throw failed;
 }
+/** how many of a hosted skill's files are downloaded at once */
+const HOSTED_AT_ONCE = 4;
 
 /**
  * Other community indexes the person added (as Blender's third-party repositories are): read after OpenFilm's own,

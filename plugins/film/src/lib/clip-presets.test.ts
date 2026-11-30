@@ -108,3 +108,13 @@ test('the pack an inspector puts back: one not in the library, OpenFilm\'s first
   assert.equal(packToAdd(items, (i) => Boolean(i.by)), null);
   assert.equal(packToAdd([{ group: 'in', by: undefined }], () => false), null);
 });
+
+test('a preset made to be slow (long runs of digits, a body with no braces) shows on its card at once, as before', () => {
+  const started = performance.now();
+  assert.equal(cardBody('0'.repeat(100_000), 1).length, 100_000);
+  assert.equal(cardBody(`blur(${'0'.repeat(100_000)}`, 1).length, 100_005);
+  const slow = { name: 'motion-out-slow', body: 'z'.repeat(100_000), secs: 0.5, ease: 'ease-in' };
+  assert.equal(typeof cutCardKeyframes(slow, slow, 1), 'string');
+  assert.ok(performance.now() - started < 2000, `read in ${Math.round(performance.now() - started)} ms`);
+  assert.equal(cardBody('translate: -12.5vw 1.5.5vh; x: 5.vw; y: 3vwide; filter: blur(.5px)', 2), 'translate: -12.5% 1.5.5%; x: 5.vw; y: 3vwide; filter: blur(1px)');
+});

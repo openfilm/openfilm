@@ -1,0 +1,104 @@
+/* A post's comments (library/PostComments), as Reddit's threads: the conversation's pill and box, Sort by, then each
+   comment a grid (its picture and who over its thread line and its words), its answers under its words, each joined to
+   the line by a curve; the line goes on past an answer only while another follows. Pictures 28 (answers 24), a gap of
+   8, words 14/21, actions 12 on pills 30 high. In the window's own shades. */
+
+.section { margin-top: 24px; scroll-margin-top: 24px; }
+
+/* ---- the conversation: a pill until pressed, then the box */
+.join { display: flex; align-items: center; width: 100%; height: 42px; padding: 0 18px; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); color: var(--text-faint); font-size: 14px; text-align: left; transition: box-shadow .15s ease, color .15s ease; }
+.join:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 34%, transparent); color: var(--text-muted); }
+.box { display: flex; flex-direction: column; margin-top: 8px; padding: 10px 14px 8px; border-radius: 20px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); transition: box-shadow .15s ease; }
+.section > .box { margin-top: 0; }
+.box:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
+.box textarea { min-height: 63px; width: 100%; resize: vertical; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 21px; outline: none; }
+.box textarea::placeholder { color: var(--text-faint); }
+.boxFoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.ghost, .send { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.ghost { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.ghost:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.send { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.send:hover:not(:disabled) { opacity: .9; }
+.send:disabled { opacity: .4; }
+.error { margin: 8px 0 0; color: var(--warn); font-size: 13px; }
+
+/* ---- Sort by, and how many */
+.bar { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.sort { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin-left: -10px; padding: 0 10px; border-radius: 999px; color: var(--text-faint); font-size: 12.5px; }
+.sort b { color: var(--text); font-weight: 650; }
+.sort:hover { background: var(--bg-hover); }
+.count { margin-left: auto; color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+.threads { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; }
+.none { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 16px 20px; color: var(--text-faint); text-align: center; }
+.none b { margin-top: 4px; color: var(--text); font-size: 15px; font-weight: 650; }
+.none span { font-size: 13px; }
+
+/* ---- a comment: its picture and who in the first row; its line and words in the second; its answers in the third */
+.comment { --pic: 28px; --half: 14px; display: grid; grid-template-columns: var(--pic) minmax(0, 1fr); column-gap: 8px; min-width: 0; }
+.comment:not([data-depth='0']) { --pic: 24px; --half: 12px; }
+.picture { grid-column: 1; grid-row: 1; width: var(--pic); height: var(--pic); overflow: hidden; border-radius: 50%; }
+.picture img { width: 100%; height: 100%; object-fit: cover; }
+.gone { display: block; width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.meta { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; min-height: var(--pic); color: var(--text-faint); font-size: 12px; }
+.name { color: var(--text); font-size: 12.5px; font-weight: 650; }
+.name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.removedName { color: var(--text-faint); font-style: italic; }
+.op { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 11px; font-weight: 700; }
+.foldCount { color: var(--text-muted); font-weight: 600; }
+
+/* its thread line: under its picture, the length of its words; pressed, it folds the comment */
+.line { grid-column: 1; grid-row: 2; position: relative; justify-self: center; width: 16px; min-height: 8px; cursor: pointer; }
+.line::before { content: ''; position: absolute; top: 4px; bottom: 0; left: 50%; width: 1px; transform: translateX(-50%); background: var(--thread, color-mix(in srgb, var(--text) 18%, transparent)); transition: background .12s ease, width .12s ease; }
+.comment:not(:has(> .replies)) > .line::before { display: none; }
+.line:hover::before, .line:focus-visible::before { width: 2px; background: color-mix(in srgb, var(--text) 55%, transparent); }
+.line:focus-visible { outline: none; }
+
+.content { grid-column: 2; grid-row: 2; min-width: 0; padding-bottom: 2px; }
+.body { margin: 2px 0 0; overflow-wrap: anywhere; }
+/* its words as they read (Markdown, no HTML): the article's way of showing them, at a comment's size */
+.body [data-article-body] { max-width: none; color: var(--text); font-size: 14px; line-height: 21px; }
+.body [data-article-body] > * + * { margin-top: 6px; }
+.body [data-article-body] :is(h2, h3, h4) { margin-top: 10px; font-size: 15px; line-height: 21px; }
+.body [data-article-body] ul, .body [data-article-body] ol { padding-left: 20px; }
+.body [data-article-body] blockquote { margin: 0; padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--text) 25%, transparent); color: var(--text-muted); }
+/* its pictures under its words: one wide, two or more two across */
+.pictures { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 6px; margin-top: 8px; }
+.pictures[data-count='1'] { grid-template-columns: minmax(0, 320px); }
+.pictures button { position: relative; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: inset 0 0 0 1px var(--border); aspect-ratio: 4 / 3; }
+.pictures[data-count='1'] button { aspect-ratio: auto; max-height: 260px; }
+.pictures img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .3s ease; }
+.pictures[data-count='1'] img { height: auto; max-height: 260px; object-fit: contain; }
+.pictures button:hover img { transform: scale(1.02); }
+/* a picture shown large */
+.viewer { position: fixed; inset: 0; z-index: 10070; display: grid; place-items: center; padding: 40px; background: rgb(0 0 0 / .86); cursor: zoom-out; }
+.viewer img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 20px 60px rgb(0 0 0 / .5); }
+.viewer button { position: absolute; top: 18px; right: 18px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(255 255 255 / .12); color: #fff; }
+.removedBody { margin: 2px 0 0; color: var(--text-faint); font-size: 13.5px; font-style: italic; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0 0 -9px; }
+.act { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px; border-radius: 999px; color: var(--text-muted); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .12s ease, color .12s ease; }
+.act:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.act.more { width: 30px; padding: 0; justify-content: center; }
+.act.liked { color: #ff5c76; }
+.content > .box { margin-top: 6px; margin-bottom: 4px; }
+
+/* its answers, each joined to its line by a curve; the line goes on past one only while another follows */
+.replies { --stem: calc(var(--half) + 8px); grid-column: 2; grid-row: 3; min-width: 0; }
+.child { position: relative; padding-top: 12px; }
+.child::before { content: ''; position: absolute; top: 0; left: calc(-1 * var(--stem)); width: calc(var(--stem) - 3px); height: 24px; border-left: 1px solid var(--thread, color-mix(in srgb, var(--text) 18%, transparent)); border-bottom: 1px solid var(--thread, color-mix(in srgb, var(--text) 18%, transparent)); border-bottom-left-radius: 12px; }
+.child:not(:last-child)::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--stem)); border-left: 1px solid var(--thread, color-mix(in srgb, var(--text) 18%, transparent)); }
+.moreReplies { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 2px; color: var(--text-muted); font-size: 12px; font-weight: 650; }
+.moreReplies:hover { color: var(--text); }
+
+/* folded: one row, a + where its picture was */
+.comment[data-folded] { align-items: center; }
+.unfold { grid-column: 1; grid-row: 1; display: grid; place-items: center; width: var(--pic); height: var(--pic); border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent); color: var(--text-muted); }
+.unfold:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 50%, transparent); color: var(--text); }
+.foldedRow { grid-column: 2; grid-row: 1; display: flex; min-width: 0; text-align: left; }
+.foldedRow .meta { min-height: 0; }
+/* translated on asking: said so under its words, with the way to the original and back */
+.translatedLine { display: flex; align-items: center; gap: 5px; margin: 4px 0 0; color: var(--text-faint); font-size: 11.5px; }
+.translatedLine button { color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+.translatedLine button:hover { color: var(--text); }
+.spin { animation: comments-spin .8s linear infinite; }
+@keyframes comments-spin { to { transform: rotate(360deg); } }

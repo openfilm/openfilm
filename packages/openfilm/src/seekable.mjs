@@ -15,6 +15,11 @@
 // play the same part share it. Its picture starts at that part's first second (`from`), which the player adds back. A browser shows only 8 bits of any video, so the grade is made here, before the picture is cut to 8 bits:
 // a gradient keeps the steps it would have graded at 10 bits. The preview and the export play the same copy.
 //
+// Footage shot in HDR (an iPhone's HLG, or PQ) is turned into SDR first, as the browser shows it (a table learned from
+// it: color/transforms/hdr-*-sdr.cube, film's scripts/hdr-tables.mjs), then graded as any video: a grade's input for
+// ordinary video takes it from there. Read as it was in the file, its HLG was graded as if it were BT.709, and the
+// picture went flat and grey the moment anything of its color was changed (2026-11-30: "HDR 的转成 SDR").
+//
 // A copy is kept for as long as it is used: each says when it was last used and what it is a copy of, and the ones no
 // one used for a month, or whose file or LUTs changed since, are swept away (sweepSeek, cache-sweep.mjs).
 import { execFile } from 'node:child_process';
@@ -44,6 +49,14 @@ const MAX_SIDE = 4096;
     4: the encoder put frame times on a grid of its frame rate, so footage whose frames are not on it (30.3 a second, as
     screen and meeting recordings are) had nearly every frame moved, by up to a frame: the one next to it was shown). */
 const VERSION = 4;
+/** Changing how graded copies are made makes new ones (2: HDR footage turned into SDR before its grade). */
+const GRADED_VERSION = 2;
+/** The table each kind of HDR footage is turned into SDR with, before its grade (as the browser shows it). */
+const HDR_TABLES = /** @type {const} */ ({ hlg: 'hdr-hlg-sdr.cube', pq: 'hdr-pq-sdr.cube' });
+/** Whether a grade's file is an input that takes HDR as the file has it (chain.mjs: `looks/in-hlg.ctf`, `in-pq`). @param {string} lut */
+const hdrInput = (lut) => /(?:^|[\\/])in-(?:hlg|pq)[^\\/]*\.(?:ctf|clf)$/i.test(lut);
+/** The kind of HDR a video's transfer says it is (ffprobe's color_transfer), or null for SDR. @param {unknown} transfer */
+export const hdrKind = (transfer) => (transfer === 'arib-std-b67' ? 'hlg' : transfer === 'smpte2084' ? 'pq' : null);
 /** A copy on the graphics chip that writes nothing for this long has hung (VideoToolbox does on some virtual Macs):
     stopped, and made on the processor. */
 const STALL_MS = 15_000;
@@ -323,7 +336,8 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
  * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
+ * `hdr`: the footage is HDR of that kind, turned into SDR (HDR_TABLES) before its LUTs
  */
 
 /** The end of a master export's copy's name, beside the preview's `.mp4`. */
@@ -558,7 +572,7 @@ export function gradeKey(file, luts, fine = false, range = null) {
     if (!facts) return null;
     contents.push(facts.content);
   }
-  return hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0graded${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}`));
+  return hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0graded${GRADED_VERSION}${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}`));
 }
 
 /** The graded copy named `key` (gradeKey) in `root`'s cache, or null; nothing is said of its use. @param {string} root @param {string} key */
@@ -600,7 +614,7 @@ function gradeNote({ file, luts }) {
 async function gradeNeed(file) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,${ALPHA_ENTRIES}`, '-of', 'json']));
+    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,${ALPHA_ENTRIES}`, '-of', 'json']));
   } catch { return null; }
   const stream = info.streams?.[0];
   const w = Number(stream?.width), h = Number(stream?.height);
@@ -613,6 +627,7 @@ async function gradeNeed(file) {
     ...(fit < 1 ? { w: even(w), h: even(h), scaled: /** @type {const} */ (true) } : { w, h }),
     alpha: hasAlpha(stream),
     matrix: !stream.color_space || stream.color_space === 'unknown' ? 'bt709' : 'auto',
+    hdr: hdrKind(stream.color_transfer),
   };
 }
 
@@ -664,13 +679,28 @@ function makeGraded(grade, root, key, fine, signal) {
       if (!need) return /** @type {const} */ ('failed');
       const dir = outDir(root, 'seek');
       const luts = [];
+      /* HDR footage turned into SDR first, as the browser shows it, so its grade starts from the picture it showed;
+         not when its grade takes the file's own HDR as its input (color's HDR · HLG, `looks/in-hlg.ctf`) */
+      if (need.hdr && !grade.luts.some(hdrInput)) {
+        const table = new URL(`./color/transforms/${HDR_TABLES[need.hdr]}`, import.meta.url);
+        let body;
+        try { body = readFileSync(table); } catch { return /** @type {const} */ ('failed'); }
+        const name = `hdr-${need.hdr}-${createHash('sha1').update(body).digest('hex').slice(0, 16)}.cube`;
+        if (!existsSync(join(dir, name))) {
+          const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
+          try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return /** @type {const} */ ('failed'); }
+        }
+        markUsed(join(dir, name));
+        luts.push({ name, oneD: false });
+      }
       /* a list with a color transform file: the whole list baked into one LUT, named by its files' contents */
-      if (grade.luts.some((lut) => TRANSFORM.test(lut))) {
+      const transforms = grade.luts.some((lut) => TRANSFORM.test(lut));
+      if (transforms) {
         const baked = await bakedGrade(grade.luts, dir);
         if (!baked) return /** @type {const} */ ('failed');
         luts.push({ name: baked, oneD: false });
       }
-      for (const lut of luts.length ? [] : grade.luts) {
+      for (const lut of transforms ? [] : grade.luts) {
         let body;
         try { body = readFileSync(lut); } catch { return /** @type {const} */ ('failed'); }
         const facts = /** @type {{ content: string, oneD: boolean }} */ (lutOf(lut, body));

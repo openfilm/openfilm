@@ -27,6 +27,7 @@ import type { ImportProgress } from '@/components/MediaPool';
 import type { SettingsSection } from '@/components/settings/SettingsModal';
 import { pluginApi, type PluginApi } from '@/lib/plugin-api';
 import { frameStore } from '@/shell/frame';
+import { OPEN_SETTINGS_EVENT } from '@/components/settings/use-settings';
 import { historyApi } from '@/lib/project-history';
 import { addTo, editorHelps, onCommand, open, provide, topBarTools, type EditorHelp, type TopBarTool, type Workbench, type WorkbenchCommand } from './hub';
 import { blockKey, drawing, mountOf, shownBlocks } from './blocks';
@@ -173,7 +174,10 @@ export function toast(message: string, options: { error?: boolean } = {}): void 
 
 /** Open OpenFilm's Settings, on one of its sections (`models`: the services that make media). */
 export function openSettings(section: SettingsSection = 'general'): void {
-  frameStore.get()?.setSettingsOpen(section);
+  const frame = frameStore.get();
+  /* a project's page: its frame's Settings; the home (its Community): the page's own, told by an event (use-settings) */
+  if (frame) frame.setSettingsOpen(section);
+  else window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: section }));
 }
 
 /**

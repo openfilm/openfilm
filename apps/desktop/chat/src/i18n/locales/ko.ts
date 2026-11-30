@@ -330,7 +330,6 @@ export const ko: Words = {
     subtitle: '원하는 영상을 말하면 에이전트가 만듭니다. 소재부터 시작해도 됩니다.',
     communityName: '커뮤니티',
     communityNote: '플러그인, 스킬, 소재 추가',
-    libraryName: '라이브러리',
     libraryNote: '소재 가져오기, 템플릿·음악·효과 찾기',
     title: '무엇을 만들고 싶으세요?',
   },

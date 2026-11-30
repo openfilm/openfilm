@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENT_WORKSPACE_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { CURRENT_WORKSPACE_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, shapeTree, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { dockFrames, visibleDockPanels, panelMinimum } from './workspace-dock.ts';
 import { arrangementOf, arrangementSpecs } from './blocks.ts';
 import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, SPECS } from './test-arrangements.fixture.ts';
 
@@ -150,4 +151,30 @@ test('an arrangement compares its own blocks and tree, not the page\'s panels, a
   const [standard, detail] = workspacePresets(EDIT);
   assert.equal(detail!.layout.blocks.layers?.open, true, 'Detail opens the layers');
   for (const key of PAGE_FIELDS) assert.equal(detail!.layout[key], standard!.layout[key], `${key} is not a preset's`);
+});
+
+test('a fixed arrangement laid out for vertical films: the viewer a full-height column on its side, the timeline under the rest, kept as resized, gone when back to standard', () => {
+  const spec = { ...EDIT, fixedLayout: true as const };
+  for (const shape of ['portrait-right', 'portrait-left'] as const) {
+    const layout = normalizeLayout({ ...DEFAULT_WORKSPACE, shape, tree: null }, spec);
+    assert.deepEqual(layout.tree, shapeTree(spec, shape), 'made from the shape');
+    const { panels } = dockFrames(layout.tree!, { width: 1600, height: 1000, left: 0, top: 0 }, visibleDockPanels(layout, spec), panelMinimum(spec));
+    const viewer = panels.viewer!, timeline = panels.timeline!, inspector = panels.inspector!;
+    assert.equal(viewer.top, 0);
+    assert.equal(viewer.height, 1000, 'the viewer is as tall as the room');
+    assert.ok(viewer.width >= 600 && viewer.width <= 700, `near two fifths of the width: ${viewer.width}`);
+    assert.equal(shape === 'portrait-right' ? viewer.left > timeline.left : viewer.left < timeline.left, true, 'on its side');
+    assert.ok(timeline.top > inspector.top, 'the timeline under the inspector');
+    assert.equal(panels.layers, undefined, 'a hidden block takes no room');
+    /* resized by dragging a seam: kept as it is */
+    const resized = { ...layout, tree: { ...layout.tree!, ratio: 0.5 } as typeof layout.tree };
+    assert.equal(normalizeLayout(resized, spec).tree, resized.tree);
+    /* kept and read back */
+    assert.equal(readWorkspaceLayout(JSON.parse(JSON.stringify(layout)))!.shape, shape);
+  }
+  /* standard: no tree, as declared */
+  assert.equal(normalizeLayout({ ...DEFAULT_WORKSPACE, shape: null, tree: shapeTree(spec, 'portrait-right') }, spec).tree, null);
+  /* a tree a fixed arrangement keeps for its shape must hold its blocks: one that does not is made again */
+  const odd = { axis: 'x' as const, ratio: 0.5, first: { panel: 'viewer' }, second: { panel: 'timeline' } };
+  assert.deepEqual(normalizeLayout({ ...DEFAULT_WORKSPACE, shape: 'portrait-left', tree: odd }, spec).tree, shapeTree(spec, 'portrait-left'));
 });

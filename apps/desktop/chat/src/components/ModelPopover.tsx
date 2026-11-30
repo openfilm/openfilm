@@ -68,13 +68,15 @@ export function ChatAgentIcon({ id, size = 14 }: { id: LocalAgentId; size?: numb
   return <AgentIcon id={id} size={size} />;
 }
 
-export function CanvasModelPicker({ triggerClassName, isolated, onSelection }: {
+export function CanvasModelPicker({ triggerClassName, isolated, onSelection, initial }: {
   triggerClassName?: string;
   isolated?: boolean;
   onSelection?: (model: ReturnType<typeof canvasWritingModel>) => void;
+  /** isolated: the agent and options it opens on (a choice kept elsewhere, as Settings › Services › Translate's); else the chat's */
+  initial?: { agent: string; options: Record<string, string | number | boolean> } | null;
 }) {
   return <div className="of-chat min-w-0" data-canvas-writing-model="">
-    {isolated ? <IsolatedModelPicker triggerClassName={triggerClassName} onSelection={onSelection} />
+    {isolated ? <IsolatedModelPicker triggerClassName={triggerClassName} onSelection={onSelection} initial={initial ?? null} />
       : <ModelPopover placement="top" triggerClassName={triggerClassName} />}
   </div>;
 }
@@ -96,13 +98,17 @@ function writingModel(state: ReturnType<typeof useLocalAgents.getState>, agent: 
   return { agent, options: picked };
 }
 
-function IsolatedModelPicker({ triggerClassName, onSelection }: {
+function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
   triggerClassName?: string;
   onSelection?: (model: ReturnType<typeof canvasWritingModel>) => void;
+  initial: { agent: string; options: Record<string, string | number | boolean> } | null;
 }) {
   const state = useLocalAgents();
-  const [picked, setPicked] = React.useState<LocalAgentId | undefined>();
-  const [prefs, setPrefs] = React.useState<typeof state.prefs>(() => state.prefs);
+  /* a choice kept elsewhere: its agent, its options over that agent's own */
+  const [picked, setPicked] = React.useState<LocalAgentId | undefined>(() => (initial?.agent as LocalAgentId | undefined));
+  const [prefs, setPrefs] = React.useState<typeof state.prefs>(() => (initial
+    ? { ...state.prefs, [initial.agent]: { ...(state.prefs as Record<string, Record<string, unknown> | undefined>)[initial.agent], ...initial.options } }
+    : state.prefs));
   const agent = picked ?? currentAgent(state);
   const selection = JSON.stringify(writingModel(state, agent, prefs));
   React.useEffect(() => { onSelection?.(JSON.parse(selection)); }, [onSelection, selection]);

@@ -186,3 +186,13 @@ test('the rules are one table', () => {
   /* a narrower cap cuts more */
   assert.ok(cut('我今天没有去公司上班因为外面一直在下很大的雨', 5000, undefined, { ...SUBTITLE_SEGMENT_RULES, maxCells: 8 }).length >= 3);
 });
+
+test('a subtitle made to be slow (a long run of spaces or dots before its last word) is ended at once, as before', () => {
+  const started = performance.now();
+  assert.equal(subtitleEnd(`中${'\t'.repeat(100_000)}x`).length, 100_002);
+  assert.equal(subtitleEnd(`中${'.'.repeat(100_000)}x`).length, 100_002);
+  assert.ok(performance.now() - started < 2000, `ended in ${Math.round(performance.now() - started)} ms`);
+  assert.equal(subtitleEnd('好的。。 ，'), '好的');
+  assert.equal(subtitleEnd('等等..'), '等等..');
+  assert.equal(subtitleEnd('OK.'), 'OK.');
+});

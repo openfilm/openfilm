@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import inworld, { parts } from './inworld.mjs';
+import inworld, { parts, polling, renewResult, videoModelSpec } from './inworld.mjs';
 import { createHash } from 'node:crypto';
 import { sampleVoiceName, wav } from 'openfilm/service';
 
@@ -17,11 +17,12 @@ before(async () => {
     for await (const c of req) chunks.push(c);
     const call = { method: req.method, url: new URL(req.url, 'http://x'), headers: req.headers, body: Buffer.concat(chunks) };
     seen.push(call);
-    const [status, body] = await reply(call);
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    const [status, body, type = 'application/json'] = await reply(call);
+    res.writeHead(status, { 'content-type': type }).end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   process.env.OPENFILM_INWORLD_URL = `http://127.0.0.1:${server.address().port}`;
+  polling.ms = 5;
 });
 after(() => server.close());
 
@@ -150,4 +151,103 @@ test('a voice from a recording: cloned once at Inworld under a name made from it
   assert.ok(voices.some((v) => v.voiceId === 'ws__mine'));
   full = true;
   await assert.rejects(run(sample(3), 'person-a'), /no room for another voice now/, 'with every other clone just used, none is taken from under a run');
+});
+
+/** A fake clip job: queued, then `polls` times in progress, then done with its file at /files/clip.mp4 (no key needed). */
+const clipJob = (polls = 1, done = {}) => {
+  let asked = 0;
+  return (call) => {
+    if (call.method === 'POST' && call.url.pathname === '/v1/videos') return [200, { id: 'video_1', object: 'video', status: 'queued', seconds: JSON.parse(call.body).seconds }];
+    if (call.url.pathname === '/v1/videos/video_1') {
+      asked++;
+      if (asked <= polls) return [200, { id: 'video_1', status: 'in_progress' }];
+      return [200, { id: 'video_1', status: 'completed', output: { videos: [{ index: 0, content_type: 'video/mp4', url: `${process.env.OPENFILM_INWORLD_URL}/files/clip.mp4?signed=1` }] }, ...done }];
+    }
+    if (call.url.pathname === '/files/clip.mp4') return [200, Buffer.from('not really an mp4'), 'video/mp4'];
+    return [404, {}];
+  };
+};
+
+test('a clip: Hailuo 3 Turbo by the id Inworld takes, submitted once, asked after until done, its file fetched without the key', async () => {
+  seen.length = 0;
+  reply = clipJob(2);
+  const result = await inworld.run('video', { prompt: 'a red fox in the snow', out: 'fox', duration: 6, 'aspect-ratio': '9:16' }, ctx());
+  const post = seen.find((c) => c.method === 'POST');
+  assert.equal(post.headers.authorization, `Basic ${KEY}`);
+  assert.ok(post.headers['idempotency-key']);
+  assert.deepEqual(JSON.parse(post.body), { model: 'inworld/models/minimax-h3-turbo', prompt: 'a red fox in the snow', seconds: 6, resolution: '768p', aspect_ratio: '9:16' });
+  assert.equal(seen.filter((c) => c.url.pathname === '/v1/videos/video_1').length, 3);
+  const file = seen.find((c) => c.url.pathname === '/files/clip.mp4');
+  assert.equal(file.headers.authorization, undefined, 'the signed address gets no key');
+  assert.equal(result.files[0].path, 'assets/video/fox.mp4');
+  assert.equal(Buffer.from(result.files[0].bytes).toString(), 'not really an mp4');
+  assert.deepEqual(result.index[0], { src: 'assets/video/fox.mp4', kind: 'video', dur: 6, hasAudio: true,
+    from: { mode: 'generate', prompt: 'a red fox in the snow', provider: 'inworld', model: 'minimax-h3-turbo', resolution: '768p', sec: 6 } });
+  assert.deepEqual(result.receipt, { provider: 'inworld', model: 'minimax-h3-turbo', src: 'assets/video/fox.mp4', dur: 6, taskId: 'video_1', hasAudio: true, resolution: '768p' });
+  assert.equal(result.cost.note, 'billed by Inworld to your key');
+});
+
+test('a clip: its lengths, its one size and its shapes said when asked for others; 5 s when none is asked', async () => {
+  seen.length = 0;
+  reply = clipJob(0);
+  const result = await inworld.run('video', { prompt: 'a red fox', out: 'fox', duration: 15, resolution: '1080p', 'aspect-ratio': '2:3' }, ctx());
+  assert.deepEqual(JSON.parse(seen.find((c) => c.method === 'POST').body), { model: 'inworld/models/minimax-h3-turbo', prompt: 'a red fox', seconds: 10, resolution: '768p', aspect_ratio: '9:16' });
+  assert.deepEqual(result.receipt.notes, ['Hailuo 3 Turbo makes 5 to 10 second clips: 10 s', 'Hailuo 3 Turbo makes 768p only: 768p', 'Hailuo 3 Turbo makes 21:9, 16:9, 4:3, 1:1, 3:4, 9:16 clips: 9:16']);
+  seen.length = 0;
+  await inworld.run('video', { prompt: 'a red fox', out: 'fox2' }, ctx());
+  assert.deepEqual(JSON.parse(seen.find((c) => c.method === 'POST').body), { model: 'inworld/models/minimax-h3-turbo', prompt: 'a red fox', seconds: 5, resolution: '768p' });
+});
+
+test('a clip from frames or reference pictures: each a web address the run gives, never both; with the person\'s own key, the prompt alone', async () => {
+  seen.length = 0;
+  reply = clipJob(0);
+  const linked = [];
+  const link = async (p) => { linked.push(p); return `https://relay.example/${p}`; };
+  const framed = await inworld.run('video', { prompt: 'the fox turns', out: 'turn', 'first-frame': 'a.png', 'last-frame': 'b.png', 'input-reference': ['c.png'] }, { ...ctx(), link });
+  const sent = JSON.parse(seen.find((c) => c.method === 'POST').body);
+  assert.deepEqual(sent.frame_images, [
+    { type: 'image_url', image_url: { url: 'https://relay.example/a.png' }, frame_type: 'first_frame' },
+    { type: 'image_url', image_url: { url: 'https://relay.example/b.png' }, frame_type: 'last_frame' },
+  ]);
+  assert.equal(sent.input_references, undefined);
+  assert.deepEqual(linked, ['a.png', 'b.png']);
+  assert.deepEqual(framed.receipt.notes, ['reference pictures go with a clip made from the prompt: the frames were used']);
+  assert.deepEqual(framed.index[0].from, { mode: 'generate', prompt: 'the fox turns', provider: 'inworld', model: 'minimax-h3-turbo', resolution: '768p', sec: 5, firstFrame: 'a.png', lastFrame: 'b.png' });
+
+  seen.length = 0;
+  const refs = await inworld.run('video', { prompt: 'the fox', out: 'refs', 'input-reference': ['1.png', '2.png', '3.png', '4.png', '5.png', '6.png'] }, { ...ctx(), link });
+  const withRefs = JSON.parse(seen.find((c) => c.method === 'POST').body);
+  assert.equal(withRefs.input_references.length, 5);
+  assert.deepEqual(withRefs.input_references[0], { type: 'image_url', image_url: { url: 'https://relay.example/1.png' } });
+  assert.deepEqual(refs.receipt.notes, ['Hailuo 3 Turbo takes 5 reference pictures: the rest were left out']);
+
+  seen.length = 0;
+  await assert.rejects(inworld.run('video', { prompt: 'the fox', out: 'own', 'first-frame': 'a.png' }, ctx()), /--first-frame: Inworld takes a picture only from a web address/);
+  assert.ok(!seen.some((c) => c.method === 'POST'), 'nothing submitted');
+  await assert.rejects(inworld.run('video', { prompt: 'the fox', out: 'v', video: 'a.mp4' }, ctx()), /--video: Hailuo 3 Turbo at Inworld makes clips from a prompt and pictures only/);
+  assert.deepEqual(videoModelSpec('minimax-h3-turbo'), { ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [5, 10], sizes: ['768p'], refs: 0, frames: false });
+  assert.deepEqual(inworld.modelSpec('video', 'minimax-h3-turbo'), { ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [5, 10], sizes: ['768p'], refs: 5, frames: true });
+  assert.deepEqual(inworld.models.video.map((m) => m.id), ['minimax-h3-turbo']);
+});
+
+test('a clip that failed says why; one handed off is its signed address; a restarted run waits for its job with GETs only, and renewing never submits', async () => {
+  seen.length = 0;
+  reply = (call) => call.method === 'POST' ? [200, { id: 'video_2', status: 'queued' }] : [200, { id: 'video_2', status: 'failed', error: { code: 'content_filtered', message: 'blocked' } }];
+  await assert.rejects(inworld.run('video', { prompt: 'something', out: 'x' }, ctx()), /Inworld could not make it: its content filter stopped it/);
+
+  seen.length = 0;
+  reply = clipJob(1);
+  let saved;
+  const handed = await inworld.run('video', { prompt: 'a fox', out: 'fox' }, { ...ctx(), handOff: true, resume: { id: 'video_1', status: 'queued' }, checkpoint: async (job) => { saved = job; } });
+  assert.equal(saved.id, 'video_1');
+  assert.ok(seen.every((c) => c.method === 'GET'));
+  assert.ok(!seen.some((c) => c.url.pathname === '/files/clip.mp4'), 'the file is not fetched here');
+  assert.deepEqual(handed.files, [{ path: 'assets/video/fox.mp4', url: `${process.env.OPENFILM_INWORLD_URL}/files/clip.mp4?signed=1`, type: 'video/mp4' }]);
+  assert.equal(handed.index[0].dur, 5);
+
+  seen.length = 0;
+  const renewed = await renewResult(handed.receipt, { key: KEY, signal: new AbortController().signal });
+  assert.deepEqual(renewed, { path: 'assets/video/fox.mp4', url: `${process.env.OPENFILM_INWORLD_URL}/files/clip.mp4?signed=1`, type: 'video/mp4' });
+  assert.deepEqual(seen.map((c) => `${c.method} ${c.url.pathname}`), ['GET /v1/videos/video_1']);
+  assert.equal(seen[0].headers.authorization, `Basic ${KEY}`);
 });

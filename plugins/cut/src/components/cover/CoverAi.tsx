@@ -78,7 +78,8 @@ export function lookDocWith(doc: string, slots: readonly LookSlot[] | undefined,
 /** The look's default value of a color slot, as its page sets it on its root (`--accent: #ffd60a`). */
 export function lookDefault(doc: string | null, name: string): string | null {
   if (!doc) return null;
-  const m = new RegExp(`${name.replace(/[-]/g, '\\-')}\\s*:\\s*([^;}]+)`).exec(doc);
+  /* the slot's name as it is written, whatever it holds (a template's own names) */
+  const m = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}\\s*:\\s*([^;}]+)`).exec(doc);
   return m ? m[1]!.trim() : null;
 }
 

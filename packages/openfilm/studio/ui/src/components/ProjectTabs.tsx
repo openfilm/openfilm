@@ -1,9 +1,10 @@
 /** The desktop's projects as a continuous tab strip. Only a tab has a context menu; the empty title bar stays quiet. */
 import React from 'react';
 import { Clapperboard, FolderOpen, Pencil, Plus, X } from 'lucide-react';
-import { api, ApiError } from '@/api';
+import { api } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostTab } from '@/lib/host';
+import { renameProjectError } from '@/lib/rename-error';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { useHostTabs } from './ProjectCard';
 import { Toast, useToast } from './Toast';
@@ -39,10 +40,7 @@ export function ProjectTabs({ current, onProjects, onRenameCurrent }: {
       const project = await api.rename(editing.tab.projectId, name);
       await host?.retitle?.(editing.tab.id, project.name);
     } catch (e) {
-      toast.showError(e instanceof ApiError && e.body.code === 'agent-running' ? t('projects.agentRunningRename')
-        : e instanceof ApiError && e.body.code === 'export-running' ? t('projects.exportRunningRename')
-        : e instanceof ApiError && e.body.code === 'folder-busy' ? t('projects.folderBusyRename')
-        : e instanceof ApiError && e.status === 409 ? t('projects.renameTaken').replace('{name}', name) : t('project.renameFailed'));
+      toast.showError(renameProjectError(e, name, t));
     }
   };
   const target = tabs.find(tab => tab.id === context?.id);

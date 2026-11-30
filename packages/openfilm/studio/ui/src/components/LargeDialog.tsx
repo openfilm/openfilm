@@ -24,7 +24,10 @@ if (typeof window !== 'undefined') {
     const element = top.element();
     if (!element || !el || !element.contains(el)) return;
     if (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
-    if (document.querySelector('[data-popover-panel]') || document.querySelectorAll('[aria-modal="true"]').length > 1) return;
+    /* another dialog shown over it (or in it) has the key, the focus left under it or not: a modal one's window, or an
+       embedded one's (the Community page, which is no dialog itself) followers list, About, a card it opened */
+    if (document.querySelector('[data-popover-panel]')) return;
+    if ([...document.querySelectorAll<HTMLElement>('[aria-modal="true"], [role="dialog"]')].some((d) => d !== element && d.getClientRects().length > 0)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     top.escape();

@@ -1,0 +1,7 @@
+/* Share (components/ShareButton), the same everywhere: a pill, its forward arrow and the word, on the window's
+   faint tint; 30, 32 or 36 high to sit beside the pills around it. */
+.share { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 13px 0 11px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-size: 12.5px; font-weight: 650; white-space: nowrap; transition: background .12s ease; }
+.share:hover, .share[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.share:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.share[data-size='sm'] { height: 30px; padding: 0 11px 0 9px; font-size: 12px; }
+.share[data-size='lg'] { height: 36px; padding: 0 15px 0 13px; font-size: 13.5px; font-weight: 600; }

@@ -608,7 +608,7 @@ export async function render(args, opts = {}) {
           failed?.catch(() => {});
           const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
             sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed })
-            .then((held) => { heldFrames += held; store.finished(chunk, used); });
+            .then((held) => { heldFrames += held; return store.finished(chunk, used); });
           encoded.catch(() => {});
           encodes.push(encoded);
           await Promise.race([allDrawn, encoded]);
@@ -652,7 +652,7 @@ export async function render(args, opts = {}) {
               continue;
             }
             for (const l of made.pieces) if (l.layer.file && !used.has(l.layer.file)) used.set(l.layer.file, signature(l.layer.file));
-            store.finished(c, used);
+            await store.finished(c, used);
             composedFrames += c.b - c.a;
             tell(c.b - c.a);
             continue;
@@ -676,7 +676,7 @@ export async function render(args, opts = {}) {
             continue;
           }
           for (const file of plan.files) if (!used.has(file)) used.set(file, signature(file));
-          store.finished(c, used);
+          await store.finished(c, used);
           straightFrames += c.b - c.a;
           tell(c.b - c.a);
         }

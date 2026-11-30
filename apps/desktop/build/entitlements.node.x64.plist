@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The app's own Node on an Intel Mac (runtime/node, scripts/release.mjs): what entitlements.node.plist gives it on an
+     Apple chip, and executable memory V8 does not map as JIT. On an Intel chip V8 makes pages it reserved without
+     MAP_JIT executable, which the hardened runtime refuses without allow-unsigned-executable-memory: Node stopped as it
+     started ("Check failed: 12 == (*__error())."), so the agents and renders never ran (openfilm/openfilm#549). The
+     Node.js Foundation signs its own Intel build with it too. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+</dict>
+</plist>

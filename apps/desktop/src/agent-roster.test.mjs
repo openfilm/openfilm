@@ -506,6 +506,31 @@ test('switching account signs the agent out with no window, closes its sessions,
   assert.equal(after.account.email, 'new@example.test');
 });
 
+test('an agent that switches in a session of its own (CodeBuddy) closes its sessions and opens that session in Terminal, signing nothing out', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-roster-'));
+  writeFileSync(join(dir, 'agents.json'), JSON.stringify({ disconnected: [], shown: { codebuddy: true } }));
+  const codebuddy = { id: 'codebuddy', cli: { path: '/bin/codebuddy' }, signedIn: true, account: null, switchIn: '/logout', install: null, setupRequired: null };
+  const steps = [];
+  let opens = { ok: true };
+  const r = roster(dir, undefined, {
+    localAgents: async () => [codebuddy],
+    closeSessions: (id) => steps.push(`close ${id}`),
+    signOut: async (id) => { steps.push(`sign out ${id}`); return { ok: true }; },
+    openSignIn: async (id) => { steps.push(`open ${id}`); return opens; },
+  });
+  await r.refresh();
+  const row = r.list().find((a) => a.id === 'codebuddy');
+  assert.equal(row.status, 'ready');
+  assert.equal(row.switchIn, '/logout');
+  assert.equal(row.signOut, undefined);
+  assert.deepEqual(await r.switchAccount('codebuddy'), { ok: true });
+  assert.deepEqual(steps, ['close codebuddy', 'open codebuddy'], 'no session goes on with the old account; nothing signed out from here');
+  assert.equal(r.list().find((a) => a.id === 'codebuddy').status, 'ready', 'still signed in until the person signs out there');
+  opens = { ok: false, error: 'Terminal did not open.' };
+  assert.deepEqual(await r.switchAccount('codebuddy'), { ok: false, error: 'Terminal did not open.' });
+  assert.equal(r.list().find((a) => a.id === 'codebuddy').error, 'Terminal did not open.');
+});
+
 test('a sign-out that fails leaves the agent signed in as it was, with what it said; one that cannot switch here is refused', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-roster-'));
   const cursor = { id: 'cursor', cli: { path: '/bin/cursor-agent' }, signedIn: true, account: { method: 'other', email: 'me@example.test' }, signOut: true, install: null, setupRequired: null };

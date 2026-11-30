@@ -26,6 +26,7 @@ import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
+import { useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
 import { factsOfProbe, mediaListingOf, srcHitsAsset, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
 import type { ImportProgress } from '@/components/MediaPool';
@@ -490,6 +491,9 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
   const read = Boolean(loaded) && !failure;
   const picking = read && state.newWorkbenchTab === 'active';
   const editorDisplay = state.editorHidden ? { display: 'none' } : PLACE;
+  /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
+     focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
+  const covered = useSidePageShown();
   return (
     <>
       {failure ? (
@@ -503,7 +507,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
-            <div style={editorDisplay} inert={picking || state.editorHidden}>
+            <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>

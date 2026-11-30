@@ -136,6 +136,52 @@ puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a 
 (beta, or stable, possibly to a share of installs first); the website's download links and the apps' update checks
 follow what each channel names.
 
+### Versions
+
+OpenFilm follows Semantic Versioning, as VS Code, Electron and Node.js do:
+
+- `x.y.0` is a **release**, which brings new things. It gets a GitHub Release with the installers and notes in the form
+  below, and an announcement in Discussions.
+- `x.y.z` is a **patch**: fixes only, shipped to the desktop app as soon as it is ready. It gets its own short GitHub
+  Release.
+- `x.y.0-beta.N` and `x.y.0-rc.N` are **test builds** before a release. They go to the beta channel and are marked
+  Pre-release on GitHub.
+
+A suffix always comes before the version it names (`0.6.0-rc.1` is older than `0.6.0`), and installed apps update only
+to a higher version. So a fix after `0.5.0` is `0.5.1`, never `0.5.0-something`.
+
+### Release notes
+
+Every GitHub Release is written in English, in this form. Leave out any section with nothing in it. A patch has the
+summary and the kinds of change it brings, but no highlights.
+
+```markdown
+<Summary: one to three sentences on what the release is about.>
+
+## Highlights          (releases only: three to six, each a bold lead and a sentence or two)
+## Upgrade notes       (what to know or do before updating, breaking changes first)
+## What's changed
+### Added             (then Changed, Fixed, Security, Deprecated, Removed)
+- **<Area>:** one change a person would notice, in one line. (#123, thanks @author)
+## For plugin developers
+## Platform            (when a runtime or a system requirement changes)
+## Install or update
+## Contributors        (Code: outside authors and their pull requests. Reports and ideas: reporters whose issue led to a change.)
+### New contributors   (as GitHub says it: "@x made their first contribution in #123")
+**Full Changelog**: <compare link>
+```
+
+- **Wording.** Say what changes for the person, in the present tense, not what changed in the code. One change goes on
+  one line, starting with its area: Desktop, Studio, Cut, Canvas, Browser, Community, Services, CLI, Windows, macOS or
+  Linux.
+- **Links and credit.** End each line with its pull request or issue. Credit outside authors and reporters on that line
+  and again under Contributors. Their @handles notify them, and that notice is the thanks.
+- **Leave out** file paths, commit hashes, tests and CI, except under For plugin developers.
+- **Title and tag.** The title is `OpenFilm x.y.z` and the tag `vx.y.z`. A release or a patch is marked Latest; a beta
+  or an rc is marked Pre-release.
+- **Before publishing,** check that every installer matches its update feed (size and SHA-512), that every link opens,
+  and that every outside contributor is credited.
+
 ## Where to start
 
 Issues labeled `good first issue` are small and say what is needed; `help wanted` ones are bigger. Say on the issue

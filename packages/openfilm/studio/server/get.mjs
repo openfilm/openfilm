@@ -957,11 +957,13 @@ export async function subtitleTranslator(root, { askAgent = null } = {}) {
   await servicesReady();
   const byProvider = await providerTranslator(root);
   if (!askAgent) return byProvider;
+  /* the agent, model and thinking chosen in Settings › Services › Translate; none: the agent the chat is on */
+  const chosen = (await providerSettings()).translateWith ?? undefined;
   return async (job) => {
-    const ask = translationAsk(job.lines, job.language);
+    const ask = translationAsk(job.lines, job.language, /** @type {{ kind?: 'subtitles' | 'text' }} */ (job).kind ?? 'subtitles');
     let answer;
     try {
-      answer = await askAgent(`${ask.system}\n\n${ask.user}`, job.signal);
+      answer = await askAgent(`${ask.system}\n\n${ask.user}`, job.signal, chosen);
     } catch (e) {
       if (/** @type {{ code?: unknown }} */ (e)?.code !== 'no-agent') throw e;
       if (byProvider) return byProvider(job);

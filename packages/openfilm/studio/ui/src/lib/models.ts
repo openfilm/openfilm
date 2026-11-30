@@ -65,7 +65,7 @@ export interface MenuModel { id: string; name: string; spec?: import('./make').M
 
 /**
  * The services that come with OpenFilm: its own two (OpenFilm's account, this computer's models) and the third-party
- * ones listed before anyone connects them (OpenAI, Google, ElevenLabs). Every other service is found in the Community.
+ * ones listed first (OpenAI, Google, ElevenLabs). Every other service is listed too, after them.
  */
 export const BUILT_IN_SERVICES = ['openfilm', 'local'] as const;
 export const COMES_WITH = ['openfilm', 'openai', 'google', 'elevenlabs'] as const;
@@ -74,7 +74,8 @@ const kindOf = (verb: string) => (verb === 'voice' ? 'tts' : verb === 'web-fetch
 
 /**
  * A kind's models by service, as a model menu lists them: the connected services (OpenFilm's own first), each with its
- * models; then those not connected that come with OpenFilm (`COMES_WITH`), whose models connecting would bring.
+ * models; then those not connected (the recommended first: lib/providers providerOrder), whose models connecting would
+ * bring.
  * `filter`: only the models a place can use.
  */
 export function menuGroupsOf(state: ProvidersState | null, verb: string, filter?: (model: MenuModel) => boolean) {
@@ -87,8 +88,8 @@ export function menuGroupsOf(state: ProvidersState | null, verb: string, filter?
   };
   return {
     connected: order.connected.map(group).filter((g) => g.models.length),
-    /* not connected: the person's own services only (installed); the others are found in the Community */
-    waiting: [...order.recommended, ...order.more].filter((p) => (state?.installed ?? (COMES_WITH as readonly string[])).includes(p.id)).map(group).filter((g) => g.models.length),
+    /* not connected: every other service, each opening its card to connect it */
+    waiting: [...order.recommended, ...order.more].map(group).filter((g) => g.models.length),
   };
 }
 

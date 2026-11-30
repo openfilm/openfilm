@@ -84,9 +84,6 @@ export interface ProvidersState {
   providers: OwnProvider[];
   /** the person's own services */
   custom: OwnService[];
-  /** the services that are the person's: OpenFilm's own two, the third-party ones installed (from the Community, or
-      that come with OpenFilm), and any connected (studio/server/providers/index.mjs `installedOf`) */
-  installed?: string[];
   /** the models of each kind of media, one entry per model with its ways (lib/models) */
   catalog: Record<string, import('./models').CatalogModel[]>;
   /** what each kind of media is made with now (lib/models) */
@@ -99,6 +96,8 @@ export interface ProvidersState {
   signingIn: { provider: string | null; adding?: boolean; error: string | null; errorFor: string | null };
   /** who searches the library by meaning: OpenFilm's service ('openfilm', the default), or none (its words alone) */
   librarySearch: string | null;
+  /** the agent, model and thinking that translate (subtitles, posts, comments); none: the agent the chat is on (a Studio of before says nothing) */
+  translateWith?: { agent: string; options: Record<string, string | number | boolean> } | null;
 }
 
 /**
@@ -119,12 +118,6 @@ export function groupsOf(providers: readonly Pick<OwnProvider, 'id' | 'group'>[]
 /** The service a provider is shown as: its group's first, else itself (among `providers`, else as Studio last said). */
 export const groupLead = (id: string, providers?: readonly Pick<OwnProvider, 'id' | 'group'>[]): string =>
   Object.entries(providers ? groupsOf(providers) : PROVIDER_GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? id;
-/** Whether a service is the person's (installed, or connected); before Studio says, those that come with OpenFilm. */
-export function isInstalled(state: Pick<ProvidersState, 'installed'> | null, p: Pick<OwnProvider, 'id' | 'source'>): boolean {
-  if (p.source) return true;
-  const ids = state?.installed ?? ['openfilm', 'local', 'openai', 'google', 'elevenlabs'];
-  return ids.includes(p.id) || (PROVIDER_GROUPS[p.id] ?? []).some((id) => ids.includes(id));
-}
 /** A shown service's providers: its group's, else itself alone. */
 export function membersOf<P extends Pick<OwnProvider, 'id' | 'group'>>(id: string, providers: readonly P[]): P[] {
   const ids = groupsOf(providers)[id] ?? [id];
@@ -147,8 +140,8 @@ export function foldGroups(providers: readonly OwnProvider[]): OwnProvider[] {
 }
 
 /**
- * The services Settings › Services shows before any is connected, in this order: OpenFilm's own, then the third-party
- * ones that come with OpenFilm (lib/models COMES_WITH). Every other is found in the Community.
+ * The services Settings › Services shows first, in this order: OpenFilm's own, then the third-party ones that come with
+ * OpenFilm (lib/models COMES_WITH, their plugins' `comesWith`). Every other waits behind "N more" there.
  */
 export const RECOMMENDED_PROVIDERS = ['openfilm', 'openai', 'google', 'elevenlabs'];
 
@@ -341,13 +334,12 @@ export interface ProvidersHook {
   signOutAccount: (id: string, account: string) => Promise<boolean>;
   /** who makes that kind of media: a provider id with its model, or '' (none) */
   choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
-  /** a service installed (the Community's Install: it is the person's), or uninstalled (no longer theirs, its key forgotten) */
-  install: (id: string) => Promise<boolean>;
-  uninstall: (id: string) => Promise<boolean>;
   /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
   chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
   /** the library searched by meaning at OpenFilm's service, or by its words alone */
   setLibrarySearch: (on: boolean) => Promise<void>;
+  /** the agent, model and thinking that translate; null: the agent the chat is on */
+  setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
   /** the state asked again (what Local services makes changed) */
   reload: () => Promise<void>;
   /** one of the person's own services added (id null) or changed; resolves whether it was kept */
@@ -421,10 +413,9 @@ export function useProviders(): ProvidersHook {
     signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
     cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
     choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
-    install: (id) => change(id, `/${encodeURIComponent(id)}/install`, { method: 'PUT' }),
-    uninstall: (id) => change(id, `/${encodeURIComponent(id)}/install`, { method: 'DELETE' }),
     chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
+    setTranslateWith: async (model) => { await change('translate-with', '/translate-with', { method: 'PUT', json: { model } }); },
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
     removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
     /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */

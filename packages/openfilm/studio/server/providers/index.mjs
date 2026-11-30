@@ -12,7 +12,7 @@
  * page is part of web search the same way.
  */
 import { HttpError, json, readJson } from '../http.mjs';
-import { changeSettings, cleanKey, envKey, kindOf, modelFor, providerKey, readSettings } from '../keys.mjs';
+import { changeSettings, cleanKey, envKey, kindOf, modelFor, providerKey, readSettings, translateWithOf } from '../keys.mjs';
 import { shownService, withService } from '../custom-services.mjs';
 import { cancelSignIn, signInState, signOut, startSignIn } from '../sign-in.mjs';
 import { desktopAccount, lastAccountConnection } from '../account.mjs';
@@ -97,18 +97,6 @@ function iconOf(p) {
     const drawn = statSync(join(folder, file));
     return `/api/plugin-icon/${p.id}?v=${encodeURIComponent(`${file}-${drawn.size.toString(36)}-${Math.round(drawn.mtimeMs).toString(36)}`)}`;
   } catch { return null; }
-}
-
-/**
- * Which services are the person's (installed): OpenFilm's own two always (its account, this computer's models), the
- * third-party ones they installed from the Community (none installed yet: those that come with OpenFilm, whose plugins
- * say `comesWith`), and any they connected. The others are found in the Community; uninstalling one forgets its key.
- */
-export const BUILT_IN_SERVICES = Object.freeze(['openfilm', 'local']);
-export const COMES_WITH = Object.freeze([...DECLARED.values()].filter((p) => p.service?.comesWith).map((p) => p.id));
-/** @param {ProviderSettings} settings */
-export function installedOf(settings) {
-  return [...new Set([...BUILT_IN_SERVICES, ...(settings.installed ?? COMES_WITH), ...OWN.filter((p) => providerKey(p, settings)).map((p) => p.id)])];
 }
 
 /** The kinds of media the person chooses a provider and model for (Settings → Services). */
@@ -318,12 +306,12 @@ async function state() {
     /* the services whose plugin could not be run or is left out, and why (OpenFilm's by id, the person's by uid) */
     ...(serviceProblems.size + programProblems.size ? { serviceProblems: [...serviceProblems, ...programProblems].map(([id, problem]) => ({ id, problem })) } : {}),
     signingIn,
-    /* the services that are the person's (installed), as Settings › Services and the Community show them */
-    installed: installedOf(settings),
     ...shownChoices(settings),
     custom: settings.custom.map(shownService),
     /* the library searched by meaning at OpenFilm's service, or by its words alone */
     librarySearch: settings.libraryOff ? null : 'openfilm',
+    /* the agent, model and thinking chosen to translate with; none: the agent the chat is on */
+    translateWith: settings.translateWith ?? null,
   };
 }
 
@@ -373,8 +361,6 @@ async function signOutOf(provider, account) {
  *                                       and with which of its models (its first when none is given)
  *   PUT    /api/providers/library-search { on }  the library searched by meaning at OpenFilm's service (on, the
  *                                       default) or by its words alone
- *   PUT    /api/providers/:id/install   a service installed (the Community's Install): it is the person's (`installed`)
- *   DELETE /api/providers/:id/install   uninstalled: no longer theirs, its key forgotten (OpenFilm's own two cannot be)
  *   POST   /api/providers/:id/billing → {}, the provider's own page for its balance opened in the person's browser
  *   POST   /api/providers/:id/sign-in  { add? }  a provider with `signIn`: its website opened in the person's browser to
  *                                       sign in (sign-in.mjs); the state's `signingIn` says who is waiting, and why
@@ -414,17 +400,6 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
       if (status) throw new HttpError(status, /** @type {Error} */ (e).message);
       throw e;
     }
-    return json(res, 200, await state());
-  }
-  if (parts.length === 2 && parts[1] === 'install' && (req.method === 'PUT' || req.method === 'DELETE')) {
-    const provider = OWN.find((p) => p.id === parts[0]);
-    if (!provider) throw new HttpError(404, 'no such provider');
-    if (BUILT_IN_SERVICES.includes(provider.id)) throw new HttpError(400, `${provider.name} comes with OpenFilm: it is always installed`);
-    if (req.method === 'DELETE' && providerKey(provider, await readSettings())) await signOutOf(provider, null);
-    await changeSettings((s) => {
-      const had = s.installed ?? [...COMES_WITH];
-      s.installed = req.method === 'PUT' ? [...new Set([...had, provider.id])] : had.filter((id) => id !== provider.id);
-    });
     return json(res, 200, await state());
   }
   if (parts.length === 2 && parts[1] === 'billing' && req.method === 'POST') {
@@ -510,6 +485,14 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
       await signOutOf(provider, null);
       return json(res, 200, await state());
     }
+  }
+  /* the agent, model and thinking that translate (subtitles, posts, comments): { model: { agent, options } | null } */
+  if (parts.length === 1 && parts[0] === 'translate-with' && req.method === 'PUT') {
+    const { model } = /** @type {{ model?: unknown }} */ (await readJson(req));
+    const chosen = model == null ? null : translateWithOf(model);
+    if (model != null && !chosen) throw new HttpError(400, 'model: { agent, options } as the agent\'s model picker says it, or null');
+    await changeSettings((s) => { s.translateWith = chosen; });
+    return json(res, 200, await state());
   }
   if (parts.length === 1 && parts[0] === 'library-search' && req.method === 'PUT') {
     const { on } = /** @type {{ on?: unknown }} */ (await readJson(req));

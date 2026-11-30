@@ -1,0 +1,51 @@
+/* The box a comment is written in (library/CommentBox), as Reddit's: a rounded field whose edge lights when it is
+   written in; the formatting bar over the words when Aa is on; the pictures put in under them; under all, the tools at
+   the left and Cancel and Comment at the right. The emoji panel floats over it. */
+
+.box { display: flex; flex-direction: column; margin-top: 8px; padding: 6px 10px 8px; border-radius: 20px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); transition: box-shadow .15s ease; }
+.box:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
+.box textarea { width: 100%; min-height: 66px; padding: 6px 4px 2px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 21px; outline: none; }
+.box textarea::placeholder { color: var(--text-faint); }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px 0 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.rule { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+.tool { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; color: var(--text-muted); transition: background .12s ease, color .12s ease; }
+.tool:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.tool[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.tool:disabled { opacity: .35; }
+
+
+.foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.tools { display: flex; align-items: center; gap: 2px; margin-right: auto; }
+.count { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.count[data-near] { color: var(--warn); }
+.ghost, .send { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.ghost { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.ghost:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.send { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.send:hover:not(:disabled) { opacity: .9; }
+.send:disabled { opacity: .4; }
+.spin { animation: comment-spin .8s linear infinite; }
+@keyframes comment-spin { to { transform: rotate(360deg); } }
+
+/* the emoji, by kind */
+.emoji { position: fixed; z-index: 10060; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--menu-bg, var(--bg-raised)); box-shadow: 0 0 0 1px var(--menu-border, var(--border)), 0 16px 40px rgb(0 0 0 / .45); }
+.emojiTabs { display: flex; gap: 2px; padding: 6px 6px 4px; border-bottom: 1px solid var(--border); }
+.emojiTabs button { display: grid; place-items: center; flex: 1; height: 30px; border-radius: 8px; font-size: 17px; filter: grayscale(.6); opacity: .7; transition: background .12s ease, opacity .12s ease, filter .12s ease; }
+.emojiTabs button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); opacity: 1; }
+.emojiTabs button[aria-selected='true'] { background: color-mix(in srgb, var(--text) 10%, transparent); filter: none; opacity: 1; }
+.emojiTitle { margin: 8px 12px 4px; color: var(--text-faint); font-size: 11.5px; font-weight: 650; }
+.emojiGrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 0 8px 8px; overflow-y: auto; }
+.emojiGrid button { display: grid; place-items: center; height: 36px; border-radius: 8px; font-size: 22px; line-height: 1; transition: background .1s ease, transform .1s ease; }
+.emojiGrid button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); transform: scale(1.12); }
+
+/* a reply, as YouTube's: the person's picture, one line underlined (lit when written in), emoji, Cancel and Reply */
+.reply { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; margin: 8px 0 4px; }
+.replyMe { width: 24px; height: 24px; margin-top: 2px; overflow: hidden; border-radius: 50%; }
+.replyMe img { width: 100%; height: 100%; object-fit: cover; }
+.replyWords { min-width: 0; }
+.replyWords textarea { display: block; width: 100%; min-height: 24px; padding: 2px 0 4px; resize: none; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--text) 30%, transparent); background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
+.replyWords textarea:focus { border-bottom-color: var(--text); box-shadow: 0 1px 0 var(--text); }
+.replyWords textarea::placeholder { color: var(--text-faint); }
+.replyFoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.replyFoot > .tool { margin-right: auto; margin-left: -6px; }

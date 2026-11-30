@@ -86,6 +86,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # the Intel app is built on an Apple chip: release.mjs runs its signed Node under Rosetta to check that it starts
+      # (openfilm/openfilm#549)
+      - name: Rosetta, to run the Intel build's Node
+        if: matrix.target == 'mac-x64'
+        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+
       - name: Signing and notarization credentials, in a keychain of this run
         if: matrix.sign
         env:

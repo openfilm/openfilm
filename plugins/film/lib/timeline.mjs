@@ -38,6 +38,9 @@ const stage = { ...doc.stage };
 Object.assign(document.body.style, { width: stage.w + 'px', height: stage.h + 'px', margin: '0', overflow: 'hidden', position: 'relative' });
 /* the clips' elements, in the order the file has them (the reading above checked that is all a track holds) */
 const CLIP_TAGS = new Set(['iframe', 'video', 'img', 'audio']);
+/* the film as it is exported, in SDR: a screen that shows HDR (a Mac's XDR display, Windows with HDR on) would show an
+   iPhone's HDR footage and photos brighter than everything beside them, as no export of the film is */
+document.head.append(Object.assign(document.createElement('style'), { textContent: 'video, img { dynamic-range-limit: standard; }' }));
 const sections = [...document.body.children].filter((el) => el.localName === 'section');
 const elements = sections.map((s) => { s.style.display = 'contents'; return [...s.children].filter((el) => CLIP_TAGS.has(el.localName)); });
 /* the file written again while this page loaded (an editor's edit lands in a few writes): the page as it came and the

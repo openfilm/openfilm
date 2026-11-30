@@ -11,6 +11,7 @@
  */
 import { clipIdFor } from '../lib/film-doc.mjs';
 import { animationsOf } from '../lib/clip-motion.mjs';
+import { beforeMark } from '../lib/text-scan.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
 /** @typedef {import('./ops.mjs').Clip} Clip */
@@ -24,7 +25,7 @@ export const COVERS = 'covers';
 
 /** The editable folder named by a compound clip's source, or null for an ordinary page. */
 export function compoundFolder(/** @type {string | undefined} */ src) {
-  return /^(parts\/[^/]+)\/film\.html$/.exec((src ?? '').replace(/#.*$/, ''))?.[1] ?? null;
+  return /^(parts\/[^/]+)\/film\.html$/.exec(beforeMark(src ?? '', '#'))?.[1] ?? null;
 }
 
 /** A file's path as written in a film, made relative to a film `up` folders below (none: as it is). */

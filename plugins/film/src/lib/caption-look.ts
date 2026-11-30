@@ -8,6 +8,7 @@
 import { LOOK_VARS, TEXT_DEFAULTS } from './text-look.ts';
 import { cueRule } from './caption-edits.ts';
 import { readVtt } from '../../lib/captions.mjs';
+import { lastLine, spacedRest } from '../../lib/text-scan.mjs';
 
 /** A caption as the renderer draws it with nothing said (CAPTION_BASE_CSS), in the text's variables. */
 export const CAPTION_DEFAULTS: Record<string, string> = {
@@ -19,20 +20,45 @@ export const CAPTION_DEFAULTS: Record<string, string> = {
 export const PLAIN = ['font', 'font-family', 'font-size', 'font-weight', 'font-style', 'color', 'background', 'background-color', '-webkit-text-stroke',
   'paint-order', 'text-shadow', 'letter-spacing', 'padding', 'border-radius', 'filter', 'animation', 'display'];
 
+/*
+ * A look from before read in one pass each: a regular expression tried from every place in a value made to be slow (a
+ * caption file from someone else) would go back over it again and again.
+ */
+/** A font's size in cqmin or cqh, the first, as /([\d.]+cqmin|[\d.]+cqh)/ finds it. */
+function sizeIn(font: string): string | undefined {
+  for (const m of font.matchAll(/[\d.]+(cqmin|cqh)?/g)) if (m[1]) return m[0];
+  return undefined;
+}
+/** A font's family: what follows its size (its line height) and spaces, to its end, as /(?:cqmin|cqh|px|em)(?:\/[\d.]+)?\s+(.+)$/ finds it. */
+function familyIn(font: string): string | undefined {
+  const line = lastLine(font);
+  for (const m of font.matchAll(/(?:cqmin|cqh|px|em)(?:\/[\d.]+)?/g)) {
+    const family = spacedRest(font, m.index + m[0].length, line);
+    if (family !== undefined) return family;
+  }
+  return undefined;
+}
+/** A text stroke's width in em and its colour, as /^([\d.]+em)\s+(.+)$/ reads them. */
+function textStrokeOf(stroke: string): [string, string] | null {
+  const width = /^[\d.]+em/.exec(stroke)?.[0];
+  const color = width ? spacedRest(stroke, width.length) : undefined;
+  return width && color !== undefined ? [width, color] : null;
+}
+
 /** A rule's look as the text's variables: its own, else read from its plain CSS. */
 export function varsOf(rule: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   const font = rule.font ?? '';
-  const size = rule['font-size'] ?? /([\d.]+cqmin|[\d.]+cqh)/.exec(font)?.[1];
+  const size = rule['font-size'] ?? sizeIn(font);
   const weight = rule['font-weight'] ?? /^(?:italic\s+)?(\d{3}|bold)\b/.exec(font)?.[1];
-  const family = rule['font-family'] ?? /(?:cqmin|cqh|px|em)(?:\/[\d.]+)?\s+(.+)$/.exec(font)?.[1];
-  const stroke = /^([\d.]+em)\s+(.+)$/.exec(rule['-webkit-text-stroke'] ?? '');
+  const family = rule['font-family'] ?? familyIn(font);
+  const stroke = textStrokeOf(rule['-webkit-text-stroke'] ?? '');
   const bg = rule.background ?? rule['background-color'];
   if (size) out['--size'] = size;
   if (weight) out['--weight'] = weight === 'bold' ? '700' : weight;
   if (family) out['--font'] = family;
   if (rule.color) out['--color'] = rule.color;
-  if (stroke) { out['--stroke'] = stroke[1]!; out['--stroke-color'] = stroke[2]!; }
+  if (stroke) { out['--stroke'] = stroke[0]; out['--stroke-color'] = stroke[1]; }
   if (rule['text-shadow']) out['--shadow'] = rule['text-shadow'];
   if (bg) out['--box'] = bg === 'none' ? 'transparent' : bg;
   if (rule.padding) out['--box-pad'] = rule.padding;

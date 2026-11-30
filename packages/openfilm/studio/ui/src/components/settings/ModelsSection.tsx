@@ -1,27 +1,28 @@
 /**
- * Settings → Services: the person's services, then what each kind of media is made with.
+ * Settings → Services: every service, then what each kind of media is made with. Services and models are Settings'
+ * alone (River 11-29: not the Community's); each service is still a plugin of its own underneath.
  *
  * First the services as chips (ServicesBar): OpenFilm's account (credits), the connected ones, the recommended ones,
- * this computer's models (LocalModels), and the rest found in the Community's Services. A chip opens its card (a key
- * pasted, changed or taken away; an account signed in to).
+ * this computer's models (LocalModels), and the rest behind "N more". A chip opens its card (a key pasted, changed or
+ * taken away; an account signed in to).
  * Then the defaults, one line per kind (Default models): the model tag every place that makes media shows
  * (components/models/ModelMenu), here setting what the kind is made with (Settings, or a place's "Set as default").
  * A model that cannot run now opens the card of what it needs (a key, or the OpenFilm account), here or asked for from
  * elsewhere (lib/service-connect).
  *
- * Media, and web search (for an agent that has none of its own), in one list. Writing, translating subtitles and
- * looking at pictures are the agent's own work, with its own model.
+ * Media, and web search (for an agent that has none of its own), in one list. Writing and looking at pictures are
+ * the agent's own work, with its own model; translating too, by the agent, model and thinking chosen in its own row
+ * (TranslateRow), else the chat's.
  *
  * Under them, the person's custom services, which their agent calls itself (CustomServices).
  */
 import React from 'react';
-import { Check, ChevronDown, FolderSearch } from 'lucide-react';
+import { Check, ChevronDown, FolderSearch, Languages } from 'lucide-react';
+import { studioHost, type HostWritingModel } from '@/lib/host';
 import { useT } from '@/i18n';
 import { SERVICE_VERBS, groupLead, offered, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { keyOf, madeWithOf } from '@/lib/models';
 import { useConnectAsk } from '@/lib/service-connect';
-import { openPlugins } from '@/lib/plugins-window';
-import { frameStore } from '@/shell/frame';
 import { Popover } from '@/components/Popover';
 import { ModelTag } from '@/components/models/ModelMenu';
 import { ProviderMark } from './ProviderMark';
@@ -37,12 +38,6 @@ interface Choice {
   provider: string;
   name: string;
   model: string;
-}
-
-/** The Community's Services, where every other service is found (Settings closed, the Community shown). */
-export function moreServices(): void {
-  frameStore.get()?.setSettingsOpen(null);
-  openPlugins({ line: 'plugins', sub: 'services' });
 }
 
 export function ModelsSection() {
@@ -67,10 +62,11 @@ export function ModelsSection() {
     <SettingsPage note={t('settings.models.desc')}>
       {state ? (
         <>
-          <ServicesBar hook={hook} onOpen={setCard} onMore={moreServices} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
+          <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
           <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.defaultsNote')}>
             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
+            <TranslateRow hook={hook} />
           </SettingsGroup>
         </>
       ) : null}
@@ -98,8 +94,40 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
       control={(
         <ModelTag verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
           onPick={(pick) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), pick.via); }}
-          onConnect={onConnect} onMore={moreServices}
+          onConnect={onConnect}
           none={audio ? { label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.choose(verb, '') } : undefined} />
+      )}
+    />
+  );
+}
+
+/**
+ * Translating: subtitles in the editor, posts and comments in the Community. By the agent, model and thinking chosen
+ * here (the agent's model picker, as the canvas's writing has it), on the person's own subscription; none chosen, the
+ * agent the chat is on. Only a change the person makes is kept (the picker says what it shows as it opens). In the
+ * browser there are no agents here, so no row: the translation service does it.
+ */
+function TranslateRow({ hook }: { hook: ProvidersHook }) {
+  const t = useT();
+  const Picker = studioHost?.canvasWriting?.Picker;
+  const saved = hook.state?.translateWith ?? null;
+  /* the picker says what it shows as it opens and as its agents load, more than once: only a change after the person
+     pressed or typed in it (its menu too, a portal of it) is their choice */
+  const touched = React.useRef(false);
+  const onSelection = React.useCallback((model: { agent: string; options: Record<string, string | number | boolean> } | null) => {
+    if (!touched.current || !model || JSON.stringify(model) === JSON.stringify(saved)) return;
+    void hook.setTranslateWith(model);
+  }, [hook, saved]);
+  if (!Picker) return null;
+  return (
+    <SettingsItem
+      mark={<Languages size={17} strokeWidth={1.75} />}
+      title={t('settings.models.translate.title')}
+      description={<>{t('settings.models.translate.about')}{saved ? <> <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => { touched.current = false; void hook.setTranslateWith(null); }} data-translate-follow="">{t('settings.models.translate.follow')}</button></> : <> {t('settings.models.translate.following')}</>}</>}
+      control={(
+        <div data-translate-with={saved?.agent ?? 'chat'} onPointerDownCapture={() => { touched.current = true; }} onKeyDownCapture={() => { touched.current = true; }}>
+          <Picker key={JSON.stringify(saved)} isolated initial={saved as HostWritingModel | null} onSelection={onSelection} />
+        </div>
       )}
     />
   );

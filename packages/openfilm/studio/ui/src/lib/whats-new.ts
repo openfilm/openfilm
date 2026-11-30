@@ -18,277 +18,437 @@ export interface ReleaseNote { kind: NoteKind; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.5.0",
-  "date": "2026-11-29",
+  "version": "0.5.2",
+  "date": "2026-11-30",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Plugins: Cut, Canvas and the Browser come with OpenFilm and can be turned off. Get more workbenches, skills, connectors and services from the Community."
+        "text": "Cut has layouts for vertical films, as 剪映 has: the Layout button in Cut's top bar offers Vertical (viewer right) and Vertical (viewer left), with the viewer a full-height column, so a 9:16 film fills it."
       },
       {
         "kind": "new",
-        "text": "The Community in the app: films, plugins, skills, assets and articles people share, reviewed before they are listed. Follow makers, like, save and comment, with notifications."
+        "text": "The Community's Articles are now Posts, in boards (Showcase, Tutorial, Questions, Discussion and more), listed hot, new or top, with the pinned and the most liked as highlights."
       },
       {
         "kind": "new",
-        "text": "The Browser shows web pages in tabs beside your project, and agents can open, read and click in them while you watch."
+        "text": "A post's comments are threads, answers to answers, with likes on comments; a comment takes emoji and formatting, and Share is one button everywhere in the Community."
       },
       {
         "kind": "new",
-        "text": "Change voice: a clip's speech spoken in another voice, its pace, pauses and feeling kept."
+        "text": "Translate a post or a comment in another language with your own agent: Settings › Services › Translation picks the agent and model."
       },
       {
         "kind": "new",
-        "text": "Chat without opening a project: the home, the Library and the Community have the chat beside them."
-      },
-      {
-        "kind": "new",
-        "text": "Connectors: sign in to Dropbox, Frame.io, Notion, Adobe, Canva or Vimeo once, and every agent can use it."
-      },
-      {
-        "kind": "new",
-        "text": "Write articles for the Community, in one language or several, and publish them from the app."
+        "text": "Inworld makes video: MiniMax's Hailuo 3 Turbo, clips with sound, 5 to 10 seconds long."
       },
       {
         "kind": "improved",
-        "text": "Cut's Adjust tab works as an editing app's does, takes your own LUTs, and its cover designer is one window."
+        "text": "iPhone HDR footage keeps its look when graded: it is turned into SDR as the preview shows it, no longer flat and grey, and HDR and SDR clips match in every export."
       },
       {
         "kind": "improved",
-        "text": "Films cut from long recordings export several times faster, and an export's progress moves steadily from start to end."
+        "text": "Premiere Pro and DaVinci Resolve XML also bring the footage itself, on a switched-off track under each clip with a look, with the whole file to trim into and its sound linked."
       },
       {
         "kind": "improved",
-        "text": "Every service OpenFilm makes media with is a plugin of its own, with its own logo; a plugin anyone makes can bring one."
+        "text": "The sidebar shows every project as the app opens, not only the open ones first and the rest a few seconds later."
       },
       {
         "kind": "improved",
-        "text": "A plugin runs its program, or updates by itself, only when OpenFilm's own signature vouches for it. Otherwise it asks you first."
+        "text": "A Community profile's followers list says how many followers have no Community page yet, so its count and its list agree."
       },
       {
         "kind": "improved",
-        "text": "The desktop app runs on Electron 45, and it and its updates download from openfilm.dev."
+        "text": "On Windows, OpenFilm's folder goes in your Videos folder wherever you moved it, and a projects folder you choose in Settings › Storage gets the asset library beside it."
       },
       {
         "kind": "fixed",
-        "text": "A connector opens only a web page to sign in, and Studio's sign-in is taken only from its own pages."
+        "text": "Agents and exports work on Intel Macs again."
+      },
+      {
+        "kind": "fixed",
+        "text": "Exports on Windows no longer fail with \"EBUSY: resource busy or locked, rename … resume.json\"."
+      },
+      {
+        "kind": "fixed",
+        "text": "Exports on Windows no longer repeat parts of the picture down the frame, as some H.264 and HEVC exports did."
+      },
+      {
+        "kind": "fixed",
+        "text": "Cut's and the canvas's shortcuts no longer act while the Community, the library or the projects cover the editor."
+      },
+      {
+        "kind": "fixed",
+        "text": "Renaming a project from the sidebar says why it could not, as the title bar does."
+      },
+      {
+        "kind": "fixed",
+        "text": "The cover design says why when Remove background or another step fails, and its Design with AI works again."
+      },
+      {
+        "kind": "fixed",
+        "text": "Switch account for CodeBuddy works: CodeBuddy opens in a terminal to sign out and in with another account."
+      },
+      {
+        "kind": "fixed",
+        "text": "Updating Google Antigravity from Settings › Agents works on Windows."
+      },
+      {
+        "kind": "fixed",
+        "text": "A new conversation's Assets chip has the name and icon of the Assets button it opens."
+      },
+      {
+        "kind": "fixed",
+        "text": "Liking, saving and commenting on a Community post work, and Esc closes only the window over a Community page."
+      },
+      {
+        "kind": "fixed",
+        "text": "A web page or a film built to be slow to read can no longer stall Studio."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "插件：剪辑、画布和浏览器随 OpenFilm 自带，可以关闭。更多工作台、技能、连接器和服务可以从社区获取。"
+        "text": "剪辑新增竖屏布局，和剪映一样：剪辑顶栏的布局按钮里有「竖屏创作（右）」「竖屏创作（左）」，预览占满一侧整列，9:16 的片子正好铺满。"
       },
       {
         "kind": "new",
-        "text": "应用内的社区：大家分享的影片、插件、技能、素材和文章，经过审核后上架。可以关注创作者、点赞、收藏和评论，还有通知。"
+        "text": "社区的文章改成了帖子，分在各个版块里（作品分享、教程、问答、讨论等），可以按热门、最新、最高排序，置顶和最受欢迎的帖子放在精选里。"
       },
       {
         "kind": "new",
-        "text": "浏览器在项目旁边用标签页打开网页，智能体可以在你的注视下打开、阅读和点击。"
+        "text": "帖子的评论可以层层回复，评论也能点赞；写评论可以加表情和格式；社区里的分享统一成一个按钮。"
       },
       {
         "kind": "new",
-        "text": "换音色：把片段里的人声换成另一个声音，节奏、停顿和情绪都保留。"
+        "text": "别的语言写的帖子和评论，可以用你自己的智能体翻译：在「设置 › 服务 › 翻译」里选智能体和模型。"
       },
       {
         "kind": "new",
-        "text": "不用打开项目也能对话：首页、素材库和社区旁边都有对话。"
-      },
-      {
-        "kind": "new",
-        "text": "连接器：登录一次 Dropbox、Frame.io、Notion、Adobe、Canva 或 Vimeo，所有智能体都能使用。"
-      },
-      {
-        "kind": "new",
-        "text": "为社区写文章，可以用一种或多种语言，在应用里直接发布。"
+        "text": "Inworld 可以生成视频了：MiniMax 海螺 3 Turbo，带声音，5 到 10 秒。"
       },
       {
         "kind": "improved",
-        "text": "剪辑的调节面板用起来和剪辑软件一样，可以导入自己的 LUT，封面设计合成一个窗口。"
+        "text": "iPhone 拍的 HDR 素材调色后保持原样：先按预览里看到的样子转成 SDR 再调色，不再一调就发灰发平；HDR 和 SDR 片段在各种导出里也一致。"
       },
       {
         "kind": "improved",
-        "text": "用长录像剪出的影片导出快了好几倍，导出进度从头到尾稳步前进。"
+        "text": "导出 Premiere Pro 和达芬奇 XML 时，带效果的片段下方会多一条关闭的原素材轨道：整段原文件可以随意修剪，声音也连在一起。"
       },
       {
         "kind": "improved",
-        "text": "OpenFilm 用来生成媒体的每个服务都是独立的插件，有自己的图标；任何人做的插件也能带来服务。"
+        "text": "侧边栏打开应用时就显示全部项目，不再先出打开的几个、其余的过几秒才出来。"
       },
       {
         "kind": "improved",
-        "text": "插件只有经过 OpenFilm 自己的签名担保，才会运行程序或自动更新；否则会先问你。"
+        "text": "社区主页的粉丝列表会说明有几位还没有社区主页，数字和列表对得上。"
       },
       {
         "kind": "improved",
-        "text": "桌面应用运行在 Electron 45 上，应用和更新都从 openfilm.dev 下载。"
+        "text": "Windows 上，OpenFilm 的文件夹跟着「视频」文件夹走，你把它挪到哪都行；在「设置 › 存储」里换了项目文件夹，素材库也会放在它旁边。"
       },
       {
         "kind": "fixed",
-        "text": "连接器登录时只会打开网页，Studio 的登录状态只认它自己的页面。"
+        "text": "Intel 芯片的 Mac 上，智能体和导出恢复正常。"
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows 上导出不再报「EBUSY: resource busy or locked, rename … resume.json」。"
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows 上导出的视频不再出现图形纵向重复、错位，部分 H.264 和 HEVC 导出曾有这个问题。"
+      },
+      {
+        "kind": "fixed",
+        "text": "社区、资源库或项目页盖住编辑器时，剪辑和画布的快捷键不再生效。"
+      },
+      {
+        "kind": "fixed",
+        "text": "在侧边栏重命名项目失败时，会和标题栏一样说明原因。"
+      },
+      {
+        "kind": "fixed",
+        "text": "封面设计里「抠图」等操作失败时会说明原因；AI 设计封面也恢复正常。"
+      },
+      {
+        "kind": "fixed",
+        "text": "CodeBuddy 的切换账号可以用了：会在终端里打开 CodeBuddy，退出后换另一个账号登录。"
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows 上在「设置 › 智能体」里更新 Google Antigravity 恢复正常。"
+      },
+      {
+        "kind": "fixed",
+        "text": "新对话里的「素材」标签和它打开的素材按钮名字、图标一致了。"
+      },
+      {
+        "kind": "fixed",
+        "text": "社区帖子的点赞、收藏和评论恢复正常；在社区页面上的弹窗里按 Esc 只关掉这个弹窗。"
+      },
+      {
+        "kind": "fixed",
+        "text": "故意写得很难解析的网页或影片，不会再让 Studio 卡住。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "プラグイン：カット、キャンバス、ブラウザーは OpenFilm に付属し、オフにできます。ワークベンチ、スキル、コネクタ、サービスはコミュニティから追加できます。"
+        "text": "編集に縦型動画のレイアウトが加わりました（CapCut と同じく）。編集のトップバーにあるレイアウトボタンから「縦型編集（右）」「縦型編集（左）」を選ぶと、プレビューが片側の縦一列になり、9:16 の動画がぴったり収まります。"
       },
       {
         "kind": "new",
-        "text": "アプリ内のコミュニティ：みんなが共有した映画、プラグイン、スキル、素材、記事を、審査のうえ掲載します。クリエイターのフォロー、いいね、保存、コメント、通知に対応。"
+        "text": "コミュニティの記事は「投稿」になり、ボード（作品紹介、チュートリアル、質問、雑談など）に分かれました。人気順、新着順、トップ順で並べられ、固定された投稿と人気の投稿がハイライトに並びます。"
       },
       {
         "kind": "new",
-        "text": "ブラウザーはプロジェクトの横にタブで Web ページを表示し、エージェントがあなたの見ている前で開いたり、読んだり、クリックしたりできます。"
+        "text": "投稿のコメントはスレッドになり、返信に返信でき、コメントにいいねできます。コメントには絵文字と書式が使え、コミュニティの共有はどこでも同じボタンになりました。"
       },
       {
         "kind": "new",
-        "text": "声の変換：クリップの話し声を別の声に変えます。テンポ、間、感情はそのままです。"
+        "text": "ほかの言語の投稿やコメントを、自分のエージェントで翻訳できます。「設定 › サービス › 翻訳」でエージェントとモデルを選びます。"
       },
       {
         "kind": "new",
-        "text": "プロジェクトを開かずにチャット：ホーム、ライブラリ、コミュニティの横にチャットがあります。"
-      },
-      {
-        "kind": "new",
-        "text": "コネクタ：Dropbox、Frame.io、Notion、Adobe、Canva、Vimeo に一度サインインすれば、すべてのエージェントが使えます。"
-      },
-      {
-        "kind": "new",
-        "text": "コミュニティ向けの記事を、一つまたは複数の言語で書き、アプリから公開できます。"
+        "text": "Inworld で動画を作れます。MiniMax の Hailuo 3 Turbo、音声付きで 5〜10 秒です。"
       },
       {
         "kind": "improved",
-        "text": "カットの調整タブは編集アプリと同じように使え、独自の LUT を読み込めます。カバーデザインは一つのウィンドウになりました。"
+        "text": "iPhone の HDR 素材は色を調整しても見た目が保たれます。プレビューの見た目どおり SDR に変換してから調整するので、くすんで平板になりません。HDR と SDR のクリップはどの書き出しでもそろいます。"
       },
       {
         "kind": "improved",
-        "text": "長い録画から編集した映画の書き出しが数倍速くなり、進行状況が最初から最後まで着実に進みます。"
+        "text": "Premiere Pro と DaVinci Resolve の XML に、効果付きクリップの下に元素材そのもののトラック（オフ）が付くようになりました。ファイル全体をトリムでき、音声もリンクされています。"
       },
       {
         "kind": "improved",
-        "text": "OpenFilm がメディア生成に使う各サービスは独立したプラグインになり、それぞれのロゴを持ちます。誰が作ったプラグインでもサービスを追加できます。"
+        "text": "サイドバーはアプリを開いた時点ですべてのプロジェクトを表示します。開いているものが先に出て、残りが数秒遅れることはなくなりました。"
       },
       {
         "kind": "improved",
-        "text": "プラグインがプログラムを実行したり自動更新したりするのは、OpenFilm 自身の署名が保証するときだけです。それ以外は先に確認します。"
+        "text": "コミュニティのプロフィールのフォロワー一覧に、まだコミュニティのページがないフォロワーの数が表示され、数と一覧が合うようになりました。"
       },
       {
         "kind": "improved",
-        "text": "デスクトップアプリは Electron 45 で動作し、アプリと更新は openfilm.dev からダウンロードされます。"
+        "text": "Windows では OpenFilm のフォルダが、移動先にかかわらず「ビデオ」フォルダに置かれます。「設定 › ストレージ」でプロジェクトフォルダを選ぶと、素材ライブラリはその隣に置かれます。"
       },
       {
         "kind": "fixed",
-        "text": "コネクタのサインインで開くのは Web ページだけになり、Studio のサインインは Studio 自身のページからのみ受け付けます。"
+        "text": "Intel Mac でエージェントと書き出しが再び動くようになりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows での書き出しが「EBUSY: resource busy or locked, rename … resume.json」で失敗しなくなりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows で書き出した動画で、図形が縦に繰り返されたりずれたりしなくなりました（一部の H.264 と HEVC の書き出しで起きていました）。"
+      },
+      {
+        "kind": "fixed",
+        "text": "コミュニティ、ライブラリ、プロジェクトの画面がエディタを覆っている間、編集とキャンバスのショートカットが効かなくなりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "サイドバーでプロジェクトの名前を変えられなかったとき、タイトルバーと同じく理由が表示されます。"
+      },
+      {
+        "kind": "fixed",
+        "text": "カバーデザインで「背景除去」などが失敗したとき理由が表示され、AI でデザインも再び動くようになりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "CodeBuddy のアカウント切り替えが動くようになりました。ターミナルで CodeBuddy が開き、ログアウトして別のアカウントでログインできます。"
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows で「設定 › エージェント」から Google Antigravity を更新できるようになりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "新しい会話の「素材」チップが、開く素材ボタンと同じ名前とアイコンになりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "コミュニティの投稿へのいいね、保存、コメントが動くようになり、コミュニティのページ上のウィンドウで Esc を押すとそのウィンドウだけが閉じます。"
+      },
+      {
+        "kind": "fixed",
+        "text": "読み込みに時間がかかるよう作られた Web ページや動画で Studio が止まらなくなりました。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "플러그인: 컷, 캔버스, 브라우저는 OpenFilm에 포함되어 있으며 끌 수 있습니다. 워크벤치, 스킬, 커넥터, 서비스는 커뮤니티에서 더 받을 수 있습니다."
+        "text": "편집에 세로 영상용 레이아웃이 생겼습니다(CapCut처럼). 편집 상단 바의 레이아웃 버튼에서 \"세로 편집 (오른쪽)\" 또는 \"세로 편집 (왼쪽)\"을 고르면 뷰어가 한쪽 전체 높이를 차지해 9:16 영상이 꽉 찹니다."
       },
       {
         "kind": "new",
-        "text": "앱 안의 커뮤니티: 사람들이 공유한 영화, 플러그인, 스킬, 소재, 글을 검토한 뒤 게시합니다. 크리에이터 팔로우, 좋아요, 저장, 댓글과 알림을 지원합니다."
+        "text": "커뮤니티의 글은 이제 게시물이며 게시판(작품 소개, 튜토리얼, 질문, 토론 등)에 나뉩니다. 인기순, 최신순, 최고순으로 볼 수 있고, 고정된 게시물과 인기 게시물이 하이라이트에 모입니다."
       },
       {
         "kind": "new",
-        "text": "브라우저는 프로젝트 옆 탭에 웹 페이지를 보여 주며, 에이전트가 사용자가 보는 앞에서 열고, 읽고, 클릭할 수 있습니다."
+        "text": "게시물 댓글은 스레드로 답글에 답글을 달 수 있고, 댓글에 좋아요를 누를 수 있습니다. 댓글에 이모지와 서식을 쓸 수 있으며, 커뮤니티의 공유는 어디서나 같은 버튼입니다."
       },
       {
         "kind": "new",
-        "text": "목소리 바꾸기: 클립의 말소리를 다른 목소리로 바꾸며, 빠르기와 쉼, 감정은 그대로 유지합니다."
+        "text": "다른 언어로 쓴 게시물과 댓글을 내 에이전트로 번역할 수 있습니다. 설정 › 서비스 › 번역에서 에이전트와 모델을 고릅니다."
       },
       {
         "kind": "new",
-        "text": "프로젝트를 열지 않고도 채팅: 홈, 라이브러리, 커뮤니티 옆에 채팅이 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "커넥터: Dropbox, Frame.io, Notion, Adobe, Canva, Vimeo에 한 번 로그인하면 모든 에이전트가 사용할 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "커뮤니티에 올릴 글을 하나 또는 여러 언어로 써서 앱에서 바로 게시할 수 있습니다."
+        "text": "Inworld로 영상을 만들 수 있습니다. MiniMax Hailuo 3 Turbo, 소리 포함 5~10초."
       },
       {
         "kind": "improved",
-        "text": "컷의 조정 탭이 편집 앱처럼 작동하고, 직접 만든 LUT를 가져올 수 있으며, 표지 디자인은 하나의 창이 되었습니다."
+        "text": "iPhone HDR 영상은 색을 보정해도 모습이 유지됩니다. 미리보기에 보이는 대로 SDR로 바꾼 뒤 보정하므로 더 이상 회색으로 밋밋해지지 않고, HDR과 SDR 클립이 모든 내보내기에서 맞습니다."
       },
       {
         "kind": "improved",
-        "text": "긴 녹화로 편집한 영화를 몇 배 빠르게 내보내며, 내보내기 진행률이 처음부터 끝까지 꾸준히 올라갑니다."
+        "text": "Premiere Pro와 DaVinci Resolve XML에 효과가 있는 클립 아래로 원본 영상 트랙(꺼짐)이 함께 들어갑니다. 파일 전체를 트림할 수 있고 소리도 연결되어 있습니다."
       },
       {
         "kind": "improved",
-        "text": "OpenFilm이 미디어를 만드는 각 서비스가 저마다 로고를 가진 독립 플러그인이 되었고, 누가 만든 플러그인이든 서비스를 가져올 수 있습니다."
+        "text": "사이드바가 앱을 열 때 모든 프로젝트를 바로 보여 줍니다. 열린 프로젝트만 먼저 나오고 나머지가 몇 초 뒤에 나오던 문제가 없어졌습니다."
       },
       {
         "kind": "improved",
-        "text": "플러그인은 OpenFilm 자체 서명이 보증할 때만 프로그램을 실행하거나 스스로 업데이트합니다. 그렇지 않으면 먼저 묻습니다."
+        "text": "커뮤니티 프로필의 팔로워 목록에 아직 커뮤니티 페이지가 없는 팔로워 수가 표시되어, 숫자와 목록이 맞습니다."
       },
       {
         "kind": "improved",
-        "text": "데스크톱 앱이 Electron 45에서 실행되며, 앱과 업데이트를 openfilm.dev에서 내려받습니다."
+        "text": "Windows에서 OpenFilm 폴더는 동영상 폴더를 어디로 옮겼든 그 안에 생깁니다. 설정 › 저장소에서 프로젝트 폴더를 고르면 에셋 라이브러리는 그 옆에 놓입니다."
       },
       {
         "kind": "fixed",
-        "text": "커넥터 로그인 시 웹 페이지만 열리며, Studio의 로그인은 Studio 자체 페이지에서만 받아들입니다."
+        "text": "Intel Mac에서 에이전트와 내보내기가 다시 됩니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows에서 내보내기가 더 이상 \"EBUSY: resource busy or locked, rename … resume.json\"으로 실패하지 않습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows에서 내보낸 영상에 도형이 세로로 반복되거나 어긋나지 않습니다(일부 H.264, HEVC 내보내기에서 생기던 문제)."
+      },
+      {
+        "kind": "fixed",
+        "text": "커뮤니티, 라이브러리, 프로젝트 화면이 에디터를 덮고 있을 때 편집과 캔버스 단축키가 동작하지 않습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "사이드바에서 프로젝트 이름을 바꾸지 못하면 제목 표시줄처럼 그 이유를 알려 줍니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "표지 디자인에서 \"배경 제거\" 등이 실패하면 이유를 알려 주고, AI로 디자인도 다시 됩니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "CodeBuddy 계정 전환이 됩니다. 터미널에서 CodeBuddy가 열려 로그아웃 후 다른 계정으로 로그인할 수 있습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "Windows에서 설정 › 에이전트의 Google Antigravity 업데이트가 됩니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "새 대화의 에셋 칩이 열어 주는 에셋 버튼과 같은 이름과 아이콘이 되었습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "커뮤니티 게시물의 좋아요, 저장, 댓글이 되고, 커뮤니티 페이지 위 창에서 Esc를 누르면 그 창만 닫힙니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "읽기 느리게 만든 웹 페이지나 영상이 더 이상 Studio를 멈추게 하지 못합니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Plugins: Cut, Canvas y el navegador vienen con OpenFilm y se pueden desactivar. Consigue más espacios de trabajo, skills, conectores y servicios en la Comunidad."
+        "text": "Edición tiene diseños para vídeos verticales, como CapCut: el botón de diseño de su barra superior ofrece Vertical (visor a la derecha) y Vertical (visor a la izquierda), con el visor en una columna de toda la altura, donde un vídeo 9:16 cabe entero."
       },
       {
         "kind": "new",
-        "text": "La Comunidad en la app: películas, plugins, skills, recursos y artículos que comparte la gente, revisados antes de publicarse. Sigue a creadores, da me gusta, guarda y comenta, con notificaciones."
+        "text": "Los artículos de la Comunidad ahora son publicaciones, en foros (Escaparate, Tutorial, Preguntas, Debate y más), ordenadas por populares, nuevas o mejores, con las fijadas y las que más gustan como destacadas."
       },
       {
         "kind": "new",
-        "text": "El navegador muestra páginas web en pestañas junto a tu proyecto, y los agentes pueden abrirlas, leerlas y hacer clic en ellas mientras miras."
+        "text": "Los comentarios de una publicación son hilos, con respuestas a respuestas y me gusta en los comentarios; un comentario admite emoji y formato, y Compartir es un mismo botón en toda la Comunidad."
       },
       {
         "kind": "new",
-        "text": "Cambiar voz: el habla de un clip con otra voz, conservando su ritmo, sus pausas y su emoción."
+        "text": "Traduce una publicación o un comentario en otro idioma con tu propio agente: Ajustes › Servicios › Traducción elige el agente y el modelo."
       },
       {
         "kind": "new",
-        "text": "Chatea sin abrir un proyecto: el inicio, la Biblioteca y la Comunidad tienen el chat al lado."
-      },
-      {
-        "kind": "new",
-        "text": "Conectores: inicia sesión una vez en Dropbox, Frame.io, Notion, Adobe, Canva o Vimeo, y todos los agentes pueden usarlo."
-      },
-      {
-        "kind": "new",
-        "text": "Escribe artículos para la Comunidad, en uno o varios idiomas, y publícalos desde la app."
+        "text": "Inworld hace vídeo: Hailuo 3 Turbo de MiniMax, clips con sonido de 5 a 10 segundos."
       },
       {
         "kind": "improved",
-        "text": "La pestaña Ajustar de Cut funciona como la de una app de edición, admite tus propios LUT, y el diseñador de portadas es una sola ventana."
+        "text": "El material HDR del iPhone conserva su aspecto al etalonarlo: se pasa a SDR tal como lo muestra la vista previa, ya no queda plano y gris, y los clips HDR y SDR coinciden en todas las exportaciones."
       },
       {
         "kind": "improved",
-        "text": "Las películas montadas con grabaciones largas se exportan varias veces más rápido, y el progreso avanza de forma constante de principio a fin."
+        "text": "El XML de Premiere Pro y DaVinci Resolve trae también el material original, en una pista desactivada bajo cada clip con efectos, con el archivo entero para recortar y su sonido vinculado."
       },
       {
         "kind": "improved",
-        "text": "Cada servicio con el que OpenFilm crea medios es un plugin propio, con su logotipo; un plugin de cualquiera puede traer uno."
+        "text": "La barra lateral muestra todos los proyectos al abrir la app, no solo los abiertos primero y el resto unos segundos después."
       },
       {
         "kind": "improved",
-        "text": "Un plugin ejecuta su programa, o se actualiza solo, únicamente cuando lo avala la firma de OpenFilm. Si no, te pregunta antes."
+        "text": "La lista de seguidores de un perfil de la Comunidad dice cuántos aún no tienen página en la Comunidad, así el número y la lista coinciden."
       },
       {
         "kind": "improved",
-        "text": "La app de escritorio funciona con Electron 45, y la app y sus actualizaciones se descargan de openfilm.dev."
+        "text": "En Windows, la carpeta de OpenFilm va en tu carpeta Vídeos, dondequiera que la hayas movido, y una carpeta de proyectos elegida en Ajustes › Almacenamiento lleva la biblioteca de recursos al lado."
       },
       {
         "kind": "fixed",
-        "text": "Un conector solo abre una página web para iniciar sesión, y Studio solo acepta su inicio de sesión desde sus propias páginas."
+        "text": "Los agentes y las exportaciones vuelven a funcionar en los Mac con Intel."
+      },
+      {
+        "kind": "fixed",
+        "text": "Las exportaciones en Windows ya no fallan con \"EBUSY: resource busy or locked, rename … resume.json\"."
+      },
+      {
+        "kind": "fixed",
+        "text": "Las exportaciones en Windows ya no repiten partes de la imagen hacia abajo, como pasaba en algunas exportaciones H.264 y HEVC."
+      },
+      {
+        "kind": "fixed",
+        "text": "Los atajos de Edición y del lienzo ya no actúan mientras la Comunidad, la biblioteca o los proyectos cubren el editor."
+      },
+      {
+        "kind": "fixed",
+        "text": "Cambiar el nombre de un proyecto desde la barra lateral dice por qué no se pudo, como la barra de título."
+      },
+      {
+        "kind": "fixed",
+        "text": "El diseño de portada dice por qué falla Quitar fondo u otro paso, y Diseñar con IA vuelve a funcionar."
+      },
+      {
+        "kind": "fixed",
+        "text": "Cambiar de cuenta en CodeBuddy funciona: CodeBuddy se abre en una terminal para cerrar sesión y entrar con otra cuenta."
+      },
+      {
+        "kind": "fixed",
+        "text": "Actualizar Google Antigravity desde Ajustes › Agentes funciona en Windows."
+      },
+      {
+        "kind": "fixed",
+        "text": "El chip Recursos de una conversación nueva tiene el nombre y el icono del botón Recursos que abre."
+      },
+      {
+        "kind": "fixed",
+        "text": "Dar me gusta, guardar y comentar una publicación de la Comunidad funcionan, y Esc cierra solo la ventana sobre una página de la Comunidad."
+      },
+      {
+        "kind": "fixed",
+        "text": "Una página web o un vídeo hecho para leerse despacio ya no puede atascar Studio."
       }
     ]
   }

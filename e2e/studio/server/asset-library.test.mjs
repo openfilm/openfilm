@@ -137,6 +137,34 @@ test('changing projects storage moves the library even when projects stay, and a
     assert.ok((await lstat(join(saved, 'New folder'))).isDirectory());
   }, { followProjects: true }));
 
+test('Saved stays beside a projects folder named Projects when the projects location changes, and one left inside by 0.5.1 moves back beside it (#538)', async () =>
+  fixture(async ({ call, scratch, saved }) => {
+    const openfilm = join(scratch, 'E', 'OpenFilm');
+    const projects = join(openfilm, 'Projects');
+    const beside = join(openfilm, 'Saved');
+    assert.equal((await call('locations')).saved.target, saved);
+    const moved = await call('locations/projects', 'PUT', { path: projects, move: false });
+    assert.equal(moved.locations.projects.path, projects);
+    assert.equal(moved.locations.saved.path, beside, 'E:\\OpenFilm\\Saved, not E:\\OpenFilm\\Projects\\Saved');
+    assert.equal(moved.locations.saved.target, beside);
+    assert.deepEqual((await readdir(openfilm)).sort(), ['Projects', 'Saved'], 'siblings, and no staging folder left');
+    assert.deepEqual(await readdir(projects), []);
+    assert.ok((await readFile(join(beside, 'logo.svg'), 'utf8')).includes('teal'));
+
+    /* what 0.5.1 left: the library moved into the Projects folder */
+    const inside = join(projects, 'Saved');
+    await rename(beside, inside);
+    const prefsFile = join(process.env.OPENFILM_SHARED_HOME, 'prefs.json');
+    await writeFile(prefsFile, JSON.stringify({ ...JSON.parse(await readFile(prefsFile, 'utf8')), savedFolder: inside }));
+    const before = (await call('locations')).saved;
+    assert.deepEqual(before, { path: inside, target: beside, followsProjects: true }, 'Settings offers to move it beside');
+    const back = await call('locations/saved', 'PUT');
+    assert.equal(back.locations.saved.path, beside);
+    assert.deepEqual(back.savedMove, { from: inside, recycled: true });
+    assert.deepEqual(await readdir(projects), []);
+    assert.ok((await readFile(join(beside, 'logo.svg'), 'utf8')).includes('teal'));
+  }, { followProjects: true }));
+
 test('library renames preserve asset identity', async () =>
   fixture(async ({ call }) => {
     await call('saved/files');

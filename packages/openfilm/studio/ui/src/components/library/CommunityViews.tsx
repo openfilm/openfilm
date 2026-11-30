@@ -22,7 +22,8 @@ type Lang = ReturnType<typeof useLanguage>;
 
 /** A small word beside a title: Beta, Coming soon. */
 export const Badge = ({ children }: { children: React.ReactNode }) => (
-  <span className="shrink-0 rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--text-muted)]">{children}</span>
+  /* `data-badge`: a work page's title sets its badges apart from its name (WorkPage.module.css) */
+  <span data-badge="" className="shrink-0 rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--text-muted)]">{children}</span>
 );
 
 /** What opens a page on a click and on Enter, its own controls left to themselves. */

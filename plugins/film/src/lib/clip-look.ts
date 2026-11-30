@@ -58,11 +58,33 @@ export function radiusCorners(v: string | undefined): [number, number, number, n
 /** A crop: how much of each edge is cut away, in % of the box (top, right, bottom, left). */
 export type Crop = [number, number, number, number];
 
+/**
+ * What `inset(…)` says before its `round …`, as /^inset\(\s*([^)]*?)\s*(?:round\s+[^)]*)?\)$/i reads it, in one pass
+ * (a clip-path made to be slow would send that back over its spaces again and again); null: not an inset.
+ */
+function insetArgs(clipPath: string): string | null {
+  if (!/^inset\(/i.test(clipPath) || !clipPath.endsWith(')')) return null;
+  const inside = clipPath.slice('inset('.length, -1);
+  if (inside.includes(')')) return null;
+  const space = (i: number) => /\s/.test(inside.charAt(i));
+  let from = 0;
+  while (from < inside.length && space(from)) from += 1;
+  /* the shortest that leaves only spaces after it, or spaces, `round` and a space */
+  let to = from;
+  while (to < inside.length) {
+    let next = to;
+    while (next < inside.length && space(next)) next += 1;
+    if (next === inside.length || /^round\s/i.test(inside.slice(next, next + 6))) break;
+    to = next + 1;
+  }
+  return inside.slice(from, to);
+}
+
 /** The crop of `clip-path: inset(…)` in %, or null for any other clip-path (or none). */
 export function cropOf(clipPath: string | undefined): Crop | null {
-  const m = /^inset\(\s*([^)]*?)\s*(?:round\s+[^)]*)?\)$/i.exec((clipPath ?? '').trim());
-  if (!m) return clipPath && clipPath !== 'none' ? null : [0, 0, 0, 0];
-  const parts = m[1]!.split(/\s+/).map((v) => (/^-?\d+(\.\d+)?%$/.test(v) ? Number(v.slice(0, -1)) : v === '0' || v === '0px' ? 0 : NaN));
+  const args = insetArgs((clipPath ?? '').trim());
+  if (args == null) return clipPath && clipPath !== 'none' ? null : [0, 0, 0, 0];
+  const parts = args.split(/\s+/).map((v) => (/^-?\d+(\.\d+)?%$/.test(v) ? Number(v.slice(0, -1)) : v === '0' || v === '0px' ? 0 : NaN));
   if (parts.some((n) => !Number.isFinite(n))) return null;
   const [t = 0, r = t, b = t, l = r] = parts;
   return [t, r, b, l];
@@ -521,7 +543,7 @@ export function ownedDeclaration(prop: string, value: string, all: (p: string) =
     case 'object-position': return framingOf(v) != null;
     case 'clip-path': return cropOf(v) != null;
     case 'border-radius': return pxOf(v) != null;
-    case 'opacity': return /^\d*\.?\d+$/.test(v);
+    case 'opacity': return /^(?:\d+|\d*\.\d+)$/.test(v);
     case 'mix-blend-mode': return (BLEND_MODES as readonly string[]).includes(v);
     case 'filter': return filterOwned(v);
     case 'border': return strokeOf(v) !== null;

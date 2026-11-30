@@ -44,7 +44,7 @@ test('Volcengine\'s Ark and its Doubao Speech are one service to the person: one
   assert.deepEqual(membersOf('openai', rows).map((x: { id: string }) => x.id), ['openai']);
 });
 
-test('a menu lists models by service: the connected first, then those that come with OpenFilm; a place shows its pick or the default', async () => {
+test('a menu lists models by service: the connected first, then every other, those that come with OpenFilm first; a place shows its pick or the default', async () => {
   const { menuGroupsOf, shownPickOf } = await import('./models.ts');
   const p = (id: string, name: string, source: 'file' | null, models: { id: string; name: string }[]) => ({ id, name, verbs: ['tts'], models: { tts: models }, source });
   const state = {
@@ -58,7 +58,7 @@ test('a menu lists models by service: the connected first, then those that come 
   } as unknown as ProvidersState;
   const groups = menuGroupsOf(state, 'tts');
   assert.deepEqual(groups.connected.map((g) => g.id), ['openfilm', 'inworld'], 'OpenFilm\'s own first');
-  assert.deepEqual(groups.waiting.map((g) => g.id), ['elevenlabs'], 'not connected: only what comes with OpenFilm; Cartesia is in the Community');
+  assert.deepEqual(groups.waiting.map((g) => g.id), ['elevenlabs', 'cartesia'], 'not connected: what comes with OpenFilm, then the others (none is only in the Community)');
   assert.deepEqual(shownPickOf(state, 'tts', null), { via: 'openfilm', model: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4', service: 'OpenFilm' });
   assert.deepEqual(shownPickOf(state, 'tts', { via: 'inworld' }), { via: 'inworld', model: 'inworld-tts-2', name: 'TTS-2', service: 'Inworld' }, 'a service named alone: its first model');
 });

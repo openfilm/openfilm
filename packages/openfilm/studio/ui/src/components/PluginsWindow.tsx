@@ -12,7 +12,7 @@ import { useCurrentAccount } from '@/lib/community-profiles';
 import { useCommunitySearch } from '@/lib/community-search';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Clapperboard, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Clapperboard, Import, LibraryBig, MessagesSquare, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
 import { CategoryIcon } from './library/icons';
 import { useLanguage, useT } from '@/i18n';
@@ -105,7 +105,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
      leaderboard. What the person bookmarked or liked is no place here: it is on their own profile (个人主页 › 收藏 / 点赞),
      as other social sites keep it */
   if (host) {
-    const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line;
+    /* a post being written is in the Posts (their chip lit, their crumb over it) */
+    const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line === 'write' ? 'tutorials' : line;
     const names: Record<string, string> = {
       mine: t('communityHome.saved'), tutorials: t('communityHome.tutorials'), examples: t('communityHome.examples'),
       skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'), benchmark: t('communityHome.benchmark'),
@@ -115,8 +116,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     /* the person's own pages are not places of the Community: their bar is the way down from their profile alone, as
        the projects' and the library's bars are, with no search and no Publish over them (the page has its own). The
        creator studio is entered from the profile, so it hangs under it: 个人主页 › 创作者中心 › 作品 › a work */
-    const own = line === 'me' || line === 'studio' || line === 'publish' || line === 'write' || line.startsWith('film-publish:') || line.startsWith('code-publish:') || line.startsWith('pack-publish:') ? t('communityHome.profile') : null;
-    const studioWay = line === 'write' ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('works.choose_lesson') }]
+    const own = line === 'me' || line === 'studio' || line === 'publish' || line.startsWith('write:') || line.startsWith('film-publish:') || line.startsWith('code-publish:') || line.startsWith('pack-publish:') ? t('communityHome.profile') : null;
+    const studioWay = line.startsWith('write:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('studio.works'), onPick: () => showPluginsLine('publish') }, { label: t('works.choose_lesson') }]
       : line.startsWith('film-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('works.choose_film') }]
       : line.startsWith('code-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titleCode') }]
       : line.startsWith('pack-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titlePack') }]
@@ -137,7 +138,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
-        <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null}
+        <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null || line === 'write'}
           /* one's own page: back to it from a work opened in it (a film, a pack, a skill), which stays in it */
           onHome={() => { leaveSearch(); if (own !== null) { if (line === 'me') showPluginsPage(null); else showPluginsLine('me'); } else showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
           crumbs={own !== null ? [...studioWay, ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])]
@@ -146,13 +147,15 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
               /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */
               ...(where && line !== 'featured' ? [{ label: where, onPick: () => { leaveSearch(); showPluginsLine(line.startsWith('author:') ? line : shown); } }] : []),
               ...(line === 'tutorials' && sub ? [{ label: article ? articleTitle(article, language) : t('desktopNavigation.libDetails') }] : []),
+              /* a post being written: under the Posts, where it will be */
+              ...(line === 'write' ? [{ label: t('articles.write') }] : []),
               ...(below ? [{ label: below, onPick: () => { leaveSearch(); showPluginsLine(line, line.startsWith('kind:') ? null : sub ?? null); } }] : []),
               ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : []),
             ]}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
           publishLabel={t('communityHome.publishShort')} publishMenu={publishItems}
           chips={[
-            chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
+            chip('tutorials', <MessagesSquare {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('plugins', <Blocks {...mark} />), chip('skills', <KindIcon kind="skills" size={mark.size} />),
             /* 素材 opens its page, its kinds the tabs over it, as 插件 and 技能 (River: no menu under it) */
             chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
@@ -184,7 +187,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
           {/* the Community: what it puts forward, then its plugins, its skills, its things for the library (a kind each on that page) */}
           <LargeDialogGroup title={t('assetDrawer.pluginsWindow')}>
             {place('featured', <Sparkles {...ICON} />, t('assetDrawer.place_featured'))}
-            {place('tutorials', <GraduationCap {...ICON} />, t('communityHome.tutorials'))}
+            {place('tutorials', <MessagesSquare {...ICON} />, t('communityHome.tutorials'))}
             {place('examples', <Clapperboard {...ICON} />, t('communityHome.films'))}
             {place('plugins', <Blocks {...ICON} />, t('assetDrawer.tab_plugins'))}
             {place('skills', <KindIcon kind="skills" />, t('assetDrawer.tab_skills'))}

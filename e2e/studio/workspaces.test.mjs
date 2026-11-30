@@ -255,7 +255,8 @@ test('Cut keeps its docked panels with an older custom layout saved', { timeout:
     await page.reload();
     await waitForEditDock(page);
     assert.equal(await editor(page).count(), 0);
-    assert.equal(await page.locator('[data-titlebar] [data-layout-trigger]').count(), 0);
+    /* its layouts (as declared, or for vertical films) are offered, never a rearranging: the tree it kept is not used */
+    assert.equal(await page.locator('[data-titlebar] [data-layout-trigger][aria-haspopup="menu"]').count(), 1);
     assert.equal(await page.locator('[data-workspace-seam]').count(), 0);
   });
 });

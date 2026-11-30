@@ -224,5 +224,13 @@ test('terminal completion records only the exit code, with quoted multilingual r
   const windows = updateWithReceipt("& 'C:\\Tools\\claude.exe' update", "C:\\Users\\O'Neil\\update.txt", { win: true });
   assert.match(windows, /finally/);
   assert.ok(windows.includes("'C:\\Users\\O''Neil\\update.txt'"));
-  assert.match(windows, /LASTEXITCODE/);
+  assert.match(windows, /Get-Variable -Name LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue/);
+  assert.doesNotMatch(windows, /\$LASTEXITCODE/, 'never read bare: an installer\'s strict mode makes an unset one an error');
+});
+
+test('Antigravity updates with its own agy update, never its installer, which leaves an installed agy as it is', () => {
+  /* the file's own `native` (a Mac or Linux, whatever this test runs on) */
+  assert.equal(agentUpdatePlan({ id: 'antigravity', path: '/Users/me/.local/bin/agy' }, native).command, "'/Users/me/.local/bin/agy' update");
+  assert.equal(agentUpdatePlan({ id: 'antigravity', path: 'C:\\Users\\you\\AppData\\Local\\agy\\bin\\agy.exe' }, { ...native, win: true }).command,
+    "& 'C:\\Users\\you\\AppData\\Local\\agy\\bin\\agy.exe' update");
 });

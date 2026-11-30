@@ -12,7 +12,7 @@
  * What it does with the film (getting it, putting it in the chat) is its holder's (library/ExamplePage).
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, Flag, FolderOpen, Heart, Link2, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Share, Workflow } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, Flag, FolderOpen, Heart, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Workflow } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { shareApi } from '@/lib/community-share';
@@ -38,6 +38,7 @@ import { FilmRow } from './FilmCard';
 import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
 import { ReportDialog } from './ReportDialog';
 import { MakerPicture, compactCount } from './WorkPage';
+import { ShareButton } from '../ShareButton';
 import styles from './FilmPage.module.css';
 
 /** A part of a film pointed at in the chat: none for the whole film. */
@@ -311,7 +312,6 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const counts = entry ? social.counts[entry] : undefined;
   const act = (run: () => Promise<void>) => { void run().catch((e: unknown) => toast.showError(said(e))); };
   const link = entry ? workUrl(entry) : film.url;
-  const copyLink = () => { void navigator.clipboard?.writeText(link).then(() => toast.show(t('film.linkCopied')), () => {}); };
   const reportable = Boolean(entry && !own);
   const remix = () => onRemix(film);
   const openMenu = (kind: 'ask' | 'share' | 'more', e: React.MouseEvent<HTMLElement>) => {
@@ -325,8 +325,6 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     if (box && box.top < 0) scroller.current?.scrollBy({ top: box.top - 24, behavior: 'smooth' });
   };
 
-  const u = encodeURIComponent(link), words = encodeURIComponent(title);
-  const out = (href: string) => () => { window.open(href, '_blank', 'noopener,noreferrer'); };
   const menuItems: ContextMenuEntry[] = menu?.kind === 'ask' ? [
     ...(onReference ? [
       { id: 'refer', label: t('film.referWhole'), note: t('film.referWholeNote'), icon: <Clapperboard size={16} aria-hidden />, onSelect: () => onReference(film, null) },
@@ -334,13 +332,6 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
         onSelect: () => onReference(film, { from: chapter.from, to: chapter.to, segment: chapter.title }) }] : []),
     ] : []),
     ...(onExplain ? [{ id: 'rule-ask', separator: true as const }, { id: 'explain', label: t('film.explain'), icon: <MessageCircleQuestion size={16} aria-hidden />, disabled: kept === undefined, onSelect: () => onExplain(film, kept ?? []) }] : []),
-  ] : menu?.kind === 'share' ? [
-    { id: 'copy', label: t('film.copyLink'), icon: <Link2 size={16} aria-hidden />, onSelect: copyLink },
-    { id: 'rule-share', separator: true as const },
-    { id: 'x', label: 'X', onSelect: out(`https://x.com/intent/post?url=${u}&text=${words}`) },
-    { id: 'facebook', label: 'Facebook', onSelect: out(`https://www.facebook.com/sharer/sharer.php?u=${u}`) },
-    { id: 'threads', label: 'Threads', onSelect: out(`https://www.threads.net/intent/post?text=${words}%20${u}`) },
-    { id: 'linkedin', label: 'LinkedIn', onSelect: out(`https://www.linkedin.com/sharing/share-offsite/?url=${u}`) },
   ] : menu?.kind === 'more' ? [
     ...(onUseKept ? views.map((v) => ({ id: `kept-${v.plugin}`, label: t('gallery.useKept').replace('{name}', v.title), icon: <Workflow size={16} aria-hidden />, onSelect: () => onUseKept(film, v) })) : []),
     ...(reportable ? [{ id: 'rule-more', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={16} aria-hidden />, onSelect: () => setReporting(true) }] : []),
@@ -414,7 +405,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
                 {avatar(40)}
                 <span className={styles.whoWords}>
                   <span className={styles.whoName}>{shownName}</span>
-                  <span className={styles.whoMeta}>{profile?.followers != null ? t('communityHome.followersMany').replace('{n}', compactCount(profile.followers, language)) : `@${owner}`}</span>
+                  <span className={styles.whoMeta}>{profile?.followers != null ? t(profile.followers === 1 ? 'communityHome.followersOne' : 'communityHome.followersMany').replace('{n}', compactCount(profile.followers, language)) : `@${owner}`}</span>
                 </span>
               </button>
             ) : null}
@@ -437,9 +428,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
                   </button>
                 </>
               ) : null}
-              <button type="button" className={styles.pill} onClick={(e) => openMenu('share', e)} aria-haspopup="menu" aria-expanded={menu?.kind === 'share'} data-film-share="">
-                <Share size={16} aria-hidden />{t('film.share')}
-              </button>
+              <ShareButton url={link} title={title} size="lg" data="film" />
               {hasMore ? (
                 <button type="button" className={`${styles.pill} ${styles.square}`} onClick={(e) => openMenu('more', e)} aria-label={t('communityHome.more')} title={t('communityHome.more')} aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} data-film-more="">
                   <Ellipsis size={17} aria-hidden />

@@ -9,7 +9,8 @@
 export type FeaturedItem = { kind: 'skill' | 'example' | 'pack' | 'asset'; id: string };
 export type FeaturedShelf = { id: string; title: Record<string, string>; text: Record<string, string>; items: FeaturedItem[] };
 /** The shelves, in the order a maintainer put them, and the makers put forward (their names in the Community). */
-export type Featured = { shelves: FeaturedShelf[]; makers: string[] };
+/** `pins`: the posts pinned over the others, by their owner and name (`<owner>/<name>`); an older Studio says none. */
+export type Featured = { shelves: FeaturedShelf[]; makers: string[]; pins?: string[] };
 
 /** What OpenFilm has read of each kind: the catalog's plugins and skills, the examples, the library's packs and things. */
 export type FeaturedHere<S, E, P, A> = { skills: readonly S[]; examples: readonly E[]; packs: readonly P[]; assets: readonly A[] };

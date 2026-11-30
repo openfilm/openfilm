@@ -29,3 +29,14 @@ test('a caption look read as the text\'s variables; what it sets on a caption le
   assert.equal(set['--box'], CAPTION_DEFAULTS['--box'], 'what it leaves unset is a caption\'s own default');
   assert.equal('--size' in set, false, 'a look keeps the caption\'s size');
 });
+
+test('a look from before made to be slow (long runs of dots and spaces) is read at once, as before', () => {
+  const started = performance.now();
+  assert.deepEqual(varsOf({ font: '.'.repeat(100_000) }), {});
+  assert.deepEqual(varsOf({ font: `px ${'  '.repeat(50_000)}\nx\n`, '-webkit-text-stroke': `.em ${'  '.repeat(50_000)}\n` }), {});
+  assert.ok(performance.now() - started < 2000, `read in ${Math.round(performance.now() - started)} ms`);
+  /* the family is what ends the font on its last line; a stroke's colour likewise */
+  assert.deepEqual(varsOf({ font: '600 5cqh/1.2\n Inter', '-webkit-text-stroke': '0.1em\n red' }),
+    { '--size': '5cqh', '--weight': '600', '--font': 'Inter', '--stroke': '0.1em', '--stroke-color': 'red' });
+  assert.deepEqual(varsOf({ font: '5cqmin Inter\nArial' }), { '--size': '5cqmin' });
+});

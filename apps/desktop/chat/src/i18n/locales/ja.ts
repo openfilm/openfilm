@@ -334,7 +334,6 @@ export const ja: Words = {
     subtitle: '作りたい映像を伝えるとエージェントが作ります。素材から始めることもできます。',
     communityName: 'コミュニティ',
     communityNote: 'プラグイン・スキル・素材を追加',
-    libraryName: 'ライブラリ',
     libraryNote: '素材を読み込み、テンプレートや音楽を探す',
     title: '何を作りますか？',
   },
