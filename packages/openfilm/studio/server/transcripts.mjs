@@ -15,7 +15,7 @@
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { stripAudioTagParts, voiceTranscriptText } from '../../src/captions.mjs';
+import { stripAudioTagParts, voiceTranscriptText } from '../../src/webvtt.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { inProject, inside, trashFile } from './files.mjs';
 import { alignTranslation, replacePiece, segmentLine } from './subtitle-segments.mjs';
@@ -80,7 +80,7 @@ export function parseVtt(body) {
     /** @type {{ index: number, startMs: number }[]} */
     const timed = [];
     let pending = /** @type {number | null} */ (null);
-    for (const [, tag, chunk] of rows.slice(timing + 1).join(' ').matchAll(/<([^>]*)>|([^<]+)/g)) {
+    for (const [, tag, chunk] of rows.slice(timing + 1).join(' ').matchAll(/<([^<>]*)>|([^<]+)/g)) {
       if (tag !== undefined) {
         const at = msOf(tag);
         if (Number.isFinite(at)) pending = at;

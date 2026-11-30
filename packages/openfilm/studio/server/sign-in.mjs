@@ -11,11 +11,13 @@
  *      one, with the account's email to show (`done`). The browser is sent back to the connect page to say so.
  *
  * One sign-in at a time; it gives up after five minutes. Signing out revokes the key at the provider (`signOut`).
+ * Signing in to add an account (`add`) keeps the one signed in before (accounts.mjs); the connect page lets the person
+ * pick which account in their browser says yes.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
-import { listenLocal } from '../../src/host.mjs';
+import { listenLocal } from '../../src/listen-local.mjs';
 
 /**
  * @typedef {{ page: string, token: string, revoke: string }} SignIn the provider's connect page, where a code is
@@ -25,13 +27,13 @@ import { listenLocal } from '../../src/host.mjs';
 
 const WAIT_MS = 5 * 60_000;
 
-/** @type {{ id: string, close: () => void } | null} */
+/** @type {{ id: string, close: () => void, add: boolean } | null} */
 let pending = null;
 /** @type {{ id: string, message: string } | null} why the last sign-in did not complete, until the next one */
 let failed = null;
 
-/** Who is signing in now, and why the last one failed. */
-export const signInState = () => ({ provider: pending?.id ?? null, error: failed?.message ?? null, errorFor: failed?.id ?? null });
+/** Who is signing in now (`adding`: another account, keeping the one signed in), and why the last one failed. */
+export const signInState = () => ({ provider: pending?.id ?? null, adding: pending?.add === true, error: failed?.message ?? null, errorFor: failed?.id ?? null });
 
 /** The waiting sign-in dropped. */
 export function cancelSignIn() {
@@ -50,9 +52,9 @@ export const deviceName = (env = process.env, host = hostname()) => {
  * Start signing in to `provider`: the browser is opened on its connect page, and `done` is called with the key once
  * the person said yes. Resolves once the browser was opened.
  * @param {SignInProvider & { signIn: SignIn }} provider
- * @param {{ openBrowser: (url: string) => void, done: (got: { key: string, email: string | null }) => Promise<void> }} options
+ * @param {{ openBrowser: (url: string) => void, done: (got: { key: string, email: string | null }) => Promise<void>, add?: boolean }} options
  */
-export async function startSignIn(provider, { openBrowser, done }) {
+export async function startSignIn(provider, { openBrowser, done, add = false }) {
   cancelSignIn();
   failed = null;
   const verifier = randomBytes(32).toString('base64url');
@@ -92,7 +94,7 @@ export async function startSignIn(provider, { openBrowser, done }) {
     if (pending?.close === close) pending = null;
   }
   await listenLocal(server);
-  pending = { id: provider.id, close };
+  pending = { id: provider.id, close, add };
   const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
   openBrowser(`${provider.signIn.page}?${new URLSearchParams({ port: String(port), state, challenge, device: deviceName() })}`);
 }

@@ -33,8 +33,7 @@ for (const level of /** @type {const} */ (['log', 'warn', 'error'])) {
 if (process.env.OPENFILM_STUDIO_WORKER !== '1') await supervise();
 
 const { startStudio } = await import('./server.mjs');
-const { closePageFrames } = await import('./pageframes.mjs');
-const { closeBrowsers } = await import('../../src/host.mjs');
+const { closeBrowsers } = await import('../../src/browser.mjs');
 const { recordProblem } = await import('../../src/problems.mjs');
 
 /* A browser's pipe that breaks (Playwright then throws where nothing can catch it) ends only the work on that browser:
@@ -43,7 +42,8 @@ const { recordProblem } = await import('../../src/problems.mjs');
 process.on('uncaughtException', (e) => {
   console.error('uncaught:', e);
   recordProblem({ area: 'studio', step: 'uncaught', what: String(e?.message ?? e) });
-  if (/playwright-core/.test(String(e?.stack ?? ''))) { void closePageFrames().catch(() => {}); void closeBrowsers(); return; }
+  /* what drew in them (the film's page frames) lets go of them as they disconnect */
+  if (/playwright-core/.test(String(e?.stack ?? ''))) { void closeBrowsers(); return; }
   process.exit(1);
 });
 process.on('unhandledRejection', (e) => {

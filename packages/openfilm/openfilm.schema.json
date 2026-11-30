@@ -1,0 +1,985 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openfilm.dev/schema/openfilm.schema.json",
+  "title": "openfilm.json",
+  "description": "What OpenFilm reads of a plugin or a skill, besides what Agent Plugins and Agent Skills say: a skill's openfilm.json, and a plugin's plugin.json under extensions[\"dev.openfilm\"]. One standard for OpenFilm's own plugins and anyone's: checked as one is installed and before it is shared (src/plugin-check.mjs). Names and versions follow src/plugin-rules.mjs: a name is lowercase letters and digits, words joined by single hyphens, at most 64 characters; a version is Semantic Versioning 2.0.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "description": "Its version (a skill's; a plugin says its own in plugin.json's version). A version once shared is never used again.",
+      "$ref": "#/$defs/version"
+    },
+    "license": {
+      "description": "Its licence, as an SPDX name (MIT, Apache-2.0), when its folder has no LICENSE file. Shared with the Community with neither, it is shared under MIT.",
+      "type": "string",
+      "pattern": "^[\\w.+-]{2,40}$"
+    },
+    "repository": {
+      "description": "The address of its folder: https://github.com/<owner>/<repo>/tree/main/skills/<name>.",
+      "type": "string",
+      "pattern": "^https://\\S{4,300}$"
+    },
+    "kind": {
+      "description": "For a skill: a way of turning material into a film, or a kind of look.",
+      "enum": [
+        "workflow",
+        "style"
+      ]
+    },
+    "icon": {
+      "description": "A mark's name. A listed skill uses one of copy, scissors, monitor, shapes, pip, pen, film, music, presentation, layers.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,23}$"
+    },
+    "cover": {
+      "description": "A picture in the folder, 16:9.",
+      "$ref": "#/$defs/file"
+    },
+    "preview": {
+      "description": "A short video in the folder, played on its page instead of the cover.",
+      "$ref": "#/$defs/file"
+    },
+    "order": {
+      "description": "Lower comes first, among OpenFilm's own.",
+      "type": "integer"
+    },
+    "title": {
+      "description": "Its name, by language.",
+      "$ref": "#/$defs/words"
+    },
+    "summary": {
+      "description": "One line on what it does, by language.",
+      "$ref": "#/$defs/words"
+    },
+    "about": {
+      "description": "One line for agents: what it is for, said when it is off so an agent can name it (\"the board beside the edit, where material is made\").",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "details": {
+      "description": "A few lines: who it is for and what it does, by language.",
+      "$ref": "#/$defs/words"
+    },
+    "needs": {
+      "description": "What it needs beyond OpenFilm, by language: \"FFmpeg 8\".",
+      "$ref": "#/$defs/words"
+    },
+    "platforms": {
+      "description": "The computers it runs on; without it, every one. OpenFilm does not install it elsewhere.",
+      "type": "array",
+      "items": {
+        "enum": [
+          "macos",
+          "windows",
+          "linux"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "requires": {
+      "description": "The skills an agent reads before this one, by name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/name"
+      },
+      "uniqueItems": true
+    },
+    "tab": {
+      "description": "Shown as a tab of the library drawer instead of as a workbench: true, or its own name and mark.",
+      "oneOf": [
+        {
+          "const": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "$ref": "#/$defs/words"
+            },
+            "icon": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "blocks": {
+      "description": "The blocks its workbench is laid out in: another workbench's name to use its arrangement, or the blocks it draws and those of other workbenches it borrows (\"owner:id\").",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/workbench"
+        },
+        {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,31}$"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/workbench"
+                  },
+                  "title": {
+                    "$ref": "#/$defs/words"
+                  },
+                  "edge": {
+                    "enum": [
+                      "center",
+                      "left",
+                      "right",
+                      "top",
+                      "bottom"
+                    ]
+                  },
+                  "size": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "open": {
+                    "const": false
+                  },
+                  "min": {
+                    "$ref": "#/$defs/pair"
+                  },
+                  "range": {
+                    "$ref": "#/$defs/pair"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "start": {
+      "description": "A project opens on its workbench when none was chosen there (the first on that says so, in the person's order; else the first on), and its element is put in the page with the page, not when first shown. OpenFilm's Cut says so.",
+      "const": true
+    },
+    "view": {
+      "description": "The workbench its own is a view of: drawn by that one's element (one element for both), in an arrangement of its own (its blocks: that one's, as `cut:viewer`, and its own, which it draws itself), and shown as that one to the rest of the page. A grading room is a view of Cut.",
+      "$ref": "#/$defs/workbench"
+    },
+    "extends": {
+      "description": "The workbenches it adds to, by their names, through the plug-in points each opens (Cut's: a tab of its inspector, rows under the clip in hand; plugins/cut/src/extend). While it is on and one of them is in the page, Studio loads its page module (its package.json's `browser`), which adds what it brings as it loads.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/workbench"
+      },
+      "maxItems": 8,
+      "uniqueItems": true
+    },
+    "kept": {
+      "description": "Its element is put in a box of its own over the page's panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its blocks (one main block) place the box. OpenFilm's canvas says so.",
+      "const": true
+    },
+    "web": {
+      "description": "Studio in a browser offers its workbench too; without it, only the desktop app does. OpenFilm's Cut and Canvas say so.",
+      "const": true
+    },
+    "fixedLayout": {
+      "description": "Uses the workbench's declared panel positions and hides layout presets and editing. Panels can still be shown, hidden and resized.",
+      "const": true
+    },
+    "history": {
+      "description": "While its workbench is shown, the top bar has the project's Version history: the editor whose work the versions keep. OpenFilm's Cut says so.",
+      "const": true
+    },
+    "formerly": {
+      "description": "The ids this plugin had before it was renamed, read as its own wherever one was kept: the person's order of the workbenches, the parts a shared film was made with. OpenFilm's Cut was edit.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "maxLength": 64
+      },
+      "maxItems": 8,
+      "uniqueItems": true
+    },
+    "service": {
+      "description": "The service it brings: somewhere media is made, found or searched for with an account the person connects (a key they paste, or none for a free tier). Studio's Settings › Services and the Community's Services show it, and `openfilm get` and the canvas use it once it is connected. What it declares is what the person and Studio need before any of its code runs; the door holds its key to it (its key goes to `key.hosts` and nowhere else). OpenFilm's own run their code in Studio (`<id>.mjs` in the plugin's folder); one made by anyone else runs as its program. See packages/openfilm/src/service-manifest.mjs.",
+      "type": "object",
+      "required": [
+        "name",
+        "verbs",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "description": "The service's own name, as Settings and its errors say it (the plugin's `title` says it by language where it differs).",
+          "type": "string",
+          "maxLength": 60
+        },
+        "verbs": {
+          "description": "What it makes: the kinds of `openfilm get` it serves.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "voice",
+              "tts",
+              "sts",
+              "sfx",
+              "music",
+              "asr",
+              "cutout",
+              "image-search",
+              "video-search",
+              "image",
+              "video",
+              "translate",
+              "web-search",
+              "web-fetch"
+            ]
+          }
+        },
+        "models": {
+          "description": "What it makes each kind with, its default first, by kind: each an id and the name people know it by (`dialogue`: a voice-over model that speaks two voices taking turns).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "dialogue": {
+                  "const": true
+                },
+                "spec": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "key": {
+          "description": "How its key is used, as the door holds it to: `hosts`, where it goes and nowhere else (a host, `*.` a host's subdomains, or an https origin); `env`, the variable it may be read from; `urls`, the OPENFILM_<NAME>_URL variables that may point it elsewhere (a test server); `shape` (with `flags`), how what is pasted is read, its group `key` the secret; `valid` and `invalid`, the secret's pattern and why one fails it (`strict`: checked before each request too); `sign`, a signature the door makes with it.",
+          "type": "object",
+          "properties": {
+            "hosts": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "pattern": "^(?:(?:\\*\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)+|https://[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?::\\d{1,5})?)$"
+              }
+            },
+            "env": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+            },
+            "urls": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^OPENFILM_[A-Z0-9_]{1,40}_URL$"
+              }
+            },
+            "shape": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "flags": {
+              "type": "string",
+              "pattern": "^[imsu]{0,4}$"
+            },
+            "valid": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "invalid": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "strict": {
+              "const": true
+            },
+            "sign": {
+              "type": "object",
+              "required": [
+                "scheme"
+              ],
+              "properties": {
+                "scheme": {
+                  "enum": [
+                    "aws4",
+                    "volc4",
+                    "tc3",
+                    "basic"
+                  ]
+                },
+                "service": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "region": {
+                  "type": "string",
+                  "maxLength": 60
+                }
+              }
+            }
+          }
+        },
+        "keyless": {
+          "description": "It also works with no key (a free tier): connected with one click, a key lifts its limits.",
+          "const": true
+        },
+        "links": {
+          "description": "Its own pages: where a key is made (`keys`), where its balance is topped up (`billing`), its prices (`pricing`).",
+          "type": "object",
+          "properties": {
+            "keys": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            },
+            "billing": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            },
+            "pricing": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            }
+          }
+        },
+        "site": {
+          "description": "Its website as people know it, shown on its page: a host and maybe a path, no scheme (elevenlabs.io, brave.com/search/api).",
+          "type": "string",
+          "pattern": "^[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:/[A-Za-z0-9._~/-]*)?$"
+        },
+        "group": {
+          "description": "The service it is shown as part of, by that one's plugin id: one card, a key for each (OpenFilm's Doubao Speech is Volcengine's).",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "comesWith": {
+          "description": "It is one of the person's services from the start (OpenFilm's OpenAI, Google and ElevenLabs); the others are got from the Community's Services first. Any can be removed.",
+          "const": true
+        }
+      }
+    },
+    "opens": {
+      "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .openfilm/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+      }
+    },
+    "parts": {
+      "description": "The folders of a project that hold parts of it, each written <folder>/* (parts/*: every folder in its parts/): a project in one of them is a part of the project around it, listed with it, not on its own (the film library's: a compound clip's film, a cover). src/project-folder.mjs reads it.",
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[^/\\\\*?\\[\\]{}.][^/\\\\*?\\[\\]{}]*/\\*$"
+      }
+    },
+    "shares": {
+      "description": "The files the plugin keeps in Studio's folder of a project (.openfilm/) that go with the project when it is shared to the Community or fetched from it, as paths or patterns of paths starting with .openfilm/ (the film library's settings and subtitles' look, the canvas's boards). The rest of that folder never goes. src/project-folder.mjs reads it.",
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^\\.openfilm/[^\\\\]+$"
+      }
+    },
+    "shortcuts": {
+      "description": "The plugin's keyboard shortcuts, listed in Settings › Keyboard shortcuts without loading its code (studio/ui lib/keymap). `tabs`: tabs of its own, listed by `order` beside the editor's (player 20, basic 30, other 40). `actions`: each an id (the editor's own and those declared first are not taken again), the tab it is listed in, its keys in OpenFilm's scheme as combinations (modifiers ctrl, mod, alt, shift in that order, then the key: mod+shift+b; mod is ⌘ on a Mac and Ctrl elsewhere), and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those apps have it, else OpenFilm's. `fixed`: keys that are always the same (`keys`, or `held`: one action's key held, then another's), listed after the actions of their tab (Other when none). Each named by language (`title`).",
+      "type": "object",
+      "properties": {
+        "tabs": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "order",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/keyId"
+              },
+              "order": {
+                "type": "number"
+              },
+              "title": {
+                "$ref": "#/$defs/keyWords"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "tab",
+              "keys",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/keyId"
+              },
+              "tab": {
+                "$ref": "#/$defs/keyId"
+              },
+              "keys": {
+                "$ref": "#/$defs/combos"
+              },
+              "premiere": {
+                "$ref": "#/$defs/binding"
+              },
+              "fcp": {
+                "$ref": "#/$defs/binding"
+              },
+              "title": {
+                "$ref": "#/$defs/keyWords"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "fixed": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/keyId"
+              },
+              "tab": {
+                "$ref": "#/$defs/keyId"
+              },
+              "keys": {
+                "$ref": "#/$defs/combos"
+              },
+              "held": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "$ref": "#/$defs/keyId"
+                  }
+                }
+              },
+              "title": {
+                "$ref": "#/$defs/keyWords"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "category": {
+      "description": "What it helps make: material (shots, pictures, sets), edit (cutting and reviewing), picture (color, motion, compositing), sound, recipe (a whole way of making a kind of film) or tool.",
+      "enum": [
+        "material",
+        "edit",
+        "picture",
+        "sound",
+        "recipe",
+        "tool"
+      ]
+    },
+    "difficulty": {
+      "description": "How hard it is to start with: 1 anyone at once, 5 a professional's.",
+      "$ref": "#/$defs/rating"
+    },
+    "ease": {
+      "description": "How little work a result takes once started: 1 all by hand, 5 a sentence.",
+      "$ref": "#/$defs/rating"
+    },
+    "audience": {
+      "description": "Who it is for, by language.",
+      "$ref": "#/$defs/words"
+    },
+    "cost": {
+      "description": "Whether using it costs money: generation, when it makes media with a paid service.",
+      "enum": [
+        "free",
+        "generation"
+      ]
+    },
+    "permissions": {
+      "description": "What it does beyond reading its own folder, each with a reason people are shown before they add it: network (enforced: a page reaches only these hosts), files (held to where Studio writes for it), spend (shown, and each spending asked).",
+      "type": "object",
+      "properties": {
+        "network": {
+          "description": "Enforced. The hosts its page may reach, over https: a host name, or every host under one with a leading \"*.\". A page reaches nothing else. Scripts and programs are reviewed against the same list.",
+          "type": "object",
+          "required": [
+            "domains"
+          ],
+          "properties": {
+            "domains": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(\\*\\.)?(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+              }
+            },
+            "why": {
+              "$ref": "#/$defs/why"
+            }
+          },
+          "additionalProperties": false
+        },
+        "files": {
+          "description": "Held to where Studio writes for it (its page's writes). The files of a project it writes, as patterns of paths in the project (as `opens`: * in a name, ** across folders): a write to any other is refused. None: any file the person lets it change.",
+          "type": "object",
+          "required": [
+            "patterns"
+          ],
+          "properties": {
+            "patterns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+              }
+            },
+            "why": {
+              "$ref": "#/$defs/why"
+            }
+          },
+          "additionalProperties": false
+        },
+        "spend": {
+          "description": "Declared. It spends money through the services the person connected (making media, a paid API). Each spending is asked before it is made, as an agent's is.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "$ref": "#/$defs/why"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "workbench": {
+      "description": "The name of the workbench it brings: where people work with it, laid out among the page's panels in its blocks.",
+      "$ref": "#/$defs/workbench"
+    },
+    "on": {
+      "description": "On as OpenFilm comes (true: one OpenFilm comes with, turned off but never removed). Anyone else's is on once the person gets it.",
+      "type": "boolean"
+    },
+    "beta": {
+      "description": "Shown as a beta.",
+      "const": true
+    },
+    "soon": {
+      "description": "Listed before it is made: never on, with no switch, and no agent hears of it.",
+      "const": true
+    },
+    "library": {
+      "description": "A library: what other plugins build on (their requires), with no workbench, tab or switch of its own, on while a plugin on needs it, and listed nowhere for people.",
+      "const": true
+    },
+    "examples": {
+      "description": "What a person could say to use it, a few in each language: a line, or what is said and what the agent does.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/language"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/line"
+            },
+            {
+              "type": "object",
+              "required": [
+                "say"
+              ],
+              "properties": {
+                "say": {
+                  "$ref": "#/$defs/line"
+                },
+                "does": {
+                  "$ref": "#/$defs/line"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    "showcase": {
+      "description": "Its page: up to four highlights in each language (a mark, a title, a line), up to twelve keys (an action's id, or keys and their label), and a recording of it at work (a video and its poster in its folder).",
+      "type": "object",
+      "properties": {
+        "highlights": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/language"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": [
+                "icon",
+                "title",
+                "text"
+              ],
+              "properties": {
+                "icon": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,23}$"
+                },
+                "title": {
+                  "$ref": "#/$defs/line"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "keys": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/name"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "keys",
+                  "label"
+                ],
+                "properties": {
+                  "keys": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    }
+                  },
+                  "label": {
+                    "$ref": "#/$defs/words"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "video": {
+          "type": "object",
+          "required": [
+            "src",
+            "poster"
+          ],
+          "properties": {
+            "src": {
+              "type": "string",
+              "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}\\.(mp4|webm)$"
+            },
+            "poster": {
+              "type": "string",
+              "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}\\.(jpg|jpeg|png|webp)$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "engines": {
+      "description": "The OpenFilm it needs: the least version (openfilm), never a most. Installing it on an older OpenFilm is refused.",
+      "type": "object",
+      "properties": {
+        "openfilm": {
+          "type": "string",
+          "pattern": "^>=\\s*(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "actions": {
+      "description": "What it does for others, each declared once and made into a tool an agent calls (openfilm mcp), a command (openfilm <plugin> <action>, or its own word), and a call from a page or another plugin (src/actions.mjs). By name, a name as every name is.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "maxProperties": 32,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "title",
+          "description",
+          "effects",
+          "run"
+        ],
+        "properties": {
+          "title": {
+            "description": "Its name for people (a command palette's line), by language.",
+            "$ref": "#/$defs/words"
+          },
+          "description": {
+            "description": "What it does and when to use it, said for an agent (its tool's description).",
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          },
+          "effects": {
+            "description": "What asking for it does: read (nothing), write (it changes the project; the version history takes it back), spend (it costs money), send (it sends something out). One that spends or sends is asked of the person first.",
+            "enum": [
+              "read",
+              "write",
+              "spend",
+              "send"
+            ]
+          },
+          "input": {
+            "description": "A JSON Schema of its input, an object: checked before it runs; an agent's tool takes it as its input schema.",
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "args": {
+            "description": "As a command, its words in order are these fields of the input (the last an array takes the rest).",
+            "type": "array",
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "run": {
+            "description": "The module of its folder that runs it and the function it exports: file.mjs#name (default without #): async (input, context) => { ok, lines, data? }.",
+            "type": "string",
+            "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}\\.(mjs|js)(#[A-Za-z_$][\\w$]*)?$"
+          },
+          "command": {
+            "description": "A word openfilm <word> runs it by too, while its plugin is on (the film's look). Never a word of OpenFilm's own; of two plugins on that say the same, the first in their order has it.",
+            "$ref": "#/$defs/name"
+          },
+          "default": {
+            "description": "openfilm <plugin> with no action named runs it.",
+            "const": true
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[A-Za-z]{2,4})?$"
+    },
+    "words": {
+      "description": "Words by language (en, zh-CN, ja, ko, es), or one string, read as English.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/language"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      ]
+    },
+    "why": {
+      "description": "Why it needs this, by language, in a sentence people read before they add it.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/language"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      ]
+    },
+    "file": {
+      "type": "string",
+      "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "workbench": {
+      "description": "A workbench's name: a name as every name is.",
+      "type": "string",
+      "pattern": "^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "rating": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "pair": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "version": {
+      "description": "A version: Semantic Versioning 2.0 (1.2.3, 1.2.3-beta.1).",
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+    },
+    "line": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "keyId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+    },
+    "keyWords": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/language"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "combos": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      }
+    },
+    "binding": {
+      "description": "Its keys in that app's scheme: one list, or one for a Mac and one for Windows and Linux.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/combos"
+        },
+        {
+          "type": "object",
+          "required": [
+            "mac",
+            "other"
+          ],
+          "properties": {
+            "mac": {
+              "$ref": "#/$defs/combos"
+            },
+            "other": {
+              "$ref": "#/$defs/combos"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

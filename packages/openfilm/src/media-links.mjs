@@ -7,7 +7,7 @@
  * (`links.json`): a project from elsewhere (a download, a zip) can carry a link to any of the person's files, and the
  * pages in it are code that could read what it reaches. Only reading goes through a link; nothing is written there.
  */
-import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -77,7 +77,7 @@ export function readableLink(root, abs) {
 const references = new Map();
 /** @type {MediaReference[]} */
 const noReferences = [];
-const referenceFile = (/** @type {string} */ root) => join(root, '.film', 'media-links.json');
+const referenceFile = (/** @type {string} */ root) => join(root, '.openfilm', 'media-links.json');
 const pathKey = (/** @type {string} */ name) => process.platform === 'win32' ? name.toLowerCase() : name;
 const referenceName = (/** @type {unknown} */ name) => typeof name === 'string' && name.startsWith('assets/')
   && name.split('/').every((part) => part && !part.startsWith('.') && !/[:\\\0]/.test(part) && !/[. ]$/.test(part));
@@ -137,4 +137,26 @@ export function referenceSource(/** @type {string} */ root, /** @type {string} *
     if (!tail.length && statSync(target).isDirectory() !== entry.directory) return null;
     return target;
   } catch { return null; }
+}
+
+/**
+ * Where an address the film asks for (a sound's `src`, resolved from the entry as the browser would; a clip's src made
+ * one by film-doc's srcHref) lives on disk. The file is inside the film's folder; a link out of it is followed only to
+ * media the person linked (`readableLink`, above), as the file server does.
+ */
+export function fileOf(/** @type {string} */ root, /** @type {string} */ entry, /** @type {unknown} */ src) {
+  const path = new URL(String(src), `http://film/${entry}`).pathname
+    .replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } });
+  /* the URL takes care of `..` before the path is decoded: `%2F` decoded after it is a `/` the join resolves, so
+     the file is checked to be inside the folder, and, when it is there, not a link out of it */
+  const home = resolve(root);
+  const file = resolve(join(root, path));
+  if (file !== home && !file.startsWith(home + sep)) throw new Error(`${src}: outside the film's folder`);
+  const linked = referenceSource(home, file);
+  if (linked) return linked;
+  if (existsSync(file)) {
+    const real = realpathSync(file), base = realpathSync(home);
+    if (real !== base && !real.startsWith(base + sep) && !readableLink(home, file)) throw new Error(`${src}: a link out of the film's folder`);
+  }
+  return file;
 }

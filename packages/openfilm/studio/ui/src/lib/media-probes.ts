@@ -1,5 +1,5 @@
 import type { Listing } from '../api.ts';
-import { filmSrcKind } from './film.ts';
+import { clipKind } from '../../../../src/media-kind.mjs';
 
 /** Probe media the film uses even outside the media pane's assets/ tree. */
 export function mediaProbeTargets(listing: Listing | null, sources: readonly string[], changed: number) {
@@ -10,7 +10,7 @@ export function mediaProbeTargets(listing: Listing | null, sources: readonly str
   for (const src of sources) {
     const path = src.split(/[?#]/)[0]!;
     if (!path || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(path) || wanted.has(path)) continue;
-    const kind = filmSrcKind(path);
+    const kind = clipKind(path);
     if (kind) wanted.set(path, { path, page: kind === 'page', version: changed });
   }
   return [...wanted.values()];

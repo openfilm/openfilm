@@ -56,7 +56,7 @@ Bạn và agent cùng làm trên một video, cùng lúc và theo thời gian th
 
 ### Cài đặt
 
-**Ứng dụng desktop.** [Tải về cho macOS hoặc Windows](https://github.com/openfilm/openfilm/releases/latest). Mọi thứ bạn cần đều có sẵn, kể cả một agent tích hợp, và nếu bạn đang dùng Claude Code hoặc Codex thì ứng dụng cũng dùng được với chúng.
+**Ứng dụng desktop.** [Tải về cho macOS hoặc Windows](https://openfilm.dev/). Mọi thứ bạn cần đều có sẵn, kể cả một agent tích hợp, và nếu bạn đang dùng Claude Code hoặc Codex thì ứng dụng cũng dùng được với chúng.
 
 **Coding agent của riêng bạn.** Thêm skill (cần Node 22.2+ và ffmpeg), rồi nhờ agent làm một video:
 
@@ -86,7 +86,7 @@ Cộng đồng là một tiêu chuẩn mở cho mọi thứ bạn có thể thê
 - **Tài nguyên** gồm nhạc, hiệu ứng âm thanh, chuyển cảnh, hiệu ứng, kiểu chữ, sticker và mẫu.
 - **Ví dụ** là các dự án hoàn chỉnh để học theo và remix.
 
-Mỗi thứ là một thư mục bình thường. Thêm từ cửa sổ Community trong OpenFilm, hoặc tự làm: [làm plugin](packages/openfilm/plugins/README.md), [viết skill](https://github.com/openfilm/community/blob/main/SPEC.md), [chia sẻ tài nguyên](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), hoặc chia sẻ một video đã hoàn thành làm ví dụ, rồi đưa nó vào danh sách ở [openfilm/community](https://github.com/openfilm/community).
+Mỗi thứ là một thư mục bình thường. Thêm từ cửa sổ Community trong OpenFilm, hoặc tự làm: [làm plugin](plugins/README.md), [viết skill](https://openfilm.dev/docs/community/skills/), [chia sẻ tài nguyên](https://openfilm.dev/docs/community/), hoặc chia sẻ một video đã hoàn thành làm ví dụ, rồi đưa nó vào danh sách ở [Cộng đồng OpenFilm](https://openfilm.dev/community/).
 
 ### Cách hoạt động
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Thay đổi của bạn luôn được giữ.** Khi bạn tự tay sửa thứ gì đó trong một cảnh, như chữ, màu, vị trí hay kích thước, OpenFilm lưu nó vào `overrides` của clip chứ không phải trong mã của trang. Agent có viết lại trang thì thay đổi của bạn vẫn được áp dụng. Định dạng đầy đủ có trong [SPEC.md](packages/openfilm/SPEC.md).
+**Thay đổi của bạn luôn được giữ.** Khi bạn tự tay sửa thứ gì đó trong một cảnh, như chữ, màu, vị trí hay kích thước, OpenFilm lưu nó vào `overrides` của clip chứ không phải trong mã của trang. Agent có viết lại trang thì thay đổi của bạn vẫn được áp dụng. Định dạng đầy đủ có trong [SPEC.md](plugins/film/SPEC.md).
 
 ### Đóng góp
 

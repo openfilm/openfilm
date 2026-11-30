@@ -1,0 +1,174 @@
+{
+  "assetDrawer": {
+    "captionsAddOne": "または再生ヘッドに字幕を追加",
+    "captionsAddOneOn": "または再生ヘッドで {track} に字幕を追加",
+    "captionsAutoOff": "{track} の字幕は手で編集され、自動では更新されません。下で作り直せます。",
+    "captionsAutoOn": "{track} に字幕が自動で作られました。カットに合わせて更新されます。",
+    "captionsConnect": "サービスを接続",
+    "captionsFile": "字幕を読み込む",
+    "captionsFileDrop": "または SRT / VTT ファイルをここにドロップ",
+    "captionsFileGo": "ファイルを選択…",
+    "captionsFileOther": "別のファイルを選ぶ…",
+    "captionsFileText": "SRT または WebVTT ファイルを、そのタイミングのまま新しい字幕トラックに置きます。タイムラインにドロップすると、置いた位置から始まります。",
+    "captionsGo": "字幕を作成",
+    "captionsIntoNew": "新しいトラック",
+    "captionsIntoTrack": "{track} を更新",
+    "captionsMakeWhat": "作成するもの",
+    "captionsNoSpeech": "まだ何も話されていません",
+    "captionsNoTranscriber": "文字起こしのないクリップには文字起こしサービスが必要です。それ以外は先に字幕にします。",
+    "captionsNoneWanting": "認識が必要な音声はありません。",
+    "captionsOriginal": "元の字幕",
+    "captionsPlanAnd": "、",
+    "captionsPlanEnd": "",
+    "captionsPlanLead": "実行内容：",
+    "captionsPlanNew": "字幕トラックを新規作成",
+    "captionsPlanTranslate": "{lang}の字幕トラックを新規作成",
+    "captionsPlanUpdate": "{track} の字幕を作り直す",
+    "captionsReady": "文字起こしあり",
+    "captionsReadyNote": "そのまま使い、聞き直しません（読み上げで作った音声には文字起こしが付いています）。",
+    "captionsTranslateTo": "翻訳先の言語",
+    "captionsTranslated": "翻訳",
+    "captionsWanting": "認識が必要",
+    "captionsWantingNote": "チェックしたものだけを先に文字起こしします。タイムラインのクリップ右上でもチェックできます。",
+    "captionLook_outline": "白フチ",
+    "captionLook_bar": "黒帯",
+    "captionLook_bold": "太フチ",
+    "captionLook_yellow": "黄色",
+    "captionLook_clean": "シンプル",
+    "captionLook_soft-box": "ソフトボックス",
+    "captionLook_white-box": "白ボックス",
+    "captionLook_yellow-box": "黄ボックス",
+    "captionLook_news": "ニュース",
+    "captionLook_variety": "バラエティ",
+    "captionLook_pink": "ピンク",
+    "captionLook_blue-edge": "青フチ",
+    "captionLook_gold": "ゴールド",
+    "captionLook_block": "ブロック",
+    "captionLook_neon": "ネオン",
+    "captionLook_cinema": "シネマ",
+    "captionLook_type": "タイプライター",
+    "captionLook_thin": "細字",
+    "shareFilmParts": {
+      "edit": {
+        "title": "編集",
+        "note": "フィルム本体と、再生に使うすべてのファイル。必ず共有されます。"
+      },
+      "media": {
+        "title": "残りの素材",
+        "note": "プロジェクトにあるがフィルムで使っていないファイル。"
+      }
+    }
+  },
+  "captionTrack": {
+    "multiTrackHint": "トラックを追加すると複数の字幕を同時に表示できます。字幕をトラック間でドラッグし、画面上で位置を調整して並べられます。",
+    "savedLook": "保存したプリセット",
+    "savedLookDrop": "プリセットを削除",
+    "stepNew": "新しい字幕トラック"
+  },
+  "covers": {
+    "aiMade": "生成済み（クリックで使う）",
+    "aiOpen": "AI 画像を開く",
+    "colorsNote": "白紙からデザインするカバー向けの色とグラデーション。",
+    "localDrop": "またはここに画像をドロップ",
+    "localGo": "画像を選ぶ…",
+    "lookDefault": "デフォルト",
+    "lookNone": "レイアウトなし",
+    "lookNoneTip": "画面だけ、レイアウトなし",
+    "lookTry": "レイアウト · ポインタを置くとカバーで試せます",
+    "makeNote": "接続した画像サービスで一度に一枚描きます。文字は画像に描かず、タイトルは後で変えられる文字です。",
+    "makingPicture": "描画中…",
+    "noShots": "動画にまだ画面がありません。",
+    "shot": "ショット {n}",
+    "shotsNote": "動画の各ショットの一コマ。クリックで使います。正確なフレームは画面下のストリップで。",
+    "working": "処理中…"
+  },
+  "exportTray": {
+    "cancelledAll": "書き出しはキャンセルされました",
+    "cancelledOne": "書き出しはキャンセルされました",
+    "countCancelled": "{n} 件キャンセル",
+    "countDone": "{n} 件完了",
+    "countFailed": "{n} 件失敗",
+    "failedAll": "書き出しに失敗しました",
+    "failedOne": "書き出しに失敗しました",
+    "finished": "書き出しが完了しました"
+  },
+  "player": {
+    "captionsTitle": "字幕（c）",
+    "exitFullscreenTitle": "全画面表示を終了（f）",
+    "muteTitle": "ミュート（m）",
+    "seek": "シーク",
+    "settings": "設定",
+    "speed": "再生速度",
+    "speedNormal": "標準",
+    "unmuteTitle": "ミュート解除（m）",
+    "volume": "音量"
+  },
+  "project": {
+    "previewBrowser": "このページは、お使いのブラウザにない機能を使っています。映像は Chromium で描画・書き出しされるため、Studio は Chrome か Edge で開いてください。",
+    "previewDetails": "詳細",
+    "previewFailed": "この時点で表示できないものが映画にあります。",
+    "previewPrevious": "最後に表示できたバージョンを表示中",
+    "previewStageMount": "最初のフレームを描画中"
+  },
+  "settings": {
+    "advanced": {
+      "fitPages": "Web ページをビューアのサイズで描画",
+      "fitPagesHint": "Web ページの Canvas と 3D を、ビューアに表示されるサイズで描画します。見た目は同じで、より滑らかに再生できます。オフにすると作品のフルサイズで描画します。書き出しは常にフルサイズです。",
+      "renders": "遅れる区間をレンダリング",
+      "rendersHint": "ビューアがフルスピードで再生できない区間を、再生を止めたあとバックグラウンドでレンダリングし、以後は滑らかに再生します。"
+    },
+    "developer": {
+      "playbackStats": "再生の統計を表示",
+      "playbackStatsHint": "再生中、ビューアの隅に、1 秒間に描いた作品のフレーム数、画面が新しいフレームを得られなかった回数、レンダリング済みの区間を再生しているかを表示します。"
+    },
+    "playbackGroup": "再生"
+  },
+  "textInspector": {
+    "none": "なし"
+  },
+  "timeline": {
+    "captionsMaking": "字幕を生成中…",
+    "subtitlesFailed": "字幕を作成できませんでした：{error}"
+  },
+  "versions": {
+    "mute": "ミュート",
+    "pause": "一時停止",
+    "play": "再生",
+    "previewFailed": "このバージョンをプレビューできませんでした。もう一度お試しください。",
+    "previewLoading": "このバージョンを読み込んでいます…",
+    "previewMissing": "このバージョンではメディアファイルが {n} 個見つかりません。残りはプレビューできます。",
+    "retry": "再試行",
+    "seek": "再生位置",
+    "unmute": "ミュート解除",
+    "videoPreview": "バージョンの動画プレビュー"
+  },
+  "viewer": {
+    "pause": "一時停止",
+    "play": "再生"
+  },
+  "references": {
+    "at": "時刻",
+    "box": "位置",
+    "clip": "クリップ",
+    "clips": "クリップ",
+    "file": "ファイル",
+    "in": "イン点",
+    "line": "行",
+    "source": "ソース",
+    "span": "区間",
+    "speed": "速度",
+    "tag": "要素",
+    "title": {
+      "clip": "クリップ",
+      "layer": "レイヤー",
+      "range": "範囲",
+      "region": "画面の領域",
+      "subtitle": "字幕",
+      "time": "時点",
+      "track": "トラック"
+    },
+    "track": "トラック",
+    "language": "言語",
+    "words": "テキスト"
+  }
+}

@@ -12,16 +12,22 @@
  * buttons on the top bar (`topBar`); the blocks its workbench is laid out in, drawn where Studio places them (`blocks`);
  * a plugin's own server routes and events (`pluginApi`, lib/plugin-api).
  *
- * It is read from the shell's frame (shell/frame) and kept apart from it: the frame and the wiring stay OpenFilm's own
- * (studio/internal), and may change with any version; this changes only with `version`.
+ * It is read from the shell's frame (shell/frame) and kept apart from it; the frame itself and what a workbench tells it
+ * (`Frame`, `Wiring`, below) are given as they are, the wiring still naming the edit's library panes (the film plugin's
+ * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
-import { api, type Film, type MediaMade, type Op } from '@/api';
-import { studioHost, type StudioCommand, type StudioRef, type StudioSelection } from '@/lib/host';
+import { askToConnect } from '@/lib/service-connect';
+import { openPlugins } from '@/lib/plugins-window';
+import { api, type MediaMade } from '@/api';
+import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
+import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
+import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ImportProgress } from '@/components/MediaPool';
 import type { SettingsSection } from '@/components/settings/SettingsModal';
 import { pluginApi, type PluginApi } from '@/lib/plugin-api';
 import { frameStore } from '@/shell/frame';
+import { historyApi } from '@/lib/project-history';
 import { addTo, editorHelps, onCommand, open, provide, topBarTools, type EditorHelp, type TopBarTool, type Workbench, type WorkbenchCommand } from './hub';
 import { blockKey, drawing, mountOf, shownBlocks } from './blocks';
 import { boxOf, parseLink, timeOf } from '@/lib/links';
@@ -36,20 +42,19 @@ export const version = 1;
  * id is the fragment itself. A plugin reads its links with these, so they mean the same in every workbench.
  */
 export const links = { parse: parseLink, time: timeOf, box: boxOf };
+/** A link of the project's read: what it points at (`links.parse`, by its own name). */
+export { parseLink };
 
 export type { ImportProgress, MediaSources, PluginApi, SettingsSection, TopBarTool, Workbench, WorkbenchCommand };
 /** A file of the project, as Studio lists it: its path in the project's folder, its kind, and what is known of it. */
 export type ProjectFile = WorkspaceResource;
 /** How a file of the project was made by a service (`openfilm get`): the words it was asked with, who made it. */
 export type FileMade = MediaMade;
-/** film.html as a value: its stage and its tracks of clips (SPEC.md). */
-export type FilmValue = Film;
-/** An edit of film.html, by clip id, as the edit writes them (studio/server/ops.mjs). */
-export type FilmOp = Op;
-/** Something pointed at for the app's chat: a clip, a layer, a moment, a file… (lib/host.ts StudioRef). */
+export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection };
+/** A part of the picture, in the stage's pixels (x, y, width, height). */
+export type { StageBox } from '@/lib/host';
+/** Studio's own things as its own code names them (lib/host.ts StudioRef: a file, an example, a voice); `chat` takes them too. */
 export type Ref = StudioRef;
-/** What is selected and where the playhead is, as the app's chat is told it. */
-export type Selection = StudioSelection;
 /** What the app asks Studio to show. */
 export type Command = StudioCommand;
 
@@ -67,14 +72,11 @@ export interface ProjectState {
   made: Readonly<Record<string, FileMade>>;
   /** Where a file's bytes, its poster and its waveform are read from. */
   sources: MediaSources;
-  /** The workbench shown, by its name (`edit`, `canvas`, a plugin's); null: none is. */
+  /** The workbench shown, by its name (`cut`, `canvas`, a plugin's); null: none is. */
   shown: string | null;
   /** The app's chat beside the project, in an app with one: open or not, and the way to open or fold it. */
   chat: { open: boolean; toggle: () => void } | null;
 }
-
-/** film.html as read: its text, its revision, its value (null: it does not read; `problems` say why). */
-export interface FilmRead { text: string; rev: string; value: FilmValue | null; problems: readonly string[]; missing: boolean }
 
 /** A project, read and written. */
 export interface Project {
@@ -83,21 +85,26 @@ export interface Project {
   get(): ProjectState | null;
   /** Be told each time `get()` changes; returns the way to stop. */
   subscribe(listener: () => void): () => void;
-  /** Its film.html. */
-  film: {
-    read(): Promise<FilmRead>;
-    /**
-     * Write `ops`, made against revision `rev` (null: whichever is there). They are applied by clip id to the film as
-     * it is, as the edit's are: a film that moved on meanwhile keeps what was written to it (`rebased`), and an op
-     * whose clip is gone is refused (the promise rejects with why). The edit shows the result.
-     */
-    write(ops: readonly FilmOp[], rev: string | null): Promise<{ rev: string; value: FilmValue; rebased: boolean }>;
-  };
   /** Bring files from this computer into the project, under `into` (`assets`); resolves with where each landed. */
   importFiles(files: readonly File[], options?: { into?: string; onProgress?: ImportProgress }): Promise<string[]>;
   /** Open the library on a file of the project, the file pointed out there. */
   showFile(path: string): void;
+  /** A file of the project put in the trash. */
+  removeFile(path: string): Promise<void>;
+  /** A file of another project (`from`, its id) brought into this one; resolves with where it landed. */
+  fileFrom(from: string, path: string): Promise<string>;
+  /** A thing of Saved (its `saved/` path) used here: a file imported (its place), or a bundle's files brought in. */
+  takeSaved(path: string): ReturnType<typeof api.takeSaved>;
+  /**
+   * One of its clips worked on, on this computer (studio/server/clip-tools.mjs): trimmed (`trim`), its sound taken out
+   * (`audio`), cropped (`crop`), cut at its shots (`shots`), joined to the clip that continues it (`join`); resolves
+   * with the files made (and, for its shots, where each starts).
+   */
+  clipTool(body: ClipToolAsk): ReturnType<typeof api.clipTool>;
 }
+
+/** What a clip tool is asked (`project(id).clipTool`): the tool, the clip's path, and what that tool takes. */
+export type ClipToolAsk = Parameters<typeof api.clipTool>[1];
 
 /** The frame of the project `id`, when it is the one shown. */
 const frameOf = (id: string) => { const frame = frameStore.get(); return frame?.projectId === id ? frame : null; };
@@ -105,7 +112,7 @@ const frameOf = (id: string) => { const frame = frameStore.get(); return frame?.
 type Frame = NonNullable<ReturnType<typeof frameStore.get>>;
 /** What a project's state is made from; the same inputs make the same value. */
 const inputsOf = (frame: Frame) => [
-  frame.loaded, frame.listing, frame.mediaMade, frame.mediaSources, frame.noBench, frame.surface, frame.canvasOpen, frame.chat,
+  frame.loaded, frame.listing, frame.mediaMade, frame.mediaSources, frame.showing, frame.chat,
 ] as const;
 
 /** The project's state from its frame; `was`, the last one made, gives its list of files while the listing is the same. */
@@ -116,7 +123,7 @@ function stateOf(id: string, frame: Frame, was: { inputs: ReturnType<typeof inpu
     id, name: loaded.project.name, folder: loaded.project.path, film: loaded.folder,
     files: was?.state && was.inputs[1] === listing ? was.state.files : listing ? [...listing.files, ...listing.pages] : [],
     made: frame.mediaMade, sources: frame.mediaSources,
-    shown: frame.noBench ? null : frame.surface ?? (frame.canvasOpen ? 'canvas' : 'edit'),
+    shown: frame.showing,
     chat: frame.chat ?? null,
   };
 }
@@ -143,22 +150,16 @@ export function project(id: string): Project {
       let was = get();
       return frameStore.subscribe(() => { const now = get(); if (now !== was) { was = now; listener(); } });
     },
-    film: {
-      read: async () => {
-        const read = await api.film(id);
-        return { text: read.text, rev: read.rev, value: read.value, problems: read.problems, missing: Boolean(read.filmMissing) };
-      },
-      write: async (ops, rev) => {
-        const done = await api.edit(id, rev, [...ops]);
-        return { rev: done.rev, value: done.value, rebased: done.rebased };
-      },
-    },
     importFiles: async (files, options = {}) => {
       const frame = frameOf(id);
       if (!frame) throw new Error(`Project ${id} is not the one shown.`);
       return frame.onImport([...files], options.into ?? 'assets', options.onProgress ?? (() => {}));
     },
     showFile: (path) => { frameOf(id)?.showFile(path, true); },
+    removeFile: async (path) => { await api.removeFile(id, path); },
+    fileFrom: (from, path) => api.fromProject(id, from, path),
+    takeSaved: (path) => api.takeSaved(id, path),
+    clipTool: (body) => api.clipTool(id, body),
   };
   projects.set(id, made);
   return made;
@@ -170,27 +171,94 @@ export function toast(message: string, options: { error?: boolean } = {}): void 
   if (options.error) shown?.showError(message); else shown?.show(message);
 }
 
-/** Open Settings, on one of its sections (`models`: the services that make media). */
+/** Open OpenFilm's Settings, on one of its sections (`models`: the services that make media). */
 export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
 
 /**
- * The app's chat, in an app that has one (the desktop app); in a browser each is undefined. `refer`: a reference put in
- * the message being written; `unrefer`: one taken out of it again. `select`: what is selected now and where the
- * playhead is (its "@current selection").
- * `hover`: what the pointer is over (null: nothing), whose pills the chat lights.
+ * Connect a service: Settings → Services opens with its card, where its key is pasted or its account signed in to
+ * (`openfilm` for the person's OpenFilm account, which runs models with credits). What a model menu's greyed line asks.
+ */
+export function connectService(provider: string): void {
+  askToConnect(provider);
+  openSettings('models');
+}
+
+/**
+ * Open the Community, on one of its places (`plugins`, with `sub` one kind of them: `services`, the services that
+ * make media with the person's own key; `models`, the models that run on this computer). In Studio in a browser it
+ * says what the desktop app adds instead.
+ */
+export function openCommunity(line = 'featured', sub: string | null = null): void {
+  openPlugins({ line, sub });
+}
+
+/** Open the Community's publish form for this project. */
+export { askShareFilm as shareFilm } from '@/lib/community-share';
+
+/** Open a plugin's own settings (its button at the top bar's right opens the same window), by its id. */
+export { openPluginSettings } from '@/lib/plugin-settings';
+
+/* Studio's own things, as its own code names them: made into references here, as anyone's are given */
+const ownKind = (value: unknown): value is StudioRef =>
+  !!value && typeof value === 'object' && !('facts' in value) && (value as { kind?: unknown }).kind as string in OWN_KIND_OWNER;
+
+/** A reference as a plugin gave it, or one of OpenFilm's own things made into one; null (and a warning) when it is not one. */
+function asReference(value: Reference | StudioRef | null | undefined): Reference | null {
+  if (!value) return null;
+  if (ownKind(value)) return referenceOf(value);
+  const owner = typeof (value as Reference).owner === 'string' && (value as Reference).owner ? (value as Reference).owner : 'plugin';
+  const read = readReference(value, owner);
+  if ('error' in read) { console.warn(`openfilm/studio chat: ${read.error}`); return null; }
+  return read.reference;
+}
+
+/** A selection as a plugin gives it (its things selected, the stretch marked, where the person is). */
+function asSelection(given: ReferenceSelection): ReferenceSelection {
+  return {
+    projectId: given.projectId,
+    refs: (given.refs ?? []).flatMap((ref) => asReference(ref) ?? []),
+    range: asReference(given.range ?? null),
+    moment: asReference(given.moment ?? null),
+  };
+}
+
+/**
+ * The app's chat, in an app that has one (the desktop app); in a browser each is undefined. A thing is given to it as
+ * a reference (lib/references, plugins/README.md References): its link, its pill's words and mark, its card, what the
+ * agent is told of it. `refer`: put in the message being written; `unrefer`: taken out of it again. `select`: what is
+ * selected now, the stretch marked and where the person is (the chat's "@current selection", "@current range",
+ * "@current time"). `hover`: what the pointer is over (null: nothing), whose pills the chat lights. `ask`: words for the
+ * chat with references, sent when the person sends them.
  */
 export const chat: {
-  readonly refer: ((ref: Ref) => void) | undefined;
-  readonly unrefer: ((ref: Ref) => void) | undefined;
-  readonly select: ((selection: Selection) => void) | undefined;
-  readonly hover: ((ref: Ref | null) => void) | undefined;
+  readonly refer: ((reference: Reference | Ref) => void) | undefined;
+  readonly unrefer: ((reference: Reference | Ref) => void) | undefined;
+  readonly select: ((selection: ReferenceSelection) => void) | undefined;
+  readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
+  readonly ask: ((request: { text: string; refs: ReadonlyArray<Reference | Ref> }) => void) | undefined;
 } = {
-  get refer() { return studioHost?.refer; },
-  get unrefer() { return studioHost?.unrefer; },
-  get select() { return studioHost?.onSelection; },
-  get hover() { return studioHost?.onHover; },
+  get refer() {
+    const refer = studioHost?.refer;
+    return refer && ((value: Reference | Ref) => { const reference = asReference(value); if (reference) refer(reference); });
+  },
+  get unrefer() {
+    const unrefer = studioHost?.unrefer;
+    return unrefer && ((value: Reference | Ref) => { const reference = asReference(value); if (reference) unrefer(reference); });
+  },
+  get select() {
+    const select = studioHost?.onSelection;
+    return select && ((selection: ReferenceSelection) => select(asSelection(selection)));
+  },
+  get hover() {
+    const hover = studioHost?.onHover;
+    return hover && ((value: Reference | Ref | null) => hover(asReference(value)));
+  },
+  get ask() {
+    const ask = studioHost?.ask;
+    return ask && ((request: { text: string; refs: ReadonlyArray<Reference | Ref> }) => ask({ text: request.text, refs: request.refs.flatMap((ref) => asReference(ref) ?? []) }));
+  },
 };
 
 /** Buttons on the top bar, drawn before the workbench switch: `owner`'s (a plugin's id) in place of those it put there before; null takes them off. */
@@ -234,3 +302,181 @@ export const blocks = {
  * code tells the project's pages (`events(projectId, listener)`).
  */
 export { addTo, onCommand, open, pluginApi, provide };
+
+/**
+ * The plugins' actions (src/actions.mjs): `actions.list(projectId)`, what there are for a project now; and
+ * `actions.run(projectId, '<plugin>.<action>', input, { confirmed })`, one run as an agent's tool or a command runs it,
+ * its answer (`{ ok, lines, data?, said }`). One that spends or sends runs once the person agreed (`confirmed`).
+ */
+export { actions, type ActionAnswer, type ActionInfo } from '@/lib/actions';
+
+/**
+ * A plugin's own words, in each language it has: `files`, its `i18n/<language>.json` by path (as a bundler's glob
+ * gives them, `import.meta.glob('../i18n/*.json', { eager: true, import: 'default' })`), said then as
+ * `plugin.<id>.<key>` in the person's language (`useT` in `openfilm/studio/react`), English where one lacks a word.
+ */
+export { addPluginWords, lookup } from '@/i18n';
+/** What a reference's words are made of, as the chat says them: a moment as a clock (`0:15.4`), a link as a reference's id. */
+export { references } from '@/lib/references';
+
+/** The one rule for names and uids (src/plugin-rules.mjs): a plugin's, a skill's, a workbench's, an action's. */
+export { isName, isUid } from '../../../../src/plugin-rules.mjs';
+
+/**
+ * The services the person has and their models are `useProviders` (`openfilm/studio/react`); a local model's size,
+ * `sizeText`. What making media with a model is asked is `openfilm/make` (lib/make).
+ */
+export type { ProvidersState } from '@/lib/providers';
+export { sizeText } from '@/lib/local-models';
+/**
+ * The models a person picks from, one per model whoever runs it, and how each is paid (lib/models): what a place makes
+ * with (`resolvePick`: its own pick, else what the kind is made with now), the pick that runs a model a way (`pickOf`),
+ * and a model's key (`keyOf`). The tag and menu that show them are `ModelTag` and `ModelMenu` (`openfilm/studio/ui`).
+ */
+export { BUILT_IN_SERVICES, COMES_WITH, CREDITS, connectOf, keyOf, madeWithOf, makerName, menuGroupsOf, modelsOf, otherWayOf, pickOf, resolvePick, shownPickOf, wayOf } from '@/lib/models';
+export type { CatalogModel, MadeWith, MenuModel, Pays, Pick as ModelPick, Way } from '@/lib/models';
+/** What a run would cost before it runs, and that in words ("30 credits", "Billed by Google", "Free"). */
+export { quoteMedia, quoteWords, type MediaQuote } from '@/lib/quote';
+/** The project's files: a file's kind by its path, and a sound's waveform (its peaks, read once and kept; made even). */
+export { loadWavePeaks, resourceKindOf } from '@/lib/workspace-resources';
+export { normalizeWavePeaks } from '@/lib/waveform-columns';
+/** A file dragged between Studio's panes (the library, a workbench) or from the computer, and what is said of it. */
+export * from '@/lib/resource-drag';
+/** The voices to speak with, as the library lists them: who each is, a sample of it, its language and its look. */
+export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
+export type { PrivateVoice } from '@/lib/private-voices';
+/** A video the page cannot decode (`cannotDecode`), and its playable copy made (`prepareVideoCopy`). */
+export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
+
+/**
+ * Words written by the person's own agent, the one they talk to in the app's chat: `agentWrite(projectId, prompt,
+ * inputs, model?, attachments?)` → `{ text }`, and `agentWriteStream(…, onDelta, signal?)` as it writes; refused (409,
+ * code `no-agent`) where there is none (a browser's Studio). What may go with it: WRITING_ATTACHMENT_ACCEPT,
+ * WRITING_ATTACHMENT_LIMIT, writingAttachmentKind (src/writing-attachments.mjs).
+ */
+export const agentWrite = api.agentWrite;
+export const agentWriteStream = api.agentWriteStream;
+export { WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../../../src/writing-attachments.mjs';
+
+/**
+ * Something made with the person's services in the project at `folder`, as `openfilm get <verb>` makes it: answered
+ * once it is made with its receipt (`receiptOf`, `openfilm/make`, reads it), or why not; `pick` its service and model,
+ * `yes` when the person asked for it themselves (a video asks them first otherwise); `signal` stops it.
+ */
+export const makeMedia = api.make;
+/** What a refused request of Studio's (or a plugin's route) rejects with: its `status`, and what was said with it. */
+export { ApiError } from '@/api';
+/**
+ * The desktop app's writing model, when Studio is in it (null elsewhere): its composer's model picker (`Picker`) and the
+ * model picked for the next writing (`selection()`), which the agent's writing is asked with.
+ */
+export const writingModel = {
+  get Picker() { return studioHost?.canvasWriting?.Picker ?? null; },
+  selection: () => studioHost?.canvasWriting?.selection() ?? null,
+};
+/** Whether Studio is in the desktop app (its window, its chat), not in a browser. */
+export const inApp = Boolean(studioHost);
+
+/**
+ * The desktop app around Studio, when it is in one (null in a browser), as lib/host.ts says it: whether it has agents,
+ * its chat's `ask`, its tabs (a project's tab says it is working, exporting, making), its folder picker…; and what a
+ * drag into its chat carries (STUDIO_REF_TYPE).
+ */
+export { studioHost as appHost, STUDIO_REF_TYPE, type HostTab } from '@/lib/host';
+/**
+ * The keys: the person's keymap and what a press does (`keyAction`, `currentKeymap`, `currentKeyPrefs`, `MAC`), and
+ * a key's words (`comboOf`, `hintOf`, `parseCombo`, `shortcutHint`), by an action's id (`ActionId`: the editor's own,
+ * or one a plugin's manifest declares in its `shortcuts`, as `KeyTable` says them); and the keymap a table makes in
+ * each scheme (`keyTableOf`, `schemeKeymap`, `customKeymap`, `actionOf`, `conflictOf`), so a plugin's tests check
+ * its own keys as the editor reads them.
+ */
+export { MAC, currentKeyPrefs, currentKeymap, keyAction } from '@/lib/keymap-store';
+export {
+  actionOf, comboOf, conflictOf, customKeymap, hintOf, isCombo, keyTableOf, parseCombo, platformCombo, schemeKeymap,
+  type ActionId, type Binding, type DeclaredKeys, type FixedKey, type KeyAction, type Keymap, type KeyTab, type KeyTable,
+} from '@/lib/keymap';
+export { shortcutHint } from '@/lib/shortcut-hint';
+/**
+ * A project's media read as the page can: one fetch at a time (`mediaFetch`, `mediaImage`; `useMediaImages` in
+ * openfilm/studio/react), a picture tried again (`retryImage`), a sound's waveform as columns (`waveformColumns`,
+ * `waveBarPx`), its level as a meter shows it (`channelLevel`, `holdPeak`, `meterPosition`…).
+ */
+export { mediaFetch, mediaImage } from '@/lib/media-queue';
+export { retryImage } from '@/lib/retry-image';
+export { waveBarPx, waveformColumns } from '@/lib/waveform-columns';
+export { METER_FLOOR_DB, METER_MARKS, channelLevel, fallTo, formatDb, holdPeak, meterPosition, type HeldPeak } from '@/lib/audio-levels';
+/** A project's files, as its library lists them: their kinds, facts, sizes and lengths said, a proxy's state, a source of one. */
+export {
+  factsOfProbe, formatClipDuration, formatFileSize, proxyText, srcHitsAsset, type MediaListing, type WorkspaceResourceKind as ProjectFileKind,
+} from '@/lib/workspace-resources';
+/**
+ * Another project opened by its id (`openProject`); a history event that put the folder's files back
+ * (`historyMoved`); where Saved's files are read from (`savedSources`), a thing put there (`saveToEntry`); a folder
+ * picked on this computer (`pickFolder`, in the desktop app).
+ */
+export { openProject } from '@/lib/navigate';
+export { historyMoved } from '@/lib/project-history';
+export { savedSources } from '@/lib/saved';
+export { saveToEntry } from '@/lib/library-places';
+export const pickFolder = api.pickFolder;
+/**
+ * The project's frame as the shell lays it out (`Frame`), and what a workbench tells it (`Wiring`, published with
+ * openfilm/studio/react `usePublishWiring`): its picture's reload, the files it uses, its top bar, its blocks' sizes,
+ * and what the library's panes do with it. A block's place and size (`BlockPlace`, `DockRect`, `BlockRoom`,
+ * `BlockSizer`) and the blocks attached to it (`attachedBlocks`, `blockKey`).
+ */
+export type { Frame, Wiring } from '@/shell/frame';
+export { attachedBlocks, blockKey } from './blocks';
+export type { BlockPlace } from '@/lib/workspaces';
+export type { DockRect } from '@/lib/workspace-dock';
+export type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';
+
+/**
+ * What Studio tells the pages of a project as it happens (`projectEvents(id, listener)`: the film or its files changed,
+ * a version, an export…), and whether the page is connected to it now (`studioConnection`); a project's files as listed
+ * (`ProjectListing`); what a thing of Saved used here answers (`SavedTaken`, `project(id).takeSaved`).
+ */
+export { projectEvents, studioConnection, type Listing as ProjectListing } from '@/api';
+export { onProjectCoverChange } from '@/lib/projects-page';
+export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
+
+
+/**
+ * OpenFilm's library as the assets drawer shows it (lib/library): its items (`LibraryItem`; `useLibraryIndex` in
+ * openfilm/studio/react), one by its id, its path or the folder a project keeps it in (`itemByCid`, `builtInItem`,
+ * `libraryItemByFolder`), its name in the person's language (`nameOf`), its files (`libraryUrl`, `pageUrl`, `posterUrl`,
+ * `previewUrl`, `templatePreviewUrl`), a drag of it (`libraryDragItem`), what the person added (`inLibrary`, `setAdded`;
+ * `useLibraryAdded`); `BUILT_IN`, where Saved names it; the text component and its first words (`TEXT_COMPONENT`,
+ * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`), and making a
+ * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
+ */
+export {
+  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
+  posterUrl, previewUrl, setAdded, templatePreviewUrl, type LibraryItem,
+} from '@/lib/library';
+export type { LibraryActions } from '@/components/library/LibraryDrawer';
+export {
+  GENERATION_VERBS, generationDesign, generationFile, generationPrompt, type GenerationActions, type GenerationInput, type GenerationStatus,
+} from '@/lib/asset-generation';
+
+/*
+ * What the editor's places take (studio/parts: what a plugin's page module fills as it is activated), and what such a
+ * plugin's page side builds on beside the rest of this module: Studio's calls a project's work asks (`projectCalls`),
+ * which browser the page runs in, the shape of a thing of the library on the picture (`libraryBox`), a key press as
+ * the editor reads it (`KeyPress`, `letterOf`), a file of the project as the chat names it, the person's saved text looks, the picture with none of their own,
+ * a version of the project as its history keeps it, a length as a clock says it, and the Library's look grades.
+ */
+export { partNow, partsAll, provideParts, usePart, onParts, type PartName, type Parts } from './parts';
+export { projectCalls, chromiumBased } from './base';
+export { libraryBox, isClipMotion, fromLibrary, type Grade, type LibraryNames } from '@/lib/library';
+export * from '@/lib/key-press';
+export { fileRef, stillUrl } from '@/lib/file-refs';
+export { referenceOf } from '@/lib/own-references';
+export { useSavedLooks, type SavedLook } from '@/lib/saved-looks';
+export { PLAIN } from '@/lib/plain-picture';
+export { formatDuration } from '@/lib/duration';
+export type { VersionPreview } from '@/lib/project-history';
+/** A version of the project as its history shows it: its read-only folder and what the plugins show of it. */
+export const historyPreview = (id: string, commit: string) => historyApi.preview(id, commit);
+export type { ProjectRead, SavedGroupClip, Project as ProjectRecord } from '@/api';
+export type { Language } from '@/i18n';

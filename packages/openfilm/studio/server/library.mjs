@@ -1,44 +1,36 @@
 // @ts-check
 /**
- * OpenFilm's library: the transitions, effects, text, stickers, looks and sounds that come with OpenFilm (library/ in
- * this package), read-only, shown in the assets drawer beside the project's media and Saved.
+ * The library: what the Community has (community-library.mjs, @openfilm's packs and anyone's), the packs and things of it
+ * in the person's library, and the few things OpenFilm itself is made of (library/ in this package), read-only:
  *
- *   library/index.json   what is in it: each thing's id (its place in library/), its category and group, its name in
- *                        each language, and what it is —
- *                          page   a bundle as Saved keeps one (saved.json, files/, poster.jpg, preview.mp4)
- *                          sound  a file (sounds/<name>.m4a), its waveform in sounds/waves/<name>.png
- *                          look   a CSS `filter`, written into a clip's style
- *                          fade   one of Studio's transitions (ui lib/transitions), made of fades
- *                        and, for a thing someone sent to the library, `by`: their GitHub name (the drawer shows it
- *                        as the community's; without it, a thing is OpenFilm's own)
- *   library/<id>/…       the things themselves
- *   library/stickers.json  emoji stickers, each a bundle under stickers/emoji/ (published with the library likewise)
- *   library/audio.json   more sounds and music, as index.json says its own (`audio/<sfx|music>/<name>.mp3`, each with its
- *                        waveform beside it in waves/), the files published with the library rather than kept in git
- *                        (fetchLibrary: fetched on first use, like the voices' samples and the emoji stickers)
+ *   library/index.json   the editor's own, what the Community's things work with: the line of words new text is
+ *                        (text/text, its typefaces beside it) and an animation's "none" for each moment (the text
+ *                        inspector's own choice, there with no pack)
  *   library/voices.json  the voices to speak a voice-over in: the ready-made voices of the voice-over services OpenFilm
  *                        offers, each with its service's own sample (voices/<service>/<voice>.m4a); made by
  *                        scripts/library-voices.mjs from those services' own lists
+ *   library/tags.json, models.json, vectors.*   the words the library is searched by, the model and the things' vectors
+ *                        for searching by meaning (src/library-words.mjs, src/library-semantic.mjs)
+ *   library/filters/layer, covers/covers.json   a filter on a track of its own; the groups covers' looks are shown in
  *
- * The things the person starred are kept in the shared prefs.json (`libraryFavorites`, their ids), so every OpenFilm on
- * this computer shows the same ones.
+ * The packs and things in the person's library are kept in the shared prefs.json (`libraryInstalled`); the Community's
+ * starter packs (its catalog's `starter`, OpenFilm's own) are put in as they are known, each once (`libraryOffered`):
+ * one taken out never comes back, and one the Community starts later is put in as it is known, unasked. The things the person
+ * starred are kept there too (`libraryFavorites`, their ids), so every OpenFilm on this computer shows the same ones.
  *
  * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `openfilm/<id>`: copied,
- * a bundle's files to `saved/openfilm/<id as one name>/` there (`effects-snow`), a file into assets/. Nothing here is
- * ever written.
+ * a bundle's files to `saved/openfilm/<id as one name>/` there, a file into assets/. Nothing here is ever written.
  */
-import { createWriteStream, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity } from './community-library.mjs';
+import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
 import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
-import { DOUBAO_PAIRS } from './providers/doubao-dialogue.mjs';
-import { doubaoSampleUrl } from './providers/doubao-samples.mjs';
 
 export { refreshCommunity };
 
@@ -49,13 +41,12 @@ export const BUILT_IN = 'openfilm';
 export const builtInRoot = () => process.env.OPENFILM_BUILT_IN_LIBRARY || fileURLToPath(new URL('../../library', import.meta.url));
 
 /**
- * The library's parts too big to come with the package (git-ignored, left out of npm): its sounds and music (`audio/`),
- * its voices' samples (`voices/`), its emoji stickers (`stickers/emoji/`), the models Local services runs (`models/`,
- * src/local-models.mjs), each template's example with its music (`examples/`). Each is fetched on first use from the
- * library's host and kept in the shared home, once for every OpenFilm on this computer; a bundle (a sticker) comes
- * with the list of its files, `files.json` beside it there, written when the library is published.
+ * The library's parts too big to come with the package (git-ignored, left out of npm): its voices' samples (`voices/`)
+ * and the models Local services runs (`models/`, src/local-models.mjs). Each is fetched on first use from the library's
+ * host and kept in the shared home, once for every OpenFilm on this computer; a folder comes with the list of its
+ * files, `files.json` beside it there, written when the library is published.
  */
-const PUBLISHED = ['audio/', 'voices/', 'stickers/emoji/', 'models/', 'examples/'];
+const PUBLISHED = ['voices/', 'models/'];
 /** A place in the library: names of letters, digits, dots, dashes and underscores, between slashes. */
 const SAFE_PLACE = /^[\w.-]+(?:\/[\w.-]+)*$/;
 
@@ -64,6 +55,7 @@ const libraryHost = () => (process.env.OPENFILM_LIBRARY_URL || 'https://openfilm
 
 /** Where the fetched ones are kept. */
 export const libraryCache = () => process.env.OPENFILM_LIBRARY_CACHE || join(sharedHome(), 'library');
+useCommunityCache(libraryCache);
 
 /**
  * A place under one of the library's folders, as a path: never one that leaves it (`..`, an absolute path, a link out
@@ -112,7 +104,7 @@ function fetchFile(rel) {
 async function downloadFile(/** @type {string} */ rel) {
   /* Doubao's official previews use the same local player/cache as the published library. Keep their verified
      public source in the catalog so a new release works before its previews have been mirrored to our host. */
-  const source = officialVoiceSample(rel);
+  const source = await officialVoiceSample(rel);
   /* a model is a hundred megabytes: time for a slow line */
   const res = await fetch(source ?? `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`, {
     signal: AbortSignal.timeout(rel.startsWith('models/') ? 30 * 60_000 : 60_000), ...(source ? { redirect: 'error' } : {}),
@@ -180,36 +172,40 @@ export function fetchLibrary(/** @type {unknown} */ rel) {
 }
 
 /**
+ * The kinds of the Community's things put in by what they say, not by files: a text style's or text animation's
+ * variables, keyframes, a fade's name, a filter's grade. Their files (a poster, a sample) only show them.
+ */
+const SAID_ONLY = new Set(['textstyle', 'textmotion', 'motion', 'fade', 'look']);
+
+/**
  * What of the library a thing needs here before it can be put in: its own file or bundle when that is a published part
- * (a sound, a piece of music, an emoji), and a template's music. None for what comes with the package.
- * @param {{ id: string, music?: string }} item
+ * (a sound, a piece of music, an emoji, a page of the Community's), and a template's music. None for what comes with
+ * the package, nor for a thing of what it says alone (SAID_ONLY).
+ * @param {{ id: string, kind?: string, music?: string }} item
  */
 export function partsOf(item) {
-  return [...((isCommunity(item.id) || PUBLISHED.some((part) => item.id.startsWith(part))) ? [item.id] : []), ...(typeof item.music === 'string' ? [item.music] : [])];
+  const own = (isCommunity(item.id) && !SAID_ONLY.has(String(item.kind))) || PUBLISHED.some((part) => item.id.startsWith(part));
+  return [...(own ? [item.id] : []), ...(typeof item.music === 'string' ? [item.music] : [])];
 }
 
 /** Of the things `ids`, those not all here yet (to be fetched before they are put in). @param {unknown} ids */
 export function notHere(ids) {
   if (!Array.isArray(ids)) return [];
-  const byId = new Map((/** @type {{ items: { id: string, music?: string }[] }} */ (libraryIndex())).items.map((i) => [i.id, i]));
+  const byId = new Map((/** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex())).items.map((i) => [i.id, i]));
   return ids.filter((id) => {
     if (typeof id !== 'string') return false;
     const item = byId.get(id);
     if (item) return partsOf(item).some((rel) => isCommunity(rel) ? !communityReady(libraryCache(), rel) : !located(rel));
-    /* The samples and examples are played directly and are not items in the add-to-project index. */
-    return /^(voices|examples)\//.test(id) && SAFE_PLACE.test(id) && !id.split('/').some((part) => part === '..' || part === '.') && !located(id);
+    /* The voices' samples are played directly and are not items in the add-to-project index. */
+    return /^voices\//.test(id) && SAFE_PLACE.test(id) && !id.split('/').some((part) => part === '..' || part === '.') && !located(id);
   });
 }
 
-/** Fetch an indexed asset's dependencies or a template's published preview. @param {unknown} id */
+/** Fetch what a thing of the index needs before it goes in (partsOf). @param {unknown} id */
 export async function fetchItem(id) {
   if (typeof id !== 'string') return false;
   if (isCommunity(id)) await refreshCommunity();
   const items = /** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex()).items;
-  if (id.startsWith('examples/') && id.endsWith('.mp4')) {
-    const template = items.find((item) => item.id === id.slice('examples/'.length, -'.mp4'.length) && item.kind === 'group');
-    return Boolean(template && await fetchLibrary(id));
-  }
   const item = items.find((i) => i.id === id);
   if (!item) return false;
   for (const rel of partsOf(item)) if (!(await fetchLibrary(rel))) return false;
@@ -231,71 +227,89 @@ function read(name, empty) {
   return value;
 }
 
-/**
- * The library's other catalogs, each written by its script or by hand: its things shown with the index's own. The
- * sounds and music (audio.json), the emoji (stickers.json), and each catalog in catalogs/ (stickers, effects,
- * transitions, text, templates made as pages), by its name.
- */
-export const catalogFiles = () => ['audio.json', 'stickers.json',
-  ...(existsSync(join(builtInRoot(), 'catalogs')) ? readdirSync(join(builtInRoot(), 'catalogs')).filter((f) => f.endsWith('.json')).sort().map((f) => `catalogs/${f}`) : [])];
-
 /** @type {{ parts: unknown[], index: unknown } | null} */
 let merged = null;
 
 /**
- * The library's index: library/index.json, and the things of each other catalog with it (the sounds and music of
- * audio.json, the emoji of stickers.json): their groups after its own, their things after its own.
+ * The library's index: the editor's own (library/index.json) and the Community's things, its packs (the Community's
+ * every one, each a group of every category it has things in) and its starter packs. A pack the Community no longer
+ * lists (`retired`) is there for whom has it in their library, its things as they were; for anyone else not at all.
  */
 export function libraryIndex() {
-  const own = /** @type {{ version: number, groups: Record<string, unknown[]>, items: unknown[] }} */ (read('index.json', { version: 1, groups: {}, items: [] }));
-  const more = /** @type {({ groups?: Record<string, { id: string }[]>, items?: unknown[] } | null)[]} */ (catalogFiles().map((name) => read(name, null)));
-  more.push(communityCatalog());
-  const parts = [own, ...more];
-  if (merged && merged.parts.length === parts.length && merged.parts.every((p, i) => p === parts[i])) return merged.index;
-  const groups = { ...own.groups };
-  const items = [...own.items];
-  for (const catalog of more) {
-    if (!catalog) continue;
-    for (const [cat, list] of Object.entries(catalog.groups ?? {})) {
-      const have = new Set((/** @type {{ id: string }[]} */ (groups[cat] ?? [])).map((g) => g.id));
-      groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !have.has(g.id))];
-    }
-    items.push(...(catalog.items ?? []));
-  }
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(groups, items) } };
+  const own = /** @type {{ version: number, groups?: Record<string, unknown[]>, items: unknown[] }} */ (read('index.json', { version: 1, groups: {}, items: [] }));
+  const community = communityCatalog();
+  /* the person's library read only when a pack is retired (the prefs are a file read each time) */
+  const retired = community.packs.filter((p) => p.retired);
+  const installed = new Set(retired.length ? installedStored() : []);
+  const out = new Set(retired.filter((p) => !installed.has(p.id)).map((p) => p.id));
+  const parts = [own, community, [...out].join('\n')];
+  if (merged && merged.parts.every((p, i) => p === parts[i])) return merged.index;
+  /* an animation of the editor's own ("none") says its moment as the Community's do (`slot`: its group here) */
+  const slotted = (/** @type {any} */ it) => (it.kind === 'textmotion' && !it.slot ? { ...it, slot: it.group } : it);
+  const items = [...own.items.map(slotted), ...community.items.filter((it) => !out.has(it.group))];
+  const groups = { ...(own.groups ?? {}) };
+  for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter } };
   return merged.index;
 }
 
 /**
- * The library's packs: OpenFilm's own are its groups (`openfilm/<category>/<group>`, always there); the community's
- * come from its catalog (`<maker>/<name>`, each a group of every category it has things in), there once the person
- * adds them (libraryAdded).
- * @param {Record<string, unknown[]>} groups @param {unknown[]} items
+ * A thing of the library by its place here or by its name in the Community (`transition/glitch`): its place; null
+ * when it is neither.
+ * @param {unknown} id @returns {string | null}
  */
-function packsOf(groups, items) {
-  const community = communityCatalog().packs;
-  const theirs = new Set(community.map((p) => p.id));
-  /** @type {Map<string, number>} */
-  const count = new Map();
-  for (const item of /** @type {{ cat: string, group: string }[]} */ (items)) count.set(`${item.cat}\0${item.group}`, (count.get(`${item.cat}\0${item.group}`) ?? 0) + 1);
-  const own = Object.entries(groups).flatMap(([cat, list]) => (/** @type {{ id: string, name: Record<string, string> }[]} */ (list))
-    .filter((g) => !theirs.has(g.id) && count.get(`${cat}\0${g.id}`))
-    .map((g) => ({ id: `openfilm/${cat}/${g.id}`, name: g.name, cats: [cat], group: g.id, count: count.get(`${cat}\0${g.id}`), official: true })));
+export function resolveLibraryId(id) {
+  if (typeof id !== 'string' || !id) return null;
+  const { items } = /** @type {{ items: { id: string, cid?: string }[] }} */ (libraryIndex());
+  if (items.some((it) => it.id === id)) return id;
+  return items.find((it) => it.cid === id)?.id ?? null;
+}
+
+/**
+ * The Community's packs, each a group of every category it has things in, there once the person adds them
+ * (libraryAdded), but those retired that the person does not have (`out`). The editor's own is no pack.
+ * @param {unknown[]} items @param {Set<string>} out
+ */
+function packsOf(items, out) {
   const byId = new Map(/** @type {{ id: string, cat: string }[]} */ (items).map((it) => [it.id, it.cat]));
-  return [...own, ...community.map((p) => ({ ...p, group: p.id, cats: [...new Set(p.items.map((id) => byId.get(id)).filter(Boolean))], count: p.items.length }))];
+  return communityCatalog().packs.filter((p) => !out.has(p.id))
+    .map((p) => ({ ...p, group: p.id, cats: [...new Set(p.items.map((id) => byId.get(id)).filter(Boolean))], count: p.items.length }));
 }
 
-/** Where the community's packs and things the person added are kept in the shared prefs.json: their ids. */
-const ADDED = 'libraryAdded';
+/** The packs and things in the person's library, kept in the shared prefs.json; the starter packs given to it once. */
+const INSTALLED = 'libraryInstalled';
+const OFFERED = 'libraryOffered';
 
-/** The community's packs and things the person added (OpenFilm's own are always there). */
+/**
+ * The packs and things in the person's library. The Community's starter packs are put in as they are known here, each
+ * once (one the person took out stays out): those of a library made now, and one the Community starts later.
+ */
 export function libraryAdded() {
-  return addedIds(sharedPref(ADDED));
+  const { starter } = communityCatalog();
+  let stored = installedStored();
+  const given = sharedPref(OFFERED);
+  const fresh = starter.filter((id) => !(Array.isArray(given) && given.includes(id)));
+  if (fresh.length) {
+    stored = [...new Set([...stored, ...fresh])];
+    setSharedPref(OFFERED, [...new Set([...(Array.isArray(given) ? given : []), ...fresh])]);
+    setSharedPref(INSTALLED, stored);
+  }
+  return addedIds(stored);
 }
+
+/** What is kept as in the library, every id, even one the catalog read now does not know. */
+const installedStored = () => {
+  const ids = sharedPref(INSTALLED);
+  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300))] : [];
+};
 
 export function setLibraryAdded(/** @type {unknown} */ ids) {
   const next = addedIds(ids);
-  setSharedPref(ADDED, next);
+  /* what the catalog read now does not know is kept as it was: it is not the person's to take out from here */
+  const { packs, items } = communityCatalog();
+  const known = new Set([...packs.map((p) => p.id), ...items.map((it) => it.id)]);
+  const unknown = items.length ? installedStored().filter((id) => !known.has(id)) : [];
+  setSharedPref(INSTALLED, [...new Set([...next, ...unknown])]);
   return next;
 }
 
@@ -312,20 +326,27 @@ function addedIds(/** @type {unknown} */ ids) {
 export const libraryVoices = () => read('voices.json', { version: 1, providers: [], voices: [] });
 
 /**
- * The voices with the pairs that speak a dialogue together (`pair`, its two `members`; doubao-dialogue.mjs): a pair's
- * id is its two voices' ("a+b"), as `openfilm get tts --voice` takes it.
- * @param {{ voices: object[] }} voices
+ * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
+ * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm get tts --voice` takes it.
+ * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: () => Record<string, unknown>[] }[]} services
  */
-export function withPairs(voices) {
-  return { ...voices, voices: [...voices.voices, ...DOUBAO_PAIRS.map((p) => ({ provider: 'doubao', id: p.id, name: p.name, description: p.description,
-    gender: null, age: null, language: p.language, accent: null, tags: [], sample: p.sample, featured: true, uses: null, pair: true, members: p.members }))] };
+export function withPairs(voices, services) {
+  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices?.() ?? [])] };
 }
 
-/** Only an indexed public recording on the provider's own CDN, never an arbitrary URL supplied by the page. */
-function officialVoiceSample(/** @type {string} */ rel) {
-  if (!rel.startsWith('voices/doubao/')) return null;
-  const voice = /** @type {{ voices: { provider: string, sample?: string, sampleSource?: string }[] }} */ (libraryVoices()).voices.find((v) => v.provider === 'doubao' && v.sample === rel);
-  return typeof voice?.sampleSource === 'string' ? doubaoSampleUrl(voice.sampleSource) : null;
+/**
+ * Only an indexed public recording on its service's own CDN (the service says the address, contract.mjs `sampleUrl`),
+ * never an arbitrary URL supplied by the page.
+ */
+async function officialVoiceSample(/** @type {string} */ rel) {
+  const at = /^voices\/([a-z0-9-]+)\//.exec(rel)?.[1];
+  if (!at) return null;
+  const voice = /** @type {{ voices: { provider: string, sample?: string, sampleSource?: string }[] }} */ (libraryVoices()).voices.find((v) => v.provider === at && v.sample === rel);
+  if (typeof voice?.sampleSource !== 'string') return null;
+  /* the registry, when asked (it reaches this module back through the local models: not one of its imports) */
+  const { listProviders, servicesReady } = await import('./providers/index.mjs');
+  await servicesReady();
+  return listProviders().find((p) => p.id === at)?.sampleUrl?.(voice.sampleSource) ?? null;
 }
 
 /** A voice's id among the starred things: `voice:<service>/<its id there>`. */
@@ -374,7 +395,7 @@ export const SAVED_STAR = /^saved:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 function favoriteIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids)) return [];
   const known = starrable();
-  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))];
+  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
 }
 
 export function libraryFavorites() {

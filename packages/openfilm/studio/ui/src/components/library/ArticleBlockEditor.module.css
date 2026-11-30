@@ -1,0 +1,80 @@
+/* An article's blocks (library/ArticleBlockEditor) set as the reading page sets words: 17/1.85 in the window's own
+   face and shades, headings at 28, 23 and 19, on the page's ground (no panel of its own). BlockNote's menus take the
+   window's menu colours. The editor keeps 54 on either side for a block's handle and "+": the page sets it 54 wider
+   than its column so the words line up with the title. */
+
+/* over BlockNote's own colours for its schemes (.bn-container[data-color-scheme]): ours, more specific */
+.editor, .editor.editor[data-color-scheme] {
+  --bn-font-family: inherit;
+  --bn-colors-editor-background: transparent;
+  --bn-colors-editor-text: color-mix(in srgb, var(--text) 90%, transparent);
+  --bn-colors-menu-background: var(--bg-panel);
+  --bn-colors-menu-text: var(--text);
+  --bn-colors-tooltip-background: var(--bg-field);
+  --bn-colors-tooltip-text: var(--text);
+  --bn-colors-hovered-background: var(--bg-hover);
+  --bn-colors-hovered-text: var(--text);
+  --bn-colors-selected-background: color-mix(in srgb, var(--accent) 22%, var(--bg-panel));
+  --bn-colors-selected-text: var(--text);
+  --bn-colors-border: var(--border);
+  --bn-colors-side-menu: var(--text-faint);
+  --bn-border-radius-small: 6px;
+  --bn-border-radius-medium: 10px;
+  font-size: 17px;
+  line-height: 1.85;
+}
+.editor.editor[data-color-scheme] { background: transparent; }
+
+.editor :global(.bn-editor) { padding-block: 4px 40px; }
+.editor[data-article-blocks='read'] :global(.bn-editor) { padding-bottom: 0; }
+.editor :global(.bn-block-content) { padding-block: 3px; }
+.editor :global([data-content-type='heading']) { padding-top: 30px; }
+.editor :global([data-content-type='heading'] h1), .editor :global([data-content-type='heading'][data-level='1']) { --level: 28px; }
+.editor :global([data-content-type='heading'][data-level='2']) { --level: 23px; }
+.editor :global([data-content-type='heading'][data-level='3']) { --level: 19px; }
+.editor :global(.bn-inline-content) { word-break: normal; overflow-wrap: anywhere; }
+.editor :global(h1.bn-inline-content), .editor :global(h2.bn-inline-content), .editor :global(h3.bn-inline-content) { color: var(--text); font-weight: 650; line-height: 1.35; letter-spacing: -.01em; }
+.editor :global([data-content-type='quote']) { color: var(--text-muted); }
+.editor :global(.bn-inline-content code) { padding: 1px 6px; border-radius: 5px; background: var(--bg-field); font-family: var(--font-mono); font-size: .86em; }
+.editor :global(a) { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px; }
+/* pictures, clips and sounds: rounded, captioned under */
+.editor :global(.bn-visual-media) { border-radius: 12px; }
+.editor :global(.bn-file-caption) { color: var(--text-faint); font-size: 13px; text-align: center; }
+/* code: a panel of its own, as the shared article draws it */
+.editor :global([data-content-type='codeBlock']) { border-radius: 12px; background: color-mix(in srgb, #000 30%, var(--bg-panel)); box-shadow: 0 0 0 1px var(--border); font-size: 14px; }
+/* tables: thin rules */
+.editor :global(.tableWrapper) { font-size: 15px; }
+/* cards and media apart from the words around them (their pictures are inside their block, so the room is outside them) */
+.editor :global(.bn-block-content:is([data-content-type='callout'], [data-content-type='prompt'], [data-content-type='film'], [data-content-type='compare'], [data-content-type='image'], [data-content-type='video'], [data-content-type='audio'])) { padding-block: 10px; }
+.editor :global(.bn-block-content:is([data-content-type='codeBlock'], [data-content-type='table'])) { margin-block: 10px; }
+
+/* blocks chosen as blocks (article-selection): a tint over each, as Notion's; the words' own highlight and caret hidden
+   meanwhile; dimmed while they are dragged */
+.editor :global(.of-block-chosen) { position: relative; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.editor :global(.of-blocks-chosen), .editor :global(.of-blocks-chosen) * { caret-color: transparent; }
+.editor :global(.of-blocks-chosen) ::selection, .editor :global(.of-blocks-chosen)::selection { background: transparent; }
+/* blocks chosen side by side read as one choice, as Notion's do */
+.editor :global(.of-block-chosen:has(+ .of-block-chosen)) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.editor :global(.of-block-chosen + .of-block-chosen) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.editor :global(.of-dragging .of-block-chosen) { opacity: .38; }
+/* the picture the pointer carries is cloned from them: shown whole, untinted */
+:global(.bn-drag-preview) :global(.of-block-chosen) { opacity: 1 !important; background: transparent !important; }
+/* the box being drawn to choose them, over the page */
+:global(.of-marquee) { position: fixed; z-index: 45; pointer-events: none; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+:global(html.of-marquee-on), :global(html.of-marquee-on *) { cursor: default !important; -webkit-user-select: none !important; user-select: none !important; }
+/* where a dragged block will land: a line in the accent, round at its ends */
+:global(.prosemirror-dropcursor-block), :global(.prosemirror-dropcursor-vertical) { border-radius: 4px; background: color-mix(in srgb, var(--accent) 80%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+/* what is dragged, as the pointer carries it: on a card of the page's ground, not words in the air */
+:global(.bn-drag-preview) > div { padding: 6px 10px !important; border-radius: 10px; background: var(--bg-panel) !important; box-shadow: 0 0 0 1px var(--border), 0 14px 32px -10px rgb(0 0 0 / .55); }
+
+/* "+" and the handle: what each does, said over it while the pointer rests on it (its label; a second line in it is a
+   second line) */
+.editor :global(.bn-side-menu .bn-button) { position: relative; color: var(--text-faint); }
+.editor :global(.bn-side-menu .bn-button:hover) { color: var(--text-muted); }
+.editor :global(.bn-side-menu .bn-button[aria-label]:hover::after) {
+  content: attr(aria-label); position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 30; transform: translateX(-50%);
+  padding: 6px 9px; border-radius: 7px; background: var(--tooltip-bg, #1c1c1f); color: #f2f2f2; box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+  font-size: 12px; font-weight: 500; line-height: 1.5; text-align: center; white-space: pre; pointer-events: none;
+  animation: tipIn .12s ease-out .35s both;
+}
+@keyframes tipIn { from { opacity: 0; transform: translate(-50%, 3px); } to { opacity: 1; transform: translate(-50%, 0); } }

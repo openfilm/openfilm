@@ -1,0 +1,190 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { actionNamed, actionsOf, actionTable, inputFromWords, runAction } from '../../packages/openfilm/src/actions.mjs';
+import { answerMcp, toolOf } from '../../packages/openfilm/src/mcp-server.mjs';
+import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
+import { PLUGINS, pluginsDir, setPluginOn } from '../../packages/openfilm/src/plugins.mjs';
+
+const BIN = fileURLToPath(new URL('../../packages/openfilm/bin/openfilm.mjs', import.meta.url));
+/** A Studio home and a project with a film and a picture, apart from the person's. */
+const places = () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-')));
+  const home = join(root, 'home'), film = join(root, 'film');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(join(film, '.openfilm'), { recursive: true });
+  writeFileSync(join(film, '.openfilm', 'opened'), '');
+  mkdirSync(join(film, 'assets'));
+  writeFileSync(join(film, 'assets', 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#486b8e"/></svg>');
+  writeFileSync(join(film, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
+  return { root, home, film };
+};
+const cli = (/** @type {string[]} */ args, /** @type {{ cwd: string, home: string }} */ at) => {
+  const env = { ...process.env, OPENFILM_SHARED_HOME: at.home, OPENFILM_HOME: at.home, OPENFILM_NO_UPDATE_CHECK: '1', OPENFILM_NO_STATS: '1', OPENFILM_RUN: '' };
+  delete env.npm_command;
+  return spawnSync(process.execPath, [BIN, ...args], { cwd: at.cwd, env, encoding: 'utf8' });
+};
+
+test('an action is read as its manifest declares it, and one not as it must be is left out', () => {
+  const read = actionsOf({
+    add: { title: { en: 'Add', 'zh-CN': '加' }, description: 'Puts files in.', effects: 'write', args: ['files', 'nope'], input: { type: 'object', properties: { files: { type: 'array' } } }, run: 'add.mjs#add', command: 'put' },
+    look: { title: 'Look', description: 'Looks.', effects: 'read', run: 'look.mjs', default: true },
+    open: { title: 'Open', description: 'Opens.', effects: 'read', run: 'x.mjs', command: 'open' },
+    Bad: { title: 'x', description: 'x', effects: 'read', run: 'x.mjs' },
+    away: { title: 'x', description: 'x', effects: 'read', run: '../x.mjs' },
+    loud: { title: 'x', description: 'x', effects: 'shout', run: 'x.mjs' },
+  }, 'demo', '/p/demo');
+  assert.deepEqual(read.map((a) => [a.id, a.effects, a.args, a.run, a.command ?? null, a.default ?? null]), [
+    ['demo.add', 'write', ['files'], { file: join('/p/demo', 'add.mjs'), export: 'add' }, 'put', null],
+    ['demo.look', 'read', [], { file: join('/p/demo', 'look.mjs'), export: 'default' }, null, true],
+    /* a word of OpenFilm's own is never an action's */
+    ['demo.open', 'read', [], { file: join('/p/demo', 'x.mjs'), export: 'default' }, null, null],
+  ]);
+  assert.deepEqual(read[1].input, { type: 'object', properties: {}, additionalProperties: false });
+});
+
+test('OpenFilm comes with its actions: Cut\'s add, the canvas\'s, the film\'s look and render and the media\'s get, each there while its plugin is', async () => {
+  const { root, home, film } = places();
+  try {
+    const ids = async () => (await actionTable({ home, project: film })).map((a) => `${a.id}${a.command ? `=${a.command}` : ''}`);
+    assert.deepEqual(await ids(), ['film.look=look', 'film.render=render', 'cut.add', 'media.get=get', 'canvas.read', 'canvas.apply', 'canvas.add']);
+    /* Cut off: the film is no plugin's on, so its actions are not there; the canvas still needs the media */
+    setPluginOn('cut', false, home);
+    assert.deepEqual(await ids(), ['media.get=get', 'canvas.read', 'canvas.apply', 'canvas.add']);
+    for (const p of PLUGINS) if (!p.library) setPluginOn(p.id, false, home);
+    assert.deepEqual(await ids(), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a command\'s words are the action and its input: its args in order, --field value, --json, JSON for a list', async () => {
+  const table = actionsOf({
+    add: { title: 'Add', description: 'Adds.', effects: 'write', args: ['files'], input: { type: 'object', properties: { files: { type: 'array', items: { type: 'string' } }, at: { type: 'number' }, loop: { type: 'boolean' } }, required: ['files'], additionalProperties: false }, run: 'a.mjs#add' },
+    read: { title: 'Read', description: 'Reads.', effects: 'read', run: 'a.mjs#read', default: true },
+    steps: { title: 'Steps', description: 'Steps.', effects: 'write', args: ['steps'], input: { type: 'object', properties: { steps: { type: 'array' } } }, run: 'a.mjs#steps', command: 'step' },
+  }, 'demo', '/p/demo');
+  const add = /** @type {any} */ (actionNamed(table, ['demo', 'add', 'a.png', 'b.mp4', '--at', '2.5', '--loop'])).action;
+  assert.equal(add.id, 'demo.add');
+  assert.deepEqual(inputFromWords(add, ['a.png', 'b.mp4', '--at', '2.5', '--loop']), { files: ['a.png', 'b.mp4'], at: 2.5, loop: true });
+  assert.deepEqual(inputFromWords(add, ['--json', '{"files":["c.png"]}']), { files: ['c.png'] });
+  assert.throws(() => inputFromWords(add, ['a.png', '--at', 'soon']), /--at is a number, not soon/);
+  assert.throws(() => inputFromWords(add, ['--nope', '1']), /it has no --nope/);
+  /* a schema that takes other fields takes any other --name value, as text (the media's get: a service's own options) */
+  const open = { ...add, input: { ...add.input, additionalProperties: true } };
+  assert.deepEqual(inputFromWords(open, ['a.png', '--mood', 'calm']), { files: ['a.png'], mood: 'calm' });
+  /* and a switch of its own said with no value, at the end or before another option (`--fresh`, `--force`) */
+  assert.deepEqual(inputFromWords(open, ['a.png', '--fresh']), { files: ['a.png'], fresh: true });
+  assert.deepEqual(inputFromWords(open, ['a.png', '--force', '--mood', 'calm']), { files: ['a.png'], force: true, mood: 'calm' });
+  /* the plugin alone: its default action, its words its own */
+  assert.equal(/** @type {any} */ (actionNamed(table, ['demo'])).action.id, 'demo.read');
+  /* a word of its own; a list given as JSON, or read from standard input */
+  const steps = /** @type {any} */ (actionNamed(table, ['step', '[{"op":"remove","id":"n1"}]'])).action;
+  assert.deepEqual(inputFromWords(steps, ['[{"op":"remove","id":"n1"}]']), { steps: [{ op: 'remove', id: 'n1' }] });
+  assert.deepEqual(inputFromWords(steps, ['-'], { stdin: () => '[{"op":"wire"}]' }), { steps: [{ op: 'wire' }] });
+  assert.equal(actionNamed(table, ['other']), null);
+});
+
+test('an action runs checked by its schema; one that spends or sends runs once the person said yes; anyone\'s runs apart', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-run-')));
+  try {
+    writeFileSync(join(dir, 'a.mjs'), 'export const echo = async (input, c) => { console.log("said aside"); return { ok: true, lines: [JSON.stringify(input), c.project ?? "none", String(process.env.OPENFILM_PROJECT ?? "")], data: { n: 1 } }; };\nexport const fail = () => { throw new Error("broke"); };\n');
+    const declared = { title: 'Echo', description: 'Says what it was given.', effects: 'read', input: { type: 'object', properties: { n: { type: 'integer', maximum: 3 } }, additionalProperties: false }, run: 'a.mjs#echo' };
+    const [own] = actionsOf({ echo: declared }, 'mine', dir, { own: true });
+    const said = /** @type {string[]} */ ([]);
+    assert.deepEqual(await runAction(own, { n: 2 }, { project: dir, say: (l) => said.push(l) }), { ok: true, lines: ['{"n":2}', dir, ''], data: { n: 1 } });
+    assert.deepEqual(await runAction(own, { n: 9 }), { ok: false, usage: true, lines: ['mine.echo: n: must be at most 3'] });
+    /* one someone made: in a process of its own, what it prints said aside, its answer as it gave it */
+    const [apart] = actionsOf({ echo: declared }, 'local/mine', dir);
+    const asideSaid = /** @type {string[]} */ ([]);
+    assert.deepEqual(await runAction(apart, { n: 1 }, { project: dir, say: (l) => asideSaid.push(l) }), { ok: true, lines: ['{"n":1}', dir, dir], data: { n: 1 } });
+    assert.deepEqual(asideSaid, ['said aside']);
+    const [failing] = actionsOf({ fail: { ...declared, run: 'a.mjs#fail' } }, 'local/mine', dir);
+    assert.deepEqual(await runAction(failing, {}), { ok: false, lines: ['broke'] });
+    const [spends] = actionsOf({ buy: { ...declared, effects: 'spend' } }, 'mine', dir, { own: true });
+    assert.match((await runAction(spends, {})).lines[0], /costs money: it runs once the person says so/);
+    assert.equal((await runAction(spends, {}, { confirmed: true })).ok, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('as a command: Cut\'s add puts files in the film, the film\'s look says where its pictures are, an action\'s help is its declaration', { timeout: 120_000 }, () => {
+  const { root, home, film } = places();
+  try {
+    const add = cli(['cut', 'add', 'assets/card.svg'], { cwd: film, home });
+    assert.equal(add.status, 0, add.stderr);
+    assert.match(add.stdout, /^film\.html#card {2}assets\/card\.svg, 4 s from 0 s on track 1\n$/);
+    assert.match(readFileSync(join(film, 'film.html'), 'utf8'), /assets\/card\.svg/);
+    const help = cli(['cut', 'add', '--help'], { cwd: film, home });
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /^openfilm cut add <files…>\n\n {2}Put files of the project into the film/);
+    assert.equal(cli(['cut', 'add'], { cwd: film, home }).status, 2, 'no files: a wrong command');
+    /* an action that takes options of its own answers --help after a word itself: the media's get, a kind's options */
+    const kind = cli(['get', 'image', '--help'], { cwd: film, home });
+    assert.equal(kind.status, 0, kind.stderr);
+    assert.match(kind.stdout, /--prompt <text>/);
+    assert.doesNotMatch(kind.stdout, /^openfilm get \[what\]/);
+    assert.match(cli(['get', '--help'], { cwd: film, home }).stdout, /^openfilm get \[what\]/);
+    const look = cli(['look', '1', '--count', '2'], { cwd: film, home });
+    assert.equal(look.status, 0, look.stderr);
+    assert.match(look.stdout, /→ \.openfilm[\\/]cache[\\/]look[\\/]/);
+    assert.equal(cli(['look', '--count', '0'], { cwd: film, home }).status, 2, 'out of its range: a wrong command');
+    /* `openfilm actions` lists them; with every plugin off, the film's words say whose they are */
+    assert.match(cli(['actions'], { cwd: film, home }).stdout, /openfilm cut add +Put into the film {2}\[write\]/);
+    for (const p of PLUGINS) if (!p.library) setPluginOn(p.id, false, home);
+    const off = cli(['look'], { cwd: film, home });
+    assert.equal(off.status, 1);
+    assert.match(off.stderr, /^openfilm look: look is the film library's, and no plugin on uses it now/);
+    assert.match(cli(['canvas'], { cwd: film, home }).stderr, /^openfilm canvas: the canvas plugin is off/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('as an agent\'s tools (openfilm mcp): each action a tool by its schema, called as the command runs it', { timeout: 60_000 }, async () => {
+  const { root, home, film } = places();
+  const saved = { HOME: process.env.OPENFILM_HOME, SHARED: process.env.OPENFILM_SHARED_HOME };
+  process.env.OPENFILM_HOME = home;
+  process.env.OPENFILM_SHARED_HOME = home;
+  try {
+    const where = { cwd: film, run: 'openfilm', say: () => {} };
+    const init = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, where));
+    assert.deepEqual([init.result.protocolVersion, init.result.serverInfo.name, init.result.capabilities], ['2025-03-26', 'openfilm', { tools: { listChanged: false } }]);
+    assert.equal(await answerMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, where), null);
+    const listed = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, where)).result.tools;
+    assert.deepEqual(listed.map((t) => t.name), ['film_look', 'film_render', 'cut_add', 'media_get', 'canvas_read', 'canvas_apply', 'canvas_add']);
+    const cutAdd = listed.find((t) => t.name === 'cut_add');
+    assert.deepEqual([cutAdd.inputSchema.required, cutAdd.annotations.readOnlyHint, cutAdd.annotations.openWorldHint], [['files'], false, false]);
+    assert.equal(listed.find((t) => t.name === 'film_look').annotations.readOnlyHint, true);
+    const called = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'cut_add', arguments: { files: ['assets/card.svg'] } } }, where)).result;
+    assert.deepEqual(called, { content: [{ type: 'text', text: 'film.html#card  assets/card.svg, 4 s from 0 s on track 1' }], isError: false });
+    const wrong = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'cut_add', arguments: {} } }, where)).result;
+    assert.deepEqual([wrong.isError, wrong.content[0].text], [true, 'cut.add: it: must have files']);
+    assert.equal(/** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'nope' } }, where)).error.code, -32602);
+    assert.equal(/** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 6, method: 'resources/list' }, where)).error.code, -32601);
+    /* one that spends asks the agent to ask the person first */
+    const [spends] = actionsOf({ buy: { title: 'Buy', description: 'Buys a thing.', effects: 'spend', run: 'x.mjs' } }, 'shop', '/p');
+    assert.match(toolOf(spends).description, /costs money: ask the person first, then call it with _confirmed: true/);
+    assert.equal(toolOf(spends).annotations.openWorldHint, true);
+    /* over standard input and output, the protocol alone on standard output */
+    const child = spawn(process.execPath, [BIN, 'mcp'], { cwd: film, env: { ...process.env, OPENFILM_NO_UPDATE_CHECK: '1', OPENFILM_NO_STATS: '1' }, stdio: ['pipe', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stdin.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`);
+    await new Promise((done) => child.on('exit', done));
+    const answers = out.trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(answers.map((a) => a.id), [1, 2]);
+    assert.equal(answers[1].result.tools.length, 7);
+  } finally {
+    if (saved.HOME === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = saved.HOME;
+    if (saved.SHARED === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = saved.SHARED;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('OpenFilm\'s own plugins declare their actions as anyone\'s plugin would', () => {
+  for (const p of PLUGINS) for (const a of p.actions ?? []) {
+    assert.ok(a.run.file.startsWith(join(pluginsDir(), p.id)), a.id);
+    assert.ok(a.description.length > 40, `${a.id} says what it does for an agent`);
+    for (const lang of ['en', 'zh-CN', 'ja', 'ko', 'es']) assert.ok(a.title[lang], `${a.id}: ${lang}`);
+  }
+});

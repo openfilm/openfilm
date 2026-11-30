@@ -38,7 +38,7 @@ export function createAutoVersions({ on, working, roots, save, idleMs = IDLE_MS,
   const saveNow = (/** @type {string} */ root, /** @type {'auto' | 'agent'} */ kind) => {
     const p = projects.get(root);
     if (p) { if (p.timer) clearTimeout(p.timer); p.timer = null; p.since = null; }
-    void save(root, kind).catch(() => {});
+    if (on()) void save(root, kind).catch(() => {});
   };
 
   const poll = () => {

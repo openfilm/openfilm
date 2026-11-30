@@ -1,4 +1,21 @@
 import React from 'react';
+import { DESKTOP_TITLEBAR_HEIGHT } from './workspaces.ts';
+import type { Reference, ReferenceSelection } from './references.ts';
+
+export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection } from './references.ts';
+
+/**
+ * What Studio answers the app's chat about references (StudioHost `serve`): the reference each link names, as the
+ * workbench that shows its file describes it (null: none); where a reference's `viewer` picture is on screen (the
+ * element, and how many of its pixels around the reference's `crop` to keep with it), null when it is not on screen;
+ * and the references of a message about to be sent, finished by their workbenches (what is fetched or measured only
+ * then: an example's folder on this computer).
+ */
+export interface StudioReferences {
+  describe: (links: readonly string[]) => Promise<Array<Reference | null>>;
+  frame: (reference: Reference) => { element: Element; pad: number } | null;
+  complete: (references: readonly Reference[]) => Promise<Reference[]>;
+}
 
 /**
  * The app Studio is embedded in, when there is one. An app that shows Studio in its own window (rather than a browser
@@ -8,6 +25,22 @@ import React from 'react';
  */
 /** A tab of the app's window (`tabs` below): a project's, its title as Studio shows it. */
 export interface HostTab { id: string; projectId: string; title: string; active: boolean; working: boolean; asking: boolean; exporting: number | null; exportStage?: string }
+
+/** Session names for navigation, separate from the much larger chat transcripts. */
+export interface HostConversationList {
+  current: string | null;
+  /** `archived`: put away (the project's Archived page shows it); `state`: an agent working in it, or one waiting on the
+      person's answer (a question, a permission); `unread`: answered since it was last read */
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
+}
+export interface HostProjectConversations extends HostConversationList { projectId: string }
+/**
+ * A conversation changed from the sidebar: renamed, pinned or not, archived, marked unread or read; deleted (`deleted`,
+ * alone: its messages and logs to the system's trash, it off the list); or forked (`fork`, alone: the new one's title;
+ * a new conversation with what was said in it so far).
+ */
+export interface HostConversationEdit { title?: string; pinned?: boolean; archived?: boolean; unread?: boolean; deleted?: true; fork?: string }
+export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: () => void }
 
 /** Settings → Developer, as the app keeps it (`developer` below). */
 export interface HostDeveloper { logs: boolean; changes: boolean }
@@ -22,11 +55,38 @@ export interface HostConnector {
   tools: Array<{ name: string; title: string; description: string; readOnly: boolean }>;
 }
 
+/**
+ * One the desktop app read before adding it to the person's own (apps/desktop/src/skills-ipc.mjs), from an address or
+ * a folder, waiting by its id until it is kept (`commit`) or let go (`discard`): each skill or plugin found, its name,
+ * what it says it is, its scripts, its size, and whether it would replace one of the person's own of that name.
+ */
+export type HostSkillLook =
+  | { ok: true; id: string; skills: Array<{ name: string; description: string; scripts: string[]; size: number; replaces: boolean }> }
+  | { ok: false; error?: string; cancelled?: boolean };
+/** Kept: each one now the person's own, by its uid. */
+export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
+
 export interface StudioHost {
   /** the version of this interface the app speaks */
   version: 1;
+  /** The desktop chat supplies its current title control and the projects' conversations. */
+  conversations?: {
+    get: () => HostProjectConversations | null;
+    subscribe: (listener: () => void) => () => void;
+    list: (projectId: string) => Promise<HostConversationList>;
+    listMany?: (projectIds: string[]) => Promise<Record<string, HostConversationList>>;
+    open: (projectId: string, sessionId: string | null) => Promise<unknown>;
+    /** change a conversation of any project (false: it could not be, as one archived or deleted while it works) */
+    edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
+    setTitleSlot: (element: HTMLElement | null) => void;
+    setManagerSlot: (slot: ConversationManagerSlot | null) => void;
+    /** another tab's chat changed a project's conversations (its list read again) */
+    onChanged?: (listener: (projectId: string) => void) => () => void;
+  };
   /** The native Settings menu asks the current page to open General, including the launcher. */
   settings?: { onOpen: (listener: () => void) => () => void };
+  /** Recognize a web address and open it in the current project's built-in browser. */
+  browser?: { address: (text: string) => string | null; open: (url: string) => Promise<string | null> };
   /** the app's name, for the person */
   name?: string;
   /** A successful rename, here or in another page: the chat keeps its identity but uses the new name and folder. */
@@ -45,14 +105,27 @@ export interface StudioHost {
    * marked on the timeline; else the frame at the playhead) and from a box drawn on the picture with ⌘ held.
    * Studio's things can also be dragged into the app's composer: they carry STUDIO_REF_TYPE (see there).
    */
-  refer?: (ref: StudioRef) => void;
+  refer?: (reference: Reference) => void;
   /** A reference taken out of the message being written again (the person closed what it marks in Studio). */
-  unrefer?: (ref: StudioRef) => void;
+  unrefer?: (reference: Reference) => void;
   /**
    * A question for the chat, written for the person: `text` in the message being written, `refs` as its references
    * (the examples' "Explain how it's made"). Sent only when the person sends it.
    */
-  ask?: (request: { text: string; refs: StudioRef[] }) => void;
+  ask?: (request: { text: string; refs: Reference[] }) => void;
+  /**
+   * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
+   * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside
+   * meanwhile.
+   */
+  capture?: (rect: { x: number; y: number; width: number; height: number }) => Promise<string | null>;
+  /**
+   * What Studio answers the app's chat about references, given once as Studio starts: `describe`, the reference each
+   * link names (null: none), for the links an agent writes and the pills kept in a conversation; `frame`, where a
+   * reference's `viewer` picture is taken from (the element on screen and how much around its `crop` to keep), null
+   * when it is not on screen.
+   */
+  serve?: (studio: StudioReferences) => void;
   /** The desktop composer's model picker and the options to use for the next canvas writing request. */
   canvasWriting?: {
     Picker: React.ComponentType<{ triggerClassName?: string; isolated?: boolean; onSelection?: (model: HostWritingModel | null) => void }>;
@@ -62,12 +135,12 @@ export interface StudioHost {
    * What is selected in the project shown and where the playhead is, each time either changes (the time a few times
    * a second while playing): what a chat's "@current selection" and "@current time" point at.
    */
-  onSelection?: (selection: StudioSelection) => void;
+  onSelection?: (selection: ReferenceSelection) => void;
   /**
    * What the pointer is over in Studio, each time that changes (null: nothing it points at): a clip's block on the
-   * timeline, a layer on the picture. A chat lights its pills that point at the same thing.
+   * timeline, a layer on the picture, a node of a board. A chat lights its pills that point at the same thing.
    */
-  onHover?: (ref: StudioRef | null) => void;
+  onHover?: (reference: Reference | null) => void;
   /**
    * A panel of the app's own on Studio's left, under the top bar (its chat), drawn by the app in Studio's page: Studio's
    * top bar runs over it; below the bar Studio leaves `width` px free for it while it is open, and its Layout menu
@@ -79,6 +152,9 @@ export interface StudioHost {
    * then first on the left): a button in the panel opens them over it, and Studio draws them there, above the bottom
    * `bottom` px the panel keeps (its composer). `setAssetsOpen` opens or closes them from Studio; `setWidth` sizes the
    * panel from the seam beside them (the panel's own seam is under them then); `done` ends a drag.
+   *
+   * `side` and `libraryDock`, when the app tells them, are the panel's side and where the library goes (in the panel,
+   * or docked beside it), as the person set them in the panel (its … menu); Studio keeps them for every workbench.
    */
   panel?: {
     label: string;
@@ -86,13 +162,18 @@ export interface StudioHost {
     width: number;
     /** Its preferred width, including while closed (when the shown width is zero). */
     preferredWidth?: number;
+    side?: 'left' | 'right';
+    libraryDock?: 'left' | 'right' | 'bottom' | 'chat' | 'top';
     assets?: { open: boolean; bottom: number; beside?: number };
     setOpen: (open: boolean) => void;
     setAssetsOpen?: (open: boolean) => void;
     setWidth?: (width: number, done?: boolean) => void;
-    setBounds?: (bounds: { left: number; top: number; width: number; height: number } | null) => void;
-    setPlacement?: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' }) => void;
-    onChange: (listener: (state: { open: boolean; width: number; preferredWidth?: number; assets?: { open: boolean; bottom: number; beside?: number } }) => void) => void | (() => void);
+    /** Custom chat bounds, and the left edge of the workspace when native docking is used. */
+    setBounds?: (bounds: { left: number; top: number; width: number; height: number } | null, workspaceLeft?: number) => void;
+    setPlacement?: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }) => void;
+    /** the library above the chat (`top`): how much of the column's top it takes (0: none), the chat below it */
+    setAssetsTop?: (height: number) => void;
+    onChange: (listener: (state: HostPanelState) => void) => void | (() => void);
   };
   /**
    * The app's chat names a skill in the message being written: the library's skills call this for one tried there,
@@ -101,7 +182,15 @@ export interface StudioHost {
   useSkill?: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void;
   /** The person's own skills, where the app keeps them: one added, the app's own way (from a link, a folder, or made
       with the agent). */
-  skills?: { add: () => void };
+  skills?: {
+    add: () => void;
+    /** read before it is added, from Studio's own page (publishing one, library/CodeSourcePage): an address on GitHub
+        or GitLab, or a folder (its path; null: picked in the system's dialog, with these words); then kept, or let go */
+    preview?: (url: string) => Promise<HostSkillLook>;
+    previewFolder?: (path: string | null, words: { title: string; button: string }) => Promise<HostSkillLook>;
+    commit?: (id: string) => Promise<HostSkillKept>;
+    discard?: (id: string) => Promise<void>;
+  };
   /** Let the app ask Studio to show something: Studio calls this once with its listener. */
   onCommand?: (listener: (command: StudioCommand) => void) => void;
   /**
@@ -274,7 +363,8 @@ export interface HostUpdateState {
 /** An update of the app, ready to install or installing; `waiting`: why the last Restart did not go ahead. */
 export type HostUpdate = { status: 'ready' | 'installing'; version: string; waiting?: 'agent-busy' | 'exporting' | 'install-failed' | null };
 
-export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek' | 'byok';
+export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'
+  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'byok';
 /**
  * What was searched for an agent (`agents.diagnose`): the report to copy, the program's name, where it was found, and
  * when it was not, why: chosen-missing (the program chosen is gone) · wsl (only inside WSL, which the app cannot use) ·
@@ -384,111 +474,60 @@ export interface HostAgentUsage {
 /** Whose sign-in an agent uses: how (a claude.ai or ChatGPT account, an API key…), and what the program tells of it. */
 export interface HostAgentAccount { method: 'claude.ai' | 'console' | 'api-key' | 'chatgpt' | 'other'; email?: string; org?: string; plan?: string }
 
-/** A box on the picture, in the film's stage pixels (the stage is `stage.w` × `stage.h`, film.html's stage). */
+/** A box on a picture, in its pixels (a plugin's stage: the film's is film.html's). */
 export interface StageBox { x: number; y: number; w: number; h: number }
 
 /**
- * A picture for a reference, for its pill and for the agent. Either `src`, an address the host can load (a clip's own
- * frame or a still on Studio's origin, a data: URL), or `viewer`: what the viewer shows right now, which the host
- * takes itself as it hears of the reference (a screenshot of the viewer). `crop`, when only part of it is meant (a
- * region, a layer), is that part in stage pixels of a picture that shows the whole stage (`stage`).
- *
- * The moment at the playhead, a region and a layer are `viewer` pictures: drawing the whole film on the server for
- * them was slow, and while it drew Studio answered nothing else (an edit waited half a minute). A range and a subtitle
- * line have none: their times and clips say enough.
+ * A picture for a reference, for its pill and for the agent. Either `src`, an address the host can load (a still on
+ * Studio's origin, a data: URL), or `viewer`: what a workbench shows right now, which the host takes itself as it hears
+ * of the reference. `crop`, when only part of it is meant, is that part in pixels of a picture of size `stage`.
  */
 export interface StudioRefImage { src?: string; viewer?: boolean; crop?: StageBox; stage?: { w: number; h: number } }
 
 /**
- * Something the person points at, as the host hears of it. Times are seconds of the film; `id`s are film.html clip
- * ids; `loc` is a clip's place (`film.html#<track>.<clip>`); `track` is film.html's track index (0 = the top one).
+ * Studio's own things the person points at, as its own code names them (lib/own-references makes each a reference;
+ * a plugin's things are references its plugin makes, the film's by the film library):
  *
- *   · clip    a clip on the timeline: its file, its span on the film, its trim (`in`, source seconds) and `speed`
- *   · layer   an element inside a page clip: its words and tag, where it is on the picture at `time` (`box`), and
- *             where it is written (`source`, `file:line` of the page, when Studio knows it)
- *   · region  a box drawn on the picture at `time`: the clips showing there, the words inside it
- *   · time    a moment of the film
- *   · range   a stretch of the film (marked on the timeline's ruler, or with I and O): the clips playing in it
- *   · track   a whole track
- *   · file    a file of the project (the media pane): its path, kind, and length / size when known; when a service
- *             made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model)
- *   · example  an example film (ExamplesGallery), or a part of it (`start`–`end`, a `segment` it names): where it comes
- *             from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app
- *             when the message is sent, if not yet); `canvas` when its folder has the canvas it was made on
- *   · node     a node of the project's canvas (components/canvas): its id there, what it is (`nodeKind`: note, file,
- *             group, or what it makes: image, video, sfx, music), its words (a note's `text`, a making node's
- *             `prompt`), its file (`path`: a file, or the version a making node shows) and how many versions it made;
- *             a making node's `maker`: the service, model and options it makes with (what the person set on it)
- *   · subtitle a line of the film's subtitles (the subtitle panel), or words picked inside one: their span on the film,
- *             the words, the language they are in when a translation is shown (`lang`), the line's number in the panel
- *             (`index`, from 1), and each word's own span when the transcript has word times (`words`)
- *
+ *   · file     a file of the project (the media pane): its path, kind, and length / size when known; when a service
+ *              made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model)
+ *   · example  an example (the Community's), or a part of it (`start`–`end`, a `segment` it names): where it comes
+ *              from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app when
+ *              the message is sent, if not yet); `files`, the files of it a plugin keeps beside the rest (its board…)
  *   · voice    a voice of the library (the assets drawer's Voices) to speak a voice-over in: its service (`provider`,
- *             named `service`), its `id` there, and how the agent speaks in it now (`via`: the provider `openfilm get tts`
- *             runs, `models`: those it may name; none: not connected yet)
- *
- * `image` is the picture its pill shows and the agent is given (see StudioRefImage): a clip's own frame, the viewer as
- * it is for a moment, a region and a layer, none for a range or a subtitle line.
+ *              named `service`), its `id` there, and how the agent speaks in it now (`via`: the provider `openfilm get tts`
+ *              runs, `models`: those it may name; none: not connected yet)
  */
 export type StudioRef = (
-  | { kind: 'clip'; id: string | null; loc: string | null; label: string; clipKind: string; src: string | null; start: number; end: number; track?: number; in?: number; speed?: number }
-  | { kind: 'layer'; label: string; loc: string | null; clipId: string | null; text: string | null; tag: string | null; time?: number; box?: StageBox; source?: string | null }
-  | { kind: 'region'; time: number; box: StageBox; clipIds: string[]; texts: string[] }
-  | { kind: 'time'; time: number }
-  | { kind: 'range'; start: number; end: number; clipIds: string[] }
-  | { kind: 'track'; track: number; label: string; clipIds: string[] }
   | { kind: 'file'; path: string; fileKind: string; duration?: number; w?: number; h?: number; made?: { prompt?: string; by?: string; model?: string } }
-  | { kind: 'node'; id: string; nodeKind: string; label: string; text?: string; prompt?: string; path?: string; versions?: number; maker?: { via: string; model?: string; opts?: Record<string, string | number | boolean> } }
-  | { kind: 'subtitle'; start: number; end: number; text: string; lang?: string | null; index?: number; words?: Array<{ text: string; start: number; end: number }> }
-  | { kind: 'example'; id: string; title: string; url: string; folder?: string; start?: number; end?: number; segment?: string; description?: string; canvas?: boolean }
+  | { kind: 'example'; id: string; title: string; url: string; folder?: string; start?: number; end?: number; segment?: string; description?: string; files?: Array<{ path: string; plugin: string }> }
   | { kind: 'voice'; provider: string; service: string; id: string; name: string; via: string | null; models: string[]; language?: string | null; description?: string | null }
 ) & { image?: StudioRefImage };
 
 /**
- * The drag type Studio's things carry when dragged out (a clip, a layer, the marked range, a file of the media pane,
- * a subtitle line or the words picked in it):
- * a JSON array of StudioRef. The app's composer takes them as references.
+ * The drag type a thing pointed at carries when dragged out of Studio (a thing of a workbench's, a file of the media
+ * pane): a JSON array of references (lib/references). The app's composer takes them as its pills.
  */
 export const STUDIO_REF_TYPE = 'application/x-openfilm-ref';
 
-export interface StudioSelection {
-  projectId: string;
-  /** the playhead, in seconds */
-  time: number;
-  /** the clips selected, then the layer picked inside a page clip, then the subtitle line picked in the subtitle panel */
-  refs: StudioRef[];
-  /** the range marked on the timeline's ruler, when there is one */
-  range?: { start: number; end: number } | null;
-  /** the film's stage, for boxes in stage pixels */
-  stage?: { w: number; h: number };
-}
-
 /**
- * What an app can ask Studio to show: a clip selected (by its film.html id, or its place), a moment, a range briefly lit,
- * a box on the picture shown at its moment, a track, a file of the media pane, a subtitle line (its span marked, the
- * subtitle panel open on it), whatever a link names (`open`).
+ * What an app can ask Studio to show: a file of the media pane, whatever a link names (`open`), a workbench.
  *
- * And what a chat points at, without moving the playhead or changing the selection: `highlight`, the thing a pill the
- * person hovers stands for, lit until the next one (null: none); `draft-refs`, the things the message being written
- * references, in its order (the numbers the agent reads them by), marked with those numbers until the next list
- * (empty: sent or cleared).
+ * And what a chat points at: its pill pressed (`show-reference`), the one under the pointer (`highlight-reference`,
+ * null: none), the references of the message being written, in its order (the numbers the agent reads them by:
+ * `draft-references`, empty: sent or cleared). The shell gives each to the workbenches it is a thing of (studio/hub);
+ * one of Studio's own (a file) is told to every workbench as `highlight`.
  */
 export type StudioCommand =
   | { type: 'show-workbench'; projectId: string; workbench: string }
-  | { type: 'select-clip'; id?: string | null; loc?: string | null; seek?: boolean }
-  | { type: 'seek'; time: number }
-  | { type: 'show-range'; start: number; end: number }
-  | { type: 'show-box'; time: number; box: StageBox }
-  | { type: 'show-track'; track: number }
+  | { type: 'set-editor-hidden'; projectId: string; hidden: boolean }
   | { type: 'show-file'; path: string }
-  /* a node of the canvas: the canvas opened, the node selected and in view */
-  | { type: 'show-node'; id: string }
-  /* a link to a thing of the project (lib/links: `film.html#<clip>`, `film.html#t=12.5`, a file): the workbench that
-     shows its file shown, and showing it */
+  /* a link to a thing of the project (lib/links): the workbench that shows its file shown, and showing it */
   | { type: 'open'; link: string }
-  | { type: 'show-subtitle'; start: number; end: number }
+  | { type: 'show-reference'; reference: Reference }
+  | { type: 'highlight-reference'; reference: Reference | null }
+  | { type: 'draft-references'; references: Reference[] }
+  /* the shell's, to the workbenches: one of Studio's own things the chat points at (null: none) */
   | { type: 'highlight'; ref: StudioRef | null }
-  | { type: 'draft-refs'; refs: StudioRef[] }
   /* the app's chat sends the person to Settings (an agent to set up) */
   | { type: 'settings'; section?: 'agents' | 'providers' }
   /* the app's chat shows the plugins' window (the installed, Discover, or a skill's page) or the projects window's
@@ -499,6 +538,7 @@ export interface HostWorkbench {
   projectId: string;
   current: string | null;
   available: readonly string[];
+  hidden?: boolean;
 }
 
 /**
@@ -533,12 +573,17 @@ export function applyStudioHost(root: HTMLElement = document.documentElement) {
   titlebar.onChange?.(set);
 }
 
-/** The app's own panel (see `panel`): whether it is open and how wide, and its assets drawer, kept current. Null without one. */
+/** The app's own panel as it tells Studio of it (see `panel`). */
+export type HostPanelState = { open: boolean; width: number; preferredWidth?: number; side?: 'left' | 'right'; libraryDock?: 'left' | 'right' | 'bottom' | 'chat' | 'top'; assets?: { open: boolean; bottom: number; beside?: number } };
+/** The app's own panel (see `panel`): whether it is open and how wide, its side and the library's place (null: the app
+    does not say), and its assets drawer, kept current. Null without one. */
 export type HostPanel = {
   label: string;
   open: boolean;
   width: number;
   preferredWidth: number;
+  side: 'left' | 'right' | null;
+  libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' | null;
   setOpen: (open: boolean) => void;
   /** null: the app keeps no assets of its own (Studio's left pane holds them) */
   /** `bottom`: how much of the drawer's foot the app's composer covers; `beside`: as much beside its way back to the
@@ -546,13 +591,21 @@ export type HostPanel = {
   assets: { open: boolean; bottom: number; beside: number; setOpen: (open: boolean) => void } | null;
   setWidth: (width: number, done?: boolean) => void;
   setBounds: (bounds: { left: number; top: number; width: number; height: number } | null) => void;
-  setPlacement: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' }) => void;
+  setPlacement: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }) => void;
+  setAssetsTop: (height: number) => void;
 };
+
+/**
+ * Studio's to the app's chat in the same page, where no project is open (the window's home): take the person's words,
+ * a new conversation begun there (its first message makes a folder of its own: the chat's HomeChat). A window event.
+ */
+export const HOME_CHAT = 'openfilm:home-chat';
 
 /**
  * The panel's width as --host-panel-width on the page, set the moment the app tells it: what sits beside the panel
  * reads it from there, so while the panel's seam is dragged the two move in the same frame, before Studio renders.
  */
+export const workspaceOrigin = () => ({ left: 0, top: DESKTOP_TITLEBAR_HEIGHT });
 export const HOST_PANEL_WIDTH = 'var(--host-panel-width, 0px)';
 function keepPanelWidth({ open, width }: { open: boolean; width: number }) {
   document.documentElement.style.setProperty('--host-panel-width', `${open ? width : 0}px`);
@@ -561,12 +614,14 @@ function keepPanelWidth({ open, width }: { open: boolean; width: number }) {
 export function useHostPanel(): HostPanel | null {
   const panel = studioHost?.panel;
   const preferredWidth = React.useRef(panel?.preferredWidth || panel?.width || 420);
-  const read = (next: { open: boolean; width: number; preferredWidth?: number; assets?: { open: boolean; bottom: number; beside?: number } }) => {
+  const read = (next: HostPanelState) => {
     if ((next.preferredWidth ?? next.width) > 0) preferredWidth.current = next.preferredWidth || next.width;
     return {
       open: Boolean(next.open),
       width: Math.max(0, Number(next.width) || 0),
       preferredWidth: preferredWidth.current,
+      side: next.side === 'left' || next.side === 'right' ? next.side : null,
+      libraryDock: next.libraryDock && ['left', 'right', 'bottom', 'chat', 'top'].includes(next.libraryDock) ? next.libraryDock : null,
       assetsOpen: Boolean(next.assets?.open),
       bottom: Math.max(0, Number(next.assets?.bottom) || 0),
       beside: Math.max(0, Number(next.assets?.beside ?? next.assets?.bottom) || 0),
@@ -590,10 +645,13 @@ export function useHostPanel(): HostPanel | null {
     open: state.open,
     width: state.width,
     preferredWidth: state.preferredWidth,
+    side: state.side,
+    libraryDock: state.libraryDock,
     setOpen: (open) => panel.setOpen(open),
     setWidth: (width, done) => panel.setWidth?.(width, done),
     setBounds: bounds => panel.setBounds?.(bounds),
     setPlacement: placement => panel.setPlacement?.(placement),
+    setAssetsTop: height => panel.setAssetsTop?.(height),
     assets: setAssetsOpen ? { open: state.assetsOpen, bottom: state.bottom, beside: state.beside, setOpen: (open) => setAssetsOpen(open) } : null,
   };
 }

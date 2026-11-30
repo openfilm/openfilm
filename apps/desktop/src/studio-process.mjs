@@ -4,7 +4,7 @@
  * agent's `openfilm open` finds it and shows its project in the app's window, not in a browser.
  *
  * Talks to the main process over `process.parentPort`:
- *   → { type: 'ready', origin, filmOrigin, key }   listening
+ *   → { type: 'ready', origin, pagesOrigin, key }   listening
  *   → { type: 'failed', code, message }              could not start (code 'EADDRINUSE': the port is taken)
  *   → { type: 'browser', state: 'downloading' | 'ready' | 'failed', message? }   the headless browser pages draw in
  *   → { type: 'ffmpeg', found }                      whether ffmpeg and ffprobe are on the PATH (video pictures, sound, export)
@@ -29,10 +29,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { startStudio, vaultSealer } from 'openfilm/studio';
+import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount } from 'openfilm/desktop-account';
-import { launch } from 'openfilm/host';
+import { launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
+import { nodeProgram } from 'openfilm/node-program';
 
 process.on('uncaughtExceptionMonitor', (error, origin) => {
   recordProblem({ area: 'studio', step: origin, what: `${error?.name ?? 'Error'}: ${error?.message ?? String(error)}`, code: error?.code });
@@ -135,7 +136,7 @@ try {
     /* the window's page, Studio's editor with the chat beside it (shell/), in place of the editor alone */
     ...(process.env.OPENFILM_EDITOR_DIR ? { editorDir: process.env.OPENFILM_EDITOR_DIR } : {}),
   });
-  send({ type: 'ready', origin: studio.origin, filmOrigin: studio.filmOrigin, key: studio.key });
+  send({ type: 'ready', origin: studio.origin, pagesOrigin: studio.pagesOrigin, key: studio.key });
 } catch (e) {
   send({ type: 'failed', code: e?.code ?? null, message: e?.message ?? String(e) });
   process.exit(1);
@@ -153,7 +154,8 @@ try {
     send({ type: 'browser', state: 'downloading' });
     const openfilm = dirname(createRequire(import.meta.url).resolve('openfilm/package.json'));
     const cli = join(dirname(createRequire(join(openfilm, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
-    const child = spawn(process.execPath, [cli, 'install', 'chromium-headless-shell'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore', windowsHide: true });
+    const node = nodeProgram();
+    const child = spawn(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], { env: node.env, stdio: 'ignore', windowsHide: true });
     child.once('exit', (code) => send(code === 0 ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message: `the download stopped (${code})` }));
     child.once('error', (error) => send({ type: 'browser', state: 'failed', message: error.message }));
   }

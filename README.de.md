@@ -56,7 +56,7 @@ Du und der Agent arbeitet gemeinsam und live am selben Film. Was der Agent ände
 
 ### Installation
 
-**Desktop-App.** [Lade sie für macOS oder Windows herunter](https://github.com/openfilm/openfilm/releases/latest). Alles, was du brauchst, ist dabei, bis hin zu einem eingebauten Agenten, und wenn du Claude Code oder Codex schon nutzt, funktioniert sie auch damit.
+**Desktop-App.** [Lade sie für macOS oder Windows herunter](https://openfilm.dev/). Alles, was du brauchst, ist dabei, bis hin zu einem eingebauten Agenten, und wenn du Claude Code oder Codex schon nutzt, funktioniert sie auch damit.
 
 **Dein eigener Coding-Agent.** Füge den Skill hinzu (benötigt Node 22.2+ und ffmpeg) und bitte dann um einen Film:
 
@@ -86,7 +86,7 @@ Die Community ist ein offener Standard für alles, was du OpenFilm hinzufügen k
 - **Assets** sind Musik, Soundeffekte, Übergänge, Effekte, Textstile, Sticker und Vorlagen.
 - **Beispiele** sind vollständige Projekte zum Lernen und Remixen.
 
-Jedes davon ist ein einfacher Ordner. Füge eins über das Community-Fenster in OpenFilm hinzu oder bau dein eigenes: [ein Plugin erstellen](packages/openfilm/plugins/README.md), [einen Skill schreiben](https://github.com/openfilm/community/blob/main/SPEC.md), [Assets teilen](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) oder einen fertigen Film als Beispiel teilen, und trag es dann in [openfilm/community](https://github.com/openfilm/community) ein.
+Jedes davon ist ein einfacher Ordner. Füge eins über das Community-Fenster in OpenFilm hinzu oder bau dein eigenes: [ein Plugin erstellen](plugins/README.md), [einen Skill schreiben](https://openfilm.dev/docs/community/skills/), [Assets teilen](https://openfilm.dev/docs/community/) oder einen fertigen Film als Beispiel teilen, und trag es dann in [die OpenFilm-Community](https://openfilm.dev/community/) ein.
 
 ### So funktioniert es
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Deine Änderungen bleiben deine.** Wenn du in einer Einstellung etwas von Hand änderst, etwa Text, Farbe, Position oder Größe, speichert OpenFilm das in den `overrides` des Clips statt im Code der Seite. Der Agent kann die Seite neu schreiben, und deine Änderungen gelten weiter. Das vollständige Format steht in [SPEC.md](packages/openfilm/SPEC.md).
+**Deine Änderungen bleiben deine.** Wenn du in einer Einstellung etwas von Hand änderst, etwa Text, Farbe, Position oder Größe, speichert OpenFilm das in den `overrides` des Clips statt im Code der Seite. Der Agent kann die Seite neu schreiben, und deine Änderungen gelten weiter. Das vollständige Format steht in [SPEC.md](plugins/film/SPEC.md).
 
 ### Mitwirken
 

@@ -1,0 +1,140 @@
+.panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  flex-direction: column;
+  color: var(--text);
+  font-size: 13.5px;
+  user-select: none;
+}
+.panel svg { flex: none; }
+
+/* the search, at the top: a button that opens it over the page */
+.search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 2px 10px 10px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 8px;
+  color: var(--text-muted);
+  text-align: start;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.search span { flex: 1; min-width: 0; font-size: 13px; }
+/* the key, small and quiet beside the word, as the Claude app's */
+.search kbd { padding: 0 4px; border-radius: 4px; background: var(--bg-field); color: var(--text-faint); font-family: inherit; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .02em; }
+.search:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+
+/* the pages: the projects, the Community, the library */
+.places { flex: none; display: grid; gap: 1px; padding: 0 8px 14px; }
+.place { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--text); text-align: start; }
+.place svg { color: var(--text-muted); }
+.place:hover { background: var(--nav-hover); }
+.place[aria-current] { background: var(--nav-selected); }
+.place[aria-current]:hover { background: var(--nav-selected-hover); }
+.place[aria-current] svg { color: var(--text); }
+
+.heading { display: flex; align-items: center; height: 28px; padding: 0 2px 0 10px; }
+.heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.headingToggle { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 4px 0; border-radius: 4px; text-align: start; }
+.headingToggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headingToggle svg { opacity: 0; }
+.headingToggle:is(:hover, :focus-visible) svg { opacity: 1; }
+.headingToggle:hover { color: var(--text); }
+.headingToggle[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.headingAction { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); opacity: 0; }
+.heading:hover .headingAction, .headingAction:focus-visible { opacity: 1; }
+.headingAction:hover { background: var(--bg-pressed); color: var(--text); }
+.headingAction:disabled { opacity: .45; }
+
+.tree {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.pinnedSection { margin-bottom: 14px; }
+.pinnedSection .session { padding-left: 10px; }
+.pinnedSection .rename { margin-left: 4px; }
+.session[draggable='true']:active { cursor: grabbing; }
+
+/* a project, and a conversation under it: a row each, a hair apart, its actions at its right while it is pointed at */
+.projectRow, .sessionRow { position: relative; display: flex; align-items: center; min-height: 32px; margin-bottom: 2px; border-radius: 8px; }
+/* pointed at (or its menu open, or reached by the keys), the one shown, the one shown pointed at: three steps lighter
+   (globals.css --nav-*). A click leaves the focus on the row's button: that alone lights nothing once the pointer leaves */
+.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]), .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-hover); }
+.sessionRow[aria-current] { background: var(--nav-selected); }
+.sessionRow[aria-current]:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-selected-hover); }
+.projectRow[data-drop-target] { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.projectRow[data-drop-over] { background: var(--nav-selected); outline-style: solid; }
+.disclosure { flex: none; display: grid; justify-items: start; align-items: center; align-self: stretch; width: 36px; padding-left: 10px; color: var(--text-muted); }
+/* the folder in the words' quiet color, open or not: a project is never lit, the conversation shown is */
+.triangle { display: none; width: 16px; place-items: center; color: var(--text-muted); }
+.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .folder { display: none; }
+.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .triangle { display: grid; }
+.disclosure:hover .triangle { color: var(--text); }
+.projectName { flex: 1; display: flex; align-items: center; align-self: stretch; min-width: 0; padding-right: 8px; color: var(--text); text-align: start; }
+.projectLabel { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.projectLabel span, .session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a conversation's name lines up with its project's name (10 + 16 + 10 px in) */
+.session { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 8px 0 36px; color: var(--text); text-align: start; }
+.session span { flex: 0 1 auto; min-width: 0; }
+/* a conversation not read since its agent answered (or marked unread): a dot in the indent before its title */
+.session { position: relative; }
+
+/* a conversation's light, at its right where More comes as it is pointed at: an agent working (breathing), waiting on the
+   person (the warning colour, a ring round it), answered since it was read (the accent) */
+.light { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; }
+.light::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.light[data-light='running']::before { animation: lightBreathe 1.6s ease-in-out infinite; }
+.light[data-light='waiting']::before { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 24%, transparent); }
+.light[data-light='done']::before { background: var(--accent); }
+@keyframes lightBreathe { 0%, 100% { opacity: .3; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .light[data-light='running']::before { animation: none; opacity: .7; } }
+.sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .light { display: none; }
+.rowActions { display: none; flex: none; align-items: center; gap: 2px; padding-right: 6px; }
+.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions, .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions { display: flex; }
+.rowAction { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }
+.rowAction:empty { display: none; }
+.rowAction:is(:hover, [aria-expanded='true']) { background: var(--nav-action); color: var(--text); }
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin-right: 8px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--bg-field);
+  color: var(--text);
+  font-size: 13.5px;
+  outline: 1px solid var(--accent);
+  user-select: text;
+}
+.sessionRow .rename { margin-left: 30px; }
+
+.notice { margin: 5px 10px; color: var(--text-muted); font-size: 12px; }
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 53px;
+  margin-top: auto;
+  padding: 5px 11px;
+}
+.panel button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+@media (hover: none) {
+  .rowActions { display: flex; }
+}
+/* the update's card above the account: a line between them then */
+:global([data-update-notice]) + .footer { border-top: 1px solid var(--frame-line); }

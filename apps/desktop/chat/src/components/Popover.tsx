@@ -169,19 +169,9 @@ export function Popover({
       <div
         ref={panelRef}
         data-popover-panel="true"
-        style={
-          bare
-            ? panelStyle
-            : {
-                minWidth: 140,
-                ...panelStyle,
-                background: 'var(--bg-raised)',
-                border: '1px solid var(--border-strong)',
-                borderRadius: 16,
-                boxShadow: '0 16px 40px -8px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.18)',
-                overflowY: 'auto',
-              }
-        }
+        /* not bare: the popup menu's card (Studio's globals.css .of-menu) */
+        className={bare ? undefined : 'of-menu'}
+        style={bare ? panelStyle : { minWidth: 140, ...panelStyle, overflowY: 'auto' }}
       >
         {children}
       </div>

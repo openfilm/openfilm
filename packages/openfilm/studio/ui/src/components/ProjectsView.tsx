@@ -3,8 +3,10 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  ArrowUpDown,
+  ArrowUpRight,
+  FolderX,
   ArrowRight,
-  ClipboardPaste,
   Check,
   ChevronDown,
   ChevronRight,
@@ -12,17 +14,17 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  Folders,
   Github,
   LayoutGrid,
+  ListX,
   MoreHorizontal,
-  Pencil,
   Plus,
-  Scissors,
   Search,
   SlidersHorizontal,
   Trash2,
-  Video,
   X,
+  List,
 } from 'lucide-react';
 import type { Example } from '@/lib/project-sources';
 import { ExamplesSection } from './ProjectSources';
@@ -38,16 +40,17 @@ import {
   type LibrarySort,
   type ProjectFolder,
 } from '@/lib/project-folders';
-import { posterRetryDelay, posterTry } from '@/lib/projects-page';
 import { ContextMenu } from './ContextMenu';
 import { projectMenuItems } from './ProjectMenu';
+import { ProjectPoster } from './ProjectPoster';
 import type { ContextMenuEntry } from './ContextMenu';
 import { browserSelectionRoots, selectBrowserItems } from '@/lib/project-browser';
 import styles from './ProjectsView.module.css';
-import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
+import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
+import { openExampleFilms } from './ProjectStarts';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -69,6 +72,7 @@ export function ProjectsView({
   onOpen,
   onRename,
   onDuplicate,
+  onRemoveFromList,
   onDelete,
   onDeleteItems,
   folders,
@@ -81,7 +85,14 @@ export function ProjectsView({
   display,
   onDisplay,
   navigation, onBin,
+  firstStarts, barEnd, onFolder,
 }: {
+  /** the folder looked at now (null: the top level), told as it changes (the sidebar pages' history) */
+  onFolder?: (folderId: string | null) => void;
+  /** in a sidebar page: the ways to start, shown while there is no project yet (in place of the list) */
+  firstStarts?: React.ReactNode;
+  /** in a sidebar page: the page's main button at the end of its bar (New project and the other ways to start) */
+  barEnd?: React.ReactNode;
   projects: LibraryProject[];
   /** A project is being created or opened; "New project" does not take a second click meanwhile. */
   creating?: boolean;
@@ -102,6 +113,7 @@ export function ProjectsView({
   /** A new name for the project (its folder is renamed). Never empty. */
   onRename: (projectId: string, name: string) => void;
   onDuplicate: (project: LibraryProject) => void;
+  onRemoveFromList: (projectIds: string[]) => void;
   /** Ask to delete these projects (the popover confirms first). */
   onDelete: (projectIds: string[]) => void;
   onDeleteItems: (projectIds: string[], folderIds: string[]) => void;
@@ -127,8 +139,10 @@ export function ProjectsView({
   onBin?: () => void;
 }) {
   const t = useT();
+  /* a project is shared as a film while a plugin makes one of it (the film library: studio/parts `community.film`) */
   const language = useLanguage();
-  const cover = React.useContext(ProjectCoverContext);
+  /* in the desktop sidebar's page: its bar is the page's (on the window's title bar line), its list the whole page */
+  const inPage = useInSidePage();
   const [sort, setSort] = React.useState<LibrarySort>(() =>
     readPreference('sort', 'recent', ['recent', 'newest', 'oldest', 'duration', 'title']),
   );
@@ -143,12 +157,14 @@ export function ProjectsView({
   });
   const folderId = location.entries[location.index] ?? null;
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
-  const [cut, setCut] = React.useState<string[]>([]);
   const anchor = React.useRef<string | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [moving, setMoving] = React.useState<string[] | null>(null);
   const [context, setContext] = React.useState<{ x: number; y: number; keys: string[] } | null>(null);
   const surface = React.useRef<HTMLDivElement>(null);
+  /* ⌘ (Ctrl) + the wheel, or a pinch, over the covers: a size bigger or smaller */
+  /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
+  useWheelZoom(surface, (bigger) => onDisplay(nextView(display, bigger)), inPage);
   const search = React.useRef<HTMLInputElement>(null);
   const dragging = React.useRef<string[]>([]);
   const [dropTarget, setDropTarget] = React.useState<string | null | undefined>(undefined);
@@ -194,6 +210,7 @@ export function ProjectsView({
   React.useEffect(() => {
     navigate(navigation.folderId);
   }, [navigation]);
+  React.useEffect(() => { onFolder?.(folderId); }, [folderId]);
   const history = (step: number) => {
     setLocation((was) => ({ ...was, index: Math.max(0, Math.min(was.entries.length - 1, was.index + step)) }));
     setQuery('');
@@ -286,7 +303,6 @@ export function ProjectsView({
       }
     }
     setSelected(new Set());
-    setCut([]);
   };
   async function newFolder() {
     setQuery('');
@@ -329,49 +345,29 @@ export function ProjectsView({
   const selectionActions = (picked: string[]): ContextMenuEntry[] => {
     const single = entries.find((e) => e.key === picked[0]);
     if (picked.length === 1 && single) {
-      if ('project' in single) {
-        const project = single.project;
-        return projectMenuItems(
-          t,
-          project.missing
-            ? { onLocate: () => onLocate(project), onRemove: () => remove(picked) }
-            : {
-                onOpen: () => onOpen(project),
-                onRename: () => rename(single),
-                onDuplicate: () => onDuplicate(project),
-                onCut: () => setCut(picked),
-                onMoveToFolder: () => setMoving(picked),
-                onChangeCover: cover ? () => cover.change(project) : undefined,
-                onRestoreCover: cover && project.cover ? () => cover.restore(project) : undefined,
-                onReveal: () => void api.revealProject(project.id).catch(() => {}),
-                onDelete: () => remove(picked),
-              },
-        );
-      }
-      return [
-        { id: 'open', icon: <FolderOpen size={14} />, label: t('projectMenu.open'), onSelect: () => openEntry(single) },
-        {
-          id: 'rename',
-          icon: <Pencil size={14} />,
-          label: t('projectMenu.rename'),
-          shortcut: 'F2',
-          onSelect: () => rename(single),
-        },
-        { id: 'cut', icon: <Scissors size={14} />, label: t('projectBrowser.cut'), onSelect: () => setCut(picked) },
-        { id: 'move', icon: <FolderInput size={14} />, label: t('projects.moveTo'), onSelect: () => setMoving(picked) },
-        { id: 'sep', separator: true },
-        {
-          id: 'delete',
-          icon: <Trash2 size={14} />,
-          label: t('projectMenu.delete'),
-          danger: true,
-          onSelect: () => remove(picked),
-        },
-      ];
+      const actions = {
+        onOpen: () => openEntry(single),
+        onRename: () => rename(single),
+        onMoveToFolder: () => setMoving(picked),
+        onDelete: () => remove(picked),
+      };
+      if ('folder' in single) return projectMenuItems(t, actions);
+
+      const { project } = single;
+      const onRemove = () => onRemoveFromList([project.id]);
+      return projectMenuItems(t, project.missing ? { onLocate: () => onLocate(project), onRemove } : {
+        ...actions,
+        onDuplicate: () => onDuplicate(project),
+        onReveal: () => void api.revealProject(project.id).catch(() => {}),
+        onRemove,
+      });
     }
     return [
-      { id: 'cut', icon: <Scissors size={14} />, label: t('projectBrowser.cut'), onSelect: () => setCut(picked) },
       { id: 'move', icon: <FolderInput size={14} />, label: t('projects.moveTo'), onSelect: () => setMoving(picked) },
+      ...(picked.every((key) => key.startsWith('project:')) ? [{
+        id: 'remove', icon: <ListX size={14} />, label: t('projects.removeFromList'),
+        onSelect: () => onRemoveFromList(picked.map((key) => key.slice('project:'.length))),
+      }] : []),
       {
         id: 'delete',
         icon: <Trash2 size={14} />,
@@ -392,13 +388,10 @@ export function ProjectsView({
     { id: 'folder', icon: <FolderPlus size={14} />, label: t('projects.newFolder'), onSelect: () => void newFolder() },
     { id: 'import', icon: <FolderOpen size={14} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
     { id: 'github', icon: <Github size={14} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
-    {
-      id: 'paste',
-      icon: <ClipboardPaste size={14} />,
-      label: t('projectBrowser.paste'),
-      disabled: !cut.length || !!(folderId && excluded(cut).has(folderId)),
-      onSelect: () => move(cut, folderId),
-    },
+    /* the desktop's page: an example film to start from, in the Community */
+    ...(inPage ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
+    ...(inPage && display !== 'list' ? [{ id: 'sep-size', separator: true } as const, { id: 'size', icon: <LayoutGrid size={14} />, label: t('resourceCenter.view'),
+      submenu: TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) }] : []),
     { id: 'sep', separator: true },
     { id: 'all', label: t('library.selectAll'), disabled: !keys.length, onSelect: () => setSelected(new Set(keys)) },
   ];
@@ -431,10 +424,9 @@ export function ProjectsView({
       else history(event.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
-    if (event.key === 'Escape' && (selected.size || cut.length)) {
+    if (event.key === 'Escape' && selected.size) {
       event.preventDefault();
       setSelected(new Set());
-      setCut([]);
       anchor.current = null;
       return;
     }
@@ -452,16 +444,6 @@ export function ProjectsView({
     if (mod && event.key.toLowerCase() === 'a') {
       event.preventDefault();
       setSelected(new Set(keys));
-      return;
-    }
-    if (mod && event.key.toLowerCase() === 'x' && selected.size) {
-      event.preventDefault();
-      setCut([...selected]);
-      return;
-    }
-    if (mod && event.key.toLowerCase() === 'v' && cut.length) {
-      event.preventDefault();
-      move(cut, folderId);
       return;
     }
     const single = selected.size === 1 ? entries.find(e => selected.has(e.key)) : undefined;
@@ -576,7 +558,7 @@ export function ProjectsView({
         const picked = selected.has(entry.key) ? [...selected] : [entry.key];
         setSelected(new Set(picked));
         const rect = event.currentTarget.getBoundingClientRect();
-        setContext({ x: rect.right, y: rect.bottom, keys: picked });
+        setContext({ x: rect.left, y: rect.bottom, keys: picked });
       }}
     >
       <MoreHorizontal size={14} />
@@ -585,9 +567,15 @@ export function ProjectsView({
   const renderEntry = (entry: BrowserEntry, index: number) => {
     const folder = 'folder' in entry ? entry.folder : null;
     const project = 'project' in entry ? entry.project : null;
+    const isDropTarget = folder != null && dropTarget === folder.id;
+    const folderArtwork = folder && (
+      <span className={styles.folderArtwork} data-drop-target={isDropTarget || undefined} aria-hidden>
+        <Folder strokeWidth={1.4} />
+      </span>
+    );
     const date = project?.openedAt ?? folder!.createdAt;
     const status = project?.missing
-      ? t(project.missingReason === 'film' ? 'projects.missingFilm' : 'projects.missing')
+      ? t('projects.missing')
       : project?.working
       ? t('projects.agentRunning')
       : '';
@@ -602,8 +590,8 @@ export function ProjectsView({
         data-browser-index={index}
         data-browser-folder={folder?.id}
         className={`${styles.item} ${view === 'cards' ? styles.card : styles.row} ${
-          folder && dropTarget === folder.id ? styles.dropTarget : ''
-        } ${cut.includes(entry.key) ? styles.cut : ''}`}
+          isDropTarget ? styles.dropTarget : ''
+        }`}
         onClick={(event) => choose(entry, event)}
         onDoubleClick={(event) => {
           if (!(event.target as HTMLElement).closest('button,input') && !event.ctrlKey && !event.metaKey)
@@ -636,14 +624,12 @@ export function ProjectsView({
       >
         {view === 'cards' ? (
           <>
-            <div className={`${styles.cover} ${folder ? styles.folderCover : ''}`}>
-              {folder ? (
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <FolderGlyph className="h-[78%] w-[78%]" />
-                </div>
+            <div className={styles.cover}>
+              {folderArtwork ?? (inPage && project?.missing ? (
+                <div className={styles.missingCover}><FolderX size={26} strokeWidth={1.5} aria-hidden /></div>
               ) : (
-                <PosterMedia project={project!} />
-              )}
+                <ProjectPoster project={project!} />
+              ))}
               {project?.duration ? <span className={styles.duration}>{formatDuration(project.duration)}</span> : null}
             </div>
             <div className={styles.name}>
@@ -657,19 +643,15 @@ export function ProjectsView({
                       '{n}',
                       String(counts[folder.id] ?? 0),
                     )
-                  : formatDate(date, language))}
+                  : inPage ? formatWhen(date, language) : formatDate(date, language))}
             </div>
           </>
         ) : (
           <>
             <div className={styles.name}>
-              {folder ? (
-                <Folder size={23} className="mr-2" />
-              ) : (
-                <div className={styles.thumbnail}>
-                  <PosterMedia project={project!} />
-                </div>
-              )}
+              <div className={styles.thumbnail}>
+                {folderArtwork ?? <ProjectPoster project={project!} />}
+              </div>
               {itemName(entry)}
             </div>
             <span>{formatDate(date, language)}</span>
@@ -686,6 +668,50 @@ export function ProjectsView({
 
   return (
     <div className={styles.browser} onKeyDown={onKeyDown} data-project-browser="" data-icon-size={display} style={{ '--resource-tile': `${RESOURCE_TILE_SIZE[display === 'list' ? 'medium' : display]}px`, ...(shown ? {} : { display: 'none' }) } as React.CSSProperties}>
+      {inPage ? <>
+        {/* The breadcrumb and heading follow the current folder. Search filters the contents below. */}
+        <SidePageBar>
+          <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
+            {folderId ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span aria-current="page">{t('projects.sideProjects')}</span>}
+            {trail.map((folder, index) => {
+              const here = index === trail.length - 1;
+              return <React.Fragment key={folder.id}>
+                <ChevronRight size={12} aria-hidden />
+                {here ? <span aria-current="page">{folder.name}</span> : <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}>{folder.name}</button>}
+              </React.Fragment>;
+            })}
+          </nav>
+        </SidePageBar>
+        {/* the place's head: its name, what the page is (at the top level), the recycle bin and New at its right */}
+        <SidePageHead
+          title={<span>{trail.at(-1)?.name ?? t('projects.sideProjects')}</span>}
+          note={!folderId ? t('desktopNavigation.projectsNote') : undefined}
+          actions={<>
+            {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
+          </>} />
+        {/* as every page's toolbar (the Library's files'): the search at the left; at the right the order and the view
+            (marks only), a rule, then what is done here (a new folder, the recycle bin) */}
+        <SidePageToolbar className={styles.pageTools}>
+          <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
+            onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
+          <span className="side-page-fill" {...dropProps(folderId)} />
+          <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
+            label={`${t('desktopNavigation.libSortLabel')} · ${t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}`}
+            data={{ 'data-projects-sort': sort }}
+            items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
+          <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
+            label={`${t('desktopNavigation.libView')} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`}
+            items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })),
+              { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => onDisplay('list') }]} />
+          <span className="side-page-tool-sep" aria-hidden />
+          <Tooltip label={t('projects.newFolder')} side="bottom">
+            <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
+          </Tooltip>
+          {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
+            <button type="button" className="side-page-icon side-page-icon-danger" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
+          </Tooltip> : null}
+        </SidePageToolbar>
+      </> : null}
       <div className={styles.body}>
         <main className={styles.main} aria-label={t('projects.sideProjects')}>
           <div
@@ -756,9 +782,8 @@ export function ProjectsView({
               setMarquee(null);
             }}
           >
-            {/* ways to start (at the top level, not while searching): a new project, a folder on this computer, a
-                repository, side by side */}
-            {!folderId && !query ? (
+            {/* The top-level project actions stay above the list and its filter. */}
+            {!inPage && !folderId ? (
               <div className={styles.starts}>
                 <button type="button" className={`${styles.startCard} ${styles.startNew}`} disabled={creating} data-start="new" onClick={() => onNewProject(null)}>
                   <span className={styles.startPlus}><Plus size={20} strokeWidth={2.2} /></span>
@@ -776,7 +801,7 @@ export function ProjectsView({
             ) : null}
             {/* the projects' own bar, staying at the top as they scroll: where one is (the projects, or a folder's path
                 with the way back), then the tools for them gathered at its end */}
-            <div className={styles.listBar}>
+            {inPage ? null : <div className={styles.listBar}>
               {/* back and forward once there is somewhere to go (a folder was opened) */}
               {location.entries.length > 1 ? (
                 <>
@@ -784,19 +809,16 @@ export function ProjectsView({
                   <button type="button" className={styles.iconButton} aria-label={t('projectBrowser.forward')} disabled={location.index === location.entries.length - 1} onClick={() => history(1)}><ArrowRight size={16} /></button>
                 </>
               ) : null}
-              {folderId || query ? (
-                <>
-                  <nav className={styles.path} aria-label={t('projectBrowser.path')}>
-                    <button type="button" onClick={() => navigate(null)} {...dropProps(null)}><span>{t('launcher.projects')}</span></button>
-                    {trail.map((folder) => (
-                      <React.Fragment key={folder.id}>
-                        <ChevronRight size={13} />
-                        <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}><span>{folder.name}</span></button>
-                      </React.Fragment>
-                    ))}
-                    {query ? <><ChevronRight size={13} /><span className="px-1 text-[var(--text-muted)]">{t('projectBrowser.results')}</span></> : null}
-                  </nav>
-                </>
+              {folderId ? (
+                <nav className={styles.path} aria-label={t('projectBrowser.path')}>
+                  <button type="button" onClick={() => navigate(null)} {...dropProps(null)}><span>{t('launcher.projects')}</span></button>
+                  {trail.map((folder) => (
+                    <React.Fragment key={folder.id}>
+                      <ChevronRight size={13} />
+                      <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}><span>{folder.name}</span></button>
+                    </React.Fragment>
+                  ))}
+                </nav>
               ) : (
                 <h3 className={styles.listTitle} {...dropProps(null)}>{t('projects.listTitle')}<small>{entries.length}</small></h3>
               )}
@@ -823,7 +845,7 @@ export function ProjectsView({
                 {/* OpenFilm's recycle bin: what was deleted in OpenFilm, projects and everything else, to put back */}
                 {onBin ? <Tooltip label={t('recycleBin.title')}><button type="button" className={styles.iconButton} aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={16} strokeWidth={1.7} /></button></Tooltip> : null}
               </span>
-            </div>
+            </div>}
             {view === 'list' ? (
               <div className={styles.list}>
                 <div className={styles.listHeader}>
@@ -862,7 +884,7 @@ export function ProjectsView({
                 {entries.map(renderEntry)}
               </div>
             )}
-            {!entries.length ? (
+            {!entries.length && inPage && firstStarts && !folderId && !query ? firstStarts : !entries.length ? (
               <div className={styles.empty}>
                 <FolderOpen size={36} strokeWidth={1} />
                 <span>{t(query ? 'library.noMatches' : 'projectBrowser.empty')}</span>
@@ -887,11 +909,11 @@ export function ProjectsView({
             ) : null}
             {marquee ? <div className={styles.marquee} style={marquee} /> : null}
           </div>
-          <footer className={styles.status} aria-live="polite">
+          {inPage ? null : <footer className={styles.status} aria-live="polite">
             <span>{t('projectBrowser.itemCount').replace('{n}', String(entries.length))}</span>
             {selected.size ? <span>{t('library.selectedCount').replace('{n}', String(selected.size))}</span> : null}
             <span className={styles.hint}>{t('projectBrowser.hint')}</span>
-          </footer>
+          </footer>}
         </main>
       </div>
       {context ? (
@@ -938,26 +960,6 @@ function readPreference<T extends string>(key: string, fallback: T, allowed: rea
   } catch {
     return fallback;
   }
-}
-
-function FolderGlyph({ className }: { className?: string }) {
-  const id = React.useId();
-  return (
-    <svg viewBox="0 0 72 56" aria-hidden className={className}>
-      <defs>
-        <linearGradient id={`${id}-front`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--folder-front-hi)" />
-          <stop offset="0.18" stopColor="var(--folder-front)" />
-          <stop offset="1" stopColor="var(--folder-front)" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M2 12c0-3.3 2.7-6 6-6h16.6c1.6 0 3.1.6 4.2 1.8l3.4 3.4c.8.8 1.9 1.2 3 1.2H64c3.3 0 6 2.7 6 6V48c0 3.3-2.7 6-6 6H8c-3.3 0-6-2.7-6-6Z"
-        fill="var(--folder-back)"
-      />
-      <rect x="2" y="20" width="68" height="34" rx="6" fill={`url(#${id}-front)`} />
-    </svg>
-  );
 }
 
 function InlineNameInput({
@@ -1101,12 +1103,12 @@ function FolderPicker({
           aria-expanded={kids.length ? open : undefined}
           onClick={() => setPicked(id)}
           onDoubleClick={() => move(id)}
-          style={{ paddingLeft: 6 + depth * 18 }}
+          style={{ paddingInlineStart: 8 + Math.max(0, depth - 1) * 20 }}
           className={`flex h-8 cursor-default select-none items-center gap-1.5 rounded-md pr-2.5 text-[13px] ${
             isPicked ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'
           }`}
         >
-          {kids.length && id !== null ? (
+          {id !== null && (kids.length ? (
             <button
               type="button"
               aria-label={label}
@@ -1114,13 +1116,13 @@ function FolderPicker({
                 event.stopPropagation();
                 toggle(id);
               }}
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100"
+              className="flex h-4 w-3.5 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100"
             >
               <ChevronRight size={13} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
             </button>
           ) : (
-            <span className="w-4 shrink-0" />
-          )}
+            <span className="w-3.5 shrink-0" aria-hidden />
+          ))}
           <span className={`shrink-0 ${isPicked ? '' : 'text-[var(--text-muted)]'}`}>{icon}</span>
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {here ? (
@@ -1132,9 +1134,9 @@ function FolderPicker({
         {open ? (
           <>
             {naming === id ? (
-              <div className="flex h-8 items-center gap-1.5 pr-2.5" style={{ paddingLeft: 6 + (depth + 1) * 18 }}>
-                <span className="w-4 shrink-0" />
-                <Folder size={15} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" />
+              <div className="flex h-8 items-center gap-1.5 pr-2.5" style={{ paddingInlineStart: 8 + depth * 20 }}>
+                <span className="w-3.5 shrink-0" aria-hidden />
+                <Folder size={16} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
                 <InlineNameInput
                   initial=""
                   placeholder={t('projects.newFolderName')}
@@ -1144,7 +1146,7 @@ function FolderPicker({
                 />
               </div>
             ) : null}
-            {kids.map((f) => place(f.id, depth + 1, <Folder size={15} strokeWidth={1.7} />, f.name))}
+            {kids.map((f) => place(f.id, depth + 1, <Folder size={16} strokeWidth={1.7} aria-hidden />, f.name))}
           </>
         ) : null}
       </React.Fragment>
@@ -1193,7 +1195,7 @@ function FolderPicker({
           tabIndex={0}
           className="mx-5 h-[260px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-1 outline-none"
         >
-          {place(null, 0, <LayoutGrid size={15} strokeWidth={1.7} />, t('nav.projects'))}
+          {place(null, 0, <Folders size={16} aria-hidden />, t('nav.projects'))}
         </div>
 
         <div className="flex items-center gap-2 px-5 py-4">
@@ -1225,64 +1227,6 @@ function FolderPicker({
       </div>
     </div>,
     document.body,
-  );
-}
-
-/**
- * The cover, or (none, or it failed to load) a gradient made from the id. While Studio draws it (the first time can
- * take a while) the card shows its plain face with the film mark, not a black frame that reads as a black film. Studio
- * answers at once while it draws a film's first poster (so the card holds none of the browser's few connections to
- * it): the card shows its gradient and asks again a few times.
- */
-function PosterMedia({ project, shade = false }: { project: LibraryProject; shade?: boolean }) {
-  /* the try asked for now (0: the first) and whether it failed, for this poster */
-  const [attempt, setAttempt] = React.useState<{ url: string; n: number; failed: boolean } | null>(null);
-  const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
-  const tried =
-    attempt && attempt.url === project.poster ? attempt : { url: project.poster ?? '', n: 0, failed: false };
-  const again = tried.failed ? posterRetryDelay(tried.n) : null;
-  React.useEffect(() => {
-    if (again == null) return undefined;
-    const timer = setTimeout(() => setAttempt({ url: tried.url, n: tried.n + 1, failed: false }), again);
-    return () => clearTimeout(timer);
-  }, [again, tried.url, tried.n]);
-  /* `shade`: darker toward the bottom, under the length badge; only over a picture (on the plain face it is a smudge) */
-  const shadow = shade ? (
-    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-90" />
-  ) : null;
-  const face = <div className="absolute inset-0 opacity-80" style={{ background: gradientForId(project.id) }} />;
-  if (!project.poster || (tried.failed && again == null))
-    return (
-      <>
-        {face}
-        {shadow}
-      </>
-    );
-  const src = posterTry(project.poster, tried.n);
-  const ready = loadedUrl === src;
-  return (
-    <>
-      {ready ? null : tried.n > 0 || tried.failed ? (
-        face
-      ) : (
-        <span aria-hidden className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]">
-          <Video size={22} strokeWidth={1.5} />
-        </span>
-      )}
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        onLoad={() => setLoadedUrl(src)}
-        onError={() => setAttempt({ url: tried.url, n: tried.n, failed: true })}
-        className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${
-          ready ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-      {ready ? shadow : null}
-    </>
   );
 }
 
@@ -1323,11 +1267,6 @@ function SortButton({ sort, onSort }: { sort: LibrarySort; onSort: (next: Librar
       window.removeEventListener('resize', close);
     };
   }, [anchor]);
-  const row = (selected: boolean) =>
-    `flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] transition hover:bg-[var(--bg-hover)] ${
-      selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'
-    }`;
-
   return (
     <>
       <Tooltip label={t('library.sortLabel')}>
@@ -1350,22 +1289,21 @@ function SortButton({ sort, onSort }: { sort: LibrarySort; onSort: (next: Librar
         ? createPortal(
             <div
               role="dialog"
-              className="fixed z-[10060] w-[200px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] pb-1.5 shadow-[var(--shadow-lg)]"
+              /* the popup menu (globals.css .of-menu) */
+              className="of-menu fixed z-[10060] w-[200px] overflow-hidden"
               style={{ left: anchor.left, top: anchor.top, animation: 'openfilm-rise 0.14s ease-out both' }}
               onClick={(event) => event.stopPropagation()}
             >
-              <p className="px-3 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
-                {t('library.sortLabel')}
-              </p>
+              <p className="of-menu-header">{t('library.sortLabel')}</p>
               {SORT_OPTIONS.map((option) => (
                 <button
                   key={option.id}
                   type="button"
                   onClick={() => onSort(option.id)}
-                  className={row(option.id === sort)}
+                  className="of-menu-item"
                 >
-                  <Check size={14} className={option.id === sort ? 'text-[var(--text)]' : 'text-transparent'} />
-                  {t(option.labelKey)}
+                  <span className="min-w-0 flex-1 truncate">{t(option.labelKey)}</span>
+                  {option.id === sort ? <Check aria-hidden /> : null}
                 </button>
               ))}
             </div>,
@@ -1381,24 +1319,25 @@ function titleOf(project: LibraryProject, t: (key: string) => string): string {
   return project.name.trim() || t('project.untitled');
 }
 
-/**
- * A card without a cover gets a gradient made from its id, not a random one: people recognize a card by "the blue
- * one at the top left", so it must be the same color every time.
- */
-function gradientForId(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  const hue = hash % 360;
-  const next = (hue + 48 + (hash % 42)) % 360;
-  return `linear-gradient(135deg, hsl(${hue} 58% 34%), hsl(${next} 62% 20%))`;
-}
-
 function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /** A day in the UI's language: "Oct 7, 2026", "2026年10月7日". */
+/** When, as a person says it: a while ago (minutes, hours, days), the date once it is more than a week. */
+function formatWhen(ms: number, language: Language): string {
+  const seconds = (Date.now() - ms) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 7 * 86400) return formatDate(ms, language);
+  try {
+    const say = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+    return seconds < 60 ? say.format(0, 'second') : seconds < 3600 ? say.format(-Math.floor(seconds / 60), 'minute')
+      : seconds < 86400 ? say.format(-Math.floor(seconds / 3600), 'hour') : say.format(-Math.floor(seconds / 86400), 'day');
+  } catch {
+    return formatDate(ms, language);
+  }
+}
+
 function formatDate(ms: number, language: Language): string {
   try {
     return new Intl.DateTimeFormat(language, { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(ms));

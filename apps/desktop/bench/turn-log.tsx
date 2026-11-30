@@ -22,7 +22,7 @@ function grow(n: number) {
 }
 const calls = [
   { startedAt: t, ms: 900, prefix: 0, systemPrompt: 'be brief', messages: [{ role: 'user', content: 'make it' }], answer: { role: 'assistant', content: [{ type: 'toolCall', name: 'read', id: 'r1', arguments: { path: 'shot.png' } }] } },
-  { startedAt: t + 1000, ms: 800, prefix: 1, messages: [{ role: 'toolResult', toolName: 'read', toolCallId: 'r1', content: [{ type: 'text', text: 'Read shot.png' }, { type: 'image', mimeType: 'image/png', bytes: 3_400_000, file: '.film/logs/images/0a1b.png' }] }], answer: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } },
+  { startedAt: t + 1000, ms: 800, prefix: 1, messages: [{ role: 'toolResult', toolName: 'read', toolCallId: 'r1', content: [{ type: 'text', text: 'Read shot.png' }, { type: 'image', mimeType: 'image/png', bytes: 3_400_000, file: '.openfilm/logs/images/0a1b.png' }] }], answer: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } },
 ];
 grow(Number(query.get('n') ?? 50_000));
 
@@ -37,7 +37,7 @@ const each = Number(query.get('grow') ?? 0);
       reads.push({ since: since ?? null, events: events.length - from });
       if (since && from === events.length) return { same: true };
       return {
-        file: '/project/.film/logs/local-x.jsonl', cut: false, whole: !since, events: events.slice(from),
+        file: '/project/.openfilm/logs/local-x.jsonl', cut: false, whole: !since, events: events.slice(from),
         calls: since ? [] : calls, callsWhole: !since, callsCut: false, at: { events: events.length, calls: 2, callsFile: 1 },
       };
     },

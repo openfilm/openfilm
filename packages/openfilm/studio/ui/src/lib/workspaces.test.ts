@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENT_WORKSPACE_KEY, OLDER_CURRENT_WORKSPACE_KEY, OLDER_WORKSPACES_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { CURRENT_WORKSPACE_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, workspaceGeometry, workspacePresets } from './workspaces.ts';
 import { arrangementOf, arrangementSpecs } from './blocks.ts';
-import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, OLDER_CANVAS, OLDER_EDIT, SPECS } from './test-arrangements.ts';
+import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, SPECS } from './test-arrangements.fixture.ts';
 
 const storage = (entries: Record<string, string>) => ({ getItem: (key: string) => entries[key] ?? null });
 const placed = (layout = DEFAULT_WORKSPACE, blocks: Record<string, object>) => ({ ...layout, blocks: { ...layout.blocks, ...Object.fromEntries(Object.entries(blocks).map(([k, v]) => [k, { ...layout.blocks[k], ...v }])) } });
@@ -35,18 +35,13 @@ test('portable workspaces round-trip mode, docks, hidden blocks, preferred sizes
   assert.equal(parseWorkspaces(serializeWorkspaces(saved))[0]!.layout.blocks.timeline!.size, null);
 });
 
-test('named layouts of earlier versions are read as this version keeps them; one malformed row does not lose others', () => {
-  const { mode, libraryDock, libraryHeight, chatSide, layersSide, inspectorSide, timelineEdge, ...legacy } = OLDER_EDIT;
-  const valid = { id: 'a', name: '  My   layout  ', layout: legacy };
-  const raw = JSON.stringify({ version: 1, layouts: [{ id: 'broken', name: 'Broken', layout: {} }, valid, valid, { ...valid, id: 'blank', name: ' ' }, { ...valid, id: 'duplicate-name', name: 'MY LAYOUT' }] });
+test('named layouts are read as kept; one malformed row does not lose others', () => {
+  const valid = { id: 'a', name: '  My   layout  ', layout: DEFAULT_WORKSPACE };
+  const raw = JSON.stringify({ version: 3, layouts: [{ id: 'broken', name: 'Broken', layout: {} }, valid, valid, { ...valid, id: 'blank', name: ' ' }, { ...valid, id: 'duplicate-name', name: 'MY LAYOUT' }] });
   const rows = parseWorkspaces(raw);
   assert.deepEqual(rows.map(row => [row.id, row.name]), [['a', 'My layout']]);
   assert.deepEqual(rows[0]!.layout, DEFAULT_WORKSPACE);
-  const v2 = { version: 2, layouts: [{ id: 'e', name: 'Edit', layout: { ...OLDER_EDIT, layers: true, layersSide: 'right', inspectorWidth: 400, timelineHeight: 300 } }, { id: 'c', name: 'Board', layout: OLDER_CANVAS }] };
-  const read = readSavedWorkspaces(storage({ [OLDER_WORKSPACES_KEY]: JSON.stringify(v2) }));
-  assert.deepEqual(read[0]!.layout.blocks, { viewer: { open: true, edge: 'center', size: null }, layers: { open: true, edge: 'right', size: 240 }, inspector: { open: true, edge: 'right', size: 400 }, timeline: { open: true, edge: 'bottom', size: 300 } });
-  assert.deepEqual(read[1]!.layout, DEFAULT_CANVAS_WORKSPACE);
-  assert.equal(readSavedWorkspaces(storage({ [OLDER_WORKSPACES_KEY]: JSON.stringify(v2), [WORKSPACES_KEY]: serializeWorkspaces([]) })).length, 0, 'once this version keeps its own, the older are left as they are');
+  assert.deepEqual(readSavedWorkspaces(storage({ [WORKSPACES_KEY]: raw })).map((row) => row.id), ['a']);
   const collision = parseWorkspaces(JSON.stringify({ version: 3, layouts: ['first','second'].map((name, i) => ({ id: 'x'.repeat(128) + i, name, layout: DEFAULT_WORKSPACE })) }));
   assert.equal(collision.length, 1, 'normalizing imported ids cannot produce duplicate React keys');
   for (const broken of [null, '{', '{}', '{"version":99,"layouts":[]}']) assert.deepEqual(parseWorkspaces(broken), []);
@@ -59,9 +54,9 @@ test('imported dimensions are bounded and invalid dimensions, docks or blocks ar
   const sized = normalizeLayout(readWorkspaceLayout(placed(DEFAULT_WORKSPACE, { inspector: { size: 1e9 }, timeline: { size: -1 } }))!, EDIT);
   assert.equal(sized.blocks.inspector!.size, 800);
   assert.equal(sized.blocks.timeline!.size, 104);
-  assert.equal(readWorkspaceLayout({ ...OLDER_EDIT, inspectorWidth: 1e9, timelineHeight: -1 })?.blocks.inspector!.size, 800, 'an older layout is bounded as it was');
   for (const patch of [{ chatWidth: NaN }, { libraryHeight: '400' }, { libraryDock: 'floating' }, { mode: 'Bad' }, { blocks: { viewer: { open: true, edge: 'middle', size: null } } }, { blocks: { 'Bad Key': { open: true, edge: 'left', size: 1 } } }, { blocks: { chat: { open: true, edge: 'left', size: 1 } } }]) assert.equal(readWorkspaceLayout({ ...DEFAULT_WORKSPACE, ...patch }), null);
-  for (const patch of [{ timelineHeight: Infinity }, { mode: 'bad' }]) assert.equal(readWorkspaceLayout({ ...OLDER_EDIT, ...patch }), null);
+  const { blocks: _blocks, ...noBlocks } = DEFAULT_WORKSPACE;
+  assert.equal(readWorkspaceLayout(noBlocks), null, 'an arrangement without its blocks is none');
 });
 
 test('an arrangement gains a block its workbench declares later, keeps one it no longer declares, and the main block always shows', () => {
@@ -72,8 +67,22 @@ test('an arrangement gains a block its workbench declares later, keeps one it no
   assert.deepEqual(next.blocks.viewer, { open: true, edge: 'center', size: 5 });
   assert.deepEqual(next.blocks.old, { open: true, edge: 'right', size: 300 });
   const leaves = JSON.stringify(next.tree);
-  for (const key of ['viewer', 'chat', 'library', 'layers', 'inspector', 'timeline']) assert.ok(leaves.includes(`"${key}"`), key);
+  for (const key of ['viewer', 'layers', 'inspector', 'timeline']) assert.ok(leaves.includes(`"${key}"`), key);
+  for (const key of ['chat', 'library']) assert.ok(!leaves.includes(`"${key}"`), `${key}: the page's, not the tree's`);
   assert.equal(normalizeLayout(DEFAULT_WORKSPACE, EDIT), DEFAULT_WORKSPACE, 'unchanged: the same object');
+});
+
+test('fixed panel positions ignore saved splits and incompatible sizes while keeping docked panel preferences', () => {
+  const spec = { ...EDIT, fixedLayout: true as const };
+  const old = placed({ ...DEFAULT_WORKSPACE, tree: { axis: 'x', ratio: 0.5, first: { panel: 'timeline' }, second: { panel: 'viewer' } } }, {
+    timeline: { edge: 'left', size: 400 }, inspector: { size: 390 }, layers: { open: true },
+  });
+  const layout = normalizeLayout(old, spec);
+  assert.equal(layout.tree, null);
+  assert.deepEqual(layout.blocks.timeline, DEFAULT_WORKSPACE.blocks.timeline);
+  assert.equal(layout.blocks.inspector!.size, 390);
+  assert.equal(layout.blocks.layers!.open, true);
+  assert.ok(old.tree);
 });
 
 test('the workspace bank holds 24 layouts, and permits renaming or updating at capacity without duplicate names', () => {
@@ -93,26 +102,9 @@ test('each arrangement is kept by its name and restores independently, recoverin
   const edit = { ...DEFAULT_WORKSPACE, libraryDock: 'right' as const, assetsWidth: 487 };
   const canvas = { ...DEFAULT_CANVAS_WORKSPACE, libraryDock: 'bottom' as const, libraryHeight: 333, chat: false };
   const color = { ...DEFAULT_WORKSPACE, mode: 'color', blocks: { scopes: { open: true, edge: 'left' as const, size: 300 } } };
-  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: serializeProfiles({ edit, canvas, color }) })), { edit, canvas, color });
-  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: JSON.stringify({ version: 3, arrangements: { edit: {}, canvas, other: { ...canvas } } }) })), { canvas }, 'a broken one, and one kept under another name, are left out');
+  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: serializeProfiles({ cut: edit, canvas, color }) })), { cut: edit, canvas, color });
+  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: JSON.stringify({ version: 3, arrangements: { cut: {}, canvas, other: { ...canvas } } }) })), { canvas }, 'a broken one, and one kept under another name, are left out');
   assert.deepEqual(readWorkspaceProfiles({ getItem: () => { throw new Error('Storage unavailable'); } }), {});
-});
-
-test('the arrangements an earlier version kept are read once, and its keys are left readable', () => {
-  const older = { version: 2, edit: { ...OLDER_EDIT, layers: true, libraryDock: 'right', assetsWidth: 487 }, canvas: { ...OLDER_CANVAS, chat: false } };
-  const read = readWorkspaceProfiles(storage({ [OLDER_CURRENT_WORKSPACE_KEY]: JSON.stringify(older) }));
-  assert.deepEqual(read.edit, placed({ ...DEFAULT_WORKSPACE, libraryDock: 'right', assetsWidth: 487 }, { layers: { open: true } }));
-  assert.deepEqual(read.canvas, { ...DEFAULT_CANVAS_WORKSPACE, chat: false });
-  assert.deepEqual(readWorkspaceProfiles(storage({ [OLDER_CURRENT_WORKSPACE_KEY]: JSON.stringify(older), [CURRENT_WORKSPACE_KEY]: serializeProfiles({}) })), {}, 'this version\'s own wins');
-});
-
-test('legacy panel preferences migrate once into edit, leaving canvas defaults independent', () => {
-  const result = readWorkspaceProfiles(storage({ 'openfilm.project.layers': '1', 'openfilm.project.inspector': '0', 'openfilm.project.layersW': '300', 'openfilm.project.timelineH': '456' }));
-  assert.deepEqual(result.edit!.blocks.layers, { open: true, edge: 'left', size: 300 });
-  assert.equal(result.edit!.blocks.inspector!.open, false);
-  assert.equal(result.edit!.blocks.timeline!.size, 456);
-  assert.equal(result.canvas, undefined);
-  assert.deepEqual(readWorkspaceProfiles(storage({})), {});
 });
 
 test('a narrow window temporarily docks the library below the workspace, retaining the preferred dock and size', () => {
@@ -148,21 +140,14 @@ test('library geometry stays inside the window, reserves chat and never overlaps
   }
 });
 
-test('browser layouts ignore unavailable chat, an arrangement compares the blocks it declares, and presets carry their arrangement', () => {
-  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, chat: false, chatWidth: 600 }, false), true);
-  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, chat: false }, true), false);
-  assert.equal(sameWorkspace(DEFAULT_CANVAS_WORKSPACE, { ...DEFAULT_CANVAS_WORKSPACE, blocks: { ...DEFAULT_CANVAS_WORKSPACE.blocks, layers: { open: true, edge: 'left', size: 800 } } }, true, CANVAS), true);
-  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE, true), false);
-  assert.deepEqual(workspacePresets(EDIT).map((p) => p.id), ['standard', 'library', 'detail', 'focus']);
-  assert.deepEqual(workspacePresets(CANVAS).map((p) => p.id), ['standard', 'library', 'focus']);
-  for (const spec of [EDIT, CANVAS]) {
-    const presets = workspacePresets(spec);
-    assert.equal(presets.find(row => row.id === 'focus')?.layout.mode, spec.name);
-    assert.equal(presets.find(row => row.id === 'library')?.layout.libraryDock, 'left', 'the library beside the work');
-  }
-  const [standard, library, detail, focus] = workspacePresets(EDIT);
-  assert.deepEqual(library!.layout.blocks, standard!.layout.blocks, 'the library preset keeps the work as it is');
+test('an arrangement compares its own blocks and tree, not the page\'s panels, and presets place the workbench\'s blocks only', () => {
+  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, chat: false, chatWidth: 600, chatSide: 'right', libraryDock: 'left', assets: true }), true, 'the chat and the library are the app\'s');
+  assert.equal(sameWorkspace(DEFAULT_CANVAS_WORKSPACE, { ...DEFAULT_CANVAS_WORKSPACE, blocks: { ...DEFAULT_CANVAS_WORKSPACE.blocks, layers: { open: true, edge: 'left', size: 800 } } }, CANVAS), true);
+  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, blocks: { ...DEFAULT_WORKSPACE.blocks, layers: { ...DEFAULT_WORKSPACE.blocks.layers!, open: true } } }, EDIT), false);
+  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE), false);
+  assert.deepEqual(workspacePresets(EDIT).map((p) => p.id), ['standard', 'detail']);
+  assert.deepEqual(workspacePresets(CANVAS).map((p) => p.id), ['standard']);
+  const [standard, detail] = workspacePresets(EDIT);
   assert.equal(detail!.layout.blocks.layers?.open, true, 'Detail opens the layers');
-  assert.equal(focus!.layout.chat, false);
-  assert.equal(focus!.layout.assets, false);
+  for (const key of PAGE_FIELDS) assert.equal(detail!.layout[key], standard!.layout[key], `${key} is not a preset's`);
 });

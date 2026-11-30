@@ -56,7 +56,7 @@ OpenFilm은 어떤 코딩 에이전트든 영상 에이전트로 바꿔 주고, 
 
 ### 설치
 
-**데스크톱 앱.** [macOS 또는 Windows용으로 다운로드하세요](https://github.com/openfilm/openfilm/releases/latest). 필요한 모든 것이 내장 에이전트까지 함께 들어 있고, 이미 Claude Code나 Codex를 쓰고 있다면 그대로 연결해 쓸 수 있습니다.
+**데스크톱 앱.** [macOS 또는 Windows용으로 다운로드하세요](https://openfilm.dev/). 필요한 모든 것이 내장 에이전트까지 함께 들어 있고, 이미 Claude Code나 Codex를 쓰고 있다면 그대로 연결해 쓸 수 있습니다.
 
 **직접 쓰는 코딩 에이전트.** 스킬을 추가한 뒤(Node 22.2+와 ffmpeg 필요), 영상을 만들어 달라고 요청하세요.
 
@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **에셋**은 음악, 효과음, 트랜지션, 이펙트, 텍스트 스타일, 스티커, 템플릿입니다.
 - **예제**는 보고 배우고 리믹스할 수 있는 완성된 프로젝트입니다.
 
-각각은 평범한 폴더 하나입니다. OpenFilm의 커뮤니티 창에서 추가하거나 직접 만드세요. [플러그인 만들기](packages/openfilm/plugins/README.md), [스킬 작성하기](https://github.com/openfilm/community/blob/main/SPEC.md), [에셋 공유하기](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), 또는 완성한 영상을 예제로 공유한 뒤 [openfilm/community](https://github.com/openfilm/community)에 등록하면 됩니다.
+각각은 평범한 폴더 하나입니다. OpenFilm의 커뮤니티 창에서 추가하거나 직접 만드세요. [플러그인 만들기](plugins/README.md), [스킬 작성하기](https://openfilm.dev/docs/community/skills/), [에셋 공유하기](https://openfilm.dev/docs/community/), 또는 완성한 영상을 예제로 공유한 뒤 [OpenFilm 커뮤니티](https://openfilm.dev/community/)에 등록하면 됩니다.
 
 ### 작동 방식
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**여러분의 수정은 그대로 남습니다.** 샷 안의 텍스트, 색상, 위치, 크기처럼 무언가를 손으로 바꾸면, OpenFilm은 이를 페이지 코드가 아니라 클립의 `overrides`에 저장합니다. 에이전트가 페이지를 다시 작성해도 여러분의 수정은 계속 적용됩니다. 전체 형식은 [SPEC.md](packages/openfilm/SPEC.md)에 있습니다.
+**여러분의 수정은 그대로 남습니다.** 샷 안의 텍스트, 색상, 위치, 크기처럼 무언가를 손으로 바꾸면, OpenFilm은 이를 페이지 코드가 아니라 클립의 `overrides`에 저장합니다. 에이전트가 페이지를 다시 작성해도 여러분의 수정은 계속 적용됩니다. 전체 형식은 [SPEC.md](plugins/film/SPEC.md)에 있습니다.
 
 ### 기여하기
 

@@ -1,0 +1,1436 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cut",
+  "description": "Making and cutting the film: the picture, the timeline and export.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/cut",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 1,
+      "icon": "scissors",
+      "title": {
+        "en": "Cut",
+        "zh-CN": "剪辑",
+        "ja": "編集",
+        "ko": "편집",
+        "es": "Edición"
+      },
+      "summary": {
+        "en": "Making and cutting the film: the picture, the timeline and export.",
+        "zh-CN": "做片子、剪片子：画面、时间线和导出。",
+        "ja": "映像を作って切る：画面、タイムライン、書き出し。",
+        "ko": "영상을 만들고 자르기: 화면, 타임라인, 내보내기.",
+        "es": "Crear y cortar el vídeo: la imagen, la línea de tiempo y la exportación."
+      },
+      "details": {
+        "en": "When to use it: in every film: placing material, trimming, ordering, adding captions and sound, exporting.\nWhat your agent does: say what you want and it changes the timeline; you can also drag, cut and adjust by hand.\nTurned off: no timeline, only the conversation and the other editors on; films made still play and export.",
+        "zh-CN": "什么时候用：做任何片子都会用到：放素材、剪长短、排顺序、加字幕和声音、导出。\n智能体能做什么：你说要什么，它直接改时间线；你也可以自己拖、剪、调。\n关掉后：看不到时间线，只剩对话和其他打开的编辑器；做好的片子照样播放和导出。",
+        "ja": "使うとき：どの映像でも：素材を置く、長さを切る、順番を並べる、字幕と音を入れる、書き出す。\nエージェントにできること：欲しいことを言えばタイムラインを直します。自分でドラッグ、カット、調整もできます。\nオフにすると：タイムラインが見えず、会話と他のエディターだけになります。作った映像は再生と書き出しができます。",
+        "ko": "언제 쓰나요: 모든 영상에서: 소스 배치, 길이 자르기, 순서 정하기, 자막과 소리 넣기, 내보내기.\n에이전트가 하는 일: 원하는 것을 말하면 타임라인을 바로 고칩니다. 직접 끌고 자르고 조정할 수도 있습니다.\n끄면: 타임라인이 보이지 않고 대화와 다른 에디터만 남습니다. 만든 영상은 그대로 재생하고 내보낼 수 있습니다.",
+        "es": "Cuándo usarlo: en todo vídeo: colocar material, recortar, ordenar, añadir subtítulos y sonido, exportar.\nQué hace tu agente: dile lo que quieres y cambia la línea de tiempo; también puedes arrastrar, cortar y ajustar a mano.\nSi se desactiva: no hay línea de tiempo, solo la conversación y las otras mesas activas; los vídeos hechos se siguen reproduciendo y exportando."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把开头没内容的地方剪掉，节奏快一点",
+            "does": "找出没有内容的片段剪掉，缩短镜头之间的停顿，改动直接出现在时间线上。"
+          },
+          {
+            "say": "给整部片子加上中文字幕",
+            "does": "把所有人声转成文字，生成一条字幕轨，你可以逐句改。"
+          },
+          {
+            "say": "配一段轻快的背景音乐，到片尾结束",
+            "does": "从素材库挑合适的音乐放上音乐轨，剪到和片尾一起结束。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Cut the empty start and tighten the pace",
+            "does": "Finds the stretches with nothing in them, cuts them and shortens the pauses between shots, right on the timeline."
+          },
+          {
+            "say": "Add English captions to the whole film",
+            "does": "Transcribes every voice into a caption track you can edit line by line."
+          },
+          {
+            "say": "Add light, upbeat music that ends with the film",
+            "does": "Picks fitting music from the library, puts it on a music track and cuts it to end with the film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "冒頭の空白を切って、テンポを上げて",
+            "does": "中身のない部分を見つけて切り、ショット間の間を詰めます。変更はタイムラインに直接反映。"
+          },
+          {
+            "say": "映画全体に日本語字幕を付けて",
+            "does": "すべての話し声を文字にして字幕トラックを作ります。一行ずつ直せます。"
+          },
+          {
+            "say": "軽快な BGM を付けて、最後で終わるように",
+            "does": "ライブラリから合う曲を選んで音楽トラックに置き、終わりに合わせて切ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "앞부분 빈 곳을 자르고 템포를 빠르게 해 줘",
+            "does": "내용 없는 구간을 찾아 자르고 샷 사이의 쉼을 줄입니다. 바뀐 내용은 타임라인에 바로 보여요."
+          },
+          {
+            "say": "영상 전체에 한국어 자막을 넣어 줘",
+            "does": "모든 말소리를 글로 옮겨 자막 트랙을 만듭니다. 한 줄씩 고칠 수 있어요."
+          },
+          {
+            "say": "경쾌한 배경음악을 넣고 끝에서 끝나게 해 줘",
+            "does": "라이브러리에서 어울리는 음악을 골라 음악 트랙에 놓고 끝에 맞춰 자릅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Quita el inicio vacío y acelera el ritmo",
+            "does": "Encuentra los tramos vacíos, los corta y acorta las pausas entre planos, en la misma línea de tiempo."
+          },
+          {
+            "say": "Pon subtítulos en español a toda la película",
+            "does": "Transcribe todas las voces en una pista de subtítulos que puedes editar frase a frase."
+          },
+          {
+            "say": "Pon música alegre de fondo que termine con la película",
+            "does": "Elige música adecuada de la biblioteca, la pone en una pista de música y la corta para que termine con la película."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "scissors",
+              "title": "剪得快",
+              "text": "切开、修剪、挪动片段，时间线自动吸附对齐。"
+            },
+            {
+              "icon": "layers",
+              "title": "多轨叠画",
+              "text": "画面、文字、贴纸和音乐分轨摆放，在图层面板里调前后。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕和配音",
+              "text": "从人声生成字幕，逐句改字；选一个音色配旁白。"
+            },
+            {
+              "icon": "upload",
+              "title": "导出成片",
+              "text": "导出 MP4，按平台选尺寸和画质，封面一起带上。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "scissors",
+              "title": "Fast cutting",
+              "text": "Split, trim and move clips; the timeline snaps them into place."
+            },
+            {
+              "icon": "layers",
+              "title": "Layers on tracks",
+              "text": "Picture, text, stickers and music on tracks of their own; reorder them in Layers."
+            },
+            {
+              "icon": "captions",
+              "title": "Captions and voice-over",
+              "text": "Captions from what is said, edited line by line; pick a voice for a voice-over."
+            },
+            {
+              "icon": "upload",
+              "title": "Export the film",
+              "text": "Export an MP4 at the size and quality each platform wants, with its cover."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "scissors",
+              "title": "すばやく編集",
+              "text": "クリップを分割・トリム・移動。タイムラインが自動で吸着します。"
+            },
+            {
+              "icon": "layers",
+              "title": "トラックで重ねる",
+              "text": "映像・文字・ステッカー・音楽をトラックごとに配置し、レイヤーで前後を入れ替え。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕とナレーション",
+              "text": "話し声から字幕を作り、一行ずつ直せます。声を選んでナレーションも。"
+            },
+            {
+              "icon": "upload",
+              "title": "書き出し",
+              "text": "各プラットフォームに合うサイズと画質で MP4 を書き出し、カバーも一緒に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "scissors",
+              "title": "빠른 편집",
+              "text": "클립을 자르고 다듬고 옮기면 타임라인이 알아서 맞춰 붙입니다."
+            },
+            {
+              "icon": "layers",
+              "title": "트랙으로 겹치기",
+              "text": "영상·텍스트·스티커·음악을 트랙별로 놓고 레이어에서 앞뒤를 바꿉니다."
+            },
+            {
+              "icon": "captions",
+              "title": "자막과 내레이션",
+              "text": "말소리로 자막을 만들고 한 줄씩 고칩니다. 목소리를 골라 내레이션도."
+            },
+            {
+              "icon": "upload",
+              "title": "내보내기",
+              "text": "플랫폼에 맞는 크기와 화질의 MP4로, 표지와 함께 내보냅니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "scissors",
+              "title": "Cortes rápidos",
+              "text": "Divide, recorta y mueve clips; la línea de tiempo los encaja sola."
+            },
+            {
+              "icon": "layers",
+              "title": "Capas en pistas",
+              "text": "Imagen, texto, stickers y música en sus pistas; cambia el orden en Capas."
+            },
+            {
+              "icon": "captions",
+              "title": "Subtítulos y voz",
+              "text": "Subtítulos a partir de lo hablado, editables frase a frase; elige una voz para narrar."
+            },
+            {
+              "icon": "upload",
+              "title": "Exportar",
+              "text": "Exporta un MP4 al tamaño y calidad de cada plataforma, con su portada."
+            }
+          ]
+        },
+        "keys": [
+          "play-pause",
+          "split",
+          "ripple-delete",
+          "undo",
+          "mark-in",
+          "loop",
+          "preview-fullscreen"
+        ]
+      },
+      "about": "the film itself and its timeline: making and cutting the film",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Everyone who makes films",
+        "zh-CN": "所有做片子的人",
+        "ja": "映像を作るすべての人",
+        "ko": "영상을 만드는 모든 사람",
+        "es": "Todo el que hace vídeos"
+      },
+      "workbench": "cut",
+      "start": true,
+      "web": true,
+      "fixedLayout": true,
+      "history": true,
+      "formerly": ["edit"],
+      "blocks": [
+        {
+          "id": "layers",
+          "title": {
+            "en": "Layers",
+            "zh-CN": "图层",
+            "ja": "レイヤー",
+            "ko": "레이어",
+            "es": "Capas"
+          },
+          "edge": "left",
+          "size": 240,
+          "open": false,
+          "min": [
+            160,
+            120
+          ],
+          "range": [
+            180,
+            600
+          ]
+        },
+        {
+          "id": "viewer",
+          "title": {
+            "en": "Viewer",
+            "zh-CN": "预览",
+            "ja": "プレビュー",
+            "ko": "미리보기",
+            "es": "Visor"
+          },
+          "edge": "center",
+          "min": [
+            240,
+            220
+          ]
+        },
+        {
+          "id": "inspector",
+          "title": {
+            "en": "Inspector",
+            "zh-CN": "检查器",
+            "ja": "インスペクター",
+            "ko": "인스펙터",
+            "es": "Inspector"
+          },
+          "edge": "right",
+          "size": 360,
+          "min": [
+            240,
+            180
+          ],
+          "range": [
+            280,
+            800
+          ]
+        },
+        {
+          "id": "timeline",
+          "title": {
+            "en": "Timeline",
+            "zh-CN": "时间轴",
+            "ja": "タイムライン",
+            "ko": "타임라인",
+            "es": "Línea de tiempo"
+          },
+          "edge": "bottom",
+          "min": [
+            240,
+            104
+          ],
+          "range": [
+            104,
+            1600
+          ]
+        }
+      ],
+      "on": true,
+      "requires": [
+        "film",
+        "media"
+      ],
+      "opens": [
+        "film.html"
+      ],
+      "actions": {
+        "add": {
+          "title": {
+            "en": "Put into the film",
+            "zh-CN": "放进片子",
+            "ja": "映像に入れる",
+            "ko": "영상에 넣기",
+            "es": "Poner en el vídeo"
+          },
+          "description": "Put files of the project into the film: each a clip at the end of the track its kind goes on (a video or a picture on the last picture track, a sound on the last sound track), one after the other; a picture stays 4 s. A web page is not taken: write its clip into film.html yourself. Says each new clip as a link, film.html#<id>, with where it is.",
+          "effects": "write",
+          "args": [
+            "files"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "description": "The files, by their paths in the project (or from where it is asked).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          "run": "add.mjs#add"
+        }
+      },
+      "shortcuts": {
+        "tabs": [
+          {
+            "id": "timeline",
+            "order": 10,
+            "title": {
+              "en": "Timeline",
+              "zh-CN": "时间线",
+              "ja": "タイムライン",
+              "ko": "타임라인",
+              "es": "Línea de tiempo"
+            }
+          },
+          {
+            "id": "player",
+            "order": 20,
+            "title": {
+              "en": "Player",
+              "zh-CN": "播放器",
+              "ja": "プレーヤー",
+              "ko": "플레이어",
+              "es": "Reproductor"
+            }
+          },
+          {
+            "id": "basic",
+            "order": 30,
+            "title": {
+              "en": "Basic",
+              "zh-CN": "基础",
+              "ja": "基本",
+              "ko": "기본",
+              "es": "Básico"
+            }
+          },
+          {
+            "id": "other",
+            "order": 40,
+            "title": {
+              "en": "Other",
+              "zh-CN": "其他",
+              "ja": "その他",
+              "ko": "기타",
+              "es": "Otros"
+            }
+          }
+        ],
+        "actions": [
+          {
+            "id": "split",
+            "tab": "timeline",
+            "keys": ["mod+b"],
+            "premiere": ["mod+k"],
+            "fcp": ["mod+b"],
+            "title": {
+              "en": "Split at playhead",
+              "zh-CN": "在播放头处分割",
+              "ja": "再生ヘッドで分割",
+              "ko": "재생 헤드에서 분할",
+              "es": "Dividir en el cabezal"
+            }
+          },
+          {
+            "id": "split-all",
+            "tab": "timeline",
+            "keys": ["mod+shift+b", "mod+k"],
+            "premiere": ["mod+shift+k"],
+            "fcp": ["mod+shift+b"],
+            "title": {
+              "en": "Split all tracks",
+              "zh-CN": "分割所有轨道",
+              "ja": "すべてのトラックを分割",
+              "ko": "모든 트랙 분할",
+              "es": "Dividir todas las pistas"
+            }
+          },
+          {
+            "id": "select-mode",
+            "tab": "timeline",
+            "keys": ["a", "v"],
+            "premiere": ["v"],
+            "fcp": ["a"],
+            "title": {
+              "en": "Select tool",
+              "zh-CN": "选择工具",
+              "ja": "選択ツール",
+              "ko": "선택 도구",
+              "es": "Herramienta de selección"
+            }
+          },
+          {
+            "id": "split-mode",
+            "tab": "timeline",
+            "keys": ["b"],
+            "premiere": ["c"],
+            "fcp": ["b"],
+            "title": {
+              "en": "Split tool",
+              "zh-CN": "分割工具",
+              "ja": "分割ツール",
+              "ko": "분할 도구",
+              "es": "Herramienta de división"
+            }
+          },
+          {
+            "id": "ripple-start",
+            "tab": "timeline",
+            "keys": ["q"],
+            "premiere": ["q"],
+            "fcp": ["alt+["],
+            "title": {
+              "en": "Ripple trim start",
+              "zh-CN": "波纹裁剪开头",
+              "ja": "先頭をリップルトリム",
+              "ko": "시작 리플 트림",
+              "es": "Recorte de rizo del inicio"
+            }
+          },
+          {
+            "id": "ripple-end",
+            "tab": "timeline",
+            "keys": ["w"],
+            "premiere": ["w"],
+            "fcp": ["alt+]"],
+            "title": {
+              "en": "Ripple trim end",
+              "zh-CN": "波纹裁剪结尾",
+              "ja": "末尾をリップルトリム",
+              "ko": "끝 리플 트림",
+              "es": "Recorte de rizo del final"
+            }
+          },
+          {
+            "id": "select-left",
+            "tab": "timeline",
+            "keys": ["["],
+            "title": {
+              "en": "Select all to the left",
+              "zh-CN": "向左全选",
+              "ja": "左側をすべて選択",
+              "ko": "왼쪽 모두 선택",
+              "es": "Seleccionar todo a la izquierda"
+            }
+          },
+          {
+            "id": "select-right",
+            "tab": "timeline",
+            "keys": ["]"],
+            "title": {
+              "en": "Select all to the right",
+              "zh-CN": "向右全选",
+              "ja": "右側をすべて選択",
+              "ko": "오른쪽 모두 선택",
+              "es": "Seleccionar todo a la derecha"
+            }
+          },
+          {
+            "id": "nudge-back",
+            "tab": "timeline",
+            "keys": ["alt+ArrowLeft"],
+            "premiere": {"mac": ["mod+ArrowLeft"], "other": ["alt+ArrowLeft"]},
+            "fcp": [","],
+            "title": {
+              "en": "Move clips 1 frame left",
+              "zh-CN": "片段左移一帧",
+              "ja": "クリップを 1 フレーム左へ",
+              "ko": "클립을 1프레임 왼쪽으로",
+              "es": "Mover clips 1 fotograma a la izquierda"
+            }
+          },
+          {
+            "id": "nudge-forward",
+            "tab": "timeline",
+            "keys": ["alt+ArrowRight"],
+            "premiere": {"mac": ["mod+ArrowRight"], "other": ["alt+ArrowRight"]},
+            "fcp": ["."],
+            "title": {
+              "en": "Move clips 1 frame right",
+              "zh-CN": "片段右移一帧",
+              "ja": "クリップを 1 フレーム右へ",
+              "ko": "클립을 1프레임 오른쪽으로",
+              "es": "Mover clips 1 fotograma a la derecha"
+            }
+          },
+          {
+            "id": "overwrite-track-down",
+            "tab": "timeline",
+            "keys": ["alt+ArrowDown"],
+            "title": {
+              "en": "Move clips down and overwrite",
+              "zh-CN": "下移片段并覆盖",
+              "ja": "クリップを下に移動して上書き",
+              "ko": "클립을 아래로 이동하고 덮어쓰기",
+              "es": "Bajar clips y sobrescribir"
+            }
+          },
+          {
+            "id": "overwrite-track-up",
+            "tab": "timeline",
+            "keys": ["alt+ArrowUp"],
+            "title": {
+              "en": "Move clips up and overwrite",
+              "zh-CN": "上移片段并覆盖",
+              "ja": "クリップを上に移動して上書き",
+              "ko": "클립을 위로 이동하고 덮어쓰기",
+              "es": "Subir clips y sobrescribir"
+            }
+          },
+          {
+            "id": "toggle-magnet",
+            "tab": "timeline",
+            "keys": ["p", "shift+n"],
+            "title": {
+              "en": "Main track magnet on / off",
+              "zh-CN": "主轨磁吸开关",
+              "ja": "メイントラックのマグネットのオン / オフ",
+              "ko": "메인 트랙 자석 켜기 / 끄기",
+              "es": "Activar / desactivar el imán de la pista principal"
+            }
+          },
+          {
+            "id": "toggle-snap",
+            "tab": "timeline",
+            "keys": ["n"],
+            "premiere": ["s"],
+            "fcp": ["n"],
+            "title": {
+              "en": "Snapping on / off",
+              "zh-CN": "吸附开关",
+              "ja": "スナップのオン / オフ",
+              "ko": "스냅 켜기 / 끄기",
+              "es": "Activar / desactivar el ajuste"
+            }
+          },
+          {
+            "id": "toggle-linkage",
+            "tab": "timeline",
+            "keys": ["shift+`"],
+            "title": {
+              "en": "Linkage on / off",
+              "zh-CN": "联动开关",
+              "ja": "連動のオン / オフ",
+              "ko": "연동 켜기 / 끄기",
+              "es": "Activar / desactivar la vinculación"
+            }
+          },
+          {
+            "id": "toggle-skimming",
+            "tab": "timeline",
+            "keys": ["s", "shift+s"],
+            "title": {
+              "en": "Mouse preview",
+              "zh-CN": "鼠标预览",
+              "ja": "マウスプレビュー",
+              "ko": "마우스 미리보기",
+              "es": "Vista previa al pasar el cursor"
+            }
+          },
+          {
+            "id": "zoom-in",
+            "tab": "timeline",
+            "keys": ["+", "=", "mod++", "mod+="],
+            "premiere": ["=", "+"],
+            "fcp": ["mod++", "mod+=", "+", "="],
+            "title": {
+              "en": "Zoom in",
+              "zh-CN": "时间轴放大",
+              "ja": "ズームイン",
+              "ko": "확대",
+              "es": "Acercar"
+            }
+          },
+          {
+            "id": "zoom-out",
+            "tab": "timeline",
+            "keys": ["-", "mod+-"],
+            "premiere": ["-"],
+            "fcp": ["mod+-", "-"],
+            "title": {
+              "en": "Zoom out",
+              "zh-CN": "时间轴缩小",
+              "ja": "ズームアウト",
+              "ko": "축소",
+              "es": "Alejar"
+            }
+          },
+          {
+            "id": "zoom-reset",
+            "tab": "timeline",
+            "keys": ["mod+0"],
+            "title": {
+              "en": "Reset zoom",
+              "zh-CN": "重置缩放",
+              "ja": "ズームをリセット",
+              "ko": "확대/축소 초기화",
+              "es": "Restablecer zoom"
+            }
+          },
+          {
+            "id": "zoom-fit",
+            "tab": "timeline",
+            "keys": ["shift+z"],
+            "premiere": ["\\"],
+            "fcp": ["shift+z"],
+            "title": {
+              "en": "Zoom to fit",
+              "zh-CN": "缩放到整片",
+              "ja": "全体が収まるようにズーム",
+              "ko": "전체가 보이게 확대/축소",
+              "es": "Ajustar el zoom a toda la película"
+            }
+          },
+          {
+            "id": "add-marker",
+            "tab": "timeline",
+            "keys": ["m"],
+            "premiere": ["m"],
+            "fcp": ["m"],
+            "title": {
+              "en": "Add marker",
+              "zh-CN": "添加标记",
+              "ja": "マーカーを追加",
+              "ko": "마커 추가",
+              "es": "Añadir marcador"
+            }
+          },
+          {
+            "id": "next-marker",
+            "tab": "timeline",
+            "keys": ["shift+m"],
+            "premiere": ["shift+m"],
+            "fcp": ["ctrl+'"],
+            "title": {
+              "en": "Next marker",
+              "zh-CN": "下一个标记",
+              "ja": "次のマーカー",
+              "ko": "다음 마커",
+              "es": "Marcador siguiente"
+            }
+          },
+          {
+            "id": "prev-marker",
+            "tab": "timeline",
+            "keys": ["alt+m", "alt+shift+m"],
+            "premiere": ["mod+shift+m"],
+            "fcp": ["ctrl+;"],
+            "title": {
+              "en": "Previous marker",
+              "zh-CN": "上一个标记",
+              "ja": "前のマーカー",
+              "ko": "이전 마커",
+              "es": "Marcador anterior"
+            }
+          },
+          {
+            "id": "speed",
+            "tab": "timeline",
+            "keys": ["mod+r"],
+            "premiere": ["mod+r"],
+            "fcp": ["mod+r"],
+            "title": {
+              "en": "Speed: the clips selected, or the whole film",
+              "zh-CN": "变速：所选片段，或整片",
+              "ja": "速度：選択したクリップ、またはフィルム全体",
+              "ko": "속도: 선택한 클립 또는 필름 전체",
+              "es": "Velocidad: los clips seleccionados o toda la película"
+            }
+          },
+          {
+            "id": "detach-audio",
+            "tab": "timeline",
+            "keys": ["ctrl+shift+s"],
+            "fcp": ["ctrl+shift+s"],
+            "title": {
+              "en": "Detach audio",
+              "zh-CN": "分离音频",
+              "ja": "オーディオを分離",
+              "ko": "오디오 분리",
+              "es": "Separar audio"
+            }
+          },
+          {
+            "id": "toggle-clip",
+            "tab": "timeline",
+            "keys": ["shift+e"],
+            "title": {
+              "en": "Disable / enable selected clips",
+              "zh-CN": "禁用 / 启用选中的素材",
+              "ja": "選択クリップの有効・無効を切り替え",
+              "ko": "선택한 클립 활성화 / 비활성화",
+              "es": "Desactivar / activar los clips seleccionados"
+            }
+          },
+          {
+            "id": "compound",
+            "tab": "timeline",
+            "keys": ["alt+g"],
+            "fcp": ["alt+g"],
+            "title": {
+              "en": "New compound clip",
+              "zh-CN": "新建复合片段",
+              "ja": "複合クリップを作成",
+              "ko": "복합 클립 만들기",
+              "es": "Nuevo clip compuesto"
+            }
+          },
+          {
+            "id": "uncompound",
+            "tab": "timeline",
+            "keys": ["alt+shift+g"],
+            "fcp": ["mod+shift+g"],
+            "title": {
+              "en": "Break apart compound clip",
+              "zh-CN": "解除复合片段",
+              "ja": "複合クリップを解除",
+              "ko": "복합 클립 해제",
+              "es": "Separar clip compuesto"
+            }
+          },
+          {
+            "id": "preview-fullscreen",
+            "tab": "player",
+            "keys": ["`"],
+            "title": {
+              "en": "Preview full screen",
+              "zh-CN": "预览全屏",
+              "ja": "プレビューを全画面表示",
+              "ko": "미리보기 전체 화면",
+              "es": "Vista previa a pantalla completa"
+            }
+          },
+          {
+            "id": "compare-grades",
+            "tab": "player",
+            "keys": ["shift+d"],
+            "title": {
+              "en": "Before / after color",
+              "zh-CN": "对比调色前后",
+              "ja": "カラー補正の前後を比較",
+              "ko": "색보정 전후 비교",
+              "es": "Antes / después del color"
+            }
+          },
+          {
+            "id": "play-pause",
+            "tab": "player",
+            "keys": ["Space"],
+            "premiere": ["Space"],
+            "fcp": ["Space"],
+            "title": {
+              "en": "Play / pause",
+              "zh-CN": "播放 / 暂停",
+              "ja": "再生 / 一時停止",
+              "ko": "재생 / 일시 정지",
+              "es": "Reproducir / pausar"
+            }
+          },
+          {
+            "id": "play-range",
+            "tab": "player",
+            "keys": ["shift+Space"],
+            "premiere": {"mac": ["alt+k"], "other": ["mod+shift+Space"]},
+            "fcp": ["/"],
+            "title": {
+              "en": "Play in to out",
+              "zh-CN": "从入点播放到出点",
+              "ja": "イン点からアウト点まで再生",
+              "ko": "시작점에서 끝점까지 재생",
+              "es": "Reproducir de entrada a salida"
+            }
+          },
+          {
+            "id": "loop",
+            "tab": "player",
+            "keys": ["shift+l"],
+            "fcp": ["mod+l"],
+            "title": {
+              "en": "Loop playback",
+              "zh-CN": "循环播放",
+              "ja": "ループ再生",
+              "ko": "반복 재생",
+              "es": "Reproducción en bucle"
+            }
+          },
+          {
+            "id": "shuttle-back",
+            "tab": "player",
+            "keys": ["j"],
+            "premiere": ["j"],
+            "fcp": ["j"],
+            "title": {
+              "en": "Play backward",
+              "zh-CN": "倒放",
+              "ja": "逆再生",
+              "ko": "역재생",
+              "es": "Reproducir hacia atrás"
+            }
+          },
+          {
+            "id": "shuttle-stop",
+            "tab": "player",
+            "keys": ["k"],
+            "premiere": ["k"],
+            "fcp": ["k"],
+            "title": {
+              "en": "Stop",
+              "zh-CN": "停止",
+              "ja": "停止",
+              "ko": "정지",
+              "es": "Detener"
+            }
+          },
+          {
+            "id": "shuttle-forward",
+            "tab": "player",
+            "keys": ["l"],
+            "premiere": ["l"],
+            "fcp": ["l"],
+            "title": {
+              "en": "Play forward",
+              "zh-CN": "正放",
+              "ja": "再生",
+              "ko": "재생",
+              "es": "Reproducir hacia delante"
+            }
+          },
+          {
+            "id": "frame-back",
+            "tab": "player",
+            "keys": ["ArrowLeft"],
+            "premiere": ["ArrowLeft"],
+            "fcp": ["ArrowLeft"],
+            "title": {
+              "en": "Back 1 frame",
+              "zh-CN": "后退一帧",
+              "ja": "1 フレーム戻る",
+              "ko": "1프레임 뒤로",
+              "es": "Retroceder 1 fotograma"
+            }
+          },
+          {
+            "id": "frame-forward",
+            "tab": "player",
+            "keys": ["ArrowRight"],
+            "premiere": ["ArrowRight"],
+            "fcp": ["ArrowRight"],
+            "title": {
+              "en": "Forward 1 frame",
+              "zh-CN": "前进一帧",
+              "ja": "1 フレーム進む",
+              "ko": "1프레임 앞으로",
+              "es": "Avanzar 1 fotograma"
+            }
+          },
+          {
+            "id": "jump-back",
+            "tab": "player",
+            "keys": ["shift+ArrowLeft"],
+            "premiere": ["shift+ArrowLeft"],
+            "fcp": ["shift+ArrowLeft"],
+            "title": {
+              "en": "Back 10 frames",
+              "zh-CN": "后退 10 帧",
+              "ja": "10 フレーム戻る",
+              "ko": "10프레임 뒤로",
+              "es": "Retroceder 10 fotogramas"
+            }
+          },
+          {
+            "id": "jump-forward",
+            "tab": "player",
+            "keys": ["shift+ArrowRight"],
+            "premiere": ["shift+ArrowRight"],
+            "fcp": ["shift+ArrowRight"],
+            "title": {
+              "en": "Forward 10 frames",
+              "zh-CN": "前进 10 帧",
+              "ja": "10 フレーム進む",
+              "ko": "10프레임 앞으로",
+              "es": "Avanzar 10 fotogramas"
+            }
+          },
+          {
+            "id": "prev-cut",
+            "tab": "player",
+            "keys": ["ArrowUp"],
+            "premiere": ["ArrowUp"],
+            "fcp": ["ArrowUp", ";"],
+            "title": {
+              "en": "Previous cut",
+              "zh-CN": "上一个剪切点",
+              "ja": "前のカット",
+              "ko": "이전 컷",
+              "es": "Corte anterior"
+            }
+          },
+          {
+            "id": "next-cut",
+            "tab": "player",
+            "keys": ["ArrowDown"],
+            "premiere": ["ArrowDown"],
+            "fcp": ["ArrowDown", "'"],
+            "title": {
+              "en": "Next cut",
+              "zh-CN": "下一个剪切点",
+              "ja": "次のカット",
+              "ko": "다음 컷",
+              "es": "Corte siguiente"
+            }
+          },
+          {
+            "id": "start",
+            "tab": "player",
+            "keys": ["Home"],
+            "premiere": ["Home"],
+            "fcp": ["Home"],
+            "title": {
+              "en": "Go to start",
+              "zh-CN": "跳到开头",
+              "ja": "先頭へ移動",
+              "ko": "처음으로 이동",
+              "es": "Ir al inicio"
+            }
+          },
+          {
+            "id": "end",
+            "tab": "player",
+            "keys": ["End"],
+            "premiere": ["End"],
+            "fcp": ["End"],
+            "title": {
+              "en": "Go to end",
+              "zh-CN": "跳到结尾",
+              "ja": "末尾へ移動",
+              "ko": "끝으로 이동",
+              "es": "Ir al final"
+            }
+          },
+          {
+            "id": "mark-in",
+            "tab": "player",
+            "keys": ["i"],
+            "premiere": ["i"],
+            "fcp": ["i"],
+            "title": {
+              "en": "Mark in",
+              "zh-CN": "设入点",
+              "ja": "イン点を設定",
+              "ko": "시작점 지정",
+              "es": "Marcar entrada"
+            }
+          },
+          {
+            "id": "mark-out",
+            "tab": "player",
+            "keys": ["o"],
+            "premiere": ["o"],
+            "fcp": ["o"],
+            "title": {
+              "en": "Mark out",
+              "zh-CN": "设出点",
+              "ja": "アウト点を設定",
+              "ko": "끝점 지정",
+              "es": "Marcar salida"
+            }
+          },
+          {
+            "id": "clear-range",
+            "tab": "player",
+            "keys": ["x", "alt+x"],
+            "premiere": {"mac": ["alt+x"], "other": ["mod+shift+x"]},
+            "fcp": ["alt+x"],
+            "title": {
+              "en": "Clear in and out",
+              "zh-CN": "清除入点和出点",
+              "ja": "イン点とアウト点を消去",
+              "ko": "시작점과 끝점 지우기",
+              "es": "Borrar entrada y salida"
+            }
+          },
+          {
+            "id": "range-clip",
+            "tab": "player",
+            "keys": ["shift+x"],
+            "premiere": ["/"],
+            "fcp": ["x"],
+            "title": {
+              "en": "Mark selected clips",
+              "zh-CN": "以选中片段设入点和出点",
+              "ja": "選んだクリップにイン点とアウト点を設定",
+              "ko": "선택한 클립으로 시작점과 끝점 설정",
+              "es": "Marcar los clips seleccionados"
+            }
+          },
+          {
+            "id": "go-in",
+            "tab": "player",
+            "keys": ["shift+i"],
+            "premiere": ["shift+i"],
+            "fcp": ["shift+i"],
+            "title": {
+              "en": "Go to in",
+              "zh-CN": "跳到入点",
+              "ja": "イン点へ移動",
+              "ko": "시작점으로 이동",
+              "es": "Ir a la entrada"
+            }
+          },
+          {
+            "id": "go-out",
+            "tab": "player",
+            "keys": ["shift+o"],
+            "premiere": ["shift+o"],
+            "fcp": ["shift+o"],
+            "title": {
+              "en": "Go to out",
+              "zh-CN": "跳到出点",
+              "ja": "アウト点へ移動",
+              "ko": "끝점으로 이동",
+              "es": "Ir a la salida"
+            }
+          },
+          {
+            "id": "insert-source",
+            "tab": "player",
+            "keys": [","],
+            "premiere": [","],
+            "fcp": ["w"],
+            "title": {
+              "en": "Insert from source viewer",
+              "zh-CN": "从素材预览插入",
+              "ja": "ソースビューアから挿入",
+              "ko": "소스 뷰어에서 삽입",
+              "es": "Insertar desde el visor de origen"
+            }
+          },
+          {
+            "id": "overwrite-source",
+            "tab": "player",
+            "keys": ["."],
+            "premiere": ["."],
+            "fcp": ["d"],
+            "title": {
+              "en": "Overwrite from source viewer",
+              "zh-CN": "从素材预览覆盖",
+              "ja": "ソースビューアから上書き",
+              "ko": "소스 뷰어에서 덮어쓰기",
+              "es": "Sobrescribir desde el visor de origen"
+            }
+          },
+          {
+            "id": "undo",
+            "tab": "basic",
+            "keys": ["mod+z"],
+            "premiere": ["mod+z"],
+            "fcp": ["mod+z"],
+            "title": {
+              "en": "Undo",
+              "zh-CN": "撤销",
+              "ja": "取り消す",
+              "ko": "실행 취소",
+              "es": "Deshacer"
+            }
+          },
+          {
+            "id": "redo",
+            "tab": "basic",
+            "keys": ["mod+shift+z"],
+            "premiere": ["mod+shift+z"],
+            "fcp": ["mod+shift+z"],
+            "title": {
+              "en": "Redo",
+              "zh-CN": "重做",
+              "ja": "やり直す",
+              "ko": "다시 실행",
+              "es": "Rehacer"
+            }
+          },
+          {
+            "id": "cut",
+            "tab": "basic",
+            "keys": ["mod+x"],
+            "premiere": ["mod+x"],
+            "fcp": ["mod+x"],
+            "title": {
+              "en": "Cut",
+              "zh-CN": "剪切",
+              "ja": "カット",
+              "ko": "잘라내기",
+              "es": "Cortar"
+            }
+          },
+          {
+            "id": "copy",
+            "tab": "basic",
+            "keys": ["mod+c"],
+            "premiere": ["mod+c"],
+            "fcp": ["mod+c"],
+            "title": {
+              "en": "Copy",
+              "zh-CN": "复制",
+              "ja": "コピー",
+              "ko": "복사",
+              "es": "Copiar"
+            }
+          },
+          {
+            "id": "paste",
+            "tab": "basic",
+            "keys": ["mod+v"],
+            "premiere": ["mod+v"],
+            "fcp": ["mod+v"],
+            "title": {
+              "en": "Paste at playhead",
+              "zh-CN": "在播放头处粘贴",
+              "ja": "再生ヘッドにペースト",
+              "ko": "재생 헤드에 붙여넣기",
+              "es": "Pegar en el cabezal"
+            }
+          },
+          {
+            "id": "duplicate",
+            "tab": "basic",
+            "keys": ["mod+d"],
+            "premiere": ["mod+shift+/"],
+            "fcp": ["mod+d"],
+            "title": {
+              "en": "Duplicate",
+              "zh-CN": "创建副本",
+              "ja": "複製",
+              "ko": "복제",
+              "es": "Duplicar"
+            }
+          },
+          {
+            "id": "remove",
+            "tab": "basic",
+            "keys": ["Backspace", "Delete"],
+            "premiere": ["Backspace", "Delete"],
+            "fcp": ["shift+Backspace", "shift+Delete"],
+            "title": {
+              "en": "Delete",
+              "zh-CN": "删除",
+              "ja": "削除",
+              "ko": "삭제",
+              "es": "Eliminar"
+            }
+          },
+          {
+            "id": "ripple-delete",
+            "tab": "basic",
+            "keys": ["shift+Backspace", "shift+Delete"],
+            "premiere": ["shift+Delete", "alt+Backspace"],
+            "fcp": ["Backspace", "Delete"],
+            "title": {
+              "en": "Ripple delete",
+              "zh-CN": "波纹删除",
+              "ja": "リップル削除",
+              "ko": "리플 삭제",
+              "es": "Eliminar con desplazamiento"
+            }
+          },
+          {
+            "id": "select-all",
+            "tab": "basic",
+            "keys": ["mod+a"],
+            "premiere": ["mod+a"],
+            "fcp": ["mod+a"],
+            "title": {
+              "en": "Select all",
+              "zh-CN": "全选",
+              "ja": "すべて選択",
+              "ko": "모두 선택",
+              "es": "Seleccionar todo"
+            }
+          },
+          {
+            "id": "copy-attrs",
+            "tab": "basic",
+            "keys": ["mod+shift+c"],
+            "title": {
+              "en": "Copy attributes",
+              "zh-CN": "复制属性",
+              "ja": "属性をコピー",
+              "ko": "속성 복사",
+              "es": "Copiar atributos"
+            }
+          },
+          {
+            "id": "paste-attrs",
+            "tab": "basic",
+            "keys": ["mod+shift+v"],
+            "premiere": ["mod+alt+v"],
+            "fcp": ["mod+shift+v"],
+            "title": {
+              "en": "Paste attributes",
+              "zh-CN": "粘贴属性",
+              "ja": "属性をペースト",
+              "ko": "속성 붙여넣기",
+              "es": "Pegar atributos"
+            }
+          },
+          {
+            "id": "export",
+            "tab": "other",
+            "keys": ["mod+m"],
+            "title": {
+              "en": "Open export",
+              "zh-CN": "打开导出",
+              "ja": "書き出しを開く",
+              "ko": "내보내기 열기",
+              "es": "Abrir exportación"
+            }
+          },
+          {
+            "id": "refer",
+            "tab": "other",
+            "keys": ["mod+l"],
+            "title": {
+              "en": "Add to chat",
+              "zh-CN": "添加到对话",
+              "ja": "チャットに追加",
+              "ko": "채팅에 추가",
+              "es": "Añadir al chat"
+            }
+          }
+        ],
+        "fixed": [
+          {
+            "id": "shuttle-hold",
+            "tab": "other",
+            "held": [["shuttle-stop", "shuttle-back"], ["shuttle-stop", "shuttle-forward"]],
+            "title": {
+              "en": "Step one frame back / forward (hold stop)",
+              "zh-CN": "后退 / 前进一帧（按住停止键）",
+              "ja": "1 フレーム戻る / 進む（停止キーを押したまま）",
+              "ko": "1프레임 뒤로 / 앞으로 (정지 키를 누른 채)",
+              "es": "Retroceder / avanzar un fotograma (mantén la tecla de detener)"
+            }
+          },
+          {
+            "id": "deselect",
+            "tab": "other",
+            "keys": ["Escape"],
+            "title": {
+              "en": "Deselect",
+              "zh-CN": "取消选择",
+              "ja": "選択解除",
+              "ko": "선택 해제",
+              "es": "Deseleccionar"
+            }
+          },
+          {
+            "id": "add-media",
+            "tab": "other",
+            "keys": ["Enter"],
+            "title": {
+              "en": "Add the media picked to the timeline",
+              "zh-CN": "把选中的素材加到时间线",
+              "ja": "選択したメディアをタイムラインに追加",
+              "ko": "선택한 미디어를 타임라인에 추가",
+              "es": "Añadir el medio elegido a la línea de tiempo"
+            }
+          },
+          {
+            "id": "split-mode-all",
+            "tab": "other",
+            "keys": ["shift+"],
+            "title": {
+              "en": "With the split tool, click with it held: every track is cut there",
+              "zh-CN": "分割工具下按住它点击：所有轨道都在这里切开",
+              "ja": "分割ツールで押しながらクリック：すべてのトラックをその位置で分割",
+              "ko": "분할 도구에서 누른 채 클릭: 모든 트랙을 그 자리에서 분할",
+              "es": "Con la herramienta de corte, haz clic con ella pulsada: se cortan todas las pistas ahí"
+            }
+          },
+          {
+            "id": "edit-mode-swap",
+            "tab": "other",
+            "keys": ["alt+"],
+            "title": {
+              "en": "Hold while dropping a clip: it goes in between and what follows moves along",
+              "zh-CN": "放下片段时按住：插到中间，后面的片段跟着后移",
+              "ja": "クリップを置くときに押す：間に挿入し、後ろのクリップを送る",
+              "ko": "클립을 놓을 때 누르기: 사이에 끼워 넣고 뒤 클립을 밀어냄",
+              "es": "Mantén al soltar un clip: se intercala y lo que sigue se desplaza"
+            }
+          },
+          {
+            "id": "copy-drag",
+            "tab": "other",
+            "keys": ["alt+"],
+            "title": {
+              "en": "Drag a clip with it held: a copy goes where you let go, the clip stays",
+              "zh-CN": "按住它拖动片段：在松手处复制一份，原片段不动",
+              "ja": "押しながらクリップをドラッグ：離した位置にコピー、元のクリップはそのまま",
+              "ko": "누른 채 클립 드래그: 놓은 자리에 복사본, 원래 클립은 그대로",
+              "es": "Arrastra un clip con ella pulsada: una copia va donde lo sueltas y el clip se queda"
+            }
+          },
+          {
+            "id": "nudge",
+            "tab": "other",
+            "keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+            "title": {
+              "en": "Move selected element 1 px",
+              "zh-CN": "将所选元素移动 1 px",
+              "ja": "選択した要素を 1 px 移動",
+              "ko": "선택한 요소를 1px 이동",
+              "es": "Mover el elemento seleccionado 1 px"
+            }
+          },
+          {
+            "id": "nudge-fast",
+            "tab": "other",
+            "keys": ["shift+ArrowUp", "shift+ArrowDown", "shift+ArrowLeft", "shift+ArrowRight"],
+            "title": {
+              "en": "Move selected element 10 px",
+              "zh-CN": "将所选元素移动 10 px",
+              "ja": "選択した要素を 10 px 移動",
+              "ko": "선택한 요소를 10px 이동",
+              "es": "Mover el elemento seleccionado 10 px"
+            }
+          },
+          {
+            "id": "edit-text",
+            "tab": "other",
+            "keys": ["Enter"],
+            "title": {
+              "en": "Edit selected text",
+              "zh-CN": "编辑所选文字",
+              "ja": "選択したテキストを編集",
+              "ko": "선택한 텍스트 편집",
+              "es": "Editar el texto seleccionado"
+            }
+          },
+          {
+            "id": "commit-text",
+            "tab": "other",
+            "keys": ["mod+Enter"],
+            "title": {
+              "en": "Apply text edit",
+              "zh-CN": "应用文字编辑",
+              "ja": "テキストの編集を確定",
+              "ko": "텍스트 편집 적용",
+              "es": "Aplicar la edición de texto"
+            }
+          },
+          {
+            "id": "cancel-text",
+            "tab": "other",
+            "keys": ["Escape"],
+            "title": {
+              "en": "Cancel text edit / deselect",
+              "zh-CN": "取消文字编辑 / 取消选择",
+              "ja": "テキストの編集をキャンセル / 選択解除",
+              "ko": "텍스트 편집 취소 / 선택 해제",
+              "es": "Cancelar la edición de texto / deseleccionar"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

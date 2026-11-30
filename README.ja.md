@@ -56,7 +56,7 @@ OpenFilm は、どんなコーディングエージェントも動画エージ�
 
 ### インストール
 
-**デスクトップ版。** [macOS 版または Windows 版をダウンロード](https://github.com/openfilm/openfilm/releases/latest)。必要なものは内蔵エージェントまですべて同梱。Claude Code や Codex をすでに使っているなら、そのまま組み合わせて使えます。
+**デスクトップ版。** [macOS 版または Windows 版をダウンロード](https://openfilm.dev/)。必要なものは内蔵エージェントまですべて同梱。Claude Code や Codex をすでに使っているなら、そのまま組み合わせて使えます。
 
 **手持ちのコーディングエージェント。** スキルを追加して（Node 22.2+ と ffmpeg が必要）、動画を頼みましょう。
 
@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **アセット**は、音楽、効果音、トランジション、エフェクト、テキストスタイル、ステッカー、テンプレートです。
 - **サンプル**は、学んだりリミックスしたりできる完成済みのプロジェクトです。
 
-どれもただのフォルダです。OpenFilm のコミュニティウィンドウから追加するか、自分で作りましょう。[プラグインを作る](packages/openfilm/plugins/README.md)、[スキルを書く](https://github.com/openfilm/community/blob/main/SPEC.md)、[アセットを共有する](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md)、または完成した動画をサンプルとして共有し、[openfilm/community](https://github.com/openfilm/community) に登録します。
+どれもただのフォルダです。OpenFilm のコミュニティウィンドウから追加するか、自分で作りましょう。[プラグインを作る](plugins/README.md)、[スキルを書く](https://openfilm.dev/docs/community/skills/)、[アセットを共有する](https://openfilm.dev/docs/community/)、または完成した動画をサンプルとして共有し、[OpenFilm コミュニティ](https://openfilm.dev/community/) に登録します。
 
 ### 仕組み
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**あなたの変更は消えません。** テキスト、色、位置、サイズなど、ショットの中を手で変更すると、OpenFilm はそれをページのコードではなくクリップの `overrides` に保存します。エージェントがページを書き直しても、あなたの変更はそのまま適用されます。形式の全容は [SPEC.md](packages/openfilm/SPEC.md) にあります。
+**あなたの変更は消えません。** テキスト、色、位置、サイズなど、ショットの中を手で変更すると、OpenFilm はそれをページのコードではなくクリップの `overrides` に保存します。エージェントがページを書き直しても、あなたの変更はそのまま適用されます。形式の全容は [SPEC.md](plugins/film/SPEC.md) にあります。
 
 ### コントリビュート
 

@@ -272,6 +272,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
   /* Finished (not live, not still running): the changes card and footer go below */
   const settled = !live && entry.status !== 'active';
   const running = entry.status === 'active';
+  /* an earlier turn's changes undone from its file list (App: asked on the composer first) */
+  const revert = React.useContext(TurnRevertContext);
   // Leave the latest reply in place when it finishes. Older turns open with their process folded.
   const watched = React.useRef(live);
   if (live || running) watched.current = true;
@@ -337,7 +339,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
       ) : (
       <div className="group/ask flex min-w-0 flex-col gap-1">
       <div className="flex justify-end">
-        <div className="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--chat-message-bg,var(--bg-field))] px-3 py-2">
+        <div className="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--chat-message-bg)] px-3 py-2">
           {/* files brought in are pills in the sentence, with their thumbnails; a message from before that shows
               them in a row of their own */}
           {entry.attachments.length > 0 && !pillPictures && <TurnAttachments items={entry.attachments} />}
@@ -387,7 +389,10 @@ const ConversationTurn = React.memo(function ConversationTurn({
 
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
-      {settled && showChanges && entry.fileChanges?.length ? <FileChangesList changes={entry.fileChanges} /> : null}
+      {settled && showChanges && entry.fileChanges?.length ? (
+        <FileChangesList changes={entry.fileChanges} undone={entry.changesUndone === true}
+          onUndo={!isLast && !running && entry.undoable && revert ? () => revert(entry) : undefined} />
+      ) : null}
 
       <TurnFooter entry={entry} items={items} running={running} last={isLast} />
       </div>
@@ -690,6 +695,12 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
  * message back in the composer); none while one runs.
  */
 export const TurnUndoContext = React.createContext<((entry: ProjectVersion) => void) | null>(null);
+
+/**
+ * The conversation's way to undo what an earlier turn changed in the files, the turn kept (App: asked on the composer,
+ * then taken back by Studio, what changed since kept); none while one runs.
+ */
+export const TurnRevertContext = React.createContext<((entry: ProjectVersion) => void) | null>(null);
 
 /** At the footer's end: undo this turn, once confirmed on the composer. */
 function UndoButton({ entry }: { entry: ProjectVersion }) {

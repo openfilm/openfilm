@@ -65,11 +65,12 @@ OpenFilm you have installed; its projects are in the library every OpenFilm shar
 when `studio/ui` changes (reload the page), and restarts Studio when `studio/server` or `src` change. Ctrl+C stops it.
 
 `pnpm --filter openfilm test` runs its tests and `pnpm --filter openfilm typecheck` checks the server's and the
-editor's types. One file, or one test in it, from `packages/openfilm`:
+editor's types (and `pnpm --filter @openfilm/film typecheck` the film library's; its tests, in its own folder
+`plugins/film`, run with the package's). One file, or one test in it, from the repository's top:
 
 ```sh
-node --test src/film-doc.test.mjs
-node --test --test-name-pattern="split" studio/server/film.test.mjs
+node --test plugins/film/lib/film-doc.test.mjs
+node --test --test-name-pattern="split" plugins/film/server/film.test.mjs
 ```
 
 ### Trying a change with a coding agent
@@ -131,8 +132,9 @@ Each line in the changelog links its pull request and thanks its author.
 All the packages share one version. When changesets reach `main`, the release workflow opens a "Version packages"
 pull request that bumps it and writes the changelogs; merging it publishes `openfilm` to npm (with provenance, from CI
 only). Then a maintainer pushes the tag `v<version>`: the desktop workflow builds the app, signs and notarizes it, and
-makes a draft GitHub release with the installers. Publishing that release makes it the latest, which the website's
-download links and the apps' update checks follow.
+puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a maintainer publishes it to a channel
+(beta, or stable, possibly to a share of installs first); the website's download links and the apps' update checks
+follow what each channel names.
 
 ## Where to start
 
@@ -145,13 +147,13 @@ that you are taking it, and open one before starting a large change, so nobody d
 - **The system prompt** ([SYSTEM_PROMPT.md](packages/openfilm/SYSTEM_PROMPT.md)), what `openfilm` prints for agents,
   is a few lines: where the agent is, how to be with the person, and that skills say how each kind of work is done.
   It holds nothing of any one kind of work, not what a film is nor any command: OpenFilm's own skills
-  ([manual/](packages/openfilm/manual), and each plugin's in [plugins/](packages/openfilm/plugins)) hold that, each
+  ([manual/](packages/openfilm/manual), and each plugin's in [plugins/](plugins)) hold that, each
   with the commands it uses: how a film is made and seen (the one rule: the picture depends only on t), its media, its
   canvas. A new part of OpenFilm an agent works with gets a skill of its own there, never more words in the system
   prompt. No style advice or methods. If an agent gets
   something wrong, a word is added only when a skill was ambiguous; if a tool behaved oddly, the tool is fixed.
-- **The format** ([SPEC.md](packages/openfilm/SPEC.md)): a new attribute of `film.html` is read in one place,
-  [src/film-doc.mjs](packages/openfilm/src/film-doc.mjs), and described in the spec in the same pull request.
+- **The format** ([SPEC.md](plugins/film/SPEC.md)): a new attribute of `film.html` is read in one place,
+  [plugins/film/lib/film-doc.mjs](plugins/film/lib/film-doc.mjs), and described in the spec in the same pull request.
 - **No adapters.** Pages use the web as it is; libraries load from pinned public CDNs.
 
 ## Adding a media provider
@@ -179,22 +181,26 @@ key stays on the computer.
 
 ### What its pull request comes with
 
-A provider is one file in [studio/server/providers/](packages/openfilm/studio/server/providers/) that keeps the
-contract in `contract.mjs`, listed in `OWN` in `index.mjs`; [groq.mjs](packages/openfilm/studio/server/providers/groq.mjs)
-is a small one to start from. Its pull request comes with:
+A provider is a plugin of its own, a folder in [plugins/](plugins/): its code `<id>.mjs`, which keeps the contract in
+[contract.mjs](packages/openfilm/studio/server/providers/contract.mjs) and imports what services share as
+`openfilm/service` only; its `plugin.json`, whose `service` says what its code does (what it makes and with which
+models, where its key goes, its own pages: `node scripts/service-plugins.mjs --write` writes it from the code) and what
+people read of it (its name and what it is in five languages, its website); and its `package.json`. Studio runs every
+plugin that brings a service, in the order of their manifests. [plugins/groq/](plugins/groq/) is a small one to start
+from. Its pull request comes with:
 
-- **Tests against a fake service** on 127.0.0.1, as `groq.test.mjs` does: what is sent, what lands in the project, and
-  what the person is told when it fails. CI runs them with no key.
+- **Tests against a fake service** on 127.0.0.1, beside its code, as `groq.test.mjs` does: what is sent, what lands in
+  the project, and what the person is told when it fails. CI runs them with no key.
 - **What the real service did**, in the description: the commands you ran with your own key, what they printed, and
   a sample of what it made (an audio file, a picture). **Never a key**: not in the code, the tests, the description
   or a screenshot. We do not ask for one.
 - **Its mark** in [lib/provider-marks.ts](packages/openfilm/studio/ui/src/lib/provider-marks.ts), from
   [Lobe Icons](https://github.com/lobehub/lobe-icons) or [Simple Icons](https://simpleicons.org) (a test holds every
   provider to having one).
-- **Its pricing page**, as `pricingUrl` in its file: the service's own page, which Settings › Providers links as
+- **Its pricing page**, as `pricingUrl` in its code: the service's own page, which Settings › Providers links as
   "Pricing". No price words or numbers of ours: they change on the service's side.
-- **Every word it shows in Studio** in all five languages: en, zh-CN, ja, ko and es. A key in a format of its own
-  (a region with it, say) says so where it is pasted.
+- **Every word it shows in Studio** in all five languages: en, zh-CN, ja, ko and es, its name and what it is in its
+  plugin.json (`title`, `summary`). A key in a format of its own (a region with it, say) says so where it is pasted.
 - **A changeset**.
 
 Maintainers try a provider with their own key when they have one; otherwise it is merged on its tests and on what you

@@ -6,7 +6,7 @@
  * otherwise gone the moment it lands, so the same thing is paid for twice; with this, a file says how it came to be
  * and can be made again.
  *
- * Kept in the project, `.film/media-made.json`, by the file's fingerprint (src/media-fingerprint.mjs), so it stays
+ * Kept in the project, `.openfilm/media-made.json`, by the file's fingerprint (src/media-fingerprint.mjs), so it stays
  * with the file when it is renamed or moved, and is found for the same file in another project. Studio's own: the film
  * and its format know nothing of it. A file changed afterwards is another file, and says nothing.
  *
@@ -19,8 +19,8 @@ import { mkdir } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { fingerprint, isFingerprint } from '../../src/media-fingerprint.mjs';
 import { writeAtomic } from './atomic.mjs';
-import { readMade as readCanvasMade } from './canvas-history.mjs';
 import { cleanName, inProject } from './files.mjs';
+import { madeByPlugins } from './plugin-hooks.mjs';
 import { projectRecordFile, readRecord, scanProject } from './media-index.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 import { listProviders } from './providers/index.mjs';
@@ -35,7 +35,8 @@ import { isOutputName } from './providers/common.mjs';
  *   `path`: where it landed; `via`, `by`: the service's id and name; `args`: what was asked, less the name to give it
  *   and the files (`refs`); `ask`: the same for every file asked for with these words from these files;
  *   `credit`, `page`: whose it is and where it was found (something found on the web); `partial`: known only by
- *   what a canvas noted of it before there was this record (its words, who made it), so not all that was asked
+ *   what a plugin noted of it before there was this record (a canvas's node: its words, who made it), so not all that
+ *   was asked
  */
 
 /** The verbs whose files are made by a model; the rest that land files are found on the web. */
@@ -76,14 +77,15 @@ export function readMade(root) {
 }
 
 /**
- * What is known of the project's media, by fingerprint: the record, and for what a canvas made before there was one
- * (canvas-history.mjs: a path with its words, service and model), that much, while the file is still where it was
+ * What is known of the project's media, by fingerprint: the record, and for what a plugin made before there was one
+ * (its server code's `made`, plugin-hooks.mjs: a canvas's, a path with its words, service and model), that much, while
+ * the file is still where it was
  * made. `files`: the project's media record.
  * @param {string} root @param {import('./media-index.mjs').MediaRecord['files']} files
  */
 async function known(root, files) {
   const made = readMade(root);
-  const old = await readCanvasMade(root).catch(() => []);
+  const old = await madeByPlugins(root).catch(() => []);
   if (!old.length) return made;
   const all = { ...made };
   const names = new Map(listProviders().map((p) => [p.id, p.name]));
@@ -227,7 +229,7 @@ function shown(/** @type {Made['args']} */ args) {
  * @param {string} root @returns {Promise<Record<string, MadeView>>}
  */
 export async function madeView(root) {
-  if (!Object.keys(readMade(root)).length && !(await readCanvasMade(root).catch(() => [])).length) return {};
+  if (!Object.keys(readMade(root)).length && !(await madeByPlugins(root).catch(() => [])).length) return {};
   /* asked as the files change: the project's record is brought up to them first (a file renamed a moment ago is
      known under its new name), which reads only what changed */
   await scanProject(root).catch(() => {});

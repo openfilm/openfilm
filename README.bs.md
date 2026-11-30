@@ -56,7 +56,7 @@ Ti i agent radite na istom filmu, zajedno i uživo. Šta god agent promijeni, vi
 
 ### Instalacija
 
-**Desktop aplikacija.** [Preuzmi je za macOS ili Windows](https://github.com/openfilm/openfilm/releases/latest). Sve što ti treba dolazi uz nju, sve do ugrađenog agenta, a radi i sa Claude Code ili Codex ako ih već koristiš.
+**Desktop aplikacija.** [Preuzmi je za macOS ili Windows](https://openfilm.dev/). Sve što ti treba dolazi uz nju, sve do ugrađenog agenta, a radi i sa Claude Code ili Codex ako ih već koristiš.
 
 **Tvoj vlastiti agent za kodiranje.** Dodaj vještinu (potrebni su Node 22.2+ i ffmpeg), a onda zatraži film:
 
@@ -86,7 +86,7 @@ Zajednica je otvoreni standard za sve što možeš dodati u OpenFilm, i svako mo
 - **Materijali** su muzika, zvučni efekti, prijelazi, efekti, stilovi teksta, naljepnice i šabloni.
 - **Primjeri** su kompletni projekti iz kojih možeš učiti i koje možeš remiksovati.
 
-Svaki od njih je običan folder. Dodaj ga iz prozora Zajednica u aplikaciji OpenFilm ili napravi svoj: [napravi dodatak](packages/openfilm/plugins/README.md), [napiši vještinu](https://github.com/openfilm/community/blob/main/SPEC.md), [podijeli materijale](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) ili podijeli gotov film kao primjer, a onda ga navedi u [openfilm/community](https://github.com/openfilm/community).
+Svaki od njih je običan folder. Dodaj ga iz prozora Zajednica u aplikaciji OpenFilm ili napravi svoj: [napravi dodatak](plugins/README.md), [napiši vještinu](https://openfilm.dev/docs/community/skills/), [podijeli materijale](https://openfilm.dev/docs/community/) ili podijeli gotov film kao primjer, a onda ga navedi u [OpenFilm Zajednicu](https://openfilm.dev/community/).
 
 ### Kako radi
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Tvoje izmjene ostaju tvoje.** Kad nešto unutar kadra promijeniš ručno, recimo tekst, boju, poziciju ili veličinu, OpenFilm to sprema u `overrides` klipa, a ne u kod stranice. Agent može prepisati stranicu, a tvoje izmjene i dalje važe. Cijeli format je opisan u [SPEC.md](packages/openfilm/SPEC.md).
+**Tvoje izmjene ostaju tvoje.** Kad nešto unutar kadra promijeniš ručno, recimo tekst, boju, poziciju ili veličinu, OpenFilm to sprema u `overrides` klipa, a ne u kod stranice. Agent može prepisati stranicu, a tvoje izmjene i dalje važe. Cijeli format je opisan u [SPEC.md](plugins/film/SPEC.md).
 
 ### Doprinos
 

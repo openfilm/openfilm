@@ -1,0 +1,174 @@
+{
+  "assetDrawer": {
+    "captionsAddOne": "Or add a caption at the playhead",
+    "captionsAddOneOn": "Or add a caption to {track} at the playhead",
+    "captionsAutoOff": "The captions on {track} were changed by hand and no longer follow the cuts; make them again below.",
+    "captionsAutoOn": "Captions were made on {track} by themselves; they follow your cuts.",
+    "captionsConnect": "Connect a service",
+    "captionsFile": "Import subtitles",
+    "captionsFileDrop": "or drop an SRT or VTT file here",
+    "captionsFileGo": "Choose a file…",
+    "captionsFileOther": "Choose another…",
+    "captionsFileText": "An SRT or WebVTT file, on a new caption track at its own times. Dropped on the timeline, it starts where it lands.",
+    "captionsGo": "Make captions",
+    "captionsIntoNew": "new track",
+    "captionsIntoTrack": "updates {track}",
+    "captionsMakeWhat": "Make",
+    "captionsNoSpeech": "Nothing is said yet",
+    "captionsNoTranscriber": "Clips with no transcript need a transcription service; the rest are made captions without them.",
+    "captionsNoneWanting": "Nothing else to recognize.",
+    "captionsOriginal": "Captions",
+    "captionsPlanAnd": " and ",
+    "captionsPlanEnd": ".",
+    "captionsPlanLead": "This will ",
+    "captionsPlanNew": "add a new caption track",
+    "captionsPlanTranslate": "add a new {lang} caption track",
+    "captionsPlanUpdate": "make the captions on {track} again",
+    "captionsReady": "Has its words",
+    "captionsReadyNote": "Used as they are, nothing heard again (a voice made with its words has them).",
+    "captionsTranslateTo": "Language",
+    "captionsTranslated": "Translated into",
+    "captionsWanting": "To recognize",
+    "captionsWantingNote": "Only the ticked ones are transcribed first. You can also tick a clip at its top right on the timeline.",
+    "captionLook_outline": "Outline",
+    "captionLook_bar": "Bar",
+    "captionLook_bold": "Bold outline",
+    "captionLook_yellow": "Yellow",
+    "captionLook_clean": "Clean",
+    "captionLook_soft-box": "Soft box",
+    "captionLook_white-box": "White box",
+    "captionLook_yellow-box": "Yellow box",
+    "captionLook_news": "News",
+    "captionLook_variety": "Variety",
+    "captionLook_pink": "Pink",
+    "captionLook_blue-edge": "Blue edge",
+    "captionLook_gold": "Gold",
+    "captionLook_block": "Block",
+    "captionLook_neon": "Neon",
+    "captionLook_cinema": "Cinema",
+    "captionLook_type": "Typewriter",
+    "captionLook_thin": "Thin",
+    "shareFilmParts": {
+      "edit": {
+        "title": "The edit",
+        "note": "The film itself and every file it plays. Always shared."
+      },
+      "media": {
+        "title": "The rest of its media",
+        "note": "Files of the project the film does not use."
+      }
+    }
+  },
+  "captionTrack": {
+    "multiTrackHint": "Add more tracks for captions that appear together. Drag captions between tracks, and move them on the picture to arrange the lines.",
+    "savedLook": "Your preset",
+    "savedLookDrop": "Remove preset",
+    "stepNew": "New caption track"
+  },
+  "covers": {
+    "aiMade": "Made before (click to use)",
+    "aiOpen": "Open AI pictures",
+    "colorsNote": "Colors and gradients, for a cover designed from nothing.",
+    "localDrop": "or drop a picture here",
+    "localGo": "Choose a picture…",
+    "lookDefault": "Default",
+    "lookNone": "No look",
+    "lookNoneTip": "The picture alone, no look over it",
+    "lookTry": "Looks · rest the pointer on one to try it on the cover",
+    "makeNote": "Drawn with the picture service you connected, one at a time. No words are drawn into it: the title is text you can change later.",
+    "makingPicture": "Drawing…",
+    "noShots": "The film has no pictures yet.",
+    "shot": "Shot {n}",
+    "shotsNote": "A frame of each shot of the film; click to use it. For an exact frame, use the strip under the picture.",
+    "working": "Working…"
+  },
+  "exportTray": {
+    "cancelledAll": "The exports were cancelled",
+    "cancelledOne": "The export was cancelled",
+    "countCancelled": "{n} cancelled",
+    "countDone": "{n} finished",
+    "countFailed": "{n} failed",
+    "failedAll": "The exports failed",
+    "failedOne": "The export failed",
+    "finished": "Exports finished"
+  },
+  "player": {
+    "captionsTitle": "Subtitles (c)",
+    "exitFullscreenTitle": "Exit full screen (f)",
+    "muteTitle": "Mute (m)",
+    "seek": "Seek",
+    "settings": "Settings",
+    "speed": "Playback speed",
+    "speedNormal": "Normal",
+    "unmuteTitle": "Unmute (m)",
+    "volume": "Volume"
+  },
+  "project": {
+    "previewBrowser": "This page uses something your browser doesn't have. Films are drawn and exported with Chromium: open Studio in Chrome or Edge.",
+    "previewDetails": "Details",
+    "previewFailed": "Something in the film can't be shown at this moment.",
+    "previewPrevious": "Showing the last available version",
+    "previewStageMount": "Drawing the first frame"
+  },
+  "settings": {
+    "advanced": {
+      "fitPages": "Draw pages at the viewer’s size",
+      "fitPagesHint": "Canvas and 3D in web pages are drawn at the size the viewer shows them, which plays more smoothly and looks the same. Off: at the film’s full size. Exports always draw at full size.",
+      "renders": "Render what plays late",
+      "rendersHint": "A stretch the viewer can’t play at full speed is rendered in the background once the film stops, and plays smoothly from then on."
+    },
+    "developer": {
+      "playbackStats": "Show playback stats",
+      "playbackStatsHint": "While the film plays, the viewer’s corner shows how many of the film’s frames it draws a second, how many times a second the screen got no new frame, and whether a stretch plays from its render."
+    },
+    "playbackGroup": "Playback"
+  },
+  "textInspector": {
+    "none": "None"
+  },
+  "timeline": {
+    "captionsMaking": "Making captions…",
+    "subtitlesFailed": "Subtitles could not be made: {error}"
+  },
+  "versions": {
+    "mute": "Mute",
+    "pause": "Pause",
+    "play": "Play",
+    "previewFailed": "This version could not be previewed. Try again.",
+    "previewLoading": "Loading this version…",
+    "previewMissing": "{n} media files are missing from this version. The rest can still be previewed.",
+    "retry": "Try again",
+    "seek": "Playback position",
+    "unmute": "Unmute",
+    "videoPreview": "Version video preview"
+  },
+  "viewer": {
+    "pause": "Pause",
+    "play": "Play"
+  },
+  "references": {
+    "at": "At",
+    "box": "Box",
+    "clip": "Clip",
+    "clips": "Clips",
+    "file": "File",
+    "in": "In point",
+    "line": "Line",
+    "source": "Source",
+    "span": "Span",
+    "speed": "Speed",
+    "tag": "Element",
+    "title": {
+      "clip": "Clip",
+      "layer": "Layer",
+      "range": "Range",
+      "region": "Region of the picture",
+      "subtitle": "Subtitle",
+      "time": "Moment",
+      "track": "Track"
+    },
+    "track": "Track",
+    "language": "Language",
+    "words": "Words"
+  }
+}

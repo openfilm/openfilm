@@ -1,24 +1,21 @@
 // @ts-check
 /**
- * What changes in a project folder while someone watches it: film.html (`film`, with its new revision) or any other
- * file (`files`: a page, a picture, a sound). A write of someone else's is merged with the person's edits first
- * (person-edits.mjs), so the pages hear of the film and the files as they end up. One watcher per open project, shared
- * by every page showing it, closed when the last one leaves. Studio's own folders and the usual build and dependency
- * folders are not watched.
+ * What changes in a project folder while someone watches it: a file a plugin follows on its own (a Follow, plugin-hooks.mjs
+ * `watch`: `followed`, with its new revision) or any other file (`files`: a page, a
+ * picture, a sound). A write of someone else's is settled by the plugins first (the film library merges it with the
+ * person's edits), so the pages hear of what they show as it ends up. One watcher per open project, shared by every page
+ * showing it, closed when the last one leaves. Studio's own folders and the usual build and dependency folders are not
+ * watched.
  */
 import { readdirSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
-import { readProjectFilm, settleProjectFilm } from './film.mjs';
-import { settleFiles } from './person-edits.mjs';
-import { FILM_FILE } from '../../src/film-doc.mjs';
-import { projectMissing } from './project-presence.mjs';
 
-/* a dot folder is a tool's (Studio's own .film, .git…, a compound clip's film's own too, in parts/), and what builds
-   and packages make is not the film */
+/* a dot folder is a tool's (Studio's own .openfilm, .git…, a compound clip's film's own too, in parts/), and what builds
+   and packages make is not the project's work */
 const IGNORED = /(^|[/\\])(\.[^/\\]+|node_modules|dist|build)([/\\]|$)/;
 /** How long changes are gathered before one event: an agent writes a file in several chunks, and often several files. */
 const SETTLE_MS = 120;
-/** How long missing project files are rechecked before their pages are told (the project gone, or its film.html). */
+/** How long missing project files are rechecked before their pages are told (the project gone, or a file followed). */
 const GONE_RECHECK_MS = 400;
 /** A native watcher can miss an edit, a replacement, or the loss of its root. */
 const PRESENCE_MS = 1000;
@@ -32,121 +29,150 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
  * `ask` / `asked`: a question about spending for the person, and that it was answered; `notice`: something the person
  * is told, such as a provider with no balance left (get.mjs).
  * `history`: the version history changed (history.mjs); `moved`: its action changed the folder's files (a version
- * restored), so Studio's own state of the film is read again. `history-progress`: how far an action is, `op` which
+ * restored), so what Studio and its plugins keep of the project is read again. `history-progress`: how far an action is, `op` which
  * ('save', 'restore'…).
- * `project`: the project renamed, as it is now. `canvas`: an agent changed the canvas (canvas.mjs).
+ * `project`: the project renamed, as it is now. `restored`: files in Studio's folder put back (an agent's turn
+ * undone), which the folder's watch does not see: the workbenches that show them read them again.
  * `plugin`: what one of OpenFilm's own plugins told the pages, from its server code (plugin-servers.mjs).
- * @typedef {{ type: 'film', rev: string } | { type: 'files', paths?: string[], reconnected?: number, made?: boolean } | { type: 'history', moved?: boolean } | { type: 'export', job: object }
+ * @typedef {{ type: 'followed', file: string | null, rev?: string, missing?: true } | { type: 'files', paths?: string[], reconnected?: number, made?: boolean } | { type: 'history', moved?: boolean } | { type: 'export', job: object }
  *   | { type: 'history-progress', op: string, phase: string, done: number, total: number } | { type: 'project', project: object }
  *   | { type: 'ask', ask: object } | { type: 'asked', id: string } | { type: 'notice', notice: object }
- *   | { type: 'canvas', reset?: boolean } | { type: 'film-missing' } | { type: 'gone' }
+ *   | { type: 'restored', paths: string[] } | { type: 'gone' }
  *   | { type: 'plugin', plugin: string, data: unknown }} FolderEvent   `gone`: the project was deleted, or
- *   its folder is missing. `film-missing`: its folder is there but film.html is not (being written again, or lost): the
- *   project stays open, and its pages hear of the film (`film`) once it is back
+ *   its folder is missing. `followed`: a file a plugin follows (`file`, its path) changed, settled, with its revision;
+ *   `missing`, its folder is there but the file is not (being written again, or lost): the project stays open, and its
+ *   pages hear of the file once it is back. `file` null: any of them may have changed (the events were missed)
  */
 
 /**
- * Watch `root`; `send` gets each change once it settles. Returns `close`.
- * @param {string} root @param {(event: FolderEvent) => void} send
- * @param {{ watch?: typeof watchTree }} [options]
+ * A file at the top of a project that a plugin follows on its own (its server code's `watch`, plugin-hooks.mjs): its
+ * revision read as the watch starts (`read`), and on each change the change settled (`settle`: the film library merges
+ * a write of someone else's with the person's edits) and its pages told it with its revision (`followed`), once for
+ * each revision; while it is not there, its pages told so once (`missing`), and of it again once it is back, even the
+ * same.
+ * `files`: the project's other files someone else wrote, settled before its pages hear of them.
+ * @typedef {{
+ *   file: string,
+ *   read: (root: string) => Promise<{ rev: string }>,
+ *   settle: (root: string) => Promise<{ rev: string }>,
+ *   files?: (root: string, paths: string[] | null) => Promise<unknown>,
+ * }} Follow
  */
-export function watchFolder(root, send, { watch: watchFiles = watchTree } = {}) {
-  /** @type {Set<'film' | 'files'>} */
-  const pending = new Set();
+
+/**
+ * Watch `root`; `send` gets each change once it settles. `follows`: the files plugins follow on their own (Follow).
+ * Returns `close`.
+ * @param {string} root @param {(event: FolderEvent) => void} send
+ * @param {{ watch?: typeof watchTree, follows?: readonly Follow[] }} [options]
+ */
+export function watchFolder(root, send, { watch: watchFiles = watchTree, follows = [] } = {}) {
+  let pendingFiles = false;
   /** @type {Set<string> | null} null: some change could not say which file */
   let paths = new Set();
   let timer = /** @type {NodeJS.Timeout | null} */ (null);
-  let lastRev = '';
   let closed = false;
   let checking = false;
   let gone = false;
-  /* film.html missing from a folder still there, and said so */
-  let filmMissing = false;
-  const file = join(root, FILM_FILE);
-  const stamp = () => {
-    try {
-      const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
-      return stat?.isFile() ? `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : null;
-    } catch { return null; }
-  };
-  /* Poll only the timeline file's metadata. The native watcher still handles immediate updates and media changes. */
-  const initialStamp = stamp();
-  let checkedStamp = initialStamp;
-  readProjectFilm(root).then((f) => {
-    if (!closed && !checking && !lastRev && initialStamp && stamp() === initialStamp) lastRev = f.rev;
-  }, () => { checkedStamp = null; });
+  const folderThere = () => Boolean(statSync(root, { throwIfNoEntry: false })?.isDirectory());
+  /* each file followed: what it was when last read, its revision then, a change waiting, and whether its pages were told
+     it is missing */
+  const followed = follows.map((follow) => {
+    const path = join(root, follow.file);
+    /* Poll only the file's metadata. The native watcher still handles immediate updates and media changes. */
+    const stamp = () => {
+      try {
+        const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+        return stat?.isFile() ? `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : null;
+      } catch { return null; }
+    };
+    const there = () => Boolean(statSync(path, { throwIfNoEntry: false })?.isFile());
+    const initialStamp = stamp();
+    const state = { follow, stamp, there, checkedStamp: initialStamp, lastRev: '', pending: false, saidMissing: false };
+    follow.read(root).then((f) => {
+      if (!closed && !checking && !state.lastRev && initialStamp && stamp() === initialStamp) state.lastRev = f.rev;
+    }, () => { state.checkedStamp = null; });
+    return state;
+  });
 
   const flush = async () => {
     timer = null;
     if (closed || gone || checking) return;
     checking = true;
     try {
-      /* A missing film is not an empty one. Recheck after a short grace period: editors can replace files while
+      /* A missing file is not an empty one. Recheck after a short grace period: editors can replace files while
          saving, and a rename in Studio moves the subscription to its new folder, closing this watcher. */
-      let missing = projectMissing(root);
-      if (missing) {
+      if (!folderThere() || followed.some((f) => !f.there())) {
         await new Promise((done) => setTimeout(done, GONE_RECHECK_MS));
         if (closed) return;
-        missing = projectMissing(root);
-        if (missing === 'folder') { gone = true; pending.clear(); send({ type: 'gone' }); return; }
+        if (!folderThere()) { gone = true; pendingFiles = false; for (const f of followed) f.pending = false; send({ type: 'gone' }); return; }
       }
-      /* Only the folder going ends the project. film.html alone can be missing for minutes while an agent writes it
-         again (a tool that deletes the file, then adds it whole): its pages are told, and the film once it is back,
-         even with the same text as before */
-      if (missing === 'film') {
-        pending.delete('film');
-        checkedStamp = null;
-        if (!filmMissing) { filmMissing = true; lastRev = ''; send({ type: 'film-missing' }); }
-      } else if (filmMissing) { filmMissing = false; pending.add('film'); }
-      const kinds = [...pending];
+      /* Only the folder going ends the project. A file followed can be missing for minutes while an agent writes it
+         again (a tool that deletes the file, then adds it whole): its pages are told, and of it once it is back, even
+         with the same text as before */
+      for (const f of followed) {
+        if (!f.there()) {
+          f.pending = false;
+          f.checkedStamp = null;
+          if (!f.saidMissing) { f.saidMissing = true; f.lastRev = ''; send(/** @type {FolderEvent} */ ({ type: 'followed', file: f.follow.file, missing: true })); }
+        } else if (f.saidMissing) { f.saidMissing = false; f.pending = true; }
+      }
+      const due = followed.filter((f) => f.pending);
+      const files = pendingFiles;
       const changed = paths;
-      pending.clear();
+      for (const f of due) f.pending = false;
+      pendingFiles = false;
       paths = new Set();
-      if (kinds.includes('film')) {
-        const before = stamp();
-        const { rev } = await settleProjectFilm(root, { stable: true }).catch(() => ({ rev: '' }));
+      for (const f of due) {
+        const before = f.stamp();
+        const { rev } = await f.follow.settle(root).catch(() => ({ rev: '' }));
         /* the same text written again (an editor's save, Studio's own write echoed back) is no change */
         if (closed) return;
-        /* deleted during the read: wait for presence to settle instead of publishing an empty film */
-        if (projectMissing(root)) { pending.add('film'); return; }
+        /* deleted during the read: wait for presence to settle instead of publishing an empty one */
+        if (!folderThere() || !f.there()) { f.pending = true; return; }
         /* A failed read, or a write during that read, will be checked again on the next tick. */
-        checkedStamp = rev ? before : null;
-        if (rev && rev !== lastRev) { lastRev = rev; send({ type: 'film', rev }); }
+        f.checkedStamp = rev ? before : null;
+        if (rev && rev !== f.lastRev) { f.lastRev = rev; send(/** @type {FolderEvent} */ ({ type: 'followed', file: f.follow.file, rev })); }
       }
-      if (kinds.includes('files')) {
-        await settleFiles(root, changed ? [...changed] : null);
+      if (files) {
+        for (const f of followed) if (f.follow.files) await f.follow.files(root, changed ? [...changed] : null);
         if (closed) return;
         send(changed ? { type: 'files', paths: [...changed] } : { type: 'files' });
       }
     } catch {
       /* A file may be temporarily locked (for example during replacement on Windows). */
-      checkedStamp = null;
+      for (const f of followed) f.checkedStamp = null;
     } finally {
       checking = false;
-      if (!closed && !gone && pending.size) schedule();
+      if (!closed && !gone && (pendingFiles || followed.some((f) => f.pending))) schedule();
     }
   };
   const schedule = () => { if (!timer && !checking && !closed && !gone) timer = setTimeout(flush, SETTLE_MS); };
 
   const close = watchFiles(root, (name) => {
     if (closed || gone) return;
-    if (!name) { pending.add('files'); pending.add('film'); paths = null; }
+    if (!name) { pendingFiles = true; for (const f of followed) f.pending = true; paths = null; }
     else {
       const rel = name;
       if (IGNORED.test(rel) || WRITING.test(rel)) return;
-      if (rel === FILM_FILE) pending.add('film');
-      else { pending.add('files'); paths?.add(rel); }
+      const f = followed.find((x) => x.follow.file === rel);
+      if (f) f.pending = true;
+      else { pendingFiles = true; paths?.add(rel); }
     }
     schedule();
   });
-  /* The folder gone, film.html gone or back, or a write the native watcher did not report. */
+  /* The folder gone, a file followed gone or back, or a write the native watcher did not report. */
   const presence = setInterval(() => {
     if (closed || gone) return;
     try {
-      const missing = projectMissing(root);
-      if (!missing && stamp() !== checkedStamp) pending.add('film');
-      if (pending.size || missing === 'folder' || (missing === 'film') !== filmMissing) schedule();
-    } catch { checkedStamp = null; }
+      const folder = folderThere();
+      let turned = false;
+      for (const f of followed) {
+        const there = f.there();
+        if (folder && there && f.stamp() !== f.checkedStamp) f.pending = true;
+        if (there === f.saidMissing) turned = true;
+      }
+      if (pendingFiles || followed.some((f) => f.pending) || !folder || turned) schedule();
+    } catch { for (const f of followed) f.checkedStamp = null; }
   }, PRESENCE_MS);
   presence.unref();
   return () => { closed = true; clearInterval(presence); if (timer) clearTimeout(timer); close(); };
@@ -197,15 +223,16 @@ export function watchTree(root, onChange, native = process.platform === 'darwin'
 
 /**
  * Every project someone is watching, and who: `subscribe` starts the folder's watcher with its first listener and stops
- * it with its last. `onChange` hears every change of a watched folder itself (not what `emit` tells).
- * @param {{ onChange?: (root: string, e: FolderEvent) => void }} [o]
+ * it with its last. `onChange` hears every change of a watched folder itself (not what `emit` tells); `follows`: the
+ * files plugins follow on their own as a folder's watcher starts (Follow).
+ * @param {{ onChange?: (root: string, e: FolderEvent) => void, follows?: () => readonly Follow[] }} [o]
  */
-export function createWatchers({ onChange } = {}) {
+export function createWatchers({ onChange, follows = () => [] } = {}) {
   /** @typedef {{ root: string, listener: (e: FolderEvent) => void }} Subscription */
   /** @type {Map<string, { close: () => void, listeners: Set<Subscription> }>} */
   const byRoot = new Map();
   /** @param {string} root @param {Set<Subscription>} listeners */
-  const start = (root, listeners) => ({ listeners, close: watchFolder(root, (e) => { onChange?.(root, e); for (const { listener } of listeners) listener(e); }) });
+  const start = (root, listeners) => ({ listeners, close: watchFolder(root, (e) => { onChange?.(root, e); for (const { listener } of listeners) listener(e); }, { follows: follows() }) });
   return {
     /** @param {string} root @param {(e: FolderEvent) => void} listener */
     subscribe(root, listener) {

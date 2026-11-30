@@ -91,22 +91,12 @@ export async function visionModel(name) {
     );
   return loading.get(file);
 }
+/* the kernel's modules a page loads (a film's video effects and live grading, which their host serves beside them,
+   import them from beside themselves): what the vision models are, and the color transform evaluator a grade is baked
+   with */
 const scripts = new Set([
-  'video-effects.mjs',
   'vision-config.mjs',
-  'vision-preview.mjs',
-  'vision-cache.mjs',
-  'vision-input-cache.mjs',
   'vision-models.mjs',
-  'vision-worker.mjs',
-  'vision-analyzer.mjs',
-  'vision-matting.mjs',
-  'vision-face.mjs',
-  'vision-refine.mjs',
-  'vision-parse.mjs',
-  'vision-composite.mjs',
-  /* live grading (video-lut.mjs), and the color transform evaluator its worker bakes a clip's grade with */
-  'video-lut.mjs',
   'color/live-worker.mjs',
   'color/ctf.mjs',
   'color/ops.mjs',
@@ -117,6 +107,8 @@ const scripts = new Set([
   /* a page's or a still's grade, drawn as an SVG filter (timeline.mjs), and the parts of a grade's files by their names */
   'color/page-grade.mjs',
   'color/chain.mjs',
+  /* a style attribute's declarations, which a grade's chain reads */
+  'css-declarations.mjs',
 ]);
 const files = new Set([
   'vision_bundle.mjs',

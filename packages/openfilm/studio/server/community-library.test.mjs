@@ -101,8 +101,7 @@ test('a pack is a group of every category it has things in; a thing listed alone
   assert.ok(index.groups.sound.some((g) => g.id === 'maker/weather' && g.by === 'Maker'));
   const bell = index.packs.find((p) => p.lone);
   assert.equal(bell.id, 'other/sound-bell', 'one listed alone: a pack of its own');
-  assert.ok(index.packs.some((p) => p.official && p.id.startsWith('openfilm/')), 'OpenFilm\'s groups are its packs');
-  assert.ok(!index.packs.some((p) => p.official && p.group === 'maker/weather'));
+  assert.ok(index.packs.every((p) => p.by), 'every pack a maker\'s: none of OpenFilm itself');
 
   const thing = index.items.find((it) => it.group === 'other/sound-bell').id;
   assert.deepEqual(setLibraryAdded(['maker/weather', thing, 'nobody/nothing', 7]), ['maker/weather', thing], 'only what the catalog has');

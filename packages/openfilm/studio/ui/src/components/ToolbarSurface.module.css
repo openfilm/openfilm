@@ -1,1 +1,3 @@
-.surface { border:1px solid var(--border-strong); border-radius:10px; background:var(--bg-raised); color:var(--text); box-shadow:var(--shadow-lg); font-size:13px; line-height:18px; }
+/* a popup's card that is not a menu (the layout menu's panel, the project card, the layout editor's tools), in the
+   popup menu's colors (globals.css --menu-*); a menu is globals.css .of-menu */
+.surface { border:1px solid var(--menu-border); border-radius:var(--menu-radius); background:var(--menu-bg); color:var(--text); box-shadow:var(--menu-shadow); font-size:13px; line-height:18px; }

@@ -4,6 +4,9 @@
  * also shows outside it is a plugin (lib/project-plugins isPlugin). People look for what OpenFilm can do, not for which
  * of the two it is, so both are here, each in the one category of what it helps make (lib/plugin-profile).
  *
+ * Featured, where the window opens: the shelves a maintainer picked (lib/community-featured), the makers put forward,
+ * then some of each kind with the way to all of it.
+ *
  * Mine: the person's workbenches as tiles in their order (dragged to change it), their skills as lines, what an agent
  * brings of its own folded; each with its switch (a plugin: on, its workbench or its tab of the library is shown and
  * agents are given its skills; a skill: on, agents take it up when it fits; off, neither, and a film made with it
@@ -15,44 +18,85 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import {
-  ArrowLeft, ArrowUpRight, AudioLines, BadgeCheck, Check, ChevronLeft, ChevronRight, Clapperboard, Github, Globe, BookOpenText, Loader2, Music, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, Unplug, Plug, Upload, X, type LucideIcon,
-} from 'lucide-react';
+import { ArrowUpRight, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UsersRound } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
+import { sideHistory } from '@/lib/side-history';
 import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
-import { MAC, useKeyHint } from '@/lib/keymap-store';
-import type { ActionId } from '@/lib/keymap';
-import { openExample, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { MAC, useActionName, useKeyHint } from '@/lib/keymap-store';
+import { comboText } from '@/lib/keymap';
+import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
+import { CommunitySearchMenu } from './CommunitySearchMenu';
+import { orderSearchGroups, searchHits, type CommunitySearchState, type SearchCreator } from '@/lib/community-search';
+import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
-import { communityOf, fetchErrorKey, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type PublishVerify, type SkillEntry } from '@/lib/project-sources';
+import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
+import { shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
+import { FilmCard } from './FilmCard';
+import { FilmsPage } from './FilmsPage';
 import type { ContextMenuEntry } from '../ContextMenu';
 import {
-  byOrder, TrustMark, hostOf, useScriptsConsent, inLanguage, SkillCover, SkillMark, SkillPage, useSkillWords,
+  byOrder, TrustMark, hostOf, useScriptsConsent, inLanguage, SkillMark, SkillPage, useSkillWords,
 } from '../SkillPage';
 import { CATEGORIES, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { Meter } from './PluginProfile';
-import { GhostPacks, GhostThings, SoonPill } from './StorePlaceholders';
-import { StoreAudio } from './StoreAudio';
-import { KindTile } from './StoreKinds';
-import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, InfoBar, sortDetails } from './DocSections';
+import { AssetsPlace, AudioRows, KindPlace, MakerPacks, PackCard, packsApart, type AssetsHands } from './CommunityAssets';
+import { openInAssets } from './LibraryKind';
+import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './DocSections';
 import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
-import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
-import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
-import { isClipMotion } from '@/lib/clip-presets';
-import { packKey, shelfActions, useLibraryPlaces } from '@/lib/library-places';
-import { PLAIN } from './OnPicture';
-import { TextStyleSample } from './TextStyleSample';
+import { useInSidePage } from '../SidePage';
+import { CommunityPageHead } from '../CommunityFrame';
+import { filmCategoryLabel } from '@/lib/community-films';
+import { BrowseTabs, Shelf as KindShelf, ShelfCards } from './CommunityShelf';
+import home from './CommunityHome.module.css';
+import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorResource } from './CommunityHome';
+import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview, StudioProfileLink } from './CreatorStudio';
+import { AssetDetail } from './AssetDetail';
+import { cached, dropCached, readCached } from '@/lib/community-cache';
+import { BenchmarkPage } from './ModelBenchmark';
+import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
+import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
+import { foldGroups, isInstalled as serviceInstalled, membersOf, providerAbout, providerName, providerOrder, type OwnProvider } from '@/lib/providers';
+import { SERVICE_PAGE, ServicePage } from './ServicePage';
+import { BrandIcon, makerMarkOf } from './BrandIcon';
+
+const providerVerbs = (provider: OwnProvider) => provider.verbs.filter(verb => verb !== 'voice' && verb !== 'web-fetch');
+import { LocalModelPage, MODEL_PAGE } from './LocalModelPage';
+import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
-import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
-import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, WorkTabs } from './Store';
+import detail from './DetailPage.module.css';
+import { GUIDE_KINDS, PublishGuide, type GuidePage } from './PublishGuide';
+import { ReportDialog } from './ReportDialog';
+import { AuthorHead, TutorialShareFlow } from './CommunityShare';
+import { MyWorksPage, type WorkLook } from './MyWorks';
+import { PublishWindow } from './PublishFlows';
+import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
+import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { ArticleWritePage } from './ArticleWritePage';
+import { FilmPublishPage } from './FilmPublishPage';
+import { CodePublishPage } from './CodePublishPage';
+import { CodeSourcePage } from './CodeSourcePage';
+import { PackPublishPage } from './PackPublishPage';
+import { packPublishPaths } from '@/lib/community-share';
+import { useOpenFilmAccount, useProviders } from '@/lib/providers';
+import { profilesSeen, useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
+import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
+import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
+import { compactCount, MakerPicture, MediaGallery, MediaStage, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './WorkPage';
+import { workUrl } from '@/lib/work-links';
+import { CommentsSection, SaidIn } from './CommunitySocial';
+import { wordIn } from '@/lib/community-words';
+import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackSheet, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { licenseNote } from './AssetDetail';
+import { Toast, useToast } from '../Toast';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
 export function usePluginWords() {
@@ -97,20 +141,46 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenchOn }: {
+export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, onShowWorkbench, bare = false, state = 'all', onPageTitle, onWorkTitle, searchResults }: {
   line: PluginsLine;
+  /** the place's sub-level asked for (a kind of plugin, a category of skill), from the desktop page's chip menus */
+  sub?: string | null;
   query: string;
+  searchResults?: CommunitySearchState;
+  /** the search changed from the page (cleared from its results) */
+  onQuery?: (value: string) => void;
   projectId: string | null;
   /** the page shown (a skill's uid or the name agents know it by; `plugin:<id>` one of OpenFilm's own plugins), none: the list */
   opened: string | null;
   onOpen: (key: string | null) => void;
   /** a plugin with a workbench was turned on here */
   onWorkbenchOn?: (plugin: Plugin) => void;
+  /** an editor's Open: its workbench shown in the project (none: no project here, so it is said to be installed) */
+  onShowWorkbench?: ((plugin: Plugin) => void) | undefined;
+  /** drawn as a page of the Library (its head and search are the page's): its things only, in the Library's margins */
+  bare?: boolean;
+  /** the person's own (`tools`), as the Library's filter shows them: all, those on, those off */
+  state?: 'all' | 'on' | 'off';
+  /** the name of the page opened (a plugin's, a skill's), none: the list; the Library's bar shows it */
+  onPageTitle?: (title: string | null) => void;
+  /** the name of the work opened in the creator studio's Works (`publish` and its entry), for the way to it at the top */
+  onWorkTitle?: (title: string | null) => void;
 }) {
   const t = useT();
+  /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
+     as a community of makers' work is (library/CommunityHome) */
+  const inPage = useInSidePage();
   const words = useSkillWords();
   const pluginWords = usePluginWords();
   const own = usePlugins();
+  /* what the person bookmarked in the Community (its 已收藏) */
+  const social = useSocial();
+  /* the Community's articles, for a maker's page (their articles, after their films) */
+  const { articles } = useArticles();
+  /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
+     submissions is read again after each) */
+  const [sharing, endSharing] = useAskedShare();
+  const [shared, setShared] = React.useState(0);
   /* the connectors' sign-ins (the desktop app's; none in a browser) */
   const connectorStates = useConnectorStates();
   const [skills, setSkills] = React.useState<SkillEntry[]>(() => seenSkills(projectId) ?? []);
@@ -141,29 +211,57 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
     return () => { live = false; };
   }, [line, retry]);
 
-  const agents = useAgentExtras(line === 'plugins' || line === 'skills');
+  /* the Community's first page: the shelves a maintainer picked. The examples are read for it and for an author's
+     page (their films); what was read last shows at once */
+  const [featured, setFeatured] = React.useState<Featured | null>(() => seenFeatured());
+  const [filmCatalog, setFilmCatalog] = React.useState<Example[] | null>(seenExamples);
+  const examples = filmCatalog ?? [];
+  const searching = Boolean(query.trim());
+  React.useEffect(() => {
+    if (!searching && line !== 'examples' && line !== 'featured' && line !== 'creators' && line !== 'me' && !line.startsWith('author:')) return undefined;
+    let live = true;
+    void sourcesApi.examples().then((list) => { if (live) setFilmCatalog(list); });
+    if (line === 'featured') void sourcesApi.featured().then((read) => { if (live) setFeatured(read); });
+    return () => { live = false; };
+  }, [line, searching]);
+
+  const agents = useAgentExtras(line === 'tools');
+  /* one's own profile, for the account menu's way to it (`me`) */
+  const providers = useProviders();
+  /* the person's own Community page: theirs to show, and the creator studio's (who they are at its side, their followers) */
+  const me = useOwnProfile(line === 'me' || line === 'studio' || line === 'publish');
+  /* the person's @name: their own works' pages are theirs to manage, not to get */
+  const myName = useMyName();
   /* how many use each community item (anonymous counts; none when unknown) */
   const [stats, setStats] = React.useState<Record<string, { installs: number }>>({});
   React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) setStats(r); }); return () => { live = false; }; }, []);
   const library = useLibraryIndex();
   /* the community's packs and things added to the library; OpenFilm's own are in it unless taken out of the drawer */
   const added = useLibraryAdded();
-  const { hidden } = useLibraryPlaces();
-  const packIn = (p: LibraryPack) => (p.official ? !hidden.includes(packKey(p.group)) : added.includes(p.id));
-  /* a pack got: in the library under 社区, media too (kept in 我的 as well only when the person says so, from the drawer) */
+  const packIn = (p: LibraryPack) => added.includes(p.id);
+  /* a pack used in the film underneath, the Community opened over a project: saved if it is not, then the project's
+     Assets opened on it (library/LibraryKind openInAssets, as the Library's 在素材中使用), the Community put away */
+  const putInFilm = projectId && studioHost?.conversations ? (p: LibraryPack) => {
+    if (!packIn(p)) { setAdded(p.id, true); seePackVersion(p); }
+    openInAssets(p.cats[0] ?? '', p.group, packItems(library, p)[0]?.kind);
+  } : null;
+  /* a pack saved into the Library: said at the window's foot, with where it is used now and the way to it (Saved, and
+     nothing else, was all the button said before); over a project, the way to use it in the film */
+  const savedNote = useToast();
   const addPack = (p: LibraryPack) => {
-    if (p.official) { void shelfActions.hide(packKey(p.group), false); return; }
     setAdded(p.id, true); seePackVersion(p);
+    const cat: string = p.cats[0] ?? '';
+    const where = seeInLibraryOf(p);
+    savedNote.show(t('communityAssets.saved').replace('{name}', nameOf(p.name, lang)).replace('{kind}', cat === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${cat}`)),
+      putInFilm ? { label: t('communityAssets.useInFilm'), run: () => putInFilm(p) } : where ? { label: t('desktopNavigation.libSeeInLibrary'), run: where } : undefined);
   };
   /* a thing alone got: in the library under 社区 */
-  /* a pack taken out of the library: one of OpenFilm's own hidden from the drawer (got back here), any other let go
-     (media saved into a folder of the person's stay theirs) */
+  /* a pack taken out of the library: let go (media saved into a folder of the person's stay theirs) */
   const removePack = (p: LibraryPack) => {
-    if (p.official) { void shelfActions.hide(packKey(p.group), true); return; }
     setAdded(p.id, false);
   };
   /* a community pack got, whose catalog has a newer version than the one the person got */
-  const packNewer = (p: LibraryPack) => !p.official && packIn(p) && Boolean(p.version) && (p.version ?? 0) > seenPackVersion(p);
+  const packNewer = (p: LibraryPack) => packIn(p) && Boolean(p.version) && (p.version ?? 0) > seenPackVersion(p);
   /* got again at its newer version: read from the catalog as it is */
   const updatePack = (p: LibraryPack) => {
     seePackVersion(p);
@@ -179,14 +277,20 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
     onOpen(null);
     showPluginsLine(`kind:${it.cat}`);
   }, [opened, library, onOpen]);
-  /* the kind of plugin, the category of skill picked on their pages (none: all) */
-  const [pluginSort, setPluginSort] = React.useState<'editors' | 'connectors' | 'community' | null>(null);
-  const [skillSort, setSkillSort] = React.useState<Category | null>(null);
+  /* the services the person has (the Services kind: `providers`) and this computer's models (the Models kind) */
+  const localModels = useLocalModels();
+  const skillPanel = React.useId();
+  const searchPanel = React.useId();
+  const searchPacksPanel = React.useId();
+  const [searchTab, setSearchTab] = React.useState<{ query: string; kind: SearchKind } | null>(null);
+  const [searchPackTab, setSearchPackTab] = React.useState<{ query: string; kind: FeatureKind | 'all' } | null>(null);
+  const pluginPanel = React.useId();
+  const assetPanel = React.useId();
   /* the order the person put their workbenches in */
   const benchOrder = useWorkbenchOrder();
   const lang = useLanguage();
   const q = query.trim().toLowerCase();
-  const matches = (...said: (string | undefined)[]) => !q || said.some((w) => w?.toLowerCase().includes(q));
+  const matches = (...said: (string | undefined)[]) => Boolean(searchResults) || !q || said.some((w) => w?.toLowerCase().includes(q));
   const found = skills
     .filter((k) => !k.core)
     .filter((k) => matches(words(k).title, words(k).summary, k.name, k.uid))
@@ -194,6 +298,13 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
   const ownMatched = own.filter((p) => matches(pluginWords(p).title, pluginWords(p).summary, p.id));
   const listed = found.filter((k) => installedOf(k));
   const offered = found.filter((k) => k.source === 'official');
+  const pluginCounts = (plugin: Plugin) => {
+    const uid = plugin.skill ?? `openfilm/${plugin.id}`;
+    const entry = skillEntry(uid);
+    const installs = stats[uid]?.installs ?? null;
+    const listed = installs !== null || offered.some(item => !item.from && item.uid === uid);
+    return { likes: social.counts[entry]?.likes ?? (listed ? 0 : null), installs };
+  };
   const agentsOwn = agents.groups
     .map((g) => ({ ...g, skills: g.skills.filter((k) => matches(k.name, k.description)) }))
     .filter((g) => g.skills.length);
@@ -203,8 +314,12 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
   /* one of OpenFilm's own plugins: its skills go on and off with it, so what was last seen of them is let go and read again */
   const turnPlugin = (plugin: Plugin, on: boolean) => {
     setError(null);
+    /* got here (not turned on again): where it now is, said once, with the way to it */
+    const getting = on && !isInstalled(plugin) && !plugin.mcpServers;
     void setPluginOn(plugin.id, on).then(() => {
-      if (on) workbenchOn(plugin);
+      if (getting) consent.told(t('assetDrawer.installedEditor').replace('{name}', pluginWords(plugin).title),
+        plugin.workbench && onShowWorkbench ? { label: t('assetDrawer.workbenchOpen'), run: () => onShowWorkbench(plugin) } : undefined);
+      else if (on) workbenchOn(plugin);
       forgetSeenSkills();
       return sourcesApi.skills(projectId).then(setSkills);
     }).catch((e: unknown) => setError(e instanceof Error && e.message !== 'failed' ? e.message : t('assetDrawer.pluginFailed')));
@@ -248,28 +363,96 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
   const [installing, setInstalling] = React.useState<string | null>(null);
   /* one made by someone else that brings scripts: asked before it is installed (SkillPage useScriptsConsent) */
   const consent = useScriptsConsent();
+  /* the Library's 插件和技能: what updated by itself since the person last looked, said once (知道了 lets it go) */
+  const [selfUpdates, setSelfUpdates] = React.useState<SelfUpdate[]>([]);
+  const [selfSeen, setSelfSeen] = React.useState(() => { try { return localStorage.getItem(SELF_SEEN_KEY) ?? ''; } catch { return ''; } });
+  React.useEffect(() => { if (line === 'tools') void sourcesApi.selfUpdates().then(setSelfUpdates, () => {}); }, [line]);
+  /* installed: where it now is and what to do with it, said once (a skill: in the conversation, Try now; a plugin someone
+     made: the top right, Open) */
+  const installedNotice = (skill: SkillEntry) => {
+    const name = words(skill).title;
+    const bench = isPlugin(skill) ? pluginOfSkill(skill) : null;
+    if (bench) consent.told(t('assetDrawer.installedEditor').replace('{name}', name), bench.workbench && onShowWorkbench ? { label: t('assetDrawer.workbenchOpen'), run: () => onShowWorkbench(bench) } : undefined);
+    else consent.told(t('assetDrawer.installedSkill').replace('{name}', name), studioHost?.useSkill ? { label: t('gallery.tryNow'), run: () => tryIt(skill) } : undefined);
+  };
   const install = (skill: SkillEntry) => {
     setInstalling(skill.uid);
     setError(null);
     void sourcesApi.setSkillInstalled(skill.uid, true).then(
-      () => sourcesApi.skills(projectId).then(setSkills),
+      () => { installedNotice(skill); return sourcesApi.skills(projectId).then(setSkills); },
       (e: unknown) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))),
     ).finally(() => setInstalling(null));
   };
+  /* to its newer version, as its page does it; one that asks for more than it had is updated from its page, where that is said */
+  const updateOne = (skill: SkillEntry) => {
+    if (skill.update?.adds) { open(skill.uid); return; }
+    setInstalling(skill.uid);
+    setError(null);
+    void sourcesApi.updateSkill(skill.uid).then(() => sourcesApi.skills(projectId).then(setSkills),
+      (e: unknown) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e)))).finally(() => setInstalling(null));
+  };
+  /* every update that can be taken as it is (none asking for more, none needing a newer OpenFilm), one after another */
+  const updateAll = (list: readonly SkillEntry[]) => {
+    const plain = list.filter((k) => k.update && !k.update.adds && !k.update.needsOpenFilm);
+    if (!plain.length) return;
+    setInstalling(plain[0]!.uid);
+    setError(null);
+    void (async () => {
+      for (const k of plain) { setInstalling(k.uid); await sourcesApi.updateSkill(k.uid).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))); }
+    })().then(() => sourcesApi.skills(projectId).then(setSkills)).finally(() => setInstalling(null));
+  };
 
+  /* a page's related ones, at its side's end: a skill's, of its category first, then the most used; a plugin's, the
+     other plugins (OpenFilm's own, then the catalog's), three at most */
+  const byUse = (a: SkillEntry, b: SkillEntry) => (stats[b.uid]?.installs ?? 0) - (stats[a.uid]?.installs ?? 0);
+  const relatedSkill = (k: SkillEntry) => ({ key: k.uid, icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={32} /> : <SkillMark size={32} />,
+    title: words(k).title, note: communityOf(k) ? makerOf(k) : 'OpenFilm', onOpen: () => open(k.uid) });
+  const relatedOwn = (p: Plugin) => ({ key: `plugin:${p.id}`, icon: <WorkbenchMark plugin={p} size={32} />, title: pluginWords(p).title, note: 'OpenFilm', onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) });
+  const ownShown = (p: Plugin) => !p.soon && !p.skill && Boolean(p.workbench || p.tab || p.mcpServers);
+  const relatedFor = (o: { skill: SkillEntry } | { plugin: Plugin }) => {
+    if ('plugin' in o) return [...own.filter((p) => p.id !== o.plugin.id && ownShown(p)).map(relatedOwn), ...offered.filter((k) => isPlugin(k)).sort(byUse).map(relatedSkill)].slice(0, 3);
+    const k = o.skill;
+    if (isPlugin(k)) return [...offered.filter((x) => isPlugin(x) && x.uid !== k.uid).sort(byUse).map(relatedSkill), ...own.filter(ownShown).map(relatedOwn)].slice(0, 3);
+    const pool = offered.filter((x) => !isPlugin(x) && !x.core && x.uid !== k.uid);
+    const category = categoryOfSkill(k);
+    return [...pool.filter((x) => categoryOfSkill(x) === category).sort(byUse), ...pool.filter((x) => categoryOfSkill(x) !== category).sort(byUse)].slice(0, 3).map(relatedSkill);
+  };
+  const related = (items: ReturnType<typeof relatedFor>) => (items.length ? <RelatedList items={items} /> : undefined);
+
+  /* the page opened, by its name (the Library's bar shows it after the place) */
+  const openedModel = opened?.startsWith(MODEL_PAGE) ? localModels.models?.find((m) => m.id === opened.slice(MODEL_PAGE.length)) : undefined;
+  const openedTitle = !opened ? null : opened.startsWith(MODEL_PAGE) ? (openedModel ? `${openedModel.by}/${openedModel.name}` : null)
+    : opened.startsWith(SERVICE_PAGE) ? foldGroups(membersOf(opened.slice(SERVICE_PAGE.length), providers.state?.providers ?? []))[0]?.name ?? null
+    : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
+    : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
+    : opened.startsWith(PLUGIN_PAGE)
+    ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
+    : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
+  React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
+  /* a local model's page (the Community's Models) */
+  if (opened?.startsWith(MODEL_PAGE)) return <LocalModelPage id={opened.slice(MODEL_PAGE.length)} onBack={() => open(null)} />;
+  /* a service provider's page (the Community's Providers) */
+  if (opened?.startsWith(SERVICE_PAGE)) return <ServicePage id={opened.slice(SERVICE_PAGE.length)} onBack={() => open(null)} />;
+  /* an example film's page: the Community's, where it is watched, copied into a project or pointed at */
+  if (opened?.startsWith(EXAMPLE_PAGE)) return <ExamplePage id={opened.slice(EXAMPLE_PAGE.length)} projectId={projectId} onBack={() => open(null)} />;
   /* a page: one of OpenFilm's own plugins, or a skill asked for by uid or by the name agents know it by (the chat's) */
   const ownPage = opened?.startsWith(PLUGIN_PAGE) ? own.find((p) => p.id === opened.slice(PLUGIN_PAGE.length)) : undefined;
   if (ownPage) {
-    return <PluginPage plugin={ownPage} error={error} onBack={() => open(null)}
+    return <>{consent.dialog}<PluginPage plugin={ownPage} counts={pluginCounts(ownPage)} error={error} onBack={() => open(null)}
+      onShow={ownPage.workbench && onShowWorkbench ? () => onShowWorkbench(ownPage) : undefined}
+      related={related(relatedFor({ plugin: ownPage }))}
       onTurn={ownPage.soon ? undefined : (on) => turnPlugin(ownPage, on)} onRemove={ownPage.builtIn || !isInstalled(ownPage) ? undefined : () => dropPlugin(ownPage)}
-      {...(ownPage.mcpServers && connectorStates ? { connector: { state: isInstalled(ownPage) ? connectorStates.get(ownPage.id) : undefined, onGet: () => turnPlugin(ownPage, true) } } : {})} />;
+      {...(ownPage.mcpServers && connectorStates ? { connector: { state: isInstalled(ownPage) ? connectorStates.get(ownPage.id) : undefined, onGet: () => turnPlugin(ownPage, true) } } : {})} /></>;
   }
-  const page = opened && !opened.startsWith(PLUGIN_PAGE) ? skills.find((k) => k.uid === opened) ?? skills.find((k) => (k.as ?? k.name) === opened) : undefined;
+  /* (a Community entry names it in lowercase: `skill:webgrs/beat-cut` for WEBGRS/beat-cut) */
+  const page = opened && !opened.startsWith(PLUGIN_PAGE) ? skills.find((k) => k.uid === opened) ?? skills.find((k) => k.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((k) => (k.as ?? k.name) === opened) : undefined;
   if (page) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <SkillPage key={page.uid} skill={page} setSkills={setSkills} projectId={projectId} onBack={() => open(from)} onAuthor={(owner) => showPluginsLine(`author:${owner}`)}
-          onOn={() => { if (isPlugin(page)) workbenchOn(pluginOfSkill(page)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})} />
+          onOn={() => { if (isPlugin(page)) workbenchOn(pluginOfSkill(page)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
+          onShow={isPlugin(page) && pluginOfSkill(page).workbench && onShowWorkbench ? () => onShowWorkbench(pluginOfSkill(page)) : undefined}
+          related={page.source === 'official' && !page.core ? related(relatedFor({ skill: page })) : undefined} />
       </div>
     );
   }
@@ -277,20 +460,96 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
   const inOrder = <T,>(list: T[], categoryOf: (item: T) => Category) => list
     .map((item, i) => ({ item, i, c: CATEGORIES.indexOf(categoryOf(item)) })).sort((x, y) => x.c - y.c || x.i - y.i).map((x) => x.item);
   /* a skill installed (or a workbench someone made, turned as the skill it is), on its switch */
+  /* a line's words after its name: where it comes from; retired by its maker (it still works, no longer updates) */
+  const rowBadges = (k: SkillEntry) => (fromOf(k) || k.retired || k.version || k.update ? <>
+    {fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : null}
+    {k.version ? <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-faint)]">v{k.version}</span> : null}
+    {k.update && !k.revoked ? <span data-row-update="" title={t('gallery.update').replace('{version}', k.update.version)}
+      className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[var(--accent)]">{t('assetDrawer.update')} v{k.update.version}</span> : null}
+    {k.retired ? <span data-retired="" title={t('gallery.retired')} className="shrink-0 rounded-full bg-[var(--bg-pressed)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.retiredMark')}</span> : null}
+  </> : undefined);
   const fromOf = (skill: SkillEntry) => (communityOf(skill) ? makerOf(skill)
     : skill.source === 'mine' ? t('assetDrawer.source_mine') : skill.source === 'project' ? t('assetDrawer.skillProject') : undefined);
   /* a workbench is what shows outside the conversation: OpenFilm's with a workbench or a tab of the library, anyone's with a page */
   /* a plugin, not a skill: it brings an editor (a workbench, a tab) or connects the agent to a service */
   const ownBench = (p: Plugin) => Boolean(p.workbench || p.tab || p.mcpServers);
 
-  /* Publish: one's own, published to the community from here (PublishFlow); the other ways; the community's other
-     indexes are under Sources (from Added's foot) */
+  /* a pack's line under its name: its kinds and how many things it holds */
+  const packMeta = (p: LibraryPack, n: number) => t('communityHome.packMeta').replace('{kinds}', p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'))).replace('{n}', String(n || p.count));
+  /* a work of the person's as the Community lists it (its name in their language, its picture, its page), for 作品管理 */
+  const lookOfWork = (w: Work): WorkLook => {
+    const entry = w.entry?.toLowerCase() ?? null;
+    if ((w.kind === 'pack' || w.kind === 'media') && entry) {
+      /* a pack, by its entry, or by the first of its things (one shared as things with their pack named by the review) */
+      /* the Community's id of a thing (`effect/snowfall`) is its library id's middle (`community/v1/effect/snowfall-v1-…`) */
+      const sub = entry.startsWith('asset:') ? entry.slice('asset:'.length) : null;
+      const thing = sub ? (library?.items ?? []).find((it) => { const id = it.id.toLowerCase(); return id === sub || id.startsWith(`community/v1/${sub}-v`) || id.startsWith(`community/v2/${sub}-v`); }) : undefined;
+      const p = (library?.packs ?? []).find((x) => packEntry(x) === entry) ?? (thing ? packOf(library, thing) : undefined);
+      if (p && !p.lone) { const held = packItems(library, p); return { title: nameOf(p.name, lang), entry: packEntry(p), cover: <PackCover pack={p} first={held[0]} lang={lang} />, meta: packMeta(p, held.length), gets: stats[p.id]?.installs ?? null, onView: () => open(`${PACK_PAGE}${p.id}`) }; }
+      if (thing) return { title: nameOf(thing.name, lang), cover: <AssetCover item={thing} lang={lang} />, meta: t(`assetDrawer.cat_${thing.cat}`) };
+    }
+    if (w.kind === 'film' && entry) {
+      const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
+      if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: e.category ? filmCategoryLabel(e.category, t) : undefined, onView: () => openExample(e.id) };
+    }
+    /* a film's notes: read as people read them on their own (the Tutorials place lists none) */
+    if (w.kind === 'tutorial' && entry?.startsWith('tutorial:')) {
+      const [owner = '', name = ''] = entry.slice('tutorial:'.length).split('/');
+      return { title: w.title, cover: <img src={tutorialsApi.cover({ owner, name })} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />, onView: () => openTutorial(owner, name) };
+    }
+    if (entry?.startsWith('skill:')) {
+      const k = skills.find((x) => skillEntry(x.uid) === entry);
+      if (k) return { title: words(k).title, gets: stats[k.uid]?.installs ?? null, onView: () => open(k.uid),
+        cover: <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={36} /> : <SkillMark size={36} />}</span> };
+    }
+    return { title: w.title, cover: <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Boxes size={20} aria-hidden /></span> };
+  };
+
+  /* Publish: library files a menu asked to share are shared here, with the person's OpenFilm account (ShareFlow);
+     else what they shared so far with how each review went. A plugin or a skill is published on a page of its own
+     (`code-publish:…`). The community's other indexes are under Sources (from Added's foot) */
   if (line === 'publish') {
+    /* 作品管理: what the person published, by work (MyWorks), a work opened by its entry (`sub`); publishing's steps in a
+       window over it (PublishFlows), which, sent, leaves the person among their works, read again */
+    const ownSkills = skills.filter((k) => k.source === 'mine' && !k.core);
+    const ended = () => { endSharing(); setShared((n) => n + 1); };
+    const closed = () => { endSharing(); };
+    const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, plugin: isPlugin(k) }));
+    const body = (
+      <>
+        <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => showPluginsLine(`code-publish:${uid}`)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />
+        {sharing ? (
+          <PublishWindow asked={sharing} onClose={closed} onDone={ended}
+            renderTutorial={(done) => <TutorialShareFlow key={'tutorial' in sharing ? sharing.tutorial?.name ?? 'new' : 'new'} start={'tutorial' in sharing ? sharing.tutorial : null} onDone={done} />} />
+        ) : null}
+      </>
+    );
+    /* in the desktop's page: the creator studio's Works (its side, Publish in it) */
+    if (inPage) return <CreatorStudio section="works" profile={me.profile} noHead={Boolean(sub)}>{body}</CreatorStudio>;
+    return <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>{body}</PluginsPage>;
+  }
+
+  /* the creator studio (创作者中心): its dashboard, the comments on the person's works, their followers (`sub`); its
+     works are 'publish' above. It needs their Community page: with none, the way to make one, as their profile has */
+  if (line === 'studio') {
+    const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : sub?.startsWith('guide') ? 'guide' : 'overview';
+    /* a page of the guide (`guide:<kind>`, or `guide:rules`): its own page, the way back to the guide at its top */
+    const asked = sub?.startsWith('guide:') ? sub.slice('guide:'.length) : '';
+    const guidePage: GuidePage | undefined = asked === 'rules' || (GUIDE_KINDS as readonly string[]).includes(asked) ? asked as GuidePage : undefined;
+    const guide = <PublishGuide {...(guidePage ? { kind: guidePage } : {})} />;
+    if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
+    /* how to publish is read before deciding to: with no account or Community page yet, on a page of its own */
+    if (!me.profile && section === 'guide') return <PluginsPage title={t('studio.guide')} noHead={Boolean(guidePage)} {...(guidePage ? {} : { note: t('studio.guideNote') })}>{guide}</PluginsPage>;
+    if (!me.profile) return <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
+      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
     return (
-      <PluginsPage title={t('assetDrawer.publishTitle')} note={t('assetDrawer.note_publish')} badge={t('assetDrawer.communityEarly')}>
-        <p className="mb-8 rounded-[10px] bg-[var(--bg-field)] px-4 py-3 text-[14px] leading-relaxed text-[var(--text-muted)]">{t('assetDrawer.publishEarly')}</p>
-        <PublishPanel skills={skills.filter((k) => k.source === 'mine' && !k.core)} words={words} />
-      </PluginsPage>
+      <CreatorStudio section={section} profile={me.profile} noHead={section === 'guide' && Boolean(guidePage)}
+        {...(section === 'guide' && !guidePage ? { note: t('studio.guideNote') } : {})} {...(section === 'overview' ? { actions: <StudioProfileLink /> } : {})}>
+        {section === 'guide' ? guide
+          : section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
+          : section === 'followers' ? <StudioFollowers profile={me.profile} />
+            : <StudioOverview profile={me.profile} look={lookOfWork} />}
+      </CreatorStudio>
     );
   }
 
@@ -310,65 +569,131 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
     ? (read ? t('assetDrawer.discoverOffline').replace('{when}', new Date(read).toLocaleString()) : t('assetDrawer.discoverNever'))
     : null;
   const waiting = discover === 'reading' && !offered.length && !q;
-  /* whose it is: OpenFilm's own with its tick, else its maker and how far the community vouches for it */
-  const publisher = (k?: SkillEntry) => (k && communityOf(k)
-    ? <span className="inline-flex min-w-0 items-center gap-1.5"><span className="truncate">{makerOf(k)}</span><TrustMark skill={k} /></span>
-    : <span className="inline-flex items-center gap-1">OpenFilm<BadgeCheck size={13} strokeWidth={2} aria-label={t('gallery.trustOfficial')} className="text-[var(--text-muted)]" /></span>);
-  /* how many use it, else what kind of thing it is */
-  const metaOf = (installs: number | undefined, kind: string) => (installs ? t('assetDrawer.installs').replace('{n}', installs.toLocaleString()) : kind);
-  /* one of OpenFilm's own plugins in the store: Get, or said here (installed, or off) */
+  /* The author and the source warning for plugins from added catalogs. */
+  const publisher = (k?: SkillEntry) => (
+    <span className="inline-flex min-w-0 items-center gap-1.5"><Byline owner={k && communityOf(k) ? ownerOf(k) : 'openfilm'} />
+      {k && communityOf(k) ? <TrustMark skill={k} /> : null}</span>
+  );
+  /* how many like it and use it, as a card's line says it: only what there is (none: nothing, never a dash) */
+  const countsOf = (likes: number | null | undefined, installs: number | null | undefined) => (likes || installs
+    ? <span className="inline-flex items-center gap-2.5">{likes ? <WorkCount kind="likes" value={likes} /> : null}{installs ? <WorkCount kind="installs" value={installs} /> : null}</span>
+    : undefined);
+  /* a card's line after whose it is: its kind's word (a skill's category), then its counts */
+  const metaOf = (kind: string | undefined, counts: React.ReactNode) => (kind && counts
+    ? <span className="inline-flex min-w-0 items-center gap-2"><span className="truncate">{kind}</span><span aria-hidden className="opacity-60">·</span>{counts}</span>
+    : kind ?? counts);
+  /* a card's button, the next step with it: Install; once here Open (an editor), Try now (a skill), Connect, Add a key;
+     Turn on when it is off; Update when the Community has a newer one; with nothing left to do, said installed */
+  const step = (text: string, title: string, run: () => void, o: { busy?: boolean; disabled?: boolean } = {}) =>
+    <AddButton label={`${text} ${title}`} text={text} onClick={run} busy={Boolean(o.busy)} disabled={Boolean(o.disabled)} />;
+  const openBench = (plugin: Plugin, title: string) => (plugin.workbench && onShowWorkbench ? step(t('assetDrawer.workbenchOpen'), title, () => onShowWorkbench(plugin)) : <StateMark />);
+  /* one of OpenFilm's own plugins: Install; once here, Open (an editor) or Connect (a connector); Turn on when off */
   const pluginCard = (p: Plugin) => {
     const { title, summary } = pluginWords(p);
     const got = isInstalled(p);
-    return <StoreCard key={p.id} icon={<WorkbenchMark plugin={p} size={44} />} title={title} summary={summary} onOpen={() => open(`${PLUGIN_PAGE}${p.id}`)}
-      by={publisher()} badges={p.beta && !p.soon ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null} dim={got && !p.on}
-      action={p.soon ? <SoonMark /> : p.mcpServers && connectorStates
-        ? (!got ? <AddButton label={t('assetDrawer.getNamed').replace('{name}', title)} onClick={() => getConnector(p)} />
-          : !p.on ? <StateMark off /> : <ConnectorMark state={connectorStates.get(p.id)} onConnect={() => { void connectConnector(p.id); }} />)
-        : got ? <StateMark off={!p.on} />
-          : <AddButton label={t('assetDrawer.getNamed').replace('{name}', title)} onClick={() => turnPlugin(p, true)} />} />;
+    const { likes, installs } = pluginCounts(p);
+    /* a connector is OpenFilm's as a provider is, of no account in the Community: no byline, as a provider's card has none */
+    return <StoreCard key={p.id} icon={<WorkbenchMark plugin={p} size={48} />} title={title} summary={summary} onOpen={() => open(`${PLUGIN_PAGE}${p.id}`)}
+      by={p.mcpServers ? undefined : publisher()} meta={p.soon ? undefined : countsOf(likes, installs)} dim={got && !p.on}
+      badges={p.builtIn || (p.beta && !p.soon) ? <>{p.builtIn ? <Beta>{t('assetDrawer.factBuiltIn')}</Beta> : null}{p.beta && !p.soon ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null}</> : null}
+      action={p.soon ? <SoonMark />
+        : !got ? step(t('gallery.install'), title, () => (p.mcpServers && connectorStates ? getConnector(p) : turnPlugin(p, true)))
+        : !p.on ? step(t('assetDrawer.manageOn'), title, () => turnPlugin(p, true))
+        : p.mcpServers && connectorStates ? <ConnectorMark state={connectorStates.get(p.id)} onConnect={() => { void connectConnector(p.id); }} />
+        : openBench(p, title)} />;
   };
-  /* a plugin or a skill of the catalog (OpenFilm's or the community's): Get installs it, asked first when it brings scripts */
-  const catalogCard = (k: SkillEntry) => (
-    <StoreCard key={k.uid} icon={isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={44} /> : <SkillMark skill={k} size={44} />}
-      cover={isPlugin(k) ? undefined : (hover) => <SkillCover skill={k} title={words(k).title} playing={hover} />}
-      title={words(k).title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)} dim={installedOf(k) && Boolean(k.off)}
-      meta={metaOf(stats[k.uid]?.installs, t(`assetDrawer.skillCat_${categoryOfSkill(k)}`))}
-      action={installedOf(k) ? <StateMark off={Boolean(k.off)} />
-        : <AddButton label={t('assetDrawer.getNamed').replace('{name}', words(k).title)} busy={installing === k.uid} disabled={installing != null} onClick={() => consent.ask(k, () => install(k))} />} />
+  /* a provider (makes media with the person's own key): Install; once theirs, Add a key (Connect, for one that needs
+     none) until it is connected, then said connected. Its line: what it makes and how many models; under it, what it is */
+  const serviceCard = (p: OwnProvider) => {
+    const models = new Set(Object.values(p.models).flatMap((list) => (list ?? []).map((m) => m.id))).size;
+    const got = serviceInstalled(providers.state, p);
+    const makes = providerVerbs(p).map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep'));
+    const aboutKey = `settings.providers.about.${p.id}`;
+    const about = providerAbout(p, lang) ?? (t(aboutKey) === aboutKey ? '' : t(aboutKey));
+    const name = providerName(p, lang);
+    return (
+    <StoreCard key={`service:${p.id}`} icon={<BrandIcon id={p.id} name={p.name} size={48} />}
+      title={name} summary={about || makes}
+      meta={[about ? makes : '', models ? t('communityHome.statModels').replace('{n}', String(models)) : ''].filter(Boolean).join(' · ') || undefined}
+      onOpen={() => open(`${SERVICE_PAGE}${p.id}`)}
+      action={!got ? step(t('gallery.install'), name, () => {
+          void (async () => { for (const m of membersOf(p.id, providers.state?.providers ?? [])) await providers.install(m.id); })()
+            .then(() => consent.told(t('assetDrawer.installedService').replace('{name}', name), { label: t(p.keyless ? 'assetDrawer.connectorConnect' : 'settings.providers.addKey'), run: () => open(`${SERVICE_PAGE}${p.id}`) }));
+        })
+        : p.source ? <InMark label={t('assetDrawer.connectorConnected')} />
+        : step(t(p.keyless ? 'assetDrawer.connectorConnect' : 'settings.providers.addKey'), name, () => open(`${SERVICE_PAGE}${p.id}`))} />
+    );
+  };
+  /* a model that runs on this computer, named by its maker ("OpenAI/Whisper Small"), its icon its maker's: Install (it
+     downloads, how far said meanwhile); once here it is used by itself, said installed; Turn on when off */
+  const modelCard = (m: LocalModel) => (
+    <StoreCard key={`model:${m.id}`} icon={<BrandIcon id={makerMarkOf(m.by)} name={m.by} size={48} />} prefix={m.by}
+      title={m.name} meta={[t(`settings.providers.verbs.${m.kind}`), sizeText(m.bytes), m.license, t('work.free')].join(' · ')}
+      summary={t(`settings.local.about.${m.id}`)} dim={m.installed && !m.on}
+      onOpen={() => open(`${MODEL_PAGE}${m.id}`)}
+      action={m.installing
+        ? <span className="inline-flex h-7 items-center gap-1.5 px-1 text-[12.5px] tabular-nums text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" aria-hidden />{t('settings.local.installing').replace('{n}', String(Math.round(100 * m.installing.bytes / Math.max(1, m.bytes))))}</span>
+        : !m.installed ? step(t('gallery.install'), m.name, () => void localModels.install(m.id))
+        : !m.on ? step(t('assetDrawer.manageOn'), m.name, () => void localModels.turn(m.id, true))
+        : <StateMark />} />
   );
+  /* a plugin or a skill of the catalog (OpenFilm's or the community's): Install, asked first when it runs code of
+     someone else's; once here, Open (a plugin) or Try now (a skill), Update, Turn on. A skill says its category before
+     its counts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
+     large) and says what kind of thing it is */
+  const skillCard = (k: SkillEntry, onShelf: boolean, row = !onShelf) => {
+    const title = words(k).title;
+    const plugin = isPlugin(k);
+    const bench = plugin ? pluginOfSkill(k) : null;
+    const here = installedOf(k);
+    const counts = countsOf(social.counts[skillEntry(k.uid)]?.likes, stats[k.uid]?.installs);
+    return (
+    <StoreCard key={k.uid} icon={bench ? <WorkbenchMark plugin={bench} size={48} /> : <SkillMark size={48} />}
+      cover={row ? undefined : bench ? () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={bench} size={64} /></span>
+        : () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><SkillMark size={72} /></span>}
+      title={title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)} dim={here && Boolean(k.off)}
+      meta={onShelf && !plugin ? t('assetDrawer.featuredKind_skill') : metaOf(plugin ? undefined : t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), counts)}
+      action={!here ? step(t('gallery.install'), title, () => consent.ask(k, () => install(k)), { busy: installing === k.uid, disabled: installing != null })
+        : k.update && !k.update.needsOpenFilm && !k.revoked ? <UpdatePill label={`${t('assetDrawer.update')} ${title}`} busy={installing === k.uid} disabled={installing != null} onClick={() => updateOne(k)} />
+        : k.off ? step(t('assetDrawer.manageOn'), title, () => turnSkill(k, true))
+        : k.revoked || k.waits ? <StateMark />
+        : bench ? openBench(bench, title)
+        : studioHost?.useSkill ? step(t('gallery.tryNow'), title, () => consent.ask(k, () => tryIt(k)))
+        : <StateMark />} />
+    );
+  };
+  const catalogCard = (k: SkillEntry) => skillCard(k, false);
   /* how many a pack holds, in its kind's words (12 sounds, 9 tracks) */
   const packCount = (cat: string, n: number) => {
     const key = `assetDrawer.packCount_${cat}`;
     const said = t(key);
     return (said === key ? t('assetDrawer.countItems') : said).replace('{n}', n.toLocaleString());
   };
-  /* a pack among its kind's things: its picture, its name, how many it holds; added whole to the library from here */
-  const packTile = (p: LibraryPack) => (
-    <PackTile key={p.id} cat={p.cats[0] ?? 'sound'} name={nameOf(p.name, lang)} count={packCount(p.cats[0] ?? '', p.count)} by={p.by ? makerName(p.by) : t('assetDrawer.skillsOfficial')}
-      cover={<PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />} here={packIn(p)} newer={packNewer(p)}
-      onOpen={() => open(`${PACK_PAGE}${p.id}`)} onAdd={() => addPack(p)} />
-  );
   /* one of the library's things large over the page: what to do with it is its pack's, got whole */
-  const lightbox = preview ? (
-    <AssetLightbox items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
-      packOf={(it) => packOf(library, it)} packIn={packIn}
-      onGetPack={addPack} onPack={(p) => { setPreview(null); open(`${PACK_PAGE}${p.id}`); }} />
-  ) : null;
+  const lightbox = <>{preview ? (
+    <AssetDetail items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
+      packOf={(it) => packOf(library, it)} packIn={packIn} packCover={(p) => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />}
+      onGetPack={addPack} onPack={(p) => { setPreview(null); open(`${PACK_PAGE}${p.id}`); }}
+      onAuthor={(who) => { setPreview(null); showPluginsLine(`author:${who.toLowerCase()}`); }}
+      {...(studioHost?.conversations ? { onSeeInLibrary: (p: LibraryPack) => { setPreview(null); seeInLibraryOf(p)?.(); } } : {})}
+      {...(putInFilm ? { onUse: (p: LibraryPack) => { setPreview(null); putInFilm(p); } } : {})} />
+  ) : null}<Toast toast={savedNote.current} /></>;
   /* the Community's packs of a kind (none: of every kind); a thing listed alone is among the things, not here */
   const packsOf = (kind: FeatureKind | null) => (library?.packs ?? [])
-    .filter((p) => !p.official && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
+    .filter((p) => !p.retired && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
+  const creatorAssets = () => {
+    const packs = library?.packs ?? [];
+    const inPacks = new Set(packs.filter(pack => !pack.lone || pack.retired).flatMap(pack => pack.items ?? []));
+    return {
+      packs: packs.filter(pack => !pack.lone && !pack.retired),
+      items: (library?.items ?? []).filter(item => item.by && !inPacks.has(item.id)),
+    };
+  };
   /* the library's things as what they are: moving pictures, stickers, words in a grid; sounds and music in a list;
      each with one thing to do, adding it to the library */
-  const assetTile = (it: LibraryItem, i: number, list: readonly LibraryItem[]) => (
-    <AssetTile key={it.id} item={it} lang={lang} onOpen={() => setPreview({ items: list, at: i })} />
+  const assetTile = (it: LibraryItem, i: number, list: readonly LibraryItem[], maker = true) => (
+    <AssetTile key={it.id} item={it} lang={lang} maker={maker} onOpen={() => setPreview({ items: list, at: i })} />
   );
-  const assetsView = (cat: string, list: readonly LibraryItem[]) => {
-    const shape = shapeOf(cat);
-    if (shape !== 'sound') return <div className={ASSET_GRID[shape]}>{list.map(assetTile)}</div>;
-    /* sounds and music heard in place, as the library drawer hears them; got with their pack */
-    return <StoreAudio items={list} lang={lang} />;
-  };
   const status = (
     <>
       {note ? (
@@ -385,31 +710,160 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
     <CallOut icon={<Upload size={18} strokeWidth={1.7} aria-hidden />} text={text}
       action={<AddButton label={t('assetDrawer.publishAction')} text={t('assetDrawer.publishAction')} onClick={() => showPluginsLine('publish')} />} />
   );
-  const kindName = (kind: FeatureKind) => t(isCodeKind(kind) ? `assetDrawer.view_${kind}` : `assetDrawer.cat_${kind}`);
+  const kindName = (kind: FeatureKind) => (inPage && kind === 'media' ? t('communityHome.mediaKind') : t(isCodeKind(kind) ? `assetDrawer.view_${kind}` : `assetDrawer.cat_${kind}`));
+  /* the kind of film an example is, in words (none: Other) */
+  const exampleKind = (c: string | null) => filmCategoryLabel(c, t);
+  /* a thing on a picked shelf (the Community's featured.json), whatever its kind: its picture, its name, what kind of
+     thing it is and whose; a click opens it as its own page does (an example's page, a thing of the library large over
+     the page) */
+  const shelfCard = (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>) => {
+    if (thing.kind === 'skill') return skillCard(thing.skill, true);
+    if (thing.kind === 'example') {
+      const e = thing.example;
+      return <StoreCard key={thing.key} icon={null} cover={(hover) => <ExampleCover example={e} playing={hover} />} title={e.title} summary={e.description || exampleKind(e.category)}
+        by={<Publisher owner={e.owner} />} meta={e.owner ? <WorkCount kind="likes" value={social.counts[filmKey(e)]?.likes ?? 0} /> : t('assetDrawer.featuredKind_example')} onOpen={() => openExample(e.id)} />;
+    }
+    if (thing.kind === 'pack') {
+      const p = thing.pack;
+      const name = nameOf(p.name, lang);
+      return <StoreCard key={thing.key} icon={null} cover={() => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />} title={name} summary={p.about ?? ''}
+        by={p.by ? makerName(p.by) : undefined} meta={packCount(p.cats[0] ?? '', p.count)} onOpen={() => open(`${PACK_PAGE}${p.id}`)}
+        action={packIn(p) ? <InMark label={t('assetDrawer.stateGot')} /> : <AddButton label={t('assetDrawer.getNamed').replace('{name}', name)} onClick={() => addPack(p)} />} />;
+    }
+    const it = thing.asset;
+    return <StoreCard key={thing.key} icon={null} cover={() => <AssetCover item={it} lang={lang} />} title={nameOf(it.name, lang)} summary={(it.tags ?? []).slice(0, 4).join(' · ')}
+      by={it.by ? makerName(it.by) : undefined} meta={kindName(it.cat as FeatureKind)} onOpen={() => setPreview({ items: [it], at: 0 })} />;
+  };
 
+  /* what the assets' places do (library/CommunityAssets): save and open a pack, open a thing among others */
+  const hands: AssetsHands = {
+    lang, packIn, packNewer, onSave: addPack, onPack: (p) => open(`${PACK_PAGE}${p.id}`), onItem: (list, at) => setPreview({ items: list, at }),
+    kindName, saves: (p) => stats[p.id]?.installs ?? null,
+  };
   /* a pack: what it holds, each seen or heard large; got whole, removed, or got again when the Community has a newer one (`pack:<id>`) */
   const packPage = opened?.startsWith(PACK_PAGE) ? library?.packs?.find((p) => p.id === opened.slice(PACK_PAGE.length)) : undefined;
   if (packPage) {
-    const things = packItems(library, packPage).filter((it) => !isClipMotion(it) && it.kind !== 'textmotion');
+    const things = packItems(library, packPage);
+    const shape = shapeOf(things[0]?.cat ?? packPage.cats[0] ?? '');
+    /* a page of its things: moving pictures, stickers and words in a grid, its maker said once at its head; sounds and
+       music in a list, heard in place as the library drawer hears them */
     return (
       <>
-        <PackPage pack={packPage} items={things} lang={lang} here={packIn(packPage)} newer={packNewer(packPage)}
-          view={assetsView(things[0]?.cat ?? '', things)} onBack={() => open(null)}
+        <PackPage pack={packPage} items={things} lang={lang} here={packIn(packPage)} newer={packNewer(packPage)} own={Boolean(myName && packPage.by?.toLowerCase() === myName.toLowerCase())}
+          shape={shape} view={(shown, all, from) => (shape === 'sound' ? <AudioRows items={shown} hands={hands} inPack />
+            : <div className={ASSET_GRID[shape]}>{shown.map((it, i) => assetTile(it, from + i, all, false))}</div>)}
+          onBack={() => open(null)}
           onAdd={() => addPack(packPage)} onRemove={() => removePack(packPage)} onUpdate={() => updatePack(packPage)}
+          {...(putInFilm ? { onUse: () => putInFilm(packPage) } : {})}
+          more={<MakerPacks pack={packPage} hands={hands} {...(packPage.by ? { onMaker: () => showPluginsLine(`author:${(packPage.by ?? '').toLowerCase()}`) } : {})} />}
           {...(packPage.by ? { onAuthor: () => showPluginsLine(`author:${(packPage.by ?? '').toLowerCase()}`) } : {})} />
         {lightbox}
       </>
     );
   }
 
+  /* one's own profile (the account menu's way to it): their page as anyone's, or, with none yet, made here */
+  if (line === 'me' && !me.profile) {
+    if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
+    return me.read ? <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
+      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} /> : null;
+  }
   /* an author's page: what they made, plugins and skills as Discover lists them, then the library's things */
-  if (line.startsWith('author:')) {
-    const who = line.slice('author:'.length);
+  const authorWho = line.startsWith('author:') ? line.slice('author:'.length) : line === 'me' ? me.profile?.name ?? null : null;
+  if (authorWho) {
+    const who = authorWho;
     const theirs = found.filter((k) => communityOf(k) && ownerOf(k) === who);
     const theirThings = (library?.items ?? []).filter((it) => it.by?.toLowerCase() === who && matches(nameOf(it.name, lang), ...(it.tags ?? [])));
+    /* the films they shared as examples */
+    const theirFilms = examples.filter((e) => e.owner?.toLowerCase() === who && matches(e.title, e.description));
+    /* in the desktop's Community page: their page, as a community's makers have (CommunityHome CreatorPage) */
+    if (inPage) {
+      const mine = found.filter((k) => ownerOf(k) === who);
+      const assets = creatorAssets();
+      const theirPacks = assets.packs.filter(p => p.by?.toLowerCase() === who && matches(nameOf(p.name, lang), p.by));
+      const alone = assets.items.filter(item => item.by?.toLowerCase() === who && matches(nameOf(item.name, lang), ...(item.tags ?? [])));
+      const filmWork = (e: Example): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', film: e, title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) });
+      const skillWork = (k: SkillEntry): CreatorResource => ({
+        key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
+        /* a row, as Figma lists plugins and skills: its mark, what it does */
+        icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={56} /> : <SkillMark skill={k} size={56} />, summary: words(k).summary,
+        /* a skill has no picture of its own: the one mark every skill has, large, as a plugin its icon */
+        cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={64} /> : <SkillMark size={64} />}</span>,
+      });
+      /* a pack is one work: what it holds is its own page */
+      const packWork = (p: LibraryPack): CreatorResource => {
+        const held = packItems(library, p);
+        return {
+          key: `pack:${p.id}`, kind: 'assets', title: nameOf(p.name, lang), entry: packEntry(p),
+          meta: p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep')),
+          corner: t('communityHome.cardItems').replace('{n}', String(held.length || p.count)),
+          users: stats[p.id]?.installs ?? null,
+          cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
+        };
+      };
+      const articleWork = (a: CommunityTutorial): CreatorResource => ({
+        key: `article:${a.owner}/${a.name}`, kind: 'articles', title: articleTitle(a, lang), entry: articleEntry(a), article: a,
+        cover: () => <img src={tutorialsApi.cover(a)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />,
+        onOpen: () => showPluginsLine('tutorials', `${a.owner}/${a.name}`),
+      });
+      const theirArticles = (articles ?? []).filter((a) => a.owner.toLowerCase() === who && matches(articleTitle(a, lang), a.description))
+        /* the newest first, as a maker's page lists what they wrote */
+        .sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
+      const resources: CreatorResource[] = [
+        ...theirFilms.map(filmWork),
+        ...theirArticles.map(articleWork),
+        ...mine.map(skillWork),
+        /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches, not those still to come)
+           are its works too, on its page as anyone's plugins are on theirs, each opening its own page; a connector is
+           OpenFilm's as a provider is, of no account */
+        ...(byOpenFilm(who) ? own.filter((p) => !p.skill && ownBench(p) && !p.mcpServers && !p.soon && matches(pluginWords(p).title, pluginWords(p).summary, p.id)).map((p): CreatorResource => {
+          const { likes, installs } = pluginCounts(p);
+          return {
+            key: `plugin:${p.id}`, kind: 'plugins', title: pluginWords(p).title, summary: pluginWords(p).summary,
+            entry: p.builtIn || likes !== null ? skillEntry(`openfilm/${p.id}`) : null, users: installs,
+            meta: t(p.mcpServers ? 'assetDrawer.shelfConnectors' : 'assetDrawer.shelfEditors'), icon: <WorkbenchMark plugin={p} size={56} />,
+            cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={p} size={64} /></span>,
+            onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
+          };
+        }) : []),
+        ...theirPacks.map(packWork),
+        /* and what they shared on its own, in no pack of theirs */
+        ...alone.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'assets', title: nameOf(it.name, lang), meta: t(`assetDrawer.cat_${it.cat}`), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
+      ];
+      /* one's own page: what they bookmarked and what they liked, each work as the Community lists it (whoever made it),
+         the newest first; one the Community no longer lists is left out */
+      const byEntry = new Map<string, CreatorResource>();
+      if (line === 'me') {
+        for (const e of examples) { const r = filmWork(e); if (r.entry) byEntry.set(r.entry, r); }
+        for (const a of articles ?? []) { const r = articleWork(a); byEntry.set(r.entry!, r); }
+        for (const k of skills) if (k.source === 'official' && !k.core) byEntry.set(skillEntry(k.uid), skillWork(k));
+        /* and the plugins OpenFilm comes with, @openfilm's entries */
+        for (const p of own) if (p.builtIn && !p.soon && ownBench(p)) {
+          byEntry.set(skillEntry(`openfilm/${p.id}`), {
+            key: `plugin:${p.id}`, kind: 'plugins', title: pluginWords(p).title, summary: pluginWords(p).summary, entry: skillEntry(`openfilm/${p.id}`),
+            meta: t(p.mcpServers ? 'assetDrawer.shelfConnectors' : 'assetDrawer.shelfEditors'), icon: <WorkbenchMark plugin={p} size={56} />,
+            cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={p} size={64} /></span>,
+            onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
+          });
+        }
+        for (const p of library?.packs ?? []) { const entry = packEntry(p); if (entry && !p.retired) byEntry.set(entry, packWork(p)); }
+      }
+      const worksOf = (entries: Iterable<string>) => [...entries].map((entry) => byEntry.get(entry)).filter((r): r is CreatorResource => Boolean(r));
+      const savedWorks = worksOf(social.saved);
+      const likedWorks = worksOf(social.liked);
+      return (
+        <>
+          {consent.dialog}
+          <CreatorView key={line} name={who} resources={resources} {...(line === 'me' ? { saved: savedWorks, liked: likedWorks } : {})} />
+          {lightbox}
+        </>
+      );
+    }
     return (
-      <PluginsPage key={line} title={who} note={t('assetDrawer.note_author').replace('{n}', String(theirs.length + theirThings.length))}>
+      <PluginsPage key={line} title={who} note={t('assetDrawer.note_author').replace('{n}', String(theirs.length + theirFilms.length + theirThings.length))}>
         {consent.dialog}
+        <AuthorHead name={who} />
+        {theirFilms.length ? <div className={`mb-10 ${EXAMPLE_GRID}`}>{theirFilms.map((e) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />)}</div> : null}
         {theirs.length ? <div className={`mb-10 ${STORE_GRID}`}>{theirs.map(catalogCard)}</div> : null}
         {theirThings.length ? <div className={ASSET_GRID.video}>{theirThings.map(assetTile)}</div> : null}
         {lightbox}
@@ -419,7 +873,7 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
 
   /* what there is of each sort: OpenFilm's own plugins (turned on here), the catalog's plugins and skills (installed
      here), what is still being made */
-  const ownPlugins = ownMatched.filter((p) => ownBench(p) && !p.soon);
+  const ownPlugins = ownMatched.filter(ownBench);
   const catalogPlugins = offered.filter((k) => isPlugin(k));
   const catalogSkills = offered.filter((k) => !isPlugin(k));
   const byInstalls = <T extends SkillEntry>(list: T[]) => [...list].sort((a, b) => (stats[b.uid]?.installs ?? 0) - (stats[a.uid]?.installs ?? 0));
@@ -427,7 +881,21 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
   /* Mine: what the person has, managed as Settings lists things. What can be updated first; their plugins in their
      order (dragged to change it: the top right's menu and its keys follow), each on its switch; their skills, each on
      its switch; what an agent brings of its own and what it connects to, folded into a line each */
-  if (line === 'mine') {
+  /* the Community's 已收藏 (`mine`) is what was bookmarked there only; what the person has is the Library's: its Tools
+     (`tools`: plugins, skills, connectors, their updates) and its packs (`packs`: the Community's saved) */
+  if (line === 'mine' || line === 'tools' || line === 'packs') {
+    const tools = line === 'tools';
+    /* one sort of them, as the Library's side lists them, the Community's five: the editors (plugins with a workbench),
+       the connectors, the providers, the models on this computer, the skills */
+    const sort = tools ? sub : null;
+    const showEditors = tools && (!sort || sort === 'editors');
+    const showConnectors = tools && (!sort || sort === 'connectors');
+    const showSkills = tools && (!sort || sort === 'skills');
+    const showServices = tools && (!sort || sort === 'services');
+    const showModels = tools && (!sort || sort === 'models');
+    const group = (title: string, note: string | undefined, children: React.ReactNode) => sort && bare
+      ? <div className="library-pane-group">{note ? <p className="library-pane-hint">{note}</p> : null}{children}</div>
+      : <Shelf title={title} note={note}>{children}</Shelf>;
     const theirBenches = listed.filter((k) => isPlugin(k));
     const skillOf = new Map(theirBenches.map((k) => [k.uid, k]));
     /* the workbenches, in the order the top right shows them; the connectors apart, with the agents' own (no place up there) */
@@ -450,7 +918,7 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
       if (k) {
         const title = words(k).title;
         return { plugin: p, title, summary: words(k).summary, keyHint, onOpen: () => open(k.uid),
-          badges: fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : undefined,
+          badges: rowBadges(k),
           control: <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', title)}
             items={manageItems({ on: !k.off, title, onTurn: (on) => turnSkill(k, on), onRemove: () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} /> };
       }
@@ -463,7 +931,7 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
     const connectors = agents.mcp.map((g) => ({ ...g, servers: g.servers.filter((k) => matches(k.name, k.detail)) })).filter((g) => g.servers.length);
     const mineSkills = inOrder(listed.filter((k) => !isPlugin(k)), categoryOfSkill);
     const ownSkills = ownMatched.filter((p) => !ownBench(p) && !p.soon && isInstalled(p));
-    const updates = listed.filter((k) => k.update && !k.revoked);
+    const updates = listed.filter((k) => k.update && !k.revoked && (sort === 'editors' ? isPlugin(k) : sort === 'skills' ? !isPlugin(k) : !sort));
     const skillRows: GroupItem[] = [
       ...ownSkills.map((p): GroupItem => {
         const { title, summary } = pluginWords(p);
@@ -475,19 +943,46 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
       ...mineSkills.map((k): GroupItem => ({
         key: k.uid, icon: <SkillMark skill={k} size={36} />, title: words(k).title, dim: Boolean(k.off), onOpen: () => open(k.uid),
         summary: k.revoked ? t('gallery.revokedNote').replace('{reason}', t(`gallery.revoked_${k.revoked.reason}`)) : k.waits ? t('assetDrawer.waitsNote') : words(k).summary,
-        badges: fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : undefined,
+        badges: rowBadges(k),
         control: k.revoked ? <span className="text-[13px] font-medium text-[var(--err)]">{t('gallery.revokedShort')}</span>
           : k.waits ? <AddButton label={t('assetDrawer.reviewAndAllow')} text={t('assetDrawer.reviewAndAllow')} onClick={() => open(k.uid)} />
           : <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', words(k).title)}
             items={manageItems({ on: !k.off, title: words(k).title, onTurn: (on) => turnSkill(k, on), onRemove: k.core ? undefined : () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} />,
       })),
     ];
+    /* 服务商: the providers that are the person's (OpenFilm's own, those that come with it, those got from the
+       Community), each said connected or not, its page where its key is added; the local services are 模型's */
+    const serviceRows: GroupItem[] = !tools ? [] : foldGroups(providers.state?.providers ?? [])
+      .filter((p) => !p.noKey && serviceInstalled(providers.state, p) && matches(providerName(p, lang), p.name, p.id))
+      .map((p): GroupItem => {
+        const name = providerName(p, lang);
+        return { key: `service:${p.id}`, icon: <BrandIcon id={p.id} name={p.name} size={36} />, title: name, dim: !p.source,
+          summary: p.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep')),
+          onOpen: () => open(`${SERVICE_PAGE}${p.id}`),
+          control: p.source ? <span className="rounded-full bg-[var(--bg-pressed)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-muted)]">{t('assetDrawer.connectorConnected')}</span>
+            : <AddButton label={`${t('assetDrawer.connectorConnect')} ${name}`} text={t('assetDrawer.connectorConnect')} onClick={() => open(`${SERVICE_PAGE}${p.id}`)} /> };
+      });
+    /* 模型: the models on this computer (installed, or coming), each on its switch, named by its maker; its page says
+       where it is used and removes it */
+    const modelRows: GroupItem[] = !tools ? [] : (localModels.models ?? [])
+      .filter((m) => (m.installed || m.installing) && matches(m.name, m.by, m.id))
+      .map((m): GroupItem => {
+        const title = `${m.by}/${m.name}`;
+        return { key: `model:${m.id}`, icon: <BrandIcon id={makerMarkOf(m.by)} name={m.by} size={36} />, title, dim: !m.installed || !m.on,
+          summary: [t(`settings.providers.verbs.${m.kind}`), sizeText(m.bytes), t(`settings.local.about.${m.id}`)].join(' · '),
+          onOpen: () => open(`${MODEL_PAGE}${m.id}`),
+          control: m.installing
+            ? <span className="inline-flex items-center gap-1.5 text-[12.5px] tabular-nums text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" aria-hidden />
+              {t('settings.local.installing').replace('{n}', String(Math.round(100 * m.installing.bytes / Math.max(1, m.bytes))))}</span>
+            : <MineControl off={!m.on} label={t('assetDrawer.manageNamed').replace('{name}', title)}
+              items={manageItems({ on: m.on, title, onTurn: (on) => { void localModels.turn(m.id, on); }, onOpen: () => open(`${MODEL_PAGE}${m.id}`) })} /> };
+      });
     /* the library's packs the person got from the Community (OpenFilm's own taken out are put back from the drawer's + 添加) */
     const packThumb = (p: LibraryPack) => (
       <span className="relative block h-9 w-9 overflow-hidden rounded-[9px] bg-[var(--bg-pressed)]"><PackCover pack={p} first={packItems(library, p)[0]} lang={lang} /></span>
     );
     const packRows: GroupItem[] = [
-      ...(library?.packs ?? []).filter((p) => !p.lone && !p.official && added.includes(p.id) && matches(nameOf(p.name, lang), p.by)).map((p): GroupItem => {
+      ...(library?.packs ?? []).filter((p) => !p.lone && added.includes(p.id) && matches(nameOf(p.name, lang), p.by)).map((p): GroupItem => {
         const name = nameOf(p.name, lang);
         const newer = packNewer(p);
         return { key: `pack:${p.id}`, icon: packThumb(p), title: name, onOpen: () => open(`${PACK_PAGE}${p.id}`),
@@ -505,51 +1000,78 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
           ) };
       }),
     ];
-    const nothing = !benchItems.length && !connectorRows.length && !connectors.length && !skillRows.length && !agentsOwn.length && !packRows.length;
+    /* the Library's filter: those on, or those off (what an agent brings of its own: under all only) */
+    const kept = (on: boolean) => state === 'all' || (state === 'on') === on;
+    const benchShown = benchItems.filter((it) => kept(it.plugin.on));
+    const connectorShown = connectorRows.filter((it) => kept(!it.dim));
+    const skillShown = skillRows.filter((it) => kept(!it.dim));
+    const serviceShown = serviceRows.filter((it) => kept(!it.dim));
+    const modelShown = modelRows.filter((it) => kept(!it.dim));
+    const agentSkills = state === 'all' ? agentsOwn : [];
+    const agentConnectors = state === 'all' ? connectors : [];
+    /* dragged while some are filtered out: those keep their places, the ones shown take theirs in the new order */
+    const orderWith = (ids: string[]) => {
+      const shownIds = new Set(ids);
+      let i = 0;
+      return benchItems.map((it) => (shownIds.has(it.plugin.id) ? ids[i++]! : it.plugin.id));
+    };
+    const selfFresh = selfUpdates.filter((u) => u.at > selfSeen);
+    const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
+      : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length))
+        && !(showServices && serviceShown.length) && !(showModels && modelShown.length) && !(showSkills && (skillShown.length || agentSkills.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
-      <PluginsPage key={line} title={t('assetDrawer.place_mine')} note={nothing ? undefined : count}>
+      <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors'
+          : sort === 'services' ? 'assetDrawer.shelfServices' : sort === 'models' ? 'assetDrawer.shelfModels' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
+        : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools || sort ? undefined : count}>
         {consent.dialog}
         {status}
-        {updates.length ? (
+        {/* what the person bookmarked in the Community to come back to, the newest first */}
+        {line === 'mine' ? <SavedShelf card={shelfCard} find={(entry) => {
+          const skill = listed.find((k) => skillEntry(k.uid) === entry);
+          if (skill) return { kind: 'skill', key: entry, skill };
+          const example = examples.find((e) => e.owner && exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) === entry);
+          if (example) return { kind: 'example', key: entry, example };
+          const pack = (library?.packs ?? []).find((p) => packEntry(p) === entry);
+          return pack ? { kind: 'pack', key: entry, pack } : null;
+        }} /> : null}
+        {/* what updated by itself since the person last looked: said once */}
+        {tools && selfFresh.length ? (
+          <div role="status" data-self-updates="" className="mb-6 flex items-start gap-3 rounded-[12px] bg-[var(--bg-field)] px-4 py-3">
+            <RefreshCw size={15} strokeWidth={1.8} aria-hidden className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+            <ul className="m-0 min-w-0 flex-1 list-none p-0 text-[13px] leading-[19px] text-[var(--text-muted)]">
+              {selfFresh.slice(0, 5).map((u) => {
+                const k = listed.find((s) => s.uid === u.uid);
+                return <li key={`${u.uid}@${u.version}`}><span className="font-medium text-[var(--text)]">{k ? words(k).title : u.uid}</span>{' '}
+                  {(u.notes ? t('gallery.verSelf').replace('{notes}', u.notes) : t('gallery.verSelfPlain')).replace('{version}', u.version)}</li>;
+              })}
+            </ul>
+            <button type="button" onClick={() => { const at = selfFresh[0]!.at; setSelfSeen(at); try { localStorage.setItem(SELF_SEEN_KEY, at); } catch { /* private window */ } }}
+              className="shrink-0 rounded-md px-2 py-1 text-[12.5px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('gallery.verSeen')}</button>
+          </div>
+        ) : null}
+        {tools && updates.length ? (
           <Shelf title={t('assetDrawer.updates')}>
+            {updates.filter((k) => !k.update!.adds && !k.update!.needsOpenFilm).length > 1 ? (
+              <div className="mb-3 flex justify-end"><UpdatePill label={t('assetDrawer.updateAll')} text={t('assetDrawer.updateAll')} busy={installing != null} onClick={() => updateAll(updates)} /></div>
+            ) : null}
             <GroupList items={updates.map((k): GroupItem => ({
               key: `update:${k.uid}`, icon: <SkillMark skill={k} size={36} />, title: words(k).title, onOpen: () => open(k.uid),
-              summary: t('gallery.updateOut').replace('{version}', k.update!.version),
-              control: <AddButton label={t('assetDrawer.update')} text={t('assetDrawer.update')} busy={installing === k.uid}
-                onClick={() => { setInstalling(k.uid); void sourcesApi.updateSkill(k.uid).then(() => sourcesApi.skills(projectId).then(setSkills), (e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setInstalling(null)); }} />,
+              summary: k.update!.notes ? t('gallery.verNotes').replace('{version}', k.update!.version).replace('{notes}', k.update!.notes) : t('gallery.updateOut').replace('{version}', k.update!.version),
+              control: k.update!.needsOpenFilm ? <span className="text-[12.5px] text-[var(--text-faint)]">{t('gallery.verNeeds').replace('{version}', k.update!.needsOpenFilm)}</span> : <AddButton label={t('assetDrawer.update')} text={t('assetDrawer.update')} busy={installing === k.uid}
+                onClick={() => updateOne(k)} />,
             }))} />
           </Shelf>
         ) : null}
-        {benchItems.length ? (
-          <Shelf title={t('assetDrawer.tab_plugins')} note={benchItems.length > 1 ? t('assetDrawer.dragToSort') : undefined}>
-            <BenchGrid items={benchItems} onOrder={(ids) => { void setWorkbenchOrder(ids); }} />
-          </Shelf>
+        {showEditors && benchShown.length ? (
+          group(t('assetDrawer.tab_plugins'), undefined, <>
+            <BenchGrid items={benchShown} onOrder={(ids) => { void setWorkbenchOrder(orderWith(ids)); }} />
+          </>)
         ) : null}
-        {skillRows.length || agentsOwn.length ? (
-          <Shelf title={t('assetDrawer.tab_skills')} note={t('assetDrawer.note_mineSkills')}>
-            {skillRows.length ? <GroupList items={skillRows} /> : null}
-            {agentsOwn.map((g) => (
-              <FoldedGroup key={`skills:${g.id}`} icon={BookOpenText} title={t('assetDrawer.agentSkillsTitle').replace('{name}', g.name)}
-                count={t('assetDrawer.agentSkillsCount').replace('{n}', String(g.skills.length)).replace('{on}', String(g.skills.filter((k) => k.allowed).length))}
-                footnote={t('assetDrawer.agentOwnNote').replace('{name}', g.name)}>
-                {g.skills.map((k) => (
-                  <AgentLine key={k.name} title={k.name} detail={k.description}
-                    control={<SettingsSwitch checked={k.allowed} onChange={(on) => agents.allow(g.id, k.name, on)} label={t(k.allowed ? 'gallery.turnOff' : 'gallery.turnOn').replace('{name}', k.name)} />} />
-                ))}
-              </FoldedGroup>
-            ))}
-          </Shelf>
-        ) : null}
-        {packRows.length ? (
-          <Shelf title={t('assetDrawer.minePacks')} note={t('assetDrawer.note_minePacks')}>
-            <GroupList items={packRows} />
-          </Shelf>
-        ) : null}
-        {connectorRows.length || connectors.length ? (
-          <Shelf title={t('assetDrawer.connectors')} note={t('assetDrawer.note_connectors')}>
-            {connectorRows.length ? <GroupList items={connectorRows} /> : null}
-            {connectors.map((g) => (
+        {showConnectors && (connectorShown.length || agentConnectors.length) ? (
+          group(t('assetDrawer.connectors'), undefined, <>
+            {connectorShown.length ? <GroupList items={connectorShown} /> : null}
+            {agentConnectors.map((g) => (
               <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
                 count={t('assetDrawer.agentConnectorsCount').replace('{n}', String(g.servers.length))}
                 footnote={g.filtered ? t('assetDrawer.connectorsNote').replace('{name}', g.name) : t('assetDrawer.connectorsAll').replace('{name}', g.name)}>
@@ -559,211 +1081,316 @@ export function PluginsPane({ line, query, projectId, opened, onOpen, onWorkbenc
                 ))}
               </FoldedGroup>
             ))}
+          </>)
+        ) : null}
+        {showServices && serviceShown.length ? group(t('assetDrawer.shelfServices'), undefined, <GroupList items={serviceShown} />) : null}
+        {showModels && modelShown.length ? group(t('assetDrawer.shelfModels'), undefined, <GroupList items={modelShown} />) : null}
+        {showSkills && (skillShown.length || agentSkills.length) ? (
+          group(t('assetDrawer.tab_skills'), undefined, <>
+            {skillShown.length ? <GroupList items={skillShown} /> : null}
+            {agentSkills.map((g) => (
+              <FoldedGroup key={`skills:${g.id}`} icon={BookOpenText} title={t('assetDrawer.agentSkillsTitle').replace('{name}', g.name)}
+                count={t('assetDrawer.agentSkillsCount').replace('{n}', String(g.skills.length)).replace('{on}', String(g.skills.filter((k) => k.allowed).length))}
+                footnote={t('assetDrawer.agentOwnNote').replace('{name}', g.name)}>
+                {g.skills.map((k) => (
+                  <AgentLine key={k.name} title={k.name} detail={k.description}
+                    control={<SettingsSwitch checked={k.allowed} onChange={(on) => agents.allow(g.id, k.name, on)} label={t(k.allowed ? 'gallery.turnOff' : 'gallery.turnOn').replace('{name}', k.name)} />} />
+                ))}
+              </FoldedGroup>
+            ))}
+          </>)
+        ) : null}
+        {line === 'packs' && packRows.length ? (
+          <Shelf title={t('assetDrawer.minePacks')} note={t('assetDrawer.note_minePacks')}>
+            <GroupList items={packRows} />
           </Shelf>
         ) : null}
-        {nothing ? <Empty text={t(q ? 'assetDrawer.noSkillsFound' : 'assetDrawer.mineNone')} action={q ? undefined : { label: t('assetDrawer.tab_plugins'), run: () => showPluginsLine('plugins') }} /> : null}
+        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
+          : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
+          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : sort === 'services' ? 'assetDrawer.note_shelfServices' : sort === 'models' ? 'assetDrawer.note_shelfModels' : 'assetDrawer.mineNone')}
+            action={q || state !== 'all' ? undefined : { label: t(sort === 'services' || sort === 'models' ? 'assetDrawer.getMore' : sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'),
+              run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
       </PluginsPage>
     );
   }
 
-  /* Plugins: a banner of what is put forward, OpenFilm's own (turned on here), the catalog's (installed here), each
-     on a shelf */
-  if (line === 'examples') return <ExamplesStore query={q} />;
-  /* Plugins: what each kind is (editors: a way of working on the film; connectors: a service the agent reaches), each
-     a grid of cards; OpenFilm's own first, then the catalog's, then the community's. Get, then it is the person's */
-  if (line === 'plugins') {
+  /* Count the same catalog works as the creator page. A pack counts once. */
+  const creatorsOf = () => {
+    const counts = new Map<string, number>();
+    const assets = creatorAssets();
+    const owners = [
+      ...offered.map(ownerOf),
+      /* OpenFilm's own plugins are @openfilm's works, its connectors not (OpenFilm's as its providers are) */
+      ...ownPlugins.filter(plugin => !plugin.skill && !plugin.soon && !plugin.mcpServers).map(() => 'openfilm'),
+      ...examples.map(example => example.owner),
+      ...assets.packs.map(pack => pack.by),
+      ...assets.items.map(item => item.by),
+    ];
+    for (const owner of owners) {
+      if (!owner) continue;
+      const name = owner.toLowerCase();
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts].map(([name, count]) => ({ name, count })).filter((m) => matches(m.name, makerName(m.name))).sort((a, b) => b.count - a.count);
+  };
+  /* Each result type shows its full set of matches in the same place under the search tabs. */
+  if ((inPage || line === 'featured') && q && searchResults) {
+    const result = searchResults.term === query.trim() ? searchResults.matches : null;
+    const matchedCode = [...(result?.plugins ?? []), ...(result?.skills ?? [])];
+    const films = searchHits(result?.films ?? [], examples, filmKey);
+    const skillsFound = searchHits(matchedCode, catalogSkills, k => skillEntry(k.uid));
+    const pluginsFound = [...searchHits(result?.plugins ?? [], ownPlugins.filter(p => !p.soon), p => `${PLUGIN_PAGE}${p.id}`).map(pluginCard),
+      ...searchHits(matchedCode, catalogPlugins, k => skillEntry(k.uid)).map(catalogCard)];
+    const packsFound = searchHits(result?.packs ?? [], packsOf(null).filter(p => !p.lone), p => packEntry(p) ?? '');
+    const packCategories = [
+      { key: 'all' as const, label: t('assetDrawer.allItems'), count: packsFound.length },
+      ...[...new Set([...IN_PAGE_KINDS, ...packsFound.flatMap(p => p.cats)])].flatMap(key => {
+        const count = packsFound.filter(p => p.cats.some(cat => cat === key)).length;
+        return count ? [{ key, label: kindName(key), count }] : [];
+      }),
+    ];
+    const selectedPackCategory = (searchPackTab?.query === q ? packCategories.find(category => category.key === searchPackTab.kind) : undefined) ?? packCategories[0]!;
+    const visiblePacks = selectedPackCategory.key === 'all' ? packsFound : packsFound.filter(p => p.cats.some(cat => cat === selectedPackCategory.key));
+    const people = result?.creators ?? [];
+    const filmTile = (e: Example) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />;
+    const packCard = (p: LibraryPack) => shelfCard({ kind: 'pack', key: `pack:${p.id}`, pack: p });
+    const person = (m: SearchCreator) => <CreatorCard key={m.name} name={m.name} identity={m} onOpen={() => { onQuery?.(''); showPluginsLine(`author:${m.name}`); }} />;
+    const sections: { key: SearchKind; label: string; count: number; render: () => React.ReactNode }[] = [
+      { key: 'films', label: t('communityHome.films'), count: films.length, render: () => <div className={home.gridFilms}>{films.map(filmTile)}</div> },
+      { key: 'plugins', label: t('assetDrawer.tab_plugins'), count: pluginsFound.length, render: () => <div className={STORE_GRID}>{pluginsFound}</div> },
+      { key: 'skills', label: t('assetDrawer.tab_skills'), count: skillsFound.length,
+        render: () => <div className={STORE_GRID}>{skillsFound.map(k => skillCard(k, false, true))}</div> },
+      { key: 'assets', label: t('communityHome.assets'), count: packsFound.length, render: () => <>
+        <BrowseTabs variant="capsule" label={t('communityHome.assets')} choices={packCategories} value={selectedPackCategory.key}
+          onChange={kind => setSearchPackTab({ query: q, kind })} panel={searchPacksPanel} />
+        <div id={searchPacksPanel} role="tabpanel" aria-label={selectedPackCategory.label} tabIndex={0} className={COVER_GRID}>
+          {visiblePacks.map(packCard)}
+        </div>
+      </> },
+      { key: 'creators', label: t('communityHome.creators'), count: people.length,
+        render: () => <div className={home.searchCreators}>{people.map(person)}</div> },
+    ];
+    const groups = orderSearchGroups(sections.filter(group => group.count > 0), query, people);
+    const selected = (searchTab?.query === q ? groups.find(group => group.key === searchTab.kind) : undefined) ?? groups[0];
+    return (
+      <div key={q} className={home.page} data-community-scroll="" data-community-search={q}>
+        <div className={`${home.column} ${home.searchColumn}`}>
+          <CommunityPageHead title={t('communityHome.searchTitle').replace('{q}', query.trim())} />
+          {!result ? <Empty text={t(searchResults.failed ? 'communityHome.searchUnavailable' : 'gallery.loading')}
+            action={searchResults.failed ? { label: t('assetDrawer.discoverRetry'), run: searchResults.retry } : undefined} />
+            : selected ? <>
+              <BrowseTabs variant="search" label={t('communityHome.searchCrumb')} choices={groups} value={selected.key}
+                onChange={kind => setSearchTab({ query: q, kind })} panel={searchPanel} />
+              <div id={searchPanel} role="tabpanel" aria-label={selected.label} tabIndex={0} className={home.searchPanel}>
+                {selected.render()}
+              </div>
+            </> : <Empty text={t('communityHome.searchNone').replace('{q}', query.trim())} action={onQuery ? { label: t('communityHome.searchClear'), run: () => onQuery('') } : undefined} />}
+        </div>
+        {consent.dialog}
+        {lightbox}
+      </div>
+    );
+  }
+
+  /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers */
+  if (line === 'tutorials') return <TutorialsPage />;
+  if (line === 'write') return <ArticleWritePage />;
+  if (line.startsWith('film-publish:')) return <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} />;
+  if (line.startsWith('pack-publish:')) { const paths = packPublishPaths(line); return paths ? <PackPublishPage key={line} paths={paths} /> : null; }
+  /* a plugin or a skill published: which one first (`code-publish:plugin`, `code-publish:skill`), then its page (its uid) */
+  if (line.startsWith('code-publish:')) {
+    const what = line.slice('code-publish:'.length);
+    return what.includes('/') ? <CodePublishPage key={line} uid={what} /> : <CodeSourcePage key={line} kind={what === 'skill' ? 'skill' : 'plugin'} />;
+  }
+  if (line === 'benchmark') return <BenchmarkPage />;
+  if (line === 'creators') return <CreatorsPage makers={creatorsOf()} onMaker={(name) => showPluginsLine(`author:${name}`)} />;
+
+  const pluginGroups = (listed: Plugin[]) => {
     const officialCatalog = byInstalls(catalogPlugins.filter((k) => !communityOf(k)));
     const community = byInstalls(catalogPlugins.filter((k) => communityOf(k)));
-    const editors = ownPlugins.filter((p) => !p.mcpServers);
-    const connectors = ownPlugins.filter((p) => p.mcpServers);
-    const sorts = [
-      { key: 'editors' as const, label: t('assetDrawer.shelfEditors'), note: t('assetDrawer.note_shelfEditors'), cards: [...editors.map(pluginCard), ...officialCatalog.map(catalogCard)] },
-      { key: 'connectors' as const, label: t('assetDrawer.shelfConnectors'), note: t('assetDrawer.note_shelfConnectors'), cards: connectors.map(pluginCard) },
-      { key: 'community' as const, label: t('assetDrawer.fromCommunity'), note: undefined, cards: community.map(catalogCard) },
-    ].filter((x) => x.cards.length);
-    const pick = sorts.some((x) => x.key === pluginSort) ? pluginSort : null;
-    return (
-      <PluginsPage key={line} title={t('assetDrawer.tab_plugins')} note={q ? undefined : t('assetDrawer.note_plugins')}>
-        {consent.dialog}
-        {status}
-        <StoreChips label={t('assetDrawer.tab_plugins')} value={pick} onChange={setPluginSort}
-          items={sorts.length > 1 ? [{ key: null, label: t('assetDrawer.allItems') }, ...sorts.map((x) => ({ key: x.key, label: x.label, count: x.cards.length }))] : []} />
-        {sorts.filter((x) => !pick || x.key === pick).map((x) => (
-          <StoreSection key={x.key} title={x.label} note={x.note}><div className={STORE_GRID}>{x.cards}</div></StoreSection>
-        ))}
-        {!sorts.length ? <Empty text={t('assetDrawer.noSkillsFound')} /> : null}
-        {q ? null : publishCall(t('assetDrawer.publishCall'))}
-      </PluginsPage>
-    );
-  }
+    const editors = listed.filter((p) => !p.mcpServers);
+    const connectors = listed.filter((p) => p.mcpServers);
+    /* the services that make media with the person's own key (not OpenFilm's, whose credits are the account's), and
+       the models that run on this computer */
+    const serviceOrder = providerOrder(foldGroups(providers.state?.providers ?? []).filter((p) => p.id !== 'openfilm' && !p.noKey));
+    const serviceList = [...serviceOrder.connected, ...serviceOrder.recommended, ...serviceOrder.more].filter((p) => !q || p.name.toLowerCase().includes(q));
+    const modelList = (localModels.models ?? []).filter((m) => !q || m.name.toLowerCase().includes(q));
+    const cards = {
+      editors: () => [...editors.map(pluginCard), ...officialCatalog.map(catalogCard), ...community.map(catalogCard)],
+      connectors: () => connectors.map(pluginCard),
+      services: () => serviceList.map(serviceCard),
+      models: () => modelList.map(modelCard),
+    };
+    return PLUGIN_CATEGORIES.map(({ key, title }) => {
+      const list = cards[key]();
+      return { key, label: t(title), count: list.length, cards: () => list };
+    });
+  };
 
-  /* Skills: a grid for each kind of work they help with (OpenFilm's and the community's together, the most used
-     first), one kind at a time when picked */
-  if (line === 'skills') {
-    const shelves = CATEGORIES.map((c) => ({ c, list: byInstalls(catalogSkills.filter((k) => categoryOfSkill(k) === c)) })).filter((x) => x.list.length);
-    const pick = shelves.some((x) => x.c === skillSort) ? skillSort : null;
+  if (line === 'featured') {
+    const packs = packsOf(null).filter(p => !p.lone);
+    const picked = shelvesShown(featured, { skills: offered, examples, packs, assets: library?.items ?? [] });
+    const featuredKeys = new Set(picked.flatMap(shelf => shelf.things.map(thing => thing.key)));
+    const featuredFirst = <T,>(items: readonly T[], key: (item: T) => string) =>
+      [...items].sort((a, b) => Number(featuredKeys.has(key(b))) - Number(featuredKeys.has(key(a))));
+    const films = featuredFirst(examples, film => `example:${film.id}`);
+    const packList = featuredFirst(packs, pack => `pack:${pack.id}`);
+    const filmTiles = films.filter(e => e.poster).map(e => ({ key: `example:${e.id}`, label: e.title, picture: <img src={e.poster!} alt="" draggable={false} />, onOpen: () => openExample(e.id) }));
+    const packTiles = packList.map(p => ({ key: `pack:${p.id}`, label: nameOf(p.name, lang), picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) }));
+    const tiles = Array.from({ length: Math.max(filmTiles.length, packTiles.length) }, (_, i) => [filmTiles[i], packTiles[i]])
+      .flat().filter(tile => tile !== undefined);
+    const sortedSkills = featuredFirst(byInstalls(catalogSkills), skill => `skill:${skill.uid}`);
+    const makers = creatorsOf();
+    const allMakers = new Map((featured?.makers ?? []).map(name => [name, { name, count: 0 }]));
+    /* the home's plugins: editors alone, OpenFilm's then the Community's (the four kinds mixed read as nothing); every
+       kind is on the plugins page */
+    const homePlugins = pluginGroups(ownPlugins.filter(p => !p.soon)).find((g) => g.key === 'editors')?.cards().slice(0, 6) ?? [];
+    for (const maker of makers) allMakers.set(maker.name, maker);
     return (
-      <PluginsPage key={line} title={t('assetDrawer.tab_skills')} note={q ? undefined : t('assetDrawer.note_skills')}>
+      <>
         {consent.dialog}
-        {status}
-        <StoreChips label={t('assetDrawer.tab_skills')} value={pick} onChange={setSkillSort}
-          items={shelves.length > 1 ? [{ key: null, label: t('assetDrawer.allItems') }, ...shelves.map(({ c, list }) => ({ key: c, label: t(`assetDrawer.skillCat_${c}`), count: list.length }))] : []} />
-        {waiting ? (
-          <div role="status" aria-label={t('assetDrawer.discoverReading')} className={COVER_GRID}>
-            {Array.from({ length: 6 }, (_, i) => <StoreCardSkeleton key={i} cover />)}
-          </div>
-        ) : null}
-        {shelves.filter((x) => !pick || x.c === pick).map(({ c, list }) => (
-          <StoreSection key={c} title={t(`assetDrawer.skillCat_${c}`)} note={t(`assetDrawer.skillCatNote_${c}`)}><div className={COVER_GRID}>{list.map(catalogCard)}</div></StoreSection>
-        ))}
-        {!catalogSkills.length && !waiting ? <Empty text={t('assetDrawer.noSkillsFound')} /> : null}
-        {q ? null : publishCall(t('assetDrawer.publishCall'))}
-      </PluginsPage>
-    );
-  }
-
-  /* The library's things there are to get, a kind at a time or all of them: packs are what is got (and kept in step
-     with the Community), each thing seen large over the page and stepped through. All: each kind's packs, a row each;
-     one kind (`kind:<kind>`): its packs, then every one of its things. No banner, no coloured tiles: their own pictures */
-  const kind = line.startsWith('kind:') ? line.slice('kind:'.length) as FeatureKind : null;
-  /* every kind of the library, each with its place: what the Community has of it, else its place drawn empty (each kind's
-     way in and way to publish are still being settled) */
-  const kinds = ASSET_KINDS;
-  const kindChips = (
-    <StoreChips label={t('assetDrawer.tab_assets')} value={kind} onChange={(k) => showPluginsLine(k ? `kind:${k}` : 'assets')}
-      items={[{ key: null, label: t('assetDrawer.allItems') }, ...kinds.map((k) => {
-        /* how many packs: the Community's unit */
-        const n = packsOf(k).length;
-        return { key: k, label: kindName(k), ...(n ? { count: n } : {}), icon: <KindIcon kind={k} size={14} /> };
-      })]} />
-  );
-  /* a kind's packs by name (音效包, Sound packs) */
-  const kindPacks = (k: FeatureKind) => t('assetDrawer.kindPacks').replaceAll('{kind}', kindName(k));
-  /* how many packs a row shows: more where their pictures are square */
-  const rowOf = (k: FeatureKind) => (k !== 'music' && (shapeOf(k) === 'sound' || shapeOf(k) === 'sticker') ? 6 : 4);
-  if (!kind) {
-    /* the home: every kind a card of its own, then the packs of each kind that has some */
-    const rows = kinds.map((k) => ({ k, packs: packsOf(k) })).filter((x) => x.packs.length);
-    return (
-      <PluginsPage key={line} title={t('assetDrawer.tab_assets')} note={q ? undefined : t('assetDrawer.note_assets')}>
-        {status}
-        {q ? null : (
-          <div className="mb-12 grid grid-cols-1 gap-3 min-[720px]:grid-cols-2 min-[1040px]:grid-cols-3" data-store-kinds="">
-            {kinds.map((k) => {
-              const list = packsOf(k);
-              /* the covers of its packs, the first three that have one */
-              const covers = list.flatMap((p) => (p.cover ? [libraryUrl(p.cover)] : [])).slice(0, 3);
-              return <KindTile key={k} kind={k} name={kindName(k)} packs={list.length} covers={covers} onOpen={() => showPluginsLine(`kind:${k}`)} />;
-            })}
-          </div>
-        )}
-        {rows.map(({ k, packs }) => (
-          <StoreSection key={k} title={kindPacks(k)} note={t(`assetDrawer.kindAbout_${k}`)} all={() => showPluginsLine(`kind:${k}`)}>
-            <div className={packGrid(k)}>{packs.slice(0, rowOf(k)).map(packTile)}</div>
-          </StoreSection>
-        ))}
-        {q && !rows.length ? <Empty text={t('assetDrawer.noSkillsFound')} /> : null}
-        {q ? null : publishCall(t('assetDrawer.kindNone').replaceAll('{kind}', t('assetDrawer.tab_assets')))}
+        <CommunityHome status={status} heroTiles={featuredFirst(tiles, tile => tile.key).slice(0, 10)}
+          films={films.slice(0, 4).map(film => <ExampleTile key={film.id} example={film} kind={exampleKind(film.category)} />)}
+          plugins={homePlugins}
+          skills={sortedSkills.slice(0, 6).map(catalogCard)}
+          assets={packsApart([...packList].sort((a, b) => Number(packIn(a)) - Number(packIn(b))), 4, p => featuredKeys.has(`pack:${p.id}`)).map(p => <PackCard key={p.id} pack={p} hands={hands} />)}
+          makers={[...allMakers.values()]} />
         {lightbox}
+      </>
+    );
+  }
+
+  if (line === 'examples') return <ExamplesStore examples={filmCatalog} query={q} projectId={projectId} />;
+  if (line === 'plugins') {
+    const title = t('assetDrawer.tab_plugins');
+    const groups = pluginGroups(ownPlugins);
+    const all = { key: 'all' as const, label: t('assetDrawer.allItems'), count: groups.reduce((n, group) => n + group.count, 0) };
+    const category = groups.find(({ key }) => key === sub);
+    /* All: each kind in its own group, its first two rows, its name the way to all of it */
+    return (
+      <PluginsPage key={line} title={title}>
+        <div className="mb-8">
+          <BrowseTabs label={title} choices={[all, ...groups.map(({ key, label, count }) => ({ key, label, count }))]} value={category?.key ?? all.key} panel={pluginPanel}
+            onChange={key => showPluginsLine('plugins', key === all.key ? null : key)} />
+        </div>
+        {status}
+        <div id={pluginPanel} role="tabpanel" aria-label={category?.label ?? all.label} tabIndex={0} data-plugin-groups={category ? undefined : ''}>
+          {category ? (category.count ? <div className={home.gridRows}>{category.cards()}</div> : <Empty text={t('communityHome.emptyCategory')} />)
+            : groups.some((group) => group.count) ? groups.map((group) => (group.count ? (
+              <KindShelf key={group.key} title={group.label} all={() => showPluginsLine('plugins', group.key)}>
+                <ShelfCards grid={home.gridRows} cards={group.cards().slice(0, 4)} />
+              </KindShelf>
+            ) : null)) : <Empty text={t('communityHome.emptyCategory')} />}
+        </div>
+        {consent.dialog}
       </PluginsPage>
     );
   }
-  const packs = packsOf(kind);
+
+  /* Skills: filter one catalog by the kind of work they help with. */
+  if (line === 'skills') {
+    const title = t('assetDrawer.tab_skills');
+    const pick = CATEGORIES.find(category => category === sub) ?? 'all';
+    const list = byInstalls(catalogSkills.filter(skill => pick === 'all' || categoryOfSkill(skill) === pick));
+    const tabs = [
+      { key: 'all' as const, label: t('assetDrawer.allItems') },
+      ...CATEGORIES.map(key => ({ key, label: t(`assetDrawer.skillCat_${key}`) })),
+    ];
+    return (
+      <PluginsPage key={line} title={title}>
+        {consent.dialog}
+        <div className="mb-8">
+          <BrowseTabs label={title} choices={tabs} value={pick} panel={skillPanel} onChange={key => showPluginsLine('skills', key === 'all' ? null : key)} />
+        </div>
+        {status}
+        <div id={skillPanel} role="tabpanel" aria-label={tabs.find(tab => tab.key === pick)?.label} tabIndex={0}>
+          {waiting ? (
+            <div role="status" aria-label={t('assetDrawer.discoverReading')} className={STORE_GRID}>
+              {Array.from({ length: 6 }, (_, i) => <StoreCardSkeleton key={i} />)}
+            </div>
+          ) : list.length ? <div className={home.gridRows}>{list.map(catalogCard)}</div>
+            : <Empty text={t(q || !catalogSkills.length ? 'assetDrawer.noSkillsFound' : 'communityHome.emptyCategory')} />}
+        </div>
+        {q ? null : publishCall(t('assetDrawer.publishCall'))}
+      </PluginsPage>
+    );
+  }
+
+  /* The library's things there are to get (library/CommunityAssets): 素材 is one page, its kinds the tabs over it, as
+     Plugins and Skills have theirs (River: "as with plugins: open it, switch at the top"). All, a row of each kind's things; a kind, its
+     sections, its packs, then every one of its things. A pack is what is saved, and kept in step */
+  const kind = line.startsWith('kind:') ? line.slice('kind:'.length) as FeatureKind : null;
+  const assetKinds = inPage ? IN_PAGE_KINDS : ASSET_KINDS;
+  const assetTabs = [{ key: 'all', label: t('assetDrawer.allItems') }, ...assetKinds.map((k) => ({ key: k as string, label: kindName(k) }))];
   return (
-    <PluginsPage key={line} title={kindName(kind)} note={q ? undefined : t('assetDrawer.note_kindAsset').replaceAll('{kind}', kindName(kind))}>
+    <PluginsPage key="assets" title={t('communityAssets.title')} note={q ? undefined : kind ? t('communityAssets.kindNote').replaceAll('{kind}', kindName(kind)) : t('communityAssets.note')}>
+      <div className="mb-8">
+        <BrowseTabs label={t('communityAssets.title')} choices={assetTabs} value={kind ?? 'all'} panel={assetPanel}
+          onChange={(key) => showPluginsLine(key === 'all' ? 'assets' : `kind:${key}` as PluginsLine)} />
+      </div>
       {status}
-      {kindChips}
-      {packs.length ? (
-        <StoreSection title={kindPacks(kind)} note={t('assetDrawer.kindPacksCount').replace('{n}', packs.length.toLocaleString()).replaceAll('{kind}', kindName(kind))}>
-          <div className={packGrid(kind)}>{packs.map(packTile)}</div>
-        </StoreSection>
-      ) : q ? <Empty text={t('assetDrawer.noSkillsFound')} />
-        : (
-          <>
-            {/* nothing of it yet: its packs and its things drawn empty, in its own shape */}
-            <StoreSection title={t('assetDrawer.packs')} badge={<SoonPill />} note={t(`assetDrawer.kindAbout_${kind}`)}>
-              <GhostPacks kind={kind} count={rowOf(kind)} />
-            </StoreSection>
-            <StoreSection title={t('assetDrawer.allItems')} badge={<SoonPill />} note={t('assetDrawer.kindPlaceholder').replaceAll('{kind}', kindName(kind))}>
-              <GhostThings kind={kind} count={shapeOf(kind) === 'sound' ? 8 : shapeOf(kind) === 'sticker' ? 14 : 8} />
-            </StoreSection>
-            {publishCall(t('assetDrawer.kindNone').replaceAll('{kind}', kindName(kind)))}
-          </>
-        )}
+      <div id={assetPanel} role="tabpanel" aria-label={kind ? kindName(kind) : t('assetDrawer.allItems')} tabIndex={0}>
+        {kind ? <KindPlace key={kind} kind={kind} hands={hands} query={q} />
+          : <AssetsPlace hands={hands} kinds={assetKinds} query={q} onKind={(k) => showPluginsLine(`kind:${k}`)} />}
+      </div>
+      {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', kind ? kindName(kind) : t('communityAssets.title')))}
       {lightbox}
     </PluginsPage>
   );
 }
 
-/** Where examples are made and sent from. */
-const EXAMPLES_REPO = 'https://github.com/openfilm/community#list-an-example';
+/** The Films place (library/FilmsPage): every film the Community lists, the most liked first and large, the rest three across. */
+function ExamplesStore({ examples, query, projectId }: { examples?: Example[] | null; query: string; projectId: string | null }) {
+  return <FilmsPage {...(examples !== undefined ? { examples } : {})} query={query} projectId={projectId} />;
+}
 
-/**
- * Examples: whole projects made with OpenFilm, to start from or learn from (the projects window copies one into a new
- * project). A grid for each kind of film, each film by its poster (its preview playing under the pointer); one opened
- * is its page in the projects window. Anyone can send one; the foot says how.
- */
-function ExamplesStore({ query }: { query: string }) {
-  const t = useT();
-  const [examples, setExamples] = React.useState<Example[] | null>(() => seenExamples());
-  React.useEffect(() => { let live = true; void sourcesApi.examples().then((list) => { if (live) setExamples(list); }); return () => { live = false; }; }, []);
-  const all = examples ?? [];
-  /* the kind of film each is; those without one are Other beside the kinds, or All when no example has a kind */
-  const sorted = all.some((e) => e.category);
-  const kindLabel = (c: string | null) => { if (!c) return t(sorted ? 'assetDrawer.examplesOther' : 'assetDrawer.allItems'); const key = `gallery.cat.${c}`; const label = t(key); return label === key ? c : label; };
-  const list = all.filter((e) => !query || [e.title, e.description, kindLabel(e.category)].some((w) => w.toLowerCase().includes(query)));
-  const kinds = [...new Set(list.map((e) => e.category))].sort((a, b) => (a == null ? 1 : 0) - (b == null ? 1 : 0));
+/** A film on a shelf or in a grid, as every place lists one (library/FilmCard). */
+function ExampleTile({ example }: { example: Example; kind?: string }) {
+  return <FilmCard film={example} />;
+}
+
+/** How long a film is, as m:ss (none: not known). */
+const lengthOf = (seconds: number | null): string | null => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : null);
+
+/** An example's picture, filling its frame: its poster, its preview playing over it while pointed at. */
+function ExampleCover({ example, playing }: { example: Example; playing: boolean }) {
   return (
-    <PluginsPage key="examples" title={t('assetDrawer.tab_examples')} note={query ? undefined : t('assetDrawer.note_examples')}>
-      {examples == null ? (
-        <div role="status" aria-label={t('gallery.loading')} className={EXAMPLE_GRID}>
-          {Array.from({ length: 6 }, (_, i) => <StoreCardSkeleton key={i} cover />)}
-        </div>
-      ) : null}
-      {kinds.map((k) => (
-        <Shelf key={k ?? ''} title={kindLabel(k)}>
-          <div className={EXAMPLE_GRID}>{list.filter((e) => e.category === k).map((e) => <ExampleTile key={e.id} example={e} kind={kindLabel(e.category)} />)}</div>
-        </Shelf>
-      ))}
-      {examples && !list.length ? <Empty text={query ? t('assetDrawer.noSkillsFound') : t('gallery.empty')} /> : null}
-      {query ? null : (
-        <CallOut icon={<Clapperboard size={18} strokeWidth={1.7} aria-hidden />} text={t('assetDrawer.examplesCall')}
-          action={<AddButton label={t('assetDrawer.examplesSend')} text={t('assetDrawer.examplesSend')} onClick={() => { window.open(EXAMPLES_REPO, '_blank', 'noreferrer'); }} />} />
-      )}
-    </PluginsPage>
+    <>
+      {example.poster ? <img src={example.poster} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+        : <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Clapperboard size={24} strokeWidth={1.5} /></span>}
+      {playing && example.video ? <video src={example.video} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" /> : null}
+    </>
   );
 }
 
-/** An example on a shelf: its poster (its preview playing under the pointer), its title, its kind and length. */
-function ExampleTile({ example, kind }: { example: Example; kind: string }) {
-  const [hover, setHover] = React.useState(false);
-  const length = example.duration ? `${Math.floor(example.duration / 60)}:${String(Math.floor(example.duration % 60)).padStart(2, '0')}` : null;
+/** The kinds of what a search finds in the Community. */
+type SearchKind = 'films' | 'skills' | 'plugins' | 'assets' | 'creators';
+
+/** Examples side by side, as wide as the window allows. */
+const EXAMPLE_GRID = 'example-grid grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 gap-y-8';
+
+/** Update, as a card's button: filled, the one thing there is new to do with it. */
+function UpdatePill({ label, text, busy = false, disabled = false, onClick }: { label: string; text?: string; busy?: boolean; disabled?: boolean; onClick: () => void }) {
+  const t = useT();
   return (
-    <button type="button" onClick={() => openExample(example.id)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      className="group flex w-full flex-col text-left outline-none" data-community-example={example.id}>
-      <span className="relative block aspect-video w-full overflow-hidden rounded-[12px] bg-[var(--bg-field)] ring-1 ring-inset ring-[var(--border)] transition group-hover:ring-[var(--border-strong)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--text-muted)]">
-        {example.poster ? <img src={example.poster} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
-          : <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Clapperboard size={24} strokeWidth={1.5} /></span>}
-        {hover && example.video ? <video src={example.video} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" /> : null}
-        {length ? <span className="absolute bottom-2 right-2 rounded-[5px] bg-black/60 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">{length}</span> : null}
-      </span>
-      <span className="mt-3 line-clamp-1 text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--text)]">{example.title}</span>
-      <span className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-[var(--text-muted)]">{example.description || kind}</span>
-      <Publisher owner={example.owner} className="mt-1.5 text-[12px] text-[var(--text-faint)]" />
+    <button type="button" aria-label={label} title={label} disabled={disabled || busy} onClick={onClick} data-update-button=""
+      className="inline-flex h-7 min-w-[64px] items-center justify-center rounded-full bg-[var(--accent)] px-3.5 text-[13px] font-semibold text-[var(--on-accent,#fff)] transition hover:brightness-110 active:scale-[0.97] disabled:opacity-50">
+      {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : text ?? t('assetDrawer.update')}
     </button>
   );
 }
-
-/** Examples side by side, as wide as the window allows. */
-const EXAMPLE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 gap-y-8';
 
 /**
  * One of OpenFilm's own plugins on its page, as an editor's extension page: its mark, name, whose and what it is for;
  * what to do (Get; once got Turn off or Turn on, and Remove, which one OpenFilm comes with has not: it is turned off);
  * then what it does, how to use it and what it brings, its facts at the side.
  */
-function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
-  plugin: Plugin; error: string | null; onBack: () => void;
+function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, related, connector }: {
+  plugin: Plugin; counts: { likes: number | null; installs: number | null }; error: string | null; onBack: () => void;
+  /** related plugins, at its side's end */
+  related?: React.ReactNode;
+  /** Open: its workbench shown in the project (none: no project here) */
+  onShow?: (() => void) | undefined;
   /** a connector in the app: its sign-in's state, and Get (connecting follows) */
   connector?: { state: HostConnector | undefined; onGet: () => void } | undefined;
   /** got and turned on, or off (none: not made yet) */
@@ -773,69 +1400,122 @@ function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
 }) {
   const t = useT();
   const lang = useLanguage();
+  const inPage = useInSidePage();
   const { title, summary } = usePluginWords()(plugin);
   const keyHint = useKeyHint();
+  const actionName = useActionName();
   const details = inLanguage(plugin.details, lang);
   const how = plugin.workbench ? 'assetDrawer.howWorkbench' : plugin.tab ? 'assetDrawer.howTab' : null;
   const got = isInstalled(plugin);
-  const kind = t(plugin.mcpServers ? 'assetDrawer.kind_connector' : plugin.workbench || plugin.tab ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill');
-  const actions = plugin.soon ? <SoonMark /> : !onTurn ? null : connector
+  const isConnector = Boolean(plugin.mcpServers);
+  const kind = t(isConnector ? 'assetDrawer.kind_connector' : plugin.workbench || plugin.tab ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill');
+  /* what to do: Get when it is not here; once here, Turn off (or on); a connector, its own (connect, sign in) */
+  const main = plugin.soon ? <SoonMark /> : !onTurn ? null : connector
     ? <ConnectorActions plugin={plugin} title={title} state={connector.state} got={got} onGet={connector.onGet} onTurn={onTurn} onRemove={onRemove} />
-    : !got
-    ? <PageButton kind="main" onClick={() => onTurn(true)}>{t('assetDrawer.get')}</PageButton>
-    : <>
-      {plugin.on ? <PageButton onClick={() => onTurn(false)}>{t('assetDrawer.manageOff')}</PageButton>
-        : <PageButton kind="main" onClick={() => onTurn(true)}>{t('assetDrawer.manageOn')}</PageButton>}
-      {onRemove ? <PageButton kind="danger" onClick={onRemove}><Trash2 size={13} aria-hidden />{t('assetDrawer.manageRemove')}</PageButton> : null}
-      <span className="ml-1 text-[13px] text-[var(--text-faint)]">{t(plugin.on ? 'assetDrawer.stateInstalled' : 'assetDrawer.stateOff')}</span>
-    </>;
+    : !got ? <WorkButton onClick={() => onTurn(true)}>{t('gallery.install')}</WorkButton>
+    : !plugin.on ? <WorkButton onClick={() => onTurn(true)}>{t('assetDrawer.manageOn')}</WorkButton>
+    : onShow ? <WorkButton onClick={onShow}>{t('assetDrawer.workbenchOpen')}</WorkButton>
+    : <WorkButton kind="secondary" onClick={() => onTurn(false)}>{t('assetDrawer.manageOff')}</WorkButton>;
+  /* turning it off and removing it are in its More, once Open is the button */
+  const more: ContextMenuEntry[] = connector || !got ? [] : [
+    ...(onTurn && plugin.on && onShow ? [{ id: 'off', label: t('assetDrawer.manageOff'), icon: <Power size={15} />, onSelect: () => onTurn(false) }] : []),
+    ...(onRemove ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('assetDrawer.manageRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : []),
+  ];
+  const status = plugin.soon ? t('assetDrawer.pluginSoonNote') : !got ? t('work.comesWith') : t(plugin.on ? 'assetDrawer.stateInstalled' : 'assetDrawer.stateOff');
+  const highlights = plugin.showcase?.highlights?.[lang] ?? plugin.showcase?.highlights?.en ?? [];
+  const video = plugin.showcase?.video;
+  const sorted = sortDetails(details);
+  const steps = [...(how && !plugin.soon ? [t(how)] : []), ...sorted.how];
+  const examples = plugin.examples?.[lang] ?? plugin.examples?.en ?? [];
+  /* what its words say of working with the agent is said by the conversation below, when it has one */
+  const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
+  const keys = (plugin.showcase?.keys ?? []).flatMap((k) => {
+    if (typeof k !== 'string') return [{ keys: k.keys, label: inLanguage(k.label, lang) ?? '' }];
+    /* an action, its keys as the person set them; one of a plugin that is off, as its manifest declares them */
+    const own = plugin.shortcuts?.actions?.find((a) => a.id === k);
+    const hint = keyHint(k) ?? (own?.keys?.[0] ? comboText(own.keys[0], MAC) : undefined);
+    const label = actionName(k) ?? inLanguage(own?.title, lang);
+    return hint && label ? [{ keys: [hint], label }] : [];
+  }).filter((k) => k.label);
+  const profile = plugin.profile;
+  const audience = inLanguage(profile?.audience, lang);
+  /* one OpenFilm comes with is @openfilm's entry in the Community (skill:openfilm/<id>): liked, saved and talked about there */
+  const entry = plugin.builtIn ? skillEntry(`openfilm/${plugin.id}`) : null;
+  const social = useSocial();
+  const [tab, setTab] = React.useState<'about' | 'comments'>('about');
+  React.useEffect(() => { setTab('about'); }, [plugin.id]);
   return (
-    <DetailShell onBack={onBack} data={{ 'data-plugin-page': plugin.id }} icon={<WorkbenchMark plugin={plugin} size={88} />} title={title}
-      badges={plugin.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null}
-      byline={<><span className="inline-flex items-center gap-1 text-[var(--text-muted)]">OpenFilm<BadgeCheck size={13} strokeWidth={2} aria-hidden /></span><span aria-hidden>·</span><span>{kind}</span></>}
-      summary={summary} actions={actions}
-      notice={error ? <p role="alert" className="mt-4 text-[13.5px] text-[var(--warn)]">{error}</p> : null}
-      >
+    <WorkPage data={{ 'data-plugin-page': plugin.id }} scrollKey={plugin.id} {...(inPage ? {} : { onBack })}
+      head={{
+        name: title,
+        mark: <WorkbenchMark plugin={plugin} size={64} />,
+        title,
+        badges: plugin.builtIn || plugin.beta ? <>{plugin.builtIn ? <Beta>{t('assetDrawer.factBuiltIn')}</Beta> : null}{plugin.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null}</> : null,
+        facts: [
+          { key: 'kind', icon: isConnector ? Plug : Blocks, text: kind },
+          { key: 'free', text: t('work.free') },
+          !plugin.soon && counts.likes ? { key: 'likes', text: <WorkCount kind="likes" value={counts.likes} /> } : null,
+          !plugin.soon && counts.installs ? { key: 'users', text: <WorkCount kind="installs" value={counts.installs} /> } : null,
+        ],
+        /* a connector is OpenFilm's as a provider is, of no account in the Community: no maker, as a provider's page */
+        ...(isConnector ? {} : { maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} /> }),
+        actions: <>{main}{entry ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
+        status,
+        notice: error ? <p role="alert" className="text-[13.5px] text-[var(--warn)]">{error}</p> : undefined,
+      }}
+      media={video
+        ? <MediaGallery items={[{ key: 'video', kind: 'video', src: `/api/plugin-preview/${encodeURIComponent(plugin.id)}/${video.src.split('/').map(encodeURIComponent).join('/')}`, ...(video.poster ? { poster: `/api/plugin-preview/${encodeURIComponent(plugin.id)}/${video.poster.split('/').map(encodeURIComponent).join('/')}` } : {}) }]} />
+        : <MediaStage><PluginPoster mark={<WorkbenchMark plugin={plugin} size={128} />} glow={<WorkbenchMark plugin={plugin} size={128} />} points={highlights.map((h) => h.title)} /></MediaStage>}
+      bar={main && !connector ? <>{main}{entry ? <WorkSocial entry={entry} compact /> : null}</> : undefined}
+      tabs={entry ? <WorkTabs tabs={[{ id: 'about' as const, label: t('work.aboutTab') }, { id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }]} at={tab} onAt={setTab} /> : undefined}
+      side={
+        <>
+          <SideBlock title={t('work.details')} data="details">
+            <SideRows rows={[
+              { key: 'kind', icon: isConnector ? Plug : Blocks, text: kind, note: t(isConnector ? 'work.connectorNote' : 'work.editorNote') },
+              { key: 'comes', icon: Download, text: t('work.comesWith'), note: t('work.comesWithNote') },
+              profile?.difficulty ? { key: 'difficulty', icon: Gauge, text: <span className="inline-flex items-center gap-2"><Meter value={profile.difficulty} mark="dot" /></span>, note: `${t('assetDrawer.metric_difficulty')} · ${t(`assetDrawer.difficulty_${profile.difficulty}`)}` } : null,
+              profile?.ease ? { key: 'ease', icon: Sparkles, text: <span className="inline-flex items-center gap-2"><Meter value={profile.ease} mark="bolt" /></span>, note: `${t('assetDrawer.metric_ease')} · ${t(`assetDrawer.ease_${profile.ease}`)}` } : null,
+              audience ? { key: 'audience', icon: UsersRound, text: audience, note: t('assetDrawer.metric_audience') } : null,
+              connector ? { key: 'state', icon: connector.state?.connected ? Plug : Unplug, text: t(connector.state?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') } : null,
+            ]} />
+          </SideBlock>
+          {related ? <SideBlock title={t('work.related')} data="related">{related}</SideBlock> : null}
+        </>
+      }>
       {/* a connector: connected or not, what to say, how it works and what it can do */}
-      {/* the page laid out as every editor's, connector's and skill's: what it does, with the agent, how, keys, off */}
-      <InfoBar items={[
-        { key: 'kind', name: t('assetDrawer.factKind'), value: kind },
-        plugin.profile?.difficulty ? { key: 'difficulty', name: t('assetDrawer.metric_difficulty'), value: <Meter value={plugin.profile.difficulty} mark="dot" />, note: t(`assetDrawer.difficulty_${plugin.profile.difficulty}`) } : null,
-        plugin.profile?.ease ? { key: 'ease', name: t('assetDrawer.metric_ease'), value: <Meter value={plugin.profile.ease} mark="bolt" />, note: t(`assetDrawer.ease_${plugin.profile.ease}`) } : null,
-        { key: 'maker', name: t('assetDrawer.factMaker'), value: <span className="inline-flex items-center gap-1">OpenFilm<BadgeCheck size={14} strokeWidth={2} aria-hidden /></span> },
-        connector ? { key: 'state', name: t('assetDrawer.factState'), value: t(connector.state?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') } : null,
-      ]} />
-      {connector ? <ConnectorBody plugin={plugin} title={title} state={connector.state} /> : (() => {
-        const sorted = sortDetails(details);
-        const steps = [...(how && !plugin.soon ? [t(how)] : []), ...sorted.how];
-        const examples = plugin.examples?.[lang] ?? plugin.examples?.en ?? [];
-        const highlights = plugin.showcase?.highlights?.[lang] ?? plugin.showcase?.highlights?.en ?? [];
-        /* what its words say of working with the agent is said by the conversation below, when it has one */
-        const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
-        const keys = (plugin.showcase?.keys ?? []).flatMap((k) => {
-          if (typeof k !== 'string') return [{ keys: k.keys, label: inLanguage(k.label, lang) ?? '' }];
-          const hint = keyHint(k as ActionId);
-          return hint ? [{ keys: [hint], label: t(`settings.shortcuts.actions.${k}`) }] : [];
-        }).filter((k) => k.label);
-        const profile = plugin.profile;
-        const audience = inLanguage(profile?.audience, lang);
-        return <>
-          <div className="mt-8">
-          {highlights.length || about.length || audience ? (
+      {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : connector ? <ConnectorBody plugin={plugin} title={title} state={connector.state} /> : (
+        <div className="flex max-w-[760px] flex-col" data-plugin-about="">
+          {summary ? <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{summary}</p> : null}
+          {highlights.length || about.length ? (
             <DocSection title={t('assetDrawer.docAbout')}>
               {about.length ? <DocLines lines={about} /> : null}
-              {audience ? <div className={about.length ? 'mt-2' : ''}><DocLines lines={[{ lead: t('assetDrawer.metric_audience'), text: audience }]} /></div> : null}
-              {highlights.length ? <div className={about.length || audience ? 'mt-6' : ''}><DocHighlights items={highlights} /></div> : null}
+              {highlights.length ? <div className={about.length ? 'mt-6' : ''}><DocHighlights items={highlights} /></div> : null}
             </DocSection>
           ) : null}
           {examples.length ? <DocSection title={t('assetDrawer.docAgent')} note={t('assetDrawer.docAgentNote')}><DocAgent examples={examples} put={t('assetDrawer.docPut')} /></DocSection> : null}
           {steps.length ? <DocSection title={t('assetDrawer.connectorHow')}><DocSteps steps={steps} /></DocSection> : null}
           {keys.length ? <DocSection title={t('assetDrawer.docKeys')}><DocKeys items={keys} /></DocSection> : null}
-          </div>
           <DocOff text={plugin.soon ? t('assetDrawer.pluginSoonNote') : sorted.off ?? t('assetDrawer.pluginOffNote')} />
-        </>;
-      })()}
-    </DetailShell>
+        </div>
+      )}
+    </WorkPage>
+  );
+}
+
+/** Related plugins or skills at a page's side's end: each its mark, its name, whose; a click opens its page. */
+function RelatedList({ items }: { items: ReadonlyArray<{ key: string; icon: React.ReactNode; title: string; note: string; onOpen: () => void }> }) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-related="">
+      {items.map((it) => (
+        <li key={it.key}>
+          <button type="button" onClick={it.onOpen} className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[9px] px-2 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+            <span className="shrink-0 [&>*]:!h-8 [&>*]:!w-8">{it.icon}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium text-[var(--text)]">{it.title}</span><span className="block truncate text-[12px] text-[var(--text-faint)]">{it.note}</span></span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -852,6 +1532,9 @@ function AgentLine({ title, detail, control }: { title: string; detail: string; 
   );
 }
 
+/* the library's kinds in the desktop's Community page, as its 素材 menu lists them: pictures, then sounds */
+const IN_PAGE_KINDS: readonly FeatureKind[] = ['template', 'media', 'sticker', 'text', 'effect', 'transition', 'filter', 'music', 'sound'];
+
 /** Nothing to list: a word under the title, and where to go instead. */
 function Empty({ text, action }: { text: string; action?: { label: string; run: () => void } | undefined }) {
   return (
@@ -863,7 +1546,17 @@ function Empty({ text, action }: { text: string; action?: { label: string; run: 
 }
 
 /** A list's page: its title, what the list is in one line, then the list, in the middle of the room the window gives. */
-function PluginsPage({ title, note, badge, children }: { title: string; note?: string; badge?: string; children: React.ReactNode }) {
+function PluginsPage({ title, note, badge, bare = false, noHead = false, children }: { title: string; note?: string; badge?: string; bare?: boolean; /** a page of one thing within the place (a work in 作品管理): no head over it */ noHead?: boolean; children: React.ReactNode }) {
+  /* a page of the Library's: its head is the page's */
+  if (bare) return <div className="library-pane-body" data-library-pane-body="">{children}</div>;
+  /* in the desktop's Community page: a place of its own, its name large over it (no row of places: those are the first
+     page's, components/CommunityFrame), its own sub-levels the list's first chips */
+  if (useInSidePage()) return (
+    <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${PAGE_INSET} pb-14`} data-community-scroll="">
+      {noHead ? <div className="h-8" /> : <CommunityPageHead title={title} note={note} badge={badge} />}
+      {children}
+    </div>
+  );
   return (
     /* a page of its own: another place starts at its top (its key, given by whoever shows it) */
     <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${PAGE_INSET} pb-14 pt-10`}>
@@ -943,6 +1636,8 @@ function useAgentExtras(shown: boolean) {
 
 
 /** The page of one of the library's things: `asset:` and its id. */
+/** the last of what updated by itself the person has seen (its `at`): newer ones said in the Library's 插件和技能 */
+const SELF_SEEN_KEY = 'openfilm.library.self-updates-seen';
 const ASSET_PAGE = 'asset:';
 /** The page of a pack: `pack:` and its id. */
 const PACK_PAGE = 'pack:';
@@ -958,163 +1653,158 @@ function seenPackVersion(pack: LibraryPack): number {
   return pack.version ?? 0;
 }
 
-/** A pack's picture: its own, else its first thing's. */
-function PackCover({ pack, first, lang }: { pack: LibraryPack; first: LibraryItem | undefined; lang: ReturnType<typeof useLanguage> }) {
-  if (pack.cover) return <img src={libraryUrl(pack.cover)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
-  if (first?.cover) return <img src={libraryUrl(first.cover)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
+/** Where a saved pack is on the Library page (its kind's place, the pack picked), as the way there; none outside the desktop. */
+function seeInLibraryOf(pack: LibraryPack): (() => void) | null {
+  const cat = pack.cats[0] as string | undefined;
+  if (!studioHost?.conversations || !cat) return null;
+  return () => { closePlugins(); sideHistory.open({ page: 'library', place: cat === 'media' ? `cat:media:${pack.group}` : `cat:${cat}:${pack.group}`, at: '' }); };
+}
+
+/** A pack's picture: its own, a sheet of its stickers, else its first thing's. */
+export function PackCover({ pack, first, lang }: { pack: LibraryPack; first: LibraryItem | undefined; lang: ReturnType<typeof useLanguage> }) {
+  const library = useLibraryIndex();
+  const cat = pack.cats[0] ?? first?.cat ?? 'sound';
+  if (pack.cover) return <CoverPicture src={libraryUrl(pack.cover)} cat={cat} />;
+  /* stickers as a sheet of four of them, as an icon site's packs are shown (one alone read as a picture of one) */
+  if (cat === 'sticker') {
+    const some = packItems(library, pack).slice(0, 4);
+    if (some.length === 4) return <StickerSheet items={some} lang={lang} />;
+  }
+  if (first?.cover) return <CoverPicture src={libraryUrl(first.cover)} cat={cat} />;
   /* sounds and music, or nothing to show: its kind's own cover */
-  if (!first || first.kind === 'sound' || (first.kind === 'file' && first.media === 'audio')) return <KindCover cat={pack.cats[0] ?? first?.cat ?? 'sound'} />;
-  return <AssetCover item={first} lang={lang} />;
+  if (!first || first.kind === 'sound' || (first.kind === 'file' && first.media === 'audio')) return <KindCover cat={cat} seed={pack.id} />;
+  return <AssetCover item={first} lang={lang} frame={shapeOf(cat) === 'sticker' ? 1 : 16 / 9} />;
+}
+
+/* how many of a pack's things a page of it shows: small squares more, a list of sounds fewer */
+const PACK_PAGE_SIZE: Record<ReturnType<typeof shapeOf>, number> = { sticker: 120, video: 60, words: 48, sound: 50 };
+
+/**
+ * What a pack holds, on its page: its parts (二级, as its maker named them) as chips, All first, each with how many;
+ * a search over its things' names and words; the page of them shown (PACK_PAGE_SIZE), each opening among all that are
+ * found (`view`: the page, all found, where the page starts among them); its pages under them.
+ */
+function PackItems({ pack, items, shape, lang, view }: {
+  pack: LibraryPack; items: LibraryItem[]; shape: ReturnType<typeof shapeOf>; lang: ReturnType<typeof useLanguage>;
+  view: (shown: LibraryItem[], all: LibraryItem[], from: number) => React.ReactNode;
+}) {
+  const t = useT();
+  const held = new Set(items.map((it) => it.id));
+  const parts = (pack.sections ?? []).map((sec) => ({ id: sec.id, name: nameOf(sec.name, lang), ids: new Set(sec.items.filter((id) => held.has(id))) })).filter((sec) => sec.ids.size);
+  const [part, setPart] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState('');
+  const [page, setPage] = React.useState(0);
+  const top = React.useRef<HTMLDivElement>(null);
+  const ids = part ? parts.find((sec) => sec.id === part)?.ids : undefined;
+  const words = query.trim().toLowerCase();
+  const found = items.filter((it) => (!ids || ids.has(it.id)) && (!words || [...Object.values(it.name), ...(it.tags ?? [])].some((w) => typeof w === 'string' && w.toLowerCase().includes(words))));
+  const size = PACK_PAGE_SIZE[shape];
+  const pages = Math.max(1, Math.ceil(found.length / size));
+  const at = Math.min(page, pages - 1);
+  const go = (n: number) => { setPage(n); top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const chip = (id: string | null, label: string, count: number) => (
+    <button key={id ?? ''} type="button" role="tab" aria-selected={part === id} onClick={() => { setPart(id); setPage(0); }} data-pack-part={id ?? ''}
+      className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 text-[13px] text-[var(--text)] outline-none transition-colors focus-visible:shadow-[0_0_0_1px_var(--accent)] ${part === id ? 'border-[color-mix(in_srgb,var(--text)_32%,transparent)] bg-[color-mix(in_srgb,var(--text)_10%,transparent)]' : 'border-[color-mix(in_srgb,var(--text)_16%,transparent)] hover:border-[color-mix(in_srgb,var(--text)_26%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]'}`}>
+      {label}<span className="text-[12px] tabular-nums text-[var(--text-faint)]">{count.toLocaleString()}</span>
+    </button>
+  );
+  return (
+    <div ref={top} className="scroll-mt-4" data-pack-items="">
+      <div className={detail.toolbar}>
+        <div role="tablist" aria-label={t('assetDrawer.packTabItems')} className={detail.parts}>
+          {parts.length > 1 ? [chip(null, t('assetDrawer.all'), items.length), ...parts.map((sec) => chip(sec.id, sec.name, sec.ids.size))] : null}
+        </div>
+        {items.length > 12 ? (
+          <label className={detail.find}>
+            <Search size={15} aria-hidden />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder={t('assetDrawer.packSearch')} aria-label={t('assetDrawer.packSearch')} spellCheck={false} data-pack-search="" />
+          </label>
+        ) : null}
+      </div>
+      {found.length ? view(found.slice(at * size, at * size + size), found, at * size) : <p className={detail.empty}>{t('assetDrawer.packNoMatch')}</p>}
+      <Pager page={at} pages={pages} onPage={go} />
+    </div>
+  );
 }
 
 /**
- * A pack's page, laid out as a plugin's: its picture, name, whose it is, what it holds; what to do (Get; once got,
- * Remove; Get the new version when the Community has one); its facts at the side; then what it holds, each opening large.
+ * A pack's page, laid out as every work's (Figma's resource page): its picture, name, whose it is, what it holds, its
+ * version and licence; what to do (Get; once got, where it is in the Library and Remove; Get the new version when the
+ * Community has one), liking and saving it; then its parts as tabs: what it holds (PackItems), and what people said.
  */
-function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemove, onUpdate, onAuthor }: {
-  pack: LibraryPack; items: LibraryItem[]; view: React.ReactNode; lang: ReturnType<typeof useLanguage>; here: boolean; newer: boolean;
+function PackPage({ pack, items, shape, view, lang, here, newer, own = false, onBack, onAdd, onRemove, onUpdate, onAuthor, onUse, more }: {
+  pack: LibraryPack; items: LibraryItem[]; shape: ReturnType<typeof shapeOf>; view: (shown: LibraryItem[], all: LibraryItem[], from: number) => React.ReactNode;
+  lang: ReturnType<typeof useLanguage>; here: boolean; newer: boolean;
+  /** the person's own pack: what its maker does in place of what a visitor does (OwnWorkActions) */
+  own?: boolean;
   onBack: () => void; onAdd: () => void; onRemove: () => void; onUpdate: () => void; onAuthor?: () => void;
+  /** opened over a project: used in its film (saved first), its Assets opened on it */
+  onUse?: (() => void) | undefined;
+  /** under its things: its maker's other packs */
+  more?: React.ReactNode;
 }) {
   const t = useT();
+  const inPage = useInSidePage();
   const kinds = pack.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'));
-  const by = pack.by && onAuthor
-    ? <button type="button" onClick={onAuthor} className="inline-flex items-center gap-1 text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline">{makerName(pack.by)}{byOpenFilm(pack.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</button>
-    : <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">{pack.by ?? 'OpenFilm'}{pack.by ? null : <BadgeCheck size={13} strokeWidth={2} aria-hidden />}</span>;
-  const actions = !here ? <PageButton kind="main" onClick={onAdd}>{t('assetDrawer.get')}</PageButton> : (
-    <>
-      {newer ? <PageButton kind="main" onClick={onUpdate}><RefreshCw size={13} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</PageButton> : null}
-      <PageButton kind="danger" onClick={onRemove}><Trash2 size={13} aria-hidden />{t('assetDrawer.packRemove')}</PageButton>
-      <span className="ml-1 inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
-    </>
-  );
+  /* one the Community lists (not OpenFilm's own library, not a thing listed alone): liked, saved and talked about there */
+  const entry = packEntry(pack);
+  const social = useSocial();
+  const [tab, setTab] = React.useState<'items' | 'comments'>('items');
+  const [reporting, setReporting] = React.useState(false);
+  const tabsAt = React.useRef<HTMLDivElement>(null);
+  const seeInLibrary = seeInLibraryOf(pack);
+  /* what to do: over a project, use it in the film (saving it is beside it until it is saved); else get it into the
+     Library; once there, see it there, and its update */
+  const update = newer ? <WorkButton kind={onUse ? 'secondary' : 'primary'} onClick={onUpdate}><RefreshCw size={14} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</WorkButton> : null;
+  const main = onUse ? <><WorkButton onClick={onUse} data-pack-use=""><Clapperboard size={15} aria-hidden />{t('communityAssets.useInFilm')}</WorkButton>{!here ? <WorkButton kind="secondary" onClick={onAdd}>{t('assetDrawer.get')}</WorkButton> : update}</>
+    : !here ? <WorkButton onClick={onAdd}>{t('assetDrawer.get')}</WorkButton>
+    : newer ? update
+    : seeInLibrary ? <WorkButton onClick={seeInLibrary}><ArrowUpRight size={15} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</WorkButton> : null;
+  const menu: ContextMenuEntry[] = [
+    ...(here && (newer || onUse) && seeInLibrary ? [{ id: 'library', label: t('desktopNavigation.libSeeInLibrary'), icon: <ArrowUpRight size={15} />, onSelect: seeInLibrary }] : []),
+    ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <Boxes size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
+    ...(entry && !own ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
+    ...(here ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('assetDrawer.packRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : []),
+  ];
+  const likes = entry ? social.counts[entry]?.likes ?? 0 : 0;
+  const toItems = () => { setTab('items'); tabsAt.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const name = nameOf(pack.name, lang);
   return (
-    <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about}
-      icon={<div className="relative h-[104px] w-[104px] overflow-hidden rounded-[18px] bg-[var(--bg-field)] shadow-[0_8px_24px_rgba(0,0,0,0.18)]"><PackCover pack={pack} first={items[0]} lang={lang} /></div>}
-      byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span></>}
-      actions={actions}
-      aside={(
-        <Facts title={t('assetDrawer.factsTitle')} items={[
-          { key: 'maker', name: t('assetDrawer.factMaker'), value: pack.by ? makerName(pack.by) : t('assetDrawer.skillsOfficial') },
-          { key: 'kind', name: t('assetDrawer.factKind'), value: kinds },
-          { key: 'count', name: t('assetDrawer.factCount'), value: items.length.toLocaleString() },
-          pack.version && !pack.official ? { key: 'version', name: t('assetDrawer.factVersion'), value: `v${pack.version}` } : null,
-          { key: 'license', name: t('assetDrawer.factLicense'), value: pack.license ?? t('assetDrawer.licenseFree') },
-          { key: 'state', name: t('assetDrawer.factState'), value: t(!here ? 'assetDrawer.stateNotGot' : newer ? 'assetDrawer.packNewer' : 'assetDrawer.stateGot') },
-        ]} />
-      )}>
-      {here ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t(pack.official ? 'assetDrawer.packOfficialNote' : 'assetDrawer.packSyncNote')}</p> : null}
-      {view}
-    </DetailShell>
-  );
-}
-
-/**
- * One of the library's things large, over the page it was opened from: shown as it is used, its name, whose, its kind
- * and its pack; what to do with it: its pack, got whole (the Community's unit).
- * The arrows (and ← →) step through the others there; Esc, the cross or a click outside closes it.
- */
-function AssetLightbox({ items, at, lang, onAt, onClose, packOf: packOfItem, packIn, onGetPack, onPack }: {
-  items: readonly LibraryItem[]; at: number; lang: ReturnType<typeof useLanguage>; onAt: (at: number) => void; onClose: () => void;
-  packOf: (item: LibraryItem) => LibraryPack | undefined; packIn: (pack: LibraryPack) => boolean;
-  onGetPack: (pack: LibraryPack) => void; onPack: (pack: LibraryPack) => void;
-}) {
-  const t = useT();
-  const item = items[Math.min(at, items.length - 1)];
-  const step = React.useCallback((by: number) => { if (items.length > 1) onAt((at + by + items.length) % items.length); }, [at, items.length, onAt]);
-  React.useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); }
-    };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [onClose, step]);
-  if (!item) return null;
-  const pack = packOfItem(item);
-  const name = nameOf(item.name, lang);
-  /* the Community's unit is the pack: what is got from here is always the whole pack this thing is in */
-  const action = !pack ? null : packIn(pack) ? <span className="inline-flex h-8 items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
-    : <PageButton kind="main" onClick={() => onGetPack(pack)}>{t('assetDrawer.getPack')}</PageButton>;
-  const arrow = 'absolute top-1/2 z-[1] grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65';
-  /* drawn in the window itself (it is on the page's top layer: nothing put on the body shows over it) */
-  return (
-    <div role="dialog" aria-modal="true" aria-label={name} data-asset-preview={item.id}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-[400] flex items-center justify-center bg-black/70 p-6 backdrop-blur-[2px]">
-      <div className="relative flex max-h-full w-[min(940px,100%)] flex-col overflow-hidden rounded-[18px] bg-[var(--dialog-main)] shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
-        <div className="relative bg-black/40 p-4">
-          <div className="mx-auto max-w-[760px]"><AssetShow key={item.id} item={item} lang={lang} /></div>
-          {items.length > 1 ? <>
-            <button type="button" aria-label={t('assetDrawer.previous')} onClick={() => step(-1)} className={`${arrow} left-4`}><ChevronLeft size={20} /></button>
-            <button type="button" aria-label={t('assetDrawer.next')} onClick={() => step(1)} className={`${arrow} right-4`}><ChevronRight size={20} /></button>
-          </> : null}
-          <button type="button" aria-label={t('assetDrawer.closePreview')} onClick={onClose}
-            className="absolute right-3 top-3 z-[1] grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65"><X size={16} /></button>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-5">
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--text)]">{name}</h3>
-            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-faint)]">
-              <span className="inline-flex items-center gap-1">{item.by ? makerName(item.by) : t('assetDrawer.skillsOfficial')}{byOpenFilm(item.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</span>
-              <span aria-hidden>·</span>
-              <span className="inline-flex items-center gap-1.5"><KindIcon kind={item.cat} size={13} />{t(`assetDrawer.cat_${item.cat}`)}</span>
-              {pack ? <><span aria-hidden>·</span>
-                <button type="button" onClick={() => onPack(pack)} className="inline-flex items-center gap-0.5 underline-offset-2 hover:text-[var(--text)] hover:underline">
-                  {t('assetDrawer.inPackLine').replace('{name}', nameOf(pack.name, lang))}<ChevronRight size={13} aria-hidden /></button></> : null}
-              <span aria-hidden>·</span>
-              <span>{pack?.license || t('assetDrawer.licenseFree')}</span>
-            </p>
-          </div>
-          {items.length > 1 ? <span className="text-[12.5px] tabular-nums text-[var(--text-faint)]">{at + 1} / {items.length}</span> : null}
-          {action}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** One of the library's things large, as it is used: playing when it moves, heard when it sounds. */
-function AssetShow({ item, lang }: { item: LibraryItem; lang: ReturnType<typeof useLanguage> }) {
-  const t = useT();
-  const [still, setStill] = React.useState(false);
-  const frame = 'relative aspect-video w-full overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--bg-field)]';
-  if (item.kind === 'sound') {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className={frame}>
-          {item.cover ? <img src={libraryUrl(item.cover)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            : <GradientCover hue={item.cat === 'music' ? 286 : 200} Icon={item.cat === 'music' ? Music : AudioLines} />}
-        </div>
-        <audio controls preload="none" src={libraryUrl(item.id)} className="w-full" aria-label={nameOf(item.name, lang)} />
-      </div>
-    );
-  }
-  if (item.kind === 'look') {
-    /* the picture as it was, and with the look on it */
-    const src = item.sample ? libraryUrl(item.sample) : PLAIN;
-    return (
-      <div className="grid grid-cols-2 gap-3">
-        {[false, true].map((on) => (
-          <figure key={String(on)} className="min-w-0">
-            <div className={frame}><img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" style={on ? { filter: item.filter } : undefined} /></div>
-            <figcaption className="mt-1.5 text-center text-[12.5px] text-[var(--text-faint)]">{t(on ? 'assetDrawer.lookAfter' : 'assetDrawer.lookBefore')}</figcaption>
-          </figure>
-        ))}
-      </div>
-    );
-  }
-  if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) {
-    return <div className={frame}><TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} /></div>;
-  }
-  /* a moving one plays (a template its example); one with no moving picture, or whose picture is not there, its poster */
-  const video = item.kind === 'group' ? templatePreviewUrl(item) : previewUrl(item);
-  const fit = item.cat === 'sticker' ? 'object-contain p-8' : 'object-cover';
-  return (
-    <div className={frame}>
-      <img src={posterUrl(item)} alt="" className={`absolute inset-0 h-full w-full ${fit}`} />
-      {still ? null : <video key={video} src={video} autoPlay muted loop playsInline onError={() => setStill(true)}
-        className={`absolute inset-0 h-full w-full ${fit}`} />}
-    </div>
+    <WorkPage data={{ 'data-pack-page': pack.id }} scrollKey={pack.id} {...(inPage ? {} : { onBack })}
+      head={{
+        name,
+        title: name,
+        facts: [
+          { key: 'kind', icon: Boxes, text: kinds },
+          { key: 'count', text: t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString()) },
+          likes ? { key: 'likes', icon: Heart, text: compactCount(likes, lang) } : null,
+        ],
+        maker: <WorkMaker name={pack.by ?? 'openfilm'} mark={<MakerMark name={pack.by ?? 'openfilm'} size={24} />} {...(onAuthor ? { onOpen: onAuthor } : {})} />,
+        actions: <>{main}{entry && !own ? <WorkSocial entry={entry} /> : null}<WorkMore items={menu} /></>,
+        status: here && own ? t('ownWork.yours') : undefined,
+        notice: pack.about ? <p className="max-w-[760px] text-[15px] leading-[1.7] text-[var(--text)]"><SaidIn words={pack.words} field="about" text={pack.about} /></p> : undefined,
+      }}
+      media={<MediaStage ratio="16 / 9"><PackSheet items={items} shape={shape} lang={lang} all={t('work.allItems').replace('{n}', items.length.toLocaleString())} onAll={toItems} /></MediaStage>}
+      bar={<>{main}{entry && !own ? <WorkSocial entry={entry} compact /> : null}</>}
+      tabs={<div ref={tabsAt}><WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, ...(entry ? [{ id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }] : [])]} at={tab} onAt={setTab} /></div>}
+      side={
+        <>
+          <SideBlock title={t('work.details')} data="details">
+            <SideRows rows={[
+              { key: 'kind', icon: Boxes, text: kinds, note: t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString()) },
+              pack.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${pack.version}` } : null,
+              { key: 'license', icon: Scale, text: pack.license ?? t('assetDrawer.licenseFree'), note: licenseNote(pack.license, t) },
+              here ? { key: 'here', icon: Check, text: t('assetDrawer.stateGot'), note: t('communityAssets.syncNote') } : null,
+            ]} />
+          </SideBlock>
+          {entry ? <SideBlock title={t('work.share')} data="share"><ShareRow url={workUrl(entry)} title={name} /></SideBlock> : null}
+          {entry && !own ? <SideBlock data="report"><QuietLink onClick={() => setReporting(true)}><Flag size={13} aria-hidden />{t('report.title')}</QuietLink></SideBlock> : null}
+        </>
+      }>
+      {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : <PackItems pack={pack} items={items} shape={shape} lang={lang} view={view} />}
+      {more}
+      {reporting && entry ? <ReportDialog entry={entry} onClose={() => setReporting(false)} /> : null}
+    </WorkPage>
   );
 }
 
@@ -1146,143 +1836,163 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 
 
 
-/** What the publish check says is missing, as a person reads it. */
-const MISSING_WORDS = { description: 'publishMissingDescription', title: 'publishMissingTitle', version: 'publishMissingVersion', license: 'publishMissingLicense' } as const;
+/** The account's own picture, the only one the Community keeps (its address on the account site). */
+export const accountPicture = (url: string | null | undefined): string | undefined => (url && /^https:\/\/img\.clerk\.com\//.test(url) ? url : undefined);
 
 /**
- * Publish: one's own workbenches and skills, each with Publish (PublishFlow); then the other ways (the command, the
- * community's guide; media through its repository for now).
+ * The person's own profile in the Community, read when it is asked for: signed in or not, their page (null: none yet)
+ * and a free name for one; `make`, the page made with the name they chose (then read again).
+ *
+ * Signed in with no page yet, it is made at once, as a social network makes one with the account: the account's name
+ * shown, an @name the system draws at random (nothing of the person in it: their email, their name), the account's
+ * picture. The page is then theirs to change (Edit profile: the @name once in 30 days). Only when that cannot be done
+ * is the person asked (`making` false).
  */
-function PublishPanel({ skills, words }: { skills: SkillEntry[]; words: ReturnType<typeof useSkillWords> }) {
+/** A new @name, the system's own: `user-` and eight letters and digits drawn at random, nothing of the person in it. */
+const randomHandle = (): string => `user-${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;
+
+function useOwnProfile(wanted: boolean) {
   const t = useT();
-  const [picked, setPicked] = React.useState<SkillEntry | null>(null);
-  if (picked) return <PublishFlow skill={picked} title={words(picked).title} onBack={() => setPicked(null)} />;
-  return (
-    <>
-      <SettingsGroup title={t('assetDrawer.publishMineTitle')}>
-        {skills.length ? skills.map((k) => (
-          <PluginRow key={k.uid} mark={<SkillMark skill={k} />} title={words(k).title} summary={words(k).summary}
-            control={<SettingsButton onClick={() => setPicked(k)}><Upload size={14} aria-hidden />{t('assetDrawer.publishStart')}</SettingsButton>} />
-        )) : <p className="py-3 text-[14px] leading-relaxed text-[var(--text-faint)]">{t('assetDrawer.publishMineNone')}</p>}
-      </SettingsGroup>
-      <SettingsGroup title={t('assetDrawer.publishOther')}>
-        <PluginRow mark={<KindMark kind="plugins" icon={SquareTerminal} />} title={t('assetDrawer.publishCli')} summary={t('assetDrawer.publishCliNote')}
-          control={<code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12.5px] text-[var(--text)]">openfilm publish</code>} />
-        <PluginRow mark={<KindMark kind="plugins" icon={Github} />} title={t('assetDrawer.publishGithub')} summary={t('assetDrawer.publishGithubNote')}
-          control={<a href="https://github.com/openfilm/community#readme" target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--border)] px-3.5 text-[14px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)]">{t('assetDrawer.publishGuide')}<ArrowUpRight size={14} aria-hidden /></a>} />
-        <PluginRow mark={<KindMark kind="sound" />} title={t('assetDrawer.publishAssets')} summary={t('assetDrawer.publishAssetsNote')}
-          control={<a href="https://github.com/openfilm/community/tree/main/assets#readme" target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--border)] px-3.5 text-[14px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)]">{t('assetDrawer.publishGuide')}<ArrowUpRight size={14} aria-hidden /></a>} />
-      </SettingsGroup>
-    </>
-  );
+  const { own } = useOpenFilmAccount();
+  /* the page being made on its own (null: not tried; false: it could not be) */
+  const [autoMade, setAutoMade] = React.useState<boolean | null>(null);
+  /* what was read before (lib/community-profiles, kept on this computer): shown at once, read afresh under it */
+  const [state, setState] = React.useState(() => (profilesSeen.own() ? { read: true, ...profilesSeen.own()!, failed: null as 'unavailable' | 'offline' | null }
+    : { read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: null as 'unavailable' | 'offline' | null }));
+  const [again, setAgain] = React.useState(0);
+  /* signed in here (the account menu's own say): the Community not answering is not being signed out */
+  const accountIn = Boolean(own?.source);
+  const service = useCommunityService();
+  React.useEffect(() => {
+    if (!wanted || service === 'checking') return undefined;
+    /* a service with no Community: no profile to ask for, and none to try again */
+    if (service === 'unavailable') { setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: 'unavailable' }); return undefined; }
+    let live = true;
+    void shareApi.profile().then((r) => {
+      /* not kept once this page is gone (drawn afresh for another account: lib/community-profiles reads that one's) */
+      if (!live) return;
+      const signedIn = r.signedIn || accountIn;
+      profilesSeen.setOwn(r.signedIn ? { signedIn, profile: r.profile, suggested: r.suggested ?? '' } : null);
+      setState({ read: true, signedIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
+    }, (e) => {
+      /* not reached: what was read before stays shown */
+      if (live && !profilesSeen.own()) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });
+    });
+    return () => { live = false; };
+  }, [wanted, again, accountIn, service]);
+  const make = async (words: { name: string; displayName: string }) => {
+    try { await shareApi.saveProfile(words); } catch (e) {
+      const code = e instanceof SourceError ? e.code : null;
+      throw code === 'name_taken' ? new Error(t('assetDrawer.shareError_name_taken')) : e;
+    }
+    setAgain((n) => n + 1);
+  };
+  const retry = () => { void recheckCommunityService().finally(() => setAgain((n) => n + 1)); };
+  const shownName = own?.profile?.name || own?.account || '';
+  const picture = accountPicture(own?.profile?.avatar);
+  const missing = wanted && state.read && !state.profile && state.signedIn && !state.failed;
+  React.useEffect(() => {
+    if (!missing || autoMade !== null) return;
+    setAutoMade(true);
+    const names = Array.from({ length: 4 }, randomHandle);
+    void (async () => {
+      for (const name of names) {
+        for (const avatar of picture ? [picture, undefined] : [undefined]) {
+          try {
+            await shareApi.saveProfile({ name, displayName: shownName || name, ...(avatar ? { avatar } : {}) });
+            setAgain((n) => n + 1);
+            return;
+          } catch (e) {
+            if (e instanceof SourceError && e.code === 'name_taken') break;
+          }
+        }
+      }
+      setAutoMade(false);
+    })();
+  }, [missing, autoMade, shownName, picture]);
+  const [randomName] = React.useState(randomHandle);
+  return { ...state, make, retry, making: missing && autoMade !== false, avatar: own?.profile?.avatar ?? null, shownName, randomName };
 }
 
-/** One step of publishing: its number lit once done, its title, what it says. */
-function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: React.ReactNode }) {
-  return (
-    <section className="flex gap-4 border-t border-[var(--border)] py-5 first:border-t-0">
-      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold ${done ? 'bg-[var(--ok)] text-black' : 'bg-[var(--bg-field)] text-[var(--text-muted)]'}`}>
-        {done ? <Check size={15} aria-hidden /> : n}
-      </span>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-[15.5px] font-semibold text-[var(--text)]">{title}</h3>
-        <div className="mt-1.5 text-[14px] leading-relaxed text-[var(--text-muted)]">{children}</div>
-      </div>
-    </section>
-  );
-}
-
-/**
- * Publishing one's own, step by step, with no GitHub sign-in in OpenFilm: (1) read as the community's review will;
- * (2) put in a public repository of theirs at skills/<name>/, its address given, read there and compared with this
- * one; (3) its listing proposed on GitHub's page for a new file, prefilled (GitHub makes the pull request). The
- * address is kept for next time.
- */
-function PublishFlow({ skill, title, onBack }: { skill: SkillEntry; title: string; onBack: () => void }) {
+/** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
+function CreatorView({ name, resources, saved, liked }: { name: string; resources: CreatorResource[]; saved?: CreatorResource[]; liked?: CreatorResource[] }) {
+  /* what was read of them before, shown at once; read afresh under it */
+  const seen = profilesSeen.of(name);
+  const [profile, setProfile] = React.useState<CommunityProfile | null>(seen?.profile ?? null);
+  /* whether the name has an account in the Community: true once its page is read, false once the service said it has
+     none (a GitHub author's: followed on GitHub), null while not known (being read, or the service not reached, which
+     is not "no account": the page keeps Follow) */
+  const [account, setAccount] = React.useState<boolean | null>(seen?.profile ? true : null);
+  /* whose page it is and whether the person is signed in: as this computer keeps who they are (lib/community-profiles),
+     at once, so one's own page never shows Follow nor another's lacks it while the service is asked */
+  const ownSeen = useOwnProfileSeen();
+  const [ownRead, setOwn] = React.useState(seen?.own ?? false);
+  const [signedInRead, setSignedIn] = React.useState(seen?.signedIn ?? false);
+  const own = ownSeen?.profile ? ownSeen.profile.name === name : ownRead;
+  const signedIn = Boolean(ownSeen?.signedIn) || signedInRead;
+  const [following, setFollowing] = React.useState<boolean | null>(seen?.following ?? null);
+  React.useEffect(() => { if (profile) profilesSeen.set(name, { profile, own, signedIn, following }); }, [name, profile, own, signedIn, following]);
+  const readPage = React.useCallback((live: () => boolean) => shareApi.authorRead(name).then((r) => {
+    if (!live()) return;
+    if (r.profile) { setProfile(r.profile); setAccount(true); } else if (!r.unreached) setAccount(false);
+  }), [name]);
+  /* read again when someone was followed or not from their lists */
+  const [again, setAgain] = React.useState(0);
+  React.useEffect(() => {
+    if (!again) return undefined;
+    let live = true;
+    void readPage(() => live);
+    return () => { live = false; };
+  }, [readPage, again]);
+  React.useEffect(() => {
+    let live = true;
+    void readPage(() => live);
+    void shareApi.profile().then((r) => { if (live) { setOwn(r.profile?.name === name); setSignedIn(r.signedIn); } }, () => {});
+    void shareApi.follow(name).then((r) => { if (live) setFollowing(r.following ?? null); }, () => {});
+    return () => { live = false; };
+  }, [name, readPage]);
+  /* who follows them and whom they follow, read as the page opens when there is anyone (each list kept as last read):
+     the lists open at once (CommunityHome PeopleList reads the same, one read for both) */
+  const followerCount = profile?.followers ?? 0, followingCount = profile?.following ?? 0;
+  React.useEffect(() => {
+    for (const [which, n] of [['followers', followerCount], ['following', followingCount]] as const) {
+      const key = `people:${name}:${which}`;
+      if (n > 0 && cached(key) === undefined) void readCached(key, () => shareApi.people(name, which), true).catch(() => {});
+    }
+  }, [name, followerCount, followingCount]);
   const t = useT();
-  const [check, setCheck] = React.useState<PublishCheck | null>(null);
-  const [checking, setChecking] = React.useState(false);
-  const kept = `openfilm.publish.repo.${skill.uid}`;
-  const [repo, setRepo] = React.useState(() => { try { return localStorage.getItem(kept) ?? ''; } catch { return ''; } });
-  const [verify, setVerify] = React.useState<PublishVerify | null>(null);
-  const [verifying, setVerifying] = React.useState(false);
-  /* what went wrong, shown in the step it went wrong in */
-  const [error, setError] = React.useState<{ step: 1 | 2; message: string } | null>(null);
-  const failed = (step: 1 | 2) => (e: unknown) => {
-    const code = e instanceof SourceError ? e.code : null;
-    const key = code === 'not-github' ? 'assetDrawer.publishGitHubOnly' : code === 'access' ? 'assetDrawer.publishNotFound' : fetchErrorKey(code);
-    setError({ step, message: key ? t(key) : e instanceof Error ? e.message : String(e) });
+  const onEdit = async (words: CommunityProfileWords) => {
+    let saved;
+    try { saved = await shareApi.saveProfile(words); } catch (e) {
+      /* in the editor's words when it knows why */
+      const code = e instanceof SourceError ? e.code : null;
+      throw code === 'too_soon' ? new Error(t('communityHome.renameTooSoon')) : code === 'name_taken' ? new Error(t('assetDrawer.shareError_name_taken')) : e;
+    }
+    setProfile(saved.profile);
+    /* a new name: its page is under it now */
+    if (words.name && saved.profile.name !== name) showPluginsLine(`author:${saved.profile.name}`);
   };
-  const runCheck = () => { setChecking(true); setVerify(null); setError(null); void sourcesApi.publishCheck(skill.uid).then(setCheck, failed(1)).finally(() => setChecking(false)); };
-  React.useEffect(runCheck, [skill.uid]);
-  const runVerify = () => {
-    setVerifying(true); setError(null);
-    try { localStorage.setItem(kept, repo.trim()); } catch { /* not kept */ }
-    void sourcesApi.publishVerify(skill.uid, repo.trim()).then(setVerify, (e) => { setVerify(null); failed(2)(e); }).finally(() => setVerifying(false));
+  /* followed or not at once, the count with it, then as the service says (back as it was if it says no) */
+  const onFollow = async (on: boolean) => {
+    const before = { following, followers: profile?.followers };
+    setFollowing(on);
+    setProfile((p) => (p ? { ...p, followers: Math.max(0, (p.followers ?? 0) + (on === before.following ? 0 : on ? 1 : -1)) } : p));
+    try {
+      const r = await shareApi.follow(name, on);
+      setFollowing(r.following ?? on);
+      if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
+      dropCached(`people:${name}:`);
+    } catch (e) {
+      setFollowing(before.following);
+      setProfile((p) => (p ? { ...p, ...(before.followers === undefined ? {} : { followers: before.followers }) } : p));
+      throw e;
+    }
   };
-  const young = verify?.ageDays != null && verify.ageDays < 7;
-  const high = check?.findings.filter((f) => f.severity === 'high') ?? [];
-  return (
-    <div>
-      <button type="button" onClick={onBack} className="-ml-1 mb-4 flex h-8 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-[14px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-        <ArrowLeft size={14} />{t('gallery.back')}
-      </button>
-      <h3 className="mb-2 text-[18px] font-semibold text-[var(--text)]">{t('assetDrawer.publishOne').replace('{name}', title)}</h3>
-      <Step n={1} title={t('assetDrawer.publishStep1')} done={Boolean(check?.ready)}>
-        {error?.step === 1 ? <p role="alert" className="mb-2 text-[var(--warn)]">{error.message}</p> : null}
-        {!check ? error?.step === 1 ? null : <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" aria-hidden />{t('assetDrawer.publishChecking')}</span> : (
-          <>
-            <p>{check.ready ? t('assetDrawer.publishReady') : t('assetDrawer.publishNotReady')}</p>
-            {check.missing.length ? <ul className="mt-2 list-disc pl-5">{check.missing.map((m) => <li key={m}>{t(`assetDrawer.${MISSING_WORDS[m]}`)}</li>)}</ul> : null}
-            {check.findings.length ? (
-              <ul className="mt-2 flex flex-col gap-1">
-                {[...high, ...check.findings.filter((f) => f.severity !== 'high')].map((f, i) => (
-                  <li key={i} className="flex min-w-0 items-baseline gap-2 font-mono text-[12.5px]">
-                    <span className={`shrink-0 rounded px-1.5 font-sans text-[11.5px] ${f.severity === 'high' ? 'bg-[color-mix(in_srgb,var(--err)_20%,transparent)] text-[var(--err)]' : 'bg-[var(--bg-field)]'}`}>{t(`assetDrawer.severity_${f.severity}`)}</span>
-                    <span className="min-w-0 truncate" title={f.quote}>{f.file}{f.line ? `:${f.line}` : ''}  {f.quote}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <SettingsButton className="mt-3" disabled={checking} onClick={runCheck}>{t('assetDrawer.publishCheckAgain')}</SettingsButton>
-          </>
-        )}
-      </Step>
-      <Step n={2} title={t('assetDrawer.publishStep2')} done={Boolean(verify?.same) && !young}>
-        <p>{t('assetDrawer.publishStep2Note').replace('{path}', `skills/${skill.name}/`)}</p>
-        <div className="mt-3 flex gap-2">
-          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/your-repo" disabled={!check?.ready}
-            className="h-9 min-w-0 flex-1 rounded-[8px] border border-[var(--border)] bg-transparent px-3 font-mono text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50" />
-          <SettingsButton disabled={!check?.ready || !repo.trim() || verifying} onClick={runVerify}>
-            {verifying ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}{t('assetDrawer.publishVerify')}
-          </SettingsButton>
-        </div>
-        {error?.step === 2 ? <p role="alert" className="mt-3 text-[var(--warn)]">{error.message}</p> : null}
-        {verify ? (
-          <div className="mt-3">
-            {verify.same ? <p className="text-[var(--ok)]">{t('assetDrawer.publishSame').replace('{commit}', verify.commit.slice(0, 7))}</p> : (
-              <>
-                <p className="text-[var(--warn)]">{t('assetDrawer.publishDiffer')}</p>
-                {[...verify.differ.map((p) => [p, 'publishFileDiffers']), ...verify.onlyHere.map((p) => [p, 'publishFileNotPushed']), ...verify.onlyThere.map((p) => [p, 'publishFileOnlyThere'])].map(([p, why]) => (
-                  <p key={`${p}${why}`} className="font-mono text-[12.5px]">{p} <span className="font-sans text-[var(--text-faint)]">· {t(`assetDrawer.${why}`)}</span></p>
-                ))}
-              </>
-            )}
-            {young ? <p className="mt-1 text-[var(--warn)]">{t('assetDrawer.publishYoung').replace('{n}', String(verify.ageDays))}</p> : null}
-          </div>
-        ) : null}
-      </Step>
-      <Step n={3} title={t('assetDrawer.publishStep3')} done={false}>
-        <p>{t('assetDrawer.publishStep3Note')}</p>
-        {verify?.same && !young ? (
-          <a href={verify.proposeUrl} target="_blank" rel="noreferrer"
-            className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-[var(--primary)] px-4 text-[14.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
-            <Github size={15} aria-hidden />{t('assetDrawer.publishSubmit')}
-          </a>
-        ) : <p className="mt-2 text-[var(--text-faint)]">{t('assetDrawer.publishSubmitWait')}</p>}
-      </Step>
-    </div>
-  );
+  /* one's own page with no picture: the account's, shown at once and kept on the page */
+  /* the picture shown is the one given (ProfileSettings), as everyone sees it; none, the first letter of the name */
+  const shown = profile;
+  return <CreatorPage name={name} resources={resources} {...(saved ? { saved } : {})} {...(liked ? { liked } : {})} profile={shown} account={account} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
+    onPictured={() => setAgain((n) => n + 1)} onFollowsChanged={() => setAgain((n) => n + 1)} />;
 }
 
 /**
@@ -1303,7 +2013,7 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
   return (
     <>
       <SettingsGroup title={t('assetDrawer.sourcesOfficial')}>
-        <PluginRow mark={<KindMark kind="plugins" icon={COMMUNITY_ICON} />} title="openfilm/community" note={t('gallery.trustReviewed')} summary={t('assetDrawer.sourcesOfficialNote')} control={null} />
+        <PluginRow mark={<KindMark kind="plugins" icon={COMMUNITY_ICON} />} title={t('assetDrawer.sourcesOfficial')} summary={t('assetDrawer.sourcesOfficialNote')} control={null} />
       </SettingsGroup>
       <SettingsGroup title={t('assetDrawer.sourcesAdded')} footnote={t('assetDrawer.sourcesWarning')}>
         {(sources ?? []).map((address) => (
@@ -1321,4 +2031,82 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
         confirmLabel={t('assetDrawer.sourcesAdd')} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); save([...(sources ?? []), draft.trim()]); }} />
     </>
   );
+}
+
+/** What the person saved in the Community, as cards (the newest first); none: nothing shown. */
+function SavedShelf({ find, card }: {
+  find: (entry: string) => ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem> | null;
+  card: (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>) => React.ReactNode;
+}) {
+  const t = useT();
+  const social = useSocial();
+  const things = social.saved.map(find).filter((x): x is ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem> => Boolean(x));
+  if (!things.length) return null;
+  return (
+    <Shelf title={t('social.savedShelf')}>
+      <div className={COVER_GRID} data-saved-shelf="">{things.map(card)}</div>
+    </Shelf>
+  );
+}
+
+/**
+ * The Community's search as it is typed (components/PluginsWindow draws it under the field): the places whose names
+ * match, then a few films, skills, plugins, assets and people that do, each opened from here (library/
+ * CommunitySearchMenu). What it reads is what the Community's pages read, shown at once from what was read last.
+ */
+export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose }: {
+  anchor: () => HTMLElement | null; results: CommunitySearchState; projectId: string | null; onSeeAll: () => void; onClose: (picked: boolean) => void;
+}) {
+  const t = useT();
+  const lang = useLanguage();
+  const words = useSkillWords();
+  const pluginWords = usePluginWords();
+  const own = usePlugins();
+  const library = useLibraryIndex();
+  const [skills, setSkills] = React.useState<SkillEntry[]>(() => seenSkills(projectId) ?? []);
+  const [examples, setExamples] = React.useState<Example[]>(() => seenExamples() ?? []);
+  React.useEffect(() => {
+    let live = true;
+    const stop = watchSkills(projectId, list => { if (live) setSkills(list); });
+    void sourcesApi.skills(projectId).then(list => { if (live) setSkills(list); }, () => {});
+    void sourcesApi.examples().then(list => { if (live) setExamples(list); });
+    return () => { live = false; stop(); };
+  }, [projectId]);
+  const matches = results.matches;
+  const matchedCode = [...(matches?.plugins ?? []), ...(matches?.skills ?? [])];
+  const catalog = searchHits(matchedCode, skills.filter(skill => !skill.core && skill.source === 'official'), k => skillEntry(k.uid));
+  const films = searchHits(matches?.films ?? [], examples, filmKey).slice(0, 3);
+  const plugins = searchHits(matches?.plugins ?? [], own, p => `${PLUGIN_PAGE}${p.id}`);
+  const packs = searchHits(matches?.packs ?? [], (library?.packs ?? []).filter(p => !p.lone && !p.retired), p => packEntry(p) ?? '').slice(0, 3);
+  const by = (name?: string | null) => <SearchCredit name={name ?? 'openfilm'} />;
+  const groups = [
+    { key: 'films', title: t('communityHome.films'), rows: films.map(e => ({ key: e.id, shape: 'wide' as const,
+      title: wordIn(e.words, 'title', lang, e.title), by: by(e.owner),
+      picture: e.poster ? <img src={e.poster} alt="" draggable={false} /> : <Clapperboard size={18} strokeWidth={1.6} />, onOpen: () => openExample(e.id) })) },
+    { key: 'plugins', title: t('assetDrawer.tab_plugins'), rows: [
+      ...plugins.map(p => ({ key: p.id, shape: 'square' as const, title: pluginWords(p).title, by: by(),
+        picture: <WorkbenchMark plugin={p} size={32} />, onOpen: () => showPluginsPage(`${PLUGIN_PAGE}${p.id}`) })),
+      ...catalog.filter(isPlugin).map(k => ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: by(communityOf(k) ? ownerOf(k) : null),
+        picture: <WorkbenchMark plugin={pluginOfSkill(k)} size={32} />, onOpen: () => showPluginsPage(k.uid) })),
+    ].slice(0, 3) },
+    { key: 'skills', title: t('assetDrawer.tab_skills'), rows: catalog.filter(k => !isPlugin(k)).slice(0, 3).map(k =>
+      ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: by(communityOf(k) ? ownerOf(k) : null),
+        picture: <SkillMark skill={k} size={32} />, onOpen: () => showPluginsPage(k.uid) })) },
+    { key: 'assets', title: t('communityHome.assets'), rows: packs.map(p => ({ key: `pack:${p.id}`, shape: 'wide' as const, title: nameOf(p.name, lang), by: by(p.by),
+      picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => showPluginsPage(`${PACK_PAGE}${p.id}`) })) },
+    { key: 'creators', title: t('communityHome.creators'), rows: (matches?.creators ?? []).slice(0, 3).map(({ name, displayName, avatar }) =>
+      ({ key: name, shape: 'round' as const, title: displayName || makerName(name), by: <CreatorSearchCaption name={name} />,
+        picture: <MakerPicture name={name} avatar={avatar} size={32} fallback={<MakerMark name={name} size={32} />} />,
+        onOpen: () => showPluginsLine(`author:${name}`) })) },
+  ];
+  return <CommunitySearchMenu anchor={anchor} {...results} groups={orderSearchGroups(groups, results.term, matches?.creators ?? [])} onSeeAll={onSeeAll} onClose={onClose} />;
+}
+
+function SearchCredit({ name }: { name: string }) {
+  const profile = usePublicMaker(name);
+  return <>{profile?.displayName || makerName(name)}</>;
+}
+
+function filmKey(film: Example): string {
+  return exampleEntry({ ...film, owner: film.owner ?? '' });
 }

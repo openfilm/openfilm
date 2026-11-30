@@ -6,8 +6,7 @@
  * The host fills a `MediaListing` from Studio's API (`GET files`, plus `media?what=probe` for lengths and sizes) with
  * `mediaListingOf`, and turns the pane's callbacks into `PUT/PATCH/DELETE files` and `POST folders`.
  */
-import { clipKind } from '../../../../src/film-doc.mjs';
-import type { FilmOverride } from './film.ts';
+import { clipKind, soundOnly } from '../../../../src/media-kind.mjs';
 import { mediaFetch } from './media-queue.ts';
 import type { RecycleRefusal } from './recycle.ts';
 
@@ -60,7 +59,8 @@ export interface SavedBundle {
   page?: string;
   file?: string;
   size?: { w: number; h: number };
-  overrides?: readonly FilmOverride[];
+  /** a clip's overrides of its page, as the plugin that saved it wrote them */
+  overrides?: readonly Record<string, unknown>[];
 }
 
 /** A proxy of footage for the preview: `needed` when this browser does not decode the footage (nothing shows without
@@ -127,6 +127,10 @@ export type MediaResult = 'ok' | 'taken' | 'failed' | RecycleRefusal;
 /** What a probe found out about a media file (`media?what=probe`, in ms and px). */
 export interface MediaFacts {
   durationMs?: number;
+  /** Whether it has a sound: with no picture (`w`), a video file is a sound alone (film-doc soundOnly). */
+  audio?: boolean;
+  /** How many sounds it holds, when more than one (a recording with the microphone and the computer's sound apart). */
+  sounds?: number;
   endless?: boolean;
   proxy?: MediaProxy;
   reflows?: boolean;
@@ -139,7 +143,8 @@ export interface MediaFacts {
 export interface FilesListing {
   files: readonly { path: string; kind: string; size: number; mtime: number; added?: number; saved?: SavedBundle & { durationMs?: number; w?: number; h?: number } }[];
   folders: readonly string[];
-  pages: readonly { path: string; size: number; mtime: number }[];
+  /** `part`: in a part of the project (a folder the plugins' `parts` name), placed by what makes it */
+  pages: readonly { path: string; size: number; mtime: number; part?: boolean }[];
   /** Links to media kept elsewhere, by project path (files and folders). */
   links?: Readonly<Record<string, MediaLink>>;
 }
@@ -152,25 +157,32 @@ export function pageName(path: string): string {
   return /^index\.html?$/i.test(name) && path.includes('/') ? path.split('/').slice(-2)[0]! : name.replace(/\.html?$/i, '');
 }
 
-/** A probe's answer (`{ duration, width, height, fps }`, seconds) as `MediaFacts`. */
-export function factsOfProbe(probe: { duration?: number; width?: number; height?: number; fps?: number } | null | undefined): MediaFacts {
+/** A probe's answer (`{ duration, width, height, fps, audio }`, seconds) as `MediaFacts`. */
+export function factsOfProbe(probe: { duration?: number; width?: number; height?: number; fps?: number; audio?: boolean; sounds?: number } | null | undefined): MediaFacts {
   const out: MediaFacts = {};
   if (probe?.duration && probe.duration > 0) out.durationMs = Math.round(probe.duration * 1000);
   if (probe?.width) out.w = probe.width;
   if (probe?.height) out.h = probe.height;
   if (probe?.fps) out.fps = probe.fps;
+  if (typeof probe?.audio === 'boolean') out.audio = probe.audio;
+  if (probe?.sounds && probe.sounds > 1) out.sounds = probe.sounds;
   return out;
 }
 
-/** What a file is to the pane, from its name, as Studio's `GET files` says it (files.mjs kindOf). */
-export function resourceKindOf(path: string): WorkspaceResourceKind {
+/**
+ * What a file is to the pane, from its name, as Studio's `GET files` says it (files.mjs kindOf); with what probing it
+ * found, a video file that is a sound alone (a song kept as an .mp4, film-doc soundOnly) is a sound.
+ */
+export function resourceKindOf(path: string, facts?: MediaFacts | null): WorkspaceResourceKind {
   const kind = clipKind(path.slice(path.lastIndexOf('/') + 1));
+  if (soundOnly(path, facts)) return 'audio';
   return kind === 'still' ? 'image' : kind === 'sound' ? 'audio' : kind === 'page' ? 'mg' : kind === 'video' ? 'video' : 'other';
 }
 
 /**
- * The pane's listing from Studio's `GET files`. `facts` adds what probes found (length, size, frame rate) per path;
- * `made` names the folders a person made (project-relative), when the host knows them.
+ * The pane's listing from Studio's `GET files`. `facts` adds what probes found (length, size, frame rate) per path, and
+ * makes a video file found to be a sound alone (a song kept as an .mp4) the sound it is; `made` names the folders a
+ * person made (project-relative), when the host knows them.
  */
 export function mediaListingOf(
   raw: FilesListing,
@@ -193,7 +205,7 @@ export function mediaListingOf(
       name: f.kind === 'page' && !f.saved ? pageName(f.path) : f.path.slice(f.path.lastIndexOf('/') + 1),
       dir: dirOf(f.path),
       size: f.size,
-      kind: (f.kind === 'page' ? 'mg' : MEDIA_KINDS.includes(f.kind) ? f.kind : 'other') as WorkspaceResourceKind,
+      kind: (f.kind === 'page' ? 'mg' : soundOnly(f.path, facts?.(f.path)) ? 'audio' : MEDIA_KINDS.includes(f.kind) ? f.kind : 'other') as WorkspaceResourceKind,
       mtimeMs: f.mtime,
       addedMs: f.added ?? f.mtime,
       /* a bundle of Saved says its own length and size (it is no file to probe) */
@@ -217,8 +229,8 @@ export function mediaListingOf(
     dirs: raw.folders.filter((d) => d.startsWith(`${root}/`)).map(rel),
     linkedDirs: Object.fromEntries(Object.entries(raw.links ?? {}).filter(([path]) => raw.folders.includes(path)).map(([path, link]) => [rel(path), link])),
     ...(made ? { made: made.filter((d) => d.startsWith(`${root}/`)).map(rel) } : {}),
-    /* a compound clip's film (parts/) is placed by making one, not from here; a cover (covers/) is the library's Covers' */
-    pages: raw.pages.filter((p) => !p.path.startsWith('parts/') && !p.path.startsWith('covers/')).map((p) => ({
+    /* a page in a part of the project (a compound clip's film, a cover: Studio says `part`) is placed by what makes it, not from here */
+    pages: raw.pages.filter((p) => !p.part).map((p) => ({
       path: p.path,
       name: pageName(p.path),
       dir: '',

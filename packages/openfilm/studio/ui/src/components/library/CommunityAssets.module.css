@@ -1,0 +1,112 @@
+/* The Community's assets as places of their own (CommunityAssets.tsx): the assets' page, a kind's page, a pack's card,
+   sounds and music as rows. Sizes as the Community's home has them (CommunityHome.module.css): 17px shelf names, 12px
+   between cards' rows of words. */
+
+/* a pack's face, a look a kind (CommunityAssets PackFace) */
+/* stickers lying on a sheet: cut out with a white edge, turned a little */
+.spread { position: absolute; inset: 0; overflow: hidden; }
+.spread > span { position: absolute; display: block; aspect-ratio: 1; transition: transform .25s ease; }
+.cut img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 6px 10px rgba(0, 0, 0, .35)); }
+.onDark { mix-blend-mode: lighten; overflow: hidden; border-radius: 10px; }
+/* filters: one picture in bands, a hair of white between them, each band's name at its foot */
+.bands { position: absolute; inset: 0; display: flex; background: #000; }
+.bands > span { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.bands > span + span { box-shadow: -1px 0 0 rgba(255, 255, 255, .7); z-index: 1; }
+.bands img { position: absolute; top: 0; height: 100%; max-width: none; object-fit: cover; }
+.bands small { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 6px; overflow: hidden; background: linear-gradient(transparent, rgba(0, 0, 0, .55)); color: #fff; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+/* transitions: two pictures cut across along a slanting white edge */
+.cut2 { position: absolute; inset: 0; background: #000; }
+.cut2 > span { position: absolute; inset: 0; overflow: hidden; }
+.cutB { clip-path: polygon(61% 0, 100% 0, 100% 100%, 39% 100%); }
+.cut2 svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cut2 line { stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+/* effects: one large, a film strip of more along its foot */
+.reel { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.reel::after { content: ''; position: absolute; inset: auto 0 0; height: 48%; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); pointer-events: none; z-index: 1; }
+.reelFoot { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 6px; }
+.reelFoot > span { position: relative; width: 24%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85), 0 4px 12px rgba(0, 0, 0, .45); }
+/* templates: a fanned deck */
+.deck { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(90% 80% at 50% 30%, color-mix(in srgb, var(--text) 9%, var(--bg-field)), var(--bg-field)); }
+.deck > span { position: absolute; left: 18%; top: 15%; width: 64%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; box-shadow: 0 10px 24px rgba(0, 0, 0, .38), 0 0 0 1px rgba(255, 255, 255, .12); transition: transform .25s ease; }
+.deck > span[data-at='1'] { transform: translateX(-19%) rotate(-7deg) scale(.88); }
+.deck > span[data-at='2'] { transform: translateX(19%) rotate(7deg) scale(.88); }
+.pack:hover .deck > span[data-at='1'] { transform: translateX(-23%) rotate(-9deg) scale(.88); }
+.pack:hover .deck > span[data-at='2'] { transform: translateX(23%) rotate(9deg) scale(.88); }
+/* texts: three strips of words */
+.strips { position: absolute; inset: 0; display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 2px; background: color-mix(in srgb, var(--text) 12%, #0c0c0e); }
+.strips > span { position: relative; overflow: hidden; background: #0c0c0e; }
+.strips > span > span { position: absolute; left: 0; right: 0; top: 50%; aspect-ratio: 16 / 9; transform: translateY(-50%); }
+/* pictures and videos: a large one, two beside it */
+.mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; background: var(--bg-field); }
+.mosaic > span { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.mosaic > span:first-child { grid-row: span 2; }
+/* music: the sleeve, the record half out of it */
+.sleeve { position: absolute; inset: 0; overflow: hidden; background: #111; }
+.sleeveGround { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; object-fit: cover; filter: blur(18px) brightness(.5) saturate(1.2); }
+.disc { position: absolute; top: 10%; bottom: 10%; left: 33%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  background: radial-gradient(circle, #d9d9d9 0 4%, #111 4.5% 15%, #c64 15.5% 28%, #111 28.5%), repeating-radial-gradient(circle, #151515 0 1.5px, #1e1e1e 1.5px 3px); background-blend-mode: normal; transition: transform .3s ease; }
+.pack:hover .disc { transform: translateX(8%) rotate(30deg); }
+.sleeveFront { position: absolute; top: 10%; bottom: 10%; left: 12%; aspect-ratio: 1; overflow: hidden; border-radius: 6px; box-shadow: 0 10px 26px rgba(0, 0, 0, .5); }
+.sleeveFront img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: reduce) { .deck > span, .disc, .spread > span { transition: none; } }
+
+/* a pack's card, one shape wherever it is listed */
+.packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 22px 16px; }
+.pack { min-width: 0; cursor: pointer; outline: none; }
+.packFace { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); transition: transform .2s ease, box-shadow .2s ease; }
+.packFace::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); pointer-events: none; }
+.pack:hover .packFace { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0, 0, 0, .28); }
+.pack:focus-visible .packFace { box-shadow: 0 0 0 2px var(--accent); }
+.newer { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 2px 8px; border-radius: 999px; background: var(--text); color: var(--bg-raised); font-size: 11px; font-weight: 650; }
+.packFoot { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-width: 0; }
+.packWords { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.packWords b { overflow: hidden; color: var(--text); font-size: 14px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.packWords span { overflow: hidden; color: var(--text-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a part of a page: its name (the way to all of it), how many, what it holds */
+.part { margin-top: 36px; }
+.part > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.part h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 24px; }
+.part h2 button { display: inline-flex; align-items: center; gap: 6px; border-radius: 4px; }
+.part h2 button span { color: var(--text-muted); font-size: 19px; font-weight: 400; line-height: 1; transition: transform .15s ease; }
+.part h2 button:hover span { transform: translateX(2px); color: var(--text); }
+.part h2 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.part > header small { color: var(--text-faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* a kind's sections */
+.sections { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.sections button { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 9px; color: var(--text); font-size: 13px; transition: background .15s ease, border-color .15s ease; }
+.sections button:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.sections button[aria-selected='true'] { border-color: color-mix(in srgb, var(--text) 32%, transparent); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.sections button small { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sections button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* a kind's things: found, of a pack, sorted */
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.find { display: flex; align-items: center; gap: 8px; width: min(100%, 280px); height: 34px; padding: 0 11px; border-radius: 9px; background: var(--bg-field); color: var(--text-faint); }
+.find:focus-within { box-shadow: 0 0 0 1px var(--accent); }
+.find input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: 13px; outline: none; }
+.find input::placeholder { color: var(--text-faint); }
+.none { margin: 8px 0 0; color: var(--text-muted); font-size: 13.5px; }
+
+/* sounds and music, a row each */
+.audio { display: flex; flex-direction: column; gap: 2px; }
+.row { display: grid; grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 2fr) 52px auto; align-items: center; gap: 14px; min-height: 60px; padding: 6px 10px; border-radius: 10px; transition: background .15s ease; }
+.rowMusic { grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 2fr) 52px 70px auto; }
+.row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.rowOn, .rowOn:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.rowPlay { display: block; border-radius: 8px; }
+.rowPlay:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rowWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: start; }
+.rowWords b { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.rowWords b.lit { color: var(--accent); }
+.rowWords span { overflow: hidden; color: var(--text-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.rowWave { display: block; min-width: 0; cursor: pointer; }
+.rowFact { color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rowSave { justify-self: end; }
+.player { position: sticky; bottom: 0; z-index: 10; margin-top: 14px; overflow: hidden; border-radius: 12px; background: var(--dialog-main); box-shadow: 0 -8px 24px rgba(0, 0, 0, .25), 0 0 0 1px var(--border); }
+@media (max-width: 760px) {
+  .row, .rowMusic { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .rowWave, .rowFact { display: none; }
+}

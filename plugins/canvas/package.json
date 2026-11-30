@@ -1,0 +1,50 @@
+{
+  "name": "@openfilm/canvas",
+  "private": true,
+  "browser": "ui.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 *.test.mjs src/*/*.test.ts test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@tiptap/core": "3.32.0",
+    "@tiptap/extension-heading": "3.32.0",
+    "@tiptap/extension-list": "3.32.0",
+    "@tiptap/extension-paragraph": "3.32.0",
+    "@tiptap/extension-table": "3.32.0",
+    "@tiptap/extension-text-align": "3.32.0",
+    "@tiptap/extension-underline": "3.32.0",
+    "@tiptap/extensions": "3.32.0",
+    "@tiptap/markdown": "3.32.0",
+    "@tiptap/pm": "3.32.0",
+    "@tiptap/react": "3.32.0",
+    "@tiptap/starter-kit": "3.32.0",
+    "@xyflow/react": "^12.12.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@openfilm/film": "workspace:*",
+    "@tiptap/core": "3.32.0",
+    "@tiptap/extension-heading": "3.32.0",
+    "@tiptap/extension-list": "3.32.0",
+    "@tiptap/extension-paragraph": "3.32.0",
+    "@tiptap/extension-table": "3.32.0",
+    "@tiptap/extension-text-align": "3.32.0",
+    "@tiptap/extension-underline": "3.32.0",
+    "@tiptap/extensions": "3.32.0",
+    "@tiptap/markdown": "3.32.0",
+    "@tiptap/pm": "3.32.0",
+    "@tiptap/react": "3.32.0",
+    "@tiptap/starter-kit": "3.32.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@xyflow/react": "^12.12.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "playwright-core": "1.64.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

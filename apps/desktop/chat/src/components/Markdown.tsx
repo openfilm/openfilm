@@ -7,14 +7,17 @@ import {
   type MarkdownBlock,
   type MarkdownScan,
 } from '@openfilm/shared/markdown';
-import { app, type StudioRef } from '../app-bridge';
+import { app, type Reference } from '../app-bridge';
 import { parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import { audioLinkPath, projectAudioUrl } from '@/lib/audio-link';
 import { AttachmentPreview } from './AttachmentPreview';
 import { useT } from '@/i18n';
-import { agentRefPill, parseAgentRefs, refOfLink } from '@/lib/agent-refs';
-import { ProjectFolderContext, useClipSrc } from '@/lib/studio-film';
+import { agentRefPill, refOfLink } from '@/lib/agent-refs';
+import { ProjectFolderContext } from '@/lib/studio-film';
 import { PromptPill, PromptPillRevealContext } from './prompt-editor';
+import { ConversationMenuContext, conversationMenuTrigger } from './ConversationMenu';
+
+const linkStyle = 'break-all text-[var(--accent)] underline underline-offset-2 hover:opacity-80';
 
 /**
  * Markdown in the conversation.
@@ -140,63 +143,65 @@ function inline(text: string): React.ReactNode[] {
         </code>
       );
     }
-    if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{withRefs(piece.text)}</strong>;
-    if (piece.kind === 'em') return <em key={index} className="italic">{withRefs(piece.text)}</em>;
+    if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{piece.text}</strong>;
+    if (piece.kind === 'em') return <em key={index} className="italic">{piece.text}</em>;
     if (piece.kind === 'link' && audioLinkPath(piece.href)) return <AudioLink key={index} href={piece.href} text={piece.text} />;
     if (piece.kind === 'link' && parseLink(piece.href)) {
       /* a place in the project: the pill a reference is, named by the agent's words; anything else a link */
-      const ref = refOfLink(piece.href);
-      return ref ? <AgentRefPill key={index} studioRef={ref} label={piece.text} /> : <ProjectLink key={index} href={piece.href} text={piece.text} />;
+      return refOfLink(piece.href) ? <AgentRefPill key={index} href={piece.href} label={piece.text} /> : <ProjectLink key={index} href={piece.href} text={piece.text} />;
     }
-    if (piece.kind === 'link') {
-      return (
-        <a
-          key={index}
-          href={piece.href}
-          // Always a new tab: a turn may be running here, and navigating away would lose it.
-          target="_blank"
-          rel="noopener noreferrer"
-          className="break-all text-[var(--accent)] underline underline-offset-2 hover:opacity-80"
-        >
-          {piece.text}
-        </a>
-      );
-    }
-    return <React.Fragment key={index}>{withRefs(piece.text)}</React.Fragment>;
+    if (piece.kind === 'link') return <WebLink key={index} href={piece.href} text={piece.text} />;
+    return <React.Fragment key={index}>{piece.text}</React.Fragment>;
   });
 }
 
-/**
- * The agent's words with what it points at in Studio as pills (lib/agent-refs: `[[clip:s3]]`, `[[t:13.6]]`…). Only
- * in words: what it writes in code stays code, a token there being an example, not a reference.
+/*
+ * What links name, as Studio's workbenches describe them (lib/agent-refs): asked once a link, kept a little while (a
+ * clip renamed or another film opened is asked again), each pill told when its answer comes.
  */
-function withRefs(text: string): React.ReactNode {
-  if (!text.includes('[[')) return text;
-  const segments = parseAgentRefs(text);
-  if (segments.length === 1 && segments[0]!.kind === 'text') return text;
-  return segments.map((segment, index) => (segment.kind === 'text'
-    ? <React.Fragment key={index}>{segment.text}</React.Fragment>
-    : <AgentRefPill key={index} studioRef={segment.ref} />));
+const DESCRIBED_FOR_MS = 15_000;
+const described = new Map<string, { at: number; reference: Reference | null; asked?: Promise<void> }>();
+const describedListeners = new Set<() => void>();
+function describeLink(href: string): void {
+  const kept = described.get(href);
+  if (kept && (kept.asked || Date.now() - kept.at < DESCRIBED_FOR_MS)) return;
+  const ask = app?.describeInStudio;
+  if (!ask) return;
+  const asked = ask([href]).then(([reference]) => {
+    described.set(href, { at: Date.now(), reference: reference ?? null });
+    for (const listener of describedListeners) listener();
+  }, () => { described.set(href, { at: Date.now(), reference: kept?.reference ?? null }); });
+  described.set(href, { at: kept?.at ?? 0, reference: kept?.reference ?? null, asked });
+}
+function useDescribed(href: string): Reference | null {
+  React.useEffect(() => { describeLink(href); }, [href]);
+  return React.useSyncExternalStore(
+    (listener) => { describedListeners.add(listener); return () => { describedListeners.delete(listener); }; },
+    () => described.get(href)?.reference ?? null,
+    () => null,
+  );
 }
 
 /** A thing an agent pointed at: read-only, its hover card as a sent pill's, a click shows it in Studio. `label`: the agent's words for it. */
-function AgentRefPill({ studioRef, label: words }: { studioRef: StudioRef; label?: string }) {
-  const t = useT();
+function AgentRefPill({ href, label: words }: { href: string; label?: string }) {
   const ctx = React.useContext(PromptPillRevealContext);
-  const clipSrc = useClipSrc(studioRef.kind === 'clip' ? studioRef.id : null);
-  const reference = React.useMemo(
-    () => {
-      const pill = agentRefPill(studioRef, { clipSrc, trackLabel: (n) => t('agentRef.track').replace('{n}', String(n)) });
-      return words?.trim() ? { ...pill, label: words.trim() } : pill;
-    },
-    [studioRef, clipSrc, t, words],
-  );
+  const openMenu = React.useContext(ConversationMenuContext);
+  const known = useDescribed(href);
+  const ref = React.useMemo(() => known ?? refOfLink(href), [known, href]);
+  const reference = React.useMemo(() => ref ? agentRefPill(ref, words) : null, [ref, words]);
+  if (!ref || !reference) return <ProjectLink href={href} text={words ?? href} />;
   const reveal = ctx?.onReveal;
   const label = ctx?.revealLabel;
+  const file = parseLink(href);
+  const open = reveal ? () => reveal(reference) : () => app?.openInStudio?.(href);
+  const menu = conversationMenuTrigger(openMenu, file && !file.fragment
+    ? { kind: 'file', path: file.path, label: reference.label, open }
+    : { kind: 'reference', reference: ref, open }, !reveal);
   return (
     <PromptPill
       reference={reference}
       card={ctx?.describe?.(reference) ?? null}
+      menu={menu}
       {...(reveal && label ? { hint: label, title: `${reference.label} · ${label}` } : {})}
       {...(reveal ? {
         onClick: (event: React.MouseEvent) => {
@@ -211,28 +216,42 @@ function AgentRefPill({ studioRef, label: words }: { studioRef: StudioRef; label
 
 /** A link to a thing of the project (`film.html#<clip>`, `film.html#t=12.5`, a file): a click shows it in Studio. */
 function ProjectLink({ href, text }: { href: string; text: string }) {
+  const openMenu = React.useContext(ConversationMenuContext);
+  const file = parseLink(href);
+  const open = () => app?.openInStudio?.(href);
   return (
     <a
       href={href}
-      onClick={(event) => { event.preventDefault(); app?.openInStudio?.(href); }}
-      className="break-all text-[var(--accent)] underline underline-offset-2 hover:opacity-80"
+      onClick={(event) => { event.preventDefault(); open(); }}
+      {...conversationMenuTrigger(openMenu, file && { kind: 'file', path: file.path, label: text, open })}
+      className={linkStyle}
     >
       {text}
     </a>
   );
 }
 
+function WebLink({ href, text }: { href: string; text: string }) {
+  const openMenu = React.useContext(ConversationMenuContext);
+  // A turn may be running here, so opening a link always leaves the conversation in place.
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={linkStyle}
+    {...conversationMenuTrigger(openMenu, { kind: 'link', href })}>{text}</a>;
+}
+
 /** A local audition is streamed by Studio, with its existing project and real-file boundary checks. */
 function AudioLink({ href, text }: { href: string; text: string }) {
   const folder = React.useContext(ProjectFolderContext);
+  const openMenu = React.useContext(ConversationMenuContext);
   const t = useT();
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => { setOpen(false); }, [folder, href]);
   const url = projectAudioUrl(href, folder);
-  const name = audioLinkPath(href)?.split(/[\\/]/).pop() ?? text;
+  const path = audioLinkPath(href);
+  const name = path?.split(/[\\/]/).pop() ?? text;
+  const play = () => setOpen(true);
   return <>
-    <button type="button" onClick={() => setOpen(true)}
-      className="break-all text-[var(--accent)] underline underline-offset-2 hover:opacity-80">{text}</button>
+    <button type="button" onClick={play} className={linkStyle}
+      {...conversationMenuTrigger(openMenu, path && parseLink(href) ? { kind: 'file', path, label: text, open: play, audio: true } : null)}>{text}</button>
     {open && !url ? <span role="alert" className="ml-1 text-[var(--err)]">{t('assets.previewFailed')}</span> : null}
     {open && url ? <AttachmentPreview item={{ name, kind: 'document', url }} onClose={() => setOpen(false)} /> : null}
   </>;

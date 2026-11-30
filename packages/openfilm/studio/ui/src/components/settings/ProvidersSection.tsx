@@ -14,9 +14,9 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors } from 'lucide-react';
-import { useT } from '@/i18n';
-import { AZURE_SERVICES, PROVIDER_SITES, SERVICE_VERBS, azureKey, dashscopeKey, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
+import { useLanguage, useT } from '@/i18n';
+import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, isInstalled, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { customProblem } from './CustomServices';
 import { ProviderMark } from './ProviderMark';
 import { DialogClose, DialogIdentity } from './DialogIdentity';
@@ -35,24 +35,24 @@ const VideoSearch = createLucideIcon('video-search', [
 
 /** Each kind's picture, wherever kinds are listed. */
 export const KIND_ICON: Partial<Record<ProviderVerb, React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>>> = {
-  tts: Mic, music: Music, sfx: AudioWaveform, asr: Captions, cutout: Scissors, image: Image, 'image-search': ScanSearch, video: Clapperboard, 'video-search': VideoSearch, 'web-search': Globe,
+  tts: Mic, sts: Speech, music: Music, sfx: AudioWaveform, asr: Captions, cutout: Scissors, image: Image, 'image-search': ScanSearch, video: Clapperboard, 'video-search': VideoSearch, 'web-search': Globe,
 };
 
 const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[14px] transition hover:border-[var(--border-strong)] hover:text-[var(--text)]';
 
 /**
- * Every service as a chip: OpenFilm's own first, then the connected ones (with a dot), the recommended ones, and the
- * rest behind "N more", each part in the default order (lib/providers providerOrder); last `local` (Local services),
- * just before adding one. A chip opens the service's card (`onOpen` with its id, or 'add').
+ * The person's services as chips: OpenFilm's own first, then the connected ones (with a dot), the recommended ones, each
+ * part in the default order (lib/providers providerOrder); then `local` (this computer's models), and the others found
+ * in the Community (`onMore`). A chip opens the service's card (`onOpen` with its id).
  */
-export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {
+export function ServicesBar({ hook, onOpen, local, onMore }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode; onMore: () => void }) {
   const t = useT();
-  const rows = hook.state?.providers ?? [];
+  /* the person's services (installed) as they see them (Volcengine's Ark and Doubao Speech one) */
+  const rows = foldGroups(hook.state?.providers ?? []).filter((p) => isInstalled(hook.state, p));
   /* OpenFilm's own first, then the others */
   const own = rows.find((p) => p.id === 'openfilm');
   /* Local services has its own chip (`local`) */
   const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local'));
-  const [all, setAll] = React.useState(false);
   const chip = (p: OwnProvider) => (
     <button key={p.id} type="button" onClick={() => onOpen(p.id)}
       className={`${chipClass} ${p.source ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
@@ -68,17 +68,12 @@ export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOp
         {own ? chip(own) : null}
         {order.connected.map(chip)}
         {order.recommended.map(chip)}
-        {all ? order.more.map(chip) : null}
         {local}
-        {all ? (
-          <button type="button" onClick={() => onOpen('add')} className={`${chipClass} border-dashed border-[var(--border)] text-[var(--text-muted)]`}>
-            <Plus size={15} aria-hidden />{t('settings.providers.addProvider')}
-          </button>
-        ) : null}
-        <button type="button" aria-expanded={all} onClick={() => setAll(!all)}
+        {/* every other service, and anyone's, is found in the Community's Services */}
+        <button type="button" onClick={onMore} data-services-more=""
           className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-[14px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
-          {all ? t('settings.providers.fewer') : t('settings.providers.moreCount').replaceAll('{n}', String(order.more.length))}
-          <ChevronRight size={14} className={`transition-transform ${all ? 'rotate-180' : ''}`} aria-hidden />
+          {t('settings.providers.moreInCommunity')}
+          <ChevronRight size={14} aria-hidden />
         </button>
       </div>
       {/* a key that was refused says why in its card; a custom service's under its form */}
@@ -131,42 +126,76 @@ function PricingLink({ provider }: { provider: OwnProvider }) {
  * A service's card: its mark, name and website, with Connect (or how it is connected, and Disconnect); who it is; and
  * every kind it could make, with its models or a dash; at the foot, how it is paid.
  */
-export function ProviderDialog({ provider, hook, onClose }: { provider: OwnProvider; hook: ProvidersHook; onClose: () => void }) {
+export function ProviderDialog({ provider: shown, hook, onClose }: { provider: OwnProvider; hook: ProvidersHook; onClose: () => void }) {
   const t = useT();
-  const site = PROVIDER_SITES[provider.id];
+  const language = useLanguage();
+  /* a service that is more than one key (Volcengine's Ark and Doubao Speech): a part for each, the whole's models */
+  const members = membersOf(shown.id, hook.state?.providers ?? []);
+  const parts = members.length > 1 ? members : null;
+  const provider = parts ? foldGroups(members)[0]! : shown;
+  const site = siteOf(provider);
   const kinds = SERVICE_VERBS;
   const paid = provider.signIn ? t('settings.providers.balanceNote').replaceAll('{name}', provider.name)
     : provider.keyless ? t('settings.providers.keyless').replaceAll('{name}', provider.name)
       : t('settings.providers.keyNote');
   return (
     <Card label={provider.name} onClose={onClose}>
-      <Connection provider={provider} hook={hook} header={(status, action) => (
-        /* the status line runs on under the buttons, which are no taller than the name and website */
-        <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
-          website={site ? { href: `https://${site}`, label: site } : undefined} actions={action} status={status} />
-      )} />
-      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : t(`settings.providers.about.${provider.id}`)}</p>
+      {parts ? (
+        <>
+          <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
+            website={site ? { href: `https://${site}`, label: site } : undefined} />
+          {/* each key its own part: what it makes, how it is connected, connecting it */}
+          <div className="mt-5 flex flex-col gap-4" data-service-parts="">
+            {parts.map((part) => (
+              <div key={part.id} data-service-part={part.id} className="rounded-[10px] border border-[var(--border)] px-4 py-3">
+                <Connection provider={part} hook={hook} header={(status, action) => (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="min-w-0 flex-1 text-[14.5px] text-[var(--text)]">{t(`settings.providers.parts.${part.id}`)}</span>
+                    {action}
+                    <span className="w-full text-[13px] text-[var(--text-muted)]">{status}</span>
+                  </div>
+                )} />
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <Connection provider={provider} hook={hook} header={(status, action) => (
+          /* the status line runs on under the buttons, which are no taller than the name and website */
+          <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
+            website={site ? { href: `https://${site}`, label: site } : undefined} actions={action} status={status} />
+        )} />
+      )}
+      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => providerAbout(p, language) ?? t(`settings.providers.about.${p.id}`)).join(' ')}</p>
       <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
-      <div className="flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]">
-        {kinds.map((verb) => {
-          const models = provider.verbs.includes(verb) ? provider.models[verb] ?? [] : [];
-          const makes = provider.verbs.includes(verb);
-          const Icon = KIND_ICON[verb] ?? Globe;
-          return (
-            <div key={verb} className="flex items-start gap-3 py-3">
-              <Icon size={16} strokeWidth={1.75} className={`mt-[3px] shrink-0 ${makes ? 'text-[var(--text-muted)]' : 'text-[var(--text-faint)] opacity-60'}`} />
-              <span className={`w-[132px] shrink-0 text-[14.5px] ${makes ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>{t(`settings.providers.verbs.${verb}`)}</span>
-              {models.length ? (
-                <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-                  {models.map((m) => <span key={m.id} className="rounded-[6px] bg-[var(--bg-field)] px-2 py-0.5 text-[13.5px] text-[var(--text-muted)]">{m.name}</span>)}
-                </div>
-              ) : <span className="text-[14px] text-[var(--text-faint)]">{makes ? t('settings.providers.included') : '—'}</span>}
-            </div>
-          );
-        })}
-      </div>
+      <ProviderMakes provider={provider} kinds={kinds} />
       <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>
     </Card>
+  );
+}
+
+/** Every kind a service could make, with its models (or a dash): its card's list, and its page's in the Community. */
+export function ProviderMakes({ provider, kinds = SERVICE_VERBS }: { provider: OwnProvider; kinds?: readonly ProviderVerb[] }) {
+  const t = useT();
+  return (
+    <div className="flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]" data-provider-makes={provider.id}>
+      {kinds.map((verb) => {
+        const models = provider.verbs.includes(verb) ? provider.models[verb] ?? [] : [];
+        const makes = provider.verbs.includes(verb);
+        const Icon = KIND_ICON[verb] ?? Globe;
+        return (
+          <div key={verb} className="flex items-start gap-3 py-3">
+            <Icon size={16} strokeWidth={1.75} className={`mt-[3px] shrink-0 ${makes ? 'text-[var(--text-muted)]' : 'text-[var(--text-faint)] opacity-60'}`} />
+            <span className={`w-[132px] shrink-0 text-[14.5px] ${makes ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>{t(`settings.providers.verbs.${verb}`)}</span>
+            {models.length ? (
+              <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                {models.map((m) => <span key={m.id} className="rounded-[6px] bg-[var(--bg-field)] px-2 py-0.5 text-[13.5px] text-[var(--text-muted)]">{m.name}</span>)}
+              </div>
+            ) : <span className="text-[14px] text-[var(--text-faint)]">{makes ? t('settings.providers.included') : '—'}</span>}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -175,7 +204,7 @@ export function ProviderDialog({ provider, hook, onClose }: { provider: OwnProvi
  * it, the key's field while one is being pasted, and why the last try failed. Connect signs in (OpenFilm), connects at
  * once (a keyless one), or asks for the key; Microsoft Azure's key comes with its region (`<region>:<key>`).
  */
-function Connection({ provider, hook, header }: {
+export function Connection({ provider, hook, header }: {
   provider: OwnProvider;
   hook: ProvidersHook;
   header: (status: React.ReactNode, action: React.ReactNode) => React.ReactNode;

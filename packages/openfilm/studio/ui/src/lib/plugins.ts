@@ -7,10 +7,10 @@
  * so the last answer is kept in this browser and used until Studio answers. A choice made before plugins were kept by
  * Studio (the ways of working, kept in this browser) is carried over once.
  */
-import { useSyncExternalStore } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 
-/** A workbench's name: `edit`, `canvas`, `motion`, or a plugin's own for the surface it brings (components/surfaces). */
+/** A workbench's name: its plugin's (`edit`, `canvas`), or the uid of one someone made, for the surface it brings (components/surfaces). */
 export type Workbench = string;
 /** A tab of the library drawer a plugin brings (openfilm/src/plugins.mjs tabOf): its name and mark, the plugin's own where left out. */
 export interface PluginTab { title?: Record<string, string>; icon?: string }
@@ -37,26 +37,47 @@ export interface Plugin {
   id: string; title?: Record<string, string>; summary?: Record<string, string>; details?: Record<string, string>; examples?: Record<string, PluginExample[]>; profile?: Profile; icon?: string; appIcon?: string;
   /** its page's highlights by language and the keys it is used with (src/plugins.mjs showcaseOf) */
   showcase?: PluginShowcase;
-  workbench?: Workbench; blocks?: string | readonly (BlockDecl | string)[]; tab?: PluginTab; skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;
+  workbench?: Workbench; blocks?: string | readonly (BlockDecl | string)[]; tab?: PluginTab;
+  /**
+   * where the page has its workbench, as its manifest says (src/plugins.mjs placingOf; lib/work-modes): `start`, a project
+   * opens on it, and its element is put in the page with it; `view`, the workbench it is a view of, drawn by that one's
+   * element; `kept`, its element kept in a box of its own over the panes; `web`, Studio in a browser offers it too;
+   * `fixedLayout`, no layout presets or editing; `history`, the top bar has the project's Version history while it is shown
+   */
+  start?: boolean; view?: string; kept?: boolean; web?: boolean; fixedLayout?: boolean; history?: boolean;
+  /** the ids it had before (its manifest's `formerly`): one kept somewhere (the person's order, a film's parts) is read as its own */
+  formerly?: readonly string[];
+  /** The workbenches it adds to (its manifest's `extends`): its module is loaded while it is on and one of them is in the page. */
+  extends?: readonly string[];
+  /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
+  opens?: readonly string[];
+  skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;
   /** a connector's MCP servers (src/plugins.mjs readMcpServers): given to the agent while it is on */
   mcpServers?: Record<string, { type: 'http'; url: string } | { type: 'stdio'; command: string }>;
   /** got (one OpenFilm comes with always is); not got, it is only in the Community's store */
   installed?: boolean;
+  /**
+   * a library: what other plugins build on (the film: its format, player and engine), with no switch and no place in
+   * the person's lists, on while a plugin on requires it (src/plugins.mjs `library`); a plugin's page says it builds on it
+   */
+  library?: boolean;
+  /** what it builds on: skills, and the libraries among them, by name (src/plugins.mjs `requires`) */
+  requires?: string[];
   /** comes with OpenFilm: turned off, never removed */
   builtIn?: boolean;
+  /** its keyboard shortcuts: tabs of Settings › Keyboard shortcuts, actions and keys that are always the same (lib/keymap) */
+  shortcuts?: import('./keymap.ts').DeclaredKeys;
 }
 
-/** The plugins there are to turn as a new install has them, until Studio answers with every plugin. */
 /** How a plugin or a skill is listed and rated for people (src/plugins.mjs profileOf). */
 export interface Profile {
   category?: 'material' | 'edit' | 'picture' | 'sound' | 'recipe' | 'tool';
   difficulty?: number; ease?: number; audience?: Record<string, string>; cost?: 'free' | 'generation';
 }
 
-const DEFAULT: readonly Plugin[] = [
-  { id: 'edit', workbench: 'edit', skills: [], on: true, installed: true, builtIn: true },
-  { id: 'canvas', workbench: 'canvas', skills: ['canvas'], on: true, installed: true, builtIn: true },
-];
+/* none known until Studio answers (what a browser kept of an earlier answer is used meanwhile): the page names no
+   plugin of its own (shell/workbenches waits for the answer before it says none is on) */
+const DEFAULT: readonly Plugin[] = [];
 const KEPT = 'openfilm.plugins';
 /** The ways of working as they were kept in this browser before (`edit,canvas`). */
 const BEFORE = 'openfilm.workModes';
@@ -66,6 +87,8 @@ let current: readonly Plugin[] | null = null;
 /** The order the person put the workbenches in (plugin ids, uids of those someone made), kept in this browser too. */
 const KEPT_ORDER = 'openfilm.workbenchOrder';
 let order: readonly string[] | null = null;
+const KEPT_START = 'openfilm.workbenchStart';
+let preferredStart: string | null | undefined;
 let asked = false;
 /** Studio has answered since this page opened: what is kept in this browser may be of another launch (addresses change). */
 let answered = false;
@@ -81,12 +104,19 @@ function kept(): readonly Plugin[] {
   return DEFAULT;
 }
 
-function take(next: readonly Plugin[], nextOrder?: unknown): void {
+function take(next: readonly Plugin[], nextOrder?: unknown, nextStart?: unknown): void {
   current = next;
   try { localStorage.setItem(KEPT, JSON.stringify(next)); } catch { /* this session only */ }
   if (Array.isArray(nextOrder)) {
     order = nextOrder.filter((id): id is string => typeof id === 'string');
     try { localStorage.setItem(KEPT_ORDER, JSON.stringify(order)); } catch { /* this session only */ }
+  }
+  if (typeof nextStart === 'string' || nextStart === null) {
+    preferredStart = nextStart;
+    try {
+      if (nextStart === null) localStorage.removeItem(KEPT_START);
+      else localStorage.setItem(KEPT_START, nextStart);
+    } catch { /* this session only */ }
   }
   for (const fn of listeners) fn();
 }
@@ -94,7 +124,7 @@ function take(next: readonly Plugin[], nextOrder?: unknown): void {
 const put = (id: string, on: boolean | null) => fetch(`/api/plugins/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
 
 async function read(): Promise<void> {
-  const body = await fetch('/api/plugins', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown; order?: unknown } | null;
+  const body = await fetch('/api/plugins', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown; order?: unknown; start?: unknown } | null;
   if (!valid(body?.plugins)) return;
   let plugins = body.plugins;
   /* the choice this browser kept before: told to Studio once */
@@ -102,7 +132,7 @@ async function read(): Promise<void> {
   try { before = localStorage.getItem(BEFORE); } catch { /* none */ }
   if (before != null) {
     const on = new Set(before.split(','));
-    const differ = plugins.filter((p) => p.workbench && on.has(p.workbench) !== p.on).sort((a, b) => Number(on.has(b.workbench!)) - Number(on.has(a.workbench!)));
+    const differ = plugins.filter((p) => !p.soon && p.workbench && on.has(p.workbench) !== p.on).sort((a, b) => Number(on.has(b.workbench!)) - Number(on.has(a.workbench!)));
     for (const p of on.size ? differ : []) {
       // eslint-disable-next-line no-await-in-loop
       const answer = await put(p.id, on.has(p.workbench!)).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown } | null;
@@ -111,7 +141,7 @@ async function read(): Promise<void> {
     try { localStorage.removeItem(BEFORE); } catch { /* none */ }
   }
   answered = true;
-  take(plugins, body.order);
+  take(plugins, body.order, body.start);
 }
 
 function start(): void {
@@ -119,6 +149,18 @@ function start(): void {
   asked = true;
   void read();
   window.addEventListener('focus', () => { void read(); });
+  window.addEventListener('storage', (event) => {
+    if (event.key === KEPT_ORDER) order = null;
+    else if (event.key === KEPT_START) preferredStart = event.newValue;
+    else return;
+    for (const fn of listeners) fn();
+  });
+}
+
+/** Be told each time the plugins change (one turned on or off, Studio's answer); returns the way to stop. */
+export function onPlugins(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
 }
 
 /** Read them again: something else changed them (a skill turned on turns its plugin on). */
@@ -158,25 +200,51 @@ export async function removePlugin(id: string): Promise<void> {
 /** The order the person put the workbenches in: ids first to last (what it leaves out keeps its place after them). */
 export function readWorkbenchOrder(): readonly string[] {
   if (order == null) {
-    try { const raw: unknown = JSON.parse(localStorage.getItem(KEPT_ORDER) ?? '[]'); order = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []; } catch { order = []; }
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(KEPT_ORDER) ?? '[]');
+      const now = new Map(readPlugins().flatMap((p) => (p.formerly ?? []).map((was) => [was, p.id] as const)));
+      order = Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === 'string').map((id) => now.get(id) ?? id))] : [];
+    } catch { order = []; }
   }
   start();
   return order;
 }
 
 /** Put the workbenches in an order (shown at once; Studio keeps it for every OpenFilm on this computer). */
-export async function setWorkbenchOrder(ids: readonly string[]): Promise<void> {
+export async function setWorkbenchOrder(ids: readonly string[]): Promise<boolean> {
   const was = readWorkbenchOrder();
   take(readPlugins(), ids);
   const res = await fetch('/api/plugin-order', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order: ids }) }).catch(() => null);
   const body = await res?.json().catch(() => ({})) as { order?: unknown } | undefined;
-  take(readPlugins(), res?.ok && Array.isArray(body?.order) ? body.order : was);
+  if (!res?.ok || !Array.isArray(body?.order)) { take(readPlugins(), was); return false; }
+  take(readPlugins(), body.order);
+  return true;
 }
 
 export function useWorkbenchOrder(): readonly string[] {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readWorkbenchOrder, () => EMPTY);
 }
 const EMPTY: readonly string[] = [];
+
+function readWorkbenchStart(): string | null {
+  if (preferredStart === undefined) {
+    try { preferredStart = localStorage.getItem(KEPT_START); } catch { preferredStart = null; }
+  }
+  start();
+  return preferredStart;
+}
+
+export function useWorkbenchStart(): string | null {
+  return useSyncExternalStore(onPlugins, readWorkbenchStart, () => null);
+}
+
+export async function setWorkbenchStart(name: string | null): Promise<boolean> {
+  const res = await fetch('/api/plugin-start', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: name }) }).catch(() => null);
+  const body = await res?.json().catch(() => ({})) as { start?: unknown } | undefined;
+  if (!res?.ok || (typeof body?.start !== 'string' && body?.start !== null)) return false;
+  take(readPlugins(), undefined, body.start);
+  return true;
+}
 
 /** A list in the person's order: those they placed first, as placed, then the rest as they were (openfilm/src/plugins.mjs inPersonsOrder). */
 export function inPersonsOrder<T extends { id: string }>(list: readonly T[], ids: readonly string[]): T[] {
@@ -189,6 +257,20 @@ export function useStudioPlugins(): readonly Plugin[] | null {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => (start(), answered ? current : null), () => null);
 }
 
+/* the plugins a person turns and sees, the libraries left out: kept for each list read, so a hook gives the same one */
+let listedOf: { from: readonly Plugin[]; list: readonly Plugin[] } | null = null;
+const listed = (all: readonly Plugin[]): readonly Plugin[] => {
+  if (listedOf?.from !== all) listedOf = { from: all, list: all.some((p) => p.library) ? all.filter((p) => !p.library) : all };
+  return listedOf.list;
+};
+
+/** The plugins the person turns and sees (no library: those are what the others build on, src/plugins.mjs `library`). */
 export function usePlugins(): readonly Plugin[] {
-  return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readPlugins, () => DEFAULT);
+  return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => listed(readPlugins()), () => DEFAULT);
+}
+
+/** The libraries, which plugins build on and a plugin's page names. */
+export function useLibraries(): readonly Plugin[] {
+  const all = useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readPlugins, () => DEFAULT);
+  return React.useMemo(() => all.filter((p) => p.library), [all]);
 }

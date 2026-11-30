@@ -5,18 +5,22 @@
  *
  * Text files (by their extension, up to TEXT_MAX) are kept whole at the start and compared line by line at the end.
  * Any other file (media, a large file) is compared by its size and time only, and says no lines. Studio's own folder
- * (.film), hidden folders and node_modules are not read, apart from explicitly requested canvas documents.
+ * (.openfilm), hidden folders and node_modules are not read, apart from what plugins keep there as their state (the
+ * files their manifests open there: the canvas's boards), when asked (`kept`).
  *
- * A turn can be undone (undoTurn): the folder put back as the turn found it. film.html is kept whole whatever its size
- * (up to FILM_MAX), since the film is the project; any other text from what was kept of it, any other file from a hard
- * link to it made as the turn began (`hold`, in Studio's folder: no space taken, and the content outlives a delete; a
- * disk without hard links has none).
+ * A turn can be undone: as it settles, how each file it changed was as it began is handed to Studio (turnBefore), which
+ * keeps it in the project's history (packages/openfilm studio/server/history-turns.mjs) and undoes it whenever, any
+ * turn, keeping what changed since. A file a plugin opens (its manifest's `opens`: film.html, a board) is kept whole
+ * whatever its size (up to MARK_MAX), since it is the project's own; any other text from what was kept of it, any other file from a hard link to it made as the turn began
+ * (`hold`, in Studio's folder, where Studio reads it: no space taken, and the content outlives a delete; a disk
+ * without hard links has none).
  *
  * Reads no Electron module, so `node --test` can use it.
  */
 import { link, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { structuredPatch } from 'diff';
+import { PROJECT_DIR, namesPath, projectMarks, projectState } from 'openfilm/kernel/project-folder';
 
 const TEXT = /\.(html?|css|[cm]?js|jsx|tsx?|json|md|txt|srt|vtt|svg|xml|ya?ml|toml|py|sh|csv)$/i;
 const SKIP = new Set(['node_modules']);
@@ -31,13 +35,13 @@ const LINES_MAX = 400;
 const TURN_LINES_MAX = 2000;
 /** a diff that takes longer than this gives up: the file says it changed, with no lines */
 const DIFF_MS = 1500;
-/** the project's film, at its top, and how large a one is kept whole to put back */
-export const FILM = 'film.html';
-const FILM_MAX = 32 * 1024 * 1024;
+/** how large a file a plugin opens (the film, a board) is kept whole to put back */
+const MARK_MAX = 32 * 1024 * 1024;
 
-/** Where a turn's links to the files as it began are kept (`hold`): null for an id that names no folder. */
+/** Where a turn's links to the files as it began are kept (`hold`): null for an id that names no folder. Studio reads
+    them there by the same name (history-turns.mjs turnHold). */
 export const holdDir = (/** @type {string} */ root, /** @type {unknown} */ turnId) => (
-  typeof turnId === 'string' && /^[\w:-]{1,120}$/.test(turnId) ? join(root, '.film', 'cache', 'turn-files', turnId.replace(/:/g, '-')) : null
+  typeof turnId === 'string' && /^[\w:-]{1,120}$/.test(turnId) ? join(root, PROJECT_DIR, 'cache', 'turn-files', turnId.replace(/:/g, '-')) : null
 );
 
 /** Let go of a turn's links (`hold`): a file the turn removed is gone for good then. */
@@ -45,7 +49,7 @@ export const dropHold = (/** @type {string | null} */ hold) => (hold ? rm(hold, 
 
 /**
  * @typedef {{ size: number, mtimeMs: number, text?: string, held?: true }} Seen
- * @typedef {{ files: Map<string, Seen>, cut: boolean, canvas?: true }} Snapshot
+ * @typedef {{ files: Map<string, Seen>, cut: boolean, kept?: true }} Snapshot
  * @typedef {{ oldStart: number, oldLines: number, newStart: number, newLines: number, lines: string[] }} Hunk
  * @typedef {{ path: string, change: 'added' | 'removed' | 'changed', added?: number, removed?: number,
  *   hunks?: Hunk[], cut?: boolean }} FileChange
@@ -53,10 +57,12 @@ export const dropHold = (/** @type {string | null} */ hold) => (hold ? rm(hold, 
 
 /**
  * The project's files now: each one's size and time, and a text file's text. With `hold`, each other file is linked
- * there too (`held`), to be put back if it goes.
- * @param {string} root @param {{ hold?: string | null, canvas?: boolean }} [opts]
+ * there too (`held`), to be put back if it goes. `kept`: what plugins keep of the project in Studio's folder too.
+ * @param {string} root @param {{ hold?: string | null, kept?: boolean }} [opts]
  */
-export async function snapshot(root, { hold = null, canvas = false } = {}) {
+export async function snapshot(root, { hold = null, kept: withKept = false } = {}) {
+  /* the files plugins open (their marks: film.html, a board), kept whole */
+  const marks = new Set(projectMarks());
   /** @type {Map<string, Seen>} */
   const files = new Map();
   let kept = 0;
@@ -80,7 +86,7 @@ export async function snapshot(root, { hold = null, canvas = false } = {}) {
       /** @type {Seen} */
       const seen = { size: info.size, mtimeMs: info.mtimeMs };
       const path = relative(root, abs).split(sep).join('/');
-      if (path === FILM ? info.size <= FILM_MAX : TEXT.test(entry.name) && info.size <= TEXT_MAX && kept + info.size <= KEEP_MAX) {
+      if (marks.has(path) ? info.size <= MARK_MAX : TEXT.test(entry.name) && info.size <= TEXT_MAX && kept + info.size <= KEEP_MAX) {
         try { seen.text = await readFile(abs, 'utf8'); kept += info.size; } catch { /* gone meanwhile */ }
       }
       if (hold && seen.text == null) {
@@ -91,20 +97,31 @@ export async function snapshot(root, { hold = null, canvas = false } = {}) {
     }
   };
   await walk(root, 0);
-  /* Canvas documents are project content too. Keep only the board files, never caches, credentials or logs in .film.
-     They are text snapshots, so an in-place rewrite can be undone without relying on a hard link to the same inode. */
-  if (canvas) {
-    const own = await lstat(join(root, '.film')).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; });
-    const directory = own?.isDirectory() ? await lstat(join(root, '.film', 'canvases')).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; }) : null;
-    if ((own && !own.isDirectory()) || (directory && !directory.isDirectory())) cut = true;
-    const boards = directory?.isDirectory() ? await readdir(join(root, '.film', 'canvases'), { withFileTypes: true }).catch(() => { cut = true; return []; }) : [];
-    const paths = [...(own?.isDirectory() ? ['.film/canvas.json'] : []), ...boards.filter((e) => e.isFile() && /^[a-z0-9]{1,32}\.json$/.test(e.name)).map((e) => `.film/canvases/${e.name}`)];
+  /* What plugins keep as their state in Studio's folder (the files they open there: the canvas's boards, projectState)
+     is the project's content too: those files alone, never caches, credentials or logs. Text snapshots, so a rewrite in place
+     can be undone without a hard link to the same file. A link out of the folder is not followed. */
+  if (withKept) {
+    const own = await lstat(join(root, PROJECT_DIR)).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; });
+    if (own && !own.isDirectory()) cut = true;
+    /** @type {string[]} */
+    const paths = [];
+    for (const pattern of own?.isDirectory() ? projectState() : []) {
+      const at = pattern.lastIndexOf('/');
+      const folder = pattern.slice(0, at), name = pattern.slice(at + 1);
+      if (/[*?]/.test(folder)) continue;
+      if (!/[*?]/.test(name)) { paths.push(pattern); continue; }
+      const dirInfo = await lstat(join(root, ...folder.split('/'))).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; });
+      if (!dirInfo) continue;
+      if (!dirInfo.isDirectory()) { cut = true; continue; }
+      const entries = await readdir(join(root, ...folder.split('/')), { withFileTypes: true }).catch(() => { cut = true; return []; });
+      for (const e of entries) if (e.isFile() && namesPath(pattern, `${folder}/${e.name}`)) paths.push(`${folder}/${e.name}`);
+    }
     for (const path of paths) {
       const abs = join(root, ...path.split('/'));
       let info;
       try { info = await lstat(abs); } catch (e) { if (e.code !== 'ENOENT') cut = true; continue; }
       if (!info.isFile()) { cut = true; continue; }
-      if (files.size >= FILES_MAX || info.size > FILM_MAX || kept + info.size > KEEP_MAX) { cut = true; continue; }
+      if (files.size >= FILES_MAX || info.size > MARK_MAX || kept + info.size > KEEP_MAX) { cut = true; continue; }
       try {
         const text = await readFile(abs, 'utf8');
         files.set(path, { size: info.size, mtimeMs: info.mtimeMs, text });
@@ -112,7 +129,7 @@ export async function snapshot(root, { hold = null, canvas = false } = {}) {
       } catch { cut = true; }
     }
   }
-  return { files, cut, ...(canvas ? { canvas: true } : {}) };
+  return { files, cut, ...(withKept ? { kept: true } : {}) };
 }
 
 /** A text's lines that changed, in hunks with three lines around each, or null when the diff gave up. */
@@ -143,7 +160,7 @@ function clip(hunks, max) {
  * @returns {Promise<{ files: FileChange[], cut: boolean }>}
  */
 export async function changes(root, before) {
-  const after = await snapshot(root, { canvas: before.canvas });
+  const after = await snapshot(root, { kept: before.kept });
   const paths = [...new Set([...before.files.keys(), ...after.files.keys()])].sort();
   /** @type {FileChange[]} */
   const out = [];
@@ -174,51 +191,28 @@ export async function changes(root, before) {
 }
 
 /**
- * Undo a turn: the folder as its snapshot (`before`) found it. A file added since goes to the trash (`trash`, the
- * system's); one removed or changed is written back, a text from what was kept, any other from its link in `hold`.
- * What cannot be put back is left as it is and named (`missed`): a file too large to keep, or one written over in its
- * place, which its link then holds too. → how many came back, and those missed.
- * @param {string} root @param {Snapshot} before @param {string | null} hold
- * @param {{ trash: (path: string) => Promise<void> }} o
- * @returns {Promise<{ restored: number, missed: string[] }>}
+ * How each file a turn changed (`files`, from changes) was as it began, as Studio keeps a turn (history-turns.mjs
+ * TurnFile): a text it kept, written into the turn's `hold` at the file's path for Studio to read (`text`); a file
+ * linked there as it began (`held`, with its size and time then: a file written over in its place has its link hold
+ * the new content, which Studio sees by those); none for a file the turn made; `lost` for one not kept.
+ * @param {Snapshot} before @param {string | null} hold @param {FileChange[]} files
+ * @returns {Promise<{ path: string, before: { kind: 'text' } | { kind: 'held', size: number, mtimeMs: number } | { kind: 'lost' } | null }[]>}
  */
-export async function undoTurn(root, before, hold, { trash }) {
-  const after = await snapshot(root, { canvas: before.canvas });
-  let restored = 0;
-  /** @type {string[]} */
-  const missed = [];
-  for (const path of [...new Set([...before.files.keys(), ...after.files.keys()])].sort()) {
+export async function turnBefore(before, hold, files) {
+  const out = [];
+  for (const { path } of files) {
     const was = before.files.get(path);
-    const now = after.files.get(path);
-    const to = join(root, ...path.split('/'));
-    if (was && now) {
-      if (was.text != null && now.text != null) { if (was.text === now.text) continue; }
-      else if (was.size === now.size && was.mtimeMs === now.mtimeMs) continue;
-    }
-    try {
-      /* A board path may have been replaced by a link since the turn began. Check again at restore time,
-         including its parents, before writing a saved document or sending a new one to the trash. */
-      if (path.startsWith('.film/')) {
-        for (const part of ['.film', ...(path.startsWith('.film/canvases/') ? ['.film/canvases'] : []), path]) {
-          const info = await lstat(join(root, ...part.split('/'))).catch((e) => { if (e.code !== 'ENOENT') throw e; return null; });
-          if (info && (part === path ? !info.isFile() : !info.isDirectory())) throw new Error('canvas path is linked or has changed kind');
-        }
-      }
-      if (!was) { await trash(to); restored += 1; continue; }
-      if (was.text != null) {
+    if (!was) { out.push({ path, before: null }); continue; }
+    if (was.text != null && hold) {
+      const to = join(hold, ...path.split('/'));
+      try {
         await mkdir(dirname(to), { recursive: true });
         await writeFile(to, was.text);
-        restored += 1;
-        continue;
-      }
-      const held = was.held && hold ? join(hold, ...path.split('/')) : null;
-      const kept = held ? await stat(held).catch(() => null) : null;
-      if (!held || !kept || kept.size !== was.size || kept.mtimeMs !== was.mtimeMs) { missed.push(path); continue; }
-      await mkdir(dirname(to), { recursive: true });
-      await rm(to, { force: true });
-      await link(held, to);
-      restored += 1;
-    } catch { missed.push(path); }
+        out.push({ path, before: { kind: 'text' } });
+      } catch { out.push({ path, before: { kind: 'lost' } }); }
+      continue;
+    }
+    out.push({ path, before: was.held && hold ? { kind: 'held', size: was.size, mtimeMs: was.mtimeMs } : { kind: 'lost' } });
   }
-  return { restored, missed };
+  return out;
 }

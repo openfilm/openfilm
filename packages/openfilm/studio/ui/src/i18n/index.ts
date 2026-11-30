@@ -49,7 +49,11 @@ export function phrasesUnder(path: string, language: Language = current()): stri
     else if (value && typeof value === 'object') for (const v of Object.values(value)) collect(v);
   };
   collect(node(en, path));
-  if (language !== 'en') collect(node(LANGUAGES.find((l) => l.code === language)?.words, path));
+  collect(node(brought.en, path));
+  if (language !== 'en') {
+    collect(node(LANGUAGES.find((l) => l.code === language)?.words, path));
+    collect(node(brought[language], path));
+  }
   return out;
 }
 
@@ -98,6 +102,9 @@ export function addPluginWords(id: string, files: Record<string, unknown>): void
     (brought[language] ??= { plugin: {} }).plugin[id] = words;
   }
 }
+
+/** The language the page is in now (outside React: useLanguage follows it). */
+export const currentLanguage = (): Language => current();
 
 /** The path in `language`'s table, else in English's, else the path itself (a plugin's words, in its own tables). */
 export function lookup(path: string, language: Language = current()): string {

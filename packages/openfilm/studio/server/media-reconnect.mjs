@@ -25,9 +25,9 @@ import { basename, dirname, join, parse, resolve, sep } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { kindOf, linkAt, listFiles, relink, repoint } from './files.mjs';
-import { readProjectFilm } from './film.mjs';
+import { playedByPlugins } from './plugin-hooks.mjs';
 import { projectRecordFile, readRecord, scanProject, whereIs } from './media-index.mjs';
-import { compoundOuter } from './parts.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 
 /**
  * @typedef {{ path: string, was: string, fp?: string, size?: number }} Wanted   a file looked for: its project path,
@@ -59,7 +59,7 @@ const posixTail = (/** @type {string} */ path, /** @type {string} */ folder) => 
  * @param {string} root @returns {Promise<Missing[]>}
  */
 export async function missingMedia(root) {
-  const project = compoundOuter(root);
+  const project = outerProject(root);
   const listing = await listFiles(project);
   const record = readRecord(projectRecordFile(project)).files;
   const references = mediaReferences(project);
@@ -79,15 +79,11 @@ export async function missingMedia(root) {
         : [{ path: rel, was: one?.at ?? link.to, ...(one ? { fp: one.fp, size: one.size } : {}) }],
     });
   }
-  const film = await readProjectFilm(project).catch(() => null);
   const here = new Set(listing.files.map((f) => f.path));
-  /** @type {Set<string>} */
+  /** @type {Set<string>} the media the project's documents play that is not there (the film's clips: plugin-hooks.mjs played) */
   const named = new Set();
-  for (const track of film?.value?.tracks ?? []) {
-    for (const clip of track.clips ?? []) {
-      const src = typeof clip.src === 'string' ? clip.src.replace(/#.*$/, '') : '';
-      if (src.startsWith('assets/') && MEDIA.has(kindOf(src)) && !here.has(src)) named.add(src);
-    }
+  for (const { path: src } of await playedByPlugins(project)) {
+    if (src.startsWith('assets/') && MEDIA.has(kindOf(src)) && !here.has(src)) named.add(src);
   }
   for (const src of named) {
     /* inside a link that leads nowhere: the link is what is missing */
@@ -209,7 +205,7 @@ async function search(start, wanted, found, { files, depth, byName = false }) {
  * @returns {Promise<{ found: Found[], missing: Missing[] }>}
  */
 export async function reconnect(root, { folders = [], platform, others } = {}) {
-  const project = compoundOuter(root);
+  const project = outerProject(root);
   /* the record as the folder is now: a file renamed in it is on record under its new name */
   await scanProject(project).catch(() => {});
   const missing = await missingMedia(project);

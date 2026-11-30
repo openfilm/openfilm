@@ -1,0 +1,98 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "doubao",
+  "description": "ByteDance's Doubao Speech on Volcano Engine: transcription, TTS 2.0 and voice cloning. Use a Speech API key; each product needs access in the service console.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/doubao",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 115,
+      "title": {
+        "en": "Volcengine",
+        "zh-CN": "火山引擎",
+        "ja": "Doubao",
+        "ko": "Doubao",
+        "es": "Doubao"
+      },
+      "summary": {
+        "en": "ByteDance's Doubao Speech on Volcano Engine: transcription, TTS 2.0 and voice cloning. Use a Speech API key; each product needs access in the service console.",
+        "zh-CN": "火山引擎上的豆包语音：语音识别、语音合成 2.0 和声音复刻。使用 Speech API Key，并在服务控制台开通对应产品。",
+        "ja": "Volcano Engine 上の ByteDance の Doubao 音声モデル：正確な書き起こし。中国語で特に強みがあります。",
+        "ko": "Volcano Engine의 ByteDance Doubao 음성 모델: 정확한 받아쓰기, 특히 중국어에 강합니다.",
+        "es": "Los modelos de voz Doubao de ByteDance en Volcano Engine: transcripción precisa, sobre todo en chino."
+      },
+      "about": "Doubao, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Doubao",
+        "verbs": [
+          "voice",
+          "tts",
+          "sfx",
+          "music",
+          "asr"
+        ],
+        "models": {
+          "tts": [
+            {
+              "id": "seed-tts-2.0",
+              "name": "Doubao TTS 2.0"
+            },
+            {
+              "id": "seed-podcast",
+              "name": "Doubao Podcast · two voices",
+              "dialogue": true
+            }
+          ],
+          "asr": [
+            {
+              "id": "volc.bigasr.auc_turbo",
+              "name": "Doubao ASR Flash"
+            },
+            {
+              "id": "volc.seedasr.auc",
+              "name": "Doubao ASR 2.0"
+            }
+          ],
+          "sfx": [
+            {
+              "id": "seed-audio-1.0",
+              "name": "Seed-Audio 1.0"
+            }
+          ],
+          "music": [
+            {
+              "id": "seed-audio-1.0",
+              "name": "Seed-Audio 1.0"
+            }
+          ]
+        },
+        "key": {
+          "env": "DOUBAO_SPEECH_API_KEY",
+          "hosts": [
+            "openspeech.bytedance.com"
+          ],
+          "urls": [
+            "OPENFILM_DOUBAO_URL",
+            "OPENFILM_DOUBAO_ASR_URL",
+            "OPENFILM_DOUBAO_AUDIO_URL",
+            "OPENFILM_DOUBAO_TTS_URL",
+            "OPENFILM_DOUBAO_PODCAST_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://console.volcengine.com/speech/app",
+          "billing": "https://console.volcengine.com/finance/overview/",
+          "pricing": "https://docs.volcengine.com/docs/doubao-voice/billing-instructions"
+        },
+        "site": "volcengine.com",
+        "group": "volcengine"
+      }
+    }
+  }
+}

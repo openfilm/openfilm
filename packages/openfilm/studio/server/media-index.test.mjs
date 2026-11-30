@@ -122,7 +122,7 @@ test('the numbers count a file many links lead to once, and a copy of it as a co
 test('a record that cannot be read is an empty one, and the next scan makes it again', async () => {
   const { path: root } = await createProject('Broken');
   media(join(root, 'assets', 'a.mp4'), 1);
-  mkdirSync(join(root, '.film'), { recursive: true });
+  mkdirSync(join(root, '.openfilm'), { recursive: true });
   writeFileSync(projectRecordFile(root), '{ not json');
   assert.deepEqual(readRecord(projectRecordFile(root)).files, {});
   await scanProject(root);

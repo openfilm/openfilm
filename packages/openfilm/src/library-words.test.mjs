@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { builtInRoot, libraryIndex } from '../studio/server/library.mjs';
+import { builtInRoot } from '../studio/server/library.mjs';
 import { describeAudio, readText, stem, tagsIn, vocabulary } from './library-words.mjs';
 
 const vocab = vocabulary(builtInRoot());
@@ -19,22 +19,6 @@ test('every tag is named in each language, once, of a kind', () => {
     for (const lang of LANGS) assert.ok(tag.name[lang], `${tag.id} has no ${lang} name`);
     assert.ok(Array.isArray(tag.words));
   }
-});
-
-test('the library\'s things carry tags of the vocabulary, and the made ones say what they are', () => {
-  const { items } = /** @type {{ items: any[] }} */ (libraryIndex());
-  /* what `openfilm get` searches in the library */
-  const found = new Set(['music', 'sound', 'transition', 'effect', 'filter', 'sticker', 'text', 'template']);
-  for (const item of items.filter((i) => found.has(i.cat))) {
-    for (const t of item.tags ?? []) if (!/^stickers\/emoji\//.test(item.id)) assert.ok(vocab.byId.has(t), `${item.id}: no tag ${t}`);
-    /* the sounds and music are described by scripts/library-describe.mjs, the emoji by their own words */
-    if (/^(audio|sounds|stickers\/emoji)\//.test(item.id)) continue;
-    assert.ok(typeof item.about === 'string' && item.about.length > 10, `${item.id}: what it is about`);
-    assert.ok(item.tags?.length, `${item.id}: its tags`);
-  }
-  const music = items.filter((i) => i.cat === 'music');
-  assert.ok(music.length > 100);
-  assert.ok(music.every((i) => i.energy >= 1 && i.energy <= 5 && Array.isArray(i.tags)), 'every piece of music measured');
 });
 
 test('a word is compared without its plural, -ing or -ed', () => {

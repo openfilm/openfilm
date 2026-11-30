@@ -5,10 +5,13 @@
  * uid alone: nothing of the person, their computer or their projects. OPENFILM_NO_STATS turns both off; a count that
  * cannot be read or sent is let go (none shows).
  */
+import { UID as RULED_UID } from '../../src/plugin-rules.mjs';
+
 const STATS_URL = () => process.env.OPENFILM_COMMUNITY_STATS || 'https://openfilm.dev/v1/community/stats';
 const INSTALLS_URL = () => process.env.OPENFILM_COMMUNITY_INSTALLS || 'https://openfilm.dev/v1/community/installs';
 const FRESH_MS = 10 * 60 * 1000;
-const UID = /^[A-Za-z0-9][\w.-]{0,63}\/[A-Za-z0-9][\w.-]{0,63}$/;
+/* a uid, as every uid is (src/plugin-rules.mjs) */
+const UID = RULED_UID;
 
 /** @type {{ at: number, stats: Record<string, { installs: number }> }} */
 let seen = { at: 0, stats: {} };

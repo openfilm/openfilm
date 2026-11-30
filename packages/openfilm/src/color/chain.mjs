@@ -16,18 +16,24 @@
  * way, from film.html alone. A list that is not in parts (a LUT someone added) is kept as it is: a layer goes in
  * before an output, after an input, or at the end. Nothing here reads files; it works on the style's text.
  */
-import { declarations } from '../film-doc.mjs';
+import { declarations } from '../css-declarations.mjs';
 
 /** Where OpenFilm keeps a project's color transform files. */
 export const LOOKS = 'looks';
 /** The output every film's clips end with unless it says another, and the input of ordinary (SDR) footage. */
 export const OUTPUT = `${LOOKS}/out-rec709.ctf`;
 export const SDR_INPUT = `${LOOKS}/in-rec709.ctf`;
+export const IMPORTED_LUTS = `${LOOKS}/luts`;
+
+/** Whether a URL names a screen LUT imported into this project. @param {string} url */
+export function isImportedLut(url) {
+  return url.startsWith(`${IMPORTED_LUTS}/`) && /^[^/]+\.cube$/i.test(url.slice(IMPORTED_LUTS.length + 1));
+}
 
 /** A file's part in a grade, by its name: `screen` is made for what the screen shows. @param {string} url @returns {'input' | 'output' | 'layer' | 'screen'} */
 export function roleOf(url) {
   const name = url.split(/[?#]/)[0].split('/').pop() ?? '';
-  return /^in-[\w.-]*\.ctf$/i.test(name) ? 'input' : /^out-[\w.-]*\.ctf$/i.test(name) ? 'output' : /^filter-[\w.-]*\.ctf$/i.test(name) ? 'screen' : 'layer';
+  return /^in-[\w.-]*\.ctf$/i.test(name) ? 'input' : /^out-[\w.-]*\.ctf$/i.test(name) ? 'output' : /^filter-[\w.-]*\.ctf$/i.test(name) || isImportedLut(url) ? 'screen' : 'layer';
 }
 
 /** The files a style grades by, in order, as written (`url(…)`); none without `--of-lut`. @param {string | null | undefined} style */
@@ -42,7 +48,7 @@ export function chainOf(style) {
  */
 export function withChain(style, chain) {
   const kept = declarations(style ?? '').filter(([p]) => p !== '--of-lut');
-  if (chain.length) kept.push(['--of-lut', chain.map((u) => `url(${u})`).join(' ')]);
+  if (chain.length) kept.push(['--of-lut', chain.map((u) => `url(${/[\s()]/.test(u) ? `"${u}"` : u})`).join(' ')]);
   const text = kept.map(([p, v]) => (v ? `${p}: ${v}` : p)).join('; ');
   return text || null;
 }

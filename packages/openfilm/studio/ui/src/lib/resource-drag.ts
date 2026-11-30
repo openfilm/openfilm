@@ -39,6 +39,8 @@ export interface ResourceDragItem {
   fps?: number;
   /** A saved thing (lib/saved), not a file of the project: its files are brought in as it lands. */
   saved?: string;
+  /** A file of another project's media (its id; `path` is that project's): copied into this one's as it lands. */
+  fromProject?: string;
   /** Not a clip but what goes on one (a look, lib/library) or on a cut (a fade): dropped there, not on a track. */
   apply?: 'look' | 'fade';
   /** A line of the library's words: what it says once put in (the timeline's preview of it says it too). */
@@ -180,6 +182,7 @@ function normalizeResourceDragItem(value: unknown): ResourceDragItem | null {
     ...(h === undefined ? {} : { h }),
     ...(fps === undefined ? {} : { fps }),
     ...(typeof item.saved === 'string' && item.saved ? { saved: item.saved } : {}),
+    ...(typeof item.fromProject === 'string' && item.fromProject ? { fromProject: item.fromProject } : {}),
     ...(item.apply === 'look' || item.apply === 'fade' ? { apply: item.apply } : {}),
     ...(typeof item.words === 'string' && item.words ? { words: item.words } : {}),
     ...(item.vars && typeof item.vars === 'object' && Object.values(item.vars).every((v) => typeof v === 'string') ? { vars: item.vars } : {}),

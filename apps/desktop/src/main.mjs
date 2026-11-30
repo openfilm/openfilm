@@ -10,10 +10,12 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
+import { engineFeatures, engineSwitches } from 'openfilm/engine';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, lastPathSource, loginShellEnvironment } from './environment.mjs';
@@ -25,8 +27,12 @@ import { createPagePresentation, paintPage, preparePage, revealPage, syncPagePoi
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
+import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
+import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
+import { forkConversation } from './conversation-fork.mjs';
+import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
@@ -37,6 +43,7 @@ import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
+import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
 import { stepAside } from './update-launch.mjs';
 import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
@@ -46,29 +53,31 @@ import { createTabs, projectGone } from './tabs.mjs';
 import { turnNotice } from './turn-notices.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, createLinks, linkFromArgv } from './deep-links.mjs';
+import { createBrowser } from './browser.mjs';
+import { createBrowserDoor } from './browser-door.mjs';
+import { driverOf } from './browser-drive.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** Windows' window buttons over the top bar: the board's color, and the text's */
-const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 32 });
+const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#eeeeee', symbolColor: t === 'dark' ? '#ebebed' : '#1c1c1c', height: 36 });
 
-/* HTML-in-Canvas in Studio's viewer, as in the renderer (the `openfilm` package's src/host.mjs) */
-app.commandLine.appendSwitch('enable-blink-features', 'CanvasDrawElement');
+/* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
+   launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
+   batches. Chromium keeps only the last `--enable-features`, so the engine's join any given before. */
+for (const [name, value] of engineSwitches()) app.commandLine.appendSwitch(name, value);
+if (engineFeatures().length) {
+  const features = app.commandLine.getSwitchValue('enable-features');
+  app.commandLine.appendSwitch('enable-features', [features, ...engineFeatures()].filter(Boolean).join(','));
+}
+/* The preview is drawn, and its videos decoded, by the graphics chip: on a computer with two (a laptop's own beside a
+   stronger one) the stronger one, as an editor asks of it, where Chromium by itself takes the one that saves power. A
+   chip Chromium knows to be faulty is still left out (its blocklist stays). */
+app.commandLine.appendSwitch('force_high_performance_gpu');
 /* Some Windows networks/drivers fail Chromium's HTTP/3 requests in the main process. Use TCP for downloads
    and update checks as well as the window's requests, before any network session is created. */
 app.commandLine.appendSwitch('disable-quic');
-if (mac) {
-  /* Flush small Canvas2D batches: blur on hundreds of strokes otherwise queues gigabytes of intermediate
-     textures. Keep GPU canvas-to-WebGL uploads fast without changing the rest of Graphite's batching. */
-  const features = app.commandLine.getSwitchValue('enable-features');
-  app.commandLine.appendSwitch('enable-features', [
-    features,
-    'Canvas2DAutoFlushParams:max_recorded_op_graphite_kb/4',
-  ].filter(Boolean).join(','));
-} else {
-  app.commandLine.appendSwitch('disable-skia-graphite');
-}
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
 app.setName(PRODUCT_NAME);
@@ -134,8 +143,11 @@ const activeView = () => views.get(pagePresentation?.currentId() ?? tabs?.active
 const broadcast = (channel, value) => { for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send(channel, value); };
 /** the tab whose page this is, or null */
 const tabOf = (contents) => { for (const [id, v] of views) if (v.webContents === contents) return id; return null; };
-/** a tab behind for this long lets its page go (it comes back when shown), unless an agent works in it or it exports */
-const IDLE_PAGE_MS = 5 * 60_000;
+/** a tab behind for this long lets its page go (it comes back when shown, loaded again), unless an agent works in it,
+    it exports, or it is one of the KEEP_PAGES shown most lately behind the one in front: going back to a project is
+    the page as it was left, at once */
+const IDLE_PAGE_MS = 30 * 60_000;
+const KEEP_PAGES = 3;
 /** How long the tabs of projects gone are gathered before they close together (several pages told at once). */
 const GONE_TOGETHER_MS = 150;
 /** @type {Awaited<ReturnType<typeof startWindowStudio>> | null} */
@@ -162,9 +174,26 @@ let localAgents = null;
 let roster = null;
 let agentCatalogs = null;
 let agentUpdates = null;
+/** the web, in tabs of its own beside a project's chat (browser.mjs) */
+/** @type {ReturnType<typeof createBrowser> | null} */
+let browser = null;
+/** where each tab's page shows its project's browser, as the page last said (none: nowhere) */
+/** @type {Map<string, { x: number, y: number, width: number, height: number }>} */
+const browserBounds = new Map();
+/** the doors on this computer the app opened for its agents (connectors.mjs, browser-door.mjs): never reached from the browser */
+const agentDoors = new Set();
+/** the agents' way to their project's tabs of the browser (browser-door.mjs) */
+/** @type {ReturnType<typeof createBrowserDoor> | null} */
+let browserDoor = null;
+/** The browser of the page in front, where that page says; `raise`: above the page just brought to the front. */
+function placeBrowser(raise = false) {
+  const id = pagePresentation?.currentId() ?? null;
+  const projectId = id && id !== HOME ? tabs?.get(id)?.projectId ?? null : null;
+  browser?.place(projectId, projectId && id ? browserBounds.get(id) ?? null : null, { raise });
+}
 
 /** the board Studio's panes sit on (its --bg-app), so the window never flashes another color */
-const BACKGROUND = { light: '#e4e4e8', dark: '#141414' };
+const BACKGROUND = { light: '#ededed', dark: '#141414' };
 
 function focusWindow() {
   if (!win) return;
@@ -187,6 +216,9 @@ function saveState() {
   state = { ...state, maximized, bounds: maximized ? state.bounds : win.getNormalBounds(), ...(tabs ? { tabs: tabs.saved() } : {}) };
   try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
 }
+
+/** A web page opened in the person's browser; anything else handed here (a file, a share, another app's scheme) is not opened. */
+const openWeb = (/** @type {unknown} */ url) => (/^https?:\/\//i.test(String(url)) ? shell.openExternal(String(url)) : Promise.resolve());
 
 /** Links out of the page open in the person's browser; the page never navigates away from Studio. */
 function guard(contents, allowed) {
@@ -241,6 +273,12 @@ function makeView(tabId) {
   return v;
 }
 
+/**
+ * Every project Studio knows, those the person took off the projects list too (`?all=1`): a tab, the sidebar's
+ * conversations and an agent's folder are a project's whether or not it is listed. Taken off the list is not gone.
+ */
+const ALL_PROJECTS = '/api/projects?all=1';
+
 /** The page shown when no tab is open: Studio's projects (`/` with tabs). */
 const HOME = 'home';
 /** Where a tab's page opens: its project (no tab: the projects). */
@@ -255,7 +293,7 @@ function tellTabs() {
 
 function presentation() {
   if (pagePresentation) return pagePresentation;
-  const frameOptions = id => ({ readySelector: id === HOME ? '[data-titlebar]' : `[data-project-tab="${id}"], [data-page-ready="error"]` });
+  const frameOptions = id => ({ readySelector: id === HOME ? '[data-titlebar]' : `[data-project-navigation-ready="${tabs?.get(id)?.projectId}"], [data-page-ready="error"]` });
   const stage = (id, v, paint) => {
     // Restoring a hidden NSView invalidates its old surface. Refresh it underneath the outgoing page first.
     win.contentView.addChildView(v, 0);
@@ -293,6 +331,8 @@ function presentation() {
       tellTabs();
       /* the pages now behind it are told: one waiting to be covered (its projects window opening another tab) is done */
       for (const page of views.values()) if (page !== v && !page.webContents.isDestroyed()) page.webContents.send('desktop:tabs:covered');
+      /* the page raised lies over everything: its project's browser goes back above it, the others' out of sight */
+      placeBrowser(true);
     },
     discard: destroyView,
     onError: reportPageFailure,
@@ -343,8 +383,9 @@ function showPage(id) {
 /** Bring a tab to the front. */
 function showTab(id) {
   if (!tabs || !tabs.activate(id)) return;
-  showPage(id);
+  const shown = showPage(id);
   tellTabs();
+  return shown;
 }
 
 /** A project's tab (in front if it is open already). */
@@ -358,6 +399,8 @@ function destroyView(id) {
   const v = views.get(id);
   if (!v) return;
   views.delete(id);
+  /* a page gone says nothing of where its browser goes: said again when it is back */
+  browserBounds.delete(id);
   win?.contentView.removeChildView(v);
   if (!v.webContents.isDestroyed()) v.webContents.close();
 }
@@ -378,6 +421,8 @@ async function closeTab(id) {
   }
   const next = tabs.close(id);
   presentation().retire(id);
+  browser?.closeProject(tab.projectId);
+  browserDoor?.forget(tab.projectId);
   if (next) showTab(next.id);
   else { showPage(HOME); tellTabs(); }
 }
@@ -401,6 +446,7 @@ function closeGoneTabs() {
   const { closed, front } = tabs.closeProjects(ids);
   if (!closed.length) return;
   for (const id of closed) presentation().retire(id);
+  for (const projectId of ids) { browser?.closeProject(projectId); browserDoor?.forget(projectId); }
   if (front) showTab(front.id);
   else { showPage(HOME); tellTabs(); }
 }
@@ -423,7 +469,7 @@ function openInTabs(to) {
  * first time, the last project's; none: the projects.
  */
 async function openTabs() {
-  const listed = (await studioApi('/api/projects').catch(() => null))?.projects;
+  const listed = (await studioApi(ALL_PROJECTS).catch(() => null))?.projects;
   const projects = listed?.filter((p) => !projectGone(listed, p.id)) ?? [];
   tabs = createTabs({ saved: state.tabs ?? null });
   /* A failed project-list request leaves the saved tabs available for another try. */
@@ -433,8 +479,55 @@ async function openTabs() {
   }
   if (!tabs.list().length && !state.tabs && projects[0]) tabs.open({ projectId: projects[0].id, title: projects[0].name });
   const front = tabs.activeId();
-  if (front) showTab(front);
+  if (front) void Promise.resolve(showTab(front)).then(() => warmTabs());
   else { showPage(HOME); tellTabs(); }
+}
+
+/**
+ * The pages of the tabs left open last time, made ready behind the one in front once it is up, one after another (the
+ * KEEP_PAGES nearest it first): the first time the person goes to one of them, it is there at once, not loaded then.
+ */
+async function warmTabs() {
+  await new Promise((done) => setTimeout(done, 2000));
+  const list = tabs?.list() ?? [];
+  const at = list.findIndex((t) => t.active);
+  const behind = list.filter((t) => !t.active).sort((a, b) => Math.abs(list.indexOf(a) - at) - Math.abs(list.indexOf(b) - at)).slice(0, KEEP_PAGES);
+  for (const tab of behind) {
+    if (!win || quitting || !tabs?.get(tab.id) || views.has(tab.id)) continue;
+    if (await presentation().warm(tab.id)) await drawnBehind(tab.id);
+  }
+}
+
+/** How long a page made ready behind is let draw its film before it is put out of sight. */
+const FILM_WARM_MS = 8000;
+/**
+ * A page made ready behind the one in front, let draw on there until its film has drawn its first picture (Studio's
+ * `data-film-drawn`): a page out of sight draws nothing, its film neither, and would show "Drawing the first frame"
+ * when it comes to the front. Then out of sight, unless it is the one coming to the front meanwhile.
+ */
+async function drawnBehind(id) {
+  const v = views.get(id);
+  const front = () => pagePresentation?.currentId() === id || pagePresentation?.wantedId() === id;
+  if (!v || !win || v.webContents.isDestroyed() || front()) return;
+  win.contentView.addChildView(v, 0);
+  v.setVisible(true);
+  v.webContents.setBackgroundThrottling(false);
+  let timer;
+  try {
+    await Promise.race([
+      v.webContents.executeJavaScript(`new Promise((done) => {
+        const drawn = () => document.querySelector('[data-film-drawn]') !== null;
+        if (drawn()) return done(true);
+        const seen = new MutationObserver(() => { if (drawn()) { seen.disconnect(); done(true); } });
+        seen.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-film-drawn'] });
+        setTimeout(() => { seen.disconnect(); done(false); }, ${FILM_WARM_MS});
+      })`),
+      new Promise((done) => { timer = setTimeout(done, FILM_WARM_MS + 500); }),
+    ]);
+  } catch { /* put out of sight below */ } finally { clearTimeout(timer); }
+  if (v.webContents.isDestroyed() || views.get(id) !== v || front()) return;
+  v.setVisible(false);
+  v.webContents.setBackgroundThrottling(true);
 }
 
 /** The projects the chat's agents work in, and wait for an answer in, by Studio's ids (from their folders), on each tab. */
@@ -444,7 +537,7 @@ async function tellTabsWorking({ working = agentFolders.working, asking = agentF
   Object.assign(agentFolders, { working, asking });
   if (!tabs) return;
   if ([...working, ...asking].some((f) => !projectPaths.has(f))) {
-    projectPaths = new Map((await studioApi('/api/projects').catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
+    projectPaths = new Map((await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
   }
   const ids = (folders) => folders.map((f) => projectPaths.get(f)).filter(Boolean);
   if (tabs.setAgents(ids(agentFolders.working), ids(agentFolders.asking))) tellTabs();
@@ -457,8 +550,20 @@ async function studioApi(path, method = 'GET', body = undefined, signal = undefi
     headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Studio answered ${res.status}`);
+  if (!res.ok) {
+    const said = await res.json().catch(() => null);
+    /* with what Studio calls it (`code`: 'gone', 'dirty'…), for the caller to tell apart */
+    throw Object.assign(new Error(said?.error ?? `Studio answered ${res.status}`), typeof said?.code === 'string' ? { code: said.code } : {});
+  }
   return res.json();
+}
+
+/** The API path of Studio's project in the folder `dir`. */
+async function projectApi(dir) {
+  const { projects } = await studioApi(ALL_PROJECTS);
+  const found = projects.find((p) => p.path === dir);
+  if (!found) throw Object.assign(new Error('not a project of Studio\'s'), { code: 'gone' });
+  return `/api/projects/${encodeURIComponent(found.id)}`;
 }
 
 /** A report the main process can copy without calling the Studio utility or an agent. */
@@ -550,7 +655,7 @@ async function noticeTurn({ kind, agent, cwd, meta, error }) {
     done();
     focusWindow();
     void (async () => {
-      if (!projectPaths.has(cwd)) projectPaths = new Map((await studioApi('/api/projects').catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
+      if (!projectPaths.has(cwd)) projectPaths = new Map((await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
       newTab(projectPaths.get(cwd));
     })();
   });
@@ -683,11 +788,14 @@ async function start() {
   if (windows) void firstWindowsApps();
 
   const shellEnv = await loginShellEnvironment();
+  const appNode = nodeRuntime();
   const env = childEnvironment({
     shell: shellEnv,
     extra: {
       OPENFILM_HOME: STUDIO_HOME,
-      ...(app.isPackaged ? { OPENFILM_INSTALL_DIR: mac ? dirname(dirname(process.resourcesPath)) : dirname(process.execPath) } : {}),
+      /* an update replaces the Mac app whole, so nothing of the person's may be kept inside it (locations.mjs). On
+         Windows the installer removes the program's own files only (build/installer.nsh): any folder will do */
+      ...(app.isPackaged && mac ? { OPENFILM_INSTALL_DIR: dirname(dirname(process.resourcesPath)) } : {}),
       ...(FLAVOR !== 'release' ? { OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
       ...((IDENTITY.library ?? process.env.OPENFILM_LIBRARY) ? { OPENFILM_LIBRARY: IDENTITY.library ?? process.env.OPENFILM_LIBRARY } : {}),
       /* a flavour with a home of its own still shares the person's library (src/locations.mjs) */
@@ -701,6 +809,9 @@ async function start() {
       ...(process.env.OPENFILM_COMMUNITY_LIBRARY_URL ? { OPENFILM_COMMUNITY_LIBRARY_URL: process.env.OPENFILM_COMMUNITY_LIBRARY_URL } : {}),
       /* another OpenFilm service (a local one, to develop it), passed through when run from source */
       ...(process.env.OPENFILM_API_URL ? { OPENFILM_API_URL: process.env.OPENFILM_API_URL } : {}),
+      /* the Node the installed app brings, for the Node programs Studio starts: the app itself never runs as Node
+         (node-runtime.mjs). From source none is named, and Electron runs as Node */
+      ...(appNode.env.ELECTRON_RUN_AS_NODE ? {} : { OPENFILM_NODE: appNode.command }),
     },
   });
 
@@ -730,7 +841,9 @@ async function start() {
     show: false,
     title: PRODUCT_NAME,
     backgroundColor: BACKGROUND[theme],
-    ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 10 } } : {}),
+    /* the 14 px buttons 10 px below the window's 1 px outline and 10 px above the bar's line (Studio's
+       DESKTOP_TITLEBAR_HEIGHT, 36), 11 px in from the outline at the left */
+    ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 11 } } : {}),
     /* Windows: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
     ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
   });
@@ -748,7 +861,27 @@ async function start() {
     mac, isQuitting: () => quitting, save: saveState,
     ...(windows ? { shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy() } : {}),
   });
-  win.on('closed', () => { win = null; views.clear(); pagePresentation = null; app.quit(); });
+  win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
+
+  browser = createBrowser({
+    window: () => win,
+    dataDir: DATA,
+    productName: PRODUCT_NAME,
+    /* Studio and the agents' doors are the app's own: no page of the web reaches them */
+    ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+    tell: (projectId, shown) => {
+      const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
+      if (page && !page.isDestroyed()) page.send('desktop:browser', shown);
+    },
+    focusAddress: (projectId) => {
+      const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
+      if (!page || page.isDestroyed()) return;
+      page.focus();
+      page.send('desktop:browser:focus-address');
+    },
+    log,
+  });
 
   ipcMain.on('desktop:theme', (event, next) => { if (fromPage(event)) setTheme(next); });
   /* the page's language, kept for what the app shows before a page is up (the update installed at launch), and
@@ -773,25 +906,138 @@ async function start() {
     state = { ...state, chatOpen: next.chatOpen === true, ...(Number.isFinite(width) ? { chatWidth: Math.max(CHAT_MIN, Math.round(width)) } : {}) };
     saveState();
   });
-  /* the chat's record of each project (in the project's .film/chat and .film/logs) and the app's own preferences */
+  /* the chat's record of each project (in the project's .openfilm/chat and .openfilm/logs) and the app's own preferences */
   registerChatIpc(ipcMain, {
     trusted: fromPage,
-    projects: async () => { const { projects } = await studioApi('/api/projects'); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
+    projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
     dataDir: DATA,
     reveal: (path) => shell.showItemInFolder(path),
     trash: (path) => shell.trashItem(path),
     tell: (channel, value) => broadcast(channel, value),
     log,
-    filmPutBack: async (dir, done = false) => {
-      const { projects } = await studioApi('/api/projects');
-      const found = projects.find((p) => p.path === dir);
-      if (found) await studioApi(`/api/projects/${encodeURIComponent(found.id)}/history/put-back${done ? '/done' : ''}`, 'POST');
+    /* the project's turns, kept by Studio in its history (history-turns.mjs) */
+    turns: {
+      keep: async (dir, turnId, body) => studioApi(`${await projectApi(dir)}/history/turns/${encodeURIComponent(turnId)}`, 'POST', body),
+      undo: async (dir, turnId) => studioApi(`${await projectApi(dir)}/history/turns/${encodeURIComponent(turnId)}/undo`, 'POST'),
+      list: async (dir) => (await studioApi(`${await projectApi(dir)}/history/turns`)).turns,
     },
   });
   /* the tabs, drawn by each page in Studio's top bar: asked for, and told of every change (tellTabs) */
   const tabHandle = (channel, fn) => ipcMain.handle(channel, (event, opts) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
+  });
+  const navigationProject = async projectId => {
+    const { projects } = await studioApi(ALL_PROJECTS);
+    const project = projects.find(p => p.id === projectId);
+    if (!project || projectGone(projects, projectId)) throw new Error('Project is unavailable.');
+    return project;
+  };
+  /* each open project's conversations as its page's chat has them (an agent working in one, one waiting on the person,
+     one unread), fresher than the record on disk: the other tabs' sidebars read it, told each time it changes. A page
+     gone takes its own with it */
+  const publishedChats = new Map();
+  const watchedPages = new Set();
+  const toldChats = (projectId, except) => {
+    for (const view of views.values()) if (!view.webContents.isDestroyed() && view.webContents !== except) view.webContents.send('desktop:conversations:changed', { projectId });
+  };
+  ipcMain.on('desktop:conversations:publish', (event, { projectId, list } = {}) => {
+    if (!fromPage(event) || typeof projectId !== 'string' || !projectId) return;
+    const page = event.sender;
+    if (list && typeof list === 'object' && Array.isArray(list.sessions)) publishedChats.set(projectId, { page: page.id, list });
+    else if (publishedChats.get(projectId)?.page === page.id) publishedChats.delete(projectId);
+    else return;
+    if (!watchedPages.has(page.id)) {
+      const id = page.id;
+      watchedPages.add(id);
+      page.once('destroyed', () => {
+        watchedPages.delete(id);
+        for (const [project, kept] of publishedChats) if (kept.page === id) { publishedChats.delete(project); toldChats(project); }
+      });
+    }
+    toldChats(projectId, page);
+  });
+  const listConversations = project => {
+    const published = publishedChats.get(project.id);
+    if (published) return published.list;
+    const { sessions, last } = readSessions(project.path);
+    return navigationSessions(sessions, last);
+  };
+  tabHandle('desktop:conversations:list', async (_self, { projectId }) => listConversations(await navigationProject(projectId)));
+  tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
+    if (!Array.isArray(projectIds) || !projectIds.length) return {};
+    const requested = new Set(projectIds);
+    const { projects } = await studioApi(ALL_PROJECTS);
+    return Object.fromEntries(projects.filter(project => requested.has(project.id) && !project.missing)
+      .map(project => [project.id, listConversations(project)]));
+  });
+  /* a conversation changed from a sidebar: by the chat that holds it when its project is open in a tab, else on disk.
+     Deleted, it is that alone: its files to the system's trash (chat-store.mjs deleteConversation), it off the list.
+     Forked (`fork`: the new one's title), it is that alone too: a new conversation with what was said in it so far */
+  tabHandle('desktop:conversations:edit', async (_self, { projectId, sessionId, edit }) => {
+    if (typeof sessionId !== 'string' || !sessionId || !edit || typeof edit !== 'object') return false;
+    const change = edit.deleted === true ? { deleted: true }
+      : typeof edit.fork === 'string' && edit.fork.trim() ? { fork: edit.fork.trim().slice(0, 200) } : {
+        ...(typeof edit.title === 'string' && edit.title.trim() ? { title: edit.title.trim().slice(0, 200) } : {}),
+        ...(typeof edit.pinned === 'boolean' ? { pinned: edit.pinned } : {}),
+        ...(typeof edit.archived === 'boolean' ? { archived: edit.archived } : {}),
+        ...(typeof edit.unread === 'boolean' ? { unread: edit.unread } : {}),
+      };
+    if (!Object.keys(change).length) return false;
+    const project = await navigationProject(projectId);
+    const open = tabs?.list().find(tab => tab.projectId === project.id);
+    const view = open && views.get(open.id);
+    if (view && !view.webContents.isDestroyed()) {
+      view.webContents.send('desktop:conversations:edit', { projectId: project.id, sessionId, edit: change });
+      return true;
+    }
+    const kept = readSessions(project.path);
+    if (!kept.sessions.some(session => session.id === sessionId)) return false;
+    if (change.deleted) {
+      /* a turn still running in the folder (its tab just closed) may be this conversation's, its log still written */
+      const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+      if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
+      const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
+      if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
+      toldChats(project.id);
+      return true;
+    }
+    if (change.fork) {
+      const chat = loadChat(project.path);
+      const session = chat.sessions.find(one => one.id === sessionId);
+      const now = new Date().toISOString();
+      const forked = forkConversation(session, chat.turns, { id: `s${Date.now().toString(36)}${randomBytes(3).toString('hex')}`, title: change.fork, now });
+      for (const entry of forked.turns) saveTurn(project.path, entry);
+      saveSessions(project.path, { last: kept.last, sessions: [forked.session, ...kept.sessions] });
+      toldChats(project.id);
+      return true;
+    }
+    saveSessions(project.path, { last: kept.last, sessions: kept.sessions.map(session => session.id === sessionId ? { ...session, ...change } : session) });
+    toldChats(project.id);
+    return true;
+  });
+  /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
+     project's page with the conversation, whose chat sends it as it opens */
+  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
+    if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
+    const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
+    const project = await navigationProject(projectId);
+    const target = tabs.open({ projectId: project.id, title: project.name });
+    /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
+       a moment: told first to a page that is up (it changes while it is made ready under the page in front), and, for
+       one that is not, kept as the one shown last, which its chat opens on */
+    const page = views.get(target.id)?.webContents;
+    const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
+    if (up) page.send('desktop:conversations:select', { projectId, sessionId, ...first });
+    else if (sessionId) {
+      try {
+        const kept = readSessions(project.path);
+        if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });
+      } catch { /* told once it is shown, below */ }
+    }
+    if (!await showTab(target.id) || tabs.activeId() !== target.id) return false;
+    if (!up) views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId, ...first });
+    return true;
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
   tabHandle('desktop:tabs:new', (_self, { projectId }) => { newTab(projectId); return { ok: true }; });
@@ -802,11 +1048,11 @@ async function start() {
   tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone }) => {
     if (!tabs) return { ok: false };
     /* its project gone (deleted, in this page or another; its folder gone): its tab closes, without asking. Asked of
-       Studio first: a tab closed stops its agent, and a project missing only film.html is not gone (tabs.mjs projectGone) */
+       Studio first: a tab closed stops its agent, and a project with a file gone is not gone (tabs.mjs projectGone) */
     if (gone === true) {
       const tab = tabs.get(self);
       if (tab) {
-        void studioApi('/api/projects').then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
+        void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
       }
       return { ok: true };
     }
@@ -831,18 +1077,45 @@ async function start() {
   });
   /* Studio's "open this project", heard by each page: settled once here */
   tabHandle('desktop:tabs:open', (_self, { to }) => { openInTabs(to); return { ok: true }; });
+  /* the browser (browser.mjs), asked for by a project's page (its Browser workbench): that project's tabs only */
+  const browserHandle = (channel, fn) => tabHandle(channel, (self, opts) => {
+    const projectId = self ? tabs?.get(self)?.projectId : null;
+    if (!browser || !self || !projectId) throw new Error('no project here');
+    return fn(projectId, opts, self);
+  });
+  const tabId = (opts) => (typeof opts.id === 'string' ? opts.id : null);
+  browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
+  browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
+  browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
+  browserHandle('desktop:browser:close', (projectId, opts) => { const id = tabId(opts); if (id) browser.close(projectId, id); return { ok: true }; });
+  browserHandle('desktop:browser:select', (projectId, opts) => { const id = tabId(opts); if (id) browser.select(projectId, id); return { ok: true }; });
+  browserHandle('desktop:browser:back', (projectId, opts) => { browser.back(projectId, tabId(opts)); return { ok: true }; });
+  browserHandle('desktop:browser:forward', (projectId, opts) => { browser.forward(projectId, tabId(opts)); return { ok: true }; });
+  browserHandle('desktop:browser:reload', (projectId, opts) => { browser.reload(projectId, tabId(opts)); return { ok: true }; });
+  browserHandle('desktop:browser:stop', (projectId, opts) => { browser.stop(projectId, tabId(opts)); return { ok: true }; });
+  browserHandle('desktop:browser:focus', (projectId) => { browser.focus(projectId); return { ok: true }; });
+  /* the person takes a tab an agent drives over, or hands it back (browser-door.mjs refuses the agent's actions on it) */
+  browserHandle('desktop:browser:take-over', (projectId, opts) => { const id = tabId(opts); if (id) browser.takeOver(projectId, id, opts.held !== false); return { ok: true }; });
+  /* where this page shows it, in the window (null: nowhere): taken up at once when this page is the one in front */
+  browserHandle('desktop:browser:place', (_projectId, { bounds }, self) => {
+    const b = bounds && typeof bounds === 'object' ? { x: Number(bounds.x), y: Number(bounds.y), width: Number(bounds.width), height: Number(bounds.height) } : null;
+    if (b && Object.values(b).every((n) => Number.isFinite(n))) browserBounds.set(self, b);
+    else browserBounds.delete(self);
+    if (pagePresentation?.currentId() === self) placeBrowser();
+    return { ok: true };
+  });
   /* a tab left behind long enough lets its page go; it comes back when shown */
-  setInterval(() => { for (const id of tabs?.idle(IDLE_PAGE_MS) ?? []) dropView(id); }, 60_000).unref?.();
+  setInterval(() => { for (const id of tabs?.idle(IDLE_PAGE_MS, KEEP_PAGES) ?? []) dropView(id); }, 60_000).unref?.();
 
   /* the agents: Studio's home and library go with them, so the `openfilm` they run finds this window's Studio */
   /* the person's own skills: Skills/ beside this app's projects (~/Movies/OpenFilm/Skills), as its `openfilm` finds them */
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
   const mySkills = process.env.OPENFILM_SKILLS || (env.OPENFILM_LIBRARY ? join(dirname(env.OPENFILM_LIBRARY), 'Skills') : (await import('openfilm/skills')).mySkillsDir());
-  /* every connector there is (openfilm/plugins: a plugin with a .mcp.json), by its first remote server */
+  /* every connector there is (openfilm/plugins: a plugin with an mcp.json), by its first remote server */
   const connectors = createConnectors({
     dataDir: DATA, seal, unseal, log: (line) => log(`${line}\n`),
-    openExternal: (url) => shell.openExternal(url),
+    openExternal: (url) => openWeb(url),
     defs: async () => (await import('openfilm/plugins')).pluginStates(prefsHome).flatMap((p) => {
       const remote = Object.values(p.mcpServers ?? {}).find((server) => server.type === 'http');
       return remote ? [{ id: p.id, title: p.title?.en ?? p.id, url: remote.url }] : [];
@@ -862,6 +1135,50 @@ async function start() {
     },
   });
   app.on('will-quit', () => { void connectors.close(); });
+  /* the agents' way to their project's tabs (browser-door.mjs): while the Browser plugin is on, as its workbench is */
+  const plugins = await import('openfilm/plugins');
+  const browserOn = () => { try { return plugins.pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on); } catch { return false; } };
+  const door = createBrowserDoor({
+    browser,
+    driverOf,
+    /* the Browser workbench brought up in the project's page, where the tab the agent drives is in front */
+    show: (projectId) => {
+      const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
+      if (page && !page.isDestroyed()) page.send('desktop:browser:show', { projectId });
+    },
+    may: () => (browserOn() ? null : 'The browser is off in OpenFilm: the person turns the Browser plugin on in Community › Added (in the OpenFilm menu). Ask them to, if you need it.'),
+    askToSend: (ask) => browser?.askToSend(ask) ?? Promise.resolve(false),
+    log: (line) => log(`${line}\n`),
+  });
+  browserDoor = door;
+  app.on('will-quit', () => { void door.close(); });
+  /** The door of the project of the page that started a session, for that agent; none while the Browser is off. */
+  const browserDoorFor = async (/** @type {import('electron').WebContents} */ sender, /** @type {string} */ agent) => {
+    const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
+    if (!projectId || !browserOn()) return null;
+    const given = await door.doorFor(projectId, AGENTS[agent]?.label ?? (agent === 'openfilm' || agent === 'byok' ? 'OpenFilm' : agent));
+    agentDoors.add(new URL(given.url).origin);
+    return given;
+  };
+  /**
+   * OpenFilm's own tools for an agent working in the project of the page that started its session: the plugins'
+   * actions (cut_add, film_look, canvas_apply…), as Studio serves them over MCP (`/api/mcp`, reached with the agents'
+   * key, which Studio gives the person's app); none without a project or a Studio.
+   */
+  const actionsDoorFor = async (/** @type {import('electron').WebContents} */ sender) => {
+    const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
+    if (!projectId || !studio) return null;
+    const door = await studioApi(`/api/mcp/door?project=${encodeURIComponent(projectId)}`);
+    return { name: 'openfilm', title: 'OpenFilm', type: 'http', url: door.url, headers: door.headers };
+  };
+  /* the bench (bench/browser-agent.test.mjs) reaches a project's door as an agent's session is given it */
+  if (FLAVOR === 'bench') {
+    Object.assign(globalThis, { benchBrowserDoor: async (/** @type {string} */ projectId, /** @type {string} */ agent) => {
+      const given = await door.doorFor(projectId, agent);
+      agentDoors.add(new URL(given.url).origin);
+      return given;
+    } });
+  }
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
@@ -891,14 +1208,18 @@ async function start() {
     /* Developer mode: an agent whose own record lacks what its model got logs it here (agent-logs.mjs) */
     logDir: () => (readPreferences(DATA).developer ? join(DATA, 'agent-logs') : null),
     /* each session's skills: its maker's, OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
-    skills: { dataDir: DATA, mine: mySkills, prefsHome, connectorsFor: (servers) => connectors.forSession(servers) },
+    skills: { dataDir: DATA, mine: mySkills, prefsHome, connectorsFor: async (servers) => {
+      const doors = await connectors.forSession(servers);
+      for (const door of doors) { try { agentDoors.add(new URL(door.url).origin); } catch { /* no address */ } }
+      return doors;
+    }, browserDoorFor, actionsDoorFor },
   });
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
   registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log });
   /* the composer's Skills button */
   registerSkillsIpc(ipcMain, {
     trusted: fromPage,
-    projects: async () => { const { projects } = await studioApi('/api/projects'); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
+    projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
     dataDir: DATA,
     mine: mySkills,
     prefsHome,
@@ -912,7 +1233,8 @@ async function start() {
   const openfilmAgent = createOpenFilmAgent({
     dataDir: DATA,
     readAccount: (options) => studio.readAccount(options),
-    signIn: () => studioApi('/api/providers/openfilm/sign-in', 'POST'),
+    /* `add`: the account in use stays signed in beside the new one (Switch account in Settings → Agents) */
+    signIn: (options) => studioApi('/api/providers/openfilm/sign-in', 'POST', options?.add ? { add: true } : undefined),
     cancelSignIn: () => studioApi('/api/providers/openfilm/sign-in/cancel', 'POST'),
     signOut: () => studioApi('/api/providers/openfilm/key', 'DELETE'),
     closeSessions: () => localAgents?.closeAgent('openfilm'),
@@ -962,7 +1284,7 @@ async function start() {
     onChange: () => broadcast('desktop:agents', roster.list()),
     onUpdated: async (id) => { await roster.recheck(id); agentCatalogs.refresh(id, { fresh: true }); },
     isBusy: (id) => localAgents?.isAgentBusy(id) ?? false,
-    openCommand: openAgentUpdate, openLink: (url) => shell.openExternal(url),
+    openCommand: openAgentUpdate, openLink: (url) => openWeb(url),
     openDesktop: () => updates?.manualCheck?.(menuLanguage),
   });
   agentUpdates.start();
@@ -1114,7 +1436,24 @@ app.on('child-process-gone', (_event, details) => {
   const { reason, exitCode, systemErrorCode } = details;
   studioProblem('Electron utility process', `Studio process lost (${reason}, ${exitCode}${systemErrorCode == null ? '' : `, system error ${systemErrorCode}`})`, String(exitCode));
 });
+/* quitting while Studio exports or sends a work to the Community would stop it: asked once, the person's word decides */
+let quitAsked = false;
 app.on('before-quit', (event) => {
+  if (!quitting && !quitAsked && studio) {
+    event.preventDefault();
+    void studioBusy().catch(() => false).then(async (busy) => {
+      if (busy) {
+        const language = appLanguage(state.language, app.getPreferredSystemLanguages());
+        const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
+        const options = { type: /** @type {const} */ ('warning'), title: PRODUCT_NAME, message, detail, buttons: [quitAnyway, keepWorking], defaultId: 1, cancelId: 1 };
+        const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+        if (response !== 0) return;
+      }
+      quitAsked = true;
+      app.quit();
+    });
+    return;
+  }
   quitAfterStudio(event, {
     quitting, markQuitting, studio,
     /* and the ones opened only to ask (signed in? its options?), which belong to no chat */

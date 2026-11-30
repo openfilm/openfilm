@@ -10,14 +10,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readBlocks } from '../../src/plugin-blocks.mjs';
-import { arrangementOf } from './src/lib/blocks.ts';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-/** OpenFilm's own plugins, each a folder (src/plugins.mjs), and the sources of the workbenches they bring. */
-const PLUGINS = at('../../plugins/');
-const SOURCES = at('./src/plugins/');
+/** OpenFilm's own plugins, each a folder (src/plugins.mjs), and the sources of the workbenches they bring: in the
+    plugin's own folder (`plugins/<name>/src/index.tsx`), importing Studio by its public modules alone. */
+const PLUGINS = at('../../../../plugins/');
+const sourceOf = (name: string): string | null => [join(PLUGINS, name, 'src', 'index.tsx')].find((path) => existsSync(path)) ?? null;
 
 /**
  * The page's own copy of a package, as an entry: `openfilm-page-copy:react` is a module that exports what `react`
@@ -36,50 +35,89 @@ const NAMED = /\bfrom\s*['"]openfilm\/workbench\/([a-z][a-z0-9-]{0,31})['"]/;
 const readJson = (path: string): Record<string, unknown> | null => {
   try { const v: unknown = JSON.parse(readFileSync(path, 'utf8')); return v && typeof v === 'object' ? v as Record<string, unknown> : null; } catch { return null; }
 };
+/** What OpenFilm reads of a plugin's manifest: its plugin.json's `extensions["dev.openfilm"]` (src/plugin-manifest.mjs). */
+const openfilmOf = (folder: string): Record<string, unknown> | null => {
+  const extensions = readJson(join(folder, 'plugin.json'))?.extensions as Record<string, unknown> | undefined;
+  const ours = extensions?.['dev.openfilm'];
+  return ours && typeof ours === 'object' && !Array.isArray(ours) ? ours as Record<string, unknown> : null;
+};
 
 /**
  * Name → its source, and whether it is put in the page with it (`withPage`) or loaded later. A plugin whose `browser`
- * module names `openfilm/workbench/<name>` brings it, built from `src/plugins/<name>/index.tsx`; several may name one
- * (Motion's names the edit's). In the plugins' order (openfilm.json `order`, then the folder's name), as Studio lists
- * them. `withPage`: one the shell lays out among the page's panels in the edit's arrangement (lib/blocks arrangementOf of the plugin's
- * `workbench`: the edit, and Motion with it) is put in the page with it; any other (the canvas, warmed once the page
- * is drawn or when first shown; one that takes the panes' place) is loaded when it is wanted.
+ * module names `openfilm/workbench/<name>` brings it, built from `plugins/<name>/src/index.tsx`; several may name one
+ * (a view of Cut names Cut's). In the plugins' order (plugin.json's `order`, then the folder's name), as Studio lists
+ * them. `withPage`: the one the page has as it opens (a workbench whose manifest says `start`, or a view of one: its
+ * `view`, lib/work-modes) is put in the page with it; any other (one kept in a box of its own, warmed once the page is
+ * drawn or when first shown; one that takes the panes' place) is loaded when it is wanted.
  */
 function workbenches(): Map<string, { src: string; withPage: boolean }> {
-  /* each plugin's workbench and the blocks it is laid out in, to know which are laid out in the edit's arrangement */
-  const laidOut = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
-    const manifest = readJson(join(PLUGINS, e.name, 'openfilm.json'));
-    return typeof manifest?.workbench === 'string' ? [{ workbench: manifest.workbench, blocks: readBlocks(manifest.blocks) }] : [];
+  /* each plugin's workbench and where the page has it, to know which is put in the page with it */
+  const placed = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
+    const manifest = openfilmOf(join(PLUGINS, e.name));
+    return manifest?.soon !== true && typeof manifest?.workbench === 'string'
+      ? [{ workbench: manifest.workbench, start: manifest.start === true, view: typeof manifest.view === 'string' ? manifest.view : null }] : [];
   });
+  const withPage = (workbench: string) => {
+    const head = placed.find((p) => p.workbench === workbench)?.view ?? workbench;
+    return placed.some((p) => p.workbench === head && p.start);
+  };
   const named = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
+    const manifest = openfilmOf(join(PLUGINS, e.name));
+    if (manifest?.soon === true) return [];
     const browser = readJson(join(PLUGINS, e.name, 'package.json'))?.browser;
     if (typeof browser !== 'string') return [];
     let module: string;
     try { module = readFileSync(join(PLUGINS, e.name, browser), 'utf8'); } catch { return []; }
     const name = NAMED.exec(module)?.[1];
     if (!name) return [];
-    const manifest = readJson(join(PLUGINS, e.name, 'openfilm.json'));
     const order = typeof manifest?.order === 'number' && Number.isFinite(manifest.order) ? manifest.order : 1000;
-    const amongPanels = typeof manifest?.workbench === 'string' && arrangementOf(manifest.workbench, laidOut) === 'edit';
+    const amongPanels = typeof manifest?.workbench === 'string' && withPage(manifest.workbench);
     return [{ id: e.name, browser, name, order, amongPanels }];
   }).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const out = new Map<string, { src: string; withPage: boolean }>();
   for (const { id, browser, name, amongPanels } of named) {
-    const src = join(SOURCES, name, 'index.tsx');
-    if (!existsSync(src)) throw new Error(`plugins/${id}/${browser} names openfilm/workbench/${name}, which has no source: studio/ui/src/plugins/${name}/index.tsx`);
+    const src = sourceOf(name);
+    if (!src) throw new Error(`plugins/${id}/${browser} names openfilm/workbench/${name}, which has no source: plugins/${name}/src/index.tsx`);
     out.set(name, { src, withPage: (out.get(name)?.withPage ?? false) || amongPanels });
   }
   return out;
 }
 
 /**
- * The modules the page names for any plugin's element (packages/openfilm/plugins/README.md), each an entry of its own:
+ * The libraries' page sides, as shared modules: a plugin whose manifest says `library` and whose package exports a
+ * `./page` (its page side, as npm names a package's part) is named so in the page (`@openfilm/film/page`), built from
+ * what that export says for a browser. Read from the plugins themselves, as the workbenches are; Node and TypeScript
+ * read the same name from the package.
+ */
+function libraries(): Record<string, [string, string]> {
+  return Object.fromEntries(readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
+    if (openfilmOf(join(PLUGINS, e.name))?.library !== true) return [];
+    const pkg = readJson(join(PLUGINS, e.name, 'package.json'));
+    const page = (pkg?.exports as Record<string, unknown> | undefined)?.['./page'];
+    const browser = typeof page === 'string' ? page : (page as Record<string, unknown> | undefined)?.browser;
+    return typeof pkg?.name === 'string' && typeof browser === 'string' ? [[`${pkg.name}/page`, [`library-${e.name}`, join(PLUGINS, e.name, browser)]]] : [];
+  }));
+}
+
+/**
+ * The modules the page names for any plugin's element (plugins/README.md), each an entry of its own:
  * Studio's public interface (`openfilm/studio`, and its React layer), and the page's own React, so an element drawn
  * with React draws with the same one. Name in the import map → [the entry's name, its source].
  */
 const SHARED: Record<string, [string, string]> = {
   'openfilm/studio': ['studio', at('./src/studio/index.ts')],
   'openfilm/studio/react': ['studio-react', at('./src/studio/react.ts')],
+  /* Studio's own controls for an element drawn with React (Tooltip…) */
+  'openfilm/studio/ui': ['studio-ui', at('./src/studio/ui.ts')],
+  /* the editor's services a library's page side builds on (what it takes of the editor at run time) */
+  'openfilm/studio/base': ['studio-base', at('./src/studio/base.ts')],
+  /* each library's page side (a plugin whose manifest says `library`): `<its package>/page`, for the plugins that
+     build on it (the film library's, `@openfilm/film/page`, for a workbench that plays or changes a film) */
+  ...libraries(),
+  /* what making media with a model is asked (lib/make): Node loads the same module by this name (the package's ./make) */
+  'openfilm/make': ['make', at('./src/lib/make.ts')],
+  /* how a film's pictures are graded (src/color): Cut's adjustments, a grading plugin's, a worker, Node alike */
+  'openfilm/color': ['color', at('../../src/color/index.mjs')],
   ...Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].map((name) => [name, [`shared-${name.replace('/', '-')}`, `${PAGE_COPY}${name}`]])),
 };
 
@@ -98,7 +136,12 @@ export const workbenchInputs = (): Record<string, string> => ({
 export function workbenchImportMap(): Plugin {
   return {
     name: 'openfilm-import-map',
-    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : null),
+    /* before Vite's own resolving: the `openfilm` package exports `./studio` too (Studio's server, for the desktop app),
+       which is not what a page module means by `openfilm/studio` */
+    enforce: 'pre',
+    /* a workbench in its plugin's folder imports Studio by the names the import map has (`openfilm/studio`…): built
+       with the page, each is the shared entry itself, so the page and the workbench share one */
+    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : SHARED[id] && !SHARED[id][1].startsWith(PAGE_COPY) ? SHARED[id][1] : null),
     load: (id) => (id.startsWith(`\0${PAGE_COPY}`) ? pageCopy(id.slice(PAGE_COPY.length + 1)) : null),
     transformIndexHtml: {
       order: 'post',

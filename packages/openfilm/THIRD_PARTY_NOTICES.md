@@ -7,6 +7,7 @@ Studio's editor (`studio/ui/dist`) bundles:
 - **React** and **React DOM**: MIT License, © Meta Platforms, Inc. and affiliates.
 - **Lucide** icons (`lucide-react`): ISC License, © Lucide Contributors.
 - **Simple Icons** social brand marks: CC0 1.0 Universal (https://github.com/simple-icons/simple-icons).
+- **Remix Icon** marks for LinkedIn and WeChat Channels: Apache License 2.0, © Remix Design (https://github.com/Remix-Design/RemixIcon).
 - **React Flow** (`@xyflow/react`, `@xyflow/system`), the canvas: MIT License, © webkid GmbH; with **zustand** (MIT License,
   © Paul Henschel), **classcat** (MIT License, © Jorge Bucaran) and the **d3** modules it uses (d3-drag, d3-selection,
   d3-zoom, d3-transition, d3-interpolate, d3-dispatch, d3-color, d3-ease, d3-timer: ISC License, © Mike Bostock; the
@@ -56,6 +57,6 @@ are made with, **multilingual-e5-small** by Liang Wang et al., Microsoft (MIT Li
 Xenova/multilingual-e5-small; it runs it in **ONNX Runtime Web** (`onnxruntime-web`, MIT License, © Microsoft
 Corporation), fetched likewise.
 
-The offline Discover snapshot (`skill-catalog-seed.json`) includes OpenFilm's Replicate skill at its pinned commit
-from `openfilm/skill-replicate` (MIT License, © 2026 OpenFilm contributors). The snapshot retains the full license
-and source commit. It is a discovery fallback, not an automatically installed skill.
+OpenFilm's line of words (`library/text/text`) draws with two typefaces under the **SIL Open Font License 1.1**:
+**Smiley Sans** (得意黑, © atelierAnchor) and **ZCOOL KuaiLe** (站酷快乐体, © The ZCOOL KuaiLe Project Authors); each font's license is beside it in
+`library/text/text/files/fonts/`.

@@ -4,7 +4,7 @@
  * would commit (tracked and untracked, not ignored; every file under the folder when it is not a git checkout), less
  * node_modules, dist, .dev and .release, and reports:
  *
- *   cjk       Chinese, Japanese or Korean prose outside the i18n dictionaries (and the library's names, library/index.json, audio.json, stickers.json and each of library/catalogs/, the words it is searched by, library/tags.json, and its keyword index, library/search.json, its voices as their services describe them, library/voices.json, what a made sample says, scripts/library-voice-lines.json, the text's names, scripts/library-text-names.json, and the templates', scripts/library-templates.json, and the table that keeps a local transcript in one Chinese script,
+ *   cjk       Chinese, Japanese or Korean prose outside the i18n dictionaries (and the library's names, library/index.json and covers/covers.json, the words it is searched by, library/tags.json, its voices as their services describe them, library/voices.json, what a made sample says, scripts/library-voice-lines.json, and the table that keeps a local transcript in one Chinese script,
  *             src/zh-script.json), the release notes (whats-new.ts), translated docs
  *             and a skill's openfilm.json, OpenFilm's own in manual/ too, and a plugin's in plugins/ (its title and
  *             summary in each language)
@@ -41,7 +41,7 @@ const { values: opts } = parseArgs({
 const ROOT = resolve(opts.dir ?? join(import.meta.dirname, '..'));
 
 const SKIP_DIR = /(^|\/)(node_modules|dist|\.dev|\.release|\.git)\//;
-const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.md$|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)library\/(index|voices|audio|stickers|tags|search|catalogs\/[^/]+|covers\/covers)\.json$|\/scripts\/library-(voice-lines|text-names|sticker-groups|templates)\.json$|\/src\/zh-script\.json$/;
+const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.md$|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)plugins\/[^/]+\/plugin\.json$|(^|\/)library\/(index|voices|tags|covers\/covers)\.json$|(^|\/)scripts\/library-voice-lines\.json$|\/src\/zh-script\.json$/;
 const TESTISH = /(\.test\.[cm]?[jt]sx?$|(^|\/)(test|tests|fixtures?|__fixtures__)\/)/;
 
 /** A home folder with a real name in it; the placeholders docs and tests use are fine. */
@@ -53,14 +53,13 @@ const HOME = /(?:\/Users\/|\/home\/|[A-Za-z]:\\{1,2}Users\\{1,2})(?!(?:me|you|so
  */
 const ALLOWED = [
   { file: 'apps/desktop/scripts/start.mjs', check: 'path', match: /resolve\(electron, '(\.\.\/){2}\.\.'\)/, why: 'up from the Electron binary to its .app, not from this file' },
-  { file: 'packages/openfilm/src/render.mjs', check: 'private', match: "C:\\\\Users\\\\O'Brien", why: 'a made-up Windows path with a quote in it' },
+  { file: 'plugins/film/lib/render.mjs', check: 'private', match: "C:\\\\Users\\\\O'Brien", why: 'a made-up Windows path with a quote in it' },
   { file: /^apps\/desktop\/(src|bench)\/agent-updates\.test\.mjs$/, check: 'private', match: /\/Users\/test\/|\/Users\/Zoë's tools\/|C:\\\\Users\\\\O'?'Neil/, why: "made-up install paths, with quotes and spaces, that an update command must quote" },
   { file: 'apps/desktop/src/main.mjs', check: 'cjk', match: /^\s*('zh-CN'|ja|ko): \{ message: /, why: "the agent's permission question in each language: the main process has no dictionary" },
-  { file: 'apps/desktop/build/installer.nsh', check: 'cjk', match: /^\s*StrCpy \$1 "(为保护你的工程和素材|OpenFilm 无法确认下方目录)/, why: 'the Simplified Chinese installer protection messages run before the app starts' },
+  { file: 'plugins/browser/ui.js', check: 'cjk', match: /^\s*(?:(?:'zh-CN'|ja|ko): \{ )?\w+: '/, why: "the built-in browser's words in each language: its page module carries its own table (WORDS)" },
   { file: 'packages/openfilm/studio/ui/src/components/library/CloneVoiceDialog.tsx', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: 'the sentence a person reads aloud to clone their voice, in their language' },
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
-  { file: /^packages\/openfilm\/library\/covers\/[\w-]+\/look\.html$/, check: 'cjk', match: /class="t1"/, why: "a cover's sample words: the template's own example in its language" },
-  { file: 'packages/openfilm/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
+  { file: 'plugins/doubao/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
 ];
 
 const matches = (pattern, value) => (pattern instanceof RegExp ? pattern.test(value) : pattern === value);

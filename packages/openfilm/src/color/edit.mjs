@@ -1,4 +1,7 @@
 // @ts-check
+
+/** The start of the spaces and tabs just before `at` (-1 stays -1): a regex such as `[ \t]*</x>` scans each run again. */
+const beforeBlanks = (/** @type {string} */ text, /** @type {number} */ at) => { let p = at; while (p > 0 && (text[p - 1] === ' ' || text[p - 1] === '\t')) p -= 1; return p; };
 /**
  * Changing a color transform file (.ctf) the way a grader's tool does: one operation at a time, found by its `name`
  * attribute, written back in place, and nothing else in the file touched. A grade layer is a ProcessList whose
@@ -200,7 +203,7 @@ export function setOp(text, name, xml, { before } = {}) {
   }
   if (!xml) return text;
   const next = before ? els.find((e) => e.name === before) : null;
-  const point = next ? text.lastIndexOf('\n', next.from - 1) + 1 : text.search(/[ \t]*<\/ProcessList>/i);
+  const point = next ? text.lastIndexOf('\n', next.from - 1) + 1 : beforeBlanks(text, text.search(/<\/ProcessList>/i));
   if (point < 0) throw new Error('not a color transform file: no </ProcessList>');
   return `${text.slice(0, point)}${xml}\n${text.slice(point)}`;
 }

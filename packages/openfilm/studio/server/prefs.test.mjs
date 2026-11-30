@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { libraryCategoriesOf, prefsOf, writePrefs } from './prefs.mjs';
+import { hiddenItemsOf, libraryCategoriesOf, packNamesOf, prefsOf, writePrefs } from './prefs.mjs';
 
 test('the version whose notes were last shown: a version, else none', () => {
   assert.equal(prefsOf(null).seenVersion, null, 'a new install has none');
@@ -67,6 +67,14 @@ test('auto versions are off, and not listed, unless the person turned them on', 
 
 test('the library\'s categories are kept in shape: names once each, nothing else', () => {
   assert.equal(prefsOf({}).libraryCategories, null);
+  /* names given others' packs: by the pack's id, short, none empty */
+  assert.equal(prefsOf({}).packNames, null);
+  assert.deepEqual(packNamesOf({ 'mika/light-fx': '  我的  光效 ', 'bad id!': 'x', 'openfilm/basic': '', other: 3 }), { 'mika/light-fx': '我的 光效' });
+  /* things taken out of packs: by their ids, each once */
+  assert.equal(prefsOf({}).hiddenItems, null);
+  assert.deepEqual(hiddenItemsOf(['effects/snow', 'effects/snow', 'mika/light-fx/glow', 'bad id', 3]), ['effects/snow', 'mika/light-fx/glow']);
+  const communityFile = 'community/v1/media/city-lights-night-v1-028fcec04fbc45be83a5be8a74eb5b48fb91969d527efe03ae23165ac8ebc5f1/community-media-city-lights-night.mp4';
+  assert.deepEqual(hiddenItemsOf([communityFile]), [communityFile]);
   assert.deepEqual(libraryCategoriesOf({ order: ['text', 'text', 'Bad Name', 3, 'sticker'], off: 'skill' }), { order: ['text', 'sticker'], off: [] });
   assert.equal(libraryCategoriesOf(['text']), null);
   /* a plugin's tab is named by the plugin's id: OpenFilm's own, or one someone made (owner/name) */

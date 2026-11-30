@@ -11,6 +11,9 @@ import { lengthOf, MiniPlayer, Tile, usePlayer, Wave } from './AudioList';
 
 type Lang = ReturnType<typeof useLanguage>;
 
+/** A piece of music's length as a player says it, 0:30 and 1:00 alike (a sound keeps its seconds: 0.3 秒). */
+const clock = (ms: number) => { const sec = Math.max(1, Math.round(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+
 /** How many sounds are fetched at once ahead of a click. */
 const AHEAD = 2;
 
@@ -54,7 +57,7 @@ export function StoreAudio({ items, lang }: { items: readonly LibraryItem[]; lan
                 {tile}
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className={`line-clamp-2 text-[13px] font-medium leading-[18px] ${mine ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>{name}</span>
-                  <span className="truncate text-[11.5px] tabular-nums text-[var(--text-faint)]">{lengthOf(it.durationMs ?? 0, t)}</span>
+                  <span className="truncate text-[11.5px] tabular-nums text-[var(--text-faint)]">{clock(it.durationMs ?? 0)}</span>
                 </span>
               </button>
             );

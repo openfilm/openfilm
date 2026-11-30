@@ -3,8 +3,8 @@ import { centerOf, type ArrangementSpec, type WorkspaceLayout } from '@/lib/work
 import { workspacePreviewFrames, type BlockRoom, type DrawnBlock } from '@/lib/workspace-preview';
 import type { DockPanel, DockRect } from '@/lib/workspace-dock';
 
-/** What a panel is drawn as in a preview: the page's own, a block of the edit's or the canvas's by its kind, another block as a panel of fields. */
-type Look = 'chat' | 'library' | 'timeline' | 'canvas' | 'viewer' | 'panel';
+/** What a panel is drawn as in a preview: the page's own, the main block as a picture, one above or below it as a timeline, another block as a panel of fields. */
+type Look = 'chat' | 'library' | 'timeline' | 'viewer' | 'panel';
 function Content({panel,rect:r}:{panel:Look;rect:DockRect}) {
   const p=Math.min(18,r.width*.08,r.height*.08),w=Math.max(0,r.width-2*p),h=Math.max(0,r.height-2*p);
   const header=Math.min(24,h*.12),ink='var(--text-faint)';
@@ -21,10 +21,6 @@ function Content({panel,rect:r}:{panel:Look;rect:DockRect}) {
       <path d={`M0 ${h*.17}H${w}`} stroke={ink} strokeOpacity=".35"/>
       {[0,1,2].map(i=>[0,1].map(j=><rect key={`${i}-${j}`} x={w*.23+i*w*.255} y={h*.25+j*h*.33} width={w*.21} height={h*.25} rx="3" fill="var(--accent)" opacity={.3+i*.12}/>))}
       {line(0,h*.3,w*.16)}{line(0,h*.46,w*.16)}
-    </>:panel==='canvas'?<>
-      <path d={`M${w*.25} ${h*.37}H${w*.55}V${h*.6}H${w*.72}`} stroke={ink} fill="none" strokeWidth="4"/>
-      <rect x={w*.12} y={h*.24} width={w*.27} height={h*.28} rx="5" fill="var(--bg-field)" stroke={ink} strokeOpacity=".5"/>
-      <rect x={w*.61} y={h*.49} width={w*.27} height={h*.28} rx="5" fill="var(--bg-field)" stroke={ink} strokeOpacity=".5"/>
     </>:panel==='viewer'?<>
       <rect x={w*.13} y={h*.2} width={w*.74} height={h*.56} rx="4" fill="var(--bg-app)"/>
       <path d={`M${w*.47} ${h*.4}l${w*.09} ${h*.08}l-${w*.09} ${h*.08}z`} fill={ink} opacity=".55"/>
@@ -35,12 +31,13 @@ function Content({panel,rect:r}:{panel:Look;rect:DockRect}) {
 
 /**
  * An arrangement drawn small, as the window would show it (`sizes`: its blocks as their workbenches draw them in a
- * room). The main block is drawn as a picture, or a board for the canvas's; a block below or above it as a timeline.
+ * room). The main block is drawn as a picture; a block below or above it as a timeline. The layout's menu draws one
+ * for each of its presets, when a workbench has more than one (the edit's Detail).
  */
 export function WorkspacePreview({layout,spec,viewport,hasChat,sizes,className}:{layout:WorkspaceLayout;spec:ArrangementSpec;viewport:{width:number;height:number};hasChat:boolean;sizes:(layout:WorkspaceLayout,room:BlockRoom)=>Readonly<Record<string,DrawnBlock>>;className?:string}) {
   const panels=workspacePreviewFrames(layout,spec,viewport,{hasChat,sizes:room=>sizes(layout,room)});
   const center=centerOf(spec)?.key;
-  const look=(panel:DockPanel):Look=>panel==='chat'||panel==='library'?panel:panel===center?(spec.name==='canvas'?'canvas':'viewer'):['top','bottom'].includes(layout.blocks[panel]?.edge??'')?'timeline':'panel';
+  const look=(panel:DockPanel):Look=>panel==='chat'||panel==='library'?panel:panel===center?'viewer':['top','bottom'].includes(layout.blocks[panel]?.edge??'')?'timeline':'panel';
   const id=React.useId().replace(/:/g,'');
   return <svg data-workspace-preview viewBox={`0 0 ${viewport.width} ${viewport.height}`} className={className} aria-hidden>
     <rect width={viewport.width} height={viewport.height} fill="var(--dock-line)" rx="20"/>

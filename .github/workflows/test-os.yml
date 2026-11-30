@@ -86,8 +86,22 @@ jobs:
             choco install ffmpeg --no-progress -y
             if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds (20 * $i) }
           }
+          # Chocolatey's feed down for longer (it answered 2026-11-29 with an error for ffmpeg 9.1.0 every time): the build its
+          # package installs, from gyan.dev itself, checked against the SHA-256 gyan.dev publishes beside it
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+            Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip
+            $want = ([string](Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256').Content).Trim().Split(' ')[0]
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $want) { Write-Error 'the ffmpeg download does not match its SHA-256'; exit 1 }
+            Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'ffmpeg')
+            $bin = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'ffmpeg') -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
+            Add-Content -Path $env:GITHUB_PATH -Value $bin
+            $env:PATH = "$bin;$env:PATH"
+          }
           if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Error 'ffmpeg did not install'; exit 1 }
-          ffmpeg -version | Select-Object -First 1
+          # the whole version run, then its first line: cutting the pipe at the first line ends a real ffmpeg.exe (not
+          # Chocolatey's shim) with an error code, which fails the step
+          (ffmpeg -version)[0]
         shell: pwsh
         if: runner.os == 'Windows'
       # this shard of every package's tests; a file that failed runs once more on its own (scripts/ci-test.mjs)

@@ -6,16 +6,16 @@ title = "openfilm"
 useDefault = true
 
 [[allowlists]]
-description = "made-up provider keys Studio's tests set and read back (Inworld's as the base64 of inworld-test:…), and RFC 6455's sample Sec-WebSocket-Key"
+description = "made-up provider keys Studio's and the service plugins' tests set and read back (Inworld's as the base64 of inworld-test:…), RFC 6455's sample Sec-WebSocket-Key, and the film library's and the workbenches' tests' made-up keys"
 condition = "AND"
-paths = ['''(^|/)packages/openfilm/studio/(server/(providers/)?[\w-]+\.test\.mjs|ui/src/lib/[\w-]+\.test\.ts)$''']
+paths = ['''(^|/)((packages/openfilm|e2e)/studio/(server/(providers/)?[\w-]+\.test\.mjs|ui/src/lib/[\w-]+\.test\.ts)|plugins/film/(lib|server)/[\w-]+\.test\.mjs|plugins/[\w-]+/[\w-]+\.test\.mjs|plugins/[\w-]+/src/lib/[\w-]+\.test\.ts)$''']
 regexTarget = "secret"
-regexes = ['''0123456789|12345678|123456|abcdef1234|ABCDEFGH9876''', '''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^aW53b3JsZC10ZXN0''']
+regexes = ['''0123456789|12345678|123456|abcdef1234|ABCDEFGH9876|a1b2c3d4e5''', '''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^aW53b3JsZC10ZXN0''']
 
 [[allowlists]]
-description = "the library's ids in the order of its vectors, and numbers: nothing else is in the file (the emoji keycap-… reads as a key)"
+description = "the library's ids in the order of its vectors, and numbers, nothing else: the emoji keycap-… reads as a key"
 paths = ['''(^|/)packages/openfilm/library/vectors\.json$''']
 
 [[allowlists]]
-description = "the libraries the engine suite vendors byte for byte from npm (test/engine/vendor, each file's sha256 in vendor.json, checked by src/engine.test.mjs): minified code whose identifiers read as keys"
-paths = ['''(^|/)packages/openfilm/test/engine/vendor/[\w.-]+/(build|dist|lib)/[\w.-]+\.js$''']
+description = "the libraries the engine suite vendors byte for byte from npm (the film library's test/engine/vendor, each file's sha256 in vendor.json, checked by packages/openfilm/src/engine.test.mjs): minified code whose identifiers read as keys"
+paths = ['''(^|/)plugins/film/test/engine/vendor/[\w.-]+/(build|dist|lib)/[\w.-]+\.js$''']

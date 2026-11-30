@@ -1,0 +1,112 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "google",
+  "description": "Google's Gemini API, from Google AI Studio: Gemini voices and transcription, Nano Banana pictures and Veo video, with one key.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/google",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 105,
+      "title": {
+        "en": "Google",
+        "zh-CN": "Google",
+        "ja": "Google",
+        "ko": "Google",
+        "es": "Google"
+      },
+      "summary": {
+        "en": "Google's Gemini API, from Google AI Studio: Gemini voices and transcription, Nano Banana pictures and Veo video, with one key.",
+        "zh-CN": "Google 的 Gemini API（来自 Google AI Studio）：Gemini 配音与转写、Nano Banana 图片和 Veo 视频，一个 key 全部搞定。",
+        "ja": "Google AI Studio の Gemini API：Gemini の音声と書き起こし、Nano Banana の画像、Veo のビデオを一つのキーで。",
+        "ko": "Google AI Studio의 Gemini API: Gemini 음성과 받아쓰기, Nano Banana 이미지, Veo 비디오를 키 하나로.",
+        "es": "La API de Gemini de Google, desde Google AI Studio: voces y transcripción de Gemini, imágenes de Nano Banana y vídeo de Veo, con una sola clave."
+      },
+      "about": "Google, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Google",
+        "verbs": [
+          "voice",
+          "tts",
+          "image",
+          "video",
+          "asr",
+          "translate"
+        ],
+        "models": {
+          "tts": [
+            {
+              "id": "gemini-3.8-flash-tts",
+              "name": "Gemini 3.8 Flash TTS"
+            },
+            {
+              "id": "gemini-3.8-flash-lite-tts",
+              "name": "Gemini 3.8 Flash-Lite TTS"
+            }
+          ],
+          "asr": [
+            {
+              "id": "gemini-3.5-transcribe",
+              "name": "Gemini 3.5 Transcribe"
+            }
+          ],
+          "image": [
+            {
+              "id": "gemini-3.1-flash-image",
+              "name": "Gemini 3.1 Flash Image"
+            },
+            {
+              "id": "gemini-3-pro-image",
+              "name": "Nano Banana Pro"
+            },
+            {
+              "id": "gemini-3.1-flash-lite-image",
+              "name": "Gemini 3.1 Flash-Lite Image"
+            }
+          ],
+          "video": [
+            {
+              "id": "gemini-omni-1.2-flash",
+              "name": "Gemini Omni 1.2 Flash"
+            }
+          ],
+          "translate": [
+            {
+              "id": "gemini-3.8-flash",
+              "name": "Gemini 3.8 Flash"
+            },
+            {
+              "id": "gemini-3.5-flash-lite",
+              "name": "Gemini 3.5 Flash-Lite"
+            },
+            {
+              "id": "gemini-3.1-pro-preview",
+              "name": "Gemini 3.1 Pro"
+            }
+          ]
+        },
+        "key": {
+          "env": "GEMINI_API_KEY",
+          "hosts": [
+            "generativelanguage.googleapis.com"
+          ],
+          "urls": [
+            "OPENFILM_GOOGLE_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://aistudio.google.com/apikey",
+          "billing": "https://aistudio.google.com/apikey",
+          "pricing": "https://aistudio.google.com/docs/pricing"
+        },
+        "site": "ai.google.dev",
+        "comesWith": true
+      }
+    }
+  }
+}

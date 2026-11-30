@@ -98,7 +98,7 @@ test('a message\'s pictures are kept in the logs by their content and named in i
   const data = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
   const blocks = loggedBlocks(project, [{ type: 'text', text: 'this one' }, { type: 'image', mimeType: 'image/jpeg', data }, { type: 'image', mimeType: 'image/jpeg', data }]);
   assert.deepEqual(blocks[0], { type: 'text', text: 'this one' });
-  assert.match(blocks[1].file, /^\.film\/logs\/images\/[0-9a-f]{40}\.jpg$/);
+  assert.match(blocks[1].file, /^\.openfilm\/logs\/images\/[0-9a-f]{40}\.jpg$/);
   assert.equal(blocks[1].file, blocks[2].file, 'the same picture kept once');
   assert.equal(blocks[1].bytes, 7);
   assert.ok(!('data' in blocks[1]));
@@ -107,6 +107,6 @@ test('a message\'s pictures are kept in the logs by their content and named in i
   const turn = 'local:t1';
   writeModelLog(project, turn, [{ startedAt: 1, ms: 2, prefix: 0, messages: [], answer: null }]);
   writeModelLog(project, turn, [{ startedAt: 3, ms: 4, prefix: 0, messages: [], answer: null }]);
-  writeFileSync(join(project, '.film', 'logs', 'local-t1.jsonl'), `${JSON.stringify({ t: 0, kind: 'prompt' })}\n`);
+  writeFileSync(join(project, '.openfilm', 'logs', 'local-t1.jsonl'), `${JSON.stringify({ t: 0, kind: 'prompt' })}\n`);
   assert.deepEqual(readLog(project, turn).calls.map((c) => c.startedAt), [3], 'in place of the one before');
 });

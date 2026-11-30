@@ -56,7 +56,7 @@ Siz ve ajan aynı film üzerinde, birlikte ve canlı çalışırsınız. Ajan ne
 
 ### Kurulum
 
-**Masaüstü uygulaması.** [macOS veya Windows için indirin](https://github.com/openfilm/openfilm/releases/latest). İhtiyacınız olan her şey, yerleşik bir ajana kadar, içinde gelir; Claude Code veya Codex kullanıyorsanız onlarla da çalışır.
+**Masaüstü uygulaması.** [macOS veya Windows için indirin](https://openfilm.dev/). İhtiyacınız olan her şey, yerleşik bir ajana kadar, içinde gelir; Claude Code veya Codex kullanıyorsanız onlarla da çalışır.
 
 **Kendi kodlama ajanınız.** Beceriyi ekleyin (Node 22.2+ ve ffmpeg gerekir), ardından bir film isteyin:
 
@@ -86,7 +86,7 @@ Topluluk, OpenFilm'e ekleyebileceğiniz her şey için açık bir standarttır v
 - **Varlıklar** müzik, ses efektleri, geçişler, efektler, metin stilleri, çıkartmalar ve şablonlardır.
 - **Örnekler**, inceleyip öğrenebileceğiniz ve remiksleyebileceğiniz eksiksiz projelerdir.
 
-Her biri sıradan bir klasördür. OpenFilm'deki Topluluk penceresinden ekleyin ya da kendinizinkini yapın: [eklenti yapın](packages/openfilm/plugins/README.md), [beceri yazın](https://github.com/openfilm/community/blob/main/SPEC.md), [varlık paylaşın](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) ya da bitmiş bir filmi örnek olarak paylaşın, ardından [openfilm/community](https://github.com/openfilm/community) içinde listeleyin.
+Her biri sıradan bir klasördür. OpenFilm'deki Topluluk penceresinden ekleyin ya da kendinizinkini yapın: [eklenti yapın](plugins/README.md), [beceri yazın](https://openfilm.dev/docs/community/skills/), [varlık paylaşın](https://openfilm.dev/docs/community/) ya da bitmiş bir filmi örnek olarak paylaşın, ardından [OpenFilm Topluluğu](https://openfilm.dev/community/) içinde listeleyin.
 
 ### Nasıl çalışır
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Değişiklikleriniz sizde kalır.** Bir çekimin içinde metin, renk, konum veya boyut gibi bir şeyi elle değiştirdiğinizde OpenFilm bunu sayfanın kodunda değil, klibin `overrides` alanında saklar. Ajan sayfayı yeniden yazabilir; değişiklikleriniz yine geçerli olur. Biçimin tamamı [SPEC.md](packages/openfilm/SPEC.md) dosyasında.
+**Değişiklikleriniz sizde kalır.** Bir çekimin içinde metin, renk, konum veya boyut gibi bir şeyi elle değiştirdiğinizde OpenFilm bunu sayfanın kodunda değil, klibin `overrides` alanında saklar. Ajan sayfayı yeniden yazabilir; değişiklikleriniz yine geçerli olur. Biçimin tamamı [SPEC.md](plugins/film/SPEC.md) dosyasında.
 
 ### Katkıda bulunma
 

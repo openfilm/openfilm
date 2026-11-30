@@ -1,18 +1,78 @@
-.menu { composes:surface from './ToolbarSurface.module.css'; display:flex; flex-direction:column; width:208px; max-width:calc(100vw - 24px); max-height:var(--popover-max-h,80vh); overflow-y:auto; overscroll-behavior:contain; padding:5px; outline:none; }
-.flyout { composes:surface from './ToolbarSurface.module.css'; position:absolute; width:220px; max-width:calc(100vw - 20px); padding:13px; outline:none; }
-.row { display:flex; align-items:center; gap:8px; width:100%; min-height:31px; padding:6px 9px; border-radius:5px; color:var(--text); text-align:left; outline:none; transition:background-color .12s ease; }
-.row:hover,.row:focus-visible,.active { background:var(--bg-hover); }
-.row:focus-visible { box-shadow:inset 0 0 0 1px var(--accent); }
-.icon { display:flex; flex-shrink:0; align-items:center; color:var(--text-muted); }
-.icon svg { stroke-width:1.6; }
+/* the popup menu (globals.css .of-menu): its lines .of-menu-item, their icons .of-menu-icon */
+.menu { composes:of-menu from global; display:flex; flex-direction:column; width:208px; max-width:calc(100vw - 24px); max-height:var(--popover-max-h,80vh); overflow-y:auto; overscroll-behavior:contain; outline:none; }
+/* the Community's flyout: the popup menu's card round two rows of marks, under a heading each */
+.flyout { composes:of-menu from global; position:absolute; width:220px; max-width:calc(100vw - 20px); padding:13px; outline:none; }
+/* as the Claude app's account menu (the reference for this one): its lines start 11 px in, not 15, and end 14 px in */
+.menu { --menu-sep-margin:4px 8px 4px 6px; }
+.row { composes:of-menu-item from global; padding-inline:6px 9px; }
 .label { flex:1; min-width:0; }
-.end { flex-shrink:0; color:var(--text-faint); }
 .communityGroup + .communityGroup { margin-top:18px; }
-.groupLabel { margin-bottom:9px; color:var(--text-muted); font-size:11px; font-weight:500; line-height:16px; }
+.groupLabel { margin-bottom:9px; color:var(--menu-muted); font-size:var(--menu-font-small); line-height:18px; }
 .logos { display:flex; align-items:center; isolation:isolate; padding-left:1px; }
-.logo { position:relative; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:34px; height:34px; border:2px solid var(--bg-topbar-popover); border-radius:50%; outline:none; background:color-mix(in srgb,var(--text) 8%,var(--bg-topbar-popover)); color:var(--text-muted); box-shadow:0 0 0 1px var(--border); transition:color .12s ease,background-color .12s ease,transform .12s ease; }
+.logo { position:relative; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:34px; height:34px; border:2px solid var(--menu-bg); border-radius:50%; outline:none; background:color-mix(in srgb,var(--menu-text) 6%,var(--menu-bg)); color:var(--menu-text); box-shadow:0 0 0 1px var(--border); transition:background-color .12s ease,transform .12s ease; }
 .logo + .logo { margin-left:-5px; }
-.logo:hover,.logo:focus-visible { z-index:2; color:var(--text); background:color-mix(in srgb,var(--text) 15%,var(--bg-topbar-popover)); transform:translateY(-2px); }
+.logo:hover,.logo:focus-visible { z-index:2; background:color-mix(in srgb,var(--menu-text) 12%,var(--menu-bg)); transform:translateY(-2px); }
 .logo:focus-visible { box-shadow:0 0 0 1px var(--accent); }
 @keyframes appear { from { opacity:0; } to { opacity:1; } }
 @media (prefers-reduced-motion: reduce) { .menu,.flyout { animation:none; } .logo { transition:none; } .logo:hover,.logo:focus-visible { transform:none; } }
+.accountTrigger { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; outline:none; background:var(--bg-picked); color:var(--accent); }
+.accountTrigger:hover,.accountTrigger[aria-expanded='true'] { box-shadow:0 0 0 2px var(--bg-hover); }
+.accountTrigger:focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
+.sidebarAccount {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  min-height: 37px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  color: var(--text);
+  text-align: start;
+}
+.sidebarAccount:hover, .sidebarAccount[aria-expanded='true'] { background: var(--bg-hover); }
+.sidebarAccount:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.sidebarAvatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-field);
+  color: var(--text-muted);
+}
+.sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+
+/* The account's menu, in the menu's own measures: its head one panel (as Manus's), its contents starting where the
+   lines' icons do (5 + 4 + 4 = 13 in), its corners the menu's less its padding, its words the lines' size; in it the
+   account in use, a line of the panel that opens the accounts at the side (⇅), and under it the profile, a button of
+   the panel's own. The accounts at the side are lines of the same measures. */
+.accountMenu { width: 244px; }
+.accountMenu { --menu-sep-margin: 5px 8px 5px 6px; }
+.panel { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 9px; background: color-mix(in srgb, var(--text) 4.5%, transparent); }
+.switch { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 8px 6px 4px; border-radius: 6px; color: var(--text); text-align: start; outline: none; }
+.switch:hover, .switch[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.switch:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.switchStill, .switchStill:hover { background: transparent; cursor: default; }
+.switchMark { flex: none; width: 15px; height: 15px; color: var(--menu-muted); }
+.switch:hover .switchMark, .switch[aria-expanded='true'] .switchMark { color: var(--text); }
+.panelButton { display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border-radius: 6px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-size: var(--menu-font-small); font-weight: 500; outline: none; transition: background-color 120ms ease, opacity 120ms ease; }
+.panelButton:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.panelButton:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+/* signed out: signing in, the panel's one thing, in the text's colour */
+.panelButtonMain, .panelButtonMain:hover { background: var(--text); color: var(--menu-bg); font-weight: 600; }
+.panelButtonMain:hover { opacity: .9; }
+.whoWords { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.whoWords b, .whoWords small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whoWords b { color: var(--text); font-size: var(--menu-font); font-weight: 600; line-height: 19px; }
+.whoWords small { color: var(--menu-muted); font-size: 12.5px; line-height: 16px; }
+/* the accounts at the side: each a line of the panel's measures (its picture 13 in), the one in use ticked */
+.accountsFlyout { composes: of-menu from global; position: absolute; width: 264px; max-width: calc(100vw - 20px); outline: none; }
+.accountsFlyout { --menu-sep-margin: 5px 8px 5px 6px; }
+.accountRow { composes: of-menu-item from global; height: auto; min-height: 46px; gap: 10px; padding-block: 6px; padding-inline: 8px 10px; }
+.accountTick { flex: none; width: 16px; height: 16px; color: var(--text); }
+.accountEntry { display: flex; align-items: center; gap: 2px; }
+.accountEntry .accountRow { flex: 1; min-width: 0; }
+.accountSignOut { composes: of-menu-item from global; justify-content: center; flex: none; width: 30px; height: 30px; padding: 0; color: var(--menu-muted); }
+.accountSignOut:hover, .accountSignOut:focus-visible { color: var(--text); }

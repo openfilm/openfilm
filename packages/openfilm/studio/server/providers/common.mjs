@@ -5,13 +5,25 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 
 /** @typedef {import('./contract.mjs').RunContext} RunContext */
 
+/** `text` without the runs of `char` at its end, in one pass (`/x+$/` scans each run again). */
+const withoutTrailing = (/** @type {string} */ text, /** @type {string} */ char) => { let b = text.length; while (b > 0 && text[b - 1] === char) b -= 1; return text.slice(0, b); };
+/** A model's answer without the code fence it may come in (```json … ```), read in from both ends. */
+const unfenced = (/** @type {string} */ answer) => {
+  let s = answer.trim();
+  if (s.startsWith('```')) { s = s.slice(3); if (s.slice(0, 4).toLowerCase() === 'json') s = s.slice(4); }
+  s = s.trim();
+  if (s.endsWith('```')) s = s.slice(0, -3);
+  return s.trim();
+};
+
 /** A service's address: the public one, or `OPENFILM_<NAME>_URL` (a test server, a proxy). */
 export const serviceUrl = (/** @type {string} */ name, /** @type {string} */ fallback) =>
-  (process.env[`OPENFILM_${name}_URL`]?.trim() || fallback).replace(/\/+$/, '');
+  withoutTrailing(process.env[`OPENFILM_${name}_URL`]?.trim() || fallback, '/');
 
 /** A service between two of its own processes (a release restarting it), or a gateway before it that lost it a moment. */
 const PASSING = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
@@ -19,21 +31,34 @@ const PASSING = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
 export const steadily = { first: 1000, most: 10_000 };
 
 /**
+ * What sends a run's requests: its door (door.mjs), which puts the key where the request writes `{key}`; without one
+ * (a request that needs no key), `fetch` itself, which refuses a request that names a key it has nobody to fill in.
+ * @param {{ door?: import('./door.mjs').Door }} ctx
+ */
+const sender = (ctx) => ctx.door?.fetch ?? ((/** @type {string | URL} */ url, /** @type {RequestInit} */ init = {}) => {
+  const named = /\{key\}|%7Bkey%7D/i.test(String(url)) || [...new Headers(init.headers ?? {}).values()].some((v) => v.includes('{key}'));
+  if (named) throw new Error('This request names a key ({key}) but was not sent through a door to fill it in.');
+  return globalThis.fetch(url, init);
+});
+
+/**
  * `fetch` that answers only when the service said yes. Otherwise it throws a sentence naming the service and its
- * reason, with the key blanked out wherever the service echoed it. `patience`: said again (the same request) while
- * the service cannot be reached or is passing between processes, for up to that long; `keep`: answers handed back as
+ * reason, with the key blanked out wherever the service echoed it. The request goes through the run's door
+ * (`ctx.door`), which puts the key where it writes `{key}`. `patience`: said again (the same request) while the
+ * service cannot be reached or is passing between processes, for up to that long; `keep`: answers handed back as
  * they are, for the caller to read (an asynchronous run's 404 or 409).
  * @param {string} service @param {string} url @param {RequestInit} init @param {RunContext} ctx
  * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean }} [how]
  */
 export async function call(service, url, init, ctx, how = {}) {
   const until = Date.now() + (how.patience ?? 0);
+  const send = sender(ctx);
   let res;
   let retriedThrottle = false;
   for (let wait = steadily.first; ; wait = Math.min(steadily.most, wait * 2)) {
     try {
       /* a short call can be given its own limit (`networkTimeoutMs`), so a silent connection is retried instead of awaited */
-      res = await fetch(url, { ...init, signal: ctx.networkTimeoutMs ? AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.networkTimeoutMs)]) : ctx.signal });
+      res = await send(url, { ...init, signal: ctx.networkTimeoutMs ? AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.networkTimeoutMs)]) : ctx.signal });
       if (how.retryThrottle && res.status === 429 && !retriedThrottle) {
         const delay = await throttleDelay(res);
         if (delay !== null) {
@@ -83,8 +108,8 @@ export async function failure(service, res, ctx) {
   const text = await res.text().catch(() => '');
   if (KEY_LIMIT.test(text)) return keyLimit(service);
   if (outOfBalance(res.status, text)) return noBalance(service);
-  /* with no key (a keyless provider) there is nothing to blank out */
-  const reason = (ctx.key ? reasonOf(text).split(ctx.key).join('•••') : reasonOf(text)).slice(0, 500);
+  /* the key blanked out by the door that holds it; with none (no key) there is nothing to blank out */
+  const reason = (ctx.door ? ctx.door.hide(reasonOf(text)) : reasonOf(text)).slice(0, 500);
   if (PAID_PLAN.test(text)) return new Error(`${service} needs a paid plan for this (${res.status})${reason ? `: ${reason}` : ''}`);
   if (res.status === 401 || res.status === 403) return new Error(`${service} did not accept your key (${res.status}). Check it in Studio: Settings (the OpenFilm logo at the top left) → Services.`);
   if (res.status >= 500 && !reason) return new Error(`${service} is not answering right now (${res.status}). Try again in a moment.`);
@@ -296,6 +321,86 @@ export function wav(/** @type {Uint8Array} */ pcm, rate = 24000) {
   head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34);
   head.write('data', 36); head.writeUInt32LE(pcm.length, 40);
   return new Uint8Array(Buffer.concat([head, pcm]));
+}
+
+/** The rate of the speech `sts` is given (RunContext.read): what every voice changer takes, 16-bit mono. */
+export const STS_SPEECH_RATE = 16000;
+
+/**
+ * The samples of a 16-bit mono PCM WAV, as `sts` is given its speech: `{ rate, samples }`, the data as far as it goes (a
+ * size the header leaves open, as a stream writes it, is the rest of the file). Null when it is not such a WAV.
+ * @param {Uint8Array} bytes @returns {{ rate: number, samples: Int16Array } | null}
+ */
+export function wavPcm(bytes) {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (b.length < 44 || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let rate = 0, mono16 = false;
+  for (let at = 12; at + 8 <= b.length;) {
+    const id = b.toString('ascii', at, at + 4);
+    const size = b.readUInt32LE(at + 4);
+    if (id === 'fmt ' && at + 24 <= b.length) {
+      mono16 = b.readUInt16LE(at + 8) === 1 && b.readUInt16LE(at + 10) === 1 && b.readUInt16LE(at + 22) === 16;
+      rate = b.readUInt32LE(at + 12);
+    }
+    if (id === 'data') {
+      if (!mono16 || !rate) return null;
+      const there = b.length - at - 8;
+      const length = (size && size <= there ? size : there) & ~1;
+      /* copied out: the samples are read two bytes at a time, from an even place */
+      const samples = new Int16Array(length / 2);
+      for (let i = 0; i < samples.length; i++) samples[i] = b.readInt16LE(at + 8 + i * 2);
+      return { rate, samples };
+    }
+    at += 8 + size + (size & 1);
+  }
+  return null;
+}
+
+/** 16-bit samples as the bytes of PCM (little-endian, as a WAV holds them). @param {Int16Array} samples */
+export function pcmBytes(samples) {
+  const out = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) out.writeInt16LE(samples[i], i * 2);
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
+/**
+ * PCM bytes made exactly `count` samples long: cut, or followed by silence. What a voice changer gives back of a piece
+ * is fitted so, to the sample, so the pieces of a long recording stay where they were in it.
+ * @param {Uint8Array} pcm @param {number} count
+ */
+export function fitPcm(pcm, count) {
+  const out = new Uint8Array(count * 2);
+  out.set(pcm.subarray(0, Math.min(pcm.length & ~1, out.length)));
+  return out;
+}
+
+/**
+ * Where a recording goes to a voice changer that takes `most` seconds at once: in pieces as long as they may be, each
+ * cut in its last minute where the recording is quietest (in tenths of a second), so a word is never cut in two. The
+ * pieces as [first sample, sample after the last], in order, together all of it.
+ * @param {Int16Array} samples @param {number} rate @param {number} most
+ * @returns {[number, number][]}
+ */
+export function speechPieces(samples, rate, most) {
+  const longest = Math.floor(most * rate);
+  /** @type {[number, number][]} */
+  const pieces = [];
+  const window = Math.max(1, Math.round(rate / 10));
+  let start = 0;
+  while (samples.length - start > longest) {
+    /* the quietest tenth of a second in the piece's last minute (or its last half, when it is shorter than two) */
+    const from = start + Math.max(window, longest - Math.min(60 * rate, Math.floor(longest / 2)));
+    let cut = start + longest, quietest = Infinity;
+    for (let at = from; at + window <= start + longest; at += window) {
+      let energy = 0;
+      for (let i = at; i < at + window; i++) energy += samples[i] * samples[i];
+      if (energy < quietest) { quietest = energy; cut = at + Math.floor(window / 2); }
+    }
+    pieces.push([start, cut]);
+    start = cut;
+  }
+  if (samples.length > start || !pieces.length) pieces.push([start, samples.length]);
+  return pieces;
 }
 
 /** How long a PCM WAV plays, in seconds, excluding trailing chunks and capped by the data that is there. */
@@ -650,10 +755,24 @@ export function translationAsk(/** @type {unknown} */ lines, /** @type {unknown}
 /** The translated lines from a model's answer, one string per line asked. Throws when it does not fit. */
 export function translatedLines(/** @type {string} */ answer, /** @type {number} */ count) {
   let body;
-  try { body = JSON.parse(answer.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('The translation did not come back as JSON.'); }
+  try { body = JSON.parse(unfenced(answer)); } catch { throw new Error('The translation did not come back as JSON.'); }
   const out = body?.lines;
   if (!Array.isArray(out) || out.length !== count || out.some((l) => typeof l !== 'string')) {
     throw new Error(`The translation came back with ${Array.isArray(out) ? out.length : 'no'} lines for ${count}.`);
   }
   return out.map((l) => l.trim());
+}
+
+/**
+ * A service's voices as the resource library lists them (its library/voices.json, refreshed by the repository's
+ * scripts/library-voices.mjs): what a service that speaks in stock voices says of each (its language, its gender).
+ * Where the services run without the library beside them (OpenFilm's own service ships them alone), none: the
+ * person's Studio has the catalog.
+ * @param {string} provider its id @returns {{ provider: string, id: string, name: string, language: string | null, gender: string | null, description: string | null }[]}
+ */
+export function libraryVoicesOf(provider) {
+  try {
+    const { voices } = JSON.parse(readFileSync(new URL('../../../library/voices.json', import.meta.url), 'utf8'));
+    return Array.isArray(voices) ? voices.filter((/** @type {{ provider?: unknown }} */ v) => v?.provider === provider) : [];
+  } catch { return []; }
 }

@@ -512,7 +512,7 @@ test('38 screenshot reads keep small previews and preserve each earlier request 
     const images = [...last.matchAll(/data:image\/[^;]+;base64,([a-z0-9+/=]+)/gi)];
     assert.equal(images.length, 38, 'read previews are retained while the request is within its limits');
     assert.ok(images.every(([, data]) => data.length <= 128 * 1024));
-    const stored = join(root, '.film', 'chat', 'agent');
+    const stored = join(root, '.openfilm', 'chat', 'agent');
     const transcript = readFileSync(join(stored, readdirSync(stored).find(name => name.endsWith('.jsonl'))), 'utf8');
     assert.ok(transcript.length < 6 * 1024 * 1024, 'stored transcript keeps bounded per-image previews');
     for (let i = 1; i < svc.bodies.length; i++) {
@@ -520,7 +520,7 @@ test('38 screenshot reads keep small previews and preserve each earlier request 
       assert.deepEqual(svc.bodies[i].messages.slice(0, previous.length), previous, `request ${i + 1} appends without rewriting earlier screenshots`);
     }
     assert.equal(updates.filter(update => update.sessionUpdate === 'notice' && /Older pictures/.test(update.title)).length, 0);
-    const logged = readFileSync(join(root, '.film', 'logs', 'local-preview-test.model.jsonl'), 'utf8');
+    const logged = readFileSync(join(root, '.openfilm', 'logs', 'local-preview-test.model.jsonl'), 'utf8');
     assert.doesNotMatch(logged, /"imageContext"/, 'no cleanup or cache rebuild was necessary');
   } finally {
     session.close();
@@ -544,11 +544,11 @@ test('batch omissions are stored outside model context and survive restarting th
     const info = await first.start();
     await first.prompt([{ type: 'text', text: 'Compare these pictures' }, ...Array.from({ length: 101 }, () => picture)], { turnId: 'image-batch' });
     assert.equal(countPictures(svc.bodies[0]), 50, 'the count guard clears a batch with room for future pictures');
-    const stored = join(root, '.film', 'chat', 'agent');
+    const stored = join(root, '.openfilm', 'chat', 'agent');
     const transcript = readFileSync(join(stored, readdirSync(stored).find(name => name.endsWith('.jsonl'))), 'utf8');
     assert.match(transcript, /"customType":"openfilm-image-context"/);
     assert.doesNotMatch(JSON.stringify(svc.bodies[0]), /openfilm-image-context/, 'extension state is not sent to the model');
-    const logged = readFileSync(join(root, '.film', 'logs', 'image-batch.model.jsonl'), 'utf8');
+    const logged = readFileSync(join(root, '.openfilm', 'logs', 'image-batch.model.jsonl'), 'utf8');
     assert.match(logged, /"pruned":51,"reason":"count"/, 'the local model log explains the one cache rebuild');
     first.close();
     resumed = new AgentSession({ ...options, resume: info.sessionId });

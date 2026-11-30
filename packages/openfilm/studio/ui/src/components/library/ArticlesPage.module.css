@@ -1,0 +1,74 @@
+/* The Community's articles found (library/ArticlesPage): the Articles place (its head, its sorts as chips and the
+   order at the right, one large, then cards three across), the card, and a maker's page's row. In the window's own
+   shades; the covers carry the colour, and each sort its own word's colour. */
+
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.column { width: 100%; max-width: 1180px; margin: 0 auto; padding: 40px 48px 96px; }
+
+.head { display: flex; align-items: flex-end; gap: 16px; }
+.head h1 { margin: 0; color: var(--text); font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+.head p { margin: 4px 0 0; color: var(--text-muted); font-size: 14px; }
+.write { display: inline-flex; align-items: center; gap: 7px; height: 34px; margin-left: auto; padding: 0 14px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); font-size: 13.5px; white-space: nowrap; }
+.write:hover { background: var(--bg-hover); }
+
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 22px; }
+.filter { display: inline-flex; align-items: center; height: 30px; padding: 0 13px; border-radius: 999px; color: var(--text-muted); font-size: 13.5px; white-space: nowrap; transition: background .15s ease, color .15s ease; }
+.filter:hover { background: var(--bg-hover); color: var(--text); }
+.filter[aria-pressed='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
+.sort { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-left: auto; padding: 0 8px; border-radius: 8px; color: var(--text-muted); font-size: 13.5px; }
+.sort:hover { background: var(--bg-hover); color: var(--text); }
+
+.empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 96px 24px; color: var(--text-faint); font-size: 14px; }
+.empty button { color: var(--accent); }
+
+/* ---- a cover, its sort's word, whose and how liked: shared by the card, the pick and the row */
+.cover { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+.kicker { display: flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+.kicker b { color: var(--accent); font-weight: 600; }
+.kicker[data-type='making-of'] b { color: #c9a0ff; }
+.kicker[data-type='lessons'] b { color: #7fd49a; }
+.kicker[data-type='review'] b { color: #f5c04a; }
+.kicker span + span::before, .kicker b + span::before { content: '·'; margin-right: 6px; }
+.meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-faint); font-size: 12.5px; }
+.by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.byName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.likes { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dot { opacity: .6; }
+
+/* ---- the pick: its cover large, its words beside it */
+.feature { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: center; gap: 32px; width: 100%; margin-top: 24px; text-align: left; }
+.feature .cover { border-radius: 16px; }
+.feature:hover .cover img { transform: scale(1.02); }
+.featureWords { display: flex; flex-direction: column; min-width: 0; }
+.pickWord { color: #f5c04a; font-size: 12.5px; font-weight: 650; letter-spacing: .04em; }
+.featureTitle { margin-top: 10px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; text-wrap: balance; }
+.featureAbout { margin-top: 12px; color: var(--text-muted); font-size: 15px; line-height: 1.75; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.feature .meta { margin-top: 18px; font-size: 13px; }
+.feature .likes { margin-left: 4px; }
+
+/* ---- the cards, three across */
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 40px; }
+@container (max-width: 900px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .feature { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+@container (max-width: 560px) { .grid { grid-template-columns: minmax(0, 1fr); } .column { padding-inline: 20px; } }
+.card { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+.card:hover .cover img { transform: scale(1.035); }
+.card:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card .kicker { margin-top: 12px; }
+.cardTitle { margin-top: 4px; color: var(--text); font-size: 15.5px; font-weight: 650; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card .meta { margin-top: 10px; }
+/* the home banner's: the cover no taller than the banner leaves (--cover-max), the title on one line in the banner's white */
+.card[data-compact] .cover { max-height: var(--cover-max, none); }
+.card[data-compact] .cardTitle { margin-top: 9px; min-height: 0; color: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.4; -webkit-line-clamp: 1; }
+
+/* ---- a maker's page's row: words at the left, the cover at the right */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 176px; align-items: center; gap: 32px; width: 100%; padding: 22px 0; border-bottom: 1px solid var(--border); text-align: left; }
+.row:hover .rowTitle { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.rowWords { display: flex; flex-direction: column; min-width: 0; }
+.rowTitle { margin-top: 4px; color: var(--text); font-size: 19px; font-weight: 700; line-height: 1.4; }
+.rowAbout { margin-top: 6px; color: var(--text-muted); font-size: 14.5px; line-height: 1.7; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rowCounts { display: flex; gap: 14px; margin-top: 10px; color: var(--text-faint); font-size: 12.5px; }
+.rowCounts .likes { margin-left: 0; }
+.rowCover { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.rowCover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@container (max-width: 560px) { .row { grid-template-columns: minmax(0, 1fr) 104px; gap: 16px; } .rowTitle { font-size: 16.5px; } }

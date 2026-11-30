@@ -1,13 +1,13 @@
 /**
  * The blocks a workbench is laid out in (a plugin's openfilm.json `blocks`), read the same in Studio's server and its
- * page. A workbench drawn among the page's panels (the edit's viewer, layers, inspector and timeline, the canvas's
+ * page. A workbench drawn among the page's panels (Cut's viewer, layers, inspector and timeline, the canvas's
  * board) declares each block it draws; Studio's page arranges them with its own (the chat, the library) and with
  * blocks of other workbenches' the plugin names, and the plugin draws each into the place Studio gives it.
  *
  *   "blocks": [
  *     { "id": "scopes", "title": { "en": "Scopes" }, "edge": "left", "size": 320 },
  *     { "id": "wheels", "title": { "en": "Wheels" }, "edge": "center" },
- *     "edit:viewer", "edit:timeline"
+ *     "cut:viewer", "cut:timeline"
  *   ]
  *
  * A block: `id`; `title` by language; `edge`, where it is docked: `center` (the main block, one), `left`, `right`, `top`
@@ -15,11 +15,12 @@
  * as it first opens (none: as the plugin fits it); `open: false` when it first opens hidden; `min`, the smallest it is
  * drawn where the panels float (`[width, height]`); `range`, the sizes a person may give it (`[smallest, largest]`).
  * `"owner:id"` is a block another workbench draws (its own declared there). `"blocks": "<workbench>"` instead: this
- * workbench is laid out in that one's arrangement (Motion, a view of the edit, is laid out as the edit is).
+ * workbench is laid out in that one's arrangement (a view of Cut may be laid out as Cut is).
  */
+import { NAME } from './plugin-rules.mjs';
 
-const NAME = /^[a-z][a-z0-9-]{0,31}$/;
-const BORROWED = /^[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,31}$/;
+/** A block another workbench draws: `owner:id`, each a name. @param {string} s */
+const borrowed = (s) => { const [owner, id, more] = s.split(':'); return more === undefined && NAME.test(owner ?? '') && NAME.test(id ?? ''); };
 const EDGES = ['center', 'left', 'right', 'top', 'bottom'];
 
 /** The words of a field by language (`en`, `zh-CN`…); anything else is none. */
@@ -48,7 +49,7 @@ export function readBlocks(raw) {
   let center = false;
   for (const entry of raw.slice(0, 12)) {
     if (typeof entry === 'string') {
-      if (BORROWED.test(entry) && !seen.has(entry)) { seen.add(entry); out.push(entry); }
+      if (borrowed(entry) && !seen.has(entry)) { seen.add(entry); out.push(entry); }
       continue;
     }
     if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !NAME.test(entry.id) || seen.has(entry.id)) continue;

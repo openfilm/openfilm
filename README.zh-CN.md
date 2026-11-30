@@ -59,7 +59,7 @@ OpenFilm 让任何编程智能体都能做视频，再配上编辑器，它做�
 
 ### 安装
 
-**桌面版。** [下载 macOS 或 Windows 版](https://github.com/openfilm/openfilm/releases/latest)。需要的一切都已经装好，包括内置智能体；你在用 Claude Code 或 Codex 的话，也能直接接上。
+**桌面版。** [下载 macOS 或 Windows 版](https://openfilm.dev/)。需要的一切都已经装好，包括内置智能体；你在用 Claude Code 或 Codex 的话，也能直接接上。
 
 **你自己的编程智能体。** 安装技能（需要 Node 22.2+ 和 ffmpeg），然后让它做一部片子：
 
@@ -89,7 +89,7 @@ npx skills add openfilm/openfilm
 - **素材**包括音乐、音效、转场、特效、文字样式、贴纸和模板。
 - **示例**是完整的项目，可以照着学，也可以拿来改。
 
-每一样都是一个普通文件夹。在 OpenFilm 的社区窗口里添加，或者自己做：[做插件](packages/openfilm/plugins/README.md)、[写技能](https://github.com/openfilm/community/blob/main/SPEC.md)、[分享素材](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md)，或把成片作为示例分享，然后提交到 [openfilm/community](https://github.com/openfilm/community)。
+每一样都是一个普通文件夹。在 OpenFilm 的社区窗口里添加，或者自己做：[做插件](plugins/README.md)或[写技能](https://openfilm.dev/docs/community/skills/)，然后在 OpenFilm 的社区页里分享它、你的素材或成片；OpenFilm 的审核员读过之后才上架（[分享指南](https://openfilm.dev/docs/community/)）。
 
 ### 原理
 
@@ -117,7 +117,7 @@ window.film = {
 };
 ```
 
-**你的改动不会丢。** 你在镜头里亲手改的文字、颜色、位置、大小，OpenFilm 存在片段的 `overrides` 里，不动页面代码。智能体重写页面以后，你的改动照样生效。完整格式见 [SPEC.md](packages/openfilm/SPEC.md)。
+**你的改动不会丢。** 你在镜头里亲手改的文字、颜色、位置、大小，OpenFilm 存在片段的 `overrides` 里，不动页面代码。智能体重写页面以后，你的改动照样生效。完整格式见 [SPEC.md](plugins/film/SPEC.md)。
 
 ### 参与贡献
 

@@ -53,7 +53,7 @@ test('background expiry replaces model, effort and speed data while preserving m
   assert.deepEqual(h.service.saveModels('claude', { order: ['fable', 'opus'], hidden: ['opus'] }), { ok: true });
   h.models([{ value: 'fable', name: 'Fable 5.3' }, { value: 'new', name: 'New model' }]);
   h.levels(['low', 'medium', 'high', 'max']);
-  h.advance(5 * 60_000);
+  h.advance(6 * 60 * 60_000);
   h.service.refreshDue(); await tick();
   const state = h.service.state('claude');
   assert.deepEqual(state.models, [{ id: 'fable', name: 'Fable 5.3', shown: true }, { id: 'new', name: 'New model', shown: true }]);
@@ -77,12 +77,44 @@ test('cached per-model options and visibility survive restart, with no immediate
 test('a failed refresh keeps the last good catalog and retries in the background', async (t) => {
   const h = harness(t);
   h.service.sync([ready()]); await tick();
-  h.fail(true); h.advance(5 * 60_000); h.service.refreshDue(); await tick();
+  h.fail(true); h.advance(6 * 60 * 60_000); h.service.refreshDue(); await tick();
   assert.equal(h.service.state('claude').error, 'offline');
   assert.ok(h.service.state('claude').byModel.fable);
   h.fail(false); h.advance(30_000); h.service.refreshDue(); await tick();
   assert.equal(h.service.state('claude').error, undefined);
   assert.equal(h.sessions.length, 3);
+});
+
+test('a ready agent is asked again after hours, not every few minutes (#534)', async (t) => {
+  const h = harness(t);
+  h.service.sync([ready()]); await tick();
+  for (let minutes = 5; minutes < 6 * 60; minutes += 5) { h.advance(5 * 60_000); h.service.refreshDue(); await tick(); }
+  assert.equal(h.sessions.length, 1, 'no session opened while the catalog is fresh');
+  h.advance(5 * 60_000); h.service.refreshDue(); await tick();
+  assert.equal(h.sessions.length, 2);
+});
+
+test('a catalog that keeps failing is asked later each time, and as usual again once it works', async (t) => {
+  const h = harness(t);
+  h.fail(true);
+  h.service.sync([ready()]); await tick();
+  const asks = () => h.sessions.length;
+  assert.equal(asks(), 1);
+  /* 30 s, then 1 min, then 2 min */
+  h.advance(30_000); h.service.refreshDue(); await tick();
+  assert.equal(asks(), 2);
+  h.advance(30_000); h.service.refreshDue(); await tick();
+  assert.equal(asks(), 2, 'the second retry waits a minute');
+  h.advance(30_000); h.service.refreshDue(); await tick();
+  assert.equal(asks(), 3);
+  h.advance(60_000); h.service.refreshDue(); await tick();
+  assert.equal(asks(), 3, 'the third waits two minutes');
+  h.fail(false);
+  h.advance(60_000); h.service.refreshDue(); await tick();
+  assert.equal(asks(), 4);
+  assert.equal(h.service.state('claude').error, undefined);
+  h.advance(30_000); h.service.refreshDue(); await tick();
+  assert.equal(asks(), 4, 'once it works, it is fresh for hours');
 });
 
 test('all connected native agents refresh, while disabled agents do not launch', async (t) => {

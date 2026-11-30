@@ -15,6 +15,7 @@
  * (`sources`), and does each change through a callback; the listing it passes next shows the result.
  */
 import React from 'react';
+import { flushSync } from 'react-dom';
 import resourceStyles from './ProjectsView.module.css';
 import { ResourceDestinationDialog } from './ResourceDestinationDialog';
 import { setResourceClipboard, useResourceClipboard } from '@/lib/resource-clipboard';
@@ -30,17 +31,16 @@ import {
   BookmarkPlus,
   Layers,
   Component as ComponentIcon,
+  ChevronDown,
   ChevronRight,
   Clapperboard,
   Copy,
   Scissors,
   ClipboardPaste,
-  Folder,
   ExternalLink,
   FolderInput,
   FolderSymlink,
   HardDriveDownload,
-  ImagePlus,
   Link2,
   Unlink,
   Unplug,
@@ -64,6 +64,7 @@ import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
 import { clearResourceDrag, dragPicture, setResourceDragData } from '@/lib/resource-drag';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
+import { referenceOf } from '@/lib/own-references';
 import {
   formatClipDuration,
   formatFileSize,
@@ -82,6 +83,7 @@ import {
   type MediaLink,
 } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FolderArt } from './FolderArt';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { CLEAR, KIND_ICON, MediaPreview, useNearViewport } from './MediaPreview';
 import { useMediaImage } from '@/lib/media-queue';
@@ -97,6 +99,11 @@ type Filter = 'all' | 'video' | 'image' | 'audio' | 'page' | 'other';
 type SortKey = 'name' | 'time' | 'duration' | 'type';
 const FILTERS: readonly Filter[] = ['all', 'video', 'image', 'audio', 'page', 'other'];
 const SORTS: readonly SortKey[] = ['name', 'time', 'duration', 'type'];
+/** The kinds and the orders a page round the pane picks from its own toolbar (`browser.control`). */
+export const MEDIA_FILTERS = FILTERS;
+export const MEDIA_SORTS = SORTS;
+export type MediaFilter = Filter;
+export type MediaSort = SortKey;
 /** Tiles dragged inside the pane, to be moved into a folder: their paths, a line each (a name has no line break). */
 const FOLDER_DRAG = 'application/x-openfilm-media';
 const COPY_DRAG = 'application/x-openfilm-media-copy';
@@ -137,6 +144,9 @@ export type ImportProgress = (file: number, ratio: number, landed?: string) => v
 type Upload = { id: string; name: string; into: string; kind: WorkspaceResourceKind; ratio: number; preview?: string; landed?: string };
 let uploadSeq = 0;
 
+/** What a page round the pane can ask of it (`browser.commands`). */
+export interface MediaPoolCommands { import(from: HTMLElement): void; newFolder(): void; /** a file of it named again in place */ rename(path: string): void }
+
 export interface MediaPoolProps {
   projectId: string;
   /** The project's media and pages; null while the first listing loads (the pane stays blank). */
@@ -167,7 +177,6 @@ export interface MediaPoolProps {
   /** A video's sound made a file of its own beside it (it shows up in the listing like any new file). */
   onExtractAudio?: (path: string) => Promise<MediaResult>;
   /** A picture of the project made its cover in the projects list. */
-  onSetCover?: (path: string) => void;
   /** Make a folder (project-relative path, its name already made safe). */
   onNewFolder: (path: string) => Promise<MediaResult>;
   /** Before deleting files, take their clips off the timeline. A string is the reason it could not. */
@@ -235,28 +244,49 @@ export interface MediaPoolProps {
    * picked; dragging it there is the usual way).
    */
   onAdd?: (file: WorkspaceResource) => void;
+  /** A tile's words of its own (the chat's Assets: "Library" on the film's files that came from it), else its kind. */
+  badgeOf?: (file: WorkspaceResource) => string | undefined;
   /** The full library uses this same browser, with its own navigation and organization actions. */
   browser?: {
-    explorer?: { history?: { canBack: boolean; canForward: boolean; go: (step: number) => void }; title?: string; icon?: React.ReactNode; onUp: () => void; canUp?: boolean; tools?: React.ReactNode; leading?: React.ReactNode; hideItems?: boolean; onNewFolder?: () => void; onConnect?: () => void };
+    explorer?: { history?: { canBack: boolean; canForward: boolean; go: (step: number) => void }; title?: string; icon?: React.ReactNode; onUp: () => void; canUp?: boolean; tools?: React.ReactNode; leading?: React.ReactNode; hideItems?: boolean; onNewFolder?: () => void; onConnect?: () => void;
+      /** the other places it could show, as a menu off a chevron after the way's first word (the library's folders) */
+      rootMenu?: ContextMenuEntry[] };
     folderMenu?: (rel: string) => ContextMenuEntry[];
     deferPreview?: boolean;
     browseFolders?: (path: string) => Promise<string[]>;
     transfer?: (paths: string[], into: string, mode: 'copy' | 'link') => Promise<string[]>;
     flat?: boolean;
+    /** a place that only gathers what is elsewhere (the Library's 最近添加, 星标…): nothing is made or dropped in it, so
+        no menu on its blank and no files taken from the computer (as Finder's 最近使用, Explorer's 主页) */
+    gathered?: boolean;
+    /** another project's media, shown from this one (its id): a file dragged out says so, and is copied in as it lands */
+    fromProject?: string;
+    /** a gathering place's own folders, listed before its files (the Library's 收藏: the folders starred) */
+    gatheredFolders?: readonly string[];
+    /** a folder opened (a double click, Enter) where it is, not in the pane (a gathering place's) */
+    openFolder?: (rel: string) => void;
     recent?: boolean;
     tileMin?: number;
+    /** set by the pane: its own commands, for buttons drawn outside it */
+    commands?: React.RefObject<MediaPoolCommands | null>;
+    /** the order, the kind shown and the search, picked on a toolbar of the page round the pane (the desktop's library
+        page): followed by the pane, whose own bar is then not drawn */
+    control?: { sort: SortKey; filter: Filter; query: string };
     display?: { value: ResourceView; onChange: (view: ResourceView) => void };
     empty?: { title: string; body?: string; canImport?: boolean };
+    /** tiles of one size, whatever room is left (the Library's page: its side opening does not grow them) */
+    fixed?: boolean;
     onOpen?: (file: WorkspaceResource) => void;
     folder?: { path: string; seq: number };
     onFolder?: (path: string) => void;
     onSelection?: (files: WorkspaceResource[]) => void;
-    menu?: (files: WorkspaceResource[]) => ContextMenuEntry[];
+    /** what right-clicking files offers (and the folders picked with them, by their place under the top) */
+    menu?: (files: WorkspaceResource[], folders?: string[]) => ContextMenuEntry[];
     protectedPath?: (path: string) => boolean;
     protectedEntry?: (path: string) => boolean;
     isLinkEntry?: (path: string) => boolean;
     onCount?: (count: number) => void;
-    badge?: (file: WorkspaceResource) => string;
+    badge?: (file: WorkspaceResource) => string | undefined;
   };
 }
 
@@ -273,7 +303,6 @@ export function MediaPool({
   onMoveCheck,
   onDelete,
   onExtractAudio,
-  onSetCover,
   onNewFolder,
   onDropClips,
   onReveal,
@@ -300,6 +329,7 @@ export function MediaPool({
   litPath,
   onAdd,
   browser,
+  badgeOf,
 }: MediaPoolProps) {
   const t = useT();
   const clipboard = useResourceClipboard();
@@ -319,6 +349,10 @@ export function MediaPool({
     setFolderHistory(old => ({ ...old, index })); OPEN_FOLDER.set(projectId, rel); setAtState(rel); browser?.onFolder?.(rel); setQuery(''); setPicked([]);
   };
   const [query, setQuery] = React.useState('');
+  /* picked on the page's own toolbar (browser.control) */
+  const control = browser?.control;
+  React.useEffect(() => { if (control) setView((v) => (v.sort === control.sort && v.filter === control.filter ? v : { ...v, sort: control.sort, filter: control.filter })); }, [control?.sort, control?.filter]);
+  React.useEffect(() => { if (control) setQuery(control.query); }, [control?.query]);
   /** What is picked: files and folders by their project-relative path (lib/media-selection). */
   const [picked, setPicked] = React.useState<string[]>(() => (selectedPath ? [selectedPath] : []));
   /** The one clicked last: where a ⇧-click's run starts. */
@@ -417,14 +451,16 @@ export function MediaPool({
       const found = stacked((scopedFiles ?? [])
         .filter((f) => (view.filter === 'all' || filterOf(f) === view.filter) && (mediaNameMatches(f.name, q) || said(f, wordsOf)))
         .sort(browser?.recent ? (a, b) => (b.addedMs ?? b.mtimeMs) - (a.addedMs ?? a.mtimeMs) : order));
-      return { items: found.files.map((file) => ({ type: 'file', file })), counts: found.counts };
+      /* a gathering place's own folders first, as a folder's are */
+      const gathered = (browser?.gatheredFolders ?? []).map((rel) => ({ type: 'folder' as const, rel, name: rel.split('/').pop()!, count: 0, covers: [] })).sort((a, b) => byName(a.name, b.name));
+      return { items: [...gathered, ...found.files.map((file) => ({ type: 'file' as const, file }))], counts: found.counts };
     }
     /* the project's pages are at the top; a page put in a folder is in its folder */
     const here = stacked(allFiles.filter((f) => (inMedia(f.path) ? relDir(assetRel(f.path)) === at : at === '')).sort(order));
     /* the folders here, what each holds and its cover (lib/media-folders) */
     const sub = folderFaces(allFiles, folders, at, (path) => (inMedia(path) ? assetRel(path) : null)).map((face) => ({ type: 'folder' as const, ...face }));
     return { items: [...sub, ...here.files.map((file) => ({ type: 'file' as const, file }))], counts: here.counts };
-  }, [allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent]);
+  }, [allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent, browser?.gatheredFolders]);
   const items = listed?.items ?? null;
   const stackCounts = listed?.counts;
   const addedPaths = React.useMemo(() => {
@@ -482,6 +518,8 @@ export function MediaPool({
   }, [at, media, setAt]);
 
   const folderPath = (rel: string) => (rel ? `${root}/${rel}` : root);
+  /* a folder opened: in the pane, or where it is (a gathering place's: browser.openFolder) */
+  const openFolder = (rel: string) => { setPicked([]); if (browser?.openFolder) browser.openFolder(rel); else setAt(rel); };
   const readOnly = Boolean(browser?.protectedPath?.(folderPath(at)));
   const keyOf = React.useCallback((item: Item) => (item.type === 'folder' ? `${root}/${item.rel}` : item.file.path), [root]);
   /* the items as shown, by key: a ⇧-click's run goes along them */
@@ -789,7 +827,6 @@ export function MediaPool({
       id: 'extract-audio', label: t('assets.extractAudio'), icon: <AudioLines size={14} />,
       onSelect: () => { void onExtractAudio(file.path).then((r) => { if (r !== 'ok') setNotice(t('assets.extractAudioFailed')); }); },
     }] : []),
-    ...(file.kind === 'image' && onSetCover ? [{ id: 'cover', label: t('projects.setAsCover'), icon: <ImagePlus size={14} />, onSelect: () => onSetCover(file.path) }] : []),
     /* a page of the project is named in other pages' code (not renamed here); one of Saved is its own folder */
     ...(entryProtected(file.path) ? [] : [
       ...(file.kind === 'mg' && !file.bundle ? [] : [{ id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(file.path) }]),
@@ -812,7 +849,7 @@ export function MediaPool({
   /** Several picked: what can be done to all of them at once. */
   const manyMenu = (keys: readonly string[]): ContextMenuEntry[] => [
     ...copyEntries([...keys]),
-    ...(browser?.menu?.(keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; })) ?? []),
+    ...(browser?.menu?.(keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; }), keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'folder' ? [item.rel] : []; })) ?? []),
     ...(onCollect && keys.some((key) => linkOf(key) && !linkOf(key)!.missing) ? [{
       id: 'collect', label: t('media.collect'), note: t('media.collectNote'), icon: <HardDriveDownload size={14} />,
       onSelect: () => { void collectAll(keys.filter((key) => linkOf(key) && !linkOf(key)!.missing)); },
@@ -938,6 +975,18 @@ export function MediaPool({
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
   };
+  /* what a page round the pane asks of it from buttons of its own (the desktop library page's head): the ways to bring
+     files in, as a menu under the button pressed, and a new folder named where it will be */
+  if (browser?.commands) browser.commands.current = {
+    rename: (path) => setRenaming(path),
+    import: (from) => {
+      if (!onPick || !onBring) { inputRef.current?.click(); return; }
+      const r = from.getBoundingClientRect();
+      menuFrom.current = from;
+      setMenu({ x: r.left, y: r.bottom + 6, flipTo: r.top - 4, items: importMenu, dense: true });
+    },
+    newFolder: () => { setQuery(''); setView(v => ({ ...v, filter: 'all' })); setCreating(true); },
+  };
   const barMenu = (e: React.MouseEvent<HTMLElement>, items: ContextMenuEntry[]) => {
     const from = e.currentTarget;
     if (menu && menuFrom.current === from) { setMenu(null); menuFrom.current = null; return; }
@@ -950,9 +999,16 @@ export function MediaPool({
   /* a callback ref: watched from when the element is there, however late it comes */
   const [rootEl, setRootEl] = React.useState<HTMLDivElement | null>(null);
   const [paneWidth, setPaneWidth] = React.useState(0);
-  React.useEffect(() => {
-    if (!rootEl || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([entry]) => setPaneWidth(Math.round(entry?.contentRect.width ?? 0)));
+  /* measured before the first frame is painted, and again before each frame its width changes in (a ResizeObserver
+     runs then; flushSync draws its answer in that frame): drawn once at the wrong width, the bar would flash its
+     fuller form. Put away (the drawer hidden while the chat shows) it measures 0: what it was stays, so the pane opened
+     again is drawn as it was. */
+  React.useLayoutEffect(() => {
+    if (!rootEl) return undefined;
+    const take = (width: number) => { if (width > 0) setPaneWidth(Math.round(width)); };
+    take(rootEl.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([entry]) => flushSync(() => take(entry?.contentRect.width ?? 0)));
     ro.observe(rootEl);
     return () => ro.disconnect();
   }, [rootEl]);
@@ -1094,7 +1150,7 @@ export function MediaPool({
         const only = chosen.length === 1 ? itemByKey.get(chosen[0]!) : undefined;
         if (browser?.transfer && e.key === 'F2' && only && !entryProtected(chosen[0]!)) { e.preventDefault(); e.stopPropagation(); setRenaming(chosen[0]!); return; }
         if (browser && e.key === 'Enter' && plain && only?.type === 'folder') {
-          e.preventDefault(); e.stopPropagation(); setPicked([]); setAt(only.rel); return;
+          e.preventDefault(); e.stopPropagation(); openFolder(only.rel); return;
         }
         if ((e.key === 'Enter' || e.key === ' ') && browser?.onOpen && plain && only?.type === 'file') {
           e.preventDefault();
@@ -1116,13 +1172,14 @@ export function MediaPool({
       }}
       /* files from the computer: a drag of this pane's own tiles is not one, whatever the browser adds to it (a picture
          dragged carries itself as a file) */
-      onDragEnter={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); setOsDrag(true); } }}
-      onDragOver={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOsDrag(true); } }}
+      onDragEnter={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); if (!browser?.gathered) setOsDrag(true); } }}
+      onDragOver={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = browser?.gathered ? 'none' : 'copy'; if (!browser?.gathered) setOsDrag(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOsDrag(false); setDropTarget(null); } }}
       onDrop={(e) => {
         if (!fromComputer(e.dataTransfer)) return;
         const files = mediaDropFiles(e.dataTransfer);
         e.preventDefault(); e.stopPropagation(); setOsDrag(false); setDropTarget(null);
+        if (browser?.gathered) return;
         void importFiles(files);
       }}
     >
@@ -1131,16 +1188,17 @@ export function MediaPool({
       {browser?.explorer ? <div data-browser-toolbar="" data-explorer-toolbar="" className={resourceStyles.navigation}>
         <button type="button" className={resourceStyles.iconButton} aria-label={t('projectBrowser.back')} disabled={browser.explorer.history ? !browser.explorer.history.canBack : folderHistory.index === 0} onClick={() => browser.explorer!.history ? browser.explorer!.history.go(-1) : folderBack(-1)}><ArrowLeft size={16} /></button>
         <button type="button" className={resourceStyles.iconButton} aria-label={t('projectBrowser.forward')} disabled={browser.explorer.history ? !browser.explorer.history.canForward : folderHistory.index >= folderHistory.entries.length - 1} onClick={() => browser.explorer!.history ? browser.explorer!.history.go(1) : folderBack(1)}><ArrowRight size={16} /></button>
-        <button type="button" className={resourceStyles.iconButton} aria-label={t('projects.folderUp')} disabled={browser.explorer.canUp === false} onClick={() => { setPicked([]); setQuery(''); if (at && !browser.flat) setAt(at.split('/').slice(0, -1).join('/')); else browser.explorer!.onUp(); }}><ArrowUp size={16} /></button>
+        <button type="button" className={resourceStyles.iconButton} data-explorer-up="" aria-label={t('projects.folderUp')} disabled={browser.explorer.canUp === false} onClick={() => { setPicked([]); setQuery(''); if (at && !browser.flat) setAt(at.split('/').slice(0, -1).join('/')); else browser.explorer!.onUp(); }}><ArrowUp size={16} /></button>
         <nav className={resourceStyles.path} aria-label={t('projectBrowser.path')}>
           <button type="button" onClick={() => { if (!browser.flat) setAt(''); }} {...dropProps('')}>{browser.explorer.icon ?? <LibraryBig size={15} strokeWidth={1.75} />}<span>{browser.explorer.title ?? topName}</span></button>
+          {browser.explorer.rootMenu ? <button type="button" data-explorer-places="" aria-haspopup="menu" aria-label={browser.explorer.title ?? topName} onClick={e => barMenu(e, browser.explorer!.rootMenu!)}><ChevronDown size={13} /></button> : null}
           {!browser.flat ? crumbs.map((name, i) => { const rel = crumbs.slice(0, i + 1).join('/'); return <React.Fragment key={rel}><ChevronRight size={12} /><button type="button" onClick={() => setAt(rel)} {...dropProps(rel)}><span>{name}</span></button></React.Fragment>; }) : null}
         </nav>
         {/* making: a folder, files brought in, a folder connected */}
         <span className={resourceStyles.toolGap} aria-hidden />
-        {!browser.flat || browser.explorer.onNewFolder ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="" aria-label={t('assets.newFolder')} title={t('assets.newFolder')} disabled={readOnly} onClick={() => { if (browser.explorer?.onNewFolder) { browser.explorer.onNewFolder(); return; } setQuery(''); setView(v => ({ ...v, filter: 'all' })); setCreating(true); }}><FolderPlus size={15} /></button> : null}
+        {!browser.flat || browser.explorer.onNewFolder ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="new-folder" aria-label={t('assets.newFolder')} title={t('assets.newFolder')} disabled={readOnly} onClick={() => { if (browser.explorer?.onNewFolder) { browser.explorer.onNewFolder(); return; } setQuery(''); setView(v => ({ ...v, filter: 'all' })); setCreating(true); }}><FolderPlus size={15} /></button> : null}
         {/* a view of no one folder (the resource center's home) has nowhere to bring files into */}
-        {!browser.flat ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="" aria-label={t('media.import')} title={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} disabled={readOnly} onClick={e => onPick && onBring ? barMenu(e, importMenu) : inputRef.current?.click()}><Upload size={15} /></button> : null}
+        {!browser.flat ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="import" aria-label={t('media.import')} title={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} disabled={readOnly} onClick={e => onPick && onBring ? barMenu(e, importMenu) : inputRef.current?.click()}><Upload size={15} /></button> : null}
         {browser.explorer.onConnect ? <button type="button" className={resourceStyles.iconButton} aria-label={t('assetLibrary.connectFolder')} title={t('resourceCenter.networkHint')} onClick={browser.explorer.onConnect}><Link2 size={15} /></button> : null}
         {/* seeing: which, in what order, how; the rest in More */}
         <span className={resourceStyles.toolGap} aria-hidden />
@@ -1193,7 +1251,7 @@ export function MediaPool({
             <Bookmark size={14} {...(inSaved ? { fill: 'currentColor' } : {})} />
           </BarButton>
         ) : null}
-        {browser?.display ? <FileViewControl value={browser.display.value} onChange={browser.display.onChange} /> : browser ? <span data-browser-views="">
+        {browser?.display ? <FileViewControl value={browser.display.value} onChange={browser.display.onChange} /> : browser ? <span data-browser-views="" className="flex shrink-0 items-center gap-0.5">
           <BarButton label={t('media.viewGrid')} on={!rows} onClick={() => setView(v => ({ ...v, layout: 'grid' }))}><LayoutGrid size={14} /></BarButton>
           <BarButton label={t('media.viewList')} on={rows} onClick={() => setView(v => ({ ...v, layout: 'list' }))}><List size={14} /></BarButton>
         </span> : <BarButton label={t(rows ? 'media.viewGrid' : 'media.viewList')} onClick={() => setView((v) => ({ ...v, layout: rows ? 'grid' : 'list' }))}>
@@ -1269,7 +1327,8 @@ export function MediaPool({
         }}
         onContextMenu={(e) => {
           if ((e.target as Element).closest('[data-media-path], [data-media-folder], [data-media-new-folder], [data-media-upload], button, input, textarea')) return;
-          e.preventDefault(); openMenuAt(e, blankMenu);
+          e.preventDefault();
+          if (!browser?.gathered) openMenuAt(e, blankMenu);
         }}
       >
         {!query.trim() ? browser?.explorer?.leading : null}
@@ -1291,10 +1350,12 @@ export function MediaPool({
             </div>
           )
         ) : (
-          <div data-browser-grid="" className={rows ? '@container flex flex-col gap-px' : 'grid gap-x-2 gap-y-2.5'} style={rows ? undefined : { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${browser?.display && browser.display.value !== 'list' ? RESOURCE_TILE_SIZE[browser.display.value] : browser?.tileMin ?? 104}px), 1fr))` }}>
+          <div data-browser-grid="" className={rows ? '@container flex flex-col gap-px' : 'grid gap-x-2 gap-y-2.5'} style={rows ? undefined : { gridTemplateColumns: browser?.fixed && browser.display && browser.display.value !== 'list'
+            ? `repeat(auto-fill, minmax(min(100%, ${RESOURCE_TILE_SIZE[browser.display.value]}px), ${RESOURCE_TILE_SIZE[browser.display.value]}px))`
+            : `repeat(auto-fill, minmax(min(100%, ${browser?.display && browser.display.value !== 'list' ? RESOURCE_TILE_SIZE[browser.display.value] : browser?.tileMin ?? 104}px), 1fr))` }}>
             {rows ? (
-              <div className="flex h-6 shrink-0 select-none items-center gap-2 px-1.5 text-[11px] text-[var(--text-faint)]">
-                <span className="w-[46px] shrink-0" />
+              <div className="mb-1 flex h-7 shrink-0 select-none items-center gap-3 border-b border-[var(--frame-line,var(--border))] px-2 text-[11px] font-medium text-[var(--text-muted)]">
+                <span className="w-[40px] shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{t('media.sort_name')}</span>
                 <span className={COL_TYPE}>{t('assets.propType')}</span>
                 <span className={COL_DIMS}>{t('assets.propDimensions')}</span>
@@ -1323,7 +1384,7 @@ export function MediaPool({
                 drop={dropProps(item.rel)}
                 onDragStart={(e) => { const keys = dragKeys(`${root}/${item.rel}`); e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n')); if (browser?.transfer && keys.some(entryProtected)) e.dataTransfer.setData(COPY_DRAG, '1'); e.dataTransfer.effectAllowed = browser?.transfer ? 'all' : 'move'; }}
                 onPress={(e) => press(item, e)}
-                onOpen={() => { setPicked([]); setAt(item.rel); }}
+                onOpen={() => openFolder(item.rel)}
                 onMenu={(e) => menuFor(item, e)}
                 onRename={(name) => void rename(`${root}/${item.rel}`, name, true)}
                 onCancelRename={() => setRenaming(null)}
@@ -1348,10 +1409,11 @@ export function MediaPool({
                 cut={browser?.transfer && clipboard?.action === 'cut' && clipboard.paths.includes(item.file.path)}
                 deferPreview={browser?.deferPreview}
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
+                fromProject={browser?.fromProject}
                 moving={() => dragKeys(item.file.path)}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
-                typeText={browser?.badge?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
+                typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
                 library={inSaved}
                 {...(stackCounts?.get(item.file.path) ? { versions: stackCounts.get(item.file.path)!, versionsLabel: t('made.versions').replace('{n}', String(stackCounts.get(item.file.path))) } : {})}
                 {...(item.file.bundle?.props ? { componentMark: t('saved.component') } : {})}
@@ -1436,11 +1498,13 @@ function NameInput({ value, onDone, onCancel }: { value: string; onDone: (name: 
 
 const TILE_BOX = 'relative aspect-video overflow-hidden rounded-md ring-2 transition';
 /** A row of the list view, and its small picture. */
-const ROW = 'group flex h-9 min-w-0 cursor-default select-none items-center gap-2 rounded-md px-1.5';
-const ROW_THUMB = 'relative aspect-video h-[26px] shrink-0 overflow-hidden rounded-[4px] bg-[var(--bg-hover)] ring-1 ring-[var(--border)]';
+const ROW = 'group flex h-9 min-w-0 cursor-default select-none items-center gap-3 rounded-md px-2';
+const ROW_THUMB = 'relative h-[26px] w-[40px] shrink-0 overflow-hidden rounded-[4px] bg-[var(--bg-hover)]';
+/** a row's icon (a folder, a file with no picture): in the pictures' column, unboxed */
+const ROW_ICON = 'relative h-[26px] w-[40px] shrink-0';
 /* the list's columns of facts, right of the name, as many as the pane is wide for (a container query on the list):
    the length always (a folder's count there), the size, the kind and the picture's size as it widens */
-const COL = 'shrink-0 truncate text-right text-[11px] tabular-nums text-[var(--text-faint)]';
+const COL = 'shrink-0 truncate text-right text-[11.5px] tabular-nums text-[var(--text-muted)]';
 const COL_TYPE = `${COL} hidden w-11 @min-[340px]:block`;
 const COL_DIMS = `${COL} hidden w-[76px] @min-[240px]:block`;
 const COL_SIZE = `${COL} hidden w-14 @min-[410px]:block`;
@@ -1454,21 +1518,8 @@ const canAdd = (file: WorkspaceResource) => file.kind === 'video' || file.kind =
 const KEEP_SPACES: React.CSSProperties = { whiteSpace: 'pre' };
 
 /**
- * An empty folder's mark. Never a drag's target (pointer-events none), and drawn the same while a drag is over it:
- * an element swapped under the pointer mid-drag makes the browser leave and re-enter the tile on every move, so the
- * highlight flickers and the drop is lost.
- */
-function FolderGlyph({ open }: { open?: boolean }) {
-  return (
-    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <Folder size={30} strokeWidth={1.4} className={open ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} />
-    </span>
-  );
-}
-
-/**
- * A folder as an album: the media it holds tiled on its cover (one, two, three or four), on two cards stacked behind,
- * so it reads as a set at a glance. An empty folder shows the folder mark.
+ * A folder as a folder (FolderArt): its first pictures peeking out of it, so it reads as what it holds at a glance; an
+ * empty one just the folder.
  */
 function FolderTile(p: {
   name: string; count: number; covers: readonly WorkspaceResource[]; sources: MediaSources;
@@ -1489,21 +1540,19 @@ function FolderTile(p: {
   row?: boolean;
 }) {
   const on = p.target || p.selected;
-  const cells = p.covers.length;
   if (p.row) {
     return (
       <div className={`${ROW} ${on ? 'bg-[var(--bg-pressed)]' : 'hover:bg-[var(--bg-hover)]'} ${p.target ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
         data-media-folder="" data-offline={p.offline ? "" : undefined} title={p.offline} data-cut={p.cut || undefined} data-selected={p.selected || undefined} data-media-key={p.pickKey} draggable={!p.renaming} onDragStart={p.onDragStart}
         onClick={p.onPress} onDoubleClick={p.onOpen} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onMenu(e); }} {...p.drop}>
-        <span className={ROW_THUMB}>
-          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            {p.target ? <FolderOpen size={15} className="text-[var(--accent)]" /> : p.offline ? <Unplug size={15} className="text-[var(--text-faint)]" /> : p.linked ? <FolderSymlink size={15} className="text-[var(--text-muted)]" /> : <Folder size={15} className="text-[var(--text-muted)]" />}
-          </span>
+        <span className={ROW_ICON}>
+          <span className="folder-row-icon"><FolderArt mini open={p.target} /></span>
+          {p.offline || p.linked ? <span className="absolute bottom-0 right-0.5 text-[var(--text-muted)]">{p.offline ? <Unplug size={10} /> : <FolderSymlink size={10} />}</span> : null}
           {p.progress != null ? <UploadBar ratio={p.progress} /> : null}
         </span>
         <span className="min-w-0 flex-1">
           {p.renaming ? <NameInput value={p.name} onDone={p.onRename} onCancel={p.onCancelRename} />
-            : <span className={`block truncate text-[12.5px] font-medium ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.name}</span>}
+            : <span className="block truncate text-[12.5px] text-[var(--text)]" style={KEEP_SPACES}>{p.name}</span>}
         </span>
         <span className={COL_TYPE} />
         <span className={COL_DIMS} />
@@ -1512,35 +1561,19 @@ function FolderTile(p: {
       </div>
     );
   }
-  const grid = cells >= 4 ? 'grid-cols-2 grid-rows-2' : cells === 3 ? 'grid-cols-2 grid-rows-2' : cells === 2 ? 'grid-cols-2 grid-rows-1' : 'grid-cols-1 grid-rows-1';
+  const mark = p.offline ? <Unplug size={11} /> : p.linked ? <FolderSymlink size={11} /> : null;
   return (
     <div className="group min-w-0 cursor-default select-none" data-media-folder="" data-offline={p.offline ? "" : undefined} title={p.offline} data-cut={p.cut || undefined} data-selected={p.selected || undefined} data-media-key={p.pickKey} draggable={!p.renaming} onDragStart={p.onDragStart}
       onClick={p.onPress} onDoubleClick={p.onOpen} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onMenu(e); }} {...p.drop}>
-      <div className="relative pt-[7px]">
-        {/* the stack: two cards peeking out above the cover */}
-        <span aria-hidden className="absolute inset-x-[14%] top-0 h-3 rounded-t-md bg-[var(--bg-field)] opacity-60" />
-        <span aria-hidden className="absolute inset-x-[7%] top-[3px] h-3 rounded-t-md bg-[var(--bg-field)]" />
-        <div className={`${TILE_BOX} bg-[var(--bg-hover)] shadow-[0_1px_0_rgba(255,255,255,0.06)_inset] ${on ? 'ring-[var(--accent)]' : 'ring-transparent group-hover:ring-[var(--border)]'} ${p.target ? 'scale-[1.03]' : ''}`}>
-          {cells ? (
-            <div className={`pointer-events-none absolute inset-0 grid gap-px bg-black/40 ${grid}`}>
-              {p.covers.map((file, i) => (
-                <span key={file.path} className={`relative overflow-hidden bg-[var(--bg-hover)] ${cells === 3 && i === 0 ? 'row-span-2' : ''}`}>
-                  {file.kind === 'mg' ? <PagePoster file={file} sources={p.sources} /> : <MediaPreview file={file} sources={p.sources} />}
-                </span>
-              ))}
-            </div>
-          ) : <FolderGlyph open={p.target} />}
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 to-transparent" />
+      <div className="pt-[7px]">
+        <div className={`${TILE_BOX} folder-tile ${on ? 'ring-[var(--accent)]' : 'ring-transparent'}`} data-on={on || undefined}>
+          <FolderArt sheets={p.covers.slice(0, 2).map((file) => (file.kind === 'mg' ? <PagePoster key={file.path} file={file} sources={p.sources} /> : <MediaPreview key={file.path} file={file} sources={p.sources} />))} open={p.target} mark={mark} count={p.count} />
           {p.progress != null ? <UploadBar ratio={p.progress} /> : null}
-          <span className="pointer-events-none absolute bottom-1 left-1.5 flex items-center gap-1 text-[10.5px] font-medium text-white/90">
-            {p.target ? <FolderOpen size={11} /> : p.offline ? <Unplug size={11} /> : p.linked ? <FolderSymlink size={11} /> : <Folder size={11} />}
-            <span className="tabular-nums">{p.count ? String(p.count) : ''}</span>
-          </span>
         </div>
       </div>
-      <div data-card-caption="" className="mt-1 min-w-0 px-0.5">
+      <div data-card-caption="" className="mt-1 min-w-0 px-0.5 text-center">
         {p.renaming ? <NameInput value={p.name} onDone={p.onRename} onCancel={p.onCancelRename} />
-          : <div className={`truncate text-[12px] font-medium ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.name}</div>}
+          : <div className="truncate text-[12px] font-medium text-[var(--text)]" style={KEEP_SPACES}>{p.name}</div>}
       </div>
     </div>
   );
@@ -1551,9 +1584,7 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
   if (row) {
     return (
       <div className={`${ROW} bg-[var(--bg-hover)]`} data-media-new-folder="">
-        <span className={`${ROW_THUMB} ring-[var(--accent)]`}>
-          <span className="pointer-events-none absolute inset-0 flex items-center justify-center"><Folder size={15} className="text-[var(--text-muted)]" /></span>
-        </span>
+        <span className={ROW_ICON}><span className="folder-row-icon"><FolderArt mini /></span></span>
         <span className="min-w-0 flex-1">
           {onDone ? <NameInput value={label} onDone={onDone} onCancel={onCancel ?? (() => {})} />
             : <span className="block truncate text-[12.5px] font-medium text-[var(--text)]" style={KEEP_SPACES}>{label}</span>}
@@ -1563,12 +1594,10 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
   }
   return (
     <div className="min-w-0" data-media-new-folder="">
-      <div className="relative pt-[7px]">
-        <span aria-hidden className="absolute inset-x-[14%] top-0 h-3 rounded-t-md bg-[var(--bg-field)] opacity-60" />
-        <span aria-hidden className="absolute inset-x-[7%] top-[3px] h-3 rounded-t-md bg-[var(--bg-field)]" />
-        <div className={`${TILE_BOX} bg-[var(--bg-hover)] ring-[var(--accent)]`}><FolderGlyph /></div>
+      <div className="pt-[7px]">
+        <div className={`${TILE_BOX} folder-tile ring-[var(--accent)]`} data-on=""><FolderArt /></div>
       </div>
-      <div className="mt-1 min-w-0 px-0.5">
+      <div className="mt-1 min-w-0 px-0.5 text-center">
         {onDone ? <NameInput value={label} onDone={onDone} onCancel={onCancel ?? (() => {})} />
           : <div className="truncate text-[12px] font-medium text-[var(--text)]" style={KEEP_SPACES}>{label}</div>}
       </div>
@@ -1578,7 +1607,7 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
 
 function FileTile(p: {
   file: WorkspaceResource; sources: MediaSources; duration: string;
-  cut?: boolean; copyDrag?: boolean; deferPreview?: boolean; refined?: boolean;
+  cut?: boolean; copyDrag?: boolean; fromProject?: string; deferPreview?: boolean; refined?: boolean;
   /** Its folder, shown under the name (search results where the name repeats). */
   where?: string | undefined;
   selected: boolean; renaming: boolean;
@@ -1612,6 +1641,8 @@ function FileTile(p: {
   const bundle = p.file.bundle;
   const lit = p.lit || p.revealed;
   const FileIcon = KIND_ICON[p.file.kind];
+  /* a row's picture: the file's own where it has one (a picture, a video, a page), else its kind's icon */
+  const pictured = !p.deferPreview && !p.file.link?.missing && (p.file.kind === 'image' || p.file.kind === 'video' || p.file.kind === 'mg');
   const name = p.where ? p.file.path : p.file.name;
   const addedBadge = p.addedLabel ? (
     <span data-media-added="" className="truncate rounded bg-black/65 px-1 text-[9.5px] font-semibold leading-[15px] text-white/90">{p.addedLabel}</span>
@@ -1633,11 +1664,12 @@ function FileTile(p: {
       /* a drag picks nothing: picking opens the inspector, and the pane laid out again under the pointer (or hidden for
          room) would lose the drag */
       onDragStart={(e) => {
-        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.file);
+        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file);
         dragPicture(e);
-        if (p.studioRef) e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([p.studioRef()]));
-        /* any file can go into a folder of this pane: a page's links are written again as it moves (Studio) */
-        e.dataTransfer.setData(FOLDER_DRAG, p.moving().join('\n'));
+        if (p.studioRef) e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([referenceOf(p.studioRef())]));
+        /* any file can go into a folder of this pane: a page's links are written again as it moves (Studio); one of
+           another project's goes nowhere in it */
+        if (!p.fromProject) e.dataTransfer.setData(FOLDER_DRAG, p.moving().join('\n'));
         if (p.copyDrag) e.dataTransfer.setData(COPY_DRAG, '1');
         e.dataTransfer.effectAllowed = p.library ? 'all' : 'copyMove';
       }}
@@ -1650,8 +1682,8 @@ function FileTile(p: {
     >
       {p.row ? (
         <>
-          <span className={`${ROW_THUMB} pointer-events-none`}>
-            {p.deferPreview || p.file.link?.missing ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]"><FileIcon size={20} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}
+          <span className={`${pictured ? ROW_THUMB : ROW_ICON} pointer-events-none`}>
+            {!pictured ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-muted)]"><FileIcon size={17} strokeWidth={1.6} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}
             {addedBadge ? <span className="absolute inset-x-0.5 top-0.5 z-10 flex">{addedBadge}</span> : null}
             {p.file.proxy && p.file.proxy.state !== 'ready' && p.file.proxy.state !== 'failed' ? <UploadBar ratio={p.file.proxy.state === 'making' ? p.file.proxy.ratio ?? 0 : -1} /> : null}
           </span>
@@ -1660,7 +1692,7 @@ function FileTile(p: {
               : (
                 <span className="flex min-w-0 items-center gap-1" title={p.linkLabel}>
                   {p.file.link ? (p.file.link.missing ? <Unlink size={12} className="shrink-0 text-[var(--err)]" /> : <Link2 size={12} className="shrink-0 text-[var(--text-faint)]" />) : null}
-                  <span className={`block truncate text-[12.5px] ${p.file.link?.missing ? 'text-[var(--text-faint)]' : p.selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.file.name}</span>
+                  <span className={`block truncate text-[12.5px] ${p.file.link?.missing ? 'text-[var(--text-faint)]' : 'text-[var(--text)]'}`} style={KEEP_SPACES}>{p.file.name}</span>
                 </span>
               )}
             {p.where ? <span className="block truncate text-left text-[11px] text-[var(--text-faint)]" dir="rtl"><bdi>{p.where}</bdi></span> : null}
@@ -1671,7 +1703,7 @@ function FileTile(p: {
           <span className={COL_DUR}>{p.duration}</span>
         </>
       ) : <>
-      {/* the same room above as a folder's stacked cards, so covers and names line up across a row */}
+      {/* the same room above as a folder's tile, so covers and names line up across a row */}
       <div data-card-cover="" className="pt-[7px]">
         <div data-card-thumb="" className={`${TILE_BOX} bg-[var(--bg-hover)] ${lit ? 'ring-[var(--accent)] shadow-[0_0_10px_1px_color-mix(in_srgb,var(--accent)_55%,transparent)]' : p.selected ? 'ring-[var(--accent)]' : 'ring-transparent group-hover:ring-[var(--border)]'}`}>
           {p.deferPreview || p.file.link?.missing ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]"><FileIcon size={20} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}
@@ -1707,8 +1739,11 @@ function FileTile(p: {
       </div>
       <div data-card-caption="" className="mt-1 min-w-0 px-0.5">
         {p.renaming ? <NameInput value={p.file.name} onDone={p.onRename} onCancel={p.onCancelRename} />
-          : <div className={`truncate text-[12px] ${p.selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.file.name}</div>}
-        {p.refined ? <div data-card-meta=""><span>{p.typeText}</span><span>{p.file.w && p.file.h ? `${p.file.w} × ${p.file.h}` : p.file.size ? formatFileSize(p.file.size) : ''}</span></div> : null}
+          : <div className="truncate text-[12px] text-[var(--text)]" style={KEEP_SPACES}>{p.file.name}</div>}
+        {p.refined ? (() => {
+          const size = p.file.w && p.file.h ? `${p.file.w} × ${p.file.h}` : p.file.size ? formatFileSize(p.file.size) : '';
+          return <div data-card-meta="" className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-[var(--text-faint)]"><span className="shrink-0">{p.typeText}</span>{size ? <><span aria-hidden>·</span><span className="truncate tabular-nums">{size}</span></> : null}</div>;
+        })() : null}
         {p.where ? <div className="truncate text-left text-[11px] text-[var(--text-faint)]" dir="rtl"><bdi>{p.where}</bdi></div> : null}
       </div>
       </>}

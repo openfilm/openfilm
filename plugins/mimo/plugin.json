@@ -1,0 +1,72 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mimo",
+  "description": "Xiaomi's MiMo models: natural speech and accurate transcription, at their best in Chinese.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mimo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 117,
+      "title": {
+        "en": "Xiaomi MiMo",
+        "zh-CN": "Xiaomi MiMo",
+        "ja": "Xiaomi MiMo",
+        "ko": "Xiaomi MiMo",
+        "es": "Xiaomi MiMo"
+      },
+      "summary": {
+        "en": "Xiaomi's MiMo models: natural speech and accurate transcription, at their best in Chinese.",
+        "zh-CN": "小米的 MiMo 模型：自然的语音合成和准确的转写，中文表现最好。",
+        "ja": "Xiaomi の MiMo モデル：自然な音声合成と正確な書き起こし。中国語で特に強みがあります。",
+        "ko": "Xiaomi의 MiMo 모델: 자연스러운 음성 합성과 정확한 받아쓰기, 특히 중국어에 강합니다.",
+        "es": "Los modelos MiMo de Xiaomi: voz natural y transcripción precisa, sobre todo en chino."
+      },
+      "about": "Xiaomi MiMo, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Xiaomi MiMo",
+        "verbs": [
+          "voice",
+          "tts",
+          "asr"
+        ],
+        "models": {
+          "asr": [
+            {
+              "id": "mimo-v2.5-asr",
+              "name": "MiMo-V2.5-ASR"
+            }
+          ],
+          "tts": [
+            {
+              "id": "mimo-v2.5-tts",
+              "name": "MiMo-V2.5-TTS"
+            }
+          ]
+        },
+        "key": {
+          "env": "MIMO_API_KEY",
+          "hosts": [
+            "api.xiaomimimo.com",
+            "token-plan-cn.xiaomimimo.com"
+          ],
+          "urls": [
+            "OPENFILM_MIMO_URL"
+          ],
+          "shape": "^(?<key>(?<plan>tp|sk)-.*)$"
+        },
+        "links": {
+          "keys": "https://platform.xiaomimimo.com/console/api-keys",
+          "billing": "https://platform.xiaomimimo.com/console/recharge",
+          "pricing": "https://mimo.mi.com/docs/price"
+        },
+        "site": "platform.xiaomimimo.com"
+      }
+    }
+  }
+}

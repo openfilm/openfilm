@@ -8,7 +8,7 @@
  * from one to the other).
  */
 import * as React from 'react';
-import { CircleHelp } from 'lucide-react';
+import { Check, CircleHelp } from 'lucide-react';
 import { useT } from '@/i18n';
 import type { Plugin } from '@/lib/plugins';
 import { MAC } from '@/lib/keymap-store';
@@ -16,9 +16,6 @@ import { usePluginWords } from './library/PluginsPane';
 import { Popover } from './Popover';
 import { Tooltip } from './Tooltip';
 import { WorkbenchMark } from './WorkbenchMark';
-
-const ROW = 'flex w-full items-center gap-2.5 rounded-[6px] px-2 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]';
-const KEY = 'ml-auto shrink-0 font-sans text-[11px] tabular-nums text-[var(--text-faint)]';
 
 /** The key that shows the `n`th workbench (from 1), as this computer's keyboard writes it. */
 export const workbenchKey = (n: number): string => `${MAC ? '⌥' : 'Alt+'}${n}`;
@@ -47,16 +44,16 @@ export function ModeSwitcher({ now, plugins, onPick, onGuide, disabled = false }
           {words(shown).title}
         </button>
       )}>
-      <div role="menu" aria-label={t('canvas.workspaceLabel')}
-        className="flex w-[184px] flex-col rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-raised)] p-1 text-[12.5px] text-[var(--text)] shadow-[var(--shadow-lg)]">
+      {/* the popup menu (globals.css .of-menu) */}
+      <div role="menu" aria-label={t('canvas.workspaceLabel')} className="of-menu flex w-[184px] flex-col">
         {/* its title, and beside it how the workbench shown is used (with the keys that go from one to another) */}
-        <div className="flex h-8 items-center justify-between pl-2.5 pr-0.5">
-          <strong className="text-[12.5px] font-semibold">{t('canvas.workspaceLabel')}</strong>
+        <div className="of-menu-header justify-between pr-0.5">
+          <span>{t('canvas.workspaceLabel')}</span>
           {onGuide ? (
             <Tooltip label={t('guide.open').replace('{name}', words(shown).title)} side="bottom">
               <button type="button" role="menuitem" data-mode-guide aria-label={t('guide.open').replace('{name}', words(shown).title)}
                 onClick={() => { setOpen(false); onGuide(); }}
-                className="grid h-6 w-6 place-items-center rounded-md text-[var(--text-muted)] outline-none transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
+                className="grid h-6 w-6 place-items-center rounded-[var(--menu-row-radius)] text-[var(--menu-muted)] outline-none transition hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
                 <CircleHelp size={14} />
               </button>
             </Tooltip>
@@ -66,10 +63,13 @@ export function ModeSwitcher({ now, plugins, onPick, onGuide, disabled = false }
           const on = p === shown;
           return (
             <button key={p.id} type="button" role="menuitemradio" aria-checked={on} data-mode-option={p.workbench}
-              onClick={() => { setOpen(false); if (!on && p.workbench) onPick(p.workbench); }} className={`${ROW} h-8`}>
+              onClick={() => { setOpen(false); if (!on && p.workbench) onPick(p.workbench); }} className="of-menu-item">
+              {/* its mark, 20 px: the icon's box */}
               <WorkbenchMark plugin={p} size={20} />
-              <span className={`min-w-0 truncate ${on ? 'font-medium text-[var(--accent)]' : ''}`}>{words(p).title}</span>
-              {i < 9 ? <kbd className={KEY}>{workbenchKey(i + 1)}</kbd> : null}
+              <span className="min-w-0 flex-1 truncate">{words(p).title}</span>
+              {i < 9 ? <kbd className="of-menu-hint [font-family:inherit] tabular-nums">{workbenchKey(i + 1)}</kbd> : null}
+              {/* the tick on the one shown; its room kept on the others, so the keys line up */}
+              <Check aria-hidden className={on ? undefined : 'invisible'} />
             </button>
           );
         })}

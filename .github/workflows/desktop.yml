@@ -1,8 +1,9 @@
 name: desktop
 # The official desktop app (CONTRIBUTING.md, Releases): push the tag v<version> (the version every package has), or run
-# it by hand for an existing tag. Each target is built (the Macs signed and notarized), and a draft GitHub release gets
-# the installers and the update feeds. Publishing that release makes it the latest: the website's download links and
-# the apps' update checks go to the latest release's files (openfilm.dev/download/… redirects there).
+# it by hand for an existing tag. Each target is built (the Macs signed and notarized), and the release goes whole into
+# OpenFilm's downloads bucket (apps/desktop/scripts/upload-release.mjs: desktop/<version>/, each file checked against
+# its feed, never overwritten with other bytes). Nobody is offered it yet: a maintainer publishes it to a channel (beta,
+# or stable with a rollout), and openfilm.dev/download/ serves what each channel names.
 #
 # The secrets are in the `desktop-release` environment (Settings → Environments; deployments limited to v* tags):
 #   OPENFILM_SIGN_IDENTITY         the Developer ID Application identity, "Name (TEAMID)"
@@ -11,6 +12,8 @@ name: desktop
 #   MACOS_CERTIFICATE_PASSWORD     the .p12's password
 #   APPLE_API_KEY_BASE64           an App Store Connect API key (.p8, base64) for notarization
 #   APPLE_API_KEY_ID, APPLE_API_ISSUER_ID   its key id and issuer id
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY   a Cloudflare R2 token for the downloads bucket alone
+#                                  (Object Read & Write on openfilm-downloads)
 on:
   push:
     tags: ['v*']
@@ -144,44 +147,46 @@ jobs:
             apps/desktop/.release/${{ matrix.out }}/out/*.blockmap
             apps/desktop/.release/${{ matrix.out }}/out/latest*.yml
 
-  github-release:
+  downloads:
     needs: [plan, build]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    environment: desktop-release
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
           path: artifacts
-      - name: A draft release with the installers and the feeds
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
+      - name: The release, gathered as it is kept
         run: |
-          mkdir upload
+          mkdir release
           for dir in artifacts/desktop-*; do
             target="${dir#artifacts/desktop-}"
             for f in "$dir"/*; do
               case "$f" in
                 # each target has its own feed: latest-mac.yml becomes latest-mac-arm64.yml, latest.yml latest-win-x64.yml
-                */latest-mac.yml) cp "$f" "upload/latest-mac-${target#mac-}.yml" ;;
-                */latest.yml) cp "$f" "upload/latest-${target}.yml" ;;
-                *) cp "$f" upload/ ;;
+                */latest-mac.yml) cp "$f" "release/latest-mac-${target#mac-}.yml" ;;
+                */latest.yml) cp "$f" "release/latest-${target}.yml" ;;
+                *) cp "$f" release/ ;;
               esac
             done
           done
-          ls -l upload
-          # the changelog's entry for this version, if there is one
-          awk -v v="## $VERSION" '$0 == v { on = 1; next } /^## / { on = 0 } on' packages/openfilm/CHANGELOG.md > notes.md 2>/dev/null || true
-          [ -s notes.md ] || echo "OpenFilm $VERSION." > notes.md
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" upload/* --clobber
-          else
-            gh release create "$TAG" upload/* --draft --verify-tag --title "$TAG" --notes-file notes.md
+          ls -l release
+      - name: Into the downloads bucket (desktop/${{ needs.plan.outputs.version }}/)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "::error::R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set in the desktop-release environment"
+            exit 1
           fi
-
+          node apps/desktop/scripts/upload-release.mjs release --version "$VERSION" --commit "$GITHUB_SHA"
+          echo "::notice::OpenFilm $VERSION is in the downloads bucket; nobody is offered it until it is published to a channel"

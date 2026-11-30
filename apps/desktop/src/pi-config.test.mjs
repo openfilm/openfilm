@@ -139,9 +139,9 @@ test('pictures stay unchanged within the budget; a batch is removed when it over
   const pic = (n) => ({ type: 'image', mimeType: 'image/png', data: 'x'.repeat(n) });
   const messages = [
     { role: 'user', content: [{ type: 'text', text: 'look' }, pic(40)] },
-    { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'read', arguments: { path: '.film/look/00.03.png' } }] },
+    { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'read', arguments: { path: '.openfilm/look/00.03.png' } }] },
     { role: 'toolResult', toolCallId: 't1', toolName: 'read', content: [{ type: 'text', text: 'Read image file [image/png]' }, pic(50)] },
-    { role: 'assistant', content: [{ type: 'toolCall', id: 't2', name: 'read', arguments: { path: '.film/look/00.07.png' } }] },
+    { role: 'assistant', content: [{ type: 'toolCall', id: 't2', name: 'read', arguments: { path: '.openfilm/look/00.07.png' } }] },
     { role: 'toolResult', toolCallId: 't2', toolName: 'read', content: [pic(60)] },
   ];
   assert.deepEqual(fitImages(messages, 150), { messages, kept: 150, removed: 0, pruned: [], reason: null }, 'within it: the same messages');
@@ -153,7 +153,7 @@ test('pictures stay unchanged within the budget; a batch is removed when it over
   assert.equal(fitted[2].content[1].type, 'text', 'clear a batch, not just enough to fit this one request');
   assert.match(fitted[0].content[1].text, /^\[A picture was left out of this request/, 'the oldest left out');
   const tighter = fitImages(messages, 100).messages;
-  assert.equal(tighter[2].content[1].text, '[A picture (.film/look/00.03.png) was left out of this request to keep it small. Read it again to see it.]');
+  assert.equal(tighter[2].content[1].text, '[A picture (.openfilm/look/00.03.png) was left out of this request to keep it small. Read it again to see it.]');
   assert.equal(messages[2].content[1].type, 'image', 'the conversation itself is left as it was');
   assert.equal(tighter[4].content[0].type, 'image', 'keep the newest picture when it fits, even above the half-budget target');
 });

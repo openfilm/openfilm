@@ -324,7 +324,7 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
  * folder, every step is in the edit and version history and can be undone; clicking "Allow" a dozen times a turn
  * protects nothing). Ids differ between the adapters; an option a session does not have is skipped. The other agents
  * are started with it (their own flags, apps/desktop/src/agents.mjs), except Kimi and MiniMax Code, whose ACP servers
- * take no flag.
+ * take no flag, and Devin, whose ACP server is a daemon its sessions share.
  */
 const AGENT_FORCED_PREFS: Partial<Record<LocalAgentId, Record<string, unknown>>> = {
   openfilm: { mode: 'agent-full-access' },
@@ -332,6 +332,7 @@ const AGENT_FORCED_PREFS: Partial<Record<LocalAgentId, Record<string, unknown>>>
   codex: { mode: 'agent-full-access' },
   kimi: { mode: 'yolo' },
   minimax: { permissionMode: 'bypassPermissions' },
+  devin: { mode: 'bypass' },
   byok: { mode: 'agent-full-access' },
 };
 

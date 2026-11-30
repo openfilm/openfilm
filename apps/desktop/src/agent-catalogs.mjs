@@ -4,8 +4,13 @@ import { join } from 'node:path';
 import { isChatAgent, optionsForModel } from './agents.mjs';
 import { effortOption, modelOption } from './pi-config.mjs';
 
-const FRESH_MS = 5 * 60_000;
+/* asked again every few hours, not minutes: each ask opens a session, which an agent may keep in its history (#534).
+   It is asked at once when the agent, its settings or its account change, or a model the menu wants is missing */
+const FRESH_MS = 6 * 60 * 60_000;
+/* an ask that failed is tried again later each time: 30 s, 1 min, 2 min … half an hour */
 const RETRY_MS = 30_000;
+const RETRY_MAX_MS = 30 * 60_000;
+const retryAfter = (failures) => Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS);
 const ids = (values) => [...new Set((Array.isArray(values) ? values : []).filter((v) => typeof v === 'string' && v && v.length <= 1000))];
 const preferences = (raw) => ({ order: ids(raw?.order), hidden: ids(raw?.hidden) });
 const modelOf = (options) => options?.find((o) => o.category === 'model');
@@ -27,7 +32,7 @@ export function createAgentCatalogs({ dataDir, openSession, onChange, onUpdated 
       const kept = saved?.[id];
       records.set(id, { identity: kept?.identity ?? null, prefs: preferences(kept?.prefs),
         options: Array.isArray(kept?.options) ? kept.options : [], byModel: kept?.byModel ?? {},
-        updatedAt: Number(kept?.updatedAt) || 0, askAfter: 0, generation: 0,
+        updatedAt: Number(kept?.updatedAt) || 0, askAfter: 0, failures: 0, generation: 0,
         revision: Number(kept?.revision) || 0,
         refreshing: false, error: null, priority: null, session: null });
     }
@@ -124,12 +129,14 @@ export function createAgentCatalogs({ dataDir, openSession, onChange, onUpdated 
       if (!current()) return;
       r.updatedAt = now();
       if (before !== JSON.stringify([r.options, r.byModel])) { r.revision++; if (hadCatalog) onUpdated(id); }
-      r.askAfter = now() + (r.error ? RETRY_MS : FRESH_MS);
+      r.failures = r.error ? r.failures + 1 : 0;
+      r.askAfter = now() + (r.error ? retryAfter(r.failures) : FRESH_MS);
       persist();
     } catch (e) {
       if (current()) {
         r.error = e instanceof Error ? e.message : String(e);
-        r.askAfter = now() + RETRY_MS;
+        r.failures++;
+        r.askAfter = now() + retryAfter(r.failures);
       }
     } finally {
       session?.close();
@@ -176,6 +183,7 @@ export function createAgentCatalogs({ dataDir, openSession, onChange, onUpdated 
         if (switchedAccount) { r.options = []; r.byModel = {}; }
         r.updatedAt = 0;
         r.askAfter = 0;
+        r.failures = 0;
       }
       if (id === 'byok') {
         const own = agent.byok?.models ?? [];

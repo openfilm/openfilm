@@ -12,14 +12,11 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { FILM_FILE } from './film-doc.mjs';
+import { projectAround } from './project-folder.mjs';
 import { addSkills, asRun, folderSize, skillsNamed, holdsSkills, migrateMySkills, mySkillsDir, readSkill, removeSkill, skillText, skillUid, skillsIn, usableSkills, PROJECT_SKILLS } from './skills.mjs';
 
-/** The project around a folder (the nearest film.html above), or null. @param {string} from */
-export function projectAround(from) {
-  for (let up = resolve(from); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, FILM_FILE))) return up;
-  return null;
-}
+/** The project around a folder (src/project-folder.mjs: the nearest above that Studio has, or that holds a film), or null. */
+export { projectAround };
 
 const SOURCE = { project: 'this project', mine: 'yours', official: 'installed' };
 /** where one came from, for the list: OpenFilm's own, the community's (by whose it is), yours, or this project's */
@@ -96,13 +93,13 @@ const looked = (/** @type {import('./skills.mjs').Skill[]} */ found, /** @type {
  * @param {string} folder @param {{ mine?: string }} [opts]
  */
 export function previewFolder(folder, { mine = mySkillsDir() } = {}) {
-  /* a skill's SKILL.md stands for its folder */
-  const src = basename(folder) === 'SKILL.md' ? dirname(resolve(folder)) : resolve(folder);
+  /* a skill's SKILL.md, or a plugin's plugin.json, stands for its folder */
+  const src = basename(folder) === 'SKILL.md' || basename(folder) === 'plugin.json' ? dirname(resolve(folder)) : resolve(folder);
   const inside = relative(resolve(mine), src);
   if (!inside || (!inside.startsWith('..') && !isAbsolute(inside))) throw new Error('This folder is among your skills already.');
   let found = [];
   try { if (statSync(src).isDirectory()) found = skillsAt(src); } catch { /* not there */ }
-  if (!found.length) throw new Error(`There is no SKILL.md in ${folder}: it is not a skill.`);
+  if (!found.length) throw new Error(`There is no SKILL.md or plugin.json in ${folder}: it is not a skill or a plugin.`);
   return { folder: src, skills: looked(found, mine, { from: 'folder', address: src }) };
 }
 
@@ -186,6 +183,6 @@ export async function skillCommand(args, run, opts = {}) {
 
 /** A skill on GitHub or GitLab, fetched into a folder of `into` (src/../studio/server/fetch-repo.mjs). */
 async function fetchSkill(/** @type {string} */ url, /** @type {string} */ into) {
-  const { fetchFilm, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
-  return fetchFilm(parseRepoUrl(url), { library: into, skill: true });
+  const { fetchProject, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
+  return fetchProject(parseRepoUrl(url), { library: into, skill: true });
 }

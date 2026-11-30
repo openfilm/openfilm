@@ -19,8 +19,8 @@ test('the providers in order: the connected first, each part in the recommended 
   const all = [p('pexels', 'Pexels'), p('elevenlabs', 'ElevenLabs', 'file'), p('azure', 'Microsoft Azure'), p('brave', 'Brave Search', 'env'), p('openai', 'OpenAI'), p('google', 'Google'), p('openfilm', 'OpenFilm', 'file'), p('openrouter', 'OpenRouter'), p('groq', 'Groq')];
   const order = providerOrder(all);
   assert.deepEqual(order.connected.map((x) => x.id), ['openfilm', 'elevenlabs', 'brave']);
-  assert.deepEqual(order.recommended.map((x) => x.id), ['openai', 'google', 'azure', 'openrouter']);
-  assert.deepEqual(order.more.map((x) => x.id), ['groq', 'pexels']);
+  assert.deepEqual(order.recommended.map((x) => x.id), ['openai', 'google'], 'the third-party ones that come with OpenFilm');
+  assert.deepEqual(order.more.map((x) => x.id), ['groq', 'azure', 'openrouter', 'pexels']);
 });
 
 test("an Azure service's region and key go to the server as <region>:<key>, once the region is one", () => {

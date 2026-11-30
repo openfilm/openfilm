@@ -1,12 +1,13 @@
 /**
- * The Projects popover (the top bar's Projects button; with the app's tabs, their `+`, and the window with no tab open):
- * a large centered dialog to switch project, start one, open a folder, get a film from GitHub, rename, delete, or
- * file projects in folders of the list; or, with "Examples" picked in the project header, to start from an example
- * (ExamplesGallery). Its projects are ProjectsView; this file holds the data and actions.
+ * The projects: Studio in a browser's projects window (its top bar's project name, and `/` with no project), a large
+ * centered dialog to switch project, start one, open a folder, get a film from GitHub, rename, delete, or file projects
+ * in folders of the list. Its projects are ProjectsView; this file holds the data and actions.
  *
- * Studio's projects are folders on disk: deleting one moves its folder to the system's Trash. One whose folder or film
- * file is gone (`missing`) cannot be opened; it can be located (the folder it is in now) or taken off the list,
- * preserving any remaining files.
+ * In the desktop app it is the sidebar's Projects page (`embedded`), the projects alone; the example films are the
+ * Community's (where each has its page), so the page's New menu and its empty state lead there.
+ *
+ * Studio's projects are folders on disk. Deleting one moves its folder to the Recycle Bin. Removing it from the list
+ * keeps the folder. One whose folder or film file is gone (`missing`) can be located or removed from the list.
  *
  * A folder is picked with the app's own dialog where there is an app (lib/host.ts `folders`), else with Studio's
  * folder browser; one without a film is opened only once the person agrees to start a film in it.
@@ -18,42 +19,67 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, X } from 'lucide-react';
-import { api, ApiError, LIBRARY_EVENT } from '@/api';
+import { api, ApiError, LIBRARY_EVENT, type Project } from '@/api';
 import { recycleRefusalOf, recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
 import { useT } from '@/i18n';
 import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder } from '@/lib/project-folders';
 import { stillThere } from '@/lib/project-delete';
 import { studioHost } from '@/lib/host';
-import { SourceError, sourcesApi, type Example } from '@/lib/project-sources';
-import { LIST_WAIT_MS, within } from '@/lib/projects-page';
-import { readLastSubtitleStyle } from '@/lib/subtitles';
+import { SourceError, sourcesApi } from '@/lib/project-sources';
+import { LIST_WAIT_MS, onProjectCoverChange, posterUrl, within } from '@/lib/projects-page';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProjectsView, type LibraryProject } from './ProjectsView';
 import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
-import { ExamplesGallery, type ExamplePart } from './ExamplesGallery';
-import { ProjectCoverContext, posterUrl, useProjectCover } from './ProjectCover';
 import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
 import resourceStyles from './ProjectsView.module.css';
 import { RecycleBinView } from './RecycleBinView';
 import { ProjectsSidebar } from './ProjectsSidebar';
+import { SidePageBar, SidePageFrame, SidePageHead } from './SidePage';
+import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
 import { openOn } from '@/lib/workbench-start';
-import { readResourceView, RESOURCE_VIEW_KEY } from '@/lib/resource-center';
+import { sideHistory } from '@/lib/side-history';
+import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
+
+/** The desktop projects page's own way of showing them (its covers medium until the person picks another). */
+const PROJECTS_PAGE_VIEW_KEY = 'openfilm.projects-page.view';
+function readProjectsPageView(): ResourceView {
+  try {
+    const kept = localStorage.getItem(PROJECTS_PAGE_VIEW_KEY);
+    return kept === 'small' || kept === 'medium' || kept === 'large' || kept === 'list' ? kept : 'medium';
+  } catch { return 'medium'; }
+}
 
 
-/* each card's picture: its own cover, else the film's middle frame, drawn by Studio (cached until film.html changes);
-   none for a project whose folder is gone (its card shows its color) */
+/* Each card shows the editor's confirmed cover, or its own color when none is set. */
 const posterOf = (p: LibraryProject) => (p.missing ? undefined : posterUrl(p));
+
+/*
+ * The list as last read, kept on this computer (every tab's page, and the next launch, reads it): the projects show at
+ * once, as a local app's do, and are read afresh under it (a project gone or added since shows a moment later).
+ */
+const LIST_KEY = 'openfilm.projects.list';
+function keptList(): { projects: Project[]; folders: ProjectFolder[] } | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LIST_KEY) ?? 'null') as { projects?: unknown; folders?: unknown } | null;
+    return kept && Array.isArray(kept.projects) && Array.isArray(kept.folders) ? { projects: kept.projects as Project[], folders: kept.folders as ProjectFolder[] } : null;
+  } catch { return null; }
+}
+function keepList(projects: Project[], folders: ProjectFolder[]): void {
+  try { localStorage.setItem(LIST_KEY, JSON.stringify({ projects, folders })); } catch { /* full or private: read each time */ }
+}
 
 function useProjectLibrary(open: boolean) {
   const t = useT();
-  const [projects, setProjects] = React.useState<LibraryProject[]>([]);
-  const [folders, setFolders] = React.useState<ProjectFolder[]>([]);
-  const [loaded, setLoaded] = React.useState(false);
+  const [kept] = React.useState(keptList);
+  const [projects, setProjects] = React.useState<LibraryProject[]>(() => (kept?.projects ?? []).map((p) => ({ ...p, poster: posterOf(p) })));
+  const [folders, setFolders] = React.useState<ProjectFolder[]>(() => kept?.folders ?? []);
+  const [loaded, setLoaded] = React.useState(Boolean(kept));
   /** the list could not be read (Studio refused, or did not answer in time): said, with a way to try again */
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [tries, setTries] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
+  const listRevision = React.useRef(0);
   const errorTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => () => { if (errorTimer.current) clearTimeout(errorTimer.current); }, []);
 
@@ -63,53 +89,50 @@ function useProjectLibrary(open: boolean) {
     errorTimer.current = setTimeout(() => setError(null), 4000);
   }, []);
 
-  /* Read on open and when coming back to it (focus, shown again), as returning from Finder. External changes need no
-     app restart, and a slow refresh never overlaps the next one or hides the list already shown. Opening a card
-     checks that project again (openListed). */
+  /* Read on open, on returning to the page, and when the editor saves a cover. */
   React.useEffect(() => {
     if (!open) return undefined;
     let alive = true;
     let loading = false;
+    let queued = false;
     setLoadFailed(false);
     const refresh = () => {
-      if (!alive || loading) return;
+      if (!alive) return;
+      if (loading) { queued = true; return; }
+      queued = false;
       loading = true;
+      const revision = listRevision.current;
       void Promise.all([within(api.projects(), LIST_WAIT_MS), within(folderApi.list(), LIST_WAIT_MS)]).then(
         ([list, folderList]) => {
-          if (!alive) return;
-          setProjects(list.map((p) => ({ ...p, poster: posterOf(p) })));
+          if (!alive || queued) return;
+          keepList(list, folderList);
+          if (revision === listRevision.current) setProjects(list.map((p) => ({ ...p, poster: posterOf(p) })));
           setFolders(folderList);
           setLoaded(true);
           setLoadFailed(false);
         },
-        () => { if (alive) setLoadFailed(true); },
-      ).finally(() => { loading = false; });
+        () => { if (alive && !queued) setLoadFailed(true); },
+      ).finally(() => { loading = false; if (queued) refresh(); });
     };
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
+    const stop = onProjectCoverChange(refresh);
     window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
-    return () => { alive = false; window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
+    return () => { alive = false; stop(); window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
   }, [open, tries]);
   const retryLoad = React.useCallback(() => setTries((n) => n + 1), []);
 
   const reloadFolders = React.useCallback(() => {
+    const revision = listRevision.current;
     void folderApi.list().then(setFolders, () => {});
     /* a card keeps the picture it shows, unless its cover changed meanwhile (from the editor, or another window) */
-    void api.projects().then((list) => setProjects((cur) => list.map((p) => {
-      const shown = cur.find((c) => c.id === p.id);
-      return { ...p, poster: shown && shown.cover === p.cover ? shown.poster ?? posterOf(p) : posterOf(p) };
-    })), () => {});
+    void api.projects().then((list) => {
+      if (revision !== listRevision.current) return;
+      setProjects(list.map((p) => ({ ...p, poster: posterOf(p) })));
+    }, () => {});
   }, []);
 
-  /** A project's cover set or taken off (null): its card asks for its picture again. */
-  const coverChanged = React.useCallback((id: string, cover: number | null) => {
-    setProjects((list) => list.map((p) => {
-      if (p.id !== id) return p;
-      const next = { ...p, cover: cover ?? undefined };
-      return { ...next, poster: posterOf(next) };
-    }));
-  }, []);
   /* the library moved (Settings): its projects, where they are now */
   React.useEffect(() => {
     if (!open) return undefined;
@@ -132,6 +155,16 @@ function useProjectLibrary(open: boolean) {
   /** What to say when an agent is working in `n` of the projects asked to be deleted (`of` of them). */
   const agentRunning = (n: number, of: number) => (n === 1 && of === 1 ? t('projects.agentRunningDelete') : t('projects.agentRunningDeleteMany').replace('{n}', String(n)));
 
+  async function removeFromList(ids: string[]) {
+    const results = await Promise.allSettled(ids.map((id) => api.unlistProject(id)));
+    const removed = new Set(ids.filter((_, index) => results[index]?.status === 'fulfilled'));
+    if (removed.size) {
+      listRevision.current++;
+      setProjects((list) => list.filter((p) => !removed.has(p.id)));
+    }
+    if (removed.size < ids.length) flash(t('projects.removeFromListFailed'));
+  }
+
   /** Delete projects (their folders go to the Trash), optimistically; the ones that fail come back. Returns the ids deleted. */
   async function deleteProjects(ids: string[]): Promise<Set<string>> {
     const before = projects;
@@ -140,7 +173,7 @@ function useProjectLibrary(open: boolean) {
     /* null: deleted; else why not ('agent-running': an agent started in it since the list was read) */
     /* `lost`: no answer came (the request was cut off, as when the page showing one of them leaves it) */
     /* `kept` (Windows): the Recycle Bin would not take its folder, so it stays where it is, and the person hears why */
-    const results = await Promise.all(ids.map((id) => api.forget(id).then(() => null, (e: unknown) => ({
+    const results = await Promise.all(ids.map((id) => api.deleteProject(id).then(() => null, (e: unknown) => ({
       id, working: e instanceof ApiError && e.body.code === 'agent-running', lost: !(e instanceof ApiError),
       kept: e instanceof ApiError ? recycleRefusalOf(e.body) : null,
     }))));
@@ -230,11 +263,11 @@ function useProjectLibrary(open: boolean) {
     }
   }
 
-  return { projects, folders, loaded, loadFailed, retryLoad, error, flash, reload: reloadFolders, agentRunning, workingIn, deleteProjects, renameProject, createFolder, renameFolder, moveFolder, moveProject, deleteFolder, coverChanged };
+  return { projects, folders, loaded, loadFailed, retryLoad, error, flash, reload: reloadFolders, agentRunning, workingIn, removeFromList, deleteProjects, renameProject, createFolder, renameFolder, moveFolder, moveProject, deleteFolder };
 }
 
-/** The resource center's project, asset-library, and example views, picked in its sidebar. */
-export type LauncherView = 'projects' | 'examples' | 'recycle';
+/** The projects, or OpenFilm's recycle bin (the projects' toolbar opens it). */
+export type LauncherView = 'projects' | 'recycle';
 
 /** How long the projects window waits for the tab it opened to cover it before it closes anyway. */
 const COVER_WAIT_MS = 4000;
@@ -246,9 +279,9 @@ export function ProjectsPopover({
   onOpen,
   onCurrentRemoved,
   onClose,
-  examples,
-  onUseCanvas,
+  embedded = false,
 }: {
+  embedded?: boolean;
   open: boolean;
   /** The project open in the editor ("" when none: Studio has no project to show, and this window is all there is). */
   currentProjectId: string;
@@ -261,31 +294,39 @@ export function ProjectsPopover({
   onCurrentRemoved: () => void;
   /** Missing: the window cannot be closed (there is no project behind it). */
   onClose?: () => void;
-  /** open on the examples (the app's chat asked for them), and on this one's page */
-  examples?: { example?: string };
-  /** over a film: an example's canvas laid down on its own */
-  onUseCanvas?: (example: Example) => void;
 }) {
   const t = useT();
   const lib = useProjectLibrary(open);
-  const { flash } = lib;
-  const cover = useProjectCover(lib.coverChanged, React.useCallback(() => flash(t('projects.coverFailed')), [flash, t]));
-  /* each time it opens: the projects (the examples are a project tab away), or the examples when asked for */
+  /* each time it opens: the projects */
   const [view, setView] = React.useState<LauncherView>('projects');
   React.useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || embedded) return;
     const previous = document.activeElement as HTMLElement | null;
     return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
-  }, [open]);
-  const [display, setDisplay] = React.useState(readResourceView);
+  }, [open, embedded]);
+  /* how the projects are shown: the desktop page keeps its own, medium covers until the person picks another */
+  const viewKey = embedded ? PROJECTS_PAGE_VIEW_KEY : RESOURCE_VIEW_KEY;
+  const [display, setDisplay] = React.useState<ResourceView>(() => (embedded ? readProjectsPageView() : readResourceView()));
   const [projectNavigation, setProjectNavigation] = React.useState({ folderId: null as string | null, seq: 0 });
   const navigateProjects = (folderId: string | null = null) => { setProjectNavigation(old => ({ folderId, seq: old.seq + 1 })); setView('projects'); };
+  /* the folder looked at (told by the projects), for the sidebar pages' one history */
+  const [folderShown, setFolderShown] = React.useState<string | null>(null);
   React.useLayoutEffect(() => {
     if (!open) return;
-    if (examples) { setView('examples'); return; }
-    navigateProjects(null);
-  }, [open, Boolean(examples), examples?.example]);
-  React.useEffect(() => { try { localStorage.setItem(RESOURCE_VIEW_KEY, display); } catch { /* private window */ } }, [display]);
+    /* opened by Back or Forward: where it was then */
+    const back = embedded ? sideHistory.pending('projects') : null;
+    navigateProjects(back?.folder ?? null);
+    if (back?.bin) setView('recycle');
+  }, [open]);
+  React.useEffect(() => {
+    if (open && embedded) sideHistory.here({ page: 'projects', folder: view === 'recycle' ? null : folderShown, bin: view === 'recycle' });
+  }, [open, embedded, view, folderShown]);
+  React.useEffect(() => (open && embedded ? sideHistory.register('projects', (spot) => {
+    if (spot.page !== 'projects') return;
+    navigateProjects(spot.folder);
+    if (spot.bin) setView('recycle');
+  }) : undefined), [open, embedded]);
+  React.useEffect(() => { try { localStorage.setItem(viewKey, display); } catch { /* private window */ } }, [display, viewKey]);
   const [pendingDelete, setPendingDelete] = React.useState<string[] | null>(null);
   const [pendingFolder, setPendingFolder] = React.useState<ProjectFolder | null>(null);
   const [pendingBatch, setPendingBatch] = React.useState<{ projectIds: string[]; folders: ProjectFolder[] } | null>(null);
@@ -297,14 +338,15 @@ export function ProjectsPopover({
   const close = React.useCallback(() => onClose?.(), [onClose]);
 
   React.useEffect(() => {
-    if (!open) return undefined;
+    if (!open || embedded) return undefined;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !pendingDelete && !pendingFolder && !pendingBatch && !askStart) close(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, close, pendingDelete, pendingFolder, pendingBatch, askStart]);
+  }, [open, embedded, close, pendingDelete, pendingFolder, pendingBatch, askStart]);
 
   const go = (projectId: string, kind: 'creating' | 'opening') => {
     /* the project already open: nowhere to go, and an "Opening" that would never end */
+    if (embedded) { setBusy(null); onOpen(projectId); return; }
     if (projectId === currentProjectId) { close(); return; }
     /* with tabs it opens in its own tab, not this page: this window stays until that tab covers it (closed first, the
        page behind would show for a moment), then it is done here; a few seconds at most */
@@ -324,14 +366,14 @@ export function ProjectsPopover({
 
   /** The card may have gone since the last refresh: check before opening a tab or entering the editor. */
   async function openListed(project: LibraryProject) {
-    if (project.missing) { lib.flash(t(project.missingReason === 'film' ? 'projects.missingFilmOpen' : 'projects.missingOpen')); return; }
+    if (project.missing) { lib.flash(t('projects.missingOpen')); return; }
     setBusy('opening');
     try {
       const { project: current } = await within(api.opened(project.id), LIST_WAIT_MS);
       if (current.missing) {
         setBusy(null);
         lib.retryLoad();
-        lib.flash(t(current.missingReason === 'film' ? 'projects.missingFilmOpen' : 'projects.missingOpen'));
+        lib.flash(t('projects.missingOpen'));
         return;
       }
       go(project.id, 'opening');
@@ -339,7 +381,7 @@ export function ProjectsPopover({
       setBusy(null);
       lib.retryLoad();
       lib.flash(e instanceof ApiError && (e.status === 404 || e.status === 410)
-        ? t(e.body.code === 'missing-film' ? 'projects.missingFilmOpen' : 'projects.missingOpen')
+        ? t('projects.missingOpen')
         : t('projects.openFolderFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
     }
   }
@@ -362,10 +404,10 @@ export function ProjectsPopover({
    * A new project in `folderId` (null: the top level), named as Studio names it (Untitled, Untitled 2…), opened at once:
    * it is renamed later. `workbench`: the one it opens on.
    */
-  async function newProject(folderId: string | null, workbench?: 'edit' | 'canvas') {
+  async function newProject(folderId: string | null, workbench?: string) {
     setBusy('creating');
     try {
-      const project = await newProjectIn(folderId, { create: () => api.newProject(t('project.untitled'), readLastSubtitleStyle() ?? undefined), move: folderApi.move });
+      const project = await newProjectIn(folderId, { create: () => api.newProject(t('project.untitled')), move: folderApi.move });
       if (workbench) openOn(project.id, workbench);
       go(project.id, 'creating');
     } catch {
@@ -406,8 +448,8 @@ export function ProjectsPopover({
   }
 
   /**
-   * A folder picked: opened when it holds a film; one without is asked about first (`start`: the person already chose
-   * to start a film there). Throws what to say.
+   * A folder picked: opened when it is a project already (src/project-folder.mjs); one that is not is asked about first
+   * (`start`: the person already chose to make it one). Throws what to say.
    */
   async function openPicked(folder: string, start: boolean) {
     let project: { id: string };
@@ -416,7 +458,7 @@ export function ProjectsPopover({
       project = start ? await api.openFolder(folder) : await sourcesApi.openExisting(folder);
     } catch (e) {
       setBusy(null);
-      if (e instanceof SourceError && e.code === 'no-film') { setAskStart(folder); return; }
+      if (e instanceof SourceError && e.code === 'not-project') { setAskStart(folder); return; }
       if (e instanceof SourceError && e.code === 'not-found') throw new Error(t('projects.browse.error.notFound'));
       throw e;
     }
@@ -440,7 +482,7 @@ export function ProjectsPopover({
     try {
       await sourcesApi.locate(project.id, folder);
     } catch (e) {
-      if (e instanceof SourceError && e.code === 'no-film') throw new Error(t('projects.locateNoFilm'));
+      if (e instanceof SourceError && e.code === 'not-project') throw new Error(t('projects.locateNotProject'));
       throw e;
     }
     setBrowser(null);
@@ -475,71 +517,47 @@ export function ProjectsPopover({
   /* what deleting it takes: its projects and those of the folders inside it */
   const folderHeld = pendingFolder ? (folderCounts(lib.projects, lib.folders)[pendingFolder.id] ?? 0) : 0;
 
-  /* the examples in the project tab (alone while the projects have not been read) */
-  const gallery = (
-    <ExamplesGallery
-      key={examples?.example ?? ''}
-      heading={null}
-      embedded
-      {...(examples?.example ? { initial: examples.example } : {})}
-      onStart={(example) => setGithub({ url: example.url, start: true, title: example.title })}
-      /* over a film: the example pointed at in its chat, for the agent to follow (as the Community does) */
-      {...(currentProjectId && studioHost?.refer ? { onReference: (example: Example, part: ExamplePart) => {
-        void sourcesApi.exampleFolder(example.id).catch(() => {});
-        studioHost?.refer?.({
-          kind: 'example', id: example.id, title: example.title, url: example.url, ...(example.description ? { description: example.description } : {}),
-          ...(part ? { start: part.from, end: part.to, ...(part.segment ? { segment: part.segment } : {}) } : {}),
-        });
-        onClose?.();
-      } } : {})}
-      {...(currentProjectId && onUseCanvas ? { onUseCanvas } : {})}
-      /* over a film: how it was made, asked in its chat */
-      {...(currentProjectId && studioHost?.ask ? { onExplain: (example: Example, canvas: boolean) => {
-        void sourcesApi.exampleFolder(example.id).catch(() => {});
-        studioHost?.ask?.({
-          text: t(canvas ? 'gallery.explainAskCanvas' : 'gallery.explainAsk'),
-          refs: [{ kind: 'example', id: example.id, title: example.title, url: example.url, ...(example.description ? { description: example.description } : {}), ...(canvas ? { canvas: true } : {}) }],
-        });
-        onClose?.();
-      } } : {})}
-    />
+  /* in the desktop sidebar's page: the page's frame (components/SidePage), whose bar the projects draw (ProjectsView);
+     the ways to start are New's menu at the bar's end, and the cards of the empty page (ProjectStarts) */
+  const framed = (node: React.ReactNode) => !embedded ? node : (
+    <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
   );
+  const ways: ProjectStartWays = {
+    busy: busy !== null, onNew: () => void newProject(null), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
+  };
 
   const content = (
     <>
-      <div className="fixed inset-0 z-[10040] bg-black/60" onMouseDown={close} />
+      {!embedded && <div className="fixed inset-0 z-[10040] bg-black/60" onMouseDown={close} />}
       <div
-        role="dialog"
+        role={embedded ? 'region' : 'dialog'}
         aria-label={t('resourceCenter.title')}
-        aria-modal="true"
-        className={`${resourceStyles.dialog} fixed left-1/2 top-1/2 z-[10050] flex ${LARGE_DIALOG_SIZE} -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden ${LARGE_DIALOG_SURFACE}`}
+        aria-modal={embedded ? undefined : true}
+        className={embedded ? 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden' : `${resourceStyles.dialog} fixed left-1/2 top-1/2 z-[10050] flex ${LARGE_DIALOG_SIZE} -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden ${LARGE_DIALOG_SURFACE}`}
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {cover.picker}
-          <div className={resourceStyles.resourceFrame}>
-            <ProjectsSidebar
-              place={view === 'recycle' ? 'projects' : view}
-              onPlace={(place) => (place === 'projects' ? navigateProjects(null) : setView(place))}
+          {framed(<div className={resourceStyles.resourceFrame}>
+            {!embedded && <ProjectsSidebar
+              onPlace={() => navigateProjects(null)}
               onStart={(workbench) => void newProject(null, workbench)}
               starting={busy !== null}
-            />
+            />}
             <div className={resourceStyles.resourceContent}>
           {/* OpenFilm's recycle bin (the projects' toolbar opens it): back to the projects from it */}
           {view === 'recycle' ? <RecycleBinView onBack={() => setView('projects')} onClose={onClose} onRestored={lib.retryLoad} /> : (
             <>
               {/* the place's name and the way out of the window */}
-              <header className={sideStyles.pageHead}>
-                <h2>{t(view === 'examples' ? 'projects.sideExamples' : 'projects.sideProjects')}</h2>
+              {!embedded && <header className={sideStyles.pageHead}>
+                <h2>{t('projects.sideProjects')}</h2>
                 <span className={sideStyles.pageTools}>
                   {onClose ? <button type="button" className={sideStyles.pageClose} aria-label={t('project.close')} onClick={onClose}><X size={17} /></button> : null}
                 </span>
-              </header>
-              {view === 'examples' ? gallery : null}
+              </header>}
               {lib.loaded ? (
-            <ProjectCoverContext.Provider value={cover.actions}>
               <ProjectsView
+                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
                 shown={view === 'projects'}
                 onBin={() => setView('recycle')}
                   display={display} onDisplay={setDisplay} navigation={projectNavigation}
@@ -553,6 +571,7 @@ export function ProjectsPopover({
                 onOpen={(project) => { void openListed(project); }}
                 onRename={(projectId, name) => void lib.renameProject(projectId, name)}
                 onDuplicate={(project) => void duplicateProject(project)}
+                onRemoveFromList={(ids) => void lib.removeFromList(ids)}
                 /* an agent working in one: said at once, before asking (the server refuses it too) */
                 onDelete={(ids) => void lib.workingIn(ids).then((working) => {
                   if (working) lib.flash(lib.agentRunning(working, ids.length));
@@ -581,8 +600,13 @@ export function ProjectsPopover({
                 onMoveToFolder={lib.moveProject}
                 onMoveFolder={lib.moveFolder}
               />
-              </ProjectCoverContext.Provider>
-              ) : view !== 'projects' ? null : lib.loadFailed ? (
+              ) : view !== 'projects' ? null : <>{embedded ? (
+                /* the page's head while the projects are read (they draw it once they are) */
+<>
+                  <SidePageBar><nav className="side-page-way"><span aria-current="page">{t('projects.sideProjects')}</span></nav></SidePageBar>
+                  <SidePageHead title={<span>{t('projects.sideProjects')}</span>} note={t('desktopNavigation.projectsNote')} />
+                </>
+              ) : null}{lib.loadFailed ? (
                 <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[var(--text-muted)]">
                   {t('projects.loadFailed')}
                   <button
@@ -597,11 +621,11 @@ export function ProjectsPopover({
                 <div className="flex flex-1 items-center justify-center text-[var(--text-muted)]">
                   <Loader2 size={18} className="animate-spin" />
                 </div>
-              )}
+              )}</>}
             </>
           )}
             </div>
-          </div>
+          </div>)}
         </div>
         {busy ? (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-[var(--bg-panel)]/70">
@@ -655,9 +679,9 @@ export function ProjectsPopover({
       ) : null}
       <ConfirmDialog
         open={!!askStart}
-        title={t('projects.startFilmTitle')}
-        description={t('projects.startFilmDesc').replace('{name}', (askStart ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '')}
-        confirmLabel={t('projects.startFilm')}
+        title={t('projects.makeProjectTitle')}
+        description={t('projects.makeProjectDesc').replace('{name}', (askStart ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '')}
+        confirmLabel={t('projects.makeProject')}
         cancelLabel={t('confirm.cancel')}
         onCancel={() => setAskStart(null)}
         onConfirm={() => {
@@ -708,5 +732,5 @@ export function ProjectsPopover({
       />
     </>
   );
-  return createPortal(content, document.body);
+  return embedded ? content : createPortal(content, document.body);
 }

@@ -1,0 +1,17 @@
+{
+  "name": "@openfilm/dashscope",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 *.test.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "openfilm": "workspace:*",
+    "typescript": "^5.9.3"
+  }
+}

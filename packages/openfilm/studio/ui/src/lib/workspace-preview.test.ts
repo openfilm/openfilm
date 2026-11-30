@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {workspacePreviewFrames,dockedSizes,type BlockRoom,type BlockSizer} from './workspace-preview.ts';
 import {arrangementSpecs} from './blocks.ts';
 import {defaultWorkspace,type WorkspaceLayout} from './workspaces.ts';
-import {CANVAS,DEFAULT_WORKSPACE,DEFAULT_CANVAS_WORKSPACE,EDIT} from './test-arrangements.ts';
+import {defaultDockTree} from './workspace-dock.ts';
+import {CANVAS,DEFAULT_WORKSPACE,DEFAULT_CANVAS_WORKSPACE,EDIT} from './test-arrangements.fixture.ts';
 
 /* a sizer as the edit's: the timeline fitted (at most 45% of the column), the inspector left out of a narrow row while idle */
 const editLike=(fit:number,idle:boolean):BlockSizer=>(room,places)=>{
@@ -62,4 +63,16 @@ test('blocks of a workbench without a sizer are drawn as declared, within the ro
   assert.equal(panels['edit:viewer']!.left,301);
   assert.ok(panels.wheels!.top>panels['edit:viewer']!.top);
   assert.equal(dockedSizes(spec,layout,{width:400,height:700},null,()=>undefined,()=>'').scopes!.size,200,'a narrow row leaves the main block its room, not less than the block\'s smallest');
+});
+
+test('a rearranged workbench is drawn in the room the chat and the library leave, on either side',()=>{
+  const tree=defaultDockTree(DEFAULT_WORKSPACE,EDIT);
+  for(const chatSide of ['left','right'] as const){
+    const layout={...DEFAULT_WORKSPACE,tree,chatSide,libraryDock:chatSide,assets:true};
+    const out=frames(layout,{width:2000,height:1000},true,editLike(200,false));
+    const chat=out.chat!,library=out.library!;
+    assert.ok(chatSide==='left'?library.left>=chat.left+chat.width:library.left+library.width<=chat.left,'the library beside the chat');
+    for(const key of ['viewer','timeline','inspector'] as const){const r=out[key]!;
+      assert.ok(chatSide==='left'?r.left>=library.left+library.width:r.left+r.width<=library.left,`${key} beside the page's panels`);}
+  }
 });

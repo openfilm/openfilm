@@ -17,14 +17,13 @@ export function conversationAgentOverrides(session: ProjectSessionItem | undefin
 
 /**
  * The agent a conversation goes on with: the one it `used` while that one is switched on and ready (or still being
- * checked or signing in, as just after a restart), else `fallback`, the one picked last. `was`: the one it used, when
- * it cannot go on with it.
+ * checked or signing in, as just after a restart), else `fallback`, the one picked last.
  */
-export function conversationAgent(used: LocalAgentId | undefined, roster: RosterAgent[] | null, fallback: LocalAgentId): { agent: LocalAgentId; was: LocalAgentId | null } {
-  if (!used) return { agent: fallback, was: null };
+export function conversationAgent(used: LocalAgentId | undefined, roster: RosterAgent[] | null, fallback: LocalAgentId): LocalAgentId {
+  if (!used) return fallback;
   const it = roster?.find((a) => a.id === used);
-  if (!roster || (it?.shown && (it.status === 'ready' || it.status === 'checking' || it.status === 'waiting'))) return { agent: used, was: null };
-  return { agent: fallback, was: fallback === used ? null : used };
+  if (!roster || (it?.shown && (it.status === 'ready' || it.status === 'checking' || it.status === 'waiting'))) return used;
+  return fallback;
 }
 
 /**

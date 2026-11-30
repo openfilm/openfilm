@@ -325,8 +325,20 @@
   box-shadow: 0 1px 4px #00000014;
   margin-bottom: 10px;
 }
-.folderCover {
-  background: transparent;
+.folderArtwork {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: linear-gradient(145deg, color-mix(in srgb, #87a2cf 14%, var(--bg-panel)), var(--bg-panel));
+  color: color-mix(in srgb, #87a2cf 42%, var(--text-muted));
+}
+.folderArtwork[data-drop-target] { color: var(--accent); }
+.folderArtwork svg {
+  width: min(28%, 64px);
+  height: auto;
+  fill: color-mix(in srgb, currentColor 9%, transparent);
 }
 .duration {
   position: absolute;
@@ -425,6 +437,7 @@
   background: var(--bg-field);
   margin-right: 5px;
 }
+.thumbnail .folderArtwork svg { width: 16px; }
 .status {
   display: flex;
   align-items: center;
@@ -501,10 +514,6 @@
   .toolbar {
     padding: 6px;
   }
-}
-
-.cut {
-  opacity: 0.45;
 }
 
 .dialog {
@@ -649,3 +658,40 @@
 .listBar ~ .list .listHeader { top: 56px; background: var(--dialog-main); }
 .listTools [data-resource-view] > span { display: none; }
 .listTools [data-resource-view] { height: 32px; padding-inline: 8px; gap: 2px; border-radius: 8px; }
+
+/* In the desktop sidebar's projects page (components/SidePage): its head and toolbar, then the list in the page's
+   column under them. Each project is its cover, with its name and when it was last opened under it, as a design
+   tool's file browser lists files: no box round it, the cover's edge lit when pointed at, the accent when picked. */
+/* a project whose folder is gone */
+.missingCover { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-faint); }
+:global([data-side-page-frame='projects']) .surface { scrollbar-gutter: auto; }
+:global([data-side-page-frame='projects']) .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--resource-tile, 180px) * 1.4)), 1fr));
+  gap: 28px 20px;
+  padding: 4px var(--page-x) 40px;
+}
+:global([data-side-page-frame='projects']) .card,
+:global([data-side-page-frame='projects']) .card:hover,
+:global([data-side-page-frame='projects']) .card[aria-selected='true'] { padding: 0; border: 0; border-radius: 10px; background: none; }
+:global([data-side-page-frame='projects']) .card .cover { aspect-ratio: 16 / 9; margin-bottom: 10px; border-radius: 10px; box-shadow: none; }
+:global([data-side-page-frame='projects']) .card .cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--frame-line);
+  pointer-events: none;
+  transition: box-shadow 120ms ease;
+}
+:global([data-side-page-frame='projects']) .card:hover .cover::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+:global([data-side-page-frame='projects']) .card[aria-selected='true'] .cover::after,
+:global([data-side-page-frame='projects']) .card:focus-visible .cover::after { box-shadow: inset 0 0 0 2px var(--accent); }
+:global([data-side-page-frame='projects']) .card:focus-visible { outline: none; }
+:global([data-side-page-frame='projects']) .card .name { gap: 4px; padding-inline: 2px; font-size: 13px; line-height: 20px; }
+:global([data-side-page-frame='projects']) .card .meta { margin-top: 1px; padding-inline: 2px; color: var(--text-muted); font-size: 12px; letter-spacing: 0; }
+:global([data-side-page-frame='projects']) .card .itemMenu { margin-right: -4px; }
+:global([data-side-page-frame='projects']) .card .duration { z-index: 2; right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(0, 0, 0, .6); font-size: 11px; font-weight: 500; backdrop-filter: blur(4px); }
+:global([data-side-page-frame='projects']) .list { padding: 4px var(--page-x) 32px; }
+:global([data-side-page-frame='projects']) .listHeader { background: var(--bg-panel); }
+:global([data-side-page-frame='projects']) .row[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent; }

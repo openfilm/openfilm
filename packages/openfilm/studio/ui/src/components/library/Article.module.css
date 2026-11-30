@@ -1,0 +1,117 @@
+/* A document of the Community as it is read (library/Article): set as an article is, in the window's own shades; the
+   pictures and the code carry the colour. Reading width about 68 characters; the contents beside it on wide windows. */
+
+.layout {
+  --reading-width: 700px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--reading-width)) minmax(0, 1fr);
+  align-items: start;
+}
+.layout:has(.aside) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--reading-width), calc(100% - 356px))) minmax(0, 1fr);
+  column-gap: 24px;
+}
+.main { grid-column: 2; min-width: 0; }
+.aside { grid-column: 3; position: sticky; top: 24px; display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: 208px; min-width: 0; }
+@container (max-width: 850px) {
+  .layout:has(.aside) { grid-template-columns: minmax(0, 1fr) minmax(0, var(--reading-width)) minmax(0, 1fr); column-gap: 0; }
+  .aside { display: none; }
+}
+
+/* the head of a document: what it is in a word (a film's notes), title, what it says, whose and how long */
+.kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12.5px; font-weight: 500; color: var(--text-muted); letter-spacing: .02em; }
+.series { font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); }
+.title { margin: 0; color: var(--text); font-size: 34px; font-weight: 650; line-height: 1.22; letter-spacing: -.015em; text-wrap: balance; word-break: keep-all; }
+.lede { margin: 14px 0 0; max-width: 62ch; color: var(--text-muted); font-size: 16.5px; line-height: 1.7; text-wrap: pretty; }
+.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 18px; color: var(--text-faint); font-size: 13px; }
+.byline .who { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 500; }
+.byline .who:hover { color: var(--accent); }
+.byline .dot { opacity: .6; }
+
+/* the picture at its top: the film it goes with playing, or its cover */
+.hero { position: relative; margin: 28px 0 8px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: #000; box-shadow: 0 0 0 1px var(--border), 0 18px 48px -24px rgb(0 0 0 / .55); }
+.hero video, .hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hero video { object-fit: contain; }
+
+/* the article itself */
+.body { max-width: 70ch; color: color-mix(in srgb, var(--text) 90%, transparent); font-size: 16px; line-height: 1.88; letter-spacing: .005em; font-feature-settings: "palt" 0; }
+.main .body { max-width: none; }
+.body > * + * { margin-top: 1.05em; }
+.body h2, .body h3, .body h4 { color: var(--text); scroll-margin-top: 24px; text-wrap: balance; word-break: keep-all; }
+.body h2 { margin-top: 2.4em; font-size: 23px; font-weight: 650; line-height: 1.4; letter-spacing: -.01em; }
+.body h3 { margin-top: 1.9em; font-size: 18.5px; font-weight: 600; line-height: 1.45; }
+.body h4 { margin-top: 1.6em; font-size: 16px; font-weight: 600; }
+.body h2 + *, .body h3 + *, .body h4 + * { margin-top: .6em; }
+.body p { margin-bottom: 0; text-wrap: pretty; }
+.body strong { color: var(--text); font-weight: 600; }
+.body em { font-style: normal; color: var(--text); background: linear-gradient(transparent 62%, color-mix(in srgb, var(--accent) 26%, transparent) 62%); }
+.body a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.body a:hover { border-bottom-color: var(--accent); }
+.body :not(pre) > code { padding: 1.5px 6px; border-radius: 5px; background: var(--bg-field); color: var(--text); font-family: var(--font-mono); font-size: .86em; white-space: nowrap; }
+.body ul, .body ol { padding-left: 1.35em; }
+.body li { padding-left: .25em; }
+.body li + li { margin-top: .42em; }
+.body ul > li::marker { color: var(--text-faint); }
+.body ol > li::marker { color: var(--text-faint); font-family: var(--font-mono); font-size: .88em; }
+.body hr { margin: 2.6em 0; border: 0; height: 1px; background: var(--border); }
+
+/* a quote is a note to the reader */
+.note { display: flex; gap: 12px; padding: 14px 18px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel)); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); color: var(--text); font-size: 15px; line-height: 1.75; }
+.note > svg { flex: none; margin-top: 4px; color: var(--accent); }
+
+/* a picture and what it shows */
+.figure { margin: 1.8em 0; }
+.figure img, .figure video { display: block; width: 100%; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.figure figcaption { margin-top: 10px; color: var(--text-faint); font-size: 13px; line-height: 1.5; text-align: center; }
+
+/* code: a panel of its own, its copy button in the corner */
+.code { position: relative; margin: 1.5em 0; border-radius: 12px; background: color-mix(in srgb, #000 30%, var(--bg-panel)); box-shadow: 0 0 0 1px var(--border); }
+.copy { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-panel); color: var(--text-faint); box-shadow: 0 0 0 1px var(--border); opacity: .75; transition: opacity .15s ease, color .15s ease; }
+.code:hover .copy, .copy:focus-visible { opacity: 1; }
+.copy:hover { color: var(--text); }
+.code pre { margin: 0; padding: 15px 52px 16px 18px; overflow-x: auto; color: #e6e1d9; font-family: var(--font-mono); font-size: 14px; line-height: 1.7; tab-size: 2; }
+.code pre code { font: inherit; }
+.tTag { color: #8fb8ff; } .tAttr { color: #c9b28a; } .tStr { color: #f0a17a; } .tCom { color: #7c8590; font-style: italic; }
+.tKw { color: #c79bff; } .tNum { color: #9ad8b0; } .tFn { color: #7fd0e0; } .tPunc { color: #a8a29a; }
+
+/* a table: thin rules, no boxes */
+.tableWrap { margin: 1.6em 0; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.6; }
+.table th { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--border-strong, var(--border)); color: var(--text-faint); font-size: 12.5px; font-weight: 500; text-align: left; letter-spacing: .02em; white-space: nowrap; }
+.table td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table tr:last-child td { border-bottom: 0; }
+.table td:first-child { color: var(--text); }
+
+/* the contents beside it */
+.tocHead { margin: 0 0 10px; color: var(--text-faint); font-size: 11.5px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+.toc { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--border); }
+.toc button { display: block; width: 100%; margin-left: -1px; padding: 5px 0 5px 14px; border-left: 1px solid transparent; color: var(--text-muted); font-size: 13px; line-height: 1.45; text-align: left; transition: color .15s, border-color .15s; }
+.toc button:hover { color: var(--text); }
+.toc .sub button { padding-left: 26px; font-size: 12.5px; }
+.toc .on button { border-left-color: var(--accent); color: var(--text); }
+
+/* a work's card beside a document: the film it goes with */
+.filmCard { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--bg-panel); box-shadow: 0 0 0 1px var(--border); }
+.filmCard img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px; background: var(--bg-field); }
+.filmCard strong { color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.4; }
+.filmCard span { color: var(--text-faint); font-size: 12px; }
+.primary { display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 10px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 13px; font-weight: 500; }
+.primary:hover { background: var(--primary-hover, var(--text)); }
+
+/* a document's end: who made it, with what */
+.made { margin-top: 3em; padding-top: 18px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 13px; line-height: 1.7; }
+
+.body ul { list-style: disc; }
+.body ol { list-style: decimal; }
+.body li > p { margin: 0; }
+.body li:has(> input[type='checkbox']) { list-style: none; }
+.body li > input[type='checkbox'] + p { display: inline; }
+.body li > ul, .body li > ol { margin: .4em 0; }
+.body li input[type='checkbox'] { margin-inline-end: .45em; accent-color: var(--accent); }
+.note > div { min-width: 0; }
+.note p:first-child { margin-top: 0; }
+.note p:last-child { margin-bottom: 0; }
+.body .inlineImage { display: inline; max-height: 1.6em; vertical-align: middle; }
+.figure video { max-height: 540px; object-fit: contain; }
+.figure audio { display: block; width: 100%; }
+.figure .mediaUnavailable { margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-muted); font-size: 13px; text-align: center; }

@@ -11,7 +11,7 @@
  * the folders above it; no SYSTEM.md; of skills only OpenFilm's (`skills`: their folder and names, agent-skills.mjs). Besides Pi's read, bash (PowerShell on Windows: pi-config.mjs agentTools), edit and write it has `ask`: questions for
  * the person, with options, shown in the chat as Claude Code's and Codex's are (an ACP form).
  *
- * A conversation's session is kept with the project it is about (chat-store.mjs: `.film/chat/agent/`), so it goes
+ * A conversation's session is kept with the project it is about (chat-store.mjs: `.openfilm/chat/agent/`), so it goes
  * where the project goes. Each prompt may name, in `_meta.openfilm`, the turn's log: each request to the model (its whole
  * context, as Pi sends it, and the answer) is written there (chat-store.mjs's `<turn>.model.jsonl`), only what is new
  * since the request before.

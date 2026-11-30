@@ -2,7 +2,7 @@
 /**
  * The room the person's projects take on disk, and the part of it that can be given back.
  *
- * A project's folder holds its work (film.html, its pages, assets/) and, hidden in `.film/`, what Studio keeps for
+ * A project's folder holds its work (film.html, its pages, assets/) and, hidden in `.openfilm/`, what Studio keeps for
  * it: versions, conversations and logs, and a cache. The cache is what can be made again from the work: frames and
  * waveforms for the timeline, lighter copies of heavy footage for the preview, copies a render seeks in, the parts of
  * a render, what `look` drew. It grows unseen (half an hour of footage can leave gigabytes of it), so Settings says
@@ -10,13 +10,18 @@
  * touched: not the work, not the versions, not what a conversation keeps to undo a turn (`turn-files`, in the cache
  * folder too).
  *
+ * The largest of it goes by itself: the copies of footage a render seeks in and the preview plays are kept for as long
+ * as they are used, and swept away once no one used them for a month, or their footage changed (sweepProjectCopies).
+ *
  * Media kept elsewhere and linked (src/media-links.mjs) takes no room in the project: a link is not followed.
  */
 import { lstat, readdir, rm, stat } from 'node:fs/promises';
 import { basename, join, relative, isAbsolute } from 'node:path';
-import { exportsRoot, libraryRoot, savedRoot, sharedHome, studioHomeDir } from '../../src/locations.mjs';
+import { libraryRoot, savedRoot, sharedHome, studioHomeDir } from '../../src/locations.mjs';
+import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
+import { sweepProxies } from './proxies.mjs';
 
 /** The cache's folders that hold only what can be made again. */
 const CLEARABLE = new Set(['audio', 'frames', 'look', 'pageframes', 'posters', 'preview', 'probe', 'render', 'seek', 'waves', 'proxies', 'playable', 'commits', 'export']);
@@ -86,6 +91,21 @@ export async function clearProjectCache(root, { busy = false, now = Date.now() }
   return Math.max(0, before - (await projectUsage(root)).clearable);
 }
 
+/**
+ * Sweep the copies of footage of every listed project that is there (src/cache-sweep.mjs): the copies a render seeks
+ * in (src/seekable.mjs sweepSeek) and the preview's proxies (proxies.mjs sweepProxies) that no one used for a month,
+ * and after a day those of footage changed since. A project is swept whether it is open or not: one not opened for
+ * months would keep its copies for good otherwise. Each folder once a day (`force`: now). Returns the bytes given back.
+ * @param {{ now?: number, force?: boolean }} [options]
+ */
+export async function sweepProjectCopies(options) {
+  let bytes = 0;
+  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+    bytes += (await sweepSeek(p.path, options)).bytes + (await sweepProxies(p.path, options)).bytes;
+  }
+  return bytes;
+}
+
 /** The bytes a folder takes, links not followed (0: not there). @param {string} dir */
 async function folderSize(dir) {
   let bytes = 0;
@@ -97,21 +117,24 @@ const inside = (/** @type {string} */ root, /** @type {string} */ path) => { con
 
 /**
  * Every listed project that is there, with what it takes, the biggest first (`linked`: a folder elsewhere, opened in
- * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's own media and skills, the exports, and what the app keeps
- * for itself (models, the library it downloaded, its logs).
+ * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's own media
+ * and skills, and what the app keeps for itself (models, the library it downloaded, its logs).
+ *
+ * Not the exports: a film exported is the person's own file, in a folder of theirs (the Desktop, unless they pick
+ * another), among everything else they keep there, and that folder is not OpenFilm's to count (#539).
  * @param {string} root @param {string} savedPath
  * @returns {Promise<{ projects: ({ id: string, name: string, path: string, linked: boolean } & Usage)[], total: number, clearable: number,
- *   places: { saved: number, skills: number, exports: number, app: number } }>}
+ *   places: { saved: number, skills: number, app: number } }>}
  */
 async function measure(root, savedPath) {
   const projects = [];
   for (const p of (await listProjects()).filter((p) => !p.missing)) projects.push({ id: p.id, name: p.name || basename(p.path), path: p.path, linked: !inside(root, p.path), ...await projectUsage(p.path) });
   projects.sort((a, b) => b.total - a.total);
   const homes = [...new Set([studioHomeDir(), sharedHome()])];
-  const [saved, skills, exported, ...app] = await Promise.all([folderSize(savedPath), folderSize(mySkillsDir()), folderSize(exportsRoot()), ...homes.map(folderSize)]);
+  const [saved, skills, ...app] = await Promise.all([folderSize(savedPath), folderSize(mySkillsDir()), ...homes.map(folderSize)]);
   return {
     projects, total: projects.reduce((sum, p) => sum + p.total, 0), clearable: projects.reduce((sum, p) => sum + p.clearable, 0),
-    places: { saved, skills, exports: exported, app: app.reduce((a, b) => a + b, 0) },
+    places: { saved, skills, app: app.reduce((a, b) => a + b, 0) },
   };
 }
 
@@ -127,7 +150,7 @@ const measuring = new Map();
 export async function storage({ fresh = false } = {}) {
   const root = libraryRoot();
   const saved = savedRoot();
-  const key = JSON.stringify([studioHomeDir(), sharedHome(), root, saved, exportsRoot()]);
+  const key = JSON.stringify([studioHomeDir(), sharedHome(), root, saved]);
   if (!fresh && kept?.key === key && Date.now() - kept.at < KEEP) return kept.value;
   let run = measuring.get(key);
   if (!run) {

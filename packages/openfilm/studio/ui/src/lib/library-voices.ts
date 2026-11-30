@@ -30,6 +30,8 @@ export interface LibraryVoice {
   uses?: number | null;
   /** two voices that speak a dialogue together (its id is theirs, "a+b"): each line of the words is one turn */
   pair?: boolean;
+  /** false: its service's dialogue model does not speak it, so it makes no pair (Doubao's podcast model refuses a few) */
+  dialogue?: false;
   members?: { id: string; name: string; gender: 'm' | 'f' | null }[];
 }
 
@@ -82,8 +84,9 @@ export type SpeakVoice = (voice: LibraryVoice, access: VoiceAccess, text: string
 export const languageOf = (v: LibraryVoice): string | null => v.language?.split(/[-_]/)[0]?.toLowerCase() || null;
 
 /**
- * How each of `services` is reached with what Settings › Services has: through OpenFilm first, signed in and offering
- * its models (`<service>/<model>`), else its own key; absent: not at all.
+ * How each of `services` is reached with what Settings › Services has: with the person's own key for it first (as every
+ * model is, lib/models), else through OpenFilm, signed in and offering its models (`<service>/<model>`); absent: not
+ * at all.
  */
 export function voiceAccess(services: readonly VoiceService[], state: Pick<ProvidersState, 'providers'> | null): Record<string, VoiceAccess> {
   const out: Record<string, VoiceAccess> = {};
@@ -91,11 +94,11 @@ export function voiceAccess(services: readonly VoiceService[], state: Pick<Provi
   const own = (id: string): OwnProvider | undefined => state.providers.find((p) => p.id === id && p.source);
   const openfilm = own('openfilm');
   for (const service of services) {
-    const through = openfilm?.models.tts?.map((m) => m.id).filter((id) => id.startsWith(`${service.id}/`)) ?? [];
-    if (through.length) { out[service.id] = { via: 'openfilm', models: through }; continue; }
     const direct = own(service.id);
     const offered = direct?.models.tts?.map((m) => m.id).filter((id) => service.models.some((m) => m.id === id)) ?? [];
-    if (direct && offered.length) out[service.id] = { via: service.id, models: offered };
+    if (direct && offered.length) { out[service.id] = { via: service.id, models: offered }; continue; }
+    const through = openfilm?.models.tts?.map((m) => m.id).filter((id) => id.startsWith(`${service.id}/`)) ?? [];
+    if (through.length) out[service.id] = { via: 'openfilm', models: through };
   }
   return out;
 }

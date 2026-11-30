@@ -9,8 +9,9 @@
  * Above it, what OpenFilm takes, as the system's storage page draws a disk: the whole, a bar of it by OpenFilm's areas,
  * and the free space beside it (studio/server/storage.mjs). Under it the same areas as rows, apart so they add up to
  * the whole: its projects and those linked from elsewhere (each project a click away), the library, the person's
- * skills, the exports, the cache (with the button that clears it) and what OpenFilm keeps for itself. It opens at once
- * and fills in when the folders are measured (the server keeps that a moment).
+ * skills, the cache (with the button that clears it) and what OpenFilm keeps for itself. It opens at once and fills in
+ * when the folders are measured (the server keeps that a moment). Not the exports: a film exported is the person's own
+ * file, in a folder of theirs (the Desktop, unless they pick another), among everything else they keep there (#539).
  */
 import React from 'react';
 import { ChevronRight, HardDrive } from 'lucide-react';
@@ -35,14 +36,13 @@ function amount(bytes: number): string {
 }
 
 /* OpenFilm's areas, as the sidebar has them (its projects, those linked from elsewhere, the library, the person's
-   skills) and the rest it keeps (exports, the cache, its own): the bar draws them and the list under it names them,
+   skills) and the rest it keeps (the cache, its own): the bar draws them and the list under it names them,
    each in its color. Apart from one another (a project's cache is counted in the cache), so they add up to the whole */
 const KINDS = [
   { key: 'projects', color: '#ff5f57' },
   { key: 'linked', color: '#ff9f0a' },
   { key: 'saved', color: '#30d158' },
   { key: 'skills', color: '#bf5af2' },
-  { key: 'exports', color: '#0a84ff' },
   { key: 'cache', color: '#64d2ff' },
   { key: 'app', color: '#8e8e93' },
 ] as const;
@@ -58,7 +58,6 @@ function byKind(u: StorageUsage): Record<Kind, number> {
     linked: sum(u.projects.filter((p) => p.linked)),
     saved: u.places?.saved ?? 0,
     skills: u.places?.skills ?? 0,
-    exports: u.places?.exports ?? 0,
     cache: u.projects.reduce((n, p) => n + (p.cache ?? 0), 0),
     app: u.places?.app ?? 0,
   };

@@ -19,10 +19,12 @@
  * Why another origin than the film's: the film's is read only, so that a film's pages (anything an agent wrote, a film
  * fetched from elsewhere) can never change a project. Those pages cannot use this one: to a browser it is another
  * origin, which answers no origin but itself, and a write is taken only from a page of this origin (its `Origin`), to
- * this machine by name (ownHost). Nor can a page here reach the editor: it has neither its key nor its cookie (another
- * site). Plugins are not kept apart from each other: they share this origin's storage, as projects share the film's.
+ * this machine by name (ownHost). Nor can a page here reach the editor: it has not its key, and the editor's cookie, which
+ * a browser sends along from here too (127.0.0.1 is one site to it, whatever the port), is refused for coming from a
+ * page that is not the editor's (server.mjs authorize, by Sec-Fetch-Site). Plugins are not kept apart from each other:
+ * they share this origin's storage, as projects share the film's.
  *
- * A write names a file that could be read (pages.mjs servable: no hidden file or folder such as `.film/` or `.env`, no
+ * A write names a file that could be read (pages.mjs servable: no hidden file or folder such as `.openfilm/` or `.env`, no
  * way out of the folder, not through a link), never a folder, at most MAX_BYTES. `If-Match` with the tag a GET gave
  * takes it only if the file is still that one (412 otherwise); `If-None-Match: *` only if there is none. It is written
  * whole, through a file beside it, and Studio then sees it as it sees an agent's write: merged with the person's edits
@@ -39,7 +41,9 @@ import { mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { folderFiles, listenLocal } from '../../src/host.mjs';
+import { folderServer } from '../../src/folder-server.mjs';
+import { listenLocal } from '../../src/listen-local.mjs';
+import { namesPath } from '../../src/project-folder.mjs';
 import { replaceFile, tempPath } from './atomic.mjs';
 import { ownHost, servable } from './pages.mjs';
 
@@ -63,7 +67,7 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
   const sign = (/** @type {string} */ what) => createHmac('sha256', secret).update(`plugin origin\0${what}`).digest().subarray(0, 18).toString('base64url');
   /** @type {Map<string, { folder: string, hosts: string[] }>} a plugin's token → its folder and the hosts it may reach */
   const folders = new Map();
-  /** @type {Map<string, { plugin: { uid: string, source: string }, project: { id: string, path: string }, hosts: string[] }>} */
+  /** @type {Map<string, { plugin: { uid: string, source: string }, project: { id: string, path: string }, hosts: string[], writes?: string[] }>} */
   const grants = new Map();
   /** What a page of a plugin may load and reach: this origin, data and blobs, and its declared hosts over https. */
   const policy = (/** @type {string[]} */ hosts) => {
@@ -109,9 +113,8 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
       const at = folders.get(match[2]);
       if (!at || !servable(at.folder, plain)) { res.writeHead(404, headers).end('not found'); return; }
       if (!reading) { res.writeHead(405, { ...headers, allow: 'GET, HEAD' }).end(); return; }
-      url.searchParams.set('film-host', '0');
       const held = { ...headers, 'content-security-policy': policy(at.hosts) };
-      if (!folderFiles(at.folder, { inject: '', headers: held })(req, res, path, url.searchParams)) res.writeHead(403, held).end();
+      if (!folderServer(at.folder, { headers: held })(req, res, path, url.searchParams)) res.writeHead(403, held).end();
       return;
     }
 
@@ -126,8 +129,7 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
       try { stat = statSync(join(root, plain)); } catch { /* not there: folderFiles answers */ }
       const tag = stat?.isFile() ? tagOf(stat) : null;
       if (tag && req.headers['if-none-match'] === tag) { res.writeHead(304, { ...headers, etag: tag }).end(); return; }
-      url.searchParams.set('film-host', '0');
-      if (!folderFiles(root, { inject: '', headers: { ...headers, ...(tag ? { etag: tag } : {}) } })(req, res, path, url.searchParams)) res.writeHead(403, headers).end();
+      if (!folderServer(root, { headers: { ...headers, ...(tag ? { etag: tag } : {}) } })(req, res, path, url.searchParams)) res.writeHead(403, headers).end();
       return;
     }
     const fromEditor = Boolean(editorOrigin()) && req.headers.origin === editorOrigin();
@@ -138,7 +140,10 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
        comes from, and another site cannot say this */
     if (!fromEditor && (req.headers.origin !== origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin'))) { res.writeHead(403, headers).end('Only a plugin\'s own page writes here.'); return; }
     if (!mayWrite(grant.plugin, grant.project)) { res.writeHead(403, headers).end('This plugin is not allowed to change the project. The person allows it on the plugin\'s page in the library.'); return; }
-    const file = writable(root, plain.replace(/^\/+/, ''));
+    const rel = plain.replace(/^\/+/, '');
+    /* a plugin that says which files it writes (permissions.files) writes those only */
+    if (grant.writes && !grant.writes.some((pattern) => namesPath(pattern, rel))) { res.writeHead(403, headers).end(`This plugin writes only ${grant.writes.join(', ')}, as it declares.`); return; }
+    const file = writable(root, rel);
     if (!file) { res.writeHead(403, headers).end('That file cannot be written.'); return; }
     let now = null;
     try { now = statSync(file); } catch { /* a new file */ }
@@ -168,8 +173,9 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
     origin,
     /**
      * Where a plugin's page is, and (shown for a project) where that project's files are for it.
-     * `network`: the hosts its openfilm.json declares (none: it reaches none).
-     * @param {{ uid: string, source: string, folder: string, page: string, network?: { domains: string[] } }} plugin @param {{ id: string, path: string } | null} [project]
+     * `network`: the hosts it declares (none: it reaches none); `writes`: the files it declares it writes (none: any the
+     * person lets it).
+     * @param {{ uid: string, source: string, folder: string, page: string, network?: { domains: string[] }, writes?: { patterns: string[] } }} plugin @param {{ id: string, path: string } | null} [project]
      */
     surface(plugin, project) {
       const hosts = plugin.network?.domains ?? [];
@@ -178,7 +184,7 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
       const page = `${origin}/s/${token}/${plugin.page}`;
       if (!project) return { page };
       const grant = sign(`grant\0${plugin.folder}\0${project.id}`);
-      grants.set(grant, { plugin: { uid: plugin.uid, source: plugin.source }, project: { id: project.id, path: project.path }, hosts });
+      grants.set(grant, { plugin: { uid: plugin.uid, source: plugin.source }, project: { id: project.id, path: project.path }, hosts, ...(plugin.writes?.patterns.length ? { writes: plugin.writes.patterns } : {}) });
       return { page, project: `${origin}/f/${grant}/` };
     },
     close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done(undefined)); }),

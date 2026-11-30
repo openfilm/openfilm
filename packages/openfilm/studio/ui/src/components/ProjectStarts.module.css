@@ -1,0 +1,25 @@
+/* no project yet: what the list would show is the ways to start, in the middle of the page */
+.starts { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 12vh var(--page-x, 24px) 40px; }
+.starts h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.row { display: grid; grid-template-columns: repeat(4, 148px); gap: 12px; }
+@container (max-width: 680px) { .row { grid-template-columns: repeat(2, 148px); } }
+.way {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 104px;
+  padding: 0 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  color: var(--text);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.way:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.way:disabled { opacity: .55; }
+.way:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mark { display: grid; place-items: center; color: var(--text-muted); }
+.way:hover:not(:disabled) .mark { color: var(--text); }
+.label { overflow: hidden; max-width: 100%; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }

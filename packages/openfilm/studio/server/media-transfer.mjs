@@ -43,7 +43,7 @@ async function assetTarget(/** @type {string} */ root, /** @type {string} */ pat
 }
 async function privateDirectory(/** @type {string} */ root) {
   let dir = root;
-  for (const name of ['.film', 'media-runs']) {
+  for (const name of ['.openfilm', 'media-runs']) {
     dir = join(dir, name);
     const before = await lstat(dir).catch(() => null);
     if (before?.isSymbolicLink() || before && !before.isDirectory()) throw new Error('The media recovery folder must be a project directory, not a link.');

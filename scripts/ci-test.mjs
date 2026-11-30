@@ -17,8 +17,8 @@ if (shard && !/^\d+\/\d+$/.test(shard)) throw new Error(`a shard is <index>/<tot
 const reporter = pathToFileURL(join(root, 'scripts', 'failed-files.mjs')).href;
 const scratch = mkdtempSync(join(tmpdir(), 'of-ci-test-'));
 
-/** the packages with a test script */
-const packages = ['packages', 'apps'].flatMap((dir) => readdirSync(join(root, dir)).map((name) => join(root, dir, name)))
+/** the packages with a test script: Studio's, the apps', the plugins' and the product's (e2e/) */
+const packages = [...['packages', 'apps', 'plugins'].flatMap((dir) => readdirSync(join(root, dir)).map((name) => join(root, dir, name))), join(root, 'e2e')]
   .filter((dir) => existsSync(join(dir, 'package.json')))
   .map((dir) => ({ dir, script: JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).scripts?.test }))
   .filter((p) => typeof p.script === 'string');

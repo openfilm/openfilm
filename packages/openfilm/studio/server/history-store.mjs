@@ -2,13 +2,13 @@
 /**
  * How the version history (history.mjs) keeps files. git keeps the versions: each is a commit whose tree holds the
  * film's files (closure.mjs). Code, pages and data are blobs in it as usual; a video, a sound, a picture or anything
- * over BIG is kept by its content outside git, in `.film/history/media/<sha256>`, and the tree holds a pointer to it
+ * over BIG is kept by its content outside git, in `.openfilm/history/media/<sha256>`, and the tree holds a pointer to it
  * (POINTER: three short lines). git never compresses or packs footage, and a file kept twice is stored once.
  *
  * A media file is put in the store as a clone of the person's file (APFS, Btrfs, XFS: no space taken, and later
  * changes to either never reach the other), else as a copy; it comes back the same way. Nothing in the folder is
  * written unless it differs from what a version holds, and what differs is known without reading: a file's hash is
- * kept with its size, time and inode (`.film/cache/history-files.json`) and read again only when one of them changed.
+ * kept with its size, time and inode (`.openfilm/cache/history-files.json`) and read again only when one of them changed.
  *
  * git runs on the history only, never on the folder as its work tree: every read and write of the folder's files is
  * here, so nothing outside a version's files is ever looked at or touched. Set NODE_DEBUG=openfilm-history to see
@@ -21,7 +21,8 @@ import { chmod, copyFile, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { debuglog, promisify } from 'node:util';
 import { replaceFile, tempPath, writeAtomic } from './atomic.mjs';
-import { isMediaFile } from './closure.mjs';
+import { cloneFile } from './clone.mjs';
+import { isMediaFile } from './folder-files.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { referenceSource } from '../../src/media-links.mjs';
 
@@ -174,7 +175,7 @@ const sha256File = (/** @type {string} */ path) => hashFile(path, 'sha256');
 
 /**
  * The folder's files' content ids, kept with the size, time and inode they were read at: a file is read again only when
- * one of those changed. One per project, saved to `.film/cache/history-files.json` after each action.
+ * one of those changed. One per project, saved to `.openfilm/cache/history-files.json` after each action.
  * @typedef {{ stat(rel: string): Promise<import('node:fs').BigIntStats | null>, sha256(rel: string, st?: import('node:fs').BigIntStats): Promise<string>,
  *   blob(rel: string, st?: import('node:fs').BigIntStats): Promise<string>, know(rel: string, st: import('node:fs').BigIntStats, ids: { sha256?: string, blob?: string }): void,
  *   withSha256(sha: string): string[], save(): Promise<void> }} Hashes
@@ -350,18 +351,8 @@ export async function entryNow(repo, rel, was) {
   return { oid: await repo.hashes.blob(rel, st), mode, size };
 }
 
-/**
- * Copy `from` to `to` as a clone where the disk can (no space taken, and a later change to either never reaches the
- * other), else as a plain copy. On macOS through `cp -c` (clonefile): Node's own clone flag copies there.
- */
-export async function cloneFile(/** @type {string} */ from, /** @type {string} */ to) {
-  if (process.platform === 'darwin') {
-    const ok = await run('/bin/cp', ['-c', from, to], { windowsHide: true }).then(() => true, () => false);
-    if (ok) return;
-    await rm(to, { force: true });
-  }
-  await copyFile(from, to, constants.COPYFILE_FICLONE);
-}
+/* A clone where the disk can, else a plain copy (clone.mjs): kept under this name for what imports it from here. */
+export { cloneFile };
 
 /** A media file of the folder put in the store, unless it is there: a clone where the disk can, else a copy. */
 export async function keepMedia(/** @type {Repo} */ repo, /** @type {string} */ rel, /** @type {{ sha256: string, size: number }} */ media) {
@@ -492,11 +483,12 @@ export async function writeFiles(repo, version, { paths, progress } = {}) {
 const texts = new Map();
 
 /**
- * A version as the closure reads it (closure.mjs View): its files, their sizes, the text of its code. The first text
+ * A version as a view of its files (history-view.mjs FolderView, what the film library's closure reads): its files,
+ * their sizes, the text of its code. The first text
  * asked for reads all of the version's code at once (one git), and `under`, when given, answers for what the version
  * does not hold (the folder, for files history never had).
- * @param {Repo} repo @param {Version} version @param {import('./closure.mjs').View} [under]
- * @returns {import('./closure.mjs').View}
+ * @param {Repo} repo @param {Version} version @param {import('./history-view.mjs').FolderView} [under]
+ * @returns {import('./history-view.mjs').FolderView}
  */
 export function versionView(repo, version, under) {
   /** @type {Map<string, string[]> | null} */

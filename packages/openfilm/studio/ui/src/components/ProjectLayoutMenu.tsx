@@ -1,15 +1,15 @@
-/** One workspace control for every arrangement (the edit's, the canvas's, a plugin's): presets, independent docks and portable named layouts. */
+/** One workspace control for every arrangement (the edit's, the canvas's, a plugin's): its own blocks' presets, its rearranging and portable named layouts. The chat's column and the assets are the app's, placed from the chat's … menu. */
 import React from 'react';
 import { Check, Download, GripVertical, MoreHorizontal, PanelsRightBottom, Pencil, Plus, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { MAX_WORKSPACES, WORKSPACES_KEY, keepWorkspace, parseWorkspaces, readSavedWorkspaces, sameWorkspace, serializeWorkspaces, workspacePresets, type ArrangementSpec, type SavedWorkspace, type WorkspaceLayout } from '@/lib/workspaces';
+import { MAX_WORKSPACES, WORKSPACES_KEY, keepWorkspace, pageOf, parseWorkspaces, readSavedWorkspaces, sameWorkspace, serializeWorkspaces, workspacePresets, type ArrangementSpec, type SavedWorkspace, type WorkspaceLayout } from '@/lib/workspaces';
 import type { BlockRoom, DrawnBlock } from '@/lib/workspace-preview';
 import { usePlugins } from '@/lib/plugins';
 import { WorkspacePreview } from './WorkspacePreview';
 import { Popover } from './Popover';
 import styles from './ProjectLayoutMenu.module.css';
 
-/** The words naming an arrangement's layouts and its rearranging: the edit's and the canvas's own, else with its workbench's name. */
+/** The words naming an arrangement's layouts and its rearranging, with its workbench's name. */
 export function useArrangementWords(name: string, titled?: Readonly<Record<string, string>>): { layouts: string; editing: string } {
   const t = useT();
   const language = useLanguage();
@@ -17,9 +17,7 @@ export function useArrangementWords(name: string, titled?: Readonly<Record<strin
   const own = usePlugins().find((p) => p.workbench === name)?.title;
   const words = titled ?? own;
   const title = words?.[language] ?? words?.en ?? name;
-  return name === 'edit' ? { layouts: t('layout.editLayouts'), editing: t('layout.editingEdit') }
-    : name === 'canvas' ? { layouts: t('layout.canvasLayouts'), editing: t('layout.editingCanvas') }
-      : { layouts: t('layout.layoutsOf').replace('{name}', title), editing: t('layout.editingOf').replace('{name}', title) };
+  return { layouts: t('layout.layoutsOf').replace('{name}', title), editing: t('layout.editingOf').replace('{name}', title) };
 }
 
 export function ProjectLayoutMenu({ className, value, spec, title, onChange, onReset, hasChat, onEdit, layoutEditing, storageFailed, viewport, sizes }: {
@@ -68,7 +66,7 @@ export function ProjectLayoutMenu({ className, value, spec, title, onChange, onR
       const imported = parseWorkspaces(await file.text()); if (!imported.length) throw new Error();
       let rows = [...saved], added = 0;
       for (const row of imported) {
-        if (rows.some(item => item.name === row.name && sameWorkspace(item.layout,row.layout,true))) continue;
+        if (rows.some(item => item.name === row.name && sameWorkspace(item.layout,row.layout))) continue;
         let name = row.name, suffix = 2;
         while (rows.some(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) name = `${row.name.slice(0,34)} (${suffix++})`;
         const next = keepWorkspace(rows, { ...row, id: crypto.randomUUID(), name });
@@ -78,17 +76,23 @@ export function ProjectLayoutMenu({ className, value, spec, title, onChange, onR
     } catch { setNotice(t('layout.importFailed')); }
     finally { if (importInput.current) importInput.current.value = ''; }
   };
-  return <Popover open={open} onOpenChange={show} align="end" layer={10060}
+  const label = t('layout.title');
+  /* each preset as it would look here: the page's panels where they are now (they are not the preset's) */
+  const presets = workspacePresets(spec).map(preset => ({ ...preset, layout: { ...preset.layout, ...pageOf(value) } }));
+  return <Popover open={open} onOpenChange={show} align="end" placement="bottom" clampToViewport layer={10060}
     onEscapeKeyDown={event => { event.stopPropagation(); if (editing) setEditing(null); else if (actions) setActions(null); else show(false); }}
-    trigger={<button ref={button} data-layout-trigger type="button" disabled={layoutEditing} className={className} aria-label={t('layout.title')} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?id:undefined}><PanelsRightBottom size={16}/></button>}>
+    trigger={<button ref={button} data-layout-trigger type="button" disabled={layoutEditing} className={className}
+      aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}>
+      <PanelsRightBottom size={16} aria-hidden />
+    </button>}>
     <div ref={panel} id={id} data-layout-menu role="dialog" tabIndex={-1} aria-label={t('layout.title')} className={styles.menu}>
       <div className={styles.heading}><strong>{t('layout.title')}</strong><button type="button" className={styles.reset} onClick={onReset}><RotateCcw size={12}/>{t('layout.restoreDefault')}</button></div>
       <p className={styles.modeLabel}>{words.layouts}</p>
-      <div className={styles.presets}>{workspacePresets(spec).map(preset=><button key={preset.id} type="button" aria-label={t(`layout.preset_${preset.id}`)} aria-pressed={sameWorkspace(value,preset.layout,hasChat,spec)} onClick={()=>onChange(preset.layout)}><WorkspacePreview layout={preset.layout} spec={spec} viewport={viewport} hasChat={hasChat} sizes={sizes} className={styles.preview}/><span>{t(`layout.preset_${preset.id}`)}</span></button>)}</div>
+      {presets.length>1?<><div className={styles.presets}>{presets.map(preset=><button key={preset.id} type="button" aria-label={t(`layout.preset_${preset.id}`)} aria-pressed={sameWorkspace(value,preset.layout,spec)} onClick={()=>onChange(preset.layout)}><WorkspacePreview layout={preset.layout} spec={spec} viewport={viewport} hasChat={hasChat} sizes={sizes} className={styles.preview}/><span>{t(`layout.preset_${preset.id}`)}</span></button>)}</div></>:null}
       <button type="button" className={styles.editLayout} onClick={()=>{show(false);onEdit();}}><GripVertical size={15}/><span>{t('layout.editLayout')}</span><Pencil size={13}/></button>
       <section className={styles.section}><div className={styles.customHeading}><h3>{t('layout.savedLayouts')}</h3><span>{saved.length}/{MAX_WORKSPACES}</span><button type="button" disabled={saved.length>=MAX_WORKSPACES} aria-label={t('layout.saveCurrentShort')} onClick={()=>begin()}><Plus size={14}/>{t('layout.saveCurrentShort')}</button></div>
         {editing?<form className={styles.nameForm} onSubmit={event=>{event.preventDefault();save();}}><input ref={input} aria-label={t('layout.name')} value={editing.name} maxLength={40} onChange={event=>setEditing({...editing,name:event.target.value})}/><button type="button" className={styles.iconButton} aria-label={t('layout.cancel')} onClick={()=>setEditing(null)}><X size={13}/></button><button type="submit" className={styles.done} disabled={!name||duplicate}>{t('layout.save')}</button></form>:null}
-        {saved.filter(row=>row.layout.mode===value.mode).map(row=><div key={row.id} className={styles.slot}><div className={styles.slotRow}><button type="button" className={styles.savedName} aria-pressed={sameWorkspace(value,row.layout,hasChat,spec)} onClick={()=>{onChange(row.layout);setActions(null);}}><span>{row.name}</span>{sameWorkspace(value,row.layout,hasChat,spec)?<Check size={13}/>:null}</button><button type="button" className={styles.iconButton} aria-label={t('layout.moreNamed').replace('{name}',row.name)} aria-expanded={actions===row.id} onClick={()=>setActions(actions===row.id?null:row.id)}><MoreHorizontal size={15}/></button></div>{actions===row.id?<div className={styles.actions}><button type="button" onClick={()=>begin(row)}><Pencil size={12}/>{t('layout.rename')}</button><button type="button" onClick={()=>{const next=keepWorkspace(saved,{...row,layout:value});if(next)keep(next);setActions(null);}}><Save size={12}/>{t('layout.update')}</button><button type="button" onClick={()=>{setRemoved(row);keep(saved.filter(r=>r.id!==row.id));setActions(null);}}><Trash2 size={12}/>{t('layout.removeShort')}</button></div>:null}</div>)}
+        {saved.filter(row=>row.layout.mode===value.mode).map(row=><div key={row.id} className={styles.slot}><div className={styles.slotRow}><button type="button" className={styles.savedName} aria-pressed={sameWorkspace(value,row.layout,spec)} onClick={()=>{onChange(row.layout);setActions(null);}}><span>{row.name}</span>{sameWorkspace(value,row.layout,spec)?<Check size={13}/>:null}</button><button type="button" className={styles.iconButton} aria-label={t('layout.moreNamed').replace('{name}',row.name)} aria-expanded={actions===row.id} onClick={()=>setActions(actions===row.id?null:row.id)}><MoreHorizontal size={15}/></button></div>{actions===row.id?<div className={styles.actions}><button type="button" onClick={()=>begin(row)}><Pencil size={12}/>{t('layout.rename')}</button><button type="button" onClick={()=>{const next=keepWorkspace(saved,{...row,layout:value});if(next)keep(next);setActions(null);}}><Save size={12}/>{t('layout.update')}</button><button type="button" onClick={()=>{setRemoved(row);keep(saved.filter(r=>r.id!==row.id));setActions(null);}}><Trash2 size={12}/>{t('layout.removeShort')}</button></div>:null}</div>)}
         {!saved.some(row=>row.layout.mode===value.mode)&&!editing?<p className={styles.hint}>{t('layout.noSaved')}</p>:null}
         {removed?<button type="button" className={styles.reset} onClick={()=>{const next=keepWorkspace(saved,removed);if(next){keep(next);setRemoved(null);}else setNotice(t('layout.nameTaken'));}}><RotateCcw size={12}/>{t('layout.undoDelete')}</button>:null}
         <div className={styles.portable}><button type="button" onClick={()=>importInput.current?.click()}><Upload size={13}/>{t('layout.import')}</button><button type="button" onClick={exportLayouts}><Download size={13}/>{t('layout.export')}</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={event=>void importLayouts(event.target.files?.[0])}/></div>

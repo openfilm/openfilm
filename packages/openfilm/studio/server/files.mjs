@@ -5,7 +5,7 @@
  * link in assets/ to where they are kept (a NAS, another disk: src/media-links.mjs).
  *
  * Paths in and out are relative to the project folder, with forward slashes. Nothing outside the folder, and nothing
- * in Studio's own `.film/`, can be written through here, by its name or through a link in the folder; outside it, only
+ * in Studio's own `.openfilm/`, can be written through here, by its name or through a link in the folder; outside it, only
  * what the person linked can be read.
  */
 import { execFile } from 'node:child_process';
@@ -15,16 +15,16 @@ import { copyFile, cp, link, lstat, mkdir, readFile, readdir, readlink, rename, 
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { FILM_FILE, clipKind } from '../../src/film-doc.mjs';
+import { projectMarks, projectParts } from '../../src/project-folder.mjs';
+import { clipKind } from '../../src/media-kind.mjs';
 import { savedRoot, libraryRoot } from '../../src/locations.mjs';
 import { addLinkedPlaces, changeMediaReferences, mediaReference, mediaReferences, readableLink, referenceSource } from '../../src/media-links.mjs';
-import { changeProjectFilm, readProjectFilm } from './film.mjs';
-import { filesWritten } from './person-edits.mjs';
+import { repointInPlugins, wroteForPerson } from './plugin-hooks.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { recycle } from './recycle-bin.mjs';
 import { linkKind, rewriteLinks } from './page-links.mjs';
-import { ffmpeg } from '../../src/shared.mjs';
-import { compoundOuter } from './parts.mjs';
+import { ffmpeg } from '../../src/media-tools.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
 
 export const ASSETS = 'assets';
@@ -42,7 +42,7 @@ export class FileError extends Error {
 }
 
 /**
- * The absolute path of a project-relative one, refused when it leaves the folder or reaches into `.film/`: as written,
+ * The absolute path of a project-relative one, refused when it leaves the folder or reaches into `.openfilm/`: as written,
  * and as it is on disk (a folder in a downloaded project can be a link to anywhere). `read`: a link in assets/ to a
  * place the person linked is followed too (it is read, never written).
  * @param {string} root @param {string} rel @param {{ read?: boolean }} [how]
@@ -52,11 +52,11 @@ export function inside(root, rel, how = {}) {
   const clean = normalize(rel.split('/').join(sep));
   const abs = join(root, clean);
   /* a compound clip's film names the files of the project it is in (`../../assets/a.mp4`): inside that one (parts.mjs) */
-  const base = compoundOuter(root);
+  const base = outerProject(root);
   const back = relative(base, abs);
   const parts = back.split(sep);
   const own = relative(root, abs).split(sep);
-  /* on Windows a `:` in a name is a stream of it (`.film::$INDEX_ALLOCATION` is the folder itself) */
+  /* on Windows a `:` in a name is a stream of it (`.openfilm::$INDEX_ALLOCATION` is the folder itself) */
   const streams = process.platform === 'win32' && parts.some((p) => p.includes(':'));
   if (!back || !own[0] || parts[0] === '..' || isToolDir(parts[0]) || (own[0] !== '..' && isToolDir(own[0])) || streams
     || /^[a-zA-Z]:/.test(clean) || clean.startsWith(sep)
@@ -113,12 +113,12 @@ function isToolDir(/** @type {string | undefined} */ name) {
   let plain = String(name ?? '').split(':')[0].toLowerCase();
   /* Windows drops a name's trailing dots and spaces */
   while (plain.endsWith('.') || plain.endsWith(' ')) plain = plain.slice(0, -1);
-  return plain === TOOL_DIR.toLowerCase() || (process.platform === 'win32' && /^film~\d+$/.test(plain));
+  return plain === TOOL_DIR.toLowerCase() || (process.platform === 'win32' && /^openfi~\d+$/.test(plain));
 }
 
 /**
  * Whether `abs` is inside `root` on disk: the nearest part of it that exists, its links followed, is the project
- * folder or under it, and not in `.film/`. A link that leads nowhere is not followed either (a write would go where
+ * folder or under it, and not in `.openfilm/`. A link that leads nowhere is not followed either (a write would go where
  * it points).
  */
 function onDiskInside(/** @type {string} */ root, /** @type {string} */ abs) {
@@ -170,7 +170,7 @@ export function cleanName(name) {
 
 /**
  * A path as a person asked for it, before its name is cleaned: refused when it leaves the project or reaches into
- * `.film/`. The name is checked up to a `:`, which cleaning takes out (on Windows it would name a stream of a file).
+ * `.openfilm/`. The name is checked up to a `:`, which cleaning takes out (on Windows it would name a stream of a file).
  * @param {string} root @param {string} rel
  */
 function askedInside(root, rel) {
@@ -206,7 +206,7 @@ export async function listFiles(root) {
   const files = [];
   /** @type {string[]} */
   const folders = [];
-  /** @type {{ path: string, size: number, mtime: number }[]} */
+  /** `part`: in a part of the project (a folder the plugins' `parts` name) @type {{ path: string, size: number, mtime: number, part?: true }[]} */
   const pages = [];
   /** @type {Record<string, { to: string, missing?: true }>} */
   const links = {};
@@ -243,8 +243,12 @@ export async function listFiles(root) {
       const info = await stat(abs).catch(() => null);
       if (!info) continue;
       if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
-      /* the film is not one of its pages */
-      else if (/\.html?$/i.test(entry.name) && rel !== FILM_FILE) pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs) });
+      /* what a plugin opens (film.html, the edit's) is the project's own, not one of its pages; one in a part of the
+         project (a folder the plugins' `parts` name: a compound clip's film, a cover) says so */
+      else if (/\.html?$/i.test(entry.name) && !projectMarks().includes(rel)) {
+        const part = projectParts().some((folder) => rel.startsWith(`${folder}/`));
+        pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs), ...(part ? { part: true } : {}) });
+      }
     }
     if (media && logical === dir) for (const ref of references) {
       const alias = join(root, ...ref.name.split('/'));
@@ -421,7 +425,7 @@ async function relinkAfterMove(root, from, to, sidecars = []) {
     const next = rewriteLinks(text, kind, posix(dirname(was)), posix(dirname(file)), where);
     if (next.changed) {
       await writeFile(abs, next.text);
-      filesWritten(root, { [file]: text }, { [file]: next.text });
+      wroteForPerson(root, { [file]: text }, { [file]: next.text });
       changed++;
     }
   }
@@ -519,22 +523,11 @@ function sameEntry(/** @type {string} */ a, /** @type {string} */ b) {
   return Boolean(x && y && x.dev === y.dev && x.ino === y.ino);
 }
 
-/** Point every clip whose src is `from` (or inside the folder `from`) at `to`. Returns how many moved. */
-export async function repoint(/** @type {string} */ root, /** @type {string} */ from, /** @type {string} */ to) {
-  /* as any edit of Studio's: after a write of the agent's is merged, and kept over the next one */
-  const done = await changeProjectFilm(root, (value, film) => {
-    if (!film.value) return null;
-    let moved = 0;
-    for (const track of value.tracks) {
-      for (const clip of track.clips) {
-        if (clip.src === from) { clip.src = to; moved++; }
-        else if (clip.src.startsWith(`${from}/`)) { clip.src = to + clip.src.slice(from.length); moved++; }
-      }
-    }
-    return moved ? { value, moved } : null;
-  });
-  return done?.moved ?? 0;
-}
+/**
+ * Point what the project's documents use of `from` (a file, or a folder and what is in it) at `to`: each plugin on
+ * points its own (plugin-hooks.mjs repointInPlugins; the film library, its clips' src). Returns how many uses moved.
+ */
+export const repoint = (/** @type {string} */ root, /** @type {string} */ from, /** @type {string} */ to) => repointInPlugins(root, from, to);
 
 /**
  * A video's sound as a file of its own beside it (an editor's "extract audio"): its first sound stream as it is, in

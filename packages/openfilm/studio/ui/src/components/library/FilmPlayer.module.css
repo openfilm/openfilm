@@ -1,0 +1,64 @@
+/* A film played on its page (library/FilmPlayer): its 16:9 box on black, a tall film in the middle over its own picture
+   blurred, the controls over its foot in a shade, white on the picture whatever the window's colours. */
+
+.player { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #000; color: #fff; isolation: isolate; outline: none; user-select: none; -webkit-user-select: none; }
+.player[data-full] { border-radius: 0; aspect-ratio: auto; height: 100%; }
+.player[data-hidden] { cursor: none; }
+.backdrop { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(36px) brightness(.42) saturate(1.15); pointer-events: none; }
+.video, .poster, .blank { position: absolute; inset: 0; width: 100%; height: 100%; }
+.video { object-fit: contain; background: transparent; cursor: pointer; }
+.poster { object-fit: contain; }
+.blank { background: linear-gradient(135deg, #1d1d1f, #111); }
+
+.top { position: absolute; z-index: 3; left: 14px; top: 14px; transition: opacity .2s ease; }
+.player[data-hidden] .top { opacity: 0; }
+
+/* in the middle: play as it opens or ends, the turning ring while it waits, what is said when it cannot play */
+.big { position: absolute; z-index: 2; left: 50%; top: 50%; display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; translate: -50% -50%; background: rgb(0 0 0 / .5); backdrop-filter: blur(10px); color: #fff; box-shadow: 0 0 0 1px rgb(255 255 255 / .14); transition: transform .15s ease, background .15s ease; }
+.big:hover { transform: scale(1.06); background: rgb(0 0 0 / .62); }
+.big svg { margin-left: 3px; }
+.big svg[class*='rotate'] { margin-left: 0; }
+.spin { position: absolute; z-index: 2; left: 50%; top: 50%; margin: -18px 0 0 -18px; color: rgb(255 255 255 / .9); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.note { position: absolute; z-index: 2; left: 50%; bottom: 28px; display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(560px, calc(100% - 48px)); padding: 16px 20px; translate: -50% 0; border-radius: 14px; background: rgb(0 0 0 / .62); backdrop-filter: blur(12px); box-shadow: 0 0 0 1px rgb(255 255 255 / .1); text-align: center; }
+.note p { margin: 0; color: rgb(255 255 255 / .88); font-size: 13.5px; line-height: 1.6; }
+.note button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; background: #f2f2f2; color: #141414; font-size: 13px; font-weight: 600; }
+
+/* the controls over its foot */
+.chrome { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; padding: 56px 12px 6px; background: linear-gradient(to top, rgb(0 0 0 / .78), rgb(0 0 0 / .32) 55%, rgb(0 0 0 / 0)); transition: opacity .2s ease; }
+.player[data-hidden] .chrome { opacity: 0; }
+.player:not([data-playing]) .chrome, .player:hover .chrome { opacity: 1; }
+.player[data-hidden]:hover .chrome { opacity: 0; }
+
+.bar { position: relative; display: flex; align-items: center; gap: 3px; height: 16px; margin: 0 6px; cursor: pointer; touch-action: none; }
+.stretch { position: relative; flex-basis: 0; min-width: 2px; height: 4px; overflow: hidden; border-radius: 2px; background: rgb(255 255 255 / .3); transition: height .12s ease; }
+.bar:hover .stretch { height: 5px; }
+.bar:hover .stretch[data-on] { height: 7px; background: rgb(255 255 255 / .45); }
+.stretch i { position: absolute; inset: 0 auto 0 0; display: block; background: #fff; }
+.knob { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%; translate: -50% -50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .5); opacity: 0; transform: scale(.6); transition: opacity .12s ease, transform .12s ease; pointer-events: none; }
+.bar:hover .knob, .player:not([data-playing]) .knob { opacity: 1; transform: none; }
+.tip { position: absolute; bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 5px 10px; translate: -50% 0; border-radius: 8px; background: rgb(18 18 18 / .92); box-shadow: 0 0 0 1px rgb(255 255 255 / .1); font-size: 12.5px; font-style: normal; white-space: nowrap; pointer-events: none; }
+.tip[data-framed] { padding: 4px 4px 6px; }
+.tipWords { display: flex; align-items: baseline; gap: 6px; }
+.tip b { font-weight: 600; }
+.tip .tipWords > span { color: rgb(255 255 255 / .72); font-variant-numeric: tabular-nums; }
+.frame { display: block; border-radius: 5px; background-color: #000; background-repeat: no-repeat; }
+
+.row { display: flex; align-items: center; gap: 2px; height: 40px; margin-top: 2px; }
+.button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: #fff; transition: background .12s ease; }
+.button:hover { background: rgb(255 255 255 / .12); }
+.button:focus-visible, .chapter:focus-visible, .big:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.sound { display: inline-flex; align-items: center; }
+.volume { width: 0; height: 4px; margin: 0; opacity: 0; appearance: none; -webkit-appearance: none; border-radius: 2px; background: linear-gradient(to right, #fff var(--level), rgb(255 255 255 / .3) var(--level)); cursor: pointer; transition: width .18s ease, opacity .18s ease, margin .18s ease; }
+.sound:hover .volume, .volume:focus-visible { width: 64px; margin: 0 10px 0 4px; opacity: 1; }
+.volume::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; appearance: none; -webkit-appearance: none; }
+.time { margin: 0 8px 0 6px; color: rgb(255 255 255 / .92); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chapter { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; color: rgb(255 255 255 / .86); font-size: 13px; white-space: nowrap; }
+.chapter:hover { background: rgb(255 255 255 / .12); color: #fff; }
+.chev { font-size: 15px; line-height: 1; }
+.end { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chrome, .top, .stretch, .knob, .big, .volume { transition: none; }
+  .spin { animation-duration: 2s; }
+}

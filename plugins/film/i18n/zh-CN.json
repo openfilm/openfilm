@@ -1,0 +1,174 @@
+{
+  "assetDrawer": {
+    "captionsAddOne": "或在播放头处手动添加一条字幕",
+    "captionsAddOneOn": "或在播放头处给 {track} 手动添加一条字幕",
+    "captionsAutoOff": "{track} 上的字幕改过了，不再自动更新；可以在下面重新生成。",
+    "captionsAutoOn": "字幕已自动生成在 {track}，会跟着剪辑更新。",
+    "captionsConnect": "连接服务",
+    "captionsFile": "导入字幕",
+    "captionsFileDrop": "或把 SRT / VTT 文件拖到这里",
+    "captionsFileGo": "选择文件…",
+    "captionsFileOther": "换一个文件…",
+    "captionsFileText": "SRT 或 WebVTT 文件，按文件里的时间放到一条新的字幕轨。拖到时间轴上，就从放下的位置开始。",
+    "captionsGo": "生成字幕",
+    "captionsIntoNew": "新建轨道",
+    "captionsIntoTrack": "更新 {track}",
+    "captionsMakeWhat": "生成",
+    "captionsNoSpeech": "影片里还没有人声",
+    "captionsNoTranscriber": "没有文字稿的声音要连接转写服务才能识别；其余的会先做成字幕。",
+    "captionsNoneWanting": "没有需要识别的声音。",
+    "captionsOriginal": "原文字幕",
+    "captionsPlanAnd": "，并",
+    "captionsPlanEnd": "。",
+    "captionsPlanLead": "将会",
+    "captionsPlanNew": "新建一条原文字幕轨",
+    "captionsPlanTranslate": "新建一条{lang}字幕轨",
+    "captionsPlanUpdate": "重新生成 {track} 上的原文字幕",
+    "captionsReady": "已有文字稿",
+    "captionsReadyNote": "直接用文字稿生成，不再识别（配音自带文字稿）。",
+    "captionsTranslateTo": "翻译语言",
+    "captionsTranslated": "翻译成",
+    "captionsWanting": "需要识别",
+    "captionsWantingNote": "只有勾选的会先识别成文字。也可以在时间线上点音频片段右上角的勾选框。",
+    "captionLook_outline": "白字描边",
+    "captionLook_bar": "黑底条",
+    "captionLook_bold": "粗体描边",
+    "captionLook_yellow": "黄字",
+    "captionLook_clean": "简洁",
+    "captionLook_soft-box": "柔和底框",
+    "captionLook_white-box": "白底框",
+    "captionLook_yellow-box": "黄底框",
+    "captionLook_news": "新闻",
+    "captionLook_variety": "综艺",
+    "captionLook_pink": "粉色",
+    "captionLook_blue-edge": "蓝边",
+    "captionLook_gold": "金色",
+    "captionLook_block": "厚重投影",
+    "captionLook_neon": "霓虹",
+    "captionLook_cinema": "电影",
+    "captionLook_type": "打字机",
+    "captionLook_thin": "细体",
+    "shareFilmParts": {
+      "edit": {
+        "title": "剪辑",
+        "note": "片子本身和它播放要用到的每个文件。一定会分享。"
+      },
+      "media": {
+        "title": "其余素材",
+        "note": "项目里片子没有用到的文件。"
+      }
+    }
+  },
+  "captionTrack": {
+    "multiTrackHint": "可添加多条字幕轨，让多句字幕同时出现。字幕可跨轨拖动，也可在画面中拖动位置，自由排列多行文字。",
+    "savedLook": "我的预设",
+    "savedLookDrop": "删除预设",
+    "stepNew": "新建字幕轨"
+  },
+  "covers": {
+    "aiMade": "生成过的（点一下换上）",
+    "aiOpen": "打开 AI 生图",
+    "colorsNote": "纯色和渐变，适合全新设计的封面。",
+    "localDrop": "或把图片拖到这里",
+    "localGo": "选择图片…",
+    "lookDefault": "默认",
+    "lookNone": "无版式",
+    "lookNoneTip": "只要画面，不加版式",
+    "lookTry": "版式 · 鼠标停在上面就在画板上预览",
+    "makeNote": "用你连接的生图服务画，一次一张。字不会画进图里，标题是之后可以改的文字。",
+    "makingPicture": "正在画…",
+    "noShots": "影片里还没有画面。",
+    "shot": "镜头 {n}",
+    "shotsNote": "影片每个镜头的一帧，点一下用它；要精确到某一帧，用画面下面的选帧条。",
+    "working": "处理中…"
+  },
+  "exportTray": {
+    "cancelledAll": "导出已全部取消",
+    "cancelledOne": "导出已取消",
+    "countCancelled": "{n} 个已取消",
+    "countDone": "{n} 个已完成",
+    "countFailed": "{n} 个失败",
+    "failedAll": "导出全部失败",
+    "failedOne": "导出失败",
+    "finished": "导出完成"
+  },
+  "player": {
+    "captionsTitle": "字幕（c）",
+    "exitFullscreenTitle": "退出全屏（f）",
+    "muteTitle": "静音（m）",
+    "seek": "播放进度",
+    "settings": "设置",
+    "speed": "播放速度",
+    "speedNormal": "正常",
+    "unmuteTitle": "取消静音（m）",
+    "volume": "音量"
+  },
+  "project": {
+    "previewBrowser": "这个页面用到了当前浏览器不支持的功能。影片是用 Chromium 绘制和导出的，请在 Chrome 或 Edge 里打开 Studio。",
+    "previewDetails": "详情",
+    "previewFailed": "影片里有内容此刻画不出来。",
+    "previewPrevious": "当前显示上一可用版本",
+    "previewStageMount": "正在绘制第一帧"
+  },
+  "settings": {
+    "advanced": {
+      "fitPages": "按查看器尺寸绘制网页",
+      "fitPagesHint": "网页里的 Canvas 和 3D 按查看器实际显示的尺寸绘制，看起来一样，播放更流畅。关闭后按影片完整尺寸绘制。导出始终按完整尺寸。",
+      "renders": "渲染播放卡顿的片段",
+      "rendersHint": "查看器无法全速播放的片段，会在停止播放后于后台渲染，之后就能流畅播放。"
+    },
+    "developer": {
+      "playbackStats": "显示播放统计",
+      "playbackStatsHint": "播放时在查看器角落显示每秒画出的影片帧数、屏幕每秒有几次没拿到新帧，以及当前是否在播放渲染好的片段。"
+    },
+    "playbackGroup": "播放"
+  },
+  "textInspector": {
+    "none": "无"
+  },
+  "timeline": {
+    "captionsMaking": "正在识别字幕…",
+    "subtitlesFailed": "无法生成字幕：{error}"
+  },
+  "versions": {
+    "mute": "静音",
+    "pause": "暂停",
+    "play": "播放",
+    "previewFailed": "这个版本暂时无法预览，请重试。",
+    "previewLoading": "正在加载这个版本…",
+    "previewMissing": "这个版本有 {n} 个素材文件缺失，其余内容仍可预览。",
+    "retry": "重试",
+    "seek": "播放进度",
+    "unmute": "取消静音",
+    "videoPreview": "版本视频预览"
+  },
+  "viewer": {
+    "pause": "暂停",
+    "play": "播放"
+  },
+  "references": {
+    "at": "时间",
+    "box": "位置",
+    "clip": "片段",
+    "clips": "片段",
+    "file": "文件",
+    "in": "入点",
+    "line": "序号",
+    "source": "源码",
+    "span": "时段",
+    "speed": "速度",
+    "tag": "元素",
+    "title": {
+      "clip": "片段",
+      "layer": "图层",
+      "range": "区间",
+      "region": "画面区域",
+      "subtitle": "字幕",
+      "time": "时刻",
+      "track": "轨道"
+    },
+    "track": "轨道",
+    "language": "语言",
+    "words": "文字"
+  }
+}

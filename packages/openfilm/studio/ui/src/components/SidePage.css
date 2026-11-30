@@ -1,0 +1,500 @@
+/*
+ * The desktop sidebar's pages (components/SidePage): the frame; the projects' and the library's head and toolbar, under
+ * the window's title bar line; the Community's bar on that line; and what is drawn differently inside a page (the
+ * Community's store lays its things out as cards with room between them, where a window lists them in rows,
+ * components/library/Store).
+ */
+.side-page {
+  --dialog-main: var(--bg-panel);
+  /* the room either side of what a page lists: 40 px, more in a wide window (a column of 1,320 px in the middle) */
+  --page-x: max(40px, calc((100% - 1320px) / 2));
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+/* The bar: 36 px, as the project's own bar; with the window's buttons drawn over the top (macOS) its line is 1 px
+   down, as that bar's is (ProjectTabs.module.css), so its middle is the buttons' middle. */
+.side-page-bar {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 36px;
+  /* at the right, clear of the window's buttons where they are drawn there (Windows) */
+  padding: 0 calc(10px + var(--titlebar-right-x, 0px)) 0 var(--bar-start, 12px);
+  /* as the chat's bar on a project's page (ProjectTabs.module.css .header): the title bar's colour, a line under it */
+  border-bottom: 1px solid var(--frame-line);
+  background: var(--bg-titlebar);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+:root[data-host-titlebar-inset='controls'] :is(.side-page-bar, [data-community-bar]) { padding-top: 1px; }
+/* in it, things at the chat bar's size: 26 px, as its buttons */
+.side-page-bar .side-page-search { flex-basis: 300px; height: 26px; margin-right: 4px; padding: 0 8px; border-radius: 6px; }
+.side-page-bar[data-community-bar] .side-page-search { flex-basis: clamp(238px, 24vw, 332px); height: 30px; gap: 8px; margin-right: 0; padding-inline: 10px; border-radius: 8px; }
+.side-page-bar[data-community-bar]:has([data-community-publish]) .side-page-search { margin-inline-end: 8px; }
+.side-page-bar[data-community-bar] .side-page-search:focus-within { border-color: var(--accent); background: var(--bg-field); }
+.side-page-bar[data-community-bar] .side-page-search input { font-size: 13px; }
+.side-page-bar[data-community-bar] .side-page-search-clear { margin-right: -3px; width: 22px; height: 22px; border-radius: 4px; background: none; }
+.side-page-bar[data-community-bar] .side-page-search-clear:hover { background: var(--bg-hover); }
+.side-page-bar .side-page-search input { font-size: 12px; }
+.side-page-bar .side-page-primary { gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+.side-page-bar .side-page-way > [aria-current] { font-weight: 500; }
+.side-page-bar :is(button, label, input, nav, a) { -webkit-app-region: no-drag; app-region: no-drag; }
+/* The sidebar put away: the window's buttons, the sidebar's button and the steps back and on are at the page's top left
+   (the corner's three 26 px buttons, 2 px apart, end 88 px after the window's buttons, shell/top-bar), the bar starts
+   8 px after them. */
+[data-side-page-host]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 96px); }
+
+/* Back and Forward (SideSteps, in the window's corner): thin chevrons in the sidebar button's colour, the one with
+   nowhere to go faint */
+.side-page-step { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 6px; color: var(--text); }
+.side-page-step:hover:not(:disabled) { background: var(--bg-hover); }
+.side-page-step:active:not(:disabled) { background: var(--bg-pressed); }
+.side-page-step:disabled { opacity: .3; }
+/* where one is: the page's name, then the places in it, the last one where one is */
+.side-page-way { display: flex; align-items: center; gap: 1px; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.side-page-way > :is(button, span) { overflow: hidden; flex: 0 1 auto; min-width: 0; padding: 3px 6px; border-radius: 5px; color: inherit; text-overflow: ellipsis; }
+.side-page-way > button:hover { background: var(--bg-hover); color: var(--text); }
+.side-page-way > [aria-current] { color: var(--text); font-weight: 600; }
+.side-page-way > svg { flex: none; opacity: .5; }
+.side-page-way > .side-page-way-menu { display: inline-flex; flex: none; align-items: center; gap: 3px; }
+.side-page-fill { flex: 1; min-width: 8px; align-self: stretch; }
+.side-page-search {
+  display: flex;
+  flex: 0 1 240px;
+  align-items: center;
+  gap: 7px;
+  min-width: 120px;
+  height: 28px;
+  margin-right: 6px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text-muted);
+  cursor: text;
+}
+.side-page-search:focus-within { border-color: color-mix(in srgb, var(--text) 24%, transparent); background: transparent; }
+.side-page-search input { flex: 1; min-width: 0; background: transparent; color: var(--text); font-size: 12.5px; outline: none; }
+.side-page-search input::placeholder { color: var(--text-muted); opacity: 1; }
+.side-page-search input::-webkit-search-cancel-button { display: none; }
+.side-page-search-clear { display: grid; flex: none; place-items: center; width: 18px; height: 18px; margin-right: -3px; border-radius: 50%; background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.side-page-search-clear:hover { background: color-mix(in srgb, var(--text) 24%, transparent); }
+.side-page-search-key { flex: none; color: var(--text-faint); font: inherit; font-size: 11px; }
+.side-page-search:focus-within .side-page-search-key { display: none; }
+/* a tool: an icon, quiet */
+.side-page-tool { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; color: var(--text-muted); }
+.side-page-tool:hover:not(:disabled), .side-page-tool[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.side-page-tool:disabled { opacity: .4; }
+/* a button with words: quiet, or the page's one main thing to do */
+.side-page-quiet, .side-page-primary { display: flex; flex: none; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.side-page-quiet { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.side-page-quiet:hover:not(:disabled), .side-page-quiet[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.side-page-primary { background: var(--text); color: var(--bg-panel); font-weight: 600; }
+.side-page-primary:hover:not(:disabled) { opacity: .9; }
+.side-page-primary:disabled, .side-page-quiet:disabled { opacity: .5; }
+/* a main thing with more ways to do it: the words do the usual one, the chevron beside them opens the others */
+.side-page-split { display: flex; flex: none; align-items: stretch; height: 28px; border-radius: 7px; background: var(--text); color: var(--bg-panel); }
+.side-page-split > button { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.side-page-split > button:first-child { padding: 0 9px 0 10px; border-radius: 7px 0 0 7px; }
+.side-page-split > button:last-child { padding: 0 7px 0 6px; border-left: 1px solid color-mix(in srgb, var(--bg-panel) 22%, transparent); border-radius: 0 7px 7px 0; }
+.side-page-split > button:hover:not(:disabled), .side-page-split > button[aria-expanded='true'] { background: color-mix(in srgb, var(--bg-panel) 12%, transparent); }
+.side-page-split > button:disabled { opacity: .5; }
+.side-page-divider { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--frame-line); }
+:is(.side-page-step, .side-page-way > button, .side-page-tool, .side-page-quiet, .side-page-primary, .side-page-split > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* rows of a list (plugins, connectors): two across in a wide window, as a community lists its plugins */
+[data-side-page-frame] .store-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px 40px; }
+[data-community-page] [data-store-row] [data-state-mark] { height: 22px; padding-inline: 7px; font-size: 11px; }
+[data-side-page-frame] .cover-grid { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px; }
+/* a shelf's one row (what does not fit is left out of it): four across where there is room, each a quarter of it */
+[data-side-page-frame] .\@container > :is(.cover-grid, .example-grid) { grid-template-columns: repeat(auto-fill, minmax(max(236px, calc((100% - 48px) / 4)), 1fr)); gap: 16px; }
+[data-side-page-frame] .example-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+
+/* The window's title bar line over the projects' and the library's pages: left empty, it drags the window (the
+   window's buttons and the sidebar's button are on it); the page's head starts under it, with room. */
+.side-page-drag { position: absolute; inset: 0 0 auto; z-index: 1; height: 36px; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
+
+/* A page's head: where one is as its title, a line under it, its main buttons at the right on the title's line */
+.side-page-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 32px var(--page-x) 0; }
+.side-page-head-text { flex: 1 1 320px; min-width: 0; }
+.side-page-title { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: var(--text); font-size: 26px; font-weight: 650; line-height: 34px; letter-spacing: -0.02em; white-space: nowrap; }
+.side-page-title > :is(button, span) { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+/* the folders one came through: each a way back, quieter than where one is */
+.side-page-title > button { margin: 0 -4px; padding: 0 4px; border-radius: 8px; color: var(--text-muted); font: inherit; letter-spacing: inherit; }
+.side-page-title > button { display: inline-flex; align-items: center; }
+.side-page-title > button:hover, .side-page-title > button[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.side-page-title > button[aria-current] { color: var(--text); }
+.side-page-title-chevron { flex: none; margin-left: 4px; color: var(--text-muted); }
+.side-page-title > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side-page-title > svg { flex: none; color: var(--text-faint); }
+.side-page-note { overflow: hidden; margin: 6px 0 0; color: var(--text-muted); font-size: 13.5px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.side-page-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.side-page-actions :is(.side-page-primary, .side-page-quiet) { gap: 7px; height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; }
+.side-page-actions .side-page-split { height: 34px; border-radius: 9px; }
+.side-page-actions .side-page-split > button { gap: 7px; font-size: 13px; }
+.side-page-actions .side-page-split > button:first-child { padding: 0 12px 0 13px; border-radius: 9px 0 0 9px; }
+.side-page-actions .side-page-split > button:last-child { padding: 0 9px 0 8px; border-radius: 0 9px 9px 0; }
+
+/* The toolbar under the head: the search at its left, the tools at its right */
+.side-page-toolbar { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 22px var(--page-x) 14px; }
+.side-page-toolbar .side-page-search { flex: 0 1 320px; gap: 8px; height: 36px; margin: 0; padding: 0 12px; border-radius: 10px; }
+.side-page-toolbar .side-page-search input { font-size: 13px; }
+/* a choice in words with its menu (the order, the kind shown) */
+.side-page-menu-button { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 11px; border-radius: 9px; color: var(--text); font-size: 13px; white-space: nowrap; }
+.side-page-menu-button svg { flex: none; color: var(--text-muted); }
+.side-page-menu-button:hover, .side-page-menu-button[aria-expanded='true'] { background: var(--bg-hover); }
+.side-page-menu-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* covers or a list: two buttons in one well, the one shown raised */
+.side-page-views { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 34px; margin: 0 2px 0 4px; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.side-page-views button { display: grid; place-items: center; width: 34px; height: 30px; border-radius: 8px; color: var(--text-muted); }
+.side-page-views button:hover { color: var(--text); }
+.side-page-views button[aria-checked='true'] { background: color-mix(in srgb, var(--text) 13%, var(--bg-panel)); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+.side-page-views button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* a tool of the toolbar: an icon, quiet, its name under the pointer */
+.side-page-icon { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--text-muted); }
+.side-page-icon:hover:not(:disabled), .side-page-icon[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.side-page-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The library page (components/LibraryPage): the page's own toolbar (the projects' tools) is the pane's, so the pane's
+   own bar is not drawn */
+[data-library-page] [data-explorer-toolbar] { display: none; }
+/* the files, in the page's column */
+[data-library-page] .library-files :has(> [data-browser-grid]) { padding-inline: var(--page-x); padding-top: 4px; }
+[data-library-page] .library-files [data-browser-grid]:not([class*='flex-col']) { gap: 24px 18px; }
+/* the file picked, at the right of the files: its head on the toolbar's line */
+.library-details { display: flex; flex: none; flex-direction: column; width: 300px; overflow-y: auto; padding: 0 20px 24px; border-left: 1px solid var(--frame-line); }
+.library-details-head { display: flex; align-items: center; gap: 8px; padding: 6px 0 8px; }
+.library-details-head h2 { flex: 1; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.library-details-head .side-page-icon { margin-right: -8px; }
+
+/* The Library page's body: its own places down the left, then its head, toolbar and files (components/LibraryPage) */
+.library-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.library-main { --page-x: 32px; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.library-nav { display: flex; flex: none; flex-direction: column; width: 232px; overflow-y: auto; padding: 12px 8px 16px; border-right: 1px solid var(--frame-line); font-size: 13.5px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.library-nav:hover { scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; }
+.library-nav h3 { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 10px 0 0; padding: 0 6px 0 10px; color: var(--text-faint); font-size: 12px; font-weight: 500; }
+.library-nav h3 .library-nav-add { opacity: 0; transition: opacity 120ms; }
+.library-nav h3:hover .library-nav-add, .library-nav h3 .library-nav-add:focus-visible { opacity: 1; }
+.library-nav-group { display: flex; flex-direction: column; gap: 1px; }
+.library-nav-item { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--text); font-size: 13.5px; text-align: start; }
+.library-nav-item > svg { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
+.library-nav-item > span { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.library-nav-item:hover { background: var(--nav-hover, var(--bg-hover)); }
+.library-nav-item[aria-current='page'] { background: var(--nav-selected, color-mix(in srgb, var(--text) 9%, transparent)); font-weight: 400; }
+.library-nav-item[aria-current='page']:hover { background: var(--nav-selected-hover, var(--nav-selected)); }
+.library-nav-item[aria-current='page'] > svg { color: var(--text); }
+.library-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.library-nav-quiet { color: var(--text-muted); }
+.library-nav-quiet > svg { color: var(--text-faint); }
+.library-nav-naming input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: transparent; color: var(--text); font-size: 13px; outline: none; }
+.library-nav-off { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warn, #f5a524); }
+.library-nav-add { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); }
+.library-nav-add:hover { background: var(--bg-hover); color: var(--text); }
+/* nothing kept yet: the ways to start */
+.library-start { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10vh 32px 40px; text-align: center; }
+.library-start h2 { margin: 0; color: var(--text); font-size: 18px; font-weight: 600; }
+.library-start p { max-width: 460px; margin: 0 0 12px; color: var(--text-muted); font-size: 13.5px; line-height: 1.55; }
+.library-start > div { display: grid; grid-template-columns: repeat(3, 160px); gap: 12px; }
+.library-start > div > button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 108px; border: 1px solid var(--frame-line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); color: var(--text); font-size: 13px; }
+.library-start > div > button svg { color: var(--text-muted); }
+.library-start > div > button:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 6%, transparent); }
+/* the picked file's panel, more of it */
+.library-details-picture { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; flex: none; overflow: hidden; margin-top: 2px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px var(--frame-line); }
+.library-details-name { display: flex; align-items: flex-start; gap: 6px; margin-top: 12px; }
+.library-details-name h3 { flex: 1; min-width: 0; margin: 6px 0 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.library-details-name .side-page-icon[data-on] { color: #f5c542; }
+.library-details-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.library-details-said { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.library-details-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 20px; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--frame-line); font-size: 12px; line-height: 18px; }
+.library-details-facts dt { color: var(--text-muted); }
+.library-details-facts dd { margin: 0; color: var(--text); text-align: right; overflow-wrap: anywhere; }
+.library-details-uses { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--frame-line); }
+.library-details-uses h4 { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.library-details-uses p { margin: 0; color: var(--text-muted); font-size: 12.5px; }
+.library-details-uses ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.library-details-uses button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 30px; margin: 0 -8px; padding: 0 8px; border-radius: 7px; color: var(--text); font-size: 12.5px; text-align: start; box-sizing: content-box; }
+.library-details-uses button:hover { background: var(--bg-hover); }
+.library-details-uses button span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.library-details-uses button small { flex: none; color: var(--text-muted); font-size: 12px; }
+.library-details-reveal { justify-content: center; margin-top: 18px; }
+
+/* the Library page, more of it: counts and hints at its side, the filters on as chips, stars, tags, a note, several
+   picked, the duplicates */
+.library-nav-count { flex: none; color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.library-nav-hint { margin: 2px 8px 0; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
+.library-nav-total { margin: auto 8px 0; padding-top: 18px; color: var(--text-faint); font-size: 11px; line-height: 1.5; }
+.library-chips { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -6px; padding: 0 var(--page-x) 10px; }
+.library-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-size: 12.5px; }
+.library-chip button { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-muted); }
+.library-chip button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.library-chip-action { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; color: var(--text-muted); font-size: 12.5px; }
+.library-chip-action:hover { background: var(--bg-hover); color: var(--text); }
+.library-stars { display: inline-flex; gap: 2px; margin-top: 8px; }
+.library-stars button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: color-mix(in srgb, var(--text) 30%, transparent); }
+.library-stars button[data-on] { color: #f5c542; }
+.library-stars button:hover { background: var(--bg-hover); }
+.library-field { margin-top: 16px; }
+.library-field h4 { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.library-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.library-tag { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 3px 0 9px; border-radius: 12px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 12px; }
+.library-tag button { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--text-muted); }
+.library-tag button:hover { background: color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); }
+.library-tags input { flex: 1 1 110px; min-width: 90px; height: 26px; padding: 0 8px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; outline: none; }
+.library-tags input:focus { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.library-tag-add { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px dashed color-mix(in srgb, var(--text) 24%, transparent); border-radius: 12px; color: var(--text-muted); font-size: 12px; }
+.library-tag-add:hover { color: var(--text); border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.library-note { width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--frame-line); border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.5; resize: vertical; outline: none; }
+.library-note:focus { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.library-mosaic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+.library-thumb { display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 8px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-faint); }
+.library-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.library-dupes { min-height: 0; flex: 1; overflow-y: auto; padding: 4px var(--page-x) 40px; }
+.library-dupes-none { margin: 48px 0; color: var(--text-muted); font-size: 13.5px; text-align: center; }
+.library-dupe { margin-bottom: 18px; padding: 14px 16px; border: 1px solid var(--frame-line); border-radius: 12px; }
+.library-dupe h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; color: var(--text); font-size: 13.5px; font-weight: 600; }
+.library-dupe h3 small { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.library-dupe > div { display: flex; flex-direction: column; gap: 6px; }
+.library-dupe-file { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
+.library-dupe-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.library-dupe-words b { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.library-dupe-words small { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.library-chip-save { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); font-weight: 500; }
+.library-chip-save:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+/* the words found nothing named so: the agent looks at the pictures */
+.library-ask { flex: none; padding: 0 var(--page-x) 10px; margin-top: -4px; }
+.library-ask button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); border-radius: 14px; color: var(--text-muted); font-size: 12.5px; }
+.library-ask button:hover { border-color: color-mix(in srgb, var(--text) 40%, transparent); color: var(--text); }
+
+/* The Library's places of what is shown, as chips over it (as the chat's Assets has them under 资源库): the media's
+   files and packs, a kind's all, starred and packs (components/LibraryPage, library/LibraryKind) */
+.library-places { display: flex; flex: none; align-items: center; gap: 6px; overflow-x: auto; padding: 2px var(--page-x, 32px) 10px; scrollbar-width: none; }
+.library-place { display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-muted); font-size: 12px; white-space: nowrap; transition: color 120ms, border-color 120ms; }
+.library-place:hover { color: var(--text); }
+.library-place[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.library-places-gap { flex: none; width: 1px; height: 14px; margin: 0 2px; background: var(--border-strong); }
+/* a kind's things: cards as the Assets draws them, larger; the sounds a list */
+.library-kind { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; padding: 4px var(--page-x, 32px) 32px; }
+.library-kind-grid { display: grid; gap: 16px 12px; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); align-content: start; }
+.library-kind-grid[data-wide] { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.library-kind-rows { display: flex; flex-direction: column; gap: 2px; }
+.library-kind-empty { margin: 48px 0; color: var(--text-muted); font-size: 13px; text-align: center; }
+.library-kind-more { align-self: center; margin-top: 20px; }
+.library-details-out { align-self: flex-start; margin-top: 16px; color: var(--text-muted); }
+/* the Tools and the packs: the Community's pane, as the page's own */
+.library-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }
+/* the Library's side in three sections (文件, 插件和技能, 素材), each folded by its name */
+.library-nav-section { display: flex; flex-direction: column; }
+.library-nav-section + .library-nav-section { margin-top: 14px; }
+.library-nav-section-head { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; text-align: start; }
+.library-nav-section-head:hover { color: var(--text); }
+.library-nav-section-head svg { flex: none; opacity: 0; color: var(--text-faint); transition: transform 150ms, opacity 120ms; }
+.library-nav-section-head:hover svg, .library-nav-section-head[aria-expanded="false"] svg { opacity: 1; }
+.library-nav-section-head[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.library-nav-section .library-nav-group + h3 { margin-top: 8px; }
+/* 素材 as packs: a card each (its cover, its name, whose it is and how much it holds), as the Community shows them */
+.library-packs { display: grid; gap: 20px 16px; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); align-content: start; }
+.library-pack { display: flex; flex-direction: column; min-width: 0; }
+.library-pack-cover { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--frame-line); }
+.library-pack-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.library-pack-cover:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.library-pack-cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.library-pack-name { overflow: hidden; margin-top: 8px; color: var(--text); font-size: 13px; font-weight: 500; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.library-pack-meta { overflow: hidden; margin-top: 2px; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.library-pack-rename { margin-top: 6px; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: transparent; color: var(--text); font-size: 13px; outline: none; }
+/* a kind's mark as the chat's Assets draws it, the size of the side's other marks */
+.library-nav-mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--text-muted); }
+.library-nav-item[aria-current='page'] > .library-nav-mark { color: var(--text); }
+
+/* 素材 › a kind: 一级, where its packs come from (tabs, as a page's own), then 二级, the packs of it (chips) */
+.library-levels { display: flex; flex: none; flex-direction: column; gap: 10px; padding: 0 var(--page-x, 32px); }
+.library-tabs { display: flex; align-items: flex-end; gap: 20px; overflow-x: auto; border-bottom: 1px solid var(--frame-line); scrollbar-width: none; }
+.library-tab { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 34px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-muted); font-size: 13.5px; }
+.library-tab:hover { color: var(--text); }
+.library-tab[aria-selected="true"] { border-color: var(--text); color: var(--text); font-weight: 500; }
+.library-tab small { color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.library-levels .library-places { padding: 0 0 2px; }
+/* 素材 › a kind: the chat's Assets' own side and list for it, the whole of the page under its head */
+.library-drawer { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; margin-top: 12px; border-top: 1px solid var(--frame-line); }
+/* 插件和技能 as the Library's pages: the pane's things in the page's margins, under its head and search */
+.library-pane-body { padding: 0 var(--page-x, 32px) 40px; }
+.library-pane-group + .library-pane-group { margin-top: 28px; }
+.library-pane-hint { margin: 0 0 12px; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
+
+/* The details of what is picked (library/LibraryInspector): a column of the page's own, as high as the side on the left;
+   its parts one under the other, each a band of its own (a rule between), what the person says of it a row each (its
+   name at the left, as a design tool's properties) */
+.library-details { min-height: 0; overflow: hidden; padding: 0; }
+.library-details-head { flex: none; gap: 8px; height: 48px; padding: 0 10px 0 20px; border-bottom: 1px solid var(--frame-line); }
+.library-details-head h2 { font-size: 13px; }
+.library-details-head .side-page-icon { width: 28px; height: 28px; margin: 0; border-radius: 7px; }
+.library-details-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.library-details-scroll > section { padding: 16px 20px; }
+.library-details-scroll > section + section { border-top: 1px solid var(--frame-line); }
+.library-details-scroll > .library-details-uses { margin: 0; }
+.library-details-picture { margin: 0; aspect-ratio: 16 / 10; }
+.library-details-file { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 64px; height: 80px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--frame-line); color: var(--text-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; }
+.library-details-name { gap: 8px; margin-top: 14px; }
+.library-details-name h3 { display: -webkit-box; overflow: hidden; margin: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.library-details-star { display: grid; flex: none; place-items: center; width: 26px; height: 26px; margin: -3px -4px 0 0; border-radius: 6px; color: var(--text-muted); }
+.library-details-star:hover { background: var(--bg-hover); color: var(--text); }
+.library-details-star[data-on] { color: #f5c542; }
+.library-details-sub { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.library-details-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.library-details-actions > button { justify-content: center; height: 30px; padding: 0 8px; }
+.library-details-actions > button:only-child { grid-column: 1 / -1; }
+.library-details-said { margin-top: 10px; }
+.library-details-props { display: flex; flex-direction: column; gap: 10px; }
+.library-prop { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; gap: 12px; }
+.library-prop > span { color: var(--text-muted); font-size: 12px; line-height: 26px; }
+.library-prop .library-stars { margin: 0; }
+.library-prop .library-stars button { width: 24px; height: 26px; }
+.library-details-block h4 { margin: 0 0 10px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.library-details-facts { margin: 0; padding: 0; border: 0; gap: 7px 16px; }
+.library-details-reveal { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--text-muted); font-size: 12px; }
+.library-details-reveal:hover { color: var(--text); }
+/* fields: filled, no lines (the page's search is the same) */
+.library-tags input { border: 0; background: var(--bg-field); }
+.library-tags input:focus { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.library-note { min-height: 52px; padding: 6px 9px; border: 0; border-radius: 7px; background: var(--bg-field); }
+.library-note:focus { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.library-tag-add { height: 26px; padding: 0 8px; border: 0; border-radius: 7px; }
+.library-tag-add:hover { background: var(--bg-hover); }
+.library-mosaic { margin: 0; }
+
+/* a page's head the same height whatever it says (one place to another, the page does not jump) */
+.library-main .side-page-head { min-height: 104px; }
+/* 素材's kinds held and moved (the media first, never): a grip on hover; the captions, there only while one is held */
+.library-kind-row { border-radius: 8px; }
+.library-kind-movable .library-nav-item { cursor: grab; }
+.library-kind-movable .library-nav-item:active { cursor: grabbing; }
+.library-kind-grip { flex: none; margin-right: -4px; color: var(--text-faint); opacity: 0; transition: opacity 120ms; }
+.library-kind-movable:hover .library-kind-grip, .library-kind-row[data-kind-held] .library-kind-grip { opacity: 1; }
+.library-kind-row[data-kind-only-sorting] .library-nav-item { color: var(--text-muted); font-style: italic; }
+
+/* 文件, laid out as Windows 11's File Explorer lays out a folder: its search in the bar at the top (the address's row);
+   a command bar under it (what comes in, what is done to the files picked, the order, the view, the filters; the
+   details pane's switch at its end); the files, the details pane beside them only when switched on; a status bar */
+.files-commandbar { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--frame-line); overflow-x: auto; scrollbar-width: none; }
+.files-new { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 9px 0 11px; border-radius: 7px; background: var(--text); color: var(--bg-panel); font-size: 13px; font-weight: 600; }
+.files-new:hover { opacity: 0.9; }
+.files-command { display: grid; flex: none; place-items: center; width: 34px; height: 32px; border-radius: 7px; color: var(--text); }
+.files-command:hover:not(:disabled) { background: var(--bg-hover); }
+.files-command:disabled { color: var(--text-faint); opacity: 0.55; cursor: default; }
+.files-sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--frame-line); }
+.files-commandbar .side-page-menu-button { flex: none; height: 32px; }
+.files-details-toggle { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 7px; color: var(--text); font-size: 13px; }
+.files-details-toggle:hover { background: var(--bg-hover); }
+.files-details-toggle[aria-pressed="true"] { background: var(--nav-selected, var(--bg-pressed)); }
+.files-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.files-content { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; padding-top: 12px; }
+.files-status { flex: none; display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px 0 16px; border-top: 1px solid var(--frame-line); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.files-status .side-page-views { height: 26px; }
+.files-status .side-page-views button { width: 26px; height: 22px; }
+.files-details-hint { margin: 24px 20px; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+/* the rules between the Library's panes, each dragged to make a pane wider (a double click: as it was) */
+.library-edge { position: relative; z-index: 5; flex: none; width: 7px; margin: 0 -3px; cursor: col-resize; }
+.library-edge::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms; }
+.library-edge:hover::after, .library-edge[data-dragging]::after { background: var(--accent); }
+.files-body .library-details { width: var(--details-w, 300px); border-left: 0; }
+.files-body .library-edge::after { background: var(--frame-line); }
+.files-body .library-edge:hover::after, .files-body .library-edge[data-dragging]::after { background: var(--accent); }
+/* 素材's kinds: their highlight as wide as the side's other lines */
+.library-kind-row > .library-nav-item { width: 100%; }
+/* a kind held and moved: no line lights under the pointer (the one held follows it a frame behind, and a quick move
+   slipped the pointer onto its neighbours, the light jumping between them); the one held, lifted, keeps one light */
+.library-nav[data-kind-dragging] .library-nav-item, .library-nav[data-kind-dragging] .library-nav-item:hover { background: transparent; }
+.library-nav[data-kind-dragging] .library-kind-row[data-kind-held] > .library-nav-item { background: var(--nav-hover, var(--bg-hover)); }
+/* 文件's toolbar as every Library page's (its search first), its commands and switch the explorer's */
+.files-commandbar { height: auto; padding: 22px var(--page-x, 32px) 14px; border-bottom: 0; gap: 4px; }
+.files-commandbar .side-page-search { flex: 0 1 280px; min-width: 160px; }
+/* 文件's toolbar: a rule under it, across the files and the details pane */
+.files-commandbar { padding: 18px var(--page-x, 32px) 12px; border-bottom: 1px solid var(--frame-line); }
+.files-commandbar .side-page-search { flex: 0 1 240px; min-width: 140px; height: 32px; }
+.files-details-toggle { width: 34px; padding: 0; justify-content: center; }
+.library-main .side-page-split { height: 32px; }
+
+/* Every page's toolbar (the projects', the Library's files): what narrows and orders what is shown at its left (the
+   search, then the filter, the order and the view, each its mark only), what is done at its right after a rule (a new
+   folder, the page's own), a rule under it */
+.side-page-menu-icon { justify-content: center; width: 34px; padding: 0; }
+.side-page-menu-icon svg { color: var(--text); }
+.side-page-menu-icon[data-active] svg { color: var(--accent); }
+.side-page-tool-sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--frame-line); }
+.side-page-toolbar-ruled { padding-bottom: 12px; border-bottom: 1px solid var(--frame-line); }
+/* the side pages' toolbars: every button that can be pressed in the text's own colour; the bin red under the pointer */
+.side-page-toolbar .side-page-icon, .files-commandbar .side-page-icon { color: var(--text); }
+.side-page-icon-danger:hover:not(:disabled) { color: var(--menu-danger); }
+
+/* 文件, its parts in one rhythm: the filters on (and the agent's way) over the files only, never over the details pane,
+   clear of the toolbar's rule; nothing picked: the pane says so in its middle */
+.files-content { padding-top: 14px; }
+.files-content > .library-chips { margin: 0; padding: 0 var(--page-x, 32px) 14px; }
+.files-content > .library-ask { margin: 0; padding: 0 var(--page-x, 32px) 14px; }
+.files-details-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 28px 48px; color: var(--text-faint); text-align: center; }
+.files-details-empty p { max-width: 200px; margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+/* the side a little narrower by default (as dragged, kept) */
+.library-nav { width: 200px; }
+/* the rules between the panes: dragged, never lit (the pointer's resize cursor says they can be) */
+.library-edge:hover::after, .library-edge[data-dragging]::after { background: transparent; }
+.files-body .library-edge:hover::after, .files-body .library-edge[data-dragging]::after { background: var(--frame-line); }
+
+/* 插件和技能, as 文件's list: under the same toolbar (its rule), flat rows in the page's margins, no Settings boxes; a row
+   lit under the pointer, rounded, as a file's row; what an agent brings of its own folded under a rule */
+.library-pane-body { padding-top: 14px; }
+[data-library-pane-body] :is([data-group-list], [data-bench-grid]) { display: flex; flex-direction: column; gap: 2px; margin: 0 -12px; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+[data-library-pane-body] :is([data-group-list], [data-bench-grid]) > * { min-height: 60px; padding-left: 12px; border-radius: 10px; }
+[data-library-pane-body] [data-row-text] { border-top: 0; padding-right: 12px; }
+[data-library-pane-body] [data-folded-group] { margin-top: 16px; border: 0; border-top: 1px solid var(--frame-line); border-radius: 0; background: transparent; }
+[data-library-pane-body] [data-folded-group] > button { margin: 0 -12px; padding-inline: 12px; width: calc(100% + 24px); border-radius: 10px; }
+.library-pane-hint { margin: 0 0 10px; color: var(--text-muted); }
+/* every Library page's head: its one main thing in the same white button, as 文件's Import */
+.library-main .side-page-actions .side-page-primary { height: 32px; }
+/* 插件和技能's toolbar: no rule under it; what an agent brings folded with room, no rule either */
+.files-commandbar.files-commandbar-plain { border-bottom: 0; }
+[data-library-pane-body] [data-folded-group] { border-top: 0; }
+/* a Library head's buttons side by side, the same height */
+.library-main .side-page-actions .side-page-quiet { height: 32px; }
+
+/* 素材: the chat's Assets for a kind beside its right-side preview (the files' details pane's look and width) */
+.library-drawer-row { flex-direction: row; }
+.library-drawer-main { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.library-drawer-row .library-details { width: var(--details-w, 300px); border-left: 0; }
+.library-drawer-row .library-edge::after { background: var(--frame-line); }
+.library-drawer-row .library-details-facts dt { color: var(--text-muted); }
+.library-drawer-toggle { height: 32px; }
+
+/* The Library, finer (its side as it is; the chat's Media and Assets keep their own look): one rhythm of corners (8 for
+   a picture, a field, a button), pictures held by a hair edge so a dark one does not melt into the page, a folder a card
+   as a file is (its box always faintly there, its name where a file's is), names a step larger than the facts under them */
+[data-library-page] :is([data-card-thumb], .folder-tile) { border-radius: 8px; }
+[data-library-page] [data-card-thumb]::after { content: ''; position: absolute; inset: 0; z-index: 5; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); pointer-events: none; }
+:root[data-theme='light'] [data-library-page] [data-card-thumb]::after { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+[data-library-page] .folder-tile { background: color-mix(in srgb, var(--text) 4%, transparent); }
+[data-library-page] .folder-tile:hover, [data-library-page] .folder-tile[data-on] { background: color-mix(in srgb, var(--text) 7%, transparent); }
+[data-library-page] [data-card-caption] { margin-top: 8px; padding: 0 1px; text-align: left; }
+[data-library-page] [data-card-caption] > div:first-child { font-size: 12.5px; line-height: 18px; }
+[data-library-page] [data-card-meta] { margin-top: 1px; font-size: 11.5px; }
+[data-library-page] .library-files [data-browser-grid]:not([class*='flex-col']) { gap: 28px 20px; }
+/* the list: rows a little taller, their pictures rounded as the tiles' */
+[data-library-page] .library-files [data-browser-grid][class*='flex-col'] > [data-media-key] { height: 40px; border-radius: 8px; }
+/* 素材 › a kind: its side wide enough for a pack's name; its search as tall and as round as 文件's, the whole width but
+   the details pane's switch at its end */
+[data-library-page] [data-drawer-rail] { min-width: 176px; }
+[data-library-page] [data-drawer-search] { height: 32px; border-radius: 8px; }
+/* toolbars' fields and buttons at one height and one corner */
+[data-library-page] .files-commandbar :is(.side-page-search, .side-page-icon, .side-page-menu-button, .files-details-toggle) { height: 32px; border-radius: 8px; }
+[data-library-page] .files-commandbar :is(.side-page-icon, .files-details-toggle, .side-page-menu-icon) { width: 32px; }
+/* the details pane: its picture's corners as the tiles', a hair edge round it */
+[data-library-page] .library-details-picture { border-radius: 8px; }

@@ -1,0 +1,74 @@
+// @ts-check
+/**
+ * The film's look and render as commands run them (the film library's actions, actions.mjs): in the project around (or around what is looked at); a project Studio never showed is
+ * shown first, so the person watches from the start; what the person changed in Studio meanwhile is said once first;
+ * ffmpeg is needed; the browser films are drawn in is fetched on the first run on a machine; a render runs below the
+ * person's own apps. The answer is `{ ok, lines, usage? }`, as an action's is.
+ */
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { setPriority } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { UsageError } from './shared.mjs';
+
+const FFMPEG_HELP = 'macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg';
+const noFfmpeg = () => ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error);
+
+/** The first run on a machine has no browser yet: Playwright's Chromium fetched once. @param {(line: string) => void} say @param {string} run */
+function installChromium(say, run) {
+  const cli = join(dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')), 'cli.js');
+  say(`${run}: first run on this machine, downloading the browser films are drawn in (about 100 MB, once)`);
+  const r = spawnSync(process.execPath, [cli, 'install', 'chromium-headless-shell'], { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+  if (r.status !== 0) throw new Error('could not download the browser; run `npx playwright-core install chromium-headless-shell` and try again');
+}
+
+/**
+ * Run the film's `look` or `render` with a command's words and options, as `openfilm look` and `openfilm render` do.
+ * @param {'look' | 'render'} cmd @param {string[]} args its words (what, times, a range)
+ * @param {Record<string, unknown>} opts its options (count, full, loudness; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles)
+ * @param {{ run?: string, say?: (line: string) => void, cwd?: string }} [o]
+ * @returns {Promise<{ ok?: boolean, lines: string[], usage?: boolean }>} (no `ok`: done, as an action's answer reads)
+ */
+export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = (line) => console.error(line), cwd = process.cwd() } = {}) {
+  /* a project is made by `open`: look and render work in one (the one around here, or around what they look at) */
+  const { lookProject } = await import('./plugin-look.mjs');
+  const project = lookProject(args, cwd);
+  if (!project) return { ok: false, usage: true, lines: [`${run} ${cmd}: ${resolve(cwd)} is not in a project; \`${run} open\` makes one and shows it in Studio`] };
+  /* a project Studio has never shown (copied, cloned, forked): shown now, so the person watches from the start */
+  if (!existsSync(join(project, '.openfilm', 'opened'))) {
+    try {
+      const { openInStudio } = await import('openfilm/plugin-command');
+      const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
+      const shown = await openInStudio(project, { fallback, now: false, say });
+      if (shown.project) { mkdirSync(join(shown.project.path, '.openfilm'), { recursive: true }); writeFileSync(join(shown.project.path, '.openfilm', 'opened'), ''); }
+      say(`Studio   ${shown.url}`);
+    } catch (e) { say(`${run} ${cmd}: carrying on without Studio (${/** @type {Error} */ (e).message})`); }
+  }
+  /* what the person changed in Studio while the agent worked and Studio kept, said once before the answer */
+  const note = await (await import('openfilm/plugin-command')).keptNote(project).catch(() => null);
+  if (note) { say(note.line); await note.said(); }
+  if (noFfmpeg()) return { ok: false, usage: true, lines: [`${run} ${cmd}: needs ffmpeg and ffprobe on the PATH (${FFMPEG_HELP})`] };
+  const once = async () => {
+    if (cmd === 'look') return (await import('./look.mjs')).look(args, opts);
+    /* below the person's own apps, with every browser and encoder it starts: a render takes the computer whole only
+       while nothing else wants it */
+    try { setPriority(10); } catch { /* not allowed here: as it is */ }
+    const { render } = await import('./render.mjs');
+    try { return await render(args, opts); } catch (e) {
+      /* a film whose video this browser never showed is drawn once more, in browsers that show video another way */
+      if (!(e instanceof (await import('./host.mjs')).VideoNotShown)) throw e;
+      say(`${run}: ${/** @type {Error} */ (e).message}: drawn again`);
+      return render(args, opts);
+    }
+  };
+  try {
+    try { return await once(); } catch (e) {
+      if (!/Executable doesn't exist/.test(/** @type {Error} */ (e).message)) throw e;
+      installChromium(say, run);
+      return await once();
+    }
+  } catch (e) {
+    return { ok: false, usage: e instanceof UsageError, lines: [`${run} ${cmd}: ${/** @type {Error} */ (e).message}`] };
+  }
+}

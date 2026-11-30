@@ -56,7 +56,7 @@ OpenFilm 讓任何程式設計代理都能做影片，再配上編輯器，它�
 
 ### 安裝
 
-**桌面版。** [下載 macOS 或 Windows 版](https://github.com/openfilm/openfilm/releases/latest)。需要的一切都已經裝好，包括內建代理；你在用 Claude Code 或 Codex 的話，也能直接接上。
+**桌面版。** [下載 macOS 或 Windows 版](https://openfilm.dev/)。需要的一切都已經裝好，包括內建代理；你在用 Claude Code 或 Codex 的話，也能直接接上。
 
 **你自己的程式設計代理。** 安裝技能（需要 Node 22.2+ 和 ffmpeg），然後請它做一部片子：
 
@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **素材**包括音樂、音效、轉場、特效、文字樣式、貼圖和範本。
 - **範例**是完整的專案，可以照著學，也可以拿來改。
 
-每一樣都是一個普通資料夾。在 OpenFilm 的社群視窗裡加入，或者自己做：[做外掛](packages/openfilm/plugins/README.md)、[寫技能](https://github.com/openfilm/community/blob/main/SPEC.md)、[分享素材](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md)，或把成片當作範例分享，然後提交到 [openfilm/community](https://github.com/openfilm/community)。
+每一樣都是一個普通資料夾。在 OpenFilm 的社群視窗裡加入，或者自己做：[做外掛](plugins/README.md)、[寫技能](https://openfilm.dev/docs/community/skills/)、[分享素材](https://openfilm.dev/docs/community/)，或把成片當作範例分享，然後提交到 [OpenFilm 社群](https://openfilm.dev/community/)。
 
 ### 原理
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**你的改動不會遺失。** 你在鏡頭裡親手改的文字、顏色、位置、大小，OpenFilm 存在片段的 `overrides` 裡，不動網頁程式碼。代理重寫網頁之後，你的改動照樣生效。完整格式見 [SPEC.md](packages/openfilm/SPEC.md)。
+**你的改動不會遺失。** 你在鏡頭裡親手改的文字、顏色、位置、大小，OpenFilm 存在片段的 `overrides` 裡，不動網頁程式碼。代理重寫網頁之後，你的改動照樣生效。完整格式見 [SPEC.md](plugins/film/SPEC.md)。
 
 ### 參與貢獻
 

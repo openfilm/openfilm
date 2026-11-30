@@ -5,11 +5,26 @@
  */
 import * as React from 'react';
 import { blocks, onCommand, project, provide, topBar, type Command, type ProjectState, type TopBarTool, type Workbench } from './index';
+import { usePluginsOf } from '@/lib/project-plugins';
+
+/** Words in the person's language, drawn again when it changes: `t('plugin.<id>.<key>')` for a plugin's own (addPluginWords). */
+export { useLanguage, useT } from '@/i18n';
 
 /** The project `id` as it is now, drawn again each time it changes; null until Studio has read it. */
 export function useProject(id: string): ProjectState | null {
   const of = project(id);
   return React.useSyncExternalStore(of.subscribe, of.get);
+}
+
+/**
+ * The plugins on in the project `id`, by their ids (OpenFilm's own, `cut`) and uids (one someone made, `alice/grade`),
+ * in the person's order, drawn again as they are turned on and off: what a workbench that others add to draws of each
+ * while it is on (Cut's plug-in points).
+ */
+export function usePluginsOn(id: string | null): readonly string[] {
+  const plugins = usePluginsOf(id);
+  const key = plugins.filter((p) => p.on).map((p) => p.id).join('\n');
+  return React.useMemo(() => (key ? key.split('\n') : []), [key]);
 }
 
 /**
@@ -51,3 +66,31 @@ export function useBlock(owner: string, id: string): { slot: HTMLElement; shown:
   const shown = React.useSyncExternalStore(blocks.subscribe, () => blocks.shown(owner, id));
   return { slot: blocks.slot(owner, id), shown };
 }
+
+/**
+ * The services the person has and the models each makes, as they change (`useProviders`); the models on this computer
+ * (`useLocalModels`); the voices to speak with (`useLibraryVoices`); a keyboard action's keys, as a hint says them
+ * (`useKeyHint`).
+ */
+export { useProviders } from '@/lib/providers';
+/** What a run would cost before it runs, asked again as the run changes (lib/quote): what a Make button says. */
+export { useMediaQuote } from '@/lib/quote';
+export { useLocalModels } from '@/lib/local-models';
+export { useLibraryVoices } from '@/lib/library-voices';
+/** The person's own voices (My voices: recordings kept on this computer), each with whether it is ready. */
+export { usePrivateVoices } from '@/lib/private-voices';
+export { useKeyHint } from '@/lib/keymap-store';
+/**
+ * A project's video played as the page can (`useVideoPlayback`: its playable copy made when the browser cannot decode
+ * it, and how far that is); the theme changed (`useThemeChanges`, a count that grows each time, for what draws with
+ * the theme's colors).
+ */
+export { useVideoPlayback } from '@/lib/video-playback';
+export { useThemeChanges } from '@/lib/theme-changes';
+/** A project's pictures read one at a time as they come into view (`useMediaImages`); the project's frame and what a workbench tells it (`useFrame`, `usePublishWiring`), a value kept the same while it says the same (`useSteady`). */
+export { useMediaImages } from '@/lib/media-queue';
+export { useFrame, usePublishWiring, useSteady } from '@/shell/frame';
+/** The library's index and what the person added (`useLibraryIndex`, `useLibraryAdded`); a recording made (`useRecorder`); the sound of the library playing now (`useAssetPlaybackKey`). */
+export { useLibraryAdded, useLibraryIndex } from '@/lib/library';
+export { useRecorder } from '@/components/RecordPane';
+export { useAssetPlaybackKey } from '@/components/library/AudioList';

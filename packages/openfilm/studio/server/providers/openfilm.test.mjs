@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import openfilm, { polling } from './openfilm.mjs';
 import { steadily } from './common.mjs';
+import { servicesReady } from './index.mjs';
 
 const KEY = 'ofk_test0123456789';
 /** A fake OpenFilm service on 127.0.0.1: `reply` answers each request; `seen` keeps them. */
@@ -14,6 +15,8 @@ let reply = () => [404, {}];
 const seen = [];
 
 before(async () => {
+  /* the services it runs models of, whose models say what each makes (the registry gives them to it) */
+  await servicesReady();
   server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -52,7 +55,7 @@ test('file-backed references upload as streams, while a restarted client recover
   assert.equal(generations,1);assert.equal(uploads,1,'recovery uses the original task instead of re-uploading consumed inputs');
   await mkdir(join(root,'assets'));await second.files[0].commit(join(root,second.files[0].path));await second.complete();await second.cleanup();
   assert.equal(await readFile(join(root,'assets/out.mp3'),'utf8'),'audio');
-  assert.deepEqual(await readdir(join(root,'.film/media-runs')),[],'only a confirmed local save clears the request and staging journal');
+  assert.deepEqual(await readdir(join(root,'.openfilm/media-runs')),[],'only a confirmed local save clears the request and staging journal');
 });
 
 const ctx = (files = {}, model) => ({

@@ -144,7 +144,8 @@ export function DownloadBadge({ state, onRetry, onDownload, className }: {
 }
 
 function Buttons({ item, kept, addTip, onAdd, onRetry, always, here = 'here' }: {
-  item: LibraryItem; kept: boolean; addTip: string; onAdd: () => void; onRetry: () => void; always?: boolean; here?: HereState;
+  /** none (the Library: its things are kept there, used in a film): the favourite alone */
+  item: LibraryItem; kept: boolean; addTip: string; onAdd?: (() => void) | undefined; onRetry: () => void; always?: boolean; here?: HereState;
 }) {
   const t = useT();
   const show = always ? 'grid' : 'grid invisible group-hover:visible focus-visible:visible';
@@ -155,7 +156,7 @@ function Buttons({ item, kept, addTip, onAdd, onRetry, always, here = 'here' }: 
         className={`${ON_PANEL} ${kept ? 'visible text-[#ffd35a]' : `${show} text-[var(--text)]`}`}>
         <Star size={11} fill={kept ? 'currentColor' : 'none'} strokeWidth={kept ? 0 : 2.2} />
       </button>
-      <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onRetry} className={`${ON_PANEL} text-[var(--text)]`} show={show} />
+      {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onRetry} className={`${ON_PANEL} text-[var(--text)]`} show={show} /> : null}
     </span>
   );
 }
@@ -232,7 +233,7 @@ export type LibraryHover = Pick<React.HTMLAttributes<HTMLDivElement>, 'onPointer
 export function SoundRow({ item, name, group, picked, player, kept, addTip, onPick, onAdd, drag, here }: {
   here?: HereState;
   item: LibraryItem; name: string; group: string; picked: boolean; player: Player; kept: boolean; addTip: string;
-  onPick: () => void; onAdd: () => void; drag: React.HTMLAttributes<HTMLDivElement>;
+  onPick: () => void; onAdd?: (() => void) | undefined; drag: React.HTMLAttributes<HTMLDivElement>;
 }) {
   const t = useT();
   const mine = player.item?.id === item.id;
@@ -268,7 +269,7 @@ export function SoundRow({ item, name, group, picked, player, kept, addTip, onPi
 export function MusicCard({ item, name, group, picked, player, kept, addTip, onPick, onAdd, drag, here }: {
   here?: HereState;
   item: LibraryItem; name: string; group: string; picked: boolean; player: Player; kept: boolean; addTip: string;
-  onPick: () => void; onAdd: () => void; drag: React.HTMLAttributes<HTMLDivElement>;
+  onPick: () => void; onAdd?: (() => void) | undefined; drag: React.HTMLAttributes<HTMLDivElement>;
 }) {
   const t = useT();
   const mine = player.item?.id === item.id;
@@ -306,7 +307,10 @@ export function useAssetPlaybackKey(active: boolean, toggle: () => void) {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (event.defaultPrevented || el?.closest?.('[role="dialog"], [role="menu"]') || keyAction(event) !== 'play-pause') return;
+      /* the key that plays and pauses (a plugin's, as the person set it), or Space when no plugin plays anything */
+      const pressed = keyAction(event);
+      const plays = pressed === 'play-pause' || (pressed === null && event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey);
+      if (event.defaultPrevented || el?.closest?.('[role="dialog"], [role="menu"]') || !plays) return;
       if (el?.closest?.('[data-studio-library]') ? isTextField(el) : isTypingTarget(el)) return;
       if (el?.closest?.('button:focus-visible')) return;
       event.preventDefault();

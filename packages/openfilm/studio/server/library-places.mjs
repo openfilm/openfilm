@@ -28,13 +28,13 @@ function readFile() {
   try { return JSON.parse(readFileSync(join(savedRoot(), SHELF_FILE), 'utf8')); } catch { return null; }
 }
 
-/** The order of the side bar's folders and packs, or null when it was never made (the library is as older versions left it). */
+/** The order of the side bar's folders and packs, or null when it was never made (the library is as older versions left it). @returns {string[] | null} */
 export function readShelf() {
   const raw = readFile()?.shelf;
-  return Array.isArray(raw) ? [...new Set(raw.filter(valid))] : null;
+  return Array.isArray(raw) ? [...new Set(raw.filter(valid).map(String))] : null;
 }
 
-/** OpenFilm's own packs taken out of the library (`pack:<group>`). */
+/** The packs taken out of the side bar (`pack:<id>`). @returns {string[]} */
 export function readHidden() {
   const raw = readFile()?.hidden;
   return Array.isArray(raw) ? [...new Set(raw.filter((e) => typeof e === 'string' && PACK.test(e)))] : [];
@@ -44,7 +44,7 @@ export function readHidden() {
 export function writeShelf(entries, hidden) {
   const bad = (/** @type {unknown} */ list) => !Array.isArray(list) || list.length > 2000;
   if (bad(entries) || (hidden !== undefined && bad(hidden))) throw Object.assign(new Error('A list of library folders and packs, please.'), { status: 400 });
-  const next = [...new Set(/** @type {unknown[]} */ (entries).filter(valid))];
+  const next = /** @type {string[]} */ ([...new Set(/** @type {unknown[]} */ (entries).filter(valid))]);
   const out = hidden === undefined ? readHidden() : [...new Set(/** @type {unknown[]} */ (hidden).filter((e) => typeof e === 'string' && PACK.test(e)))];
   const root = savedRoot();
   mkdirSync(root, { recursive: true });

@@ -1,0 +1,174 @@
+{
+  "assetDrawer": {
+    "captionsAddOne": "O añade un subtítulo en el cabezal",
+    "captionsAddOneOn": "O añade un subtítulo a {track} en el cabezal",
+    "captionsAutoOff": "Los subtítulos de {track} se editaron a mano y ya no siguen los cortes; vuelve a crearlos abajo.",
+    "captionsAutoOn": "Los subtítulos se crearon solos en {track}; siguen tus cortes.",
+    "captionsConnect": "Conectar un servicio",
+    "captionsFile": "Importar subtítulos",
+    "captionsFileDrop": "o suelta aquí un archivo SRT o VTT",
+    "captionsFileGo": "Elegir un archivo…",
+    "captionsFileOther": "Elegir otro…",
+    "captionsFileText": "Un archivo SRT o WebVTT, en una nueva pista de subtítulos con sus propios tiempos. Soltado en la línea de tiempo, empieza donde cae.",
+    "captionsGo": "Crear subtítulos",
+    "captionsIntoNew": "pista nueva",
+    "captionsIntoTrack": "actualiza {track}",
+    "captionsMakeWhat": "Crear",
+    "captionsNoSpeech": "Aún no se dice nada",
+    "captionsNoTranscriber": "Los clips sin transcripción necesitan un servicio de transcripción; el resto se hace subtítulos sin ellos.",
+    "captionsNoneWanting": "No hay nada más que reconocer.",
+    "captionsOriginal": "Subtítulos originales",
+    "captionsPlanAnd": " y ",
+    "captionsPlanEnd": ".",
+    "captionsPlanLead": "Se va a ",
+    "captionsPlanNew": "añadir una pista de subtítulos nueva",
+    "captionsPlanTranslate": "añadir una pista de subtítulos nueva en {lang}",
+    "captionsPlanUpdate": "rehacer los subtítulos de {track}",
+    "captionsReady": "Con transcripción",
+    "captionsReadyNote": "Se usan tal cual, sin volver a escuchar (una voz generada ya trae su texto).",
+    "captionsTranslateTo": "Idioma",
+    "captionsTranslated": "Traducidos al",
+    "captionsWanting": "Por reconocer",
+    "captionsWantingNote": "Solo se transcriben primero los marcados. También puedes marcar un clip en su esquina superior derecha, en la línea de tiempo.",
+    "captionLook_outline": "Contorno",
+    "captionLook_bar": "Barra",
+    "captionLook_bold": "Contorno grueso",
+    "captionLook_yellow": "Amarillo",
+    "captionLook_clean": "Limpio",
+    "captionLook_soft-box": "Caja suave",
+    "captionLook_white-box": "Caja blanca",
+    "captionLook_yellow-box": "Caja amarilla",
+    "captionLook_news": "Noticias",
+    "captionLook_variety": "Variedades",
+    "captionLook_pink": "Rosa",
+    "captionLook_blue-edge": "Borde azul",
+    "captionLook_gold": "Dorado",
+    "captionLook_block": "Bloque",
+    "captionLook_neon": "Neón",
+    "captionLook_cinema": "Cine",
+    "captionLook_type": "Máquina de escribir",
+    "captionLook_thin": "Fino",
+    "shareFilmParts": {
+      "edit": {
+        "title": "El montaje",
+        "note": "La película y todos los archivos que reproduce. Siempre se comparte."
+      },
+      "media": {
+        "title": "El resto de sus medios",
+        "note": "Archivos del proyecto que la película no usa."
+      }
+    }
+  },
+  "captionTrack": {
+    "multiTrackHint": "Añade más pistas para mostrar varios subtítulos a la vez. Arrastra los subtítulos entre pistas y muévelos en la imagen para organizar las líneas.",
+    "savedLook": "Tu ajuste",
+    "savedLookDrop": "Quitar ajuste",
+    "stepNew": "Nueva pista de subtítulos"
+  },
+  "covers": {
+    "aiMade": "Creadas antes (clic para usar)",
+    "aiOpen": "Abrir imágenes IA",
+    "colorsNote": "Colores y degradados, para una portada diseñada desde cero.",
+    "localDrop": "o suelta una imagen aquí",
+    "localGo": "Elegir una imagen…",
+    "lookDefault": "Por defecto",
+    "lookNone": "Sin diseño",
+    "lookNoneTip": "Solo la imagen, sin diseño encima",
+    "lookTry": "Diseños · deja el puntero encima para probarlo en la portada",
+    "makeNote": "Se dibuja con el servicio de imágenes que conectaste, una cada vez. No se dibuja texto en ella: el título es texto que puedes cambiar después.",
+    "makingPicture": "Dibujando…",
+    "noShots": "El vídeo aún no tiene imágenes.",
+    "shot": "Plano {n}",
+    "shotsNote": "Un fotograma de cada plano del vídeo; haz clic para usarlo. Para un fotograma exacto, usa la tira bajo la imagen.",
+    "working": "Procesando…"
+  },
+  "exportTray": {
+    "cancelledAll": "Se cancelaron las exportaciones",
+    "cancelledOne": "Se canceló la exportación",
+    "countCancelled": "{n} canceladas",
+    "countDone": "{n} terminadas",
+    "countFailed": "{n} fallidas",
+    "failedAll": "Las exportaciones fallaron",
+    "failedOne": "La exportación falló",
+    "finished": "Exportaciones terminadas"
+  },
+  "player": {
+    "captionsTitle": "Subtítulos (c)",
+    "exitFullscreenTitle": "Salir de pantalla completa (f)",
+    "muteTitle": "Silenciar (m)",
+    "seek": "Buscar",
+    "settings": "Configuración",
+    "speed": "Velocidad de reproducción",
+    "speedNormal": "Normal",
+    "unmuteTitle": "Activar sonido (m)",
+    "volume": "Volumen"
+  },
+  "project": {
+    "previewBrowser": "Esta página usa algo que tu navegador no tiene. Las películas se dibujan y exportan con Chromium: abre Studio en Chrome o Edge.",
+    "previewDetails": "Detalles",
+    "previewFailed": "Algo de la película no se puede mostrar en este momento.",
+    "previewPrevious": "Se muestra la última versión disponible",
+    "previewStageMount": "Dibujando el primer fotograma"
+  },
+  "settings": {
+    "advanced": {
+      "fitPages": "Dibujar las páginas al tamaño del visor",
+      "fitPagesHint": "El canvas y el 3D de las páginas web se dibujan al tamaño con que los muestra el visor: se ven igual y se reproducen con más fluidez. Desactivado: al tamaño completo de la película. Las exportaciones siempre se dibujan a tamaño completo.",
+      "renders": "Renderizar lo que se reproduce con retraso",
+      "rendersHint": "Un tramo que el visor no puede reproducir a velocidad completa se renderiza en segundo plano cuando se detiene la película, y desde entonces se reproduce con fluidez."
+    },
+    "developer": {
+      "playbackStats": "Mostrar estadísticas de reproducción",
+      "playbackStatsHint": "Mientras se reproduce la película, la esquina del visor muestra cuántos fotogramas de la película dibuja por segundo, cuántas veces por segundo la pantalla no recibió un fotograma nuevo y si un tramo se reproduce desde su render."
+    },
+    "playbackGroup": "Reproducción"
+  },
+  "textInspector": {
+    "none": "Ninguno"
+  },
+  "timeline": {
+    "captionsMaking": "Generando subtítulos…",
+    "subtitlesFailed": "No se pudieron crear los subtítulos: {error}"
+  },
+  "versions": {
+    "mute": "Silenciar",
+    "pause": "Pausa",
+    "play": "Reproducir",
+    "previewFailed": "No se pudo previsualizar esta versión. Inténtalo de nuevo.",
+    "previewLoading": "Cargando esta versión…",
+    "previewMissing": "Faltan {n} archivos multimedia en esta versión. El resto se puede previsualizar.",
+    "retry": "Reintentar",
+    "seek": "Posición de reproducción",
+    "unmute": "Activar sonido",
+    "videoPreview": "Vista previa del vídeo de la versión"
+  },
+  "viewer": {
+    "pause": "Pausa",
+    "play": "Reproducir"
+  },
+  "references": {
+    "at": "En",
+    "box": "Caja",
+    "clip": "Clip",
+    "clips": "Clips",
+    "file": "Archivo",
+    "in": "Entrada",
+    "line": "Línea",
+    "source": "Código",
+    "span": "Tramo",
+    "speed": "Velocidad",
+    "tag": "Elemento",
+    "title": {
+      "clip": "Clip",
+      "layer": "Capa",
+      "range": "Rango",
+      "region": "Zona de la imagen",
+      "subtitle": "Subtítulo",
+      "time": "Momento",
+      "track": "Pista"
+    },
+    "track": "Pista",
+    "language": "Idioma",
+    "words": "Texto"
+  }
+}
