@@ -1,5 +1,0 @@
----
-"openfilm": minor
----
-
-Studio changes the speed of many clips at once, and of the whole film (#477). With several clips selected, the inspector's Speed sets one speed for every video and sound among them and the clips linked to them, in one undo step, and says how long they will last before you let go: on the main track with the magnet what follows moves along and gaps stay; elsewhere clips that touch stay together and keep their start. Change film speed (⌘R with nothing selected, the film's panel, or the timeline's ruler and empty space) makes every track faster or slower by one factor, as a compound clip sped up would be: clips keep their in and out points while their starts, lengths and cut points scale, so linked picture and dialogue stay in sync, and caption cues, fades, the clips' animations and keyframes and the film's markers follow. A 110 s cut at 1.1× becomes 100 s; the dialog shows the length before and after, keeps every clip's speed within 0.1× to 100×, leaves locked tracks as they are, and the whole change is one undo step. Export follows film.html as before.

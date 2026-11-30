@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-Composed exports come closer to the browser's picture and sooner. A clip's colors are learned with 33 colors a side instead of 17 (on an iPhone HLG frame through a filter, 1% of pixels two or more levels from the browser's instead of 12%), and a still is learned as its file says it is: 16 bits, and HDR when its cICP says so (a frame taken from HLG footage, which the browser tone-maps), so it is composed too. A still with alpha is drawn by the browser. Every frame of a 43 s film of iPhone 4K clips under a title and subtitles, composed, is 0.36 levels of 255 from the browser's picture on average, no frame more than 0.61; the largest single pixels are the browser's own last row, which its screenshots blend. A check compares a clip only within its own box, so another clip on at that frame cannot fail it, and a way of composing found alike is remembered for that browser on that machine. A short last stretch whose page pictures are drawn already is composed instead of drawn. With the graphics chip's encoder two parts are composed at once: that film exports in 88 s instead of 105.
