@@ -23,7 +23,7 @@ const CARD = `<!doctype html><body style="margin:0;background:#222">
  * `chat`: inside an app with a chat, where ⌘ (Ctrl) held draws a box to point at instead of selecting. `again`: the
  * page shown a second time after it, by another clip (a paste then gives the first clip a page of its own).
  */
-async function withCard(name, run, { chat = false, again = false, mixed = false } = {}) {
+async function withCard(name, run, { chat = false, again = false, mixed = false, card = CARD } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-layer-selection-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];
   const saved = new Map(names.map((n) => [`OPENFILM_${n}`, process.env[`OPENFILM_${n}`]]));
@@ -32,7 +32,7 @@ async function withCard(name, run, { chat = false, again = false, mixed = false 
   try {
     const root = join(process.env.OPENFILM_LIBRARY, name);
     await mkdir(root, { recursive: true });
-    await writeFile(join(root, 'card.html'), CARD);
+    await writeFile(join(root, 'card.html'), card);
     const clips = [{ id: 'card', src: 'card.html', time: [0, 4] }, ...(again ? [{ id: 'again', src: 'card.html', at: 4, time: [0, 4] }] : [])];
     const tracks = [{ clips }];
     if (mixed) {
@@ -417,4 +417,22 @@ test('a color typed and then Add stroke clicked: the words keep the color and ge
       ?.evaluate(() => getComputedStyle(document.getElementById('title')).color).catch(() => null);
     await until(async () => (await drawn()) === 'rgb(255, 0, 0)', 'and on the picture');
   });
+});
+
+/* a layout box that paints nothing itself, around two cards: picked in Layers, it is a box as the cards are */
+const ROW = CARD.replace('<div id="box3"', `<section id="row" style="${at(100, 1000, 800, 300, '')}"><div id="card0" style="${at(0, 0, 300, 200, 'background:#e33')}"></div><div id="card1" style="${at(400, 0, 300, 200, 'background:#33e')}"></div></section><div id="box3"`);
+
+test('a box that paints nothing, picked in Layers and aligned, stays selected once the film is written', { timeout: 120_000 }, async () => {
+  await withCard('Row', async ({ page, until, selection, overrides }) => {
+    const rows = page.locator('[data-layers-panel] [role="treeitem"]');
+    const row = rows.filter({ hasText: /^#row$/ });
+    await row.waitFor({ state: 'visible' });
+    await row.click();
+    await until(async () => (await selection()).rows.includes('#row'), 'the box is selected');
+    await page.locator('[data-film-inspector]').getByRole('button', { name: 'Align top' }).click();
+    await until(async () => (await overrides()).some((o) => o.at === '#row'), 'the move is written');
+    /* lost is let go of after LOST_PICK_GRACE_MS (1.2 s): wait past it */
+    await page.waitForTimeout(2_500);
+    assert.deepEqual((await selection()).rows, ['#row'], 'still selected');
+  }, { card: ROW });
 });
