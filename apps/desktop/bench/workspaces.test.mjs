@@ -255,13 +255,35 @@ async function checkNavigation(page, chat, output) {
   await navigator.locator('[data-navigation-page="community"][aria-current="page"]').click();
   await page.locator('[data-side-page-host]').waitFor({ state: 'detached' });
 
-  // A new native project opens in its own window view. Closing it restores the original conversation.
+  // Naming a new project opens its own window view. Closing it restores the original conversation.
+  await openSidebar(page);
+  const projectsBefore = await navigator.locator('[data-navigation-project]').count();
+  await navigator.locator('[data-navigation-new-project]').click();
+  const createProject = page.getByRole('dialog', { name: 'New project' });
+  await createProject.getByRole('textbox', { name: 'Project name' }).waitFor();
+  assert.equal(await createProject.getByRole('button', { name: 'Create' }).isDisabled(), true, 'a project needs a name');
+  await createProject.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await navigator.locator('[data-navigation-project]').count(), projectsBefore, 'cancel does not create a project');
   await openSidebar(page);
   await navigator.locator('[data-navigation-new-project]').click();
+  await createProject.getByRole('textbox', { name: 'Project name' }).fill('Preview edit');
+  await createProject.getByRole('button', { name: 'Create' }).click();
   const opened = await until(async () => page.context().pages().find(p => p.url() !== currentProject && /\/projects\//.test(p.url())));
   await opened.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   const otherSidebar = await openSidebar(opened);
-  const currentRow = otherSidebar.locator('[data-project-tab]').filter({ has: opened.locator('[data-navigation-project][aria-current="page"]') });
+  const projectGroup = otherSidebar.locator('[data-navigation-project-group]').filter({
+    has: opened.getByRole('button', { name: 'Preview edit', exact: true }),
+  });
+  await projectGroup.waitFor();
+  assert.equal(await projectGroup.locator('[data-navigation-session]').count(), 0, 'an unsent conversation is absent from the project list');
+  await projectGroup.locator('[data-current-project] svg.lucide-folder-open').waitFor({ state: 'attached' });
+  const earlierProject = new URL(currentProject).pathname.split('/').pop();
+  const earlierDisclosure = otherSidebar.locator(`[data-navigation-disclosure="${earlierProject}"]`);
+  await earlierDisclosure.waitFor();
+  if (await earlierDisclosure.getAttribute('aria-expanded') === 'false') await earlierDisclosure.click();
+  assert.equal(await earlierDisclosure.getAttribute('aria-expanded'), 'true');
+  assert.equal(await earlierDisclosure.locator('svg.lucide-folder').count(), 1, 'an expanded inactive project keeps the closed icon');
+  const currentRow = projectGroup.locator('[data-project-tab]');
   await currentRow.hover();
   await currentRow.locator('[data-project-more]').click();
   await opened.getByRole('menuitem', { name: 'Close tab' }).click();

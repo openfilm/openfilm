@@ -338,6 +338,8 @@ export const zhCN: Words = {
     duplicating: '正在复制工程',
     duplicateFailed: '无法复制工程：{error}',
     newProject: '新建项目',
+    newProjectName: '项目名称',
+    createProject: '创建',
     newProjectNote: "一个空白项目，在对话里说出你想做的片子",
     listTitle: "全部项目",
     sideProjects: "项目",

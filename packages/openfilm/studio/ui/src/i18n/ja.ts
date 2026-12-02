@@ -336,6 +336,8 @@ export const ja: Words = {
     duplicating: 'プロジェクトを複製中',
     duplicateFailed: 'プロジェクトを複製できませんでした：{error}',
     newProject: '新規プロジェクト',
+    newProjectName: 'プロジェクト名',
+    createProject: '作成',
     newProjectNote: "空のプロジェクト。作りたい映像をチャットで伝えましょう",
     listTitle: "すべてのプロジェクト",
     sideProjects: "プロジェクト",

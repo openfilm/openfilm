@@ -10,16 +10,14 @@
  * at, More (pin, rename, archive, delete) comes at its right, in place of its light: an agent working in it (breathing),
  * waiting on the person's answer (a question, a permission), or answered since it was read. Those archived are not
  * here: the project's More opens its Archived page (ArchivedChats), where each is opened, put back or deleted. A new
- * conversation is listed once a message is sent in it;
- * until then it is a New chat row while it is shown, and a project with none listed has a New chat row of its own, the
- * way into it. Going to a conversation leaves the page shown.
+ * conversation is listed once a message is sent in it. A project with no active conversations opens a draft when
+ * selected. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
 import { ChevronDown, Folder, FolderOpen, Folders, LibraryBig, MoreHorizontal, Plus, Search } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
-import { openProject } from '@/lib/navigate';
 import { renameProjectError } from '@/lib/rename-error';
 import { useCollapsedSidebarSections, useOpenProjects } from '@/lib/sidebar-state';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -39,8 +37,6 @@ export type SidePage = 'projects' | 'community' | 'library' | 'profile' | 'studi
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** the search's key, as the system writes it */
 export const SEARCH_KEY = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K';
-/** the New chat row of a project with no conversation listed: a new one there */
-const NEW_CHAT = 'new-chat';
 /** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
     moves the list under the pointer */
 const SCROLL_KEY = 'openfilm.sidebar.scroll';
@@ -156,11 +152,10 @@ function useConversationLists(projectKeys: string, shownAgain: number) {
   };
 }
 
-function ConversationRow({ projectId, session, active, draft = false, onOpen, onMenu, menuOwner, onChange, onDragStart, onDragEnd }: {
+function ConversationRow({ projectId, session, active, onOpen, onMenu, menuOwner, onChange, onDragStart, onDragEnd }: {
   projectId: string;
   session: Session;
   active: boolean;
-  draft?: boolean;
   onOpen: OpenChat;
   onMenu: (menu: Menu) => void;
   menuOwner?: string;
@@ -172,7 +167,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   const [renaming, setRenaming] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const more = React.useRef<HTMLButtonElement>(null);
-  const canEdit = !draft && Boolean(studioHost?.conversations?.edit);
+  const canEdit = Boolean(studioHost?.conversations?.edit);
   const change = (edit: HostConversationEdit) => void onChange(projectId, session.id, edit);
   const title = session.title || t('desktopNavigation.newChat');
   const items: ContextMenuEntry[] = [
@@ -194,7 +189,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
       ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(false)}
           onDone={name => { setRenaming(false); change({ title: name }); }} />
       : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
-          aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id === NEW_CHAT ? null : session.id)}
+          aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id)}
           draggable={draggable} onDragStart={draggable && onDragStart ? event => onDragStart(event, { projectId, sessionId: session.id }) : undefined}
           onDragEnd={onDragEnd}>
           <span>{title}</span>
@@ -214,7 +209,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   </div>;
 }
 
-export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchived, onRename, onSearch, footer }: {
+export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchived, onRename, onSearch, onNewProject, footer }: {
   projectId: string;
   onDismiss(): void;
   page: SidePage | null;
@@ -226,6 +221,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   onRename(projectId: string, name: string): Promise<Project>;
   /** open the search (a window of its own, over the page) */
   onSearch(): void;
+  onNewProject(): void;
   footer: React.ReactNode;
 }) {
   const t = useT();
@@ -233,7 +229,6 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [projects, setProjects] = React.useState<Project[]>(keptProjects);
   const [failed, setFailed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [creating, setCreating] = React.useState(false);
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [dragging, setDragging] = React.useState<PinnedConversation | null>(null);
@@ -308,18 +303,6 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     }
   };
 
-  const newProject = async () => {
-    setCreating(true);
-    try {
-      const project = await api.newProject(t('project.untitled'));
-      leave();
-      openProject(project.id);
-    } catch {
-      setError(t('projects.localProjectFailed'));
-    } finally {
-      setCreating(false);
-    }
-  };
   const rename = async (id: string, name: string) => {
     try {
       const project = await onRename(id, name);
@@ -375,8 +358,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     setDragging(null);
     setDropOver(null);
   };
-  const conversationRow = (id: string, session: Session, draft = false) =>
-    <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session} draft={draft}
+  const conversationRow = (id: string, session: Session) =>
+    <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session}
       active={id === projectId && !page && session.id === chats.list(id)?.current}
       onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onChange={change}
       onDragStart={session.pinned ? startDrag : undefined} onDragEnd={session.pinned ? endDrag : undefined} />;
@@ -419,8 +402,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
       }}>
         <h2><SectionDisclosure label={t('desktopNavigation.myProjects')} expanded={projectsOpen} controls={projectListId}
           onToggle={() => setSectionCollapsed('projects', projectsOpen)} /></h2>
-        <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
-          aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>
+        <button type="button" className={styles.headingAction} data-navigation-new-project aria-haspopup="dialog"
+          aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={onNewProject}><Plus size={15} aria-hidden /></button>
       </div>
       <div id={projectListId} hidden={!projectsOpen}>
         {failed && <p className={styles.notice} role="status">{t('projects.loadFailed')}</p>}
@@ -434,16 +417,14 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             location = firstDifference < 0 ? fullPath : parts.slice(firstDifference).join('/');
           }
           const accessibleName = location ? `${name} (${location})` : name;
+          const current = id === projectId && page === null;
           const isExpanded = expanded.has(id);
-          const current = id === projectId;
           const list = chats.list(id);
           const all = list?.sessions ?? [];
           const listed = all.filter(session => !session.archived && !session.pinned);
-          /* A draft is listed while it is shown. A project without any conversations has its own entry for starting one. */
-          const draft = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
-            : list && !all.some(session => !session.archived) ? NEW_CHAT : null;
+          const opensDraft = Boolean(list && !all.some(session => !session.archived));
           const childrenId = `${treeId}-${encodeURIComponent(id)}`;
-          const FolderIcon = isExpanded ? FolderOpen : Folder;
+          const FolderIcon = current ? FolderOpen : Folder;
           const items: ContextMenuEntry[] = [
             { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(id) },
             { id: 'reveal', label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
@@ -470,6 +451,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             }}>
             <div className={styles.projectRow} data-project-tab={tab?.id}
               data-drop-target={dragging?.projectId === id || undefined} data-drop-over={dropOver === id || undefined}
+              data-current-project={current || undefined}
               data-expanded={isExpanded || undefined} data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
               onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>
               <button type="button" className={styles.disclosure} aria-expanded={isExpanded} aria-controls={isExpanded ? childrenId : undefined} data-navigation-disclosure={id}
@@ -480,9 +462,10 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
               {renaming === id
                 ? <InlineName value={name} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
                     onDone={next => { setRenaming(null); void rename(id, next); }} />
-                /* a project's line folds and unfolds its conversations; a conversation, or New chat at its right, opens it */
-                : <button type="button" className={styles.projectName} data-navigation-project={id} aria-expanded={isExpanded}
-                    aria-controls={isExpanded ? childrenId : undefined} title={path || name} onClick={() => toggle(id)}>
+                : <button type="button" className={styles.projectName} data-navigation-project={id} aria-expanded={opensDraft ? undefined : isExpanded}
+                    aria-current={current ? 'page' : undefined}
+                    aria-controls={isExpanded && !opensDraft ? childrenId : undefined} title={path || name}
+                    onClick={() => opensDraft ? openChat(id, null) : toggle(id)}>
                     <span className={styles.projectLabel}><span>{name}</span></span>
                   </button>}
               {renaming !== id && <span className={styles.rowActions}>
@@ -495,7 +478,6 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             </div>
             {isExpanded && <div id={childrenId}>
               {list === null && <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>}
-              {draft && conversationRow(id, { id: draft, title: '' }, true)}
               {listed.map(session => conversationRow(id, session))}
             </div>}
           </div>;

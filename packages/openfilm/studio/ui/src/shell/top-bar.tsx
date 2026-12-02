@@ -33,6 +33,7 @@ import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryPage } from '@/components/LibraryPage';
 import { ArchivedChats } from '@/components/ArchivedChats';
+import { NewProjectDialog } from '@/components/NewProjectDialog';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
@@ -374,6 +375,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window; ⌘[ and ⌘] back and on (as Codex
      and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
   const [searching, setSearching] = React.useState(false);
+  const [creatingProject, setCreatingProject] = React.useState(false);
   const toggleSidebar = React.useRef(() => {});
   toggleSidebar.current = frame.layoutEditing ? () => {} : sidebar.toggle;
   React.useEffect(() => {
@@ -389,15 +391,6 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, []);
-  const newProject = async () => {
-    try {
-      const project = await api.newProject(t('project.untitled'));
-      showPage(null);
-      openProject(project.id);
-    } catch {
-      frame.toast.showError(t('projects.localProjectFailed'));
-    }
-  };
   /* a new conversation: in the project open; with none (the home), in the chat there, shown alone in the pages' place,
      whose first message makes a folder of its own (the chat's HomeChat) */
   const newChat = () => {
@@ -474,6 +467,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
       <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
         onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
+        onNewProject={() => setCreatingProject(true)}
         footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
@@ -503,10 +497,16 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
     {createPortal(<>{pageHost}{header}</>, document.body)}
+    {creatingProject && <NewProjectDialog onCancel={() => setCreatingProject(false)} onCreated={project => {
+      setCreatingProject(false);
+      dismissPreview();
+      showPage(null);
+      openProject(project.id);
+    }} />}
     <SearchPalette open={searching} projectId={frame.projectId} onClose={() => setSearching(false)}
       onOpenProject={id => { showPage(null); if (id !== frame.projectId) openProject(id); }}
       onOpenChat={(id, session) => { showPage(null); void navigation.open(id, session); }}
-      onNewChat={newChat} onNewProject={() => void newProject()} onPage={showPage} />
+      onNewChat={newChat} onNewProject={() => setCreatingProject(true)} onPage={showPage} />
   </>;
 }
 
