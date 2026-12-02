@@ -61,13 +61,7 @@
           "music": [
             {
               "id": "qwen-audio-3.1-tts-next",
-              "name": "Qwen Audio 3.1 TTS Next",
-              "spec": {
-                "seconds": [
-                  3,
-                  120
-                ]
-              }
+              "name": "Qwen Audio 3.1 TTS Next"
             }
           ],
           "sfx": [
