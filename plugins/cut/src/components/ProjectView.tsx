@@ -811,8 +811,12 @@ export function ProjectView({ projectId, onProject }: {
   }, [arrangement]);
   const timelineOpen = Boolean(own.places.timeline?.open);
   const inspectorOpen = Boolean(own.places.inspector?.open);
+  const [inspectorRequested, setInspectorRequested] = React.useState(false);
   const setLayersPaneOpen = React.useCallback((value: boolean) => openBlock('cut', 'layers', value), [openBlock]);
-  const setInspectorOpen = React.useCallback((value: boolean) => openBlock('cut', 'inspector', value), [openBlock]);
+  const setInspectorOpen = React.useCallback((value: boolean) => {
+    if (!value) setInspectorRequested(false);
+    openBlock('cut', 'inspector', value);
+  }, [openBlock]);
   const layersPaneRef = React.useRef<HTMLDivElement | null>(null);
   const closeInspector = React.useCallback(() => setInspectorOpen(false), [setInspectorOpen]);
   /* the timeline fits its tracks (not taller than they need, up to 45% of the window) unless the person dragged it */
@@ -939,7 +943,8 @@ export function ProjectView({ projectId, onProject }: {
         : Math.min(timelineHeight ?? TIMELINE_H, timelineFit + TIMELINE_SPARE);
     const timelineShownHeight = Math.max(timelineMinHeight, preferredTimelineHeight);
     const rowNarrow = rowWidth > 0 && rowWidth < MIN_VIEWER + DEFAULT_INSPECTOR + 240;
-    const inspectorShown = Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
+    /* A narrow editor hides the idle inspector until the person asks to see it. */
+    const inspectorShown = Boolean(places.inspector?.open) && (Boolean(free) || inspectorRequested || !(rowNarrow && inspectorIdle));
     const inspectorWanted = places.inspector?.size ?? DEFAULT_INSPECTOR;
     const inspectorShownWidth = free?.inspector?.width ?? (rowWidth && inspectorShown ? Math.max(200, Math.min(inspectorWanted, rowWidth - MIN_VIEWER - 8)) : inspectorWanted);
     const layersWidth = places.layers?.size ?? 240;
@@ -951,8 +956,12 @@ export function ProjectView({ projectId, onProject }: {
       timelineShownHeight, timelineMinHeight, timelineShown: Boolean(places.timeline?.open) && filmRead, inspectorShown, inspectorShownWidth,
       layersWidth, layersShownWidth, layersFit, layersShown,
     };
-  }, [timelineFit, timelineMin, inspectorIdle, filmRead]);
+  }, [timelineFit, timelineMin, inspectorIdle, inspectorRequested, filmRead]);
   const { inspectorShown, inspectorShownWidth, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
+  const toggleInspector = () => {
+    if (!inspectorShown) setInspectorRequested(true);
+    setInspectorOpen(!inspectorShown);
+  };
 
   /* ── edits: the timeline's and the inspector's, turned into the server's operations by clip id ── */
   /* the picture's controls, set by FilmStageSelect (declared here: every edit asks it to write its arrow keys' first) */
@@ -5158,10 +5167,10 @@ export function ProjectView({ projectId, onProject }: {
                   ) : null}
                   <span className="min-w-0 flex-1" />
                   {own.places.inspector ? (
-                  <Tooltip label={t(inspectorOpen ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')} side="bottom">
-                    <button type="button" onClick={() => setInspectorOpen(!inspectorOpen)}
-                      aria-label={t(inspectorOpen ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}
-                      className={`${PANE_TOGGLE} ${inspectorOpen ? PANE_BTN_ON : ''}`}>
+                  <Tooltip label={t(inspectorShown ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')} side="bottom">
+                    <button type="button" onClick={toggleInspector}
+                      aria-label={t(inspectorShown ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}
+                      className={`${PANE_TOGGLE} ${inspectorShown ? PANE_BTN_ON : ''}`}>
                       <Settings2 size={PANE_TOGGLE_ICON} />
                     </button>
                   </Tooltip>
