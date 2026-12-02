@@ -877,7 +877,8 @@ function FilmStageSelectImpl({
     const layer = held?.layer;
     if (held?.element && held.element.kind !== 'clip' && layer) {
       const el = held.element;
-      const fresh = await ask<StageLayer>('layer', { handle: layer.handle, clip: layer.clip, at: layer.at, n: layer.n });
+      /* a box asked for again as one, as Layers picked it: a layout box that paints nothing is no layer otherwise */
+      const fresh = await ask<StageLayer>('layer', { handle: layer.handle, clip: layer.clip, at: layer.at, n: layer.n, any: el.kind === 'box' });
       if (pickedRef.current?.layer?.handle !== layer.handle || layerDrag.current || nudge.current) return;
       /* found again only if it is the same kind of thing: an insert above shifts what a selector finds, and the next
          edit would land on another layer */
