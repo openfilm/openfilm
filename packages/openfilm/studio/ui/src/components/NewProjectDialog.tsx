@@ -45,10 +45,13 @@ export function NewProjectDialog({ onCancel, onCreated }: {
   }
 
   return createPortal(
-    <dialog ref={dialog} aria-labelledby={titleId} data-desktop-overlay
+    <dialog ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} data-desktop-overlay
       className="m-auto w-full max-w-[420px] rounded-[12px] bg-transparent p-0 backdrop:bg-black/45"
       onCancel={event => { event.preventDefault(); if (!creating.current) onCancel(); }}
-      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
+      onKeyDown={event => {
+        // Keep window shortcuts from acting behind the modal.
+        event.stopPropagation();
+      }}>
       <Card title={<span id={titleId}>{t('projects.newProject')}</span>}>
         <form className="mt-3" onSubmit={create} aria-busy={busy}>
           <label htmlFor={nameId} className="mb-1 block text-[12px] text-[var(--text-muted)]">
