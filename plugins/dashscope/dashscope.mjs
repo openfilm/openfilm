@@ -1,5 +1,5 @@
 // @ts-check
-/** Alibaba Cloud Model Studio's native Qwen Audio ASR API, with word timings for Studio's transcripts. */
+/** Alibaba Cloud Model Studio's Qwen Audio generation and transcription. */
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { billedBy, call, failure, mediaSeconds, modelOf, needed, noBalance, service, serviceUrl } from 'openfilm/service';
 import { fileTranscription } from './dashscope-filetrans.mjs';
+import { QWEN_AUDIO_MAX_SECONDS, QWEN_AUDIO_MODEL, QWEN_AUDIO_PATH, qwenAudioGeneration } from './dashscope-audio.mjs';
 
 /** @typedef {import('openfilm/service').Provider} Provider */
 /** @typedef {{ token: string, start: number, end: number }} Word */
@@ -17,13 +18,14 @@ import { fileTranscription } from './dashscope-filetrans.mjs';
 /** @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'Alibaba';
+/** @type {NonNullable<Provider['models']>} */
 const MODELS = { asr: [
   { id: 'qwen-audio-3.1-asr-flash', name: 'Qwen Audio 3.1 ASR Flash' },
   { id: 'qwen-audio-3.0-asr-flash', name: 'Qwen Audio 3.0 ASR Flash' },
   { id: 'qwen-audio-3.1-asr-flash-filetrans', name: 'Qwen Audio 3.1 ASR Flash Filetrans' },
   { id: 'qwen-audio-3.0-asr-flash-filetrans', name: 'Qwen Audio 3.0 ASR Flash Filetrans' },
   { id: 'qwen3-asr-flash-filetrans', name: 'Qwen3 ASR Flash Filetrans' },
-] };
+], music: [{ ...QWEN_AUDIO_MODEL, spec: { seconds: [3, QWEN_AUDIO_MAX_SECONDS] } }], sfx: [QWEN_AUDIO_MODEL] };
 const API_LIMIT_SECONDS = 300;
 const CORE_SECONDS = 285;
 const OVERLAP_SECONDS = 2;
@@ -158,15 +160,20 @@ const definition = {
   keysUrl: 'https://help.aliyun.com/en/model-studio/get-api-key',
   billingUrl: 'https://bailian.console.aliyun.com/',
   pricingUrl: 'https://help.aliyun.com/en/model-studio/model-pricing',
-  verbs: ['asr'],
+  verbs: ['asr', 'music', 'sfx'],
   models: MODELS,
   speechFormat: 'mp3',
   checkAccount(account) { credentials(account); },
   async run(verb, args, ctx) {
-    if (verb !== 'asr') throw new Error(`${NAME} does not do ${verb}.`);
+    if (verb !== 'asr' && verb !== 'music' && verb !== 'sfx') throw new Error(`${NAME} does not do ${verb}.`);
+    const auth = credentials(ctx.door.account);
+    if (verb === 'music' || verb === 'sfx') {
+      modelOf(MODELS, verb, ctx);
+      const url = new URL(QWEN_AUDIO_PATH, auth.url);
+      return qwenAudioGeneration(verb, args, ctx, { provider: 'dashscope', name: NAME, submit: (init) => ask(url, init, ctx) });
+    }
     const src = needed(args, 'src');
     const model = modelOf(MODELS, 'asr', ctx);
-    const auth = credentials(ctx.door.account);
     if (model.endsWith('-filetrans')) {
       const { dur, text, words } = await fileTranscription(auth, model, src, ctx);
       return transcript(src, model, dur, text, words);
