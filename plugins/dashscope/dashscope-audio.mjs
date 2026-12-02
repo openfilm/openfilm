@@ -18,6 +18,39 @@ function audioUrl(/** @type {unknown} */ value, /** @type {string} */ name) {
 }
 
 /**
+ * Finalize the streaming length placeholders that DashScope can leave on a downloadable PCM WAV.
+ * @param {Uint8Array} bytes
+ */
+export function finalizeQwenWav(bytes) {
+  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (file.length < 44 || file.toString('ascii', 0, 4) !== 'RIFF' || file.toString('ascii', 8, 12) !== 'WAVE') return null;
+  const riffSize = file.readUInt32LE(4);
+  let blockAlign = 0;
+  for (let at = 12; at + 8 <= file.length;) {
+    const id = file.toString('ascii', at, at + 4);
+    const size = file.readUInt32LE(at + 4);
+    const start = at + 8;
+    if (id === 'data') {
+      if (!blockAlign) return null;
+      if (riffSize === 0x7fffffbf && size === riffSize - at) {
+        const actual = file.length - start;
+        if (!actual || actual % blockAlign) return null;
+        const finalized = Buffer.from(file);
+        finalized.writeUInt32LE(file.length - 8, 4);
+        finalized.writeUInt32LE(actual, at + 4);
+        return finalized;
+      }
+      return size > 0 && size % blockAlign === 0 && start + size <= riffSize + 8 && riffSize + 8 <= file.length
+        ? bytes : null;
+    }
+    if (start + size > file.length) return null;
+    if (id === 'fmt ' && size >= 16 && file.readUInt16LE(start) === 1) blockAlign = file.readUInt16LE(start + 12);
+    at = start + size + (size & 1);
+  }
+  return null;
+}
+
+/**
  * @param {'music' | 'sfx'} verb @param {Record<string, unknown>} args @param {RunContext} ctx
  * @param {{ provider: string, name: string, submit: (init: RequestInit) => Promise<Response> }} service
  */
@@ -44,10 +77,11 @@ export async function qwenAudioGeneration(verb, args, ctx, { provider, name, sub
     url = audioUrl(body?.output?.audio?.url, name);
     await ctx.checkpoint?.({ url: url.href });
   }
-  const { bytes } = await download(name, url.href, { ...ctx, networkTimeoutMs: 60_000 }, { redirect: 'error' })
+  const { bytes: downloaded } = await download(name, url.href, { ...ctx, networkTimeoutMs: 60_000 }, { redirect: 'error' })
     .catch(() => { throw Object.assign(new Error(`${name} could not download the generated audio.`), { mediaUncertain: true }); });
-  const dur = wavSeconds(bytes);
-  if (!(dur && dur > 0)) throw new Error(`${name} did not return a readable WAV file.`);
+  const bytes = finalizeQwenWav(downloaded);
+  const dur = bytes && wavSeconds(bytes);
+  if (!bytes || !(dur && dur > 0)) throw new Error(`${name} did not return a readable WAV file.`);
   return {
     files: [{ path, bytes }],
     index: [{ src: path, kind: 'audio', dur, from: { mode: 'generate', prompt, ...(sec !== null ? { sec } : {}), provider, model } }],

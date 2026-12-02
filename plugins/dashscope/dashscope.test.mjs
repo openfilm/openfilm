@@ -13,6 +13,9 @@ test('Qwen Audio is offered for music and sound effects and downloads the genera
   const manifest = JSON.parse(await readFile(new URL('./plugin.json', import.meta.url), 'utf8'));
   const model = 'qwen-audio-3.1-tts-next';
   const bytes = wav(new Uint8Array(48_000));
+  const unfinished = Buffer.from(bytes);
+  unfinished.writeUInt32LE(0x7fffffbf, 4);
+  unfinished.writeUInt32LE(0x7fffff9b, 40);
   const signed = 'https://example.oss-cn-beijing.aliyuncs.com/sound.wav?signature=fixture';
   const sent = [];
   t.mock.method(globalThis, 'fetch', async (address, init) => {
@@ -27,7 +30,7 @@ test('Qwen Audio is offered for music and sound effects and downloads the genera
     }
     assert.equal(url.href, signed);
     assert.equal(headers.has('authorization'), false);
-    return new Response(bytes, { headers: { 'content-type': 'audio/wav' } });
+    return new Response(unfinished, { headers: { 'content-type': 'audio/wav' } });
   });
   for (const [verb, prompt] of [['music', 'Instrumental piano.'], ['sfx', 'A knock on a wooden door.']]) {
     const advertised = manifest.extensions['dev.openfilm'].service;
@@ -38,7 +41,7 @@ test('Qwen Audio is offered for music and sound effects and downloads the genera
     });
     assert.deepEqual(sent.at(-1), { model, input: { text_prompt: `${prompt}\n\nAim for a total length of 4 seconds.`, format: 'wav' } });
     assert.equal(result.files[0].path, `assets/audio/${verb}/track.wav`);
-    assert.deepEqual(result.files[0].bytes, bytes);
+    assert.deepEqual(Buffer.from(result.files[0].bytes), Buffer.from(bytes));
     assert.equal(result.index[0].dur, 1);
   }
 });
