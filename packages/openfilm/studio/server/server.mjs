@@ -1401,7 +1401,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'community' && parts[1] === 'translate' && parts.length === 2 && req.method === 'POST') {
       const { lines, language } = /** @type {{ lines?: unknown, language?: unknown }} */ (await readJson(req, 1 << 20));
       if (!Array.isArray(lines) || !lines.length || lines.length > 300 || lines.some((l) => typeof l !== 'string') || lines.join('').length > 40_000) throw new HttpError(400, 'lines: up to 300 strings, 40,000 characters in all');
-      if (typeof language !== 'string' || !/^[a-z]{2}(?:-[A-Z]{2})?$/.test(language)) throw new HttpError(400, 'language: a code such as zh-CN');
+      if (typeof language !== 'string' || !/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/.test(language)) throw new HttpError(400, 'language: a code such as zh-CN, de or fil');
       const translator = await subtitleTranslator(studioHome(), { askAgent });
       if (!translator) throw new HttpError(409, 'Choose an agent to translate with in Settings › Services.', { code: 'no-translator' });
       const controller = new AbortController();
@@ -2309,9 +2309,14 @@ function filesFrom(listing, folder) {
   const named = (/** @type {string} */ path) => (own(path) ? path.slice(folder.length + 1) : posix.normalize(`${up}/${path}`));
   return {
     ...listing,
+    /* the project's media folder as this part names it (`../../assets`): what the media pane lists from, as the
+       project's own does from `assets`, so a timeline shows the same media as its project */
+    assets: named('assets'),
     files: listing.files.filter((f) => keep(f.path)).map((f) => ({ ...f, path: named(f.path) })),
     pages: listing.pages.filter((p) => keep(p.path)).map((p) => ({ ...p, path: named(p.path) })),
     folders: listing.folders.filter(keep).map(named),
+    ...(listing.others ? { others: listing.others.filter((f) => keep(f.path)).map((f) => ({ ...f, path: named(f.path) })) } : {}),
+    ...(listing.otherFolders ? { otherFolders: listing.otherFolders.filter(keep).map(named) } : {}),
     made: listing.made.filter(keep).map(named),
     ...(listing.links ? { links: Object.fromEntries(Object.entries(listing.links).filter(([path]) => keep(path)).map(([path, link]) => [named(path), link])) } : {}),
   };

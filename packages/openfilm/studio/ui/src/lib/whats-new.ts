@@ -18,437 +18,497 @@ export interface ReleaseNote { kind: NoteKind; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.5.2",
-  "date": "2026-11-30",
+  "version": "0.5.3",
+  "date": "2026-12-02",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Cut has layouts for vertical films, as 剪映 has: the Layout button in Cut's top bar offers Vertical (viewer right) and Vertical (viewer left), with the viewer a full-height column, so a 9:16 film fills it."
+        "text": "A project can hold several timelines from the same media, a 16:9 cut and a 9:16 one or a teaser, as tabs: + makes one, each tab's menu renames, duplicates, deletes or makes it the main timeline, and going from one to another is instant, each as you left it."
       },
       {
         "kind": "new",
-        "text": "The Community's Articles are now Posts, in boards (Showcase, Tutorial, Questions, Discussion and more), listed hot, new or top, with the pinned and the most liked as highlights."
+        "text": "A timeline goes into another as a clip: drag its tab onto the timeline or pick Insert into this timeline, and double-click the clip to open that timeline."
       },
       {
         "kind": "new",
-        "text": "A post's comments are threads, answers to answers, with likes on comments; a comment takes emoji and formatting, and Share is one button everywhere in the Community."
+        "text": "Your agent works on the timeline shown, and the clips and moments you point at there are named in that timeline."
       },
       {
         "kind": "new",
-        "text": "Translate a post or a comment in another language with your own agent: Settings › Services › Translation picks the agent and model."
+        "text": "Volume keyframes: ⌘-click (or ⌥-click) a clip's volume line to add a point and drag it, or use the stopwatch beside Volume in the inspector's Sound tab."
       },
       {
         "kind": "new",
-        "text": "Inworld makes video: MiniMax's Hailuo 3 Turbo, clips with sound, 5 to 10 seconds long."
+        "text": "Reselect part: right-click a video or sound clip to play another part of its file, keeping its place and length on the timeline."
+      },
+      {
+        "kind": "new",
+        "text": "Some characters of a text can have their own font, size, weight and color: select them in the Text inspector's box."
+      },
+      {
+        "kind": "new",
+        "text": "Reverse is in a video clip's right-click menu, beside Freeze frame."
+      },
+      {
+        "kind": "new",
+        "text": "The source viewer has buttons for Mark in, Mark out, Insert and Overwrite at the playhead, and pictures and videos crop to 3:4 as well."
+      },
+      {
+        "kind": "new",
+        "text": "The media library's Project files switch lists the project's other files, such as what an agent made beside the film, and the chat's @ finds every file."
+      },
+      {
+        "kind": "new",
+        "text": "On Windows, × keeps OpenFilm at the right end of the taskbar, where agents and exports carry on; Settings › General › Window turns it off."
+      },
+      {
+        "kind": "new",
+        "text": "Posts and comments translate into your own language (Settings › Services › Translate to), and faster; Translation picks its agent, model and reasoning effort as the other services do."
       },
       {
         "kind": "improved",
-        "text": "iPhone HDR footage keeps its look when graded: it is turned into SDR as the preview shows it, no longer flat and grey, and HDR and SDR clips match in every export."
+        "text": "A project's card shows its film's first frame until you choose a cover, and the projects' recycle bin no longer looks like a Delete button."
       },
       {
         "kind": "improved",
-        "text": "Premiere Pro and DaVinci Resolve XML also bring the footage itself, on a switched-off track under each clip with a look, with the whole file to trim into and its sound linked."
+        "text": "The Community answers sooner, and a post's comments open with it and keep the lines they were typed in."
       },
       {
         "kind": "improved",
-        "text": "The sidebar shows every project as the app opens, not only the open ones first and the rest a few seconds later."
-      },
-      {
-        "kind": "improved",
-        "text": "A Community profile's followers list says how many followers have no Community page yet, so its count and its list agree."
-      },
-      {
-        "kind": "improved",
-        "text": "On Windows, OpenFilm's folder goes in your Videos folder wherever you moved it, and a projects folder you choose in Settings › Storage gets the asset library beside it."
+        "text": "A plugin's settings end with a link to OpenFilm's own settings, where storage, agents and models are."
       },
       {
         "kind": "fixed",
-        "text": "Agents and exports work on Intel Macs again."
+        "text": "Show inspector opens the panel in narrow layouts, and a layout box picked in Layers stays selected after it is aligned or moved."
       },
       {
         "kind": "fixed",
-        "text": "Exports on Windows no longer fail with \"EBUSY: resource busy or locked, rename … resume.json\"."
+        "text": "Portuguese and Spanish subtitles no longer end a sentence after a title such as Sra. or Dra., and a short Portuguese line keeps its \"um\"."
       },
       {
         "kind": "fixed",
-        "text": "Exports on Windows no longer repeat parts of the picture down the frame, as some H.264 and HEVC exports did."
+        "text": "A page saved to the library no longer shows \"Media not found\" in another project, and a timeline's media library shows the project's files."
       },
       {
         "kind": "fixed",
-        "text": "Cut's and the canvas's shortcuts no longer act while the Community, the library or the projects cover the editor."
+        "text": "The preview follows files changed in another app even when the system misses the change, and a film whose web font never arrives still updates."
       },
       {
         "kind": "fixed",
-        "text": "Renaming a project from the sidebar says why it could not, as the title bar does."
+        "text": "A film shared from Windows plays in the Community, and the Community's banner no longer flickers on computers set to reduce motion."
       },
       {
         "kind": "fixed",
-        "text": "The cover design says why when Remove background or another step fails, and its Design with AI works again."
+        "text": "On Windows, OpenFilm's folder stays where it was first put, so projects no longer seem lost after reopening the app."
       },
       {
         "kind": "fixed",
-        "text": "Switch account for CodeBuddy works: CodeBuddy opens in a terminal to sign out and in with another account."
+        "text": "On Windows, the path at the top of a page beside the sidebar takes clicks again, and a window left black when memory runs short draws again."
       },
       {
         "kind": "fixed",
-        "text": "Updating Google Antigravity from Settings › Agents works on Windows."
+        "text": "An installation missing files says so and offers the installer, instead of \"A JavaScript error occurred in the main process\"."
       },
       {
         "kind": "fixed",
-        "text": "A new conversation's Assets chip has the name and icon of the Assets button it opens."
+        "text": "The Generate audio dialog closes only by its × or Cancel, so a click beside it no longer loses what you wrote."
       },
       {
         "kind": "fixed",
-        "text": "Liking, saving and commenting on a Community post work, and Esc closes only the window over a Community page."
-      },
-      {
-        "kind": "fixed",
-        "text": "A web page or a film built to be slow to read can no longer stall Studio."
+        "text": "DeepSeek Harness runs with full access, as every other agent does, and no longer refuses to write outside the project."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "剪辑新增竖屏布局，和剪映一样：剪辑顶栏的布局按钮里有「竖屏创作（右）」「竖屏创作（左）」，预览占满一侧整列，9:16 的片子正好铺满。"
+        "text": "一个项目可以有多条时间线，共用同一批素材（16:9 一版、9:16 一版、再剪个预告），以标签显示：点 + 新建，每个标签的菜单可以重命名、复制、删除或设为主时间线；切换瞬间完成，每条都保持你离开时的样子。"
       },
       {
         "kind": "new",
-        "text": "社区的文章改成了帖子，分在各个版块里（作品分享、教程、问答、讨论等），可以按热门、最新、最高排序，置顶和最受欢迎的帖子放在精选里。"
+        "text": "时间线可以作为片段放进另一条时间线：把它的标签拖到时间线上，或选「插入到当前时间线」；双击这个片段就打开那条时间线。"
       },
       {
         "kind": "new",
-        "text": "帖子的评论可以层层回复，评论也能点赞；写评论可以加表情和格式；社区里的分享统一成一个按钮。"
+        "text": "智能体在当前显示的时间线上工作，你在这里指给它的片段和时刻也按这条时间线来认。"
       },
       {
         "kind": "new",
-        "text": "别的语言写的帖子和评论，可以用你自己的智能体翻译：在「设置 › 服务 › 翻译」里选智能体和模型。"
+        "text": "音量关键帧：按住 ⌘（或 ⌥）点击片段的音量线加一个点，再拖动它；也可以用检查器「声音」页里音量旁的秒表。"
       },
       {
         "kind": "new",
-        "text": "Inworld 可以生成视频了：MiniMax 海螺 3 Turbo，带声音，5 到 10 秒。"
+        "text": "重选时段：右键视频或声音片段，换素材里的另一段来播，片段在时间线上的位置和长度不变。"
+      },
+      {
+        "kind": "new",
+        "text": "一段文字里的部分字可以单独设字体、字号、粗细和颜色：在文字检查器的输入框里选中它们就行。"
+      },
+      {
+        "kind": "new",
+        "text": "倒放加进了视频片段的右键菜单，就在「定格帧」旁边。"
+      },
+      {
+        "kind": "new",
+        "text": "源素材预览加了「设入点」「设出点」「插入到播放头处」「覆盖到播放头处」按钮；图片和视频也能裁成 3:4。"
+      },
+      {
+        "kind": "new",
+        "text": "素材面板的「项目文件」开关能列出项目里的其他文件，比如智能体在影片旁边做的东西；对话里的 @ 也能找到所有文件。"
+      },
+      {
+        "kind": "new",
+        "text": "Windows 上点 × 后 OpenFilm 留在任务栏右下角，智能体和导出继续进行；在「设置 › 通用 › 窗口」里可以关掉。"
+      },
+      {
+        "kind": "new",
+        "text": "帖子和评论会翻译成你自己的语言（设置 › 服务 › 翻译成），也更快了；「翻译」和其他服务一样，可以选智能体、模型和思考强度。"
       },
       {
         "kind": "improved",
-        "text": "iPhone 拍的 HDR 素材调色后保持原样：先按预览里看到的样子转成 SDR 再调色，不再一调就发灰发平；HDR 和 SDR 片段在各种导出里也一致。"
+        "text": "没选封面时，项目卡片显示影片的第一帧；项目的回收站按钮不再像删除键。"
       },
       {
         "kind": "improved",
-        "text": "导出 Premiere Pro 和达芬奇 XML 时，带效果的片段下方会多一条关闭的原素材轨道：整段原文件可以随意修剪，声音也连在一起。"
+        "text": "社区响应更快；帖子的评论随帖子一起打开，并保留原来的换行。"
       },
       {
         "kind": "improved",
-        "text": "侧边栏打开应用时就显示全部项目，不再先出打开的几个、其余的过几秒才出来。"
-      },
-      {
-        "kind": "improved",
-        "text": "社区主页的粉丝列表会说明有几位还没有社区主页，数字和列表对得上。"
-      },
-      {
-        "kind": "improved",
-        "text": "Windows 上，OpenFilm 的文件夹跟着「视频」文件夹走，你把它挪到哪都行；在「设置 › 存储」里换了项目文件夹，素材库也会放在它旁边。"
+        "text": "插件设置的末尾有一个通往 OpenFilm 设置的链接，存储、智能体和模型都在那里。"
       },
       {
         "kind": "fixed",
-        "text": "Intel 芯片的 Mac 上，智能体和导出恢复正常。"
+        "text": "窄布局下「显示检查器」能打开面板了；在图层里选中的布局容器，对齐或移动后不再被取消选中。"
       },
       {
         "kind": "fixed",
-        "text": "Windows 上导出不再报「EBUSY: resource busy or locked, rename … resume.json」。"
+        "text": "葡萄牙语和西班牙语字幕不再在 Sra.、Dra. 这类称谓后断句；葡萄牙语的短句也会保留「um」。"
       },
       {
         "kind": "fixed",
-        "text": "Windows 上导出的视频不再出现图形纵向重复、错位，部分 H.264 和 HEVC 导出曾有这个问题。"
+        "text": "存进资源库的页面放到别的项目里，不再显示「找不到媒体」；时间线的素材面板显示的就是项目的文件。"
       },
       {
         "kind": "fixed",
-        "text": "社区、资源库或项目页盖住编辑器时，剪辑和画布的快捷键不再生效。"
+        "text": "在其他应用里改了文件，即使系统漏报，预览也能跟上；网页字体一直加载不到的影片也能正常更新。"
       },
       {
         "kind": "fixed",
-        "text": "在侧边栏重命名项目失败时，会和标题栏一样说明原因。"
+        "text": "从 Windows 分享的影片能在社区里播放了；系统开了减少动态效果时，社区顶部的横幅不再闪烁。"
       },
       {
         "kind": "fixed",
-        "text": "封面设计里「抠图」等操作失败时会说明原因；AI 设计封面也恢复正常。"
+        "text": "Windows 上 OpenFilm 的文件夹固定在第一次放的位置，重开应用后项目不会再像丢了一样。"
       },
       {
         "kind": "fixed",
-        "text": "CodeBuddy 的切换账号可以用了：会在终端里打开 CodeBuddy，退出后换另一个账号登录。"
+        "text": "Windows 上，侧边栏旁页面顶部的路径又能点了；内存不足时变黑的窗口会重新绘制。"
       },
       {
         "kind": "fixed",
-        "text": "Windows 上在「设置 › 智能体」里更新 Google Antigravity 恢复正常。"
+        "text": "安装缺了文件时会直接说明，并提供安装包下载，不再弹出「A JavaScript error occurred in the main process」。"
       },
       {
         "kind": "fixed",
-        "text": "新对话里的「素材」标签和它打开的素材按钮名字、图标一致了。"
+        "text": "「生成音频」对话框只能用 × 或「取消」关闭，误点旁边不会再丢掉写好的内容。"
       },
       {
         "kind": "fixed",
-        "text": "社区帖子的点赞、收藏和评论恢复正常；在社区页面上的弹窗里按 Esc 只关掉这个弹窗。"
-      },
-      {
-        "kind": "fixed",
-        "text": "故意写得很难解析的网页或影片，不会再让 Studio 卡住。"
+        "text": "DeepSeek Harness 和其他智能体一样以完全权限运行，不再拒绝写入项目以外的文件。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "編集に縦型動画のレイアウトが加わりました（CapCut と同じく）。編集のトップバーにあるレイアウトボタンから「縦型編集（右）」「縦型編集（左）」を選ぶと、プレビューが片側の縦一列になり、9:16 の動画がぴったり収まります。"
+        "text": "1 つのプロジェクトに、同じ素材から複数のタイムライン（16:9 版と 9:16 版、予告編など）を持てます。タブで表示され、+ で作成、各タブのメニューで名前の変更・複製・削除・メインタイムラインにする、ができます。切り替えは一瞬で、どれも離れたときのままです。"
       },
       {
         "kind": "new",
-        "text": "コミュニティの記事は「投稿」になり、ボード（作品紹介、チュートリアル、質問、雑談など）に分かれました。人気順、新着順、トップ順で並べられ、固定された投稿と人気の投稿がハイライトに並びます。"
+        "text": "タイムラインを別のタイムラインにクリップとして入れられます。タブをタイムラインにドラッグするか「このタイムラインに挿入」を選び、クリップをダブルクリックするとそのタイムラインが開きます。"
       },
       {
         "kind": "new",
-        "text": "投稿のコメントはスレッドになり、返信に返信でき、コメントにいいねできます。コメントには絵文字と書式が使え、コミュニティの共有はどこでも同じボタンになりました。"
+        "text": "エージェントは表示中のタイムラインで作業し、そこで指し示したクリップや時点もそのタイムラインのものとして伝わります。"
       },
       {
         "kind": "new",
-        "text": "ほかの言語の投稿やコメントを、自分のエージェントで翻訳できます。「設定 › サービス › 翻訳」でエージェントとモデルを選びます。"
+        "text": "音量のキーフレーム：クリップの音量ラインを ⌘ クリック（または ⌥ クリック）して点を追加し、ドラッグします。インスペクターの「サウンド」タブで、音量の横のストップウォッチも使えます。"
       },
       {
         "kind": "new",
-        "text": "Inworld で動画を作れます。MiniMax の Hailuo 3 Turbo、音声付きで 5〜10 秒です。"
+        "text": "区間を選び直す：ビデオやサウンドのクリップを右クリックすると、タイムライン上の位置と長さはそのままで、素材の別の部分を再生できます。"
+      },
+      {
+        "kind": "new",
+        "text": "テキストの一部の文字だけ、フォント・サイズ・太さ・色を変えられます。テキストのインスペクターの入力欄でその文字を選択してください。"
+      },
+      {
+        "kind": "new",
+        "text": "逆再生が、ビデオクリップの右クリックメニューの「フリーズフレーム」の隣に入りました。"
+      },
+      {
+        "kind": "new",
+        "text": "ソースビューアに「イン点を設定」「アウト点を設定」「再生ヘッドに挿入」「再生ヘッドに上書き」のボタンが付きました。画像とビデオは 3:4 にも切り抜けます。"
+      },
+      {
+        "kind": "new",
+        "text": "素材パネルの「プロジェクトファイル」スイッチで、エージェントが映像の横に作ったものなど、プロジェクトのほかのファイルも表示できます。チャットの @ ではすべてのファイルが見つかります。"
+      },
+      {
+        "kind": "new",
+        "text": "Windows では × を押すと OpenFilm がタスクバーの右端に残り、エージェントと書き出しは続きます。「設定 › 一般 › ウィンドウ」でオフにできます。"
+      },
+      {
+        "kind": "new",
+        "text": "投稿とコメントが自分の言語に翻訳されます（設定 › サービス › 翻訳先の言語）。翻訳は速くなり、「翻訳」もほかのサービスと同じくエージェント、モデル、思考の深さを選べます。"
       },
       {
         "kind": "improved",
-        "text": "iPhone の HDR 素材は色を調整しても見た目が保たれます。プレビューの見た目どおり SDR に変換してから調整するので、くすんで平板になりません。HDR と SDR のクリップはどの書き出しでもそろいます。"
+        "text": "カバーを選ぶまで、プロジェクトのカードには映像の最初のフレームが表示されます。プロジェクトのごみ箱ボタンは削除ボタンに見えなくなりました。"
       },
       {
         "kind": "improved",
-        "text": "Premiere Pro と DaVinci Resolve の XML に、効果付きクリップの下に元素材そのもののトラック（オフ）が付くようになりました。ファイル全体をトリムでき、音声もリンクされています。"
+        "text": "コミュニティの応答が速くなりました。投稿のコメントは投稿と一緒に開き、入力したときの改行が保たれます。"
       },
       {
         "kind": "improved",
-        "text": "サイドバーはアプリを開いた時点ですべてのプロジェクトを表示します。開いているものが先に出て、残りが数秒遅れることはなくなりました。"
-      },
-      {
-        "kind": "improved",
-        "text": "コミュニティのプロフィールのフォロワー一覧に、まだコミュニティのページがないフォロワーの数が表示され、数と一覧が合うようになりました。"
-      },
-      {
-        "kind": "improved",
-        "text": "Windows では OpenFilm のフォルダが、移動先にかかわらず「ビデオ」フォルダに置かれます。「設定 › ストレージ」でプロジェクトフォルダを選ぶと、素材ライブラリはその隣に置かれます。"
+        "text": "プラグインの設定の最後に、OpenFilm 自体の設定（ストレージ、エージェント、モデル）へのリンクが付きました。"
       },
       {
         "kind": "fixed",
-        "text": "Intel Mac でエージェントと書き出しが再び動くようになりました。"
+        "text": "狭いレイアウトでも「インスペクターを表示」でパネルが開きます。レイヤーで選んだレイアウトボックスは、整列や移動のあとも選択されたままです。"
       },
       {
         "kind": "fixed",
-        "text": "Windows での書き出しが「EBUSY: resource busy or locked, rename … resume.json」で失敗しなくなりました。"
+        "text": "ポルトガル語とスペイン語の字幕が、Sra. や Dra. などの敬称の後で文を区切らなくなりました。ポルトガル語の短い行は「um」を保ちます。"
       },
       {
         "kind": "fixed",
-        "text": "Windows で書き出した動画で、図形が縦に繰り返されたりずれたりしなくなりました（一部の H.264 と HEVC の書き出しで起きていました）。"
+        "text": "ライブラリに保存したページを別のプロジェクトで使っても「メディアが見つかりません」と表示されなくなりました。タイムラインの素材パネルにはプロジェクトのファイルが表示されます。"
       },
       {
         "kind": "fixed",
-        "text": "コミュニティ、ライブラリ、プロジェクトの画面がエディタを覆っている間、編集とキャンバスのショートカットが効かなくなりました。"
+        "text": "ほかのアプリで変更したファイルを、システムが知らせなくてもプレビューが反映します。Web フォントが届かない映像も更新されます。"
       },
       {
         "kind": "fixed",
-        "text": "サイドバーでプロジェクトの名前を変えられなかったとき、タイトルバーと同じく理由が表示されます。"
+        "text": "Windows から共有した映像がコミュニティで再生できるようになりました。動きを減らす設定のコンピュータで、コミュニティのバナーがちらつかなくなりました。"
       },
       {
         "kind": "fixed",
-        "text": "カバーデザインで「背景除去」などが失敗したとき理由が表示され、AI でデザインも再び動くようになりました。"
+        "text": "Windows で OpenFilm のフォルダが最初に置いた場所に固定され、アプリを開き直してもプロジェクトが消えたように見えなくなりました。"
       },
       {
         "kind": "fixed",
-        "text": "CodeBuddy のアカウント切り替えが動くようになりました。ターミナルで CodeBuddy が開き、ログアウトして別のアカウントでログインできます。"
+        "text": "Windows で、サイドバーの横に表示したページ上部のパスが再びクリックできます。メモリ不足で黒くなったウィンドウも描き直されます。"
       },
       {
         "kind": "fixed",
-        "text": "Windows で「設定 › エージェント」から Google Antigravity を更新できるようになりました。"
+        "text": "ファイルが欠けたインストールでは、「A JavaScript error occurred in the main process」の代わりにその旨を伝え、インストーラーのダウンロードを案内します。"
       },
       {
         "kind": "fixed",
-        "text": "新しい会話の「素材」チップが、開く素材ボタンと同じ名前とアイコンになりました。"
+        "text": "「音声を生成」ダイアログは × か「キャンセル」でのみ閉じ、横をクリックしても書いた内容が消えなくなりました。"
       },
       {
         "kind": "fixed",
-        "text": "コミュニティの投稿へのいいね、保存、コメントが動くようになり、コミュニティのページ上のウィンドウで Esc を押すとそのウィンドウだけが閉じます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "読み込みに時間がかかるよう作られた Web ページや動画で Studio が止まらなくなりました。"
+        "text": "DeepSeek Harness はほかのエージェントと同じくフルアクセスで動き、プロジェクト外への書き込みを拒まなくなりました。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "편집에 세로 영상용 레이아웃이 생겼습니다(CapCut처럼). 편집 상단 바의 레이아웃 버튼에서 \"세로 편집 (오른쪽)\" 또는 \"세로 편집 (왼쪽)\"을 고르면 뷰어가 한쪽 전체 높이를 차지해 9:16 영상이 꽉 찹니다."
+        "text": "한 프로젝트에 같은 소재로 여러 타임라인(16:9 버전, 9:16 버전, 예고편 등)을 둘 수 있습니다. 탭으로 표시되며 +로 만들고, 각 탭의 메뉴에서 이름 바꾸기, 복제, 삭제, 메인 타임라인으로 설정을 할 수 있습니다. 전환은 즉시 되고, 각각 떠날 때 그대로입니다."
       },
       {
         "kind": "new",
-        "text": "커뮤니티의 글은 이제 게시물이며 게시판(작품 소개, 튜토리얼, 질문, 토론 등)에 나뉩니다. 인기순, 최신순, 최고순으로 볼 수 있고, 고정된 게시물과 인기 게시물이 하이라이트에 모입니다."
+        "text": "타임라인을 다른 타임라인에 클립으로 넣을 수 있습니다. 탭을 타임라인으로 드래그하거나 '현재 타임라인에 삽입'을 고르고, 클립을 두 번 클릭하면 그 타임라인이 열립니다."
       },
       {
         "kind": "new",
-        "text": "게시물 댓글은 스레드로 답글에 답글을 달 수 있고, 댓글에 좋아요를 누를 수 있습니다. 댓글에 이모지와 서식을 쓸 수 있으며, 커뮤니티의 공유는 어디서나 같은 버튼입니다."
+        "text": "에이전트는 표시된 타임라인에서 작업하고, 거기서 가리킨 클립과 시점도 그 타임라인 기준으로 전달됩니다."
       },
       {
         "kind": "new",
-        "text": "다른 언어로 쓴 게시물과 댓글을 내 에이전트로 번역할 수 있습니다. 설정 › 서비스 › 번역에서 에이전트와 모델을 고릅니다."
+        "text": "볼륨 키프레임: 클립의 볼륨 선을 ⌘ 클릭(또는 ⌥ 클릭)해 점을 추가하고 드래그하세요. 인스펙터의 사운드 탭에서 볼륨 옆 스톱워치를 써도 됩니다."
       },
       {
         "kind": "new",
-        "text": "Inworld로 영상을 만들 수 있습니다. MiniMax Hailuo 3 Turbo, 소리 포함 5~10초."
+        "text": "구간 다시 선택: 비디오나 사운드 클립을 오른쪽 클릭하면 타임라인에서의 위치와 길이는 그대로 두고 소재의 다른 부분을 재생할 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "텍스트의 일부 글자만 글꼴, 크기, 굵기, 색을 따로 정할 수 있습니다. 텍스트 인스펙터의 입력란에서 그 글자를 선택하세요."
+      },
+      {
+        "kind": "new",
+        "text": "역재생이 비디오 클립의 오른쪽 클릭 메뉴, 프레임 고정 옆에 들어갔습니다."
+      },
+      {
+        "kind": "new",
+        "text": "소스 뷰어에 시작점 지정, 끝점 지정, 재생 헤드에 삽입, 재생 헤드에 덮어쓰기 버튼이 생겼습니다. 이미지와 비디오를 3:4로도 자를 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "소재 패널의 '프로젝트 파일' 스위치로 에이전트가 영상 옆에 만든 것 등 프로젝트의 다른 파일도 볼 수 있습니다. 채팅의 @로 모든 파일을 찾을 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "Windows에서 ×를 누르면 OpenFilm이 작업 표시줄 오른쪽 끝에 남아 에이전트와 내보내기가 계속됩니다. 설정 › 일반 › 창에서 끌 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "게시물과 댓글이 내 언어로 번역되고(설정 › 서비스 › 번역할 언어) 더 빨라졌습니다. 번역도 다른 서비스처럼 에이전트, 모델, 사고 수준을 고를 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "iPhone HDR 영상은 색을 보정해도 모습이 유지됩니다. 미리보기에 보이는 대로 SDR로 바꾼 뒤 보정하므로 더 이상 회색으로 밋밋해지지 않고, HDR과 SDR 클립이 모든 내보내기에서 맞습니다."
+        "text": "표지를 고르기 전까지 프로젝트 카드에 영상의 첫 프레임이 보입니다. 프로젝트 휴지통 버튼이 더 이상 삭제 버튼처럼 보이지 않습니다."
       },
       {
         "kind": "improved",
-        "text": "Premiere Pro와 DaVinci Resolve XML에 효과가 있는 클립 아래로 원본 영상 트랙(꺼짐)이 함께 들어갑니다. 파일 전체를 트림할 수 있고 소리도 연결되어 있습니다."
+        "text": "커뮤니티 응답이 빨라졌습니다. 게시물의 댓글은 게시물과 함께 열리고 입력한 줄바꿈을 유지합니다."
       },
       {
         "kind": "improved",
-        "text": "사이드바가 앱을 열 때 모든 프로젝트를 바로 보여 줍니다. 열린 프로젝트만 먼저 나오고 나머지가 몇 초 뒤에 나오던 문제가 없어졌습니다."
-      },
-      {
-        "kind": "improved",
-        "text": "커뮤니티 프로필의 팔로워 목록에 아직 커뮤니티 페이지가 없는 팔로워 수가 표시되어, 숫자와 목록이 맞습니다."
-      },
-      {
-        "kind": "improved",
-        "text": "Windows에서 OpenFilm 폴더는 동영상 폴더를 어디로 옮겼든 그 안에 생깁니다. 설정 › 저장소에서 프로젝트 폴더를 고르면 에셋 라이브러리는 그 옆에 놓입니다."
+        "text": "플러그인 설정 끝에 OpenFilm 자체 설정(저장 공간, 에이전트, 모델)으로 가는 링크가 생겼습니다."
       },
       {
         "kind": "fixed",
-        "text": "Intel Mac에서 에이전트와 내보내기가 다시 됩니다."
+        "text": "좁은 레이아웃에서도 인스펙터 표시로 패널이 열립니다. 레이어에서 고른 레이아웃 상자는 정렬하거나 옮긴 뒤에도 선택된 채로 남습니다."
       },
       {
         "kind": "fixed",
-        "text": "Windows에서 내보내기가 더 이상 \"EBUSY: resource busy or locked, rename … resume.json\"으로 실패하지 않습니다."
+        "text": "포르투갈어와 스페인어 자막이 Sra.나 Dra. 같은 호칭 뒤에서 문장을 끊지 않습니다. 포르투갈어의 짧은 줄은 'um'을 유지합니다."
       },
       {
         "kind": "fixed",
-        "text": "Windows에서 내보낸 영상에 도형이 세로로 반복되거나 어긋나지 않습니다(일부 H.264, HEVC 내보내기에서 생기던 문제)."
+        "text": "라이브러리에 저장한 페이지를 다른 프로젝트에서 써도 '미디어를 찾을 수 없음'이 뜨지 않습니다. 타임라인의 소재 패널에는 프로젝트의 파일이 표시됩니다."
       },
       {
         "kind": "fixed",
-        "text": "커뮤니티, 라이브러리, 프로젝트 화면이 에디터를 덮고 있을 때 편집과 캔버스 단축키가 동작하지 않습니다."
+        "text": "다른 앱에서 바꾼 파일을 시스템이 알려 주지 않아도 미리보기가 따라갑니다. 웹 글꼴이 끝내 오지 않는 영상도 업데이트됩니다."
       },
       {
         "kind": "fixed",
-        "text": "사이드바에서 프로젝트 이름을 바꾸지 못하면 제목 표시줄처럼 그 이유를 알려 줍니다."
+        "text": "Windows에서 공유한 영상이 커뮤니티에서 재생됩니다. 동작 줄이기를 켠 컴퓨터에서 커뮤니티 배너가 깜박이지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "표지 디자인에서 \"배경 제거\" 등이 실패하면 이유를 알려 주고, AI로 디자인도 다시 됩니다."
+        "text": "Windows에서 OpenFilm 폴더가 처음 둔 곳에 고정되어, 앱을 다시 열어도 프로젝트가 사라진 것처럼 보이지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "CodeBuddy 계정 전환이 됩니다. 터미널에서 CodeBuddy가 열려 로그아웃 후 다른 계정으로 로그인할 수 있습니다."
+        "text": "Windows에서 사이드바 옆에 표시한 페이지 위쪽의 경로를 다시 클릭할 수 있고, 메모리가 부족해 검게 변한 창도 다시 그려집니다."
       },
       {
         "kind": "fixed",
-        "text": "Windows에서 설정 › 에이전트의 Google Antigravity 업데이트가 됩니다."
+        "text": "파일이 빠진 설치에서는 'A JavaScript error occurred in the main process' 대신 그 사실을 알리고 설치 프로그램 다운로드를 안내합니다."
       },
       {
         "kind": "fixed",
-        "text": "새 대화의 에셋 칩이 열어 주는 에셋 버튼과 같은 이름과 아이콘이 되었습니다."
+        "text": "'오디오 생성' 대화상자는 ×나 취소로만 닫혀, 옆을 클릭해도 쓴 내용이 사라지지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "커뮤니티 게시물의 좋아요, 저장, 댓글이 되고, 커뮤니티 페이지 위 창에서 Esc를 누르면 그 창만 닫힙니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "읽기 느리게 만든 웹 페이지나 영상이 더 이상 Studio를 멈추게 하지 못합니다."
+        "text": "DeepSeek Harness가 다른 에이전트처럼 전체 권한으로 실행되어 프로젝트 밖 쓰기를 거부하지 않습니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Edición tiene diseños para vídeos verticales, como CapCut: el botón de diseño de su barra superior ofrece Vertical (visor a la derecha) y Vertical (visor a la izquierda), con el visor en una columna de toda la altura, donde un vídeo 9:16 cabe entero."
+        "text": "Un proyecto puede tener varias líneas de tiempo con el mismo material (un corte 16:9 y otro 9:16, un avance), en pestañas: + crea una y el menú de cada pestaña la renombra, la duplica, la elimina o la hace línea de tiempo principal; pasar de una a otra es instantáneo y cada una queda como la dejaste."
       },
       {
         "kind": "new",
-        "text": "Los artículos de la Comunidad ahora son publicaciones, en foros (Escaparate, Tutorial, Preguntas, Debate y más), ordenadas por populares, nuevas o mejores, con las fijadas y las que más gustan como destacadas."
+        "text": "Una línea de tiempo entra en otra como un clip: arrastra su pestaña a la línea de tiempo o elige Insertar en esta línea de tiempo, y haz doble clic en el clip para abrirla."
       },
       {
         "kind": "new",
-        "text": "Los comentarios de una publicación son hilos, con respuestas a respuestas y me gusta en los comentarios; un comentario admite emoji y formato, y Compartir es un mismo botón en toda la Comunidad."
+        "text": "Tu agente trabaja en la línea de tiempo que se muestra, y los clips y momentos que señalas ahí se nombran en esa línea de tiempo."
       },
       {
         "kind": "new",
-        "text": "Traduce una publicación o un comentario en otro idioma con tu propio agente: Ajustes › Servicios › Traducción elige el agente y el modelo."
+        "text": "Fotogramas clave de volumen: haz ⌘-clic (o ⌥-clic) en la línea de volumen de un clip para añadir un punto y arrástralo, o usa el cronómetro junto a Volumen en la pestaña Sonido del inspector."
       },
       {
         "kind": "new",
-        "text": "Inworld hace vídeo: Hailuo 3 Turbo de MiniMax, clips con sonido de 5 a 10 segundos."
+        "text": "Elegir otra parte: haz clic derecho en un clip de vídeo o sonido para reproducir otra parte de su archivo, con el mismo lugar y la misma duración en la línea de tiempo."
+      },
+      {
+        "kind": "new",
+        "text": "Algunos caracteres de un texto pueden tener su propia fuente, tamaño, grosor y color: selecciónalos en el cuadro del inspector de Texto."
+      },
+      {
+        "kind": "new",
+        "text": "Reproducir al revés está en el menú contextual de un clip de vídeo, junto a Congelar fotograma."
+      },
+      {
+        "kind": "new",
+        "text": "El visor de origen tiene botones para Marcar entrada, Marcar salida, Insertar y Sobrescribir en el cabezal, y las imágenes y los vídeos también se recortan a 3:4."
+      },
+      {
+        "kind": "new",
+        "text": "El interruptor Archivos del proyecto del panel de medios muestra los demás archivos del proyecto, como lo que un agente hizo junto a la película, y la @ del chat encuentra todos los archivos."
+      },
+      {
+        "kind": "new",
+        "text": "En Windows, × deja OpenFilm en el extremo derecho de la barra de tareas, donde los agentes y las exportaciones siguen; Ajustes › General › Ventana lo desactiva."
+      },
+      {
+        "kind": "new",
+        "text": "Las publicaciones y los comentarios se traducen a tu idioma (Ajustes › Servicios › Traducir a), y más rápido; Traducción elige su agente, modelo y nivel de razonamiento como los demás servicios."
       },
       {
         "kind": "improved",
-        "text": "El material HDR del iPhone conserva su aspecto al etalonarlo: se pasa a SDR tal como lo muestra la vista previa, ya no queda plano y gris, y los clips HDR y SDR coinciden en todas las exportaciones."
+        "text": "La tarjeta de un proyecto muestra el primer fotograma de su película hasta que eliges una portada, y la papelera de los proyectos ya no parece un botón de eliminar."
       },
       {
         "kind": "improved",
-        "text": "El XML de Premiere Pro y DaVinci Resolve trae también el material original, en una pista desactivada bajo cada clip con efectos, con el archivo entero para recortar y su sonido vinculado."
+        "text": "La Comunidad responde antes, y los comentarios de una publicación se abren con ella y conservan sus saltos de línea."
       },
       {
         "kind": "improved",
-        "text": "La barra lateral muestra todos los proyectos al abrir la app, no solo los abiertos primero y el resto unos segundos después."
-      },
-      {
-        "kind": "improved",
-        "text": "La lista de seguidores de un perfil de la Comunidad dice cuántos aún no tienen página en la Comunidad, así el número y la lista coinciden."
-      },
-      {
-        "kind": "improved",
-        "text": "En Windows, la carpeta de OpenFilm va en tu carpeta Vídeos, dondequiera que la hayas movido, y una carpeta de proyectos elegida en Ajustes › Almacenamiento lleva la biblioteca de recursos al lado."
+        "text": "Los ajustes de un plugin terminan con un enlace a los ajustes de OpenFilm, donde están el almacenamiento, los agentes y los modelos."
       },
       {
         "kind": "fixed",
-        "text": "Los agentes y las exportaciones vuelven a funcionar en los Mac con Intel."
+        "text": "Mostrar inspector abre el panel en diseños estrechos, y una caja de diseño elegida en Capas sigue seleccionada después de alinearla o moverla."
       },
       {
         "kind": "fixed",
-        "text": "Las exportaciones en Windows ya no fallan con \"EBUSY: resource busy or locked, rename … resume.json\"."
+        "text": "Los subtítulos en portugués y español ya no terminan una frase tras un tratamiento como Sra. o Dra., y una línea corta en portugués conserva su «um»."
       },
       {
         "kind": "fixed",
-        "text": "Las exportaciones en Windows ya no repiten partes de la imagen hacia abajo, como pasaba en algunas exportaciones H.264 y HEVC."
+        "text": "Una página guardada en la biblioteca ya no muestra «Medio no encontrado» en otro proyecto, y el panel de medios de una línea de tiempo muestra los archivos del proyecto."
       },
       {
         "kind": "fixed",
-        "text": "Los atajos de Edición y del lienzo ya no actúan mientras la Comunidad, la biblioteca o los proyectos cubren el editor."
+        "text": "La vista previa sigue los archivos cambiados en otra app aunque el sistema no avise, y una película cuya fuente web nunca llega se actualiza igual."
       },
       {
         "kind": "fixed",
-        "text": "Cambiar el nombre de un proyecto desde la barra lateral dice por qué no se pudo, como la barra de título."
+        "text": "Una película compartida desde Windows se reproduce en la Comunidad, y el banner de la Comunidad ya no parpadea en ordenadores con el movimiento reducido."
       },
       {
         "kind": "fixed",
-        "text": "El diseño de portada dice por qué falla Quitar fondo u otro paso, y Diseñar con IA vuelve a funcionar."
+        "text": "En Windows, la carpeta de OpenFilm se queda donde se puso al principio, así que los proyectos ya no parecen perdidos al volver a abrir la app."
       },
       {
         "kind": "fixed",
-        "text": "Cambiar de cuenta en CodeBuddy funciona: CodeBuddy se abre en una terminal para cerrar sesión y entrar con otra cuenta."
+        "text": "En Windows, la ruta en lo alto de una página junto a la barra lateral vuelve a recibir clics, y una ventana que quedaba negra por falta de memoria se vuelve a dibujar."
       },
       {
         "kind": "fixed",
-        "text": "Actualizar Google Antigravity desde Ajustes › Agentes funciona en Windows."
+        "text": "Una instalación a la que le faltan archivos lo dice y ofrece el instalador, en lugar de «A JavaScript error occurred in the main process»."
       },
       {
         "kind": "fixed",
-        "text": "El chip Recursos de una conversación nueva tiene el nombre y el icono del botón Recursos que abre."
+        "text": "El diálogo Generar audio solo se cierra con su × o Cancelar, así que un clic al lado ya no pierde lo que escribiste."
       },
       {
         "kind": "fixed",
-        "text": "Dar me gusta, guardar y comentar una publicación de la Comunidad funcionan, y Esc cierra solo la ventana sobre una página de la Comunidad."
-      },
-      {
-        "kind": "fixed",
-        "text": "Una página web o un vídeo hecho para leerse despacio ya no puede atascar Studio."
+        "text": "DeepSeek Harness funciona con acceso completo, como los demás agentes, y ya no se niega a escribir fuera del proyecto."
       }
     ]
   }

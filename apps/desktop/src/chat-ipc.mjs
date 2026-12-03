@@ -62,13 +62,22 @@ export async function withAgentRecord(found, prompt = null) {
  * The app's own preferences (`<dataDir>/preferences.json`): `developer`, each turn's log shown, and agents started with
  * their logging switches (off unless turned on); `changes`, what each turn changed, under its reply (on); `notify`, the
  * system's notifications of a turn done, stopped or waiting while the window is not in front (off until enabled;
- * turn-notices.mjs).
+ * turn-notices.mjs); `tray`, × puts the window in the Windows notification area (on; tray.mjs), and `trayTold`, the
+ * app said so once (the app's own, not the page's to set).
  */
 export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
-    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true };
-  } catch { return { developer: false, changes: true, notify: false }; }
+    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tray: raw.tray !== false, trayTold: raw.trayTold === true };
+  } catch { return { developer: false, changes: true, notify: false, tray: true, trayTold: false }; }
+}
+
+/** Keep `patch` in the app's own preferences, with the rest as readPreferences gives them; returns them all. */
+export function writePreferences(dataDir, patch) {
+  const prefs = { ...readPreferences(dataDir), ...patch };
+  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
+  writeFileSync(join(dataDir, 'preferences.json'), `${JSON.stringify(prefs, null, 2)}\n`);
+  return prefs;
 }
 
 /** how many turns' snapshots are kept at once: one per running turn, and a few whose end was never asked about */
@@ -215,14 +224,11 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   });
 
   /* the app's own preferences: kept by the app, not by the page (whose storage is its address's) */
-  const file = join(dataDir, 'preferences.json');
-  const read = () => readPreferences(dataDir);
-  handle('desktop:prefs', async () => read());
+  handle('desktop:prefs', async () => readPreferences(dataDir));
   handle('desktop:prefs:set', async (next) => {
-    const prefs = { ...read() };
-    for (const key of ['developer', 'changes', 'notify']) if (typeof next[key] === 'boolean') prefs[key] = next[key];
-    if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
-    writeFileSync(file, `${JSON.stringify(prefs, null, 2)}\n`);
+    const patch = {};
+    for (const key of ['developer', 'changes', 'notify', 'tray']) if (typeof next[key] === 'boolean') patch[key] = next[key];
+    const prefs = writePreferences(dataDir, patch);
     tell('desktop:prefs', prefs);
     return prefs;
   });

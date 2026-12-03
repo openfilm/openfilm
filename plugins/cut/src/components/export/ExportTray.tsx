@@ -3,7 +3,7 @@ import React from 'react';
 
 import { Popover } from 'openfilm/studio/ui';
 
-import { useT } from 'openfilm/studio/react';
+import { usePageInFront, useT } from 'openfilm/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
@@ -62,9 +62,11 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const currentPhase = current ? phaseLabel(current, t) : '';
   const exportStage = pct == null && running.length
     ? currentPhase || t(running.some(cancelling) ? 'plugin.cut.exportTray.cancelling' : 'plugin.cut.exportTray.queued') : null;
+  /* told by the page in front only, of those kept in the window (openfilm/studio keepPages) */
+  const inFront = usePageInFront(projectId);
   React.useEffect(() => {
-    studioHost?.tabs?.report({ exporting: pct == null ? share : pct / 100, exportStage });
-  }, [share, pct, exportStage]);
+    if (inFront) studioHost?.tabs?.report({ exporting: pct == null ? share : pct / 100, exportStage });
+  }, [share, pct, exportStage, inFront]);
 
   const merge = React.useCallback((incoming: readonly ExportJob[], seed = false) => {
     setJobs((prev) => {

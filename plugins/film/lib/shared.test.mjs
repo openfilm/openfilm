@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { COMMAND_ROOM, UsageError, audioChannels, audioClips, checkSound, fadeFilter, ffmpeg, fileOf, mix, mixGraph, parseTarget } from './shared.mjs';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
+import { defineProcessor } from 'openfilm/kernel/sound-engine';
 
 test('an ffmpeg that does not end is stopped, and says what did not finish', { timeout: 20_000 }, async () => {
   /* an endless silent source, written nowhere: it never ends by itself */
@@ -74,6 +75,42 @@ test('a sound\'s fades ramp its level in the mix, straight, from where its clip 
   }
 });
 
+/* a processor that passes its sound as it is: a clip with a chain is mixed in Node, its gain sample by sample */
+defineProcessor('test-pass', () => ({ process(inL, inR, outL, outR) { outL.set(inL); outR.set(inR); } }));
+
+test('a sound\'s volume over its time in the mix: each point\'s level, its cube root straight between two, its fades on top, cut by a range too', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-levels-'));
+  try {
+    const tone = join(dir, 'tone.wav');
+    spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=9:sample_rate=48000', tone]);
+    const out = join(dir, 'mix.wav');
+    /* on the film at 1 s for 8 s: full until 2 s into it, down to 1/8 at 3 s, up again from 5 s to 6 s; out over its last second */
+    const levels = [[2, 1], [3, 0.125], [5, 0.125], [6, 1]];
+    const sound = { file: tone, at: 1, from: 0, to: 8, volume: 0.5, speed: 1 };
+    for (const chain of [false, true]) {
+      await mix([{ ...sound, fade: { in: 0, out: 1, length: 8, skip: 0, levels }, ...(chain ? { chain: [{ name: 'test-pass' }] } : {}) }], 9, out, ['-c:a', 'pcm_s16le']);
+      const full = levelAt(out, 2);
+      assert.ok(full > 0.02, `the tone is heard: ${full}`);
+      const near = (t, want, what) => {
+        const got = levelAt(out, t, 20) / full;
+        assert.ok(Math.abs(got - want) < 0.004, `${chain ? 'through a chain' : 'mixed by ffmpeg'}, ${what}: ${got}, not ${want}`);
+      };
+      near(1.5, 1, 'before its first point, the first point\'s level');
+      /* half way from 1 to 1/8: cube roots 1 and 1/2 meet at 3/4, a level of 27/64 */
+      near(3.5, 27 / 64, 'half way down');
+      near(5, 0.125, 'between two points at one level, that level');
+      near(7.5, 1, 'after its last point, the last point\'s level');
+      near(8.5, 0.5, 'its fade out on top');
+    }
+    /* a mix from the film's second 4.5 (a range): the line goes on from where it is cut */
+    await mix([{ ...sound, at: 0, from: 3.5, fade: { in: 0, out: 0, length: 8, skip: 3.5, levels } }], 3, out, ['-c:a', 'pcm_s16le']);
+    const cut = levelAt(out, 0.25, 20) / levelAt(out, 2.75, 20);
+    assert.ok(Math.abs(cut - 0.125) < 0.004, `cut by a range: ${cut}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a mono sound is mixed on both sides at its own level, as a browser plays it; a stereo one as it is', { timeout: 30_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-mono-'));
   try {
@@ -91,6 +128,12 @@ test('a mono sound is mixed on both sides at its own level, as a browser plays i
 });
 
 test('fadeFilter: the ramps as a per-sample expression, nothing without fades', () => {
+  /* a volume over time: its cube root a sum of clamped ramps (nothing nested), cubed; its fades times it */
+  assert.equal(fadeFilter({ in: 0, out: 0, length: 3, skip: 0, levels: [[1, 1], [2, 0.125]] }),
+    "aeval='val(ch)*pow(1-0.5*clip((t-1)/1,0,1),3)':c=same");
+  assert.equal(fadeFilter({ in: 0.5, out: 0, length: 3, skip: 0.25, levels: [[1, 0.125], [2, 1]] }),
+    "aeval='val(ch)*clip(min(1,(t+0.25)/0.5),0,1)*pow(0.5+0.5*clip(((t+0.25)-1)/1,0,1),3)':c=same");
+  assert.equal(fadeFilter({ in: 0, out: 0, length: 3, skip: 0, levels: [[1, 0.5]] }), "aeval='val(ch)*0.5':c=same", 'one point: its level');
   assert.equal(fadeFilter(undefined), '');
   assert.equal(fadeFilter({ in: 0, out: 0, length: 3, skip: 0 }), '');
   assert.equal(fadeFilter({ in: 0.5, out: 0, length: 3, skip: 0 }), "aeval='val(ch)*clip(min(1,t/0.5),0,1)':c=same");

@@ -17,6 +17,10 @@
  *                                own under parts/ as it is made; GET ?folder= → { film }, read as it is taken apart
  *   projects/<p>/films/open      POST { folder } → { project }: one opened to edit, a project of its own served from
  *                                this one's folder
+ *   projects/<p>/timelines       the project's timelines (server/timelines.mjs), asked of it or of any of them: GET →
+ *                                { timelines }; POST { name, from? } → { timelines, made }; PATCH { folder, name } or
+ *                                { order }; DELETE ?folder= (to the recycle bin); POST timelines/main { folder }: made
+ *                                the main one. Each with the id of the project it is opened as
  *   projects/<p>/captions, subtitles[/…]   the film's lines and their look (captions.mjs): GET captions, PUT
  *                                captions/line, GET or PUT subtitles (their look), POST subtitles/transcribe and
  *                                subtitles/translate
@@ -45,6 +49,7 @@
  * (what it serves of the projects on their origin), and `history` and `watch` (history.mjs, watch.mjs).
  */
 import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
@@ -52,16 +57,17 @@ import {
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, writePartFilm,
 } from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
-  compoundSound, createExports, draftApps, exportCapabilities, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
+  CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
+  compoundSound, createExports, draftApps, exportCapabilities, filmFirstFrame, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
   pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
 import {
-  COVER_FRAME_W, CoverError, HttpError, exportsRoot, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
+  COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { readMarkers, writeMarkers } from './markers.mjs';
+import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame } from './server/pageframes.mjs';
 
 export { history } from './history.mjs';
@@ -149,21 +155,22 @@ export async function projectCover(root) {
 }
 
 /**
- * The picture on the project's card when it has no cover of its own (plugin-hooks.mjs `poster`): the film's middle
- * frame; null while its first one is being drawn; undefined when the film has nothing in it yet (its card shows its own
- * face, not a black frame).
+ * The picture on the project's card when the person chose no cover (plugin-hooks.mjs `poster`): the film's first frame
+ * with something in it (pageframes.mjs filmFirstFrame), as editors' drafts show; null while it is being drawn;
+ * undefined when the film has nothing in it yet (its card shows its own face, not a black frame).
  * @param {string} root @param {string} folder where its files are served @returns {Promise<Buffer | null | undefined>}
  */
 export async function poster(root, folder) {
   const { doc } = await readProjectFilm(root);
   if (!doc?.tracks.some((t) => t.clips.length)) return undefined;
-  return (await filmPoster(root, folder).catch(drawRefused)) ?? null;
+  return (await filmFirstFrame(root, folder).catch(drawRefused)) ?? null;
 }
 
 /**
  * What Studio works out of a media file the film knows how to (plugin-hooks.mjs `derive`): a web page's length and size
  * (`probe`) and its frames (`poster`, drawn clear; `frame`, on black, a page clip's with the person's changes in it,
- * `clip` its id), drawn as an export draws them; a compound clip's film's sound as one wave (`wave`). Null: Studio's own.
+ * `clip` its id), drawn as an export draws them; a film in the film's sound (a compound clip's, a timeline's) as one
+ * wave (`wave`). Null: Studio's own.
  * @param {string} root
  * `look`: a clip's changes to draw a page with, when it is no clip of the film (a saved clip's picture).
  * @param {{ what: string | null, path: string, folder: string, folderOf: (root: string) => string, params: URLSearchParams,
@@ -172,7 +179,7 @@ export async function poster(root, folder) {
  */
 export async function derive(root, { what, path: at, folder, folderOf, params, look: given }) {
   if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(drawRefused) };
-  if (what === 'wave' && compoundFolder(at)) {
+  if (what === 'wave' && nestedFilmSrc(at)) {
     const outerRoot = compoundOuter(root);
     const outer = new URL(folderOf(outerRoot));
     const { duration, sounds } = await compoundSound(root, folder, at, params.get('v') ?? '').catch(drawRefused);
@@ -280,12 +287,32 @@ async function outerOf(path) {
   if (compoundOuter(path) === resolve(path)) return null;
   const around = dirname(dirname(resolve(path)));
   const found = await openProject(around, { create: false }).catch(() => null);
-  const kind = basename(dirname(resolve(path))) === COVERS ? 'cover' : 'part';
+  const kind = basename(dirname(resolve(path))) === COVERS ? 'cover' : basename(dirname(resolve(path))) === TIMELINES ? 'timeline' : 'part';
   return found ? { id: found.id, name: found.name ?? basename(around), folder: basename(resolve(path)), kind } : null;
 }
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The timelines of the project in `root`, each with the id of the project it is opened as (the main one: the project itself). @param {string} root */
+async function timelinesOf(root) {
+  const list = await listTimelines(root);
+  /* the id its folder keeps, once Studio knows it there; else opened (an agent's timeline, made outside the editor) */
+  const idOf = async (/** @type {string} */ path) => {
+    const id = (await readFile(join(path, '.openfilm', 'id'), 'utf8').catch(() => '')).trim();
+    const known = id ? await projectById(id).catch(() => null) : null;
+    return known && resolve(known.path) === resolve(path) ? id : (await openProject(path, { create: false })).id;
+  };
+  return Promise.all(list.map(async (t) => ({ ...t, id: await idOf(t.folder ? join(root, t.folder) : root) })));
+}
+
+/** A timeline's refusal (server/timelines.mjs TimelineError) as the HTTP error it is. @template T @param {() => Promise<T>} act */
+async function timelineCall(act) {
+  try { return await act(); } catch (e) {
+    if (e instanceof TimelineError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+}
 
 /**
  * What a cover's route is asked.
@@ -554,6 +581,37 @@ export default (studio) => {
       const { folder } = /** @type {{ folder?: string }} */ (await studio.readJson(req));
       try { await readPartFilm(at, String(folder ?? '')); } catch (e) { throw new studio.HttpError(404, e instanceof Error ? e.message : String(e)); }
       return { project: await openProject(join(at, String(folder)), { create: false }) };
+    },
+
+    /* the project's timelines (server/timelines.mjs): asked of the project or of any of its timelines, answered for the
+       project they are part of, each with the project it is opened as (the main one, the project itself) */
+    'GET /projects/:project/timelines': async ({ params }) => ({ timelines: await timelinesOf(timelineOuter(await root(params.project))) }),
+    'POST /projects/:project/timelines': async ({ req, params }) => {
+      const at = timelineOuter(await root(params.project));
+      const body = /** @type {{ name?: unknown, from?: unknown }} */ (await studio.readJson(req) ?? {});
+      const folder = await timelineCall(() => createTimeline(at, { name: body.name, from: typeof body.from === 'string' ? body.from : null }));
+      const timelines = await timelinesOf(at);
+      return { timelines, made: timelines.find((t) => t.folder === folder) ?? null };
+    },
+    'PATCH /projects/:project/timelines': async ({ req, params }) => {
+      const at = timelineOuter(await root(params.project));
+      const body = /** @type {{ folder?: unknown, name?: unknown, order?: unknown }} */ (await studio.readJson(req) ?? {});
+      if (Array.isArray(body.order)) await timelineCall(() => orderTimelines(at, body.order));
+      else await timelineCall(() => renameTimeline(at, String(body.folder ?? ''), body.name));
+      return { timelines: await timelinesOf(at) };
+    },
+    'DELETE /projects/:project/timelines': async ({ params, url }) => {
+      const at = timelineOuter(await root(params.project));
+      const gone = await timelineCall(() => deleteTimeline(at, url.searchParams.get('folder') ?? ''));
+      /* Studio forgets the project it was opened as: nothing of it is left to show */
+      if (gone) await forgetProject(gone).catch(() => {});
+      return { timelines: await timelinesOf(at) };
+    },
+    'POST /projects/:project/timelines/main': async ({ req, params }) => {
+      const at = timelineOuter(await root(params.project));
+      const body = /** @type {{ folder?: unknown, mainName?: unknown }} */ (await studio.readJson(req) ?? {});
+      await timelineCall(() => makeMainTimeline(at, String(body.folder ?? ''), typeof body.mainName === 'string' ? body.mainName : ''));
+      return { timelines: await timelinesOf(at) };
     },
 
     /* the page the covers' frames are taken from, opened ahead as a design opens; and the film there at a moment, as a

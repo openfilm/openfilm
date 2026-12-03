@@ -56,7 +56,7 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
   - `volume` (video and sound): 1 is the file's own level; `muted` silences it.
   - `id`: a name, unique in the film; without it, the file's name.
   - `disabled`: the person turned the clip off: it is neither seen nor heard, and keeps its place. Leave it so.
-  - `overrides`: changes made to the clip in Studio without touching its file, as a list of entries: the person's, and the keyframes Motion writes (its skill says how, when the person has it on). Keep every entry you do not mean to change.
+  - `overrides`: changes made to the clip in Studio without touching its file, as a list of entries: the person's, and the keyframes Motion writes (its skill says how, when the person has it on). Keep every entry you do not mean to change. A line of words' entry `{"at":".t","text":"…"}` may carry `runs`: some of its characters in a look of their own, `[{"from":0,"to":2,"style":{"fontFamily":"ZCOOL KuaiLe","fontSize":"1.5em","color":"#ffd400"}}]` (characters counted from 0, a line break one; `em` of the line's size). Keep them when you change the words, moved with the characters they style.
   - `size` (page): the px a page without its own `width` and `height` is laid out at; without it, the stage's. Studio sets it when the frame changes shape. Keep it as it is; remove it only when you lay the page out again for the new frame.
 - Cut a long recording by trimming it: every clip of it is the same file with its own `#t=`. Never cut, crop or re-encode media into new files; CSS crops.
 
@@ -84,9 +84,17 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
 
 The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself; never draw subtitles in a page.
 
+## Timelines
+
+A project can hold several cuts of its film side by side, as tabs over Studio's timeline: a 9:16 one beside the 16:9, a 15-second teaser, a rough cut kept. `film.html` is the main one: what is exported, shared and published unless the person picks another. Each other one is `timelines/<name>/film.html`, a film like it with its own frame (its viewport) and the same project's files, named from its folder: `../../assets/a.mp4`, `../../title.html`. Its tab shows its folder's name until the person renames it (`.openfilm/timelines.json` is Studio's: leave it).
+- When Studio shows a timeline, your message says so: what the person asks is about that film, not the main one. Read it right before you change it, as you would film.html.
+- Another version the person asks for (another shape, a shorter cut, a try beside what they have) is a new timeline: a folder under `timelines/` named for it, the film copied in with every `src` and `href` named from there, and the main film left as it is. Never make a timeline the main one, nor delete one: the person does, in Studio.
+- A timeline can be a clip of another, as a compound clip is: `<iframe src="timelines/Intro/film.html#t=0,8">` in the main film (from a timeline, `../Intro/film.html`; the main film from there, `../../film.html`). It plays that film, so what changes there changes here. Never put one in a film it holds, at any depth.
+- `openfilm look` and `openfilm render` in a timeline's folder look at and render that timeline.
+
 ## Pointing at the film
 
-In the app the person points at the film in Studio, and you point back, with links to film.html: `film.html#s3` a clip by its `id`, `film.html#t=12.5` a moment, `film.html#t=12,16` a stretch, in seconds, and `film.html#t=12.5&xywh=640,200,320,180` a part of the picture then (x, y, width, height in the stage's pixels).
+In the app the person points at the film in Studio, and you point back, with links to film.html: `film.html#s3` a clip by its `id`, `film.html#t=12.5` a moment, `film.html#t=12,16` a stretch, in seconds, and `film.html#t=12.5&xywh=640,200,320,180` a part of the picture then (x, y, width, height in the stage's pixels). A timeline's links name its own film: `timelines/Vertical/film.html#t=12.5`.
 
 ## Seeing it
 

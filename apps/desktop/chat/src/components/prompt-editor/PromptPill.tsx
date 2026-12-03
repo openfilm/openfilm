@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { Blocks, Brackets, Clock3, Loader2, MousePointer2, Paperclip } from 'lucide-react';
+import { Brackets, Clock3, Loader2, MousePointer2, Paperclip, Sparkles } from 'lucide-react';
 import { markOf } from 'openfilm/studio-ui/lib/marks.ts';
 import { linkOfCommand, parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import {
@@ -40,7 +40,7 @@ export const PILL_ICON: Record<PromptReferenceKind, React.ComponentType<{ size?:
   file: Paperclip,
   /* A skill: blocks, a piece of craft inserted into the sentence. Other pills point at
      things; this one points at a way of working. */
-  skill: Blocks,
+  skill: Sparkles,
 };
 
 /**

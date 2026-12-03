@@ -25,7 +25,7 @@ import { ProfileStrip } from './library/PluginProfile';
 import { DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
 import { SettingsSwitch } from './settings/ui';
 import { PageButton, WorkTabs } from './library/Store';
-import { CommentsSection } from './library/CommunitySocial';
+import { CommentsSection } from './library/WorkComments';
 import { useMyName } from '@/lib/community-profiles';
 import { skillEntry, useSocial } from '@/lib/community-social';
 import { ReportDialog } from './library/ReportDialog';

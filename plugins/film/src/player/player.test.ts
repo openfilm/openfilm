@@ -14,6 +14,31 @@ test('a sound\'s fades as ramps: where it is now, then each corner after it', ()
   assert.deepEqual(fadeSteps(0, 2, [0, 0.5]), [[0, 1], [1.5, 1], [2, 0]]);
 });
 
+test('a sound\'s volume over its time as ramps: each point, steps between two (the line bends), times its fades', () => {
+  const levels: [number, number][] = [[1, 1], [2, 0.125]];
+  const steps = fadeSteps(0, 4, undefined, levels);
+  assert.deepEqual(steps[0], [0, 1], 'before its first point: its level');
+  assert.ok(steps.some(([u, g]) => u === 1 && g === 1), 'at the first point');
+  assert.ok(steps.some(([u, g]) => u === 2 && g === 0.125), 'at the second');
+  assert.deepEqual(steps.at(-1), [4, 0.125], 'held after the last, to its end');
+  /* between the two, many steps, each on the line */
+  const between = steps.filter(([u]) => u > 1 && u < 2);
+  assert.ok(between.length >= 30, `${between.length} steps between`);
+  for (const [u, g] of between) assert.ok(Math.abs(g - (1 - (u - 1) / 2) ** 3) < 1e-12, `${u}: ${g}`);
+  /* straight between steps, it is under a hundredth of a dB off the line anywhere */
+  for (let i = 1; i < steps.length; i++) {
+    const [u0, g0] = steps[i - 1]!, [u1, g1] = steps[i]!;
+    const mid = (u0 + u1) / 2, want = mid <= 1 ? 1 : mid >= 2 ? 0.125 : (1 - (mid - 1) / 2) ** 3;
+    assert.ok(Math.abs(20 * Math.log10((g0 + g1) / 2 / want)) < 0.01, `between ${u0} and ${u1}`);
+  }
+  /* its fades on top; started late, from where it is */
+  const faded = fadeSteps(1.5, 4, [0, 1], levels);
+  assert.equal(faded[0]![0], 1.5);
+  assert.ok(Math.abs(faded[0]![1] - 0.75 ** 3) < 1e-12);
+  assert.deepEqual(faded.find(([u]) => u === 3), [3, 0.125], 'the fade out starts at its level');
+  assert.deepEqual(faded.at(-1), [4, 0]);
+});
+
 test('the film plays on a line: held at its second until its moment comes, then on at its rate', () => {
   const a = { t: 10, at: 1000, rate: 1 };
   assert.equal(anchorTime(a, 900), 10, 'before the sound is heard the picture waits where it starts');

@@ -113,6 +113,33 @@ test('Windows minimizes while Studio is busy and closes normally when idle', asy
   assert.equal(win.destroyed, true);
 });
 
+test('Windows: × puts the window in the notification area while its mark is there, and Quit still closes it', async () => {
+  const win = new Window();
+  let quitting = false, told = 0, minimizeAsked = 0, inTray = true;
+  keepWindowOnClose(win, { mac: false, isQuitting: () => quitting, save: () => {}, toTray: () => inTray, onTray: () => told++,
+    shouldMinimize: () => { minimizeAsked++; return false; } });
+  win.close();
+  assert.equal(win.destroyed, false);
+  assert.equal(win.visible, false, 'hidden, not quit');
+  assert.equal(told, 1);
+  assert.equal(minimizeAsked, 0, 'busy or not, it goes to the notification area');
+  win.show();
+  /* turned off in Settings (or no mark made): the old way */
+  inTray = false;
+  win.close();
+  await new Promise(setImmediate);
+  assert.equal(minimizeAsked, 1);
+  assert.equal(win.destroyed, true, 'idle: closed, as before');
+  /* Quit (the menu, the mark's menu, the computer shutting down) */
+  inTray = true;
+  quitting = true;
+  const quitWin = new Window();
+  keepWindowOnClose(quitWin, { mac: false, isQuitting: () => quitting, save: () => {}, toTray: () => inTray, onTray: () => told++ });
+  quitWin.close();
+  assert.equal(quitWin.destroyed, true);
+  assert.equal(told, 1);
+});
+
 for (const platform of ['darwin', 'win32', 'linux']) {
   test(`Close Tab on ${platform} closes a project, and only macOS closes an empty window`, () => {
     const win = new Window(), closed = [];

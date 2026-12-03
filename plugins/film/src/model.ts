@@ -31,7 +31,7 @@ export * from '../lib/film-doc.mjs';
 export * from './lib/film.ts';
 export * from './lib/film-shape.ts';
 export * from './lib/clip-streams.ts';
-export { PARTS, compoundFolder, compoundOf, dissolvedOf, srcInto, srcOutOf } from '../server/compound.mjs';
+export { PARTS, compoundFolder, compoundOf, dissolvedOf, nestedFilmSrc, srcInto, srcOutOf } from '../server/compound.mjs';
 export { plainTrack } from '../server/track-layout.mjs';
 export type { FilmClipKind } from './lib/film.ts';
 export type { FilmCaptions as FilmCaptionTrack } from '../lib/film-doc.mjs';

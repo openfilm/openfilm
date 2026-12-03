@@ -113,6 +113,10 @@ test('translation: one string per line asked, in order; anything else is refused
   assert.equal(ask.count, 2);
   assert.deepEqual(JSON.parse(ask.user), { language: 'es', lines: ['Hello.', 'Goodbye.'] });
   assert.match(ask.system, /exactly 2 strings/);
+  /* the language by its name, so a model need not guess a code; Chinese by its script */
+  assert.match(ask.system, /into Spanish \(es\)/);
+  assert.match(translationAsk(['x'], 'zh-TW', 'text').system, /in Traditional Chinese \(zh-TW\)/);
+  assert.match(translationAsk(['x'], 'qq', 'text').system, /the code "qq"/);
   assert.deepEqual(translatedLines('```json\n{"lines": [" Hola. ", "Adiós."]}\n```', 2), ['Hola.', 'Adiós.']);
   assert.throws(() => translatedLines('{"lines": ["Hola."]}', 2), /1 lines for 2/);
   assert.throws(() => translatedLines('Hola', 1), /JSON/);

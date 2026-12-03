@@ -11,6 +11,7 @@
  */
 import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'openfilm/studio-ui/lib/host.ts';
+import { linkIntoPart, referenceIntoPart, referenceOutOfPart } from 'openfilm/studio-ui/lib/references.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
 import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
@@ -228,17 +229,49 @@ function projectChanged(next: Project, request?: number) {
   if (current?.id === next.id && current.name === next.name && current.path === next.path) return;
   project.set({ id: next.id, name: next.name, path: next.path });
 }
+/*
+ * A part of the chat's project shown (a timeline of its film, a compound clip's film: a project in one of its folders,
+ * not listed): the chat stays the project's, and what Studio points at there is named from the project's folder
+ * (lib/references linkOutOfPart). `within`: that folder (`timelines/Vertical/`), '' while the project itself is shown.
+ */
+let within = '';
+/** `path`'s folder in the project at `around` ('' for none of its), as a link writes it. */
+function partFolder(around: string, path: string): string {
+  const [a, p] = [around, path].map((x) => x.replace(/\\/g, '/').replace(/\/+$/, ''));
+  return p.startsWith(`${a}/`) ? `${p.slice(a.length + 1)}/` : '';
+}
+async function followPart(id: string, request: number) {
+  const around = project.get();
+  if (!around) return;
+  const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+  const body = await res.json() as { project?: Project };
+  if (request !== projectRequest || id !== projectId() || around !== project.get()) return;
+  within = body.project?.path ? partFolder(around.path, body.project.path) : '';
+}
 async function follow() {
   /* Reads from before a rename or a previous visit cannot restore an old folder. */
   const request = ++projectRequest;
   const id = projectId();
   if (!id) return; // Keep the chat mounted while the project list covers it.
+  if (id === project.get()?.id) within = '';
   try {
     const res = await fetch('/api/projects');
     const body = await res.json() as { projects?: Project[] };
     const found = body.projects?.find((p) => p.id === id);
-    if (found) projectChanged(found, request);
+    if (found) { within = ''; projectChanged(found, request); }
+    else await followPart(id, request);
   } catch { /* told next time the address changes */ }
+}
+/** What Studio points at, as the chat names it; and the chat's references, as Studio does (null: not in the part shown). */
+const toChat = (reference: Reference) => referenceOutOfPart(reference, within);
+const toStudio = (reference: Reference) => referenceIntoPart(reference, within);
+function selectionToChat(next: ReferenceSelection): ReferenceSelection {
+  const around = project.get();
+  if (!within || !around) return next;
+  return {
+    ...next, projectId: around.id, refs: next.refs.map(toChat),
+    ...(next.range ? { range: toChat(next.range) } : {}), ...(next.moment ? { moment: toChat(next.moment) } : {}),
+  };
 }
 for (const method of ['pushState', 'replaceState'] as const) {
   const original = history[method].bind(history);
@@ -310,7 +343,7 @@ const asks = signal<HostAsk[]>([]);
 let answerAsk: (id: string, allow: boolean) => void = () => {};
 
 /* ── Settings → Developer (kept by the app): Studio switches it, the chat shows each turn's log and changes by it ── */
-interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean }
+interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean; tray?: boolean }
 const developerOf = (prefs: AppPrefs) => ({ logs: prefs.developer === true, changes: prefs.changes !== false });
 const developer = {
   get: async () => developerOf(await native.prefs.get()),
@@ -326,6 +359,13 @@ const notifications = {
   get: async () => (await native.prefs.get()).notify === true,
   set: (on: boolean) => native.prefs.set({ notify: on }),
   onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs.notify === true)),
+};
+
+/* ── Settings › General (kept by the app, Windows only): × puts the window in the notification area (src/tray.mjs) ── */
+const tray = {
+  get: async () => (await native.prefs.get()).tray !== false,
+  set: (on: boolean) => native.prefs.set({ tray: on }),
+  onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs.tray !== false)),
 };
 
 /* ── the app's update, for Studio's top bar: a version downloaded and ready (src/updates.mjs), Restart to install it ── */
@@ -396,10 +436,10 @@ export const host: StudioHost = {
   /* in order, each with its picture: two pointed at quickly must not swap or share a screenshot */
   refer: (reference) => {
     setChatOpen(true);
-    pictured = pictured.then(() => withPicture(reference)).then((done) => refer.set(done));
+    pictured = pictured.then(() => withPicture(reference)).then((done) => refer.set(toChat(done)));
   },
   /* after any reference still being pictured, so one closed at once is not put back after */
-  unrefer: (reference) => { pictured = pictured.then(() => unrefer.set(reference)); },
+  unrefer: (reference) => { pictured = pictured.then(() => unrefer.set(toChat(reference))); },
   /* a part of the window as it is on screen, the overlays that ask to step aside hidden meanwhile (withPicture's way) */
   capture: async (rect) => {
     document.documentElement.toggleAttribute('data-capturing', true);
@@ -411,8 +451,8 @@ export const host: StudioHost = {
       document.documentElement.toggleAttribute('data-capturing', false);
     }
   },
-  onSelection: (next) => selection.set(next),
-  onHover: (reference) => hover.set(reference ?? null),
+  onSelection: (next) => selection.set(selectionToChat(next)),
+  onHover: (reference) => hover.set(reference ? toChat(reference) : null),
   serve: (answers) => { studio = answers; },
   onCommand: (listener) => {
     command = listener;
@@ -465,6 +505,7 @@ export const host: StudioHost = {
   asks: { show: (list, answer) => { answerAsk = answer; asks.set(list); } },
   developer,
   notifications,
+  ...(native.platform === 'win32' ? { tray } : {}),
   update,
   folders: { pick: native.pickFolder, pathOf: native.pathForFile },
   tabs: native.tabs,
@@ -478,7 +519,7 @@ export const host: StudioHost = {
     commit: (id) => (native.skills['commit'] as unknown as (id: string) => Promise<HostSkillKept>)(id),
     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
   },
-  ask: (request) => { setChatOpen(true); asked.set(request); },
+  ask: (request) => { setChatOpen(true); asked.set({ ...request, refs: request.refs.map(toChat) }); },
 };
 (window as unknown as { openfilmHost: StudioHost }).openfilmHost = host;
 
@@ -555,8 +596,16 @@ const ready = hello.then((h) => {
   onUnrefer: unrefer.on,
   onSelection: (listener: Listener<ReferenceSelection>) => selection.on((s) => { if (s) listener(s); }),
   onFfmpeg: native.onFfmpeg,
-  showInStudio: (reference: Reference) => command?.({ type: 'show-reference', reference }),
-  openInStudio: (link: string) => command?.({ type: 'open', link }),
+  showInStudio: (reference: Reference) => {
+    const shown = toStudio(reference);
+    if (shown) command?.({ type: 'show-reference', reference: shown });
+  },
+  openInStudio: (link: string) => {
+    const shown = linkIntoPart(link, within);
+    if (shown !== null) command?.({ type: 'open', link: shown });
+  },
+  /** the folder of the project Studio shows, a part of the chat's ('' the project itself: lib/references linkOutOfPart) */
+  shownPart: () => within,
   /* an example's folder on this computer (Studio fetches it when needed), for a reference to one in a message sent */
   async exampleFolder(id: string) {
     const res = await fetch(`/api/examples/${encodeURIComponent(id)}/folder`, { method: 'POST' });
@@ -571,19 +620,46 @@ const ready = hello.then((h) => {
   onAddSkill: skillAdd.on,
   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => skillPicked.set(skill),
   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */
-  withPicture: (reference: Reference) => { const done = pictured.then(() => withPicture(reference)); pictured = done.then(() => {}); return done; },
-  /* the references of a message about to be sent, finished by their workbenches (an example's folder fetched) */
-  completeInStudio: async (references: Reference[]): Promise<Reference[]> => {
-    try { return studio ? await studio.complete(references) : references; } catch { return references; }
+  withPicture: (reference: Reference) => {
+    const shown = toStudio(reference);
+    /* not in the part shown: no picture of it to take here */
+    if (!shown) { const { image, ...bare } = reference; return Promise.resolve(image?.viewer ? bare : reference); }
+    const done = pictured.then(() => withPicture(shown)).then(toChat);
+    pictured = done.then(() => {});
+    return done;
   },
-  /* what links name, as Studio's workbenches describe them (an agent's links in its reply; none: not described) */
+  /* the references of a message about to be sent, finished by their workbenches (an example's folder fetched); those
+     not in the part shown as they are */
+  completeInStudio: async (references: Reference[]): Promise<Reference[]> => {
+    const shown = references.map(toStudio);
+    const asked = shown.filter((r): r is Reference => r !== null);
+    try {
+      if (!studio || !asked.length) return references;
+      const done = await studio.complete(asked);
+      let i = 0;
+      return shown.map((r, at) => (r ? toChat(done[i++] ?? r) : references[at]));
+    } catch { return references; }
+  },
+  /* what links name, as Studio's workbenches describe them (an agent's links in its reply; none: not described, or
+     not in the part shown) */
   describeInStudio: async (links: string[]): Promise<Array<Reference | null>> => {
-    try { return studio ? await studio.describe(links) : links.map(() => null); } catch { return links.map(() => null); }
+    const shown = links.map((link) => linkIntoPart(link, within));
+    const asked = shown.filter((l): l is string => l !== null);
+    try {
+      if (!studio || !asked.length) return links.map(() => null);
+      const found = await studio.describe(asked);
+      let i = 0;
+      return shown.map((l) => { if (l === null) return null; const r = found[i++]; return r ? toChat(r) : null; });
+    } catch { return links.map(() => null); }
   },
   /* what a pill hovered in the chat points at, lit in Studio while it is (null: none); and the references of the
      message being written, numbered there */
-  highlightInStudio: (reference: Reference | null) => command?.({ type: 'highlight-reference', reference }),
-  draftRefsInStudio: (references: Reference[]) => command?.({ type: 'draft-references', references }),
+  highlightInStudio: (reference: Reference | null) => command?.({ type: 'highlight-reference', reference: reference ? toStudio(reference) : null }),
+  /* numbered by their place: one not in the part shown keeps its place as nothing there (no link, an id of its own) */
+  draftRefsInStudio: (references: Reference[]) => command?.({
+    type: 'draft-references',
+    references: references.map((r) => toStudio(r) ?? { id: `chat:${r.id}`, owner: r.owner, kind: r.kind, label: r.label, facts: r.facts }),
+  }),
   onStudioHover: hover.on,
   /* the project's files, for the @ menu: Studio's own listing (this page is Studio's, so its API is too) */
   async projectFiles() {

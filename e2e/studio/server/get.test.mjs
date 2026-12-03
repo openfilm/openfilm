@@ -487,6 +487,20 @@ test('in the app, the agent translates subtitles with its own model: the lines a
   await assert.rejects(translateFilmSubtitles(root, 'es', { translate: await subtitleTranslator(root, { askAgent: none }) }), (e) => e.status === 409 && e.code === 'no-translator');
 });
 
+test('a post\'s words translate at the agent\'s lightest thinking; a line given back as it was is asked again apart', async () => {
+  const root = project({ stage: { w: 1920, h: 1080 }, tracks: [] });
+  const asked = [];
+  const askAgent = async (text, _signal, _model, _images, _onText, how) => {
+    asked.push({ lines: JSON.parse(text.slice(text.indexOf('{"language"'))).lines, how });
+    return asked.length === 1 ? '{"lines": ["Toller Schnitt!", "I used Seedance for the second shot.", "OpenFilm"]}' : '{"lines": ["Ich habe Seedance für die zweite Einstellung benutzt."]}';
+  };
+  const translate = await subtitleTranslator(root, { askAgent });
+  const got = await translate({ src: 'community', language: 'de', lines: ['剪得真好！', 'I used Seedance for the second shot.', 'OpenFilm'], times: [], text: '', words: [], dur: 0, kind: 'text' });
+  assert.deepEqual(got, ['Toller Schnitt!', 'Ich habe Seedance für die zweite Einstellung benutzt.', 'OpenFilm'], 'a name alone stays as it is, not asked again');
+  assert.deepEqual(asked.map((a) => a.lines.length), [3, 1]);
+  assert.deepEqual(asked[0].how, { light: true });
+});
+
 test('Studio: GET /api/get lists what can be got, never who makes it; a video run asks the page showing the project', async () => {
   const studio = await startStudio({ port: 0, openBrowser: () => {}, quietMs: 150 });
   try {

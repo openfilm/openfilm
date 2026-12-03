@@ -969,6 +969,8 @@ html[data-file-drag] iframe { pointer-events: none; }
 .of-menu-sub { display: block; color: var(--menu-muted); font-size: var(--menu-font-small); line-height: 18px; }
 .of-menu-header { display: flex; align-items: center; min-height: 22px; padding: 2px var(--menu-row-px); color: var(--menu-muted); font-size: var(--menu-font-small); line-height: 18px; }
 .of-menu-sep { height: 1px; margin: var(--menu-sep-margin); background: var(--menu-line); }
+.of-menu-help { display: flex; flex: none; color: var(--menu-muted); }
+.of-menu-help > svg { width: 14px; height: 14px; }
 /* the arrow to a submenu: 16 px, a 1 px line, its ink at the content's edge */
 .of-menu .lucide-chevron-right { flex: none; width: 16px; height: 16px; margin-inline-end: -4.5px; stroke-width: 1.5; color: var(--menu-muted); }
 /* the tick on what is chosen: at the line's end */
@@ -1011,3 +1013,12 @@ html .of-menu { border-color: var(--menu-border); }
 .folder-art[data-mini] .folder-art-back { left: 0; right: 0; top: 14%; bottom: 0; border-radius: 0 3px 3px 3px; }
 .folder-art[data-mini] .folder-art-back::before { width: 42%; height: 16%; min-height: 0; border-radius: 2px 3px 0 0; }
 .folder-art[data-mini] .folder-art-front { left: 0; right: 0; top: 34%; bottom: 0; border-radius: 3px; box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent); }
+
+/* a timeline shown in place of another (lib/navigate showProjectHere): the page as it was stays up while the next is
+   drawn, then gives way to it in a short fade */
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none; }
+}

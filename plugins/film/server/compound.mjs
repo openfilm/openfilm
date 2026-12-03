@@ -23,6 +23,18 @@ export const PARTS = 'parts';
 /** Where a film's covers are kept (covers.mjs): films of one frame, opened as a compound clip's are. */
 export const COVERS = 'covers';
 
+/** Where the project's timelines other than the main one are kept (timelines.mjs): films opened as a compound clip's are. */
+export const TIMELINES = 'timelines';
+
+/**
+ * Whether a clip's source is a film played in the film (its own folder's film.html, as the film's timeline reads it):
+ * a compound clip's, or another timeline of the project (`timelines/<name>/film.html`, `../<name>/film.html`).
+ */
+export function nestedFilmSrc(/** @type {string | undefined} */ src) {
+  const path = beforeMark(src ?? '', '#?');
+  return /(^|\/)film\.html$/.test(path) && path.includes('/');
+}
+
 /** The editable folder named by a compound clip's source, or null for an ordinary page. */
 export function compoundFolder(/** @type {string | undefined} */ src) {
   return /^(parts\/[^/]+)\/film\.html$/.exec(beforeMark(src ?? '', '#'))?.[1] ?? null;

@@ -140,7 +140,11 @@ where, and CSS that says how each looks. A page draws a shot.
     `--name`, applied with priority; an `animation` there plays the film's own `@keyframes`, which the host puts in
     the page, on the page's time like the page's own animations), `text`
     (replaces the element's own text: all of it when it has no child elements or only `<br>`s, a line break in `text`
-    being a `<br>`; with other inline children, its first run of text, the children kept), `lock` (`true`: an editor keeps the element from being selected or moved; it changes
+    being a `<br>`; with other inline children, its first run of text, the children kept), `runs` (with `text`: some of
+    its characters in a look of their own, `[{ "from": 0, "to": 2, "style": { "fontFamily": "ZCOOL KuaiLe",
+    "fontSize": "1.5em", "color": "#ffd400" } }]`, each stretch the characters `from` up to `to`, counted from 0 as the
+    text's characters with a line break one of them, in order and apart, drawn in a `<span>` of its own with `style` as
+    an entry's style is; `em` is of the element's own size), `lock` (`true`: an editor keeps the element from being selected or moved; it changes
     nothing in the picture), `split` (its words animated part by part: `{ "by": "char" | "word" | "line",
     "animation": "rise .5s ease-out both", "stagger": 0.04, "start": 0, "order": "forward" | "reverse" | "center" |
     "random" }`, each character, word or line wrapped by the host and given `animation`, the film's own `@keyframes`,
@@ -148,7 +152,13 @@ where, and CSS that says how each looks. A page draws a shot.
     one, on any clip, is the clip's own: `fade: [in, out]`,
     seconds (0 or more, to the millisecond, together no longer than the clip): its picture's opacity and its sound's
     gain ramp linearly from 0 to 1 over its first `in` seconds and from 1 to 0 over its last `out` seconds, times its
-    own opacity and volume (as its animation has its opacity at that moment).
+    own opacity and volume (as its animation has its opacity at that moment). On a video or a sound it may also hold
+    `volume`, the clip's volume over its time: `{ "volume": [[12, 1], [13.5, 0.25], [16, 1]] }`, points of a second of
+    its file (as `#t=` counts them, so a point stays on the sound it is on when the clip is trimmed, slowed, reversed or
+    cut) and a level (linear gain as the `volume` attribute, 0 silent), in order of time, at most 1000. The clip is at
+    its first point's level before it and its last one's after it; between two its level goes from one to the next
+    with its cube root changing at a steady rate (close to a steady change in decibels, and reaching silence), times
+    its `volume` and its fades.
   - `alt`, `title`, `lang`, `dir`, `data-*` and `aria-*` are kept and say nothing to the film.
 - Times (`at`, the fragment's) are seconds to the millisecond: a host rounds them to three decimals as it reads them,
   and an editor writes no more (no frame shows a finer difference). Each is rounded alone, so clips on a track that

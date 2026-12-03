@@ -6,9 +6,15 @@
 /** How long the list is waited for before the page says it could not load it (and offers to try again). */
 export const LIST_WAIT_MS = 15_000;
 
-/** Only a confirmed cover from the editor belongs on a project card. */
-export function posterUrl(project: { id: string; coverVersion?: string }): string | undefined {
-  if (project.coverVersion) return `/api/projects/${encodeURIComponent(project.id)}/poster?design=${encodeURIComponent(project.coverVersion)}`;
+/**
+ * The picture on a project's card: the cover the person chose in Cut › Covers; else the film's first frame, drawn by
+ * Studio (River, 2026-12-02: the first frame by default, until the person picks a cover). A film with nothing in it has none: the card
+ * shows its own face. `openedAt` in the address: a film changed while it was open is asked for again.
+ */
+export function posterUrl(project: { id: string; coverVersion?: string; openedAt?: number }): string | undefined {
+  const at = `/api/projects/${encodeURIComponent(project.id)}/poster`;
+  if (project.coverVersion) return `${at}?design=${encodeURIComponent(project.coverVersion)}`;
+  return `${at}?v=${encodeURIComponent(String(project.openedAt ?? 0))}`;
 }
 
 const COVER_EVENT = 'openfilm:project-cover';

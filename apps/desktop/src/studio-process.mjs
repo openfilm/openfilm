@@ -80,12 +80,14 @@ parent.on('message', ({ data }) => {
 
 /**
  * One question answered by the person's agent's own model (the main process picks the agent and asks it, with no
- * chat): Studio's own work that needs a model, such as translating subtitles.
+ * chat): Studio's own work that needs a model, such as translating subtitles. `light`: quick work, at the model's
+ * lightest thinking unless `model` names an effort.
  * @param {string} text @param {AbortSignal} [signal] @param {import('./studio.mjs').WritingModel} [model]
  * @param {import('./studio.mjs').WritingImage[]} [images] @param {(piece: string) => void} [onText] each piece as it comes
+ * @param {{ light?: boolean }} [how]
  * @returns {Promise<string>}
  */
-function askAgent(text, signal, model, images, onText) {
+function askAgent(text, signal, model, images, onText, { light = false } = {}) {
   const id = randomUUID();
   return new Promise((resolve, reject) => {
     const cancel = () => { asking.delete(id); hearing.delete(id); send({ type: 'ask-cancel', id }); reject(signal?.reason ?? new Error('stopped')); };
@@ -98,7 +100,7 @@ function askAgent(text, signal, model, images, onText) {
       else reject(Object.assign(new Error(String(answer.error ?? 'The agent did not answer.')), answer.code ? { code: answer.code } : {}));
     });
     signal?.addEventListener('abort', cancel, { once: true });
-    send({ type: 'ask', id, text, model, images, ...(onText ? { stream: true } : {}) });
+    send({ type: 'ask', id, text, model, images, ...(onText ? { stream: true } : {}), ...(light ? { light: true } : {}) });
   });
 }
 

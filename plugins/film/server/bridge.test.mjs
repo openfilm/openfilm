@@ -369,3 +369,12 @@ test('a web page on its own plays from the line too, drawn by its own frame(t): 
   await endless.settle();
   assert.equal(Math.round(endless.drawn.at(-1).t * 30), 10, 'a third of a second in, a refresh ahead');
 });
+
+test('a film loaded behind the picture is waited for longer than the film waits for a page\'s pictures and fonts, or a video', () => {
+  /* the film settles one that never comes (a page drawn without it, a video named in its error); waited for less, a
+     blocked web font failed the update first, "did not draw its first frame in time", and Export was refused */
+  const ms = (text, name) => Number(new RegExp(`const ${name} = ([\\d_]+);`).exec(text)?.[1].replaceAll('_', ''));
+  const timeline = readFileSync(new URL('../lib/timeline.mjs', import.meta.url), 'utf8');
+  const behind = ms(BRIDGE, 'BEHIND_WAIT_MS');
+  assert.ok(behind > ms(timeline, 'PAGE_LOAD_MS') && behind > ms(timeline, 'LOAD_MS'), `${behind} ms`);
+});

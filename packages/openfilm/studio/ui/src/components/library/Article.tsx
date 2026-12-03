@@ -19,6 +19,8 @@ export function readingMinutes(text: string): number {
 export interface Heading { id: string; text: string; level: 2 | 3 }
 type Block = { t: 'h'; level: number; text: string; id: string; tokens: Token[] } | { t: 'markdown'; token: Token };
 const markdown = new Marked({ gfm: true });
+/* a comment's Markdown: each line ends where it was typed, as GitHub's and Reddit's comments keep them */
+const typedLines = new Marked({ gfm: true, breaks: true });
 
 function plainInline(tokens: Token[]): string {
   return tokens.map(token => {
@@ -27,12 +29,15 @@ function plainInline(tokens: Token[]): string {
   }).join('');
 }
 
-/** Keep the token tree as data so articles can use Markdown without executing embedded HTML. */
-export function parseDoc(text: string): { blocks: Block[]; headings: Heading[] } {
+/**
+ * Keep the token tree as data so articles can use Markdown without executing embedded HTML. `lines`: a line break
+ * typed is kept (a comment's), not joined into the line before as an article's paragraphs are.
+ */
+export function parseDoc(text: string, { lines = false }: { lines?: boolean } = {}): { blocks: Block[]; headings: Heading[] } {
   const blocks: Block[] = [];
   const headings: Heading[] = [];
   const used = new Set<string>();
-  for (const token of markdown.lexer(text)) {
+  for (const token of (lines ? typedLines : markdown).lexer(text)) {
     if (token.type === 'space' || token.type === 'def') continue;
     if (token.type !== 'heading') {
       blocks.push({ t: 'markdown', token });

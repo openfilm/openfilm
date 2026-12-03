@@ -54,6 +54,8 @@ import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
 import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
+import { quickAsk } from './agent-quick-ask.mjs';
+import { lightestEffort } from './effort-levels.mjs';
 import { turnOutcome } from './turn-notices.mjs';
 
 const TURN_LOG_MAX = 5000;
@@ -565,14 +567,22 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
      * One question answered by `agent`'s own model, with no chat: Studio's own work that needs a model (translating
      * subtitles). A session of its own in an empty folder, where the agent may do nothing but answer (`answerOnly`: every
      * permission refused; every question skipped); its words, whole, and each piece as it comes to `onText`. `signal`
-     * stops it.
+     * stops it. `light`: quick work (translating), so with no effort among `options` the model thinks at its lightest
+     * (effort-levels.mjs), off where it offers that; OpenFilm's own agent's model is then asked straight, with no
+     * session (agent-quick-ask.mjs).
      * @param {string} agent @param {string} text @param {AbortSignal} [signal]
      * @param {Record<string, string | number | boolean>} [options]
      * @param {import('./studio.mjs').WritingImage[]} [images] @param {(piece: string) => void} [onText]
+     * @param {{ light?: boolean }} [how]
      * @returns {Promise<string>}
      */
-    ask: async (agent, text, signal, options = {}, images = [], onText) => {
+    ask: async (agent, text, signal, options = {}, images = [], onText, { light = false } = {}) => {
       if (!isChatAgent(agent)) throw new Error(`Unknown agent: ${String(agent)}`);
+      /* quick work of words alone for OpenFilm's own agent: its model asked straight, without starting the agent */
+      if (light && agent === 'openfilm' && !images.length) {
+        const answer = await quickAsk({ harness: await harnessFor(agent), options, text, signal, onText, light });
+        if (answer !== null) return answer;
+      }
       let said = '';
       const session = new AgentSession({
         agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), answerOnly: true, forget: true,
@@ -605,6 +615,15 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           if (option.currentValue === value) continue;
           const result = await session.setConfigOption(id, value);
           config = result?.configOptions ?? config;
+        }
+        /* quick work with no effort chosen: the model's lightest (its options as they are for the model now set) */
+        const effort = config.find((option) => option.category === 'thought_level');
+        if (light && effort && !(effort.id in options)) {
+          const lightest = lightestEffort((effort.options ?? []).map((choice) => choice?.value));
+          if (lightest != null && lightest !== effort.currentValue) {
+            signal?.throwIfAborted();
+            await session.setConfigOption(effort.id, lightest).catch(() => {});
+          }
         }
         signal?.throwIfAborted();
         await session.prompt([{ type: 'text', text }, ...pictures]);

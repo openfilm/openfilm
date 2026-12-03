@@ -97,6 +97,12 @@ export interface MediaListing {
   pages: readonly WorkspaceResource[];
   /** Folders that are links to media kept elsewhere (relative to the media root). */
   linkedDirs?: Readonly<Record<string, MediaLink>>;
+  /**
+   * The project's other files (outside the media root, no page: what an agent made beside the film), each with its
+   * folder relative to the project's (`dir`, '' its top), and those folders: what the pane shows under "Project files".
+   */
+  others?: readonly WorkspaceResource[];
+  otherDirs?: readonly string[];
   scannedDirs?: readonly string[];
   loading?: boolean;
 }
@@ -147,6 +153,11 @@ export interface FilesListing {
   pages: readonly { path: string; size: number; mtime: number; part?: boolean }[];
   /** Links to media kept elsewhere, by project path (files and folders). */
   links?: Readonly<Record<string, MediaLink>>;
+  /** The media folder as this project names it: `assets`, or a part's of its project (`../../assets`, a timeline's). */
+  assets?: string;
+  /** The project's other files (outside assets/, no page: an agent's brief, a picture it wrote at the top) and their folders. */
+  others?: readonly { path: string; kind: string; size: number; mtime: number; added?: number }[];
+  otherFolders?: readonly string[];
 }
 
 const MEDIA_KINDS: readonly string[] = ['video', 'image', 'audio'];
@@ -229,6 +240,22 @@ export function mediaListingOf(
     dirs: raw.folders.filter((d) => d.startsWith(`${root}/`)).map(rel),
     linkedDirs: Object.fromEntries(Object.entries(raw.links ?? {}).filter(([path]) => raw.folders.includes(path)).map(([path, link]) => [rel(path), link])),
     ...(made ? { made: made.filter((d) => d.startsWith(`${root}/`)).map(rel) } : {}),
+    /* the project's other files, placed in the project's own folders (a part's paths named from it: `../../brief.md`) */
+    ...(raw.others ? (() => {
+      const base = root === 'assets' ? '' : root.replace(/\/?assets$/, '');
+      const fromBase = (path: string) => (base && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path);
+      return {
+        others: raw.others.map((f) => {
+          const own = fromBase(f.path);
+          return {
+            path: f.path, name: own.slice(own.lastIndexOf('/') + 1), dir: own.includes('/') ? own.slice(0, own.lastIndexOf('/')) : '',
+            size: f.size, kind: (soundOnly(f.path, facts?.(f.path)) ? 'audio' : MEDIA_KINDS.includes(f.kind) ? f.kind : 'other') as WorkspaceResourceKind,
+            mtimeMs: f.mtime, addedMs: f.added ?? f.mtime, ...facts?.(f.path),
+          };
+        }),
+        otherDirs: (raw.otherFolders ?? []).map(fromBase),
+      };
+    })() : {}),
     /* a page in a part of the project (a compound clip's film, a cover: Studio says `part`) is placed by what makes it, not from here */
     pages: raw.pages.filter((p) => !p.part).map((p) => ({
       path: p.path,

@@ -33,6 +33,12 @@ import { writeProjectFacts } from 'openfilm/kernel/server/project-facts';
 const KEEP_PAGES = Math.max(4, Math.min(8, Math.floor(totalmem() / 2 ** 31)));
 /** Where a poster is looked for, as shares of the page's length. */
 const POSTER_AT = [0.5, 0.4, 0.62, 0.3];
+/** `ms` for a film's first frame with something in it (a project's card, filmFirstFrame): see FIRST_AT. */
+export const FIRST_FRAME = -2;
+/** Where that frame is looked for, in seconds: its first, else past a fade in from black. */
+const FIRST_AT = [0, 0.5, 1, 2];
+/** A JPEG at POSTER_W smaller than this is black, or as good as: a frame of a film is many times larger. */
+const BLACK_BYTES = 5_000;
 /** A page without a duration has no end: its poster is looked for in its first seconds, as long as a dropped still. */
 const NO_END_SPAN = 4;
 /** The width a poster is drawn at: a page asked about is opened at it too, so the two share one open page. */
@@ -117,7 +123,8 @@ export const FILM_PAGE = FILM_FILE;
 /**
  * The page `rel` of the folder served at `base` (its film-origin URL), drawn at `ms`, `width` px wide, as JPEG (with
  * `clear`, as a WebP whose unpainted parts are transparent; never the whole film's, which a card shows as it plays).
- * `ms` past the page's end draws its last frame; `ms` < 0 draws the middle (its poster). `overrides`: a page clip's
+ * `ms` past the page's end draws its last frame; `ms` < 0 draws the middle (its poster); FIRST_FRAME its first frame
+ * with something in it (a fade in from black passed). `overrides`: a page clip's
  * (SPEC §1), drawn with it, so its pictures on the timeline show what was changed in it. `size`: a page clip's, the
  * CSS pixels a page without a size of its own is laid out at (SPEC §1), as the film lays it out; without one it is
  * 1920 × 1080, as a page opened on its own.
@@ -193,7 +200,7 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
          (project-facts.mjs) */
       if (Number.isFinite(duration)) await writeProjectFacts(root, { duration }, { [FILM_FILE]: info });
       /* the film's poster, kept as its last whatever film.html becomes (filmPoster) */
-      if (ms < 0 && w === POSTER_W) await writeAtomic(join(root, TOOL_DIR, 'cache', FILM_POSTER), jpeg);
+      if (ms < 0 && w === POSTER_W) await writeAtomic(join(root, TOOL_DIR, 'cache', ms === FIRST_FRAME ? FILM_FIRST : FILM_POSTER), jpeg);
     }
     /* the stamp last: a request that finds it takes the frame as made, the film's length and poster written too */
     await writeAtomic(join(dir, `${key}.stamp`), await stampOf(root, deps));
@@ -232,6 +239,8 @@ async function filmCopies(root, base, info) {
 
 /** The film's last poster, in `.openfilm/cache/`: what its card shows at once while the poster of a changed film is drawn. */
 const FILM_POSTER = 'film-poster.jpg';
+/** The film's first frame as last drawn (filmFirstFrame), kept beside its poster. */
+const FILM_FIRST = 'film-first.jpg';
 /** How long a card waits for the film's current poster before it is given the last one: one drawn already is read
  * from the cache in far less, and drawing one takes seconds. */
 const STALE_AFTER_MS = 300;
@@ -269,6 +278,23 @@ export async function filmPoster(root, base) {
   return within(fresh, FIRST_WAIT_MS - STALE_AFTER_MS);
 }
 
+/**
+ * The film's first frame with something in it (a fade in from black passed), for the project's card when the person
+ * chose no cover (River, 2026-12-02: the first frame by default, until the person picks a cover).
+ * Given as filmPoster gives the poster: the current one when drawn, else the last at once while it is drawn, else a
+ * moment's wait, then null (ask again).
+ * @param {string} root @param {string} base @returns {Promise<Buffer | null>}
+ */
+export async function filmFirstFrame(root, base) {
+  const fresh = pageFrame(root, base, FILM_PAGE, FIRST_FRAME, POSTER_W);
+  fresh.catch(() => {});
+  const soon = await within(fresh.catch(() => null), STALE_AFTER_MS);
+  if (soon) return soon;
+  const last = await readFile(join(root, TOOL_DIR, 'cache', FILM_FIRST)).catch(() => null);
+  if (last) return last;
+  return within(fresh, FIRST_WAIT_MS - STALE_AFTER_MS);
+}
+
 /** What `promise` gives within `ms`, else null (it goes on). @template T @param {Promise<T>} promise @param {number} ms */
 async function within(promise, ms) {
   /** @type {NodeJS.Timeout | undefined} */
@@ -281,15 +307,16 @@ async function within(promise, ms) {
 }
 
 /**
- * A project just opened: its film's first poster drawn a little later, so the projects list has it the first time it
- * shows the project (after that, filmPoster gives the last one at once). Nothing when it has one.
+ * A project just opened: the picture on its card (its film's first frame, filmFirstFrame) drawn a little later, so the
+ * projects list has it the first time it shows the project (after that, the last one comes at once). Nothing when it
+ * has one.
  * @param {string} root @param {string} base
  */
 export function warmFilmPoster(root, base) {
-  if (warming.has(root) || existsSync(join(root, TOOL_DIR, 'cache', FILM_POSTER))) return;
+  if (warming.has(root) || existsSync(join(root, TOOL_DIR, 'cache', FILM_FIRST))) return;
   warming.set(root, setTimeout(() => {
     warming.delete(root);
-    if (!existsSync(join(root, TOOL_DIR, 'cache', FILM_POSTER))) pageFrame(root, base, FILM_PAGE, -1, POSTER_W).catch(() => {});
+    if (!existsSync(join(root, TOOL_DIR, 'cache', FILM_FIRST))) pageFrame(root, base, FILM_PAGE, FIRST_FRAME, POSTER_W).catch(() => {});
   }, WARM_MS).unref());
 }
 
@@ -353,9 +380,12 @@ function draw(/** @type {string} */ url, /** @type {number} */ ms, /** @type {nu
     const end = duration != null ? Math.max(0, duration - 1e-3) : Infinity;
     /* a poster: the fullest of a few moments around the middle (a page's middle is often a scene's first, faded-in
        frame); the larger JPEG is the one with more in it */
-    const moments = ms < 0 ? POSTER_AT.map((f) => Math.min(end, (duration ?? NO_END_SPAN) * f)) : [Math.min(ms / 1000, end)];
+    const first = ms === FIRST_FRAME;
+    const moments = first ? FIRST_AT.map((t) => Math.min(end, t)) : ms < 0 ? POSTER_AT.map((f) => Math.min(end, (duration ?? NO_END_SPAN) * f)) : [Math.min(ms / 1000, end)];
     let jpeg = null;
     for (const t of moments) {
+      /* the first frame: the first moment with something in it, else the fullest of them */
+      if (first && jpeg && jpeg.length >= BLACK_BYTES) break;
       const apply = (/** @type {boolean} */ before) => page.page.evaluate(async ({ list, before }) => {
         if (Boolean(Reflect.get(window, 'film')?.frameReadsOverrides) !== before) return false;
         const { override, restore } = await import(new URL('__film/overrides.mjs', location.href).href);

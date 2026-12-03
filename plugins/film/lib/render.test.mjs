@@ -551,6 +551,41 @@ test('--subtitles burns the project\'s subtitles into its film, named as its ren
   }
 });
 
+test('a sound\'s volume over its time is heard in the exported movie as the film has it: each point\'s level, its line between them', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-levels-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#204080"><script>window.film = { duration: 6, width: 160, height: 90, frame() {} };</script>');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=8:sample_rate=48000', '-ac', '2', join(dir, 'assets', 'bed.wav')]);
+  /* the file from its second 1, on the film from 0: full until the film's 1 s (the file's 2 s), down to 1/8 at 2 s,
+     held, up again from 4 s to 5 s */
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+    { clips: [{ id: 'p', src: 'page.html' }] },
+    { clips: [{ id: 'bed', src: 'assets/bed.wav', time: [1, 7], overrides: [{ volume: [[2, 1], [3, 0.125], [5, 0.125], [6, 1]] }] }] },
+  ] }));
+  const done = await render([dir], { workers: 1, silent: false, onProgress() {}, fps: 10, hardware: false, out: join(dir, 'film.mp4') });
+  const wav = join(dir, 'heard.wav');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', done.out, '-map', '0:a', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
+  const data = readFileSync(wav);
+  let at = 12;
+  while (data.toString('ascii', at, at + 4) !== 'data') at += 8 + data.readUInt32LE(at + 4);
+  const rate = data.readUInt32LE(24);
+  const level = (/** @type {number} */ s) => {
+    const from = Math.round((s - 0.05) * rate), to = Math.round((s + 0.05) * rate);
+    let sum = 0;
+    for (let i = from; i < to; i++) { const v = data.readInt16LE(at + 8 + i * 2) / 32768; sum += v * v; }
+    return Math.sqrt(sum / (to - from));
+  };
+  const full = level(0.5);
+  assert.ok(full > 0.01, `the sound is heard: ${full}`);
+  const db = (/** @type {number} */ s) => 20 * Math.log10(level(s) / full);
+  const near = (/** @type {number} */ s, /** @type {number} */ want, /** @type {string} */ what) => assert.ok(Math.abs(db(s) - want) < 0.3, `${what}: ${db(s).toFixed(2)} dB, not ${want.toFixed(2)} dB`);
+  near(3, 20 * Math.log10(0.125), 'held at 1/8 between two points at it');
+  /* half way down: cube roots 1 and 1/2 meet at 3/4, a level of 27/64 */
+  near(1.5, 20 * Math.log10(27 / 64), 'half way down');
+  near(5.5, 0, 'back up after its last point');
+});
+
 test('sounds that add up past full scale are caught under the ceiling in any render: a film never clips', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-render-limit-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

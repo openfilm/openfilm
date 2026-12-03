@@ -3,8 +3,10 @@
  * (lib/emoji, the ones used last first) and Aa, which opens the formatting bar over the words (bold, italic,
  * strikethrough, a link, lists, a quote, code: Markdown, written as it is typed, shown as it reads); Cancel and Comment
  * at the right. A reply (`reply`), as YouTube's: the person's picture, one line underlined that grows as it is written,
- * the name answered already in it (@name), emoji under it, Cancel and Reply. Words and emoji only for now: no pictures,
- * no clips (River, 2026-11-30). ⌘↵ sends it; Esc with nothing more in it puts it away.
+ * the name answered already in it (@name), emoji under it, Cancel and Reply. `line`: a first comment in YouTube's form
+ * too (a work's comments, library/WorkComments): the picture at 40, the line, Cancel and Comment; `formatting` gives a
+ * line Aa beside its emoji, the formatting bar over the line when on. Words and emoji only for now: no pictures, no
+ * clips (River, 2026-11-30). ⌘↵ sends it; Esc with nothing more in it puts it away.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -50,17 +52,23 @@ function EmojiPanel({ anchor, onPick, onClose }: { anchor: DOMRect; onPick: (emo
   );
 }
 
-export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, reply = null }: {
+export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, reply = null, line = false, formatting = false }: {
   placeholder: string;
   /** its words: true once it is said */
   onPost: (body: string) => Promise<boolean>;
   onCancel: () => void;
   autoFocus?: boolean;
-  /** a reply, as YouTube's: the name answered, written at its start */
+  /** a reply, as YouTube's: the name answered, written at its start ('' answers with no name first) */
   reply?: string | null;
+  /** a first comment in YouTube's form (the picture at 40, one line underlined), not Reddit's box */
+  line?: boolean;
+  /** in YouTube's form, Aa beside the emoji too (Reddit's box always has it) */
+  formatting?: boolean;
 }) {
   const t = useT();
   const area = React.useRef<HTMLTextAreaElement>(null);
+  const answering = reply !== null;
+  const lineForm = answering || line;
   const start = reply ? `@${reply} ` : '';
   const [body, setBody] = React.useState(start);
   const [busy, setBusy] = React.useState(false);
@@ -70,9 +78,9 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
   const me = useOwnProfileSeen()?.profile ?? null;
 
   /* the box grows with what is written, to a point (a reply's line from one line) */
-  React.useLayoutEffect(() => { const el = area.current; if (el) { el.style.height = '0px'; el.style.height = `${Math.min(Math.max(el.scrollHeight, reply ? 24 : 66), 340)}px`; } }, [body, reply]);
-  /* a reply opens with the caret after the name */
-  React.useEffect(() => { if (reply && autoFocus) { const el = area.current; el?.focus(); el?.setSelectionRange(start.length, start.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useLayoutEffect(() => { const el = area.current; if (el) { el.style.height = '0px'; el.style.height = `${Math.min(Math.max(el.scrollHeight, lineForm ? 24 : 66), 340)}px`; } }, [body, lineForm]);
+  /* a line opens with the caret at its end (a reply's after the name) */
+  React.useEffect(() => { if (lineForm && autoFocus) { const el = area.current; el?.focus(); el?.setSelectionRange(start.length, start.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* what is chosen in the words replaced by `text`, the caret (or a part of `text`) chosen after */
   const put = (text: string, choose?: [number, number]) => {
@@ -124,21 +132,44 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
     if (e.key === 'Escape' && !said) { e.preventDefault(); onCancel(); }
   };
   const emojiButton = (
-    <button type="button" className={styles.tool} aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget.getBoundingClientRect())} title={t('postComments.emoji')} aria-label={t('postComments.emoji')} data-comment-emoji=""><Smile size={reply ? 19 : 17} /></button>
+    <button type="button" className={styles.tool} aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget.getBoundingClientRect())} title={t('postComments.emoji')} aria-label={t('postComments.emoji')} data-comment-emoji=""><Smile size={lineForm ? 19 : 17} /></button>
   );
   const emojiPanel = emojiAt ? <EmojiPanel anchor={emojiAt} onClose={() => setEmojiAt(null)} onPick={(e) => { rememberEmoji(e); put(e); }} /> : null;
+  const aaButton = (
+    <button type="button" className={styles.tool} aria-pressed={format} onClick={() => setFormat(!format)} title={t('postComments.format')} aria-label={t('postComments.format')} data-comment-aa=""><Type size={lineForm ? 18 : 17} /></button>
+  );
+  const tool = (label: string, icon: React.ReactNode, run: () => void) => (
+    <button type="button" className={styles.tool} onClick={run} title={label} aria-label={label} onMouseDown={(e) => e.preventDefault()}>{icon}</button>
+  );
+  const bar = (
+    <div className={styles.bar} role="toolbar" aria-label={t('postComments.format')} data-comment-format="">
+      {tool(t('postComments.bold'), <Bold size={16} />, () => wrap('**', '**', t('postComments.boldWords')))}
+      {tool(t('postComments.italic'), <Italic size={16} />, () => wrap('*', '*', t('postComments.italicWords')))}
+      {tool(t('postComments.strike'), <Strikethrough size={16} />, () => wrap('~~', '~~', t('postComments.strikeWords')))}
+      <span className={styles.rule} aria-hidden />
+      {tool(t('postComments.link'), <Link2 size={16} />, link)}
+      {tool(t('postComments.bullets'), <List size={16} />, () => lines(() => '- '))}
+      {tool(t('postComments.numbers'), <ListOrdered size={16} />, () => lines((n) => `${n}. `))}
+      <span className={styles.rule} aria-hidden />
+      {tool(t('postComments.quote'), <TextQuote size={16} />, () => lines(() => '> '))}
+      {tool(t('postComments.code'), <Code size={16} />, () => wrap('`', '`', 'code'))}
+    </div>
+  );
 
-  /* a reply, as YouTube's */
-  if (reply) {
+  /* a reply, or a first comment, as YouTube's: the person's picture (24 for a reply, 40 else), one line */
+  if (lineForm) {
+    const size = answering ? 24 : 40;
     return (
-      <div className={styles.reply} data-comment-composer="" data-reply="">
-        <span className={styles.replyMe} aria-hidden>{me?.avatar ? <img src={me.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={me?.name ?? '?'} size={24} />}</span>
+      <div className={styles.reply} style={{ '--me': `${size}px` } as React.CSSProperties} data-comment-composer="" data-reply={answering ? '' : undefined} data-line={answering ? undefined : ''}>
+        <span className={styles.replyMe} aria-hidden>{me?.avatar ? <img src={me.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={me?.name ?? '?'} size={size} />}</span>
         <div className={styles.replyWords}>
+          {formatting && format ? bar : null}
           <textarea ref={area} value={body} rows={1} onChange={(e) => setBody(e.target.value)} maxLength={1000} placeholder={placeholder} onKeyDown={keys} />
           <div className={styles.replyFoot}>
-            {emojiButton}
+            <div className={styles.lineTools}>{emojiButton}{formatting ? aaButton : null}</div>
+            <span className={styles.count} data-near={body.length > 900 || undefined}>{body.length > 800 ? `${body.length}/1000` : ''}</span>
             <button type="button" className={styles.ghost} onClick={onCancel}>{t('communityHome.cancel')}</button>
-            <button type="button" className={styles.send} disabled={!ready} onClick={() => void send()} data-comment-send="">{busy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : null}{t('social.reply')}</button>
+            <button type="button" className={styles.send} disabled={!ready} onClick={() => void send()} data-comment-send="">{busy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : null}{t(answering ? 'social.reply' : 'postComments.comment')}</button>
           </div>
         </div>
         {emojiPanel}
@@ -146,30 +177,14 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
     );
   }
 
-  const tool = (label: string, icon: React.ReactNode, run: () => void) => (
-    <button type="button" className={styles.tool} onClick={run} title={label} aria-label={label} onMouseDown={(e) => e.preventDefault()}>{icon}</button>
-  );
   return (
     <div className={styles.box} data-comment-composer="" data-format={format || undefined}>
-      {format ? (
-        <div className={styles.bar} role="toolbar" aria-label={t('postComments.format')} data-comment-format="">
-          {tool(t('postComments.bold'), <Bold size={16} />, () => wrap('**', '**', t('postComments.boldWords')))}
-          {tool(t('postComments.italic'), <Italic size={16} />, () => wrap('*', '*', t('postComments.italicWords')))}
-          {tool(t('postComments.strike'), <Strikethrough size={16} />, () => wrap('~~', '~~', t('postComments.strikeWords')))}
-          <span className={styles.rule} aria-hidden />
-          {tool(t('postComments.link'), <Link2 size={16} />, link)}
-          {tool(t('postComments.bullets'), <List size={16} />, () => lines(() => '- '))}
-          {tool(t('postComments.numbers'), <ListOrdered size={16} />, () => lines((n) => `${n}. `))}
-          <span className={styles.rule} aria-hidden />
-          {tool(t('postComments.quote'), <TextQuote size={16} />, () => lines(() => '> '))}
-          {tool(t('postComments.code'), <Code size={16} />, () => wrap('`', '`', 'code'))}
-        </div>
-      ) : null}
+      {format ? bar : null}
       <textarea ref={area} value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} autoFocus={autoFocus} placeholder={placeholder} onKeyDown={keys} />
       <div className={styles.foot}>
         <div className={styles.tools}>
           {emojiButton}
-          <button type="button" className={styles.tool} aria-pressed={format} onClick={() => setFormat(!format)} title={t('postComments.format')} aria-label={t('postComments.format')} data-comment-aa=""><Type size={17} /></button>
+          {aaButton}
         </div>
         <span className={styles.count} data-near={body.length > 900 || undefined}>{body.length > 800 ? `${body.length}/1000` : ''}</span>
         <button type="button" className={styles.ghost} onClick={onCancel}>{t('communityHome.cancel')}</button>

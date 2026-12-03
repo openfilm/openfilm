@@ -43,6 +43,7 @@ import { providerKey, readSettings } from './keys.mjs';
 import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
 import { listProviders } from './providers/index.mjs';
+import { serviceFetch } from './service-fetch.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
 import { sharedHome } from '../../src/locations.mjs';
 
@@ -118,7 +119,7 @@ export const signInFirst = () => new HttpError(409, 'Sign in to your OpenFilm ac
  * `profile_required`, `not_yours`, `in_progress`, `rate_limited`, `not_configured` …) for the editor's own words.
  * @param {string} method @param {string} path @param {{ key?: string | null, body?: unknown, fetch?: typeof fetch, timeoutMs?: number }} [o]
  */
-export async function ask(method, path, { key, body, fetch: get = fetch, timeoutMs = 30_000 } = {}) {
+export async function ask(method, path, { key, body, fetch: get = serviceFetch, timeoutMs = 30_000 } = {}) {
   let res;
   try {
     res = await get(`${api()}${path}`, {

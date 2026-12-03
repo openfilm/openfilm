@@ -1,0 +1,89 @@
+/* A work's comments (library/WorkComments), as YouTube's: "N Comments" at 20/28 bold and Sort by 32 after it; the
+   box's line beside the person's picture at 40, 16 between; each comment its picture at 40, @name 13 medium and when
+   12, its words 14/20 four lines at most, then like, how many and Reply on 32-high pills; ⋮ at its right on pointing.
+   Answers one level in (56: the picture and its gap), pictures at 24, behind "▾ n replies" in the link colour. In the
+   window's own shades: the accent stands for YouTube's blue. */
+
+.section { --comment-gap: 16px; scroll-margin-top: 24px; }
+.section[data-in-tab] { max-width: 760px; margin-top: 24px; }
+
+/* ---- N Comments, Sort by */
+.top { display: flex; align-items: center; gap: 32px; margin-bottom: 24px; }
+.count { margin: 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 28px; font-variant-numeric: tabular-nums; }
+.sort { display: inline-flex; align-items: center; gap: 8px; height: 36px; margin: 0 -10px; padding: 0 10px; border-radius: 18px; color: var(--text); font-size: 14px; font-weight: 500; transition: background .12s ease; }
+.sort:hover, .sort[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+
+/* ---- the box: the person's picture and one line, until pressed; then library/CommentBox in YouTube's form */
+.add { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; margin-bottom: 32px; text-align: left; }
+.me { width: 40px; height: 40px; overflow: hidden; border-radius: 50%; }
+.me img { width: 100%; height: 100%; object-fit: cover; }
+.addLine { display: block; padding: 8px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-faint); font-size: 14px; line-height: 20px; transition: border-color .15s ease; }
+.add:hover .addLine { border-bottom-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.section > [data-comment-composer] { margin-bottom: 32px; }
+.error { margin: -20px 0 24px 56px; color: var(--warn); font-size: 13px; }
+
+/* ---- the comments */
+.threads { display: flex; flex-direction: column; gap: 16px; }
+.thread { min-width: 0; }
+.item { --pic: 40px; position: relative; display: grid; grid-template-columns: var(--pic) minmax(0, 1fr) 40px; column-gap: 16px; min-width: 0; }
+.picture { width: var(--pic); height: var(--pic); overflow: hidden; border-radius: 50%; }
+.picture img { width: 100%; height: 100%; object-fit: cover; }
+.gone { display: block; width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.main { min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; margin: 0 0 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.handle { color: var(--text); font-size: 13px; font-weight: 500; line-height: 18px; }
+/* the work's maker, as YouTube marks the channel's owner */
+.handle[data-maker] { padding: 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--text) 14%, transparent); }
+.removedName { color: var(--text-faint); font-style: italic; }
+
+/* its words: Markdown as a post's comments show them (no HTML), four lines until Read more */
+.body { overflow-wrap: anywhere; }
+.body[data-clamped] { max-height: 80px; overflow: hidden; }
+.body [data-article-body] { max-width: none; color: var(--text); font-size: 14px; line-height: 20px; }
+.body [data-article-body] > * + * { margin-top: 4px; }
+.body [data-article-body] :is(h2, h3, h4) { margin-top: 8px; font-size: 14px; line-height: 20px; }
+.body [data-article-body] ul, .body [data-article-body] ol { padding-left: 20px; }
+.body [data-article-body] blockquote { margin: 0; padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--text) 25%, transparent); color: var(--text-muted); }
+.readMore { display: block; margin-top: 4px; color: var(--text-muted); font-size: 14px; font-weight: 500; line-height: 20px; }
+.readMore:hover { color: var(--text); }
+
+/* like, how many, Reply */
+.acts { display: flex; align-items: center; margin: 4px 0 0 -8px; }
+.like { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text); transition: background .12s ease; }
+.like:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.likes { margin: 0 8px 0 -2px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.reply { height: 32px; margin-left: 4px; padding: 0 12px; border-radius: 16px; color: var(--text); font-size: 12px; font-weight: 500; transition: background .12s ease; }
+.reply:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+
+/* ⋮ at its right, while pointed at (or its menu open) */
+.more { display: grid; place-items: center; width: 40px; height: 40px; margin-top: -6px; border-radius: 50%; color: var(--text); opacity: 0; transition: opacity .12s ease, background .12s ease; }
+.item:hover > .more, .item:focus-within > .more, .more[data-open] { opacity: 1; }
+.more:hover, .more[data-open] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+
+/* translated on asking, as a post's comments */
+.translated { display: flex; align-items: center; gap: 5px; margin: 4px 0 0; color: var(--text-faint); font-size: 11.5px; }
+.translated button { color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+.translated button:hover { color: var(--text); }
+.spin { animation: work-comments-spin .8s linear infinite; }
+@keyframes work-comments-spin { to { transform: rotate(360deg); } }
+
+/* ---- its answers: under its words, 56 in; ▾ n replies, then each at 24 */
+.under { margin-left: 56px; }
+.under > [data-comment-composer] { margin: 8px 0 8px; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-left: -8px; padding: 0 16px 0 8px; border-radius: 18px; color: var(--accent); font-size: 14px; font-weight: 500; transition: background .12s ease; }
+.toggle:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.answers { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.answers > .toggle { align-self: flex-start; }
+.item[data-answer] { --pic: 24px; }
+
+/* ---- still being read: a picture and two lines a row */
+.waiting { display: flex; flex-direction: column; gap: 20px; }
+.waiting > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); grid-template-rows: 14px 16px; gap: 8px 16px; }
+.waiting i, .waiting span { display: block; background: color-mix(in srgb, var(--text) 7%, transparent); animation: work-comments-wait 1.4s ease-in-out infinite; }
+.waiting i { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 50%; }
+.waiting span { border-radius: 6px; }
+.waiting span:first-of-type { width: 22%; }
+.waiting span:last-of-type { width: 64%; }
+@keyframes work-comments-wait { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .waiting i, .waiting span { animation: none; } }
+.none { margin: 0; color: var(--text-faint); font-size: 13px; }

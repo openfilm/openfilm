@@ -308,7 +308,9 @@ test('Cut playback statistics are configured in Developer and visible only while
     assert.equal(await developer.count(), 0);
     await search.fill('no-such-setting');
     await nav.getByText('No settings match', { exact: true }).waitFor();
-    assert.equal(await nav.getByRole('button').count(), 0);
+    /* no place of Cut's is left, and OpenFilm's own settings stay a click away (what was looked for may be there) */
+    assert.equal(await nav.locator('button:not([data-openfilm-settings])').count(), 0);
+    assert.equal(await nav.locator('[data-openfilm-settings]').count(), 1);
     await search.fill('show playback stats');
     await settings.getByRole('heading', { name: 'Developer', exact: true }).waitFor();
     assert.equal(await general.count(), 0);

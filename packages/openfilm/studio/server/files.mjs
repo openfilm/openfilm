@@ -192,9 +192,12 @@ export function kindOf(/** @type {string} */ name) {
   return kind === 'still' ? 'image' : kind === 'sound' ? 'audio' : kind ?? 'other';
 }
 
+/** Where Studio puts what a project took from Saved (saved.mjs takeSaved: `saved/<its place in the library>/…`). */
+const TAKEN = 'saved';
+
 /**
  * The project's media (everything under assets/, any depth) and its web pages (.html outside assets/, three folders
- * deep at most, film.html not among them), with sizes and times. `folders` lists every folder under assets/, empty ones included; `made` the ones
+ * deep at most, film.html not among them; under saved/ as deep as assets/ goes), with sizes and times. `folders` lists every folder under assets/, empty ones included; `made` the ones
  * a person made (they keep a `.gitkeep`, so an empty one is shown and kept in history).
  * @param {string} root
  */
@@ -236,7 +239,10 @@ export async function listFiles(root) {
       }
       if (entry.isDirectory()) {
         if (media) { folders.push(rel); if (depth < 8) await walk(abs, depth + 1, true, join(logical, entry.name)); }
-        else if (!SKIP.has(entry.name) && depth < 3) await walk(abs, depth + 1, false);
+        /* what was taken from Saved sits as deep as its place in the library and its own folders (saved/Library/sigh/
+           scenes/sigh.html): a page there was not listed, so its clip read as missing media though it played (people,
+           2026-12-02) */
+        else if (!SKIP.has(entry.name) && (depth < 3 || ((rel === TAKEN || rel.startsWith(`${TAKEN}/`)) && depth < 8))) await walk(abs, depth + 1, false);
         continue;
       }
       if (!entry.isFile()) continue;
@@ -264,8 +270,57 @@ export async function listFiles(root) {
   }
   await walk(join(root, ASSETS), 0, true);
   await walk(root, 0, false);
+  const { others, otherFolders } = await otherFilesOf(root);
   const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path, undefined, { numeric: true });
-  return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links };
+  return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links, others: others.sort(sort), otherFolders: otherFolders.sort() };
+}
+
+/** How deep, and how many, the project's other files are listed (a folder of code or of thousands of frames is cut). */
+const OTHERS_DEPTH = 6;
+const OTHERS_MAX = 3000;
+/** Folders never listed among them: a package's, version control's (dot folders are not), Saved's taken files. */
+const OTHERS_SKIP = new Set(['node_modules', ASSETS, TAKEN, '__pycache__']);
+
+/**
+ * The project's files outside assets/ that are no page (a page is listed with the pages), in their own folders: what an
+ * agent made beside the film (a script, a brief, a picture or a video written where it chose), which the media pane
+ * shows when asked (its "Project files"), and the chat's @ finds (people, 2026-12-02: a file their agent
+ * had made was nowhere in the app). Not Studio's or the plugins' own: no dot file or folder, no part of the project (a timeline,
+ * a compound clip's film, a cover: the plugins' `parts`), not what a plugin opens (film.html).
+ * @param {string} root
+ */
+async function otherFilesOf(root) {
+  /** @type {{ path: string, kind: string, size: number, mtime: number, added: number }[]} */
+  const others = [];
+  /** @type {string[]} */
+  const otherFolders = [];
+  const parts = new Set(projectParts());
+  const marks = projectMarks();
+  async function walk(/** @type {string} */ dir, /** @type {number} */ depth) {
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (others.length >= OTHERS_MAX) return;
+      if (entry.name.startsWith('.')) continue;
+      const abs = join(dir, entry.name);
+      const rel = posix(relative(root, abs));
+      if (entry.isDirectory()) {
+        if (depth === 0 && (OTHERS_SKIP.has(entry.name) || parts.has(entry.name))) continue;
+        if (entry.name === 'node_modules' || depth >= OTHERS_DEPTH) continue;
+        otherFolders.push(rel);
+        await walk(abs, depth + 1);
+        continue;
+      }
+      if (!entry.isFile() || /\.html?$/i.test(entry.name) || marks.includes(rel)) continue;
+      const info = await stat(abs).catch(() => null);
+      if (!info) continue;
+      others.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
+    }
+  }
+  await walk(root, 0);
+  /* a folder with nothing listed in it, at any depth, is not shown */
+  const held = new Set(others.flatMap((f) => { const at = f.path.split('/'); return at.slice(0, -1).map((_, i) => at.slice(0, i + 1).join('/')); }));
+  return { others, otherFolders: otherFolders.filter((d) => held.has(d)) };
 }
 
 /** The file that marks a folder a person made: it keeps an empty folder in the listing and in history. */

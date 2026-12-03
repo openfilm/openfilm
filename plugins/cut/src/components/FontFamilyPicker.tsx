@@ -36,6 +36,7 @@ export function FontFamilyPicker({
   value,
   sample,
   missing,
+  placeholder,
   onPreview,
   onRevert,
   onCommit,
@@ -43,6 +44,8 @@ export function FontFamilyPicker({
 }: {
   label: string;
   value: string;
+  /** Shown when there is no `value` (several families: "Mixed"). */
+  placeholder?: string;
   /** The selected layer's text: decides whether the CJK groups come first. */
   sample: string;
   /** The page cannot draw `value`: the field warns. */
@@ -211,10 +214,10 @@ export function FontFamilyPicker({
       >
         <span className="w-2 shrink-0" />
         <span
-          className={`min-w-0 flex-1 truncate text-[11px] ${missing ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}
+          className={`min-w-0 flex-1 truncate text-[11px] ${missing || (!value && placeholder) ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}
           style={value ? { fontFamily: rowFontFamily({ family: value, project: project.some((f) => f.family === value) }) } : undefined}
         >
-          {value || '—'}
+          {value || placeholder || '—'}
         </span>
         {missing ? (
           <Tooltip label={t('plugin.cut.inspector.fontMissing')}>

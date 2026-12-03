@@ -1,0 +1,295 @@
+// @ts-check
+/**
+ * A project's timelines: cuts of its film side by side, as video editors keep them (a 16:9 one and a 9:16 one, a
+ * 15-second teaser, a rough cut kept beside the fine one), all from the project's one library of media.
+ *
+ *   film.html                     the main timeline: what is exported, shared and published unless another is picked,
+ *                                 and what every tool outside the editor reads, as before
+ *   timelines/<folder>/film.html  each other one, a film of its own named from there (`../../assets/a.mp4`), as a
+ *                                 compound clip's film is under parts/ (plugin.json `parts`: the project they are part
+ *                                 of is the one listed, its media theirs); its own .openfilm/ keeps its settings
+ *   .openfilm/timelines.json      { main?: name, names: { <folder>: name }, order: [<folder>…] }: what each is called
+ *                                 and in what order its tabs come ('' the main one: first when not in it); a folder not
+ *                                 in it is shown after, by its name
+ *
+ * A timeline is made blank (the main one's stage and head, no clips) or as a copy of one; renamed (its name only: its
+ * folder, and so the project it is opened as, stays); deleted, with what is in it (not into
+ * the recycle bin, where it would be one of the person's projects; the media stays in the project's); or made the main one, which
+ * swaps the two films (and their settings, markers and names), each's files named again from where it is now.
+ *
+ * A timeline can be a clip of another, as a compound clip is (`<iframe src="timelines/Intro/film.html#t=0,8">`; from a
+ * timeline `../Intro/film.html`, the main one `../../film.html`): played as a film in the film, what changes in it
+ * changes there. Each timeline says which it holds (`nests`), so none is put in one it holds, at any depth.
+ */
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { writeAtomic } from 'openfilm/kernel/server/atomic';
+import { FILM_FILE, readFilmFile } from '../lib/film-doc.mjs';
+import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
+
+export { TIMELINES };
+/** What each is called and their order, in the main project's own folder. */
+const INDEX = '.openfilm/timelines.json';
+/** Studio's own state of a film that goes with it: its editor's settings, its markers, its subtitles' look. */
+const OWN_STATE = ['.openfilm/settings.json', '.openfilm/markers.json', '.openfilm/subtitles.json'];
+/** How many a project may have, the main one too. */
+export const TIMELINES_MAX = 20;
+
+export class TimelineError extends Error {
+  /** @param {string} message @param {number} [status] */
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** @typedef {{ main?: string, names: Record<string, string>, order: string[] }} TimelineIndex */
+/** @typedef {{ folder: string, name: string, main: boolean, nests: string[] }} Timeline `folder` '' for the main one; `nests`: the timelines it holds as clips (their folders) */
+
+/** The main project of `root` when it is one of its timelines (`<project>/timelines/<folder>`), else `root`. @param {string} root */
+export function timelineOuter(root) {
+  const at = resolve(root);
+  const up = resolve(at, '..', '..');
+  return resolve(at, '..') === resolve(up, TIMELINES) && existsSync(join(up, FILM_FILE)) ? up : at;
+}
+
+/** A name as a person gave it: one line, not empty, 40 characters at most. @param {unknown} name */
+export function timelineName(name) {
+  const clean = String(name ?? '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!clean) throw new TimelineError('a timeline needs a name');
+  return clean;
+}
+
+/** A folder name for `name` that every disk takes (not `/ \ : * ? " < > |`, not ending in a dot or space). @param {string} name */
+const folderStem = (name) => name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '') || 'timeline';
+
+/**
+ * A film's text as it reads from another folder of the project: each file it names (src, href, url()) named again from
+ * `to` ('' the project's own folder), as it was from `from`. Addresses with a scheme, from the root (`/`) or within the
+ * page (`#`) stay as they are.
+ * @param {string} text @param {string} from @param {string} to
+ */
+export function movedFilmText(text, from, to) {
+  if (from === to) return text;
+  const moved = (/** @type {string} */ src) => {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#') || !src.trim()) return src;
+    const inProject = from ? srcOutOf(src, from) : src;
+    return to ? srcInto(inProject, to) : inProject;
+  };
+  return text
+    .replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${moved(src)}${q})`)
+    .replace(/(\s)(href|src|poster)=(["'])([^"']+)\3/g, (_, space, attr, q, src) => `${space}${attr}=${q}${moved(src)}${q}`);
+}
+
+/**
+ * A film's text (in `folder`, '' the project's own) with its clips of the film `a` playing `b` and those of `b`
+ * playing `a` (both as the project names them), each named from the film's folder; what is after `#` kept.
+ * @param {string} text @param {string} folder @param {string} a @param {string} b
+ */
+export function swappedFilms(text, folder, a, b) {
+  return text.replace(/(\s)src=(["'])([^"']+)\2/g, (whole, space, q, src) => {
+    const cut = src.search(/[#?]/);
+    const [path, rest] = cut < 0 ? [src, ''] : [src.slice(0, cut), src.slice(cut)];
+    if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/') || !path) return whole;
+    const at = srcOutOf(decoded(path), folder);
+    const to = at === a ? b : at === b ? a : null;
+    return to === null ? whole : `${space}src=${q}${folder ? srcInto(to, folder) : to}${rest}${q}`;
+  });
+}
+
+/** @param {string} root @returns {Promise<TimelineIndex>} */
+async function readIndex(root) {
+  try {
+    const raw = JSON.parse(await readFile(join(root, INDEX), 'utf8'));
+    const names = raw && typeof raw.names === 'object' && raw.names ? Object.fromEntries(Object.entries(raw.names).filter(([, v]) => typeof v === 'string')) : {};
+    return { ...(typeof raw?.main === 'string' ? { main: raw.main } : {}), names, order: Array.isArray(raw?.order) ? raw.order.filter((/** @type {unknown} */ f) => typeof f === 'string') : [] };
+  } catch { return { names: {}, order: [] }; }
+}
+
+/** @param {string} root @param {TimelineIndex} index */
+async function writeIndex(root, index) {
+  await mkdir(join(root, '.openfilm'), { recursive: true });
+  await writeAtomic(join(root, INDEX), `${JSON.stringify(index, null, 2)}\n`);
+}
+
+/** The film of the timeline in `folder` ('' the main one), as the project names it. @param {string} folder */
+const filmOf = (folder) => (folder ? `${folder}/${FILM_FILE}` : FILM_FILE);
+const decoded = (/** @type {string} */ text) => { try { return decodeURI(text); } catch { return text; } };
+
+/**
+ * The timelines a film holds as clips (their folders, '' the main one), from its text; `folder`: where the film is
+ * ('' the project's own folder). A src with a scheme or from the root is none.
+ * @param {string} text @param {string} folder
+ */
+export function nestedTimelines(text, folder) {
+  const out = new Set();
+  for (const track of readFilmFile(text).value?.tracks ?? []) {
+    for (const clip of track.clips ?? []) {
+      const src = typeof clip.src === 'string' ? decoded(clip.src.replace(/[#?].*$/, '')) : '';
+      if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/')) continue;
+      const path = srcOutOf(src, folder);
+      if (path === FILM_FILE) out.add('');
+      else if (new RegExp(`^${TIMELINES}/[^/]+/${FILM_FILE.replace('.', '\\.')}$`).test(path)) out.add(path.slice(0, -FILM_FILE.length - 1));
+    }
+  }
+  return [...out];
+}
+
+/** The timelines the film in `folder` holds ([] when it cannot be read). @param {string} root @param {string} folder */
+const nestsOf = async (root, folder) => nestedTimelines(await readFile(join(root, filmOf(folder)), 'utf8').catch(() => ''), folder);
+
+/** The folders under timelines/ that hold a film, as `timelines/<name>`. @param {string} root */
+async function timelineFolders(root) {
+  const entries = await readdir(join(root, TIMELINES), { withFileTypes: true }).catch(() => []);
+  return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(join(root, TIMELINES, e.name, FILM_FILE))).map((e) => `${TIMELINES}/${e.name}`);
+}
+
+/**
+ * The project's timelines in the order kept (the main one first unless it was moved; one made outside the editor, an
+ * agent's, after them by name). `mainName`: what the main one is called when it was never named.
+ * @param {string} root @param {string} [mainName] @returns {Promise<Timeline[]>}
+ */
+export async function listTimelines(root, mainName = '') {
+  const index = await readIndex(root);
+  const folders = await timelineFolders(root);
+  const kept = index.order.filter((f) => f === '' || folders.includes(f));
+  if (!kept.includes('')) kept.unshift('');
+  const rest = folders.filter((f) => !kept.includes(f)).sort((a, b) => (index.names[a] ?? a).localeCompare(index.names[b] ?? b, undefined, { numeric: true }));
+  const all = [...kept, ...rest].map((folder) => (folder === ''
+    ? { folder: '', name: index.main ?? mainName, main: true }
+    : { folder, name: index.names[folder] ?? folder.slice(TIMELINES.length + 1), main: false }));
+  return Promise.all(all.map(async (t) => ({ ...t, nests: await nestsOf(root, t.folder) })));
+}
+
+/** `folder` as one of the project's timelines (`timelines/<name>`), or an error. @param {string} root @param {unknown} folder */
+async function knownFolder(root, folder) {
+  const f = String(folder ?? '');
+  if (!(await timelineFolders(root)).includes(f)) throw new TimelineError('that timeline is not in this project', 404);
+  return f;
+}
+
+/** Studio's state of the film in `from` given to the one in `to` (folders of the project, '' its own). @param {string} root @param {string} from @param {string} to */
+async function copyOwnState(root, from, to) {
+  for (const file of OWN_STATE) {
+    const source = join(root, from, file);
+    if (!existsSync(source)) continue;
+    await mkdir(join(root, to, '.openfilm'), { recursive: true });
+    await copyFile(source, join(root, to, file));
+  }
+}
+
+/**
+ * A new timeline called `name`: blank (`from` undefined: the main film's head, so its stage and styles, and no clips),
+ * or a copy of the timeline in `from` ('' the main one) with its settings and markers. Returns its folder.
+ * @param {string} root @param {{ name: unknown, from?: string | null }} o
+ */
+export async function createTimeline(root, { name, from = null }) {
+  const named = timelineName(name);
+  const folders = await timelineFolders(root);
+  if (folders.length + 1 >= TIMELINES_MAX) throw new TimelineError(`a project has ${TIMELINES_MAX} timelines at most`, 409);
+  const source = from === null || from === undefined ? null : from === '' ? '' : await knownFolder(root, from);
+  const stem = folderStem(named);
+  let folder = `${TIMELINES}/${stem}`;
+  for (let n = 2; existsSync(join(root, folder)); n++) folder = `${TIMELINES}/${stem}-${n}`;
+  const main = await readFile(join(root, FILM_FILE), 'utf8').catch(() => '');
+  let text;
+  if (source === null) {
+    /* the main film's head (its stage, styles and fonts), named from the new folder, and an empty body */
+    const head = main.slice(0, Math.max(0, main.search(/<body\b/i)));
+    text = head ? `${movedFilmText(head, '', folder)}<body>\n</body>\n</html>\n` : '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n</body>\n</html>\n';
+  } else {
+    text = movedFilmText(await readFile(join(root, source, FILM_FILE), 'utf8'), source, folder);
+  }
+  await mkdir(join(root, folder), { recursive: true });
+  await writeFile(join(root, folder, FILM_FILE), text, { flag: 'wx' });
+  if (source !== null) await copyOwnState(root, source, folder);
+  const index = await readIndex(root);
+  index.names[folder] = named;
+  index.order = [...index.order.filter((f) => f !== folder && (f === '' || folders.includes(f))), folder];
+  await writeIndex(root, index);
+  return folder;
+}
+
+/** What the timeline in `folder` ('' the main one) is called, now `name`. @param {string} root @param {string} folder @param {unknown} name */
+export async function renameTimeline(root, folder, name) {
+  const named = timelineName(name);
+  const index = await readIndex(root);
+  if (folder === '') index.main = named;
+  else index.names[await knownFolder(root, folder)] = named;
+  await writeIndex(root, index);
+}
+
+/**
+ * The timeline in `folder` deleted, with what is in it (its film, its own settings and parts); the main one is never
+ * deleted. Returns the id Studio knew it by ('' none), for Studio to forget it.
+ * @param {string} root @param {string} folder
+ */
+export async function deleteTimeline(root, folder) {
+  const f = await knownFolder(root, folder);
+  const id = (await readFile(join(root, f, '.openfilm', 'id'), 'utf8').catch(() => '')).trim();
+  await rm(join(root, f), { recursive: true, force: true });
+  const index = await readIndex(root);
+  delete index.names[f];
+  index.order = index.order.filter((x) => x !== f);
+  await writeIndex(root, index);
+  return id;
+}
+
+/** The timelines' tabs in `order` (their folders, '' the main one, which may be moved too). @param {string} root @param {unknown} order */
+export async function orderTimelines(root, order) {
+  const folders = await timelineFolders(root);
+  const index = await readIndex(root);
+  index.order = [...new Set((Array.isArray(order) ? order : []).filter((f) => typeof f === 'string' && (f === '' || folders.includes(f))))];
+  await writeIndex(root, index);
+}
+
+/**
+ * The timeline in `folder` made the main one: the two films swap folders (each one's files named again from where it is
+ * now), with their settings, markers and names, and their tabs' places, so each tab stays where it was under its name;
+ * only which one is the main one changes. What was the main film is in that timeline's folder now. `mainName`: what
+ * the main one is called when it was never named (the editor's "Timeline 01"), for it keeps its name in its new folder.
+ * @param {string} root @param {string} folder @param {string} [mainName]
+ */
+export async function makeMainTimeline(root, folder, mainName = '') {
+  const f = await knownFolder(root, folder);
+  /* where each tab is now: each film keeps its place (and its name) as it moves to the other's folder */
+  const places = (await listTimelines(root)).map((t) => t.folder);
+  const [main, other] = await Promise.all([readFile(join(root, FILM_FILE), 'utf8'), readFile(join(root, f, FILM_FILE), 'utf8')]);
+  /* their state (small files) read whole first, then each written where the other's was */
+  const stateOf = async (/** @type {string} */ dir) => Promise.all(OWN_STATE.map((file) => readFile(join(root, dir, file)).catch(() => null)));
+  const [mainState, otherState] = await Promise.all([stateOf(''), stateOf(f)]);
+  const putState = async (/** @type {string} */ dir, /** @type {(Buffer | null)[]} */ state) => {
+    for (const [i, file] of OWN_STATE.entries()) {
+      const at = join(root, dir, file);
+      const data = state[i];
+      if (data) { await mkdir(join(root, dir, '.openfilm'), { recursive: true }); await writeAtomic(at, data); }
+      else await rm(at, { force: true });
+    }
+  };
+  await putState('', otherState);
+  await putState(f, mainState);
+  await writeAtomic(join(root, FILM_FILE), movedFilmText(other, f, ''));
+  await writeAtomic(join(root, f, FILM_FILE), movedFilmText(main, '', f));
+  /* a film that held one of the two as a clip holds what was there: it, where it is now */
+  for (const folder of ['', ...await timelineFolders(root)]) {
+    const text = await readFile(join(root, filmOf(folder)), 'utf8').catch(() => null);
+    const swapped = text === null ? null : swappedFilms(text, folder, FILM_FILE, filmOf(f));
+    if (swapped !== null && swapped !== text) await writeAtomic(join(root, filmOf(folder)), swapped);
+  }
+  const index = await readIndex(root);
+  /* each film's name as its tab says it (one never named: its folder's, the main one's as the editor calls it) */
+  const was = { main: index.main ?? (mainName ? timelineName(mainName) : undefined), other: index.names[f] ?? f.slice(TIMELINES.length + 1) };
+  index.main = was.other;
+  if (was.main !== undefined) index.names[f] = was.main; else delete index.names[f];
+  /* the tabs where they were, each film's under its name: the main one's folder takes the place of the timeline made
+     the main one, and that one's the main one's (River, 2026-12-02: making one the main one renames nothing) */
+  const atMain = places.indexOf('');
+  const atOther = places.indexOf(f);
+  if (atMain >= 0 && atOther >= 0) { places[atMain] = f; places[atOther] = ''; }
+  index.order = places;
+  await writeIndex(root, index);
+}
+
+/** Whether `path` (a folder of a project) is one of its timelines. @param {string} path */
+export const isTimeline = async (path) => timelineOuter(path) !== resolve(path) && (await stat(join(path, FILM_FILE)).catch(() => null))?.isFile() === true;

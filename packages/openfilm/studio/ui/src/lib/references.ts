@@ -146,6 +146,57 @@ export function referenceId(link: string): string {
   return link.trim().replace(/^\.\//, '').replace(/#$/, '');
 }
 
+/*
+ * A part of the project shown in Studio: a project in one of its folders (a timeline of its film, a compound clip's
+ * film), `within` that folder as the project names it (`timelines/Vertical/`). Studio writes the part's links from the
+ * part's own folder; the app's chat is the project's, and names its files from the project's folder.
+ */
+const ADDRESS = /^(?:[a-z][a-z0-9+.-]*:|[\\/#?])/i;
+/** `within` as a link's path writes it, ending in `/`. */
+const linkFolder = (within: string) => `${within.replace(/\/+$/, '').replace(/%/g, '%25').replace(/#/g, '%23')}/`;
+
+/**
+ * A link of the part shown, named from the project (`film.html#c3` → `timelines/Vertical/film.html#c3`,
+ * `../../assets/a.mp4` → `assets/a.mp4`). An address (`https:`), or a path that leaves the project, stays as it is.
+ */
+export function linkOutOfPart(link: string, within: string): string {
+  const text = link.trim().replace(/^\.\//, '');
+  if (!within || !text || ADDRESS.test(text)) return link;
+  const hash = text.indexOf('#');
+  const parts: string[] = [];
+  for (const part of `${linkFolder(within)}${hash < 0 ? text : text.slice(0, hash)}`.split('/')) {
+    if (part === '..') { if (!parts.length) return link; parts.pop(); }
+    else if (part && part !== '.') parts.push(part);
+  }
+  return `${parts.join('/')}${hash < 0 ? '' : text.slice(hash)}`;
+}
+
+/**
+ * A link of the project as the part shown names it (`timelines/Vertical/film.html#c3` → `film.html#c3`); null for one
+ * that is not in the part (the main film, a file of the project's): Studio cannot show it there. An address stays.
+ */
+export function linkIntoPart(link: string, within: string): string | null {
+  const text = link.trim().replace(/^\.\//, '');
+  if (!within || !text || ADDRESS.test(text)) return link;
+  const folder = linkFolder(within);
+  return text.startsWith(folder) && text.length > folder.length ? text.slice(folder.length) : null;
+}
+
+/** A reference of the part shown, as the chat has it: its link (and so its id) named from the project. */
+export function referenceOutOfPart<R extends Reference>(ref: R, within: string): R {
+  if (!within || !ref.link) return ref;
+  const link = linkOutOfPart(ref.link, within);
+  return link === ref.link ? ref : { ...ref, link, ...(ref.id === referenceId(ref.link) ? { id: referenceId(link) } : {}) };
+}
+
+/** A reference of the chat's, as the part shown names it; null for one that is not in the part. */
+export function referenceIntoPart<R extends Reference>(ref: R, within: string): R | null {
+  if (!within || !ref.link) return ref;
+  const link = linkIntoPart(ref.link, within);
+  if (link === null) return null;
+  return link === ref.link ? ref : { ...ref, link, ...(ref.id === referenceId(ref.link) ? { id: referenceId(link) } : {}) };
+}
+
 /** Whether two references are the same thing (the pill under the pointer in Studio, a pill already in the message). */
 export function sameReference(a: Pick<Reference, 'id'>, b: Pick<Reference, 'id'>): boolean {
   return a.id === b.id;

@@ -15,12 +15,13 @@
  * banner.
  */
 import * as React from 'react';
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Check, CircleAlert, Copy, Diamond, Gauge, Link2, Maximize2, MessageSquarePlus, MousePointerClick, MoveHorizontal, Replace, RotateCcw, Scissors, Unlink2, Waypoints, X, Speech } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Check, CircleAlert, Copy, Diamond, GalleryHorizontal, Gauge, Link2, Maximize2, MessageSquarePlus, MoveHorizontal, Replace, RotateCcw, Scissors, Unlink2, Waypoints, X, Speech } from 'lucide-react';
 
 import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf, filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@openfilm/film/page';
 import { isFilterLayer, isTextClip, type MotionBlur } from '@openfilm/film/page';
 import { useT } from 'openfilm/studio/react';
 import { canChangeVoice } from '../lib/voice-change';
+import { reselectable } from '../lib/clip-reselect';
 import { groupDragged, wrapDeg, type GroupDrag } from '../lib/stage-gesture';
 import type { OverrideGeometry } from '../lib/film-overrides';
 import { plainClipRefusal, type ClipEdit } from '../lib/film-clip-edits';
@@ -36,6 +37,8 @@ import {
 } from './inspector-fields';
 import { SPEED_STOPS, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedPosition } from '../lib/clip-speed';
 import { KeyframesSection } from './KeyframesSection';
+import { VolumeKeysField, type PlayheadHost } from './VolumeKeysField';
+import type { VolumeKeys } from '../lib/clip-volume';
 import { staticTransform, transformEdits } from '../lib/clip-transform';
 import {
   AdjustSection, AdvancedSection, AppearanceSection, CropSection, EffectsSection, FillSection, FilterSection, MaskSection, NEUTRAL, StrokeSection, cssColorTouched,
@@ -183,6 +186,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   pageChangesOf,
   replaceEntries,
   onChangeVoice,
+  onReselect,
   templateSection,
   motionSection,
   clipLookOf,
@@ -205,6 +209,8 @@ export const FilmInspector = React.memo(function FilmInspector({
   rate,
   exportMotionBlur,
   fades,
+  volumeKeys,
+  playhead,
   motion,
   transition,
   propsHostOf,
@@ -270,6 +276,8 @@ export const FilmInspector = React.memo(function FilmInspector({
   replaceEntries?: (block: TimelineBlock) => ContextMenuEntry[];
   /** Its sound spoken in another voice (lib/voice-change): the Sound section's Change voice opens ChangeVoiceDialog. */
   onChangeVoice?: (block: TimelineBlock) => void;
+  /** Another part of its file for the clip, in place (lib/clip-reselect): the Timing section's Reselect part opens ReselectDialog. */
+  onReselect?: (block: TimelineBlock) => void;
   /** The template of the library the picked clips all belong to, shown first (TemplateSection); null when they are not one template's. */
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
   /** A clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection); null when it takes none. */
@@ -310,6 +318,10 @@ export const FilmInspector = React.memo(function FilmInspector({
   rate?: { fps: number; fromFootage: boolean; onChange: (fps: number) => void } | null;
   /** Each clip's fades, ms (clip id → [in, out]): the Fades section's values. */
   fades?: ReadonlyMap<string, FadeMs>;
+  /** Each clip's volume over its time (clip id → its points, film.html's): the Volume's keyframes. */
+  volumeKeys?: ReadonlyMap<string, VolumeKeys>;
+  /** Where the playhead is, and going to a moment: the Volume's keyframes follow it. */
+  playhead?: PlayheadHost | null;
   /** A clip's keyframes (plugins/film/lib/clip-motion.mjs) by its id, where the playhead is, and going to a moment: the Keyframes section's. */
   motion?: ClipMotionHost | null;
   /** The transition picked on the timeline (no clip selected): its kind and length, made longer or taken away here. */
@@ -370,6 +382,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(pageChangesOf ? { pageChangesOf } : {})}
             {...(replaceEntries ? { replaceEntries } : {})}
             {...(onChangeVoice ? { onChangeVoice } : {})}
+            {...(onReselect ? { onReselect } : {})}
             {...(templateSection ? { templateSection } : {})}
             {...(motionSection ? { motionSection } : {})}
             {...(clipLookOf ? { clipLookOf } : {})}
@@ -382,6 +395,8 @@ export const FilmInspector = React.memo(function FilmInspector({
             badges={film?.badges}
             stage={stageSize}
             {...(fades ? { fades } : {})}
+            {...(volumeKeys ? { volumeKeys } : {})}
+            {...(playhead ? { playhead } : {})}
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
@@ -567,12 +582,10 @@ function FilmPanel({
           ) : null}
         </Section>
       ) : null}
-      <InspectorCategory tab="properties"><div className="flex flex-col items-center px-6 pt-8 text-center">
-        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]">
-          <MousePointerClick size={15} strokeWidth={1.75} />
-        </div>
-        <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.inspector.empty')}</p>
-      </div></InspectorCategory>
+      {/* nothing picked: one short quiet line where the properties will be (a person asked it shorter, without its icon) */}
+      <InspectorCategory tab="properties"><p className="px-6 pt-6 text-center text-[11.5px] leading-relaxed text-[var(--text-faint)]">
+        {t('plugin.cut.inspector.empty')}
+      </p></InspectorCategory>
     </InspectorWorkspace>
   );
 }
@@ -1429,10 +1442,12 @@ function clipsLook(
  * can only be looked at.
  */
 function ClipPanel({
-  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
+  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
+  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
 }: {
   colorHost?: ColorHost;
+  volumeKeys?: ReadonlyMap<string, VolumeKeys>;
+  playhead?: PlayheadHost;
   visionStatus?: VisionStatusReader;
   visionPreview?: PreviewRenderControl;
   fades?: ReadonlyMap<string, FadeMs>;
@@ -1441,6 +1456,7 @@ function ClipPanel({
   propsHostOf?: (block: TimelineBlock) => PropsHost | null;
   replaceEntries?: (block: TimelineBlock) => ContextMenuEntry[];
   onChangeVoice?: (block: TimelineBlock) => void;
+  onReselect?: (block: TimelineBlock) => void;
   /** The template of the library the picked clips all belong to, shown first (TemplateSection); null when they are not one template's. */
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
   /** A clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection); null when it takes none. */
@@ -1602,10 +1618,17 @@ function ClipPanel({
               )}
             </>
           ) : null}
-          {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} commit={commit} /> : null}
+          {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} {...(onReselect ? { onReselect } : {})} commit={commit} /> : null}
           {blockHasVolume(block) ? (
             <Section id="sound" title={t('plugin.cut.inspector.sound')}>
-              <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
+              {/* its keyframes where its volume can change over its time: film.html's video or sound, the playhead known */}
+              {playhead && docLoc && block.clipId ? (
+                <VolumeKeysField t={t} block={block} keys={volumeKeys?.get(block.clipId) ?? null} playhead={playhead} fps={fps}
+                  field={(value, onCommit) => <VolumeField value={value} t={t} onCommit={onCommit} />}
+                  plain={(apply) => volumeEdits([block], apply)} commit={(edits) => { void commit(edits); }} />
+              ) : (
+                <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
+              )}
               {onChangeVoice && canChangeVoice(block) ? (
                 <button type="button" data-change-voice-open="" onClick={() => onChangeVoice(block)}
                   className="flex h-6 shrink-0 items-center gap-1 self-start rounded-[5px] px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-field)] hover:text-[var(--text)]">
@@ -1702,12 +1725,14 @@ function ReplaceButton({ block, entries, t }: { block: TimelineBlock; entries: (
  * `at` is written the way dragging writes it, from the parent window; `end` is `in point + length` in source time
  * when there is an in point, else (a still) the right edge in the parent window.
  */
-function TimingSection({ t, block, onMain, speedFloor, commit }: {
+function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
   t: T;
   block: TimelineBlock;
   onMain: boolean;
   /** How slow its speed can go without the magnet, the clips linked to it counted (FilmInspector speedFloorOf). */
   speedFloor?: number;
+  /** Another part of its file, picked on the whole file (ReselectDialog): the button under the source bar. */
+  onReselect?: (block: TimelineBlock) => void;
   commit: (edits: ClipEdit[]) => Promise<string | null> | void;
 }) {
   const [unit, setUnit] = useTimeUnit();
@@ -1859,6 +1884,15 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
       ) : null}
       {trimFrom != null && block.sourceDurMs != null && block.sourceDurMs > 0 && block.anchor?.resize === 'end' && !block.anchor.still ? (
         <SourceBar t={t} block={block} timecode={timecode} onSlip={slipTo} onCommit={commit} maxDurSec={maxDurSec} trimTo={trimTo} />
+      ) : null}
+      {/* the same, large (重选时段): the file's pictures and the part played, dragged and played before it is kept */}
+      {onReselect && reselectable(block) ? (
+        <button type="button" data-reselect-open="" disabled={reselectable(block) === 'whole'} onClick={() => onReselect(block)}
+          title={reselectable(block) === 'whole' ? t('plugin.cut.reselect.wholeUsed') : t('plugin.cut.reselect.hint')}
+          className="flex h-6 shrink-0 items-center gap-1 self-start rounded-[5px] px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-field)] hover:text-[var(--text)] disabled:opacity-50 disabled:hover:bg-transparent">
+          <GalleryHorizontal size={12} />
+          {t('plugin.cut.reselect.button')}
+        </button>
       ) : null}
     </Section>
   );

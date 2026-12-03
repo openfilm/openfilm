@@ -7,8 +7,12 @@
  * In an app with tabs (lib/host.ts `tabs`) this page is one project's tab: a project picked opens in its own tab (the
  * app's to open), `/` is the projects (the window with no tab open), and `openfilm open` is the app's to settle (every
  * tab hears it).
+ *
+ * The pages of a group of projects (a project's timelines: lib/navigate keepPages) are kept in the window: the one
+ * shown in front, the others behind it (lib/page-front), mounted one at a time once the one in front is laid out, so
+ * going from one to another is instant and each keeps what it had.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, listen, studioConnection } from './api';
 import { useT } from './i18n';
 import { ProjectPage } from './components/ProjectPage';
@@ -16,7 +20,8 @@ import { BrandLoadingScreen } from './components/BrandLoadingScreen';
 import { ProjectsPopover } from './components/ProjectsLibrary';
 import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
-import { go } from './lib/navigate';
+import { go, KEEP_MAX, keepPages, keptPages } from './lib/navigate';
+import { pageFront } from './lib/page-front';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
@@ -72,7 +77,34 @@ export function App() {
     return () => { alive = false; setNone(false); };
   }, [id]);
 
-  const page = id ? <ProjectPage key={id} projectId={id} />
+  /* the pages in the window: the one shown, and of its group (keepPages) the ones shown last, then the rest, up to
+     KEEP_MAX; mounted in the order they came, never moved (a page's frames would load again), the others one at a time
+     once those mounted are laid out */
+  const kept = useSyncExternalStore(keptPages.subscribe, keptPages.get);
+  const recent = useRef<string[]>([]);
+  const [mounted, setMounted] = useState<string[]>([]);
+  const group = id && kept.includes(id) ? kept : id ? [id] : [];
+  if (id && recent.current.at(-1) !== id) recent.current = [...recent.current.filter((x) => x !== id), id].slice(-16);
+  const wanted = id ? [...new Set([id, ...[...recent.current].reverse().filter((x) => group.includes(x)), ...group])].slice(0, KEEP_MAX) : [];
+  const shownPages = [...mounted.filter((x) => wanted.includes(x)), ...(id && !mounted.includes(id) ? [id] : [])];
+  useLayoutEffect(() => { pageFront.set(id); }, [id]);
+  /* a project not of the group kept: the group goes */
+  useEffect(() => { if (id && kept.length && !kept.includes(id)) keepPages([]); }, [id, kept]);
+  const shownKey = shownPages.join('\n');
+  useEffect(() => { setMounted((was) => (was.join('\n') === shownKey ? was : shownKey ? shownKey.split('\n') : [])); }, [shownKey]);
+  const pending = wanted.filter((x) => !shownPages.includes(x)).join('\n');
+  useEffect(() => {
+    if (!pending) return undefined;
+    const timer = setInterval(() => {
+      const laid = shownPages.every((x) => document.querySelector(`[data-project-shown="${CSS.escape(x)}"]`));
+      if (!laid) return;
+      const next = pending.split('\n')[0]!;
+      setMounted((was) => (was.includes(next) ? was : [...was, next]));
+    }, 1200);
+    return () => clearInterval(timer);
+  }, [pending, shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const page = id ? <>{shownPages.map((pid) => <ProjectPage key={pid} projectId={pid} front={pid === id} />)}</>
     : tabs ? <DesktopHome />
     : !none ? <BrandLoadingScreen labelKey="projects.opening" />
       : (

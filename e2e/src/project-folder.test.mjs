@@ -63,8 +63,9 @@ test('what marks a project besides its id is what the installed plugins open: no
 test('a project in a folder a plugin says holds parts of the project around it is a part of that one, out to the outermost', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-project-parts-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  /* OpenFilm's own: the film library says a compound clip's film and a cover are parts of the film's project */
-  assert.deepEqual(projectParts(), ['covers', 'parts']);
+  /* OpenFilm's own: the film library says a compound clip's film, a cover and a timeline are parts of the film's
+     project */
+  assert.deepEqual(projectParts(), ['covers', 'parts', 'timelines']);
   const film = join(root, 'film');
   const part = join(film, 'parts', 'shot');
   const inner = join(part, 'parts', 'detail');

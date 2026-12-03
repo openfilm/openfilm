@@ -458,6 +458,12 @@ test("CodeBuddy is started as its China edition, unless the person's shell says 
   assert.deepEqual(agentDefaults('cursor', {}), {});
 });
 
+test('DeepSeek Harness runs with full access, as every agent here does, unless the person\'s shell says otherwise', () => {
+  /* its default, workspace-write, refuses `openfilm`'s writes outside the project without asking */
+  assert.deepEqual(agentDefaults('deepseek', { PATH: '/bin' }), { DSH_PERMISSION_MODE: 'danger-full-access' });
+  assert.deepEqual(agentDefaults('deepseek', { DSH_PERMISSION_MODE: 'workspace-write' }), {});
+});
+
 test('a refusal about the plan is the agent\'s own words; one about the sign-in is a sign-in', () => {
   /* Kimi 2.2 on an account without Kimi Code */
   assert.equal(planProblem('Authentication required: 403 Your current subscription does not have access to Kimi Code right now. Upgrade your plan to keep coding with Kimi Code: https://www.kimi.com/code/#pricing'),

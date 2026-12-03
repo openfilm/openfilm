@@ -8,7 +8,8 @@ import * as React from 'react';
 import { api, ApiError, projectEvents, type Listing, type ProjectRead } from '@/api';
 import { leaveProject } from '@/lib/navigate';
 
-export function useProjectRead(projectId: string) {
+/** `front`: whether its page is the one in front (lib/page-front): one behind leaves nothing when its project goes. */
+export function useProjectRead(projectId: string, front: { current: boolean } = { current: true }) {
   /* how many times the project's files changed since it opened (see the folder's events below) */
   const [filesTick, setFilesTick] = React.useState(0);
   const [loaded, setLoaded] = React.useState<ProjectRead | null>(null);
@@ -42,13 +43,13 @@ export function useProjectRead(projectId: string) {
       setLoaded(l); setFirstRead(l);
     }, (e: Error) => {
       if (!live || first !== filmReads.current) return;
-      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) leaveProject(); else setFailure(e.message);
+      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) { if (front.current) leaveProject(); else setFailure(e.message); } else setFailure(e.message);
     });
     void api.opened(projectId).catch(() => {});
     void listFiles();
     const stop = projectEvents(projectId, (event) => {
       /* deleted (here, in another tab, by an agent), or its folder gone: this page leaves it (with tabs, its tab closes) */
-      if (event.type === 'gone') { leaveProject(); return; }
+      if (event.type === 'gone') { if (front.current) leaveProject(); return; }
       /* renamed from another tab, or the projects list */
       if (event.type === 'project') { setLoaded((l) => (l ? { ...l, project: event.project } : l)); return; }
       if (event.type !== 'files') return;

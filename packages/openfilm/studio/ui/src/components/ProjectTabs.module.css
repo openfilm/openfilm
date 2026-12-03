@@ -110,7 +110,9 @@
 .header[data-side-page] :is(.chatHeader, .editorHeader) { display: none; }
 /* and no bar of its own: the page runs to the window's top and drags the window itself (components/SidePage), so the
    header keeps to its corner (the docked sidebar's width, set where it is drawn) and is not over the page's own bar */
-.header[data-side-page] { right: auto; width: var(--corner-width); background: transparent; border-bottom-color: transparent; }
+/* nor its room for the window's buttons at the right (Windows: 138 px), which made it that much wider than its corner,
+   its drag over the page's own bar: the way's first words (社区, 帖子) took no click there (people, 2026-12-02) */
+.header[data-side-page] { right: auto; width: var(--corner-width); padding-inline-end: 0; background: transparent; border-bottom-color: transparent; }
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;

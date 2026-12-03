@@ -100,8 +100,13 @@ export const AGENTS = Object.freeze({
   minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
   /* DeepSeek Harness (`dsh`) speaks ACP as its `acp` profile. It has no sign-in command: the person signs in to their
      DeepSeek account in its desktop app, or sets DEEPSEEK_API_KEY, so one found is connected. It reports every tool
-     as kind `other`, titled by its name: `toolKinds` gives each the kind it is (see withToolKind) */
+     as kind `other`, titled by its name: `toolKinds` gives each the kind it is (see withToolKind). It runs with full
+     access as every agent here does (DSH_PERMISSION_MODE, unless the person's shell sets it): its default,
+     workspace-write, refuses every write outside the project without asking ("file access denied under workspace-write
+     mode"), and `openfilm` writes Studio's home, the library and caches, so the agent fought its sandbox turn after
+     turn (people, 2026-12-02) */
   deepseek: { label: AGENT_DEFINITIONS.deepseek.name, args: ['--profile', 'acp'], login: null, approve: true,
+    defaults: { DSH_PERMISSION_MODE: 'danger-full-access' },
     toolKinds: {
       bash: 'execute', pwsh: 'execute',
       read: 'read', read_image: 'read',

@@ -98,7 +98,23 @@ export const filmApi = {
   /** change some of them (null takes one away); answers them all as kept */
   patchSettings: (id: string, patch: { fps?: number | null; trackNames?: FilmProjectSettings['trackNames'] | null; trackHeights?: FilmProjectSettings['trackHeights'] | null; motionBlur?: FilmMotionBlur | null }) =>
     film().patch<{ settings: FilmProjectSettings }>(`${p(id)}/settings`, patch).then((r) => r.settings),
+  /** the project's timelines (server/timelines.mjs), asked of it or of any of them: the main one first */
+  timelines: (id: string) => film().get<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`).then((r) => r.timelines),
+  /** a new timeline: blank (`from` null), or a copy of the one in folder `from` ('' the main one); the list, and the one made */
+  newTimeline: (id: string, name: string, from: string | null) =>
+    film().post<{ timelines: FilmTimeline[]; made: FilmTimeline | null }>(`${p(id)}/timelines`, { name, ...(from === null ? {} : { from }) }),
+  renameTimeline: (id: string, folder: string, name: string) =>
+    film().patch<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`, { folder, name }).then((r) => r.timelines),
+  orderTimelines: (id: string, order: string[]) => film().patch<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`, { order }).then((r) => r.timelines),
+  /** to OpenFilm's recycle bin; the main one is never deleted */
+  deleteTimeline: (id: string, folder: string) => film().delete<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines?folder=${encodeURIComponent(folder)}`).then((r) => r.timelines),
+  /** the one in `folder` made the main one: the two films swap places */
+  /** `mainName`: what the main one is called while never named (the editor's "Timeline 01"), kept in its new folder */
+  mainTimeline: (id: string, folder: string, mainName?: string) => film().post<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines/main`, { folder, ...(mainName ? { mainName } : {}) }).then((r) => r.timelines),
 };
+
+/** One of a project's timelines: its folder ('' the main one, film.html), its name ('' the main one never named), the project it is opened as. */
+export interface FilmTimeline { folder: string; name: string; main: boolean; id: string; nests: string[] }
 
 /*
  * The library drawer's film panes, which Cut fills (each also the drawer's own, studio/parts `drawer.captions`,

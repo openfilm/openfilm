@@ -7,6 +7,9 @@
  * animation, the page's way in, loop and way out, and the clip's fades. That becomes the text's place, size, turn and
  * opacity and their keyframes (draftText), as few as reproduce every frame.
  *
+ * Some characters in a look of their own (an override's runs) are the editor's own too: a style of their own for that
+ * stretch of the text (its font and file, size, weight and color), as the editor keeps a text's styles by ranges.
+ *
  * A look the editor's text can't hold (a gradient fill, a glow, a box behind the words, a blur, a wipe, more than one
  * shadow, a turn in 3D, a skew) leaves the clip a rendered picture, as every page is.
  */
@@ -28,9 +31,12 @@ export const isTextClipSrc = (src) => Boolean(src?.split('#')[0]?.startsWith(TEX
  *   The words' middle on the picture (stage px), their linear transform there (a, b, c, d of a 2D matrix: their size
  *   and turn as drawn), and how much of them shows (0–1, without the clip's fades)
  * @typedef {{ url: string, weight: string }} TextFace The @font-face the words are drawn with: its file, its weight
+ * @typedef {{ from: number, to: number, family: string, px: number, weight: number, italic: boolean, face: TextFace | null,
+ *   color: string }} TextRunLook
+ *   Characters `from` up to `to` of the words (as their text has them) in a look of their own
  * @typedef {{ words: string, family: string, px: number, weight: number, italic: boolean, face: TextFace | null,
  *   color: string, spacing: number, stroke: { px: number, color: string }, shadow: string, align: string,
- *   samples: TextSample[] }} TextLook
+ *   samples: TextSample[], runs: TextRunLook[] }} TextLook
  *   As sampleTextPage reads a line of words: px in the page's own px
  */
 
@@ -111,28 +117,56 @@ export function sampleTextPage({ id, times, pageTimes }) {
   /* lines the browser broke where no new line was typed (pre-wrap in a narrow box): the editor's text does not */
   const range = doc.createRange();
   range.selectNodeContents(words);
-  const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-  if (tops.size > (words.textContent ?? '').split('\n').length) return { reason: 'lines broken to fit its box' };
+  /* a line is the boxes whose middles are within one another's height (characters larger than the rest stand higher
+     on the same line) */
+  /** @type {{ top: number, bottom: number }[]} */
+  const lines = [];
+  for (const r of [...range.getClientRects()].filter((b) => b.width > 0)) {
+    const middle = (r.top + r.bottom) / 2;
+    const line = lines.find((l) => middle > l.top && middle < l.bottom);
+    if (line) { line.top = Math.min(line.top, r.top); line.bottom = Math.max(line.bottom, r.bottom); } else lines.push({ top: r.top, bottom: r.bottom });
+  }
+  if (lines.length > (words.textContent ?? '').split('\n').length) return { reason: 'lines broken to fit its box' };
   /* more than one shadow (a comma outside a color's parentheses) */
   if (wordsCss.textShadow !== 'none' && /,(?![^(]*\))/.test(wordsCss.textShadow)) return { reason: 'more than one shadow' };
-  const family = (wordsCss.fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) ?? []).map((f) => f.trim().replace(/^["']|["']$/g, ''))[0] ?? '';
-  /* the face it is drawn with: the page's @font-face of that family nearest its weight (its file, as the page names it) */
-  const weight = Number(wordsCss.fontWeight) || 400;
-  /** @type {{ url: string, weight: string } | null} */
-  let face = null;
-  for (const sheet of [...doc.styleSheets]) {
-    let rules;
-    try { rules = [...sheet.cssRules]; } catch { continue; }
-    for (const rule of rules) {
-      if (!(rule instanceof /** @type {any} */ (doc.defaultView).CSSFontFaceRule)) continue;
-      const css = /** @type {CSSFontFaceRule} */ (rule).style;
-      if (css.getPropertyValue('font-family').trim().replace(/^["']|["']$/g, '') !== family) continue;
-      const src = /url\(\s*(["']?)([^"')]+)\1\s*\)/.exec(css.getPropertyValue('src'))?.[2];
-      if (!src) continue;
-      const declared = css.getPropertyValue('font-weight').trim() || '400';
-      const near = (/** @type {string} */ w) => Math.abs((Number(w.split(' ')[0]) || (w === 'bold' ? 700 : 400)) - weight);
-      if (!face || near(declared) < near(face.weight)) face = { url: new URL(src, sheet.href ?? doc.baseURI).href, weight: declared };
+  const familyOf = (/** @type {CSSStyleDeclaration} */ cs) => (cs.fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) ?? []).map((f) => f.trim().replace(/^["']|["']$/g, ''))[0] ?? '';
+  /* the face a family is drawn with: the page's @font-face of it nearest the weight (its file, as the page names it) */
+  const faceOf = (/** @type {string} */ family, /** @type {number} */ weight) => {
+    /** @type {{ url: string, weight: string } | null} */
+    let face = null;
+    for (const sheet of [...doc.styleSheets]) {
+      let rules;
+      try { rules = [...sheet.cssRules]; } catch { continue; }
+      for (const rule of rules) {
+        if (!(rule instanceof /** @type {any} */ (doc.defaultView).CSSFontFaceRule)) continue;
+        const css = /** @type {CSSFontFaceRule} */ (rule).style;
+        if (css.getPropertyValue('font-family').trim().replace(/^["']|["']$/g, '') !== family) continue;
+        const src = /url\(\s*(["']?)([^"')]+)\1\s*\)/.exec(css.getPropertyValue('src'))?.[2];
+        if (!src) continue;
+        const declared = css.getPropertyValue('font-weight').trim() || '400';
+        const near = (/** @type {string} */ w) => Math.abs((Number(w.split(' ')[0]) || (w === 'bold' ? 700 : 400)) - weight);
+        if (!face || near(declared) < near(face.weight)) face = { url: new URL(src, sheet.href ?? doc.baseURI).href, weight: declared };
+      }
     }
+    return face;
+  };
+  const family = familyOf(wordsCss);
+  const weight = Number(wordsCss.fontWeight) || 400;
+  const face = faceOf(family, weight);
+  /* characters in a look of their own (an override's runs, a span each): where they are in the words (as their text
+     counts them, a character each however many UTF-16 units) and how they look */
+  /** @type {TextRunLook[]} */
+  const runs = [];
+  let at = 0;
+  for (const node of [...words.childNodes]) {
+    const n = [...(node.textContent ?? '')].length;
+    if (node.nodeType === 1 && /** @type {Element} */ (node).hasAttribute('data-film-run') && n) {
+      const cs = style(/** @type {Element} */ (node));
+      if (cs.backgroundImage !== 'none' || cs.webkitTextFillColor !== cs.color || !plain(cs)) return { reason: 'characters in a look the editor\'s text has not' };
+      const w = Number(cs.fontWeight) || 400;
+      runs.push({ from: at, to: at + n, family: familyOf(cs), px: parseFloat(cs.fontSize), weight: w, italic: cs.fontStyle === 'italic', face: faceOf(familyOf(cs), w), color: cs.color });
+    }
+    at += n;
   }
   /* the host's fade is put on the element as its opacity: the fade is the export's to say (see draftText) */
   el.style.removeProperty('opacity');
@@ -156,7 +190,7 @@ export function sampleTextPage({ id, times, pageTimes }) {
   return {
     words: words.textContent ?? '', family, px: parseFloat(wordsCss.fontSize), weight, italic: wordsCss.fontStyle === 'italic', face,
     color: wordsCss.color, spacing, stroke: { px: parseFloat(wordsCss.webkitTextStrokeWidth) || 0, color: wordsCss.webkitTextStrokeColor },
-    shadow: wordsCss.textShadow, align: boxCss.textAlign, samples,
+    shadow: wordsCss.textShadow, align: boxCss.textAlign, samples, runs,
   };
 }
 
@@ -275,7 +309,8 @@ const EDITOR_FONTS = /\.(ttf|otf|ttc)$/i;
  * A line of words as jianying.mjs writes it, from what sampleTextPage read: its motion (draftText), its words, its look
  * as a caption's CSS (jianyingCaptionStyle's: its size in stage px, its edge and spacing in em), its shadow, and its font:
  * the project's file the page draws it with (`ownFont`: to go beside the draft's media), else the system's of that name.
- * The editor makes words bold itself: only when the browser did (a weight the face hasn't), not for a bold face.
+ * The editor makes words bold itself: only when the browser did (a weight the face hasn't), not for a bold face. Its
+ * characters in a look of their own (`runs`): each stretch's look, font and shadow the same way.
  * `fontFile(url)`: the project file a face's address names, or null. Null when the motion can't be the editor's.
  * @param {TextLook} look
  * @param {{ stage: { w: number, h: number }, seconds: readonly number[], length: number, fade: [number, number] | null,
@@ -284,19 +319,32 @@ const EDITOR_FONTS = /\.(ttf|otf|ttc)$/i;
 export async function jianyingText(look, { stage, seconds, length, fade, fontFile }) {
   const motion = draftText(look.samples, stage, look.px, { seconds, length, fade });
   if (!motion) return null;
-  const file = look.face ? fontFile(look.face.url) : null;
-  const own = file && EDITOR_FONTS.test(file) && existsSync(file) ? file : null;
-  const faceWeight = look.face ? Math.max(...look.face.weight.split(/\s+/).map((w) => (w === 'bold' ? 700 : Number(w) || 400))) : 0;
-  const font = own ? { name: look.family, path: own } : look.family ? await installedFontFile([look.family]) : undefined;
-  const bold = look.weight >= 600 && !(own && faceWeight >= 600);
-  const em = (/** @type {number} */ px) => String(Math.round((px / look.px) * 1e4) / 1e4);
-  /** @type {Record<string, string>} */
-  const css = {
-    'font-family': look.family, 'font-size': `${motion.size}px`, 'font-weight': bold ? '700' : '400', 'font-style': look.italic ? 'italic' : 'normal',
-    color: look.color, 'letter-spacing': em(look.spacing), 'text-align': look.align,
-    '-webkit-text-stroke-width': em(look.stroke.px), '-webkit-text-stroke-color': look.stroke.color,
+  /* a look's font: the project's file it is drawn with, else the system's of that name; the editor makes words bold
+     itself only when the browser did (a weight the face hasn't) */
+  const typeOf = async (/** @type {{ family: string, weight: number, face: TextFace | null }} */ l) => {
+    const file = l.face ? fontFile(l.face.url) : null;
+    const own = file && EDITOR_FONTS.test(file) && existsSync(file) ? file : null;
+    const faceWeight = l.face ? Math.max(...l.face.weight.split(/\s+/).map((w) => (w === 'bold' ? 700 : Number(w) || 400))) : 0;
+    const font = own ? { name: l.family, path: own } : l.family ? await installedFontFile([l.family]) : undefined;
+    return { font, own: Boolean(own), bold: l.weight >= 600 && !(own && faceWeight >= 600) };
   };
-  return { motion, words: look.words, css, ...(font ? { font } : {}), ownFont: Boolean(own), shadow: jianyingShadow(textShadowOf(look.shadow), look.px) };
+  /* of words `base` px tall: in em of them */
+  const em = (/** @type {number} */ px, base = look.px) => String(Math.round((px / base) * 1e4) / 1e4);
+  /** @param {TextLook | TextRunLook} l @param {boolean} bold */
+  const cssOf = (l, bold) => ({
+    'font-family': l.family, 'font-size': `${r6(motion.size * (l.px / look.px))}px`, 'font-weight': bold ? '700' : '400', 'font-style': l.italic ? 'italic' : 'normal',
+    color: l.color, 'letter-spacing': em(look.spacing, l.px), 'text-align': look.align,
+    '-webkit-text-stroke-width': em(look.stroke.px, l.px), '-webkit-text-stroke-color': look.stroke.color,
+  });
+  const type = await typeOf(look);
+  /** @type {Record<string, string>} */
+  const css = cssOf(look, type.bold);
+  /* each stretch in a look of its own: a style of the editor's text for those characters */
+  const runs = await Promise.all(look.runs.map(async (r) => {
+    const own = await typeOf(r);
+    return { from: r.from, to: r.to, css: cssOf(r, own.bold), ...(own.font ? { font: own.font } : {}), ownFont: own.own, shadow: jianyingShadow(textShadowOf(look.shadow), r.px) };
+  }));
+  return { motion, words: look.words, css, ...(type.font ? { font: type.font } : {}), ownFont: type.own, shadow: jianyingShadow(textShadowOf(look.shadow), look.px), runs };
 }
 
 /** `name`, or with a number before its extension when `taken` has it (`font (2).ttf`). @param {string} name @param {ReadonlySet<string>} taken */

@@ -120,10 +120,49 @@ export async function setSaved(entry: string, on: boolean): Promise<void> {
   }
 }
 
+/*
+ * An entry's comments as last read, kept so its page shows them at once when it opens again (and reads them anew), and
+ * so a post the pointer rests on is read ahead as its words are (lib/community-tutorials). One read at a time each.
+ */
+type CommentsRead = { comments: CommunityComment[]; count: number };
+const commentsKept = new Map<string, CommentsRead & { at: number }>();
+const commentsAsked = new Map<string, Promise<CommentsRead>>();
+const COMMENTS_KEPT = 60;
+function readComments(entry: string): Promise<CommentsRead> {
+  const asking = commentsAsked.get(entry);
+  if (asking) return asking;
+  const read: Promise<CommentsRead> = call<CommentsRead>(`comments?id=${encodeURIComponent(entry)}`).then((r) => {
+    /* an older read answering after a newer one began is not kept */
+    if (commentsAsked.get(entry) !== read) return r;
+    commentsKept.delete(entry);
+    commentsKept.set(entry, { ...r, at: Date.now() });
+    for (const old of commentsKept.keys()) { if (commentsKept.size <= COMMENTS_KEPT) break; commentsKept.delete(old); }
+    /* the count on its cards and pills as the comments say */
+    const had = store.counts[entry];
+    if ((had?.comments ?? 0) !== r.count) { store.counts = { ...store.counts, [entry]: { ...had, likes: had?.likes ?? 0, comments: r.count } }; changed(); }
+    return r;
+  });
+  commentsAsked.set(entry, read);
+  const done = () => { if (commentsAsked.get(entry) === read) commentsAsked.delete(entry); };
+  read.then(done, done);
+  return read;
+}
+
 export const commentsApi = {
-  list: (entry: string) => call<{ comments: CommunityComment[]; count: number }>(`comments?id=${encodeURIComponent(entry)}`),
+  /** an entry's comments, read now (joining a read of them under way, unless something was said or taken back since) */
+  list: (entry: string) => readComments(entry),
+  /** its comments as last read here, to show while they are read anew (none yet: null) */
+  kept: (entry: string): CommentsRead | null => commentsKept.get(entry) ?? null,
+  /** read ahead, the pointer resting on its card: unless they were read in the last half minute */
+  readAhead: (entry: string) => {
+    const had = commentsKept.get(entry);
+    if (had && Date.now() - had.at < 30_000) return;
+    void readComments(entry).catch(() => {});
+  },
   add: async (entry: string, body: string, parent?: string, pictures: string[] = []) => {
     const r = await call<{ comment: CommunityComment }>('comments', 'POST', { id: entry, body, ...(parent ? { parent } : {}), ...(pictures.length ? { pictures } : {}) });
+    /* a read begun before it lacks it: the next one starts anew */
+    commentsAsked.delete(entry);
     store.counts = { ...store.counts, [entry]: { likes: store.counts[entry]?.likes ?? 0, comments: (store.counts[entry]?.comments ?? 0) + 1 } };
     changed();
     return r.comment;
@@ -141,6 +180,7 @@ export const commentsApi = {
   like: (comment: string, on: boolean) => call<{ liked: boolean; likes: number }>(`comment-likes?comment=${encodeURIComponent(comment)}`, on ? 'PUT' : 'DELETE'),
   remove: async (entry: string, comment: string) => {
     await call(`comments/${encodeURIComponent(comment)}`, 'DELETE');
+    commentsAsked.delete(entry);
     store.counts = { ...store.counts, [entry]: { likes: store.counts[entry]?.likes ?? 0, comments: Math.max(0, (store.counts[entry]?.comments ?? 1) - 1) } };
     changed();
   },

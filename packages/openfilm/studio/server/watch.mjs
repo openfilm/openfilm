@@ -8,6 +8,7 @@
  * watched.
  */
 import { readdirSync, statSync, watch } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /* a dot folder is a tool's (Studio's own .openfilm, .git…, a compound clip's film's own too, in parts/), and what builds
@@ -19,6 +20,14 @@ const SETTLE_MS = 120;
 const GONE_RECHECK_MS = 400;
 /** A native watcher can miss an edit, a replacement, or the loss of its root. */
 const PRESENCE_MS = 1000;
+/**
+ * How often the project's files are read again for a change the native watcher did not report, and how many at most.
+ * Windows' watcher drops events now and then (its buffer full, a program that writes in its own way): a page an agent
+ * outside the app rewrote stayed as it was in the preview (people, 2026-12-02: the preview now and then did not update). A
+ * read that takes long (a slow disk, a huge folder) waits that much longer before the next.
+ */
+const SCAN_MS = 2000;
+const SCAN_MAX = 4000;
 
 /* Studio's own half-written files (a file written whole through a random-named sibling, atomic.mjs; an import
    streaming in, files.mjs): only the result is a change */
@@ -60,12 +69,38 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
  */
 
 /**
+ * The project's files as they are, each its size and time, by folder-relative path: what the watch watches (not dot
+ * folders, dependencies or builds), eight folders deep, `max` files at most.
+ * @param {string} root @param {number} [max] @returns {Promise<Map<string, string>>}
+ */
+export async function fileStamps(root, max = SCAN_MAX) {
+  /** @type {Map<string, string>} */
+  const stamps = new Map();
+  const walk = async (/** @type {string} */ rel, /** @type {number} */ depth) => {
+    let entries;
+    try { entries = await readdir(rel ? join(root, rel) : root, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (stamps.size >= max) return;
+      const path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (IGNORED.test(path) || WRITING.test(path)) continue;
+      if (entry.isDirectory()) { if (depth < 8) await walk(path, depth + 1); continue; }
+      if (!entry.isFile()) continue;
+      const info = await stat(join(root, path)).catch(() => null);
+      if (info) stamps.set(path, `${info.size}:${info.mtimeMs}`);
+    }
+  };
+  await walk('', 0);
+  return stamps;
+}
+
+/**
  * Watch `root`; `send` gets each change once it settles. `follows`: the files plugins follow on their own (Follow).
  * Returns `close`.
  * @param {string} root @param {(event: FolderEvent) => void} send
- * @param {{ watch?: typeof watchTree, follows?: readonly Follow[] }} [options]
+ * `scanMs`: how often the files are read again for what the native watcher missed (fileStamps).
+ * @param {{ watch?: typeof watchTree, follows?: readonly Follow[], scanMs?: number }} [options]
  */
-export function watchFolder(root, send, { watch: watchFiles = watchTree, follows = [] } = {}) {
+export function watchFolder(root, send, { watch: watchFiles = watchTree, follows = [], scanMs = SCAN_MS } = {}) {
   let pendingFiles = false;
   /** @type {Set<string> | null} null: some change could not say which file */
   let paths = new Set();
@@ -148,8 +183,13 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
   };
   const schedule = () => { if (!timer && !checking && !closed && !gone) timer = setTimeout(flush, SETTLE_MS); };
 
+  /* what the native watcher reported since the last read of the files (`heardAll`: a change it could not name), so a
+     read reports only what it missed */
+  let heard = new Set();
+  let heardAll = false;
   const close = watchFiles(root, (name) => {
     if (closed || gone) return;
+    if (name) heard.add(name); else heardAll = true;
     if (!name) { pendingFiles = true; for (const f of followed) f.pending = true; paths = null; }
     else {
       const rel = name;
@@ -175,7 +215,35 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
     } catch { for (const f of followed) f.checkedStamp = null; }
   }, PRESENCE_MS);
   presence.unref();
-  return () => { closed = true; clearInterval(presence); if (timer) clearTimeout(timer); close(); };
+  /* The files read again for what the native watcher missed: a file whose size or time changed, one that came or went,
+     and which it did not report, is a change as if it had (a file followed is presence's to check) */
+  /** @type {Map<string, string> | null} */
+  let stamps = null;
+  let scanTimer = /** @type {NodeJS.Timeout | null} */ (null);
+  const scan = async () => {
+    scanTimer = null;
+    if (closed || gone) return;
+    const started = Date.now();
+    /* what was reported before this read; what is reported while it reads is kept for the next */
+    const known = heard, knownAll = heardAll;
+    heard = new Set();
+    heardAll = false;
+    const now = await fileStamps(root).catch(() => null);
+    if (closed || gone) return;
+    if (now && stamps) {
+      const missed = [];
+      for (const [path, stamp] of now) if (stamps.get(path) !== stamp) missed.push(path);
+      for (const path of stamps.keys()) if (!now.has(path)) missed.push(path);
+      const own = new Set(follows.map((f) => f.file));
+      const unheard = knownAll || heardAll ? [] : missed.filter((path) => !known.has(path) && !heard.has(path) && !own.has(path));
+      if (unheard.length) { pendingFiles = true; for (const path of unheard) paths?.add(path); schedule(); }
+    }
+    if (now) stamps = now;
+    scanTimer = setTimeout(() => void scan(), Math.max(scanMs, (Date.now() - started) * 10));
+    scanTimer.unref();
+  };
+  void scan();
+  return () => { closed = true; clearInterval(presence); if (timer) clearTimeout(timer); if (scanTimer) clearTimeout(scanTimer); close(); };
 }
 
 /**

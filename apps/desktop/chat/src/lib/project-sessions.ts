@@ -24,6 +24,8 @@ export interface ProjectSessionItem {
   skillsGiven?: SkillsGiven;
   /** OpenFilm's skills its agent had at its last message (lib/plugin-switches): what is turned on or off since is told. */
   openfilmSkills?: string[];
+  /** The part of the project Studio showed at its last message ('' the project's own; lib/shown-part): another is told. */
+  studioShown?: string;
   /** Kept on top of the history. */
   pinned?: boolean;
   /** Out of the history's list, under Archived at its foot; still opened from there. */

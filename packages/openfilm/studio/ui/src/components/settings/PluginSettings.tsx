@@ -2,12 +2,14 @@
  * A plugin's own settings, in a window of their own, opened from its button at the top bar's right (or by the plugin,
  * openfilm/studio `openPluginSettings`): what it gives Settings (studio/parts `settings`), what each library it builds
  * on gives for it (the film's playback, on Cut's), then its keys (its manifest's `shortcuts`). Nothing of OpenFilm's
- * own Settings is here, and none of this is there.
+ * own Settings is here, and none of this is there: the foot of its side goes to them, for a person who came here
+ * looking for storage, agents or models.
  */
 import React from 'react';
-import { Keyboard, Settings2, SquareTerminal } from 'lucide-react';
+import { ChevronRight, Keyboard, Settings2, SquareTerminal } from 'lucide-react';
 import { phrasesUnder, useLanguage, useT } from '@/i18n';
 import { useKeyTable } from '@/lib/keymap-store';
+import { openSettings } from '@/studio';
 import type { Plugin } from '@/lib/plugins';
 import { usePartsBy } from '@/studio/parts';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
@@ -71,6 +73,12 @@ export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onCl
           );
         })}
         {found.length === 0 ? <p role="status" className="px-2.5 pt-4 text-[14px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
+        <div className="mt-auto px-2.5 pt-6 text-[13px] text-[var(--text-faint)]">
+          <button type="button" data-openfilm-settings="" onClick={() => { onClose(); openSettings('general'); }}
+            className="inline-flex items-center gap-0.5 rounded-[4px] transition hover:text-[var(--text)]">
+            {t('pluginSettings.openfilm')}<ChevronRight size={14} aria-hidden />
+          </button>
+        </div>
       </>
     ) : undefined}>
       <LargeDialogPage pageKey={`${plugin.id}:${active?.id}`} title={sidebar ? active && t(active.label) : title}>

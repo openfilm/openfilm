@@ -129,6 +129,9 @@
   const EDITOR_ATTR = 'data-openfilm-text-editor';
   /** A part of an element's words the film animates on its own (an override's split, plugins/film/lib/overrides.mjs). */
   const PART_ATTR = 'data-film-part';
+  /** Characters of a line in a look of their own (an override's runs, overrides.mjs): still the line's words, no layer. */
+  const RUN_ATTR = 'data-film-run';
+  const ownPart = (node) => node.hasAttribute(PART_ATTR) || node.hasAttribute(RUN_ATTR);
   const LIMIT = 1500;
   /** At most this many custom properties, and as many words, as a page's template controls. */
   const CONTROLS = 40;
@@ -154,7 +157,7 @@
     if (!doc.body) return out;
     for (const el of doc.body.querySelectorAll('*')) {
       if (out.length >= LIMIT) break;
-      if (SKIP.has(el.localName.toLowerCase()) || el.hasAttribute(EDITOR_ATTR) || el.closest(`[${EDITOR_ATTR}]`) || drawnCopy(el)) continue;
+      if (SKIP.has(el.localName.toLowerCase()) || el.hasAttribute(EDITOR_ATTR) || el.closest(`[${EDITOR_ATTR}]`) || el.closest(`[${RUN_ATTR}]`) || drawnCopy(el)) continue;
       out.push(el);
     }
     return out;
@@ -177,8 +180,9 @@
       if (node.nodeType === 3) { out += node.nodeValue ?? ''; return; }
       if (node.nodeType !== 1) return;
       if (node.localName === 'br') { out += '\n'; return; }
-      /* a part the film split its words into (plugins/film/lib/overrides.mjs): still those words */
-      if (node.hasAttribute(PART_ATTR)) { out += node.textContent ?? ''; return; }
+      /* a part the film split its words into, or characters in a look of their own (plugins/film/lib/overrides.mjs):
+         still those words */
+      if (ownPart(node)) { out += node.textContent ?? ''; return; }
       const display = css(node).display;
       if (!display.startsWith('inline') && display !== 'contents' && out && !out.endsWith('\n')) out += '\n';
       out += stageText(node);
@@ -186,13 +190,13 @@
     return collapse(out);
   };
   /** An element's own words: all of them, or, when it holds inline parts (`<em>`, `<br>`…), those written in it. */
-  const ownWords = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && n.hasAttribute(PART_ATTR)))
+  const ownWords = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && ownPart(n)))
     .map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
   /* an icon beside the words (a badge's ✓, a button's arrow) does not stop them being the element's text: its own
      words are typed in place, and the icon stays (a text override changes the element's own words only) */
   const ICON = new Set(['svg', 'img']);
   /** Words alone, or lines between <br>s: a `text` override changes all of them, a <br> at each line break. */
-  const onlyBreaks = (el) => [...el.children].every((ch) => ch.localName === 'br' || ch.hasAttribute(PART_ATTR));
+  const onlyBreaks = (el) => [...el.children].every((ch) => ch.localName === 'br' || ownPart(ch));
   /* words of its own beside blocks of their own (a title with its subtitle written inside it) are its text too: the
      blocks are layers of their own, and a text override changes its own words only */
   const textOf = (el) => (onlyBreaks(el) ? stageText(el) : ownWords(el));
@@ -798,6 +802,7 @@
         o.style = style;
       }
       if ('text' in patch) { if (patch.text == null) delete o.text; else o.text = patch.text; }
+      if ('runs' in patch) { if (patch.runs == null) delete o.runs; else o.runs = patch.runs; }
     }
     editor()?.preview(c.id, list);
   };

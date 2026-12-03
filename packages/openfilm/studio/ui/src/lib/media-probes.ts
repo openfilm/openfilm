@@ -4,7 +4,8 @@ import { clipKind } from '../../../../src/media-kind.mjs';
 /** Probe media the film uses even outside the media pane's assets/ tree. */
 export function mediaProbeTargets(listing: Listing | null, sources: readonly string[], changed: number) {
   const wanted = new Map<string, { path: string; page: boolean; version: number }>();
-  for (const f of [...(listing?.files ?? []), ...(listing?.pages ?? []).map((p) => ({ ...p, kind: 'page' }))]) {
+  /* the project's other files too (outside assets/): a picture or a video there goes on the timeline with its length */
+  for (const f of [...(listing?.files ?? []), ...(listing?.pages ?? []).map((p) => ({ ...p, kind: 'page' })), ...(listing?.others ?? [])]) {
     if (['video', 'image', 'audio', 'page'].includes(f.kind)) wanted.set(f.path, { path: f.path, page: f.kind === 'page', version: f.mtime });
   }
   for (const src of sources) {

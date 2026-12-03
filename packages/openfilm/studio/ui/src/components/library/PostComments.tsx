@@ -15,7 +15,8 @@ import { ChevronDown, Ellipsis, Flag, Heart, Languages, Loader2, MessageCircle, 
 import { translateLines, TranslateError } from '@/lib/community-tutorials';
 import { createPortal } from 'react-dom';
 import { useLanguage, useT } from '@/i18n';
-import { commentsApi, type CommunityComment } from '@/lib/community-social';
+import { languageName, useTranslateTo } from '@/lib/translate-to';
+import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
 import { refreshOwnProfile, useOwnProfileSeen } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
@@ -65,6 +66,7 @@ function Thread(p: ThreadProps) {
   const { comment: c, depth } = p;
   const t = useT();
   const language = useLanguage();
+  const { target: translateTo } = useTranslateTo();
   const [replying, setReplying] = React.useState(false);
   const [all, setAll] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
@@ -111,7 +113,7 @@ function Thread(p: ThreadProps) {
       <div className={styles.content}>
         {c.removed ? <p className={styles.removedBody}>{t('social.removed')}</p> : (
           <>
-            {c.body ? <div className={styles.body}><ArticleBody blocks={parseDoc(shownText ?? c.body).blocks} /></div> : null}
+            {c.body ? <div className={styles.body}><ArticleBody blocks={parseDoc(shownText ?? c.body, { lines: true }).blocks} /></div> : null}
             {said?.busy ? <p className={styles.translatedLine}><Loader2 size={12} className={styles.spin} aria-hidden />{t('articles.translatingComment')}</p>
               : said?.text ? (
                 <p className={styles.translatedLine}><Languages size={12} aria-hidden />{said.original ? null : t('articles.translatedBy')}
@@ -152,7 +154,7 @@ function Thread(p: ThreadProps) {
       ) : null}
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
-          ...(c.body && !said?.text ? [{ id: 'translate', label: t('articles.translateComment'), icon: <Languages size={16} aria-hidden />, onSelect: () => p.onTranslate(c) }] : []),
+          ...(c.body && !said?.text ? [{ id: 'translate', label: t('articles.translateTo').replace('{lang}', languageName(translateTo, language)), icon: <Languages size={16} aria-hidden />, onSelect: () => p.onTranslate(c) }] : []),
           mine ? { id: 'delete', label: t('social.delete'), icon: <Trash2 size={16} aria-hidden />, danger: true, onSelect: () => p.onRemove(c.id) }
             : { id: 'report', label: t('social.report'), icon: <Flag size={16} aria-hidden />, onSelect: () => { if (requireAccount('report', () => setReporting(true))) setReporting(true); } },
         ]} />
@@ -171,8 +173,10 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
   React.useEffect(() => { void refreshOwnProfile(); }, []);
   const me = seen?.profile?.name ?? null;
   const locked = !(seen?.signedIn && me);
-  const [list, setList] = React.useState<CommunityComment[] | null>(null);
-  const [count, setCount] = React.useState(0);
+  /* its comments as last read here, shown at once while they are read anew; how many the cards say it has, till then */
+  const [list, setList] = React.useState<CommunityComment[] | null>(() => commentsApi.kept(entry)?.comments ?? null);
+  const [count, setCount] = React.useState(() => commentsApi.kept(entry)?.count ?? 0);
+  const expected = useSocial().counts[entry]?.comments;
   const [liked, setLiked] = React.useState<Set<string>>(new Set());
   /* likes changed here, ahead of the next read */
   const [own, setOwn] = React.useState<Record<string, number>>({});
@@ -183,14 +187,17 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
   const [error, setError] = React.useState<string | null>(null);
   /* a comment's picture shown large over the page */
   const [viewing, setViewing] = React.useState<string | null>(null);
-  /* comments translated on asking, by the person's own agent (Settings › Services › Translate) */
-  const language = useLanguage();
+  /* comments translated on asking, by the person's own agent (Settings › Services › Translate), into their own
+     language (Translate to) */
+  const { target: translateTo } = useTranslateTo();
   const [translations, setTranslations] = React.useState<Record<string, { text?: string; busy?: boolean; original?: boolean }>>({});
+  /* another language chosen: what was put in the one before is not shown as this one's */
+  React.useEffect(() => { setTranslations({}); }, [translateTo]);
   const translate = (c: CommunityComment, original?: boolean) => {
     const had = translations[c.id];
     if (had?.text) { setTranslations((now) => ({ ...now, [c.id]: { ...had, original: Boolean(original) } })); return; }
     setTranslations((now) => ({ ...now, [c.id]: { busy: true } }));
-    void translateLines([c.body], language).then(
+    void translateLines([c.body], translateTo).then(
       ([text]) => setTranslations((now) => ({ ...now, [c.id]: { text: text ?? c.body } })),
       (e: unknown) => {
         setTranslations((now) => { const next = { ...now }; delete next[c.id]; return next; });
@@ -204,7 +211,13 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [viewing]);
-  const read = React.useCallback(() => commentsApi.list(entry).then((r) => { setList(r.comments); setCount(r.count); setOwn({}); }, () => setList([])), [entry]);
+  /* the latest read only: one answering after a newer one began (said something meanwhile) is dropped */
+  const asked = React.useRef(0);
+  const read = React.useCallback(() => {
+    const n = ++asked.current;
+    return commentsApi.list(entry).then((r) => { if (n !== asked.current) return; setList(r.comments); setCount(r.count); setOwn({}); },
+      () => { if (n === asked.current) setList((now) => now ?? []); });
+  }, [entry]);
   React.useEffect(() => { void read(); }, [read]);
   React.useEffect(() => { if (me) void commentsApi.liked(entry).then((ids) => setLiked(new Set(ids))); else setLiked(new Set()); }, [entry, me]);
   const likes = React.useCallback((c: CommunityComment) => own[c.id] ?? c.likes ?? 0, [own]);
@@ -240,9 +253,14 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: r.left, y: r.bottom + 4 }); }}>
           {t('postComments.sortBy')}<b>{t(`postComments.sort_${sort}`)}</b><ChevronDown size={14} aria-hidden />
         </button>
-        <span className={styles.count}>{t('articles.comments').replace('{n}', count.toLocaleString())}</span>
+        {list || expected !== undefined ? <span className={styles.count}>{t('articles.comments').replace('{n}', (list ? count : expected ?? 0).toLocaleString())}</span> : null}
       </div>
-      {shown === null ? null : shown.length ? (
+      {/* still being read: as many rows as the cards say it has (three at most), or none said at once when they say none */}
+      {shown === null && expected !== 0 ? (
+        <div className={styles.waiting} role="status" aria-busy="true" aria-label={t('postComments.loading')} data-comments-loading="">
+          {Array.from({ length: Math.min(3, Math.max(1, expected ?? 2)) }, (_, i) => <div key={i}><i /><span /><span /></div>)}
+        </div>
+      ) : shown?.length ? (
         <div className={styles.threads}>
           {shown.map((c) => (
             <Thread key={c.id} comment={c} depth={0} entry={entry} op={op} me={me} locked={locked} liked={liked} likes={likes}

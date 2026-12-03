@@ -52,6 +52,11 @@ export interface PropsHost {
    */
   fits?: boolean;
   settle?: () => void;
+  /**
+   * A line of words: all of its overrides shown as `next` would make them (its box refitted to its words), nothing
+   * written; null takes them back. Where a host has it, some characters can be styled apart (TextInspector).
+   */
+  previewOverrides?: (next: readonly unknown[] | null) => void;
   /** Play the part of the clip a motion is in (its way in, its loop, its way out), so a change to it is seen. */
   playMotion?: (slot: 'in' | 'loop' | 'out') => void;
 }

@@ -38,7 +38,7 @@ export function roundOf(clipPath: string | undefined): number | undefined {
 /* ── ratios ── */
 
 /** The crop bar's ratios: Free leaves the rect as it is drawn, Original is the picture's own. */
-export const CROP_ASPECTS = ['free', 'original', '16:9', '9:16', '1:1', '4:3'] as const;
+export const CROP_ASPECTS = ['free', 'original', '16:9', '9:16', '1:1', '4:3', '3:4'] as const;
 export type CropAspect = (typeof CROP_ASPECTS)[number];
 
 /** Width over height for a ratio (`own`: the picture's own size); null for Free. */

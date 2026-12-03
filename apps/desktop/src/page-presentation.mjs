@@ -95,7 +95,10 @@ export async function preparePage(contents, url, { loadTimeoutMs = 15_000, waitF
   if (waitForPaint) await paintPage(contents, frameOptions);
 }
 
-/** Wait for the editor's DOM and a refreshed compositor frame, for new documents and resumed native views alike. */
+/**
+ * Wait for the editor's DOM and a refreshed compositor frame, for new documents and resumed native views alike. True
+ * when the compositor gave its frame in time (or cannot be asked), false when it did not.
+ */
 export async function paintPage(contents, { paintTimeoutMs = 500, readySelector = null, readyTimeoutMs = 15_000 } = {}) {
   let timer;
   const timeout = readySelector ? readyTimeoutMs : paintTimeoutMs;
@@ -110,15 +113,37 @@ export async function paintPage(contents, { paintTimeoutMs = 500, readySelector 
   if (contents.isDestroyed()) throw new Error('Page closed while painting');
   // requestAnimationFrame runs before paint. A tiny capture also waits for Chromium's submitted surface, without
   // retaining a full-window bitmap or showing the destination over the outgoing page.
+  let captured = true;
   if (contents.capturePage) {
     try {
-      await Promise.race([
-        contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }),
-        new Promise(resolve => { timer = setTimeout(resolve, paintTimeoutMs); }),
+      captured = await Promise.race([
+        contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }).then(() => true),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), paintTimeoutMs); }),
       ]);
     } finally { clearTimeout(timer); }
     if (contents.isDestroyed()) throw new Error('Page closed while capturing its frame');
   }
+  return captured;
+}
+
+/**
+ * A page just raised shows a picture. One whose compositor gives no frame, a hidden view's surface lost while the
+ * computer was short of memory (Windows raises a loaded tab at once: PIC, 2026-12-02, a black window that answered
+ * nothing until the app was restarted), is asked to draw again, then loaded anew; each said in the log. `visible`:
+ * whether the page is still the one shown in a window in front (a window covered or minimized draws nothing, rightly).
+ * Says what was done: 'painted', 'redrawn', 'reloaded', or 'left' (no longer shown, nothing done).
+ */
+export async function keepPainted(contents, { visible = () => true, firstMs = 2_000, againMs = 4_000, log = () => {} } = {}) {
+  const frame = (ms) => (contents.isDestroyed() ? Promise.resolve(true) : paintPage(contents, { paintTimeoutMs: ms }).catch(() => true));
+  if (await frame(firstMs)) return 'painted';
+  if (!visible() || contents.isDestroyed()) return 'left';
+  log('page: raised without a frame; asked to draw again\n');
+  contents.invalidate?.();
+  if (await frame(againMs)) return 'redrawn';
+  if (!visible() || contents.isDestroyed()) return 'left';
+  log('page: still no frame; loaded again\n');
+  contents.reload();
+  return 'reloaded';
 }
 
 /** Runs inside the loaded page. A hidden/throttled renderer may not produce animation frames. */

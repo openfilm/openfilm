@@ -106,8 +106,13 @@
   /* a drag's frame drawn with a page left out (the timeline's watch says 'partial') */
   const partialFrame = Symbol('partial frame');
   /* a load of the film behind the one shown: the editor swaps it in at its first picture, so that picture is waited
-     for whole (its videos' files loaded, sought there), up to this long; let go sooner, it swapped in black */
-  const BEHIND_WAIT_MS = 20_000;
+     for whole (its videos' files loaded, sought there), up to this long; let go sooner, it swapped in black. Longer
+     than the film's own waits (lib/timeline.mjs: a page's pictures and fonts PAGE_LOAD_MS, a video's file LOAD_MS, 30 s
+     each), so one of them that never comes is the film's to settle: a page drawn without it, a video named in its
+     error. At 20 s a page whose font or picture never loaded (a web font blocked where the person is) failed the
+     film's update first, "The new film did not draw its first frame in time.", and Export was refused for it (people,
+     2026-12-02) */
+  const BEHIND_WAIT_MS = 35_000;
   let drawing = false;
   let next = null;
   let currentSeek = null;

@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { nodeProgram } from 'openfilm/node-program';
+import { outerProject } from 'openfilm/kernel/project-folder';
 import { UsageError } from './shared.mjs';
 
 const FFMPEG_HELP = 'macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg';
@@ -38,12 +39,14 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
   const { lookProject } = await import('./plugin-look.mjs');
   const project = lookProject(args, cwd);
   if (!project) return { ok: false, usage: true, lines: [`${run} ${cmd}: ${resolve(cwd)} is not in a project; \`${run} open\` makes one and shows it in Studio`] };
-  /* a project Studio has never shown (copied, cloned, forked): shown now, so the person watches from the start */
-  if (!existsSync(join(project, '.openfilm', 'opened'))) {
+  /* a project Studio has never shown (copied, cloned, forked): shown now, so the person watches from the start. A
+     timeline of one (an agent's, `timelines/<name>/`) is shown with the project it is part of, its tab there */
+  const whole = outerProject(project);
+  if (!existsSync(join(whole, '.openfilm', 'opened'))) {
     try {
       const { openInStudio } = await import('openfilm/plugin-command');
       const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
-      const shown = await openInStudio(project, { fallback, now: false, say });
+      const shown = await openInStudio(whole, { fallback, now: false, say });
       if (shown.project) { mkdirSync(join(shown.project.path, '.openfilm'), { recursive: true }); writeFileSync(join(shown.project.path, '.openfilm', 'opened'), ''); }
       say(`Studio   ${shown.url}`);
     } catch (e) { say(`${run} ${cmd}: carrying on without Studio (${/** @type {Error} */ (e).message})`); }

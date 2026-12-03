@@ -7,7 +7,7 @@
  * marks go), and `,` inserts it at the film's playhead, `.` overwrites there (lib/media-place).
  */
 import React from 'react';
-import { Expand } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, BetweenVerticalStart, Expand, Replace } from 'lucide-react';
 import {
   anchorTime, cuePlain, exactRate, formatTimecode, readVtt, snapToFrame, STILL_DROP_MS, useTimecodeFps,
   voiceTranscriptText, type Anchor,
@@ -33,9 +33,13 @@ function rangeOf(marks: Marks, duration: number): SourceRange | null {
   return outSec > inSec ? { inMs: Math.round(inSec * 1000), outMs: Math.round(outSec * 1000) } : null;
 }
 
+/** What the source's keys and its bar's buttons do. */
+type SourceAction = 'mark-in' | 'mark-out' | 'clear-range' | 'insert-source' | 'overwrite-source';
+
 /**
  * The source's keys while it is up (before the editor's own: these are the source monitor's): I / O mark, X lets the
- * marks go, `,` / `.` put the part marked on the film (by default; lib/keymap). Not while typing.
+ * marks go, `,` / `.` put the part marked on the film (by default; lib/keymap). Not while typing. `act` does the same
+ * for its bar's buttons; it says whether it did anything.
  */
 function useSourceKeys(path: string, time: number, duration: number, onPlace: SourcePreviewProps['onPlace']) {
   const [marks, setMarksState] = React.useState<Marks>(() => marksByPath.get(path) ?? { in: null, out: null });
@@ -43,32 +47,29 @@ function useSourceKeys(path: string, time: number, duration: number, onPlace: So
   const setMarks = React.useCallback((next: Marks) => { marksByPath.set(path, next); setMarksState(next); }, [path]);
   const now = React.useRef({ time, duration, marks });
   now.current = { time, duration, marks };
+  const act = React.useCallback((action: string | null): boolean => {
+    const { time: at, duration: dur, marks: m } = now.current;
+    /* on the file's own frame grid, as the film's marks are on the film's */
+    const sec = Math.min(dur, snapToFrame(at * 1000) / 1000);
+    if (action === 'mark-in') setMarks({ in: sec, out: m.out != null && m.out > sec ? m.out : null });
+    else if (action === 'mark-out') setMarks({ in: m.in != null && m.in < sec ? m.in : null, out: sec });
+    else if (action === 'clear-range') setMarks({ in: null, out: null });
+    else if ((action === 'insert-source' || action === 'overwrite-source') && onPlace) onPlace(action === 'insert-source' ? 'insert' : 'overwrite', rangeOf(m, dur));
+    else return false;
+    return true;
+  }, [onPlace, setMarks]);
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target) || e.defaultPrevented) return;
       if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
-      const { time: at, duration: dur, marks: m } = now.current;
-      const action = keyAction(e);
-      /* on the file's own frame grid, as the film's marks are on the film's */
-      const sec = Math.min(dur, snapToFrame(at * 1000) / 1000);
-      let next: Marks | null = null;
-      if (action === 'mark-in') next = { in: sec, out: m.out != null && m.out > sec ? m.out : null };
-      else if (action === 'mark-out') next = { in: m.in != null && m.in < sec ? m.in : null, out: sec };
-      else if (action === 'clear-range') next = { in: null, out: null };
-      else if ((action === 'insert-source' || action === 'overwrite-source') && onPlace) {
-        e.preventDefault();
-        e.stopPropagation();
-        onPlace(action === 'insert-source' ? 'insert' : 'overwrite', rangeOf(m, dur));
-        return;
-      } else return;
+      if (!act(keyAction(e))) return;
       e.preventDefault();
       e.stopPropagation();
-      setMarks(next);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onPlace, setMarks]);
-  return marks;
+  }, [act]);
+  return { marks, act };
 }
 
 /**
@@ -120,15 +121,36 @@ function Scrubber({ time, duration, onSeek, label, marks }: { time: number; dura
 }
 
 /** The source's own transport: its scrub line, then the bar the film's viewer has (time, play, and its name). */
-function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks, onFullscreen }: {
+function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks, onAct, canPlace = false, onFullscreen }: {
   time: number; duration: number; playing: boolean; onToggle: () => void; onSeek: (sec: number) => void; disabled?: boolean;
   marks?: Marks;
+  /** its buttons (a source monitor's): mark in and out, then insert or overwrite at the film's playhead */
+  onAct?: (action: SourceAction) => boolean;
+  canPlace?: boolean;
   onFullscreen: () => void;
 }) {
   const t = useT();
   const marked = marks && (marks.in != null || marks.out != null)
     ? `${formatTimecode((marks.in ?? 0) * 1000)} – ${formatTimecode((marks.out ?? duration) * 1000)}`
     : null;
+  /* the keys did it all, and people did not find them (2026-12-02: how to put a marked part of a file on the timeline):
+     the same, pressed, with their keys in their tips */
+  const button = (action: SourceAction, label: string, icon: React.ReactNode) => (
+    <Tooltip key={action} label={label} action={action}>
+      <button type="button" aria-label={label} data-source-action={action} disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => onAct?.(action)} className={PANE_BTN}>{icon}</button>
+    </Tooltip>
+  );
+  const actions = onAct && !disabled ? (
+    <span className="flex shrink-0 items-center gap-0.5" role="group" aria-label={t('plugin.cut.media.sourceMarksHint')}>
+      {button('mark-in', t('plugin.cut.media.markIn'), <ArrowRightToLine size={PANE_ICON} />)}
+      {button('mark-out', t('plugin.cut.media.markOut'), <ArrowLeftToLine size={PANE_ICON} />)}
+      {canPlace ? <>
+        {button('insert-source', t('plugin.cut.media.insertSource'), <BetweenVerticalStart size={PANE_ICON} />)}
+        {button('overwrite-source', t('plugin.cut.media.overwriteSource'), <Replace size={PANE_ICON} />)}
+      </> : null}
+    </span>
+  ) : null;
   return (
     <div className="shrink-0 pt-1">
       <Scrubber time={time} duration={disabled ? 0 : duration} onSeek={onSeek} label={t('plugin.cut.media.scrub')} marks={marks} />
@@ -138,8 +160,11 @@ function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks,
         playing={playing}
         onPlayPause={onToggle}
         onFullscreen={onFullscreen}
-        /* the part marked with I and O, while there is one (`,` and `.` put it on the film) */
-        extra={marked ? <span data-source-range="" className="min-w-0 truncate text-[11px] tabular-nums text-[var(--accent)]">{marked}</span> : undefined}
+        /* the part marked with I and O, while there is one, and the buttons that mark it and put it on the film */
+        extra={marked || actions ? <span className="flex min-w-0 items-center gap-2">
+          {actions}
+          {marked ? <span data-source-range="" className="min-w-0 truncate text-[11px] tabular-nums text-[var(--accent)]">{marked}</span> : null}
+        </span> : undefined}
       />
     </div>
   );
@@ -223,7 +248,7 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
 
   React.useEffect(() => { setPlaying(false); setTime(0); setFailed(false); setDuration((file.durationMs ?? 0) / 1000); }, [file.path, file.durationMs]);
   /* a still has no part to mark: `,` and `.` put it whole */
-  const marks = useSourceKeys(file.path, timed ? time : 0, timed ? duration : 0, onPlace);
+  const { marks, act } = useSourceKeys(file.path, timed ? time : 0, timed ? duration : 0, onPlace);
 
   const toggle = React.useCallback(() => {
     const media = mediaRef.current;
@@ -333,6 +358,8 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
           onToggle={toggle}
           onSeek={(v) => { const m = mediaRef.current; if (m) m.currentTime = v; setTime(v); }}
           marks={marks}
+          onAct={act}
+          canPlace={Boolean(onPlace)}
           onFullscreen={() => toggleFullscreen(rootRef.current)}
         />
       ) : (
@@ -447,7 +474,7 @@ function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: S
   const duration = size ? size.duration || STILL_DROP_MS / 1000 : 0;
   /* a page without a duration has no part to mark: it goes with the length a drop gives it */
   const timedPage = Boolean(size?.duration);
-  const marks = useSourceKeys(file.path, timedPage ? time : 0, timedPage ? duration : 0, onPlace);
+  const { marks, act } = useSourceKeys(file.path, timedPage ? time : 0, timedPage ? duration : 0, onPlace);
   const play = React.useCallback(() => {
     if (!size) return;
     const from = time >= duration - 0.05 ? 0 : time;
@@ -540,6 +567,8 @@ function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: S
         onSeek={still}
         disabled={!size}
         marks={marks}
+        {...(timedPage ? { onAct: act } : {})}
+        canPlace={Boolean(onPlace)}
         onFullscreen={() => toggleFullscreen(rootRef.current)}
       />
     </div>

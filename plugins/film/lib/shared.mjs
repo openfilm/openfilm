@@ -8,7 +8,7 @@ import { fileOf } from 'openfilm/kernel/media-links';
 
 /* where an address the film asks for lives on disk (media-links.mjs), as what reads a film imports it from here */
 export { fileOf };
-import { projectAround } from 'openfilm/kernel/project-folder';
+import { outerProject, projectAround } from 'openfilm/kernel/project-folder';
 import { Bus, RATE, clipChain } from 'openfilm/kernel/sound-engine';
 import { renderSound } from 'openfilm/kernel/sound-render';
 import {
@@ -26,7 +26,9 @@ export {
  * to the current folder), so a scene page can load ../fonts like the film that holds it; else the film's own
  * folder. Never a plain folder above it: a web page runs code from anywhere, and the files beside its project (other
  * projects, the person's own) are none of its business. A host that keeps an edit elsewhere in a project names the
- * project as `base`, and it is served when the film is inside it.
+ * project as `base`, and it is served when the film is inside it. A film that is a part of a project (a timeline of it,
+ * `timelines/<name>/`, a compound clip's: kernel outerProject) names the project's files from there
+ * (`../../assets/a.mp4`): that project is served.
  * `dir` is the film's own folder, where .openfilm/ output goes.
  */
 export function locate(target = '.', base = undefined) {
@@ -47,7 +49,7 @@ export function locate(target = '.', base = undefined) {
       : `${target}: no ${FILM_FILE} here or above, and no index.html ('openfilm open' makes a project)`);
   }
   const dir = dirname(file);
-  const root = base !== undefined && file.startsWith(resolve(base) + sep) ? resolve(base) : projectOf(dir);
+  const root = outerProject(base !== undefined && file.startsWith(resolve(base) + sep) ? resolve(base) : projectOf(dir));
   const entry = relative(root, file).split(sep).join('/');
   const name = basename(file) === 'index.html' || basename(file) === FILM_FILE ? basename(dir) : basename(file).replace(/\.html?$/i, '');
   return { root, entry: encodeURI(entry), dir, name, isFilm: basename(file) === FILM_FILE };
@@ -96,10 +98,17 @@ export function parseTarget(args) {
 export async function open(target, opts = {}) {
   const dir = resolve(target);
   const base = resolve(opts.root ?? target);
-  const loc = opts.timeline !== undefined && dir === base
-    ? { root: base, entry: FILM_FILE, dir: base, name: basename(base), isFilm: true }
+  /* a host's own film (its text frozen, `timeline`): served from its project, which is the project around it when it is
+     a part of one (a timeline of it: kernel outerProject) */
+  const served = outerProject(base);
+  const located = opts.timeline !== undefined && dir === base
+    ? { root: served, entry: encodeURI(relative(served, join(base, FILM_FILE)).split(sep).join('/')), dir: base, name: basename(base), isFilm: true }
     : locate(target, opts.root);
-  const timeline = loc.entry === FILM_FILE ? opts.timeline : undefined;
+  /* the film the frozen text and the ranges are of: the project's own (`film.html`), or a part's (`timelines/<name>/film.html`)
+     drawn alone or around which the page drawn (`root`) is */
+  const own = opts.root !== undefined ? base : located.isFilm && outerProject(located.dir) !== resolve(located.dir) ? located.dir : located.root;
+  const loc = { ...located, main: encodeURI(relative(located.root, join(own, FILM_FILE)).split(sep).join('/')) };
+  const timeline = loc.entry === loc.main ? opts.timeline : undefined;
   /* an edit is read before anything opens: its problems, every one, at once */
   if (loc.isFilm) {
     const { problems } = readFilmFile(timeline ?? readFileSync(join(loc.dir, FILM_FILE), 'utf8'));
@@ -112,6 +121,7 @@ export async function open(target, opts = {}) {
   /** @type {{ key: typeof import('openfilm/kernel/seekable').gradeKey, range: typeof import('openfilm/kernel/seekable').gradeRange } | null} seekable.mjs's names of graded copies, once it is loaded */
   let keyOf = null;
   const site = await serve(loc.root, {
+    film: decodeURI(loc.main),
     timeline: opts.timeline,
     renderRanges: opts.renderRanges,
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null,
@@ -130,12 +140,12 @@ export async function open(target, opts = {}) {
       const { browserCopies, gradedCopies, gradeKey, gradeRange, sweepSeek } = await import('openfilm/kernel/seekable');
       const { filmGrades, filmVideos } = await import('./film-videos.mjs');
       keyOf = { key: gradeKey, range: gradeRange };
-      const files = Array.isArray(opts.playable) ? opts.playable : loc.isFilm ? filmVideos(loc.root, loc.entry, { timeline, renderRanges: loc.entry === FILM_FILE ? opts.renderRanges : undefined }) : [];
+      const files = Array.isArray(opts.playable) ? opts.playable : loc.isFilm ? filmVideos(loc.root, loc.entry, { timeline, renderRanges: loc.entry === loc.main ? opts.renderRanges : undefined }) : [];
       for (const [file, copy] of await browserCopies(browser, site.url, loc.root, files, { signal: opts.signal })) copies.set(file, copy);
       /* the film's videos graded by LUTs, as the preview and an export show them (the project's film, for a page drawn
          around it, as a render's) */
-      const film = loc.isFilm ? loc.entry : opts.root ? FILM_FILE : null;
-      const options = film === FILM_FILE ? { timeline: opts.timeline, renderRanges: opts.renderRanges } : undefined;
+      const film = loc.isFilm ? loc.entry : opts.root ? loc.main : null;
+      const options = film === loc.main ? { timeline: opts.timeline, renderRanges: opts.renderRanges } : undefined;
       if (film) for (const [key, copy] of await gradedCopies(filmGrades(loc.root, film, options), loc.root, { signal: opts.signal })) graded.set(key, copy);
       /* the copies shown here are said to be used: the ones no one used for a month go (once a day) */
       await sweepSeek(loc.root);

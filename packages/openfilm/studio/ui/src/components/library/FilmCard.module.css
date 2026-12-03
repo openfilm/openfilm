@@ -15,9 +15,11 @@
 .progress { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(255 255 255 / .24); }
 .progress i { display: block; height: 100%; background: #fff; }
 
-.title { margin-top: 12px; color: var(--text); font-size: 15px; font-weight: 650; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* its name always two lines high (two at most, as B站's cards): one line or two, the cards of a row keep their whose
+   and likes on one line (River, 2026-12-02); the same as a post's card (ArticlesPage .cardTitle) */
+.title { margin-top: 12px; min-height: 44px; color: var(--text); font-size: 15px; font-weight: 650; line-height: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card:hover .title { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text) 28%, transparent); }
-.meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; color: var(--text-faint); font-size: 12.5px; }
+.meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; color: var(--text-faint); font-size: 12.5px; }
 .by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
 .byName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { opacity: .6; }

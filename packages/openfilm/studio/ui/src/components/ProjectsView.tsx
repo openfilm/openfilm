@@ -27,6 +27,7 @@ import {
   List,
 } from 'lucide-react';
 import type { Example } from '@/lib/project-sources';
+import { RecycleBinIcon } from './RecycleBinIcon';
 import { ExamplesSection } from './ProjectSources';
 import { useLanguage, useT, type Language } from '@/i18n';
 import { limitTitleWidth, TITLE_MAX_WIDTH } from '@/lib/title';
@@ -690,7 +691,9 @@ export function ProjectsView({
             {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
           </>} />
         {/* as every page's toolbar (the Library's files'): the search at the left; at the right the order and the view
-            (marks only), a rule, then what is done here (a new folder, the recycle bin) */}
+            (marks only), a rule, then what is done here (a new folder, the recycle bin). The bin's mark is the recycling
+            arrows its name says, quiet as the others: a red bin read as Delete (a person, 2026-12-01, took it for a
+            delete button and never opened it) */}
         <SidePageToolbar className={styles.pageTools}>
           <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
@@ -708,7 +711,7 @@ export function ProjectsView({
             <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
           </Tooltip>
           {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
-            <button type="button" className="side-page-icon side-page-icon-danger" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
+            <button type="button" className="side-page-icon" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><RecycleBinIcon size={17} strokeWidth={1.7} /></button>
           </Tooltip> : null}
         </SidePageToolbar>
       </> : null}
@@ -843,7 +846,7 @@ export function ProjectsView({
                 <FileViewControl value={display} onChange={onDisplay} />
                 <Tooltip label={t('projectMenu.more')}><button type="button" className={styles.iconButton} aria-label={t('projectMenu.more')} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setContext({ x: rect.left, y: rect.bottom, keys: [...selected] }); }}><MoreHorizontal size={16} /></button></Tooltip>
                 {/* OpenFilm's recycle bin: what was deleted in OpenFilm, projects and everything else, to put back */}
-                {onBin ? <Tooltip label={t('recycleBin.title')}><button type="button" className={styles.iconButton} aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={16} strokeWidth={1.7} /></button></Tooltip> : null}
+                {onBin ? <Tooltip label={t('recycleBin.title')}><button type="button" className={styles.iconButton} aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><RecycleBinIcon size={16} strokeWidth={1.7} /></button></Tooltip> : null}
               </span>
             </div>}
             {view === 'list' ? (

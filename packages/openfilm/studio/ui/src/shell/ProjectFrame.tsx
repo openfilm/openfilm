@@ -26,6 +26,7 @@ import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
+import { FrontContext, pageFront } from '@/lib/page-front';
 import { useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
 import { factsOfProbe, mediaListingOf, srcHitsAsset, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
@@ -44,13 +45,34 @@ import { useProjectRead } from './project-read';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
 
-/** What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`). */
-export function useProjectFrame(projectId: string) {
+/* the app's commands go to the frame in front (lib/page-front), of the frames kept in the window: the app takes one
+   listener, so the page gives it once, and each frame says while it is there what it does with them */
+const frameCommands = new Map<string, (command: StudioCommand) => void>();
+let commandsTaken = false;
+function takeCommands(projectId: string, handle: (command: StudioCommand) => void): () => void {
+  frameCommands.set(projectId, handle);
+  if (!commandsTaken && studioHost?.onCommand) {
+    commandsTaken = true;
+    studioHost.onCommand((command) => {
+      const front = pageFront.get();
+      (front != null ? frameCommands.get(front) : [...frameCommands.values()].at(-1))?.(command);
+    });
+  }
+  return () => { if (frameCommands.get(projectId) === handle) frameCommands.delete(projectId); };
+}
+
+/**
+ * What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`).
+ * `front`: whether its page is the one in front (lib/page-front); behind, it tells the app nothing.
+ */
+export function useProjectFrame(projectId: string, front = true) {
   const t = useT();
   const toast = useToast();
+  const frontRef = React.useRef(front);
+  frontRef.current = front;
 
   /* ── the project and its files, as the folder has them (shell/project-read) ── */
-  const read = useProjectRead(projectId);
+  const read = useProjectRead(projectId, frontRef);
   const { loaded, setLoaded, filesTick, rawListing, setRawListing } = read;
   const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>>(new Map());
 
@@ -164,7 +186,8 @@ export function useProjectFrame(projectId: string) {
     return () => { alive = false; window.clearTimeout(timer); window.clearTimeout(filmTimer); stopFilm(); askProxies.current = null; };
   }, [rawListing, projectId, prefsTick]);
   const listing = React.useMemo<MediaListing | null>(
-    () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made) : null),
+    /* a part of a project (a timeline) lists its project's media, named from it: from the folder it names them in */
+    () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made, rawListing.assets ?? 'assets') : null),
     [rawListing, facts, proxies],
   );
   React.useEffect(() => { if (listing) warmProjectMedia(projectId, listing, mediaSources); }, [projectId, listing, mediaSources]);
@@ -313,12 +336,12 @@ export function useProjectFrame(projectId: string) {
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
   const rearranging = React.useRef(false);
   const [hideEditor, setHideEditor] = React.useState(false);
-  const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor);
+  const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor, front);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
   const projectSidebar = useHoverOpen();
   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
-  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor });
+  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, front });
   const chatOpen = layout.chat?.open;
   React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
 
@@ -326,7 +349,7 @@ export function useProjectFrame(projectId: string) {
   const library = useLibraryShown(projectId, { listing, mediaSources, mediaMade, toast, showing: shown.showing, openLibrary: layout.openLibrary });
 
   /* ── the page's own windows (the projects, Settings, the desktop app's dialog), and the project's name (shell/top-bar) ── */
-  const windows = usePageWindows(loaded);
+  const windows = usePageWindows(loaded, front);
 
   /* ── links (lib/links): the workbench that shows the link's file (studio/hub workbenchOpens: what each said it shows,
      `provide`'s `opens`) is shown, unless it is, and told to show it (`show`, kept until it is in the page); a file no
@@ -404,7 +427,7 @@ export function useProjectFrame(projectId: string) {
     }
     tellCommand(command);
   };
-  React.useEffect(() => { studioHost?.onCommand?.((command) => appCommand.current(command)); }, []);
+  React.useEffect(() => takeCommands(projectId, (command) => appCommand.current(command)), [projectId]);
 
   /* ── references (lib/references), as the app's chat asks of them: what a link names (as the workbench that shows its
      file describes it; a file of the project as the library lists it; else a plain one), and where a reference's
@@ -415,6 +438,7 @@ export function useProjectFrame(projectId: string) {
     return file ? referenceOf(library.refOfFile(file)) : null;
   };
   React.useEffect(() => {
+    if (!front) return;
     studioHost?.serve?.({
       describe: async (links) => {
         const described = await describeLinks(links);
@@ -435,12 +459,18 @@ export function useProjectFrame(projectId: string) {
         return folder ? { ...referenceOf({ ...own, folder }), ...(reference.image ? { image: reference.image } : {}) } : reference;
       })),
     });
-  }, []);
+  }, [front]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
-    if (shown.pluginsRead && loaded?.project.id === projectId) {
+    if (front && shown.pluginsRead && loaded?.project.id === projectId) {
       studioHost?.workbenchChanged?.({ projectId, current: shown.nowShown, available: shown.workModes, hidden: layout.editorHidden });
     }
-  }, [projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes, layout.editorHidden]);
+  }, [front, projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes, layout.editorHidden]);
+  /* going behind: what plays in its workbench stops (the wiring is still its own this moment: shell/frame) */
+  const wasFront = React.useRef(front);
+  React.useLayoutEffect(() => {
+    if (wasFront.current && !front) wiringStore.get()?.pause?.();
+    wasFront.current = front;
+  }, [front]);
   /* what was asked of a workbench that was not there yet (studio/hub) is not given to one of the next project */
   React.useEffect(() => forgetAsked, [projectId]);
 
@@ -480,10 +510,14 @@ const PLACE = { display: 'contents' } as const;
  * loading screen is here, and why it could not be read once it could not, and the page is not shown. The toast is
  * drawn over everything.
  */
-export function ProjectFrame({ projectId }: { projectId: string }) {
+/* a page kept behind the one in front (lib/page-front): laid out as it would be, unseen, untouched */
+const FRONT_LAYER: React.CSSProperties = { display: 'contents' };
+const BEHIND_LAYER: React.CSSProperties = { position: 'fixed', inset: 0, zIndex: -1, visibility: 'hidden', pointerEvents: 'none' };
+
+export function ProjectFrame({ projectId, front = true }: { projectId: string; front?: boolean }) {
   const t = useT();
-  const state = useProjectFrame(projectId);
-  usePublishFrame(state);
+  const state = useProjectFrame(projectId, front);
+  usePublishFrame(state, front);
   const { loaded, failure, slots, slotRefs } = state;
   /* set after the frame is told (the layout effect above runs first), and drawn again before the page is painted */
   const [told, setTold] = React.useState(false);
@@ -495,7 +529,9 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
   const covered = useSidePageShown();
   return (
-    <>
+    <FrontContext.Provider value={front}>
+    {/* in front, the page as it is; behind (lib/page-front), laid out unseen and untouched, its state kept */}
+    <div data-page-layer="" data-page-front={front ? '' : undefined} style={front ? FRONT_LAYER : BEHIND_LAYER} inert={!front} aria-hidden={front ? undefined : true}>
       {failure ? (
         <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-3 bg-[var(--bg-app)] text-[13px] text-[var(--text-muted)]">
           <p>{failure}</p>
@@ -503,7 +539,8 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
         </div>
       ) : null}
       {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" /> : null}
-      <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }}>
+      {/* `data-project-shown`: the project is laid out (lib/navigate showProjectHere waits for it) */}
+      <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }} data-project-shown={read && told && slots ? projectId : undefined}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
@@ -523,6 +560,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
       </div>
       {/* in a layer of its own, as the page is one: the toast stays under the dialogs put on the body */}
       <div className="fixed"><Toast toast={state.toast.current} /></div>
-    </>
+    </div>
+    </FrontContext.Provider>
   );
 }

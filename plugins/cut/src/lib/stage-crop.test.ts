@@ -20,6 +20,8 @@ test('ratios: Free is none, Original the picture\'s own; a ratio fits the box ab
   assert.equal(aspectRatio('free', { w: 1920, h: 1080 }), null);
   assert.equal(aspectRatio('original', { w: 720, h: 1280 }), 720 / 1280);
   assert.equal(aspectRatio('9:16', { w: 1, h: 1 }), 9 / 16);
+  /* the feeds' portrait picture */
+  assert.equal(aspectRatio('3:4', { w: 1, h: 1 }), 3 / 4);
   assert.deepEqual(fitAspect({ x: 0, y: 0, w: 1920, h: 1080 }, 1, 1920, 1080), { x: 420, y: 0, w: 1080, h: 1080 });
   assert.deepEqual(fitAspect({ x: 0, y: 0, w: 200, h: 1080 }, 1, 1920, 1080), { x: 0, y: 0, w: 1080, h: 1080 }, 'moved in to stay inside');
 });

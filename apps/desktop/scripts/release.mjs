@@ -115,7 +115,8 @@ writeFileSync(join(stage, 'package.json'), `${JSON.stringify({
   license: 'UNLICENSED',
   private: true,
   type: 'module',
-  main: 'src/main.mjs',
+  /* src/boot.mjs: it starts the app, and says when files of the installation are missing */
+  main: pkg.main,
   dependencies,
   overrides: lockedOverrides(lockedTree, pkg.dependencies),
 }, null, 2)}\n`);

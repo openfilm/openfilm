@@ -130,6 +130,44 @@ test('fade: a split leaves the fade in on the left half and the fade out on the 
   assert.deepEqual(t.tracks[1].clips[0].overrides, [{ fade: [0.5, 1] }]);
 });
 
+test('volumeKeys: kept beside the fades in the clip\'s own entry, in order of time to the millisecond; each written apart; null takes them away', () => {
+  const both = () => applyOps(film(), [{ op: 'props', edits: [
+    { clip: 'v', prop: 'fade', value: [0.5, 0] },
+    { clip: 'v', prop: 'volumeKeys', value: [[6, 0.25], [3.0004, 1], [6.0001, 0.5]] },
+  ] }]);
+  /* the later of two at one millisecond kept */
+  assert.deepEqual(both().tracks[1].clips[0].overrides, [{ fade: [0.5, 0], volume: [[3, 1], [6, 0.5]] }]);
+  /* a fade changed keeps the points, and the points the fade */
+  const g = applyOps(both(), [{ op: 'props', edits: [{ clip: 'v', prop: 'fade', value: null }] }]);
+  assert.deepEqual(g.tracks[1].clips[0].overrides, [{ volume: [[3, 1], [6, 0.5]] }]);
+  const h = applyOps(both(), [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value: null }] }]);
+  assert.deepEqual(h.tracks[1].clips[0].overrides, [{ fade: [0.5, 0] }]);
+  const none = applyOps(g, [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value: null }] }]);
+  assert.equal(none.tracks[1].clips[0].overrides, undefined);
+  assert.throws(() => applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value: [[1, -1]] }] }]), EditError);
+  assert.throws(() => applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value: [3, 1] }] }]), EditError);
+});
+
+test('volumeKeys: a split gives each half the points in its part of the file, and a point at the cut, so the volume there is as it was', () => {
+  const keyed = () => applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value: [[3, 1], [7, 0.125]] }] }]);
+  /* cut at the file's 5 s: half way from 1 to 1/8, cube roots 1 and 1/2 meet at 3/4 */
+  for (const op of [
+    { op: 'split', clip: 'v', left: { end: 5 }, right: { at: 3, start: 5 } },
+    { op: 'split', clip: 'v', at: 3, time: [2, 5], restTime: [5, 8] },
+  ]) {
+    const [l, r] = applyOps(keyed(), [op]).tracks[1].clips;
+    assert.deepEqual(l.overrides, [{ volume: [[3, 1], [5, 0.4219]] }]);
+    assert.deepEqual(r.overrides, [{ volume: [[5, 0.4219], [7, 0.125]] }]);
+  }
+  /* points all on one side: the other half holds its level from the cut on */
+  const early = applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value: [[2.5, 0.5]] }] }]);
+  const [l, r] = applyOps(early, [{ op: 'split', clip: 'v', left: { end: 5 }, right: { at: 3, start: 5 } }]).tracks[1].clips;
+  assert.deepEqual([l.overrides, r.overrides], [[{ volume: [[2.5, 0.5]] }], [{ volume: [[5, 0.5]] }]]);
+  /* a trim keeps the points the part no longer plays: pulled out again, the line is as it was */
+  const t = applyOps(keyed(), [{ op: 'props', edits: [{ clip: 'v', prop: 'end', value: 4 }] }]);
+  assert.deepEqual(t.tracks[1].clips[0].overrides, [{ volume: [[3, 1], [7, 0.125]] }]);
+});
+
 test('a page that offers its clip\'s length is told it after every edit: an insert, a trim, a split', () => {
   const props = JSON.stringify([{ name: 'Text', type: 'text', at: '.t' }, { name: 'Length', type: 'var', var: '--clip-length' }]);
   const clip = { src: 'text.html', id: 'w', time: [0, 3], attrs: { 'data-props': props }, overrides: [{ fade: [0.2, 0] }, { at: ':root', style: { '--color': 'red' } }] };
