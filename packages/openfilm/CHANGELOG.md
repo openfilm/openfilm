@@ -1,5 +1,17 @@
 # openfilm
 
+## 0.5.3
+
+### Patch Changes
+
+- [#563](https://github.com/openfilm/openfilm/pull/563) [`312d4b4`](https://github.com/openfilm/openfilm/commit/312d4b46252fd8bea46da84dd7a6b1fda2aee06a) Thanks [@Xiaobaicai350](https://github.com/Xiaobaicai350)! - **Cut:** Show inspector opens the panel in narrow layouts even when nothing is selected, and the button reflects whether the panel is visible.
+
+- [#561](https://github.com/openfilm/openfilm/pull/561) [`4c961f0`](https://github.com/openfilm/openfilm/commit/4c961f0aeb39274a4fff85048e8ca99a36d853b9) Thanks [@WEBGRS](https://github.com/WEBGRS)! - Cut: a layout box that paints nothing itself (a row or column around other layers) stays selected after it is aligned or moved. Picked in Layers, it lost its selection about a second after the change was written, because the selection was looked up again as a layer that paints, which it is not.
+
+- [#553](https://github.com/openfilm/openfilm/pull/553) Thanks [@andretorresdg](https://github.com/andretorresdg)! - A short Portuguese voice-over keeps its "um" (a, one) in the subtitles: "Tenho um cachorro e um gato." is captioned as said, where it came out as "Tenho cachorro e gato.", the "um" taken for a hesitation.
+
+- [#555](https://github.com/openfilm/openfilm/pull/555) [`5fcaf26`](https://github.com/openfilm/openfilm/commit/5fcaf26284d65351150e6111ec5ce56455685e62) Thanks [@andretorresdg](https://github.com/andretorresdg)! - Subtitles in Portuguese and Spanish no longer break a sentence after a title before a name: "A Sra. Silva chegou cedo e a Dra. Souza também." is cut as "A Sra. Silva chegou cedo" / "e a Dra. Souza também.", where it came out as "A Sra." / "Silva chegou cedo e a Dra." / "Souza também.". Sra., Srta., Dra., Profa., Exmo. and Exma. read as Mr. and Dr. already do.
+
 ## 0.5.2
 
 ### Patch Changes
