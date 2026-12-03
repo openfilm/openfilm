@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Sparkles, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
@@ -74,6 +74,7 @@ import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
 import { accountName, accountTrouble } from '@/lib/account-trouble';
 import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
 import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-film';
+import { shownPartNote } from '@/lib/shown-part';
 import { studioRefsFromTransfer, transferHasStudioRefs } from '@/lib/studio-transfer';
 import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredOption, useLocalAgents } from '@/state/local-agent-store';
 import { useLiveActivityFromStore } from '@/lib/live-activity';
@@ -479,9 +480,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /* ── the @ menu: this moment in Studio, and the project's files (asked for when the menu opens) ── */
   const [mentionFiles, setMentionFiles] = React.useState<Array<{ path: string; kind: string; size: number }>>([]);
   const loadMentionFiles = React.useCallback(() => {
+    /* every file of the project: its media of any kind, its pages, and what else is in its folder (an agent's brief, a
+       picture it wrote at the top: people, 2026-12-02, could not find a file their agent had made) */
     void app.projectFiles().then((listing) => setMentionFiles([
-      ...(listing.files ?? []).filter((f) => ['image', 'video', 'audio'].includes(f.kind)),
+      ...(listing.files ?? []),
       ...(listing.pages ?? []).map((p) => ({ ...p, kind: 'mg' })),
+      ...(listing.others ?? []),
     ])).catch(() => {});
   }, []);
   /** Studio's things become this message's pills (what each points at is kept by its pill's id) */
@@ -1070,11 +1074,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       touchSession(conversation, () => ({ openfilmSkills: keep }));
       return note;
     }) ?? Promise.resolve('')).catch(() => '');
+    /* a timeline of the film shown, not the project's own (lib/shown-part): told when it is another than at the last message */
+    const shown = shownPartNote(session?.studioShown, app.shownPart?.() ?? '');
+    if (shown.keep !== (session?.studioShown ?? '')) touchSession(conversation, () => ({ studioShown: shown.keep }));
     /* each finished by its workbench as it is sent (an example's folder fetched) */
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation), switched])
       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
-        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + shown.note + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
@@ -1372,7 +1379,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
             <div role="menu" aria-label={t('project.addMenu')} className="of-menu flex w-max min-w-[224px] max-w-[320px] flex-col">
               {addItem(<Paperclip aria-hidden />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
               {app.pickFolder ? addItem(<Folder aria-hidden />, t('project.addFolder'), () => void attachFolder()) : null}
-              {addItem(<Blocks aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
+              {/* a skill's mark, as the Community draws skills (its kinds' marks: Sparkles), not a plugin's */}
+              {addItem(<Sparkles aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
               {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
             </div>
           </Popover>

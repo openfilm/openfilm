@@ -17,6 +17,7 @@
  * Both are written in a layout effect, so the other side is drawn with the new value before the page is painted.
  */
 import * as React from 'react';
+import { usePageInFront } from '@/lib/page-front';
 import type { LibraryActions } from '@/components/library/LibraryDrawer';
 import type { SpeakVoice } from '@/lib/library-voices';
 import type { Recorder } from '@/components/RecordPane';
@@ -55,10 +56,19 @@ function sameFields<T extends object>(a: T, b: T): boolean {
  * Keep `value` in `store` while the component is there: written when a field of it changed, and taken out when the
  * component goes (unless another has written its own meanwhile).
  */
-function usePublish<T extends object>(store: Pick<Store<T | null>, 'get' | 'set'>, value: T): void {
+/**
+ * Keep `value` told in `store` while the component is there and `on` (a page behind the one in front tells nothing:
+ * lib/page-front); taken back when it goes or stops being on, told again when it is on again.
+ */
+function usePublish<T extends object>(store: Pick<Store<T | null>, 'get' | 'set'>, value: T, on = true): void {
   const told = React.useRef<T | null>(null);
   React.useLayoutEffect(() => {
-    if (told.current && sameFields(told.current, value)) return;
+    if (!on) {
+      if (told.current && store.get() === told.current) store.set(null);
+      told.current = null;
+      return;
+    }
+    if (told.current && sameFields(told.current, value) && store.get() === told.current) return;
     told.current = value;
     store.set(value);
   });
@@ -73,11 +83,34 @@ type FrameState = ReturnType<typeof useProjectFrame>;
 /** That, as a workbench is given it: with the page's places there (the shell draws no workbench before they are). */
 export type Frame = Omit<FrameState, 'slots'> & { slots: NonNullable<FrameState['slots']> };
 
+/** The frame of the page in front: what the shell and the app act with (its toast, its Settings, its blocks). */
 export const frameStore = createStore<FrameState | null>(null);
 
-/** The shell's: keep the project's frame told. */
-export function usePublishFrame(value: FrameState): void {
-  usePublish(frameStore, value);
+/*
+ * Every project's frame in the window, by its project: the page in front's and those kept behind it (lib/page-front).
+ * What each page's own workbench draws with (useFrame), behind as well as in front.
+ */
+const framesById = new Map<string, FrameState>();
+const framesTold = new Set<() => void>();
+const tellFrames = () => { for (const listener of [...framesTold]) listener(); };
+/** Several told when one of the frames changes. */
+export const frames = {
+  get: (projectId: string): FrameState | null => framesById.get(projectId) ?? null,
+  subscribe(listener: () => void): () => void { framesTold.add(listener); return () => { framesTold.delete(listener); }; },
+};
+
+/**
+ * The shell's: keep the project's frame told, to its workbench always (`frames`) and as the page's while it is in
+ * front (`on`: frameStore).
+ */
+export function usePublishFrame(value: FrameState, on = true): void {
+  usePublish(frameStore, value, on);
+  const projectId = value.projectId;
+  const slot = React.useMemo(() => ({
+    get: () => framesById.get(projectId) ?? null,
+    set: (next: FrameState | null) => { if (next) framesById.set(projectId, next); else framesById.delete(projectId); tellFrames(); },
+  }), [projectId]);
+  usePublish(slot, value);
 }
 
 /**
@@ -87,8 +120,8 @@ export function usePublishFrame(value: FrameState): void {
  */
 export function useFrame(projectId: string): Frame {
   const kept = React.useRef<Frame | null>(null);
-  const frame = React.useSyncExternalStore(frameStore.subscribe, () => {
-    const now = frameStore.get();
+  const frame = React.useSyncExternalStore(frames.subscribe, () => {
+    const now = frames.get(projectId);
     if (now?.projectId === projectId && now.slots) kept.current = now as Frame;
     return kept.current?.projectId === projectId ? kept.current : null;
   });
@@ -192,12 +225,14 @@ function resolveWiring(): void {
 }
 
 /** A workbench's, under its workbench's name (`edit` for the edit): keep its wiring told while it is there. */
-export function usePublishWiring(workbench: string, value: Wiring): void {
+export function usePublishWiring(workbench: string, value: Wiring, projectId?: string): void {
   const slot = React.useMemo(() => ({
     get: () => wirings.get(workbench) ?? null,
     set: (next: Wiring | null) => { if (next) wirings.set(workbench, next); else wirings.delete(workbench); resolveWiring(); wiringsTold.set(wiringsTold.get() + 1); },
   }), [workbench]);
-  usePublish(slot, value);
+  /* `projectId`: the project of the workbench telling it; one whose page is behind the one in front tells nothing */
+  const front = usePageInFront(projectId ?? '');
+  usePublish(slot, value, projectId == null || front);
 }
 
 /** One workbench's own wiring (null: it told none): how one workbench reaches another, read when it is needed. */
@@ -221,11 +256,12 @@ export function useWiringsOf<K extends keyof Wiring>(field: K): ReadonlyMap<stri
 }
 
 /** The shell's: tell which workbench is shown (null: none is), before the page is painted. */
-export function usePublishShown(workbench: string | null): void {
+export function usePublishShown(workbench: string | null, front = true): void {
   React.useLayoutEffect(() => {
+    if (!front) return;
     benchShown = workbench;
     resolveWiring();
-  }, [workbench]);
+  }, [workbench, front]);
 }
 
 /**

@@ -5,7 +5,7 @@
   "type": "module",
   "productName": "OpenFilm",
   "description": "OpenFilm for desktop: Studio, with a chat beside it for Claude Code and Codex.",
-  "main": "src/main.mjs",
+  "main": "src/boot.mjs",
   "scripts": {
     "start": "node scripts/start.mjs",
     "build:shell": "vite build --config shell/vite.config.ts",

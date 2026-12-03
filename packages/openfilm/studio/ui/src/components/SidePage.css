@@ -433,9 +433,8 @@
 .side-page-menu-icon[data-active] svg { color: var(--accent); }
 .side-page-tool-sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--frame-line); }
 .side-page-toolbar-ruled { padding-bottom: 12px; border-bottom: 1px solid var(--frame-line); }
-/* the side pages' toolbars: every button that can be pressed in the text's own colour; the bin red under the pointer */
+/* the side pages' toolbars: every button that can be pressed in the text's own colour */
 .side-page-toolbar .side-page-icon, .files-commandbar .side-page-icon { color: var(--text); }
-.side-page-icon-danger:hover:not(:disabled) { color: var(--menu-danger); }
 
 /* 文件, its parts in one rhythm: the filters on (and the agent's way) over the files only, never over the details pane,
    clear of the toolbar's rule; nothing picked: the pane says so in its middle */

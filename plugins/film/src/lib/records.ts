@@ -28,7 +28,7 @@ export type ProjectFilm = ProjectRead & {
   /** Duration in seconds from an earlier draw of the same film, when available. */
   project: ProjectRead['project'] & { duration?: number };
   text: string; rev: string; value: Film | null; doc: Film | null; problems: string[]; filmMissing?: boolean;
-  outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' };
+  outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' | 'timeline' };
 };
 /** A project's editor settings (plugins/film/server/project-settings.mjs). */
 export type MotionBlur = { enabled: boolean; samples: number; shutter: number };

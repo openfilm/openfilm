@@ -16,6 +16,7 @@ import { ArrowLeft, Bookmark, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Hea
 import { openSettings } from '@/studio';
 import type { Token } from 'marked';
 import { useLanguage, useT } from '@/i18n';
+import { languageName, sameLanguage, useTranslateTo } from '@/lib/translate-to';
 import { studioHost } from '@/lib/host';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { shareApi } from '@/lib/community-share';
@@ -299,21 +300,26 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const minutes = got ? readingMinutes(got.body) : listed ? articleMinutes(listed.length, listed.language) : null;
   const when = got?.at ?? listed?.at ?? null;
   const writtenIn = got && got.language !== language ? new Intl.DisplayNames([language], { type: 'language' }).of(got.language) ?? got.language : null;
-  /* put in the person's language on asking, by their own agent (Settings › Services › Translate): its title, its line, its
-     words piece by piece (code and pictures as they are); shown until they ask for the original again */
+  /* put in the person's own language on asking (Settings › Services › Translate to: the system's unless they chose one),
+     by their own agent (Settings › Services › Translate): its title, its line, its words piece by piece (code and
+     pictures as they are), each from its author's own words; shown until they ask for the original again */
+  const { target } = useTranslateTo();
+  const foreign = Boolean(got && !sameLanguage(got.language, target));
   const [translated, setTranslated] = React.useState<{ title: string; about: string; body: string } | null>(null);
   const [showOriginal, setShowOriginal] = React.useState(false);
   const [translating, setTranslating] = React.useState<{ done: number; all: number } | null>(null);
   const [translateError, setTranslateError] = React.useState<{ text: string; settings: boolean } | null>(null);
-  React.useEffect(() => { setTranslated(null); setShowOriginal(false); setTranslateError(null); }, [owner, name, language]);
+  React.useEffect(() => { setTranslated(null); setShowOriginal(false); setTranslateError(null); }, [owner, name, language, target]);
   const translate = () => {
     if (!got) return;
     if (translated) { setShowOriginal(false); return; }
     const pieces = translatablePieces(got.body);
-    const asked = [title, about, ...pieces.filter((p) => p.translate).map((p) => p.text)];
+    /* its title and line as its author wrote them, not the Community's translation of them */
+    const head = [got.title || title, got.about || about];
+    const asked = [...head, ...pieces.filter((p) => p.translate).map((p) => p.text)];
     setTranslating({ done: 0, all: asked.length });
     setTranslateError(null);
-    void translateLines(asked, language, (done, all) => setTranslating({ done, all })).then((lines) => {
+    void translateLines(asked, target, (done, all) => setTranslating({ done, all })).then((lines) => {
       let i = 2;
       const body = pieces.map((p) => (p.translate ? lines[i++] ?? p.text : p.text)).join('\n');
       setTranslated({ title: lines[0] ?? title, about: lines[1] ?? about, body });
@@ -322,7 +328,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   };
   const showTranslated = Boolean(translated && !showOriginal);
   const translatedDoc = React.useMemo(() => (translated ? readArticle(translated.body) : null), [translated]);
-  const uiLanguageName = React.useMemo(() => { try { return new Intl.DisplayNames([language], { type: 'language' }).of(language) ?? language; } catch { return language; } }, [language]);
+  const targetName = React.useMemo(() => languageName(target, language), [target, language]);
   const tags = got?.tags ?? listed?.tags ?? [];
   const license = got?.license ?? listed?.license ?? null;
 
@@ -397,11 +403,11 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
             <h1 className={styles.title}>{(showTranslated ? translated?.title : title) || ' '}</h1>
             <p className={styles.kicker}>
               <BoardFlair type={type} />
-              {/* in another language than the person's: translate it, by their own agent; translated, back to the original */}
-              {writtenIn || translated ? (
+              {/* in another language than the person's own: translate it, by their own agent; translated, back to the original */}
+              {foreign || translated ? (
                 translating ? <span className={styles.translate} data-article-translating=""><Loader2 size={13} className={styles.spin} aria-hidden />{t('articles.translating').replace('{n}', String(Math.round((translating.done / Math.max(1, translating.all)) * 100)))}</span>
                   : showTranslated ? <span className={styles.translated}><Languages size={13} aria-hidden />{t('articles.translatedBy')}<button type="button" onClick={() => setShowOriginal(true)} data-article-original="">{t('articles.showOriginal')}</button></span>
-                    : <button type="button" className={styles.translate} onClick={translate} data-article-translate=""><Languages size={13} aria-hidden />{t('articles.translateTo').replace('{lang}', uiLanguageName)}</button>
+                    : <button type="button" className={styles.translate} onClick={translate} data-article-translate=""><Languages size={13} aria-hidden />{t('articles.translateTo').replace('{lang}', targetName)}</button>
               ) : null}
             </p>
             {translateError ? (
@@ -460,7 +466,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
             <ShareButton url={link} title={title} data="article" />
           </div>
           {license && form === 'article' ? <p className={styles.license}>{t('articles.license').replace('{license}', license === 'CC-BY-4.0' ? 'CC BY 4.0' : license === 'CC0-1.0' ? 'CC0' : license)}</p> : null}
-          <div className={styles.comments}><PostComments entry={entry} op={owner} /></div>
+          <div className={styles.comments}><PostComments key={entry} entry={entry} op={owner} /></div>
         </main>
 
         {/* beside it, as a Reddit post's page keeps its community's: what the Posts are (Create post in its board), its author, more posts, its sections */}

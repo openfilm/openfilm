@@ -14,6 +14,7 @@
  * on through the sidebar's pages beside its button.
  */
 import * as React from 'react';
+import { FrontContext } from '@/lib/page-front';
 import { createPortal } from 'react-dom';
 import { MonitorDown, Puzzle, Settings } from 'lucide-react';
 import { api, type ProjectRead } from '@/api';
@@ -66,11 +67,14 @@ export const TOP_BTN =
  * The page's own windows, open or not, and the project's name: held in the frame, so a workbench opens Settings or
  * the projects too. `loaded`: the project as read.
  */
-export function usePageWindows(loaded: ProjectRead | null) {
-  const title = loaded?.project.name ?? '';
+export function usePageWindows(loaded: ProjectRead | null, front = true) {
+  /* one of a project's timelines (plugins/film/server/timelines.mjs), shown in its page in place of the project: the
+     project's name, as the app's tab had it, never its folder's */
+  const title = (loaded?.outer?.kind === 'timeline' ? loaded.outer.name : loaded?.project.name) ?? '';
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
-  React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
-  React.useEffect(() => { if (title) studioHost?.tabs?.report({ title }); }, [title]);
+  /* told by the page in front only (lib/page-front) */
+  React.useEffect(() => (front ? studioHost?.tabs?.onPick(() => setProjectsOpen(true)) : undefined), [front]);
+  React.useEffect(() => { if (front && title) studioHost?.tabs?.report({ title }); }, [title, front]);
   /* the projects (the desktop's Projects page, the browser's projects window): open or not */
   const [projectsOpen, setProjectsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
@@ -106,9 +110,13 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const guideUnavailable = frame.noBench || frame.editorHidden;
   const guideRef = React.useRef({ guide, none: guideUnavailable });
   guideRef.current = { guide, none: guideUnavailable };
+  /* a page behind the one in front (lib/page-front) takes no keys */
+  const front = React.useContext(FrontContext);
+  const frontRef = React.useRef(front);
+  frontRef.current = front;
   React.useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.key !== '?' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!frontRef.current || e.key !== '?' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest('input, textarea, select, [contenteditable="true"], [data-studio-host-panel]')) return;
       const { guide: g, none } = guideRef.current;
@@ -376,9 +384,13 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const [searching, setSearching] = React.useState(false);
   const toggleSidebar = React.useRef(() => {});
   toggleSidebar.current = frame.layoutEditing ? () => {} : sidebar.toggle;
+  /* a page behind the one in front (lib/page-front) takes no keys */
+  const headerFront = React.useContext(FrontContext);
+  const headerFrontRef = React.useRef(headerFront);
+  headerFrontRef.current = headerFront;
   React.useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      if (!headerFrontRef.current || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
       const steps = event.code === 'BracketLeft' || event.key === '[' ? sideHistory.back : event.code === 'BracketRight' || event.key === ']' ? sideHistory.forward : null;
       if (steps) { event.preventDefault(); steps(); return; }
       if (event.code === 'Backslash' || event.key === '\\') { event.preventDefault(); toggleSidebar.current(); return; }

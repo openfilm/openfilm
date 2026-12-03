@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipFade, clipIdFor, clipKind, clipSpan, fadeGain, filmHtml, kindOf, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
+import { clipFade, clipIdFor, clipKind, clipLevels, clipSpan, clipVolumeKeys, fadeGain, filmHtml, kindOf, levelAt, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
 
 const film = (clip) => ({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [clip] }] });
 const problems = (value) => readFilm(value).problems.join('\n');
@@ -357,7 +357,7 @@ test('fades are checked: seconds 0 or more, one entry of the clip\'s own, in + o
   assert.equal(v([{ fade: [0, 0] }]), '');
   assert.match(v([{ fade: [-1, 0] }]), /fade has to be \[in, out\]: seconds, 0 or more/);
   assert.match(v([{ fade: [1] }]), /fade has to be \[in, out\]/);
-  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade only: unrecognised field: style/);
+  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade and volume only: unrecognised field: style/);
   assert.match(v([{ fade: [1.5, 1] }]), /fade \[1\.5, 1\] is longer than the clip \(2 s\)/);
   /* the length is on the film: at speed 2 a clip of 2 source seconds lasts 1 */
   assert.match(v([{ fade: [0.6, 0.6] }], { speed: 2 }), /longer than the clip \(1 s\)/);
@@ -385,6 +385,63 @@ test('fadeGain: a straight ramp in and out, fitted to the clip when longer than 
   /* 3 + 3 in 2 s: each shortened to 1 s */
   assert.equal(fadeGain(0.5, 2, [3, 3]), 0.5);
   assert.equal(fadeGain(1, 2, [3, 3]), 1);
+});
+
+test('volume over time: a video\'s or a sound\'s own entry holds its points, to the millisecond and the ten-thousandth, written back alike', () => {
+  const text = page([[
+    `<audio id="bed" src="bed.mp3#t=2,12" overrides='[{"fade":[0.5,1],"volume":[[3,1],[4.0004,0.25],[8,0.123456],[9,1]]}]'></audio>`,
+    `<video id="v" src="a.mp4#t=0,4" overrides='[{"volume":[[1,0]]}]'></video>`,
+  ]]);
+  const { doc, value, problems: found } = readFilmFile(text);
+  assert.deepEqual(found, []);
+  const [bed, v] = doc.tracks[0].clips;
+  assert.deepEqual(bed.overrides, [{ fade: [0.5, 1], volume: [[3, 1], [4, 0.25], [8, 0.1235], [9, 1]] }]);
+  assert.deepEqual(clipVolumeKeys(bed), [[3, 1], [4, 0.25], [8, 0.1235], [9, 1]]);
+  assert.deepEqual(clipFade(bed), [0.5, 1], 'its fades are read as before');
+  assert.deepEqual(clipVolumeKeys(v), [[1, 0]], 'a video without fades: its points alone');
+  assert.equal(clipFade(v), null);
+  assert.equal(clipVolumeKeys({ src: 'a.mp4' }), null);
+  /* unchanged, the same text */
+  assert.equal(filmHtml(value, text), text);
+});
+
+test('volume points are checked: [second, level] pairs in order of time, levels 0 or more; a still or a page has none', () => {
+  const s = (volume) => problems(film({ src: 'b.mp3', time: [0, 10], overrides: [{ volume }] }));
+  assert.equal(s([[0, 1], [2, 0.5]]), '');
+  assert.equal(s([[20, 2]]), '', 'a point past the part it plays is kept: the line through its edges is its');
+  assert.match(s([[2, 1], [1, 0.5]]), /volume's points go in order of time, each later than the one before \(2 s, then 1 s\)/);
+  assert.match(s([[1, 1], [1, 0.5]]), /each later than the one before/);
+  assert.match(s([[1, -0.5]]), /volume is its level over its time/);
+  assert.match(s([[1]]), /volume is its level over its time/);
+  assert.match(s([]), /from 1 to 1000 points/);
+  assert.match(s(Array.from({ length: 1001 }, (_, i) => [i, 1])), /from 1 to 1000 points/);
+  assert.match(problems(film({ src: 'c.png', time: [0, 2], overrides: [{ volume: [[0, 1]] }] })), /holds fade only: unrecognised field: volume/);
+  assert.match(problems(film({ src: 'p.html', time: [0, 2], overrides: [{ volume: [[0, 1]] }] })), /holds fade only/);
+  assert.match(problems(film({ src: 'a.mp4', time: [0, 2], overrides: [{}] })), /holds its fades, \{ "fade": \[in, out\] \}, or its volume over its time/);
+});
+
+test('clipLevels: a clip\'s points at seconds into it on the film, from its file\'s seconds, at its speed, backwards when reversed', () => {
+  const overrides = [{ volume: [[3, 1], [4, 0.25], [9, 1]] }];
+  assert.deepEqual(clipLevels({ overrides }, { from: 2, to: 12, speed: 1 }), [[1, 1], [2, 0.25], [7, 1]]);
+  /* twice as fast: a second of the file is half a second on the film */
+  assert.deepEqual(clipLevels({ overrides }, { from: 2, to: 12, speed: 2 }), [[0.5, 1], [1, 0.25], [3.5, 1]]);
+  /* reversed: its file's end first */
+  assert.deepEqual(clipLevels({ overrides, reverse: true }, { from: 2, to: 12, speed: 1 }), [[3, 1], [8, 0.25], [9, 1]]);
+  assert.equal(clipLevels({}, { from: 0, to: 1, speed: 1 }), null);
+});
+
+test('levelAt: the first point\'s level before it, the last one\'s after it, its cube root straight between two', () => {
+  const line = [[1, 1], [2, 0.125], [4, 0.125]];
+  assert.equal(levelAt(line, 0), 1);
+  assert.equal(levelAt(line, 1), 1);
+  /* half way from 1 to 1/8: the cube roots 1 and 1/2 meet at 3/4, a level of 27/64 */
+  assert.equal(levelAt(line, 1.5), 27 / 64);
+  assert.equal(levelAt(line, 3), 0.125);
+  assert.equal(levelAt(line, 9), 0.125);
+  /* down to silence: smooth, an eighth of the way at half way */
+  assert.equal(levelAt([[0, 1], [1, 0]], 0.5), 0.125);
+  assert.equal(levelAt([], 3), 1);
+  assert.equal(levelAt(null, 3), 1);
 });
 
 test('a page\'s size is the px it is laid out at: read from size="WxH", written back as it was, a page\'s alone', () => {

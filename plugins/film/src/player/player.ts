@@ -30,7 +30,7 @@
  */
 
 import { SPEED_MAX, SPEED_MIN } from '../lib/playback-speed.ts';
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, mediaPlays } from '../../lib/film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, levelAt, mediaPlays } from '../../lib/film-doc.mjs';
 import { RATE, limiterLatency, type Step } from 'openfilm/kernel/sound-engine';
 import type { BusMessage } from './sound-worklet.ts';
 
@@ -66,10 +66,11 @@ export function decodes(length: number | null): boolean {
 }
 
 /**
- * `fade`: its fades in and out, film seconds, already fitted to its length (plugins/film/lib/timeline.mjs). `chain`: what its sound
- * goes through before its volume and fades (src/sound-engine.mjs clipChain); no clip has one yet.
+ * `fade`: its fades in and out, film seconds, already fitted to its length (plugins/film/lib/timeline.mjs). `levels`: its
+ * volume over its time, `[seconds into it on the film, level]` (film-doc clipLevels). `chain`: what its sound goes
+ * through before its volume and fades (src/sound-engine.mjs clipChain); no clip has one yet.
  */
-export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; reverse?: true; clip?: string; fade?: [number, number]; chain?: Step[] };
+export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; reverse?: true; clip?: string; fade?: [number, number]; levels?: [number, number][]; chain?: Step[] };
 
 /** The cache reverses only the trimmed interval, in source seconds, rounded to the film's time precision. */
 const reverseBounds = (s: Pick<Sound, 'from' | 'to'>): string => `${s.from.toFixed(3)},${s.to.toFixed(3)}`;
@@ -109,16 +110,31 @@ export function easedLead(current: number | null, measured: number): number {
   return current + Math.max(-EASE_STEP, Math.min(EASE_STEP, measured - current));
 }
 
+/** How many straight steps a stretch between two of a sound's volume points is heard as (its level's cube root is straight). */
+const LEVEL_STEPS = 32;
+
 /**
- * A sound's gain as its fades have it: where it is at `local` seconds into its `length`, then each corner of its ramps
- * after that (the ramp up's end, the ramp down's start, its end), each as [local seconds, gain]. Straight lines between,
- * as the film's mix and its picture have them (plugins/film/lib/film-doc.mjs fadeGain).
+ * A sound's gain as its fades and its volume over its time have it: where it is at `local` seconds into its `length`,
+ * then each corner of its fades' ramps after that (the ramp up's end, the ramp down's start, its end), each of its
+ * volume's points, and LEVEL_STEPS steps between two of those, each as [local seconds, gain]. Straight lines between,
+ * as the film's mix and its picture have them (plugins/film/lib/film-doc.mjs fadeGain, levelAt): a stretch between two
+ * volume points is a curve, heard as steps close enough (a hundredth of a dB off it on a fall of 18 dB).
  */
-export function fadeSteps(local: number, length: number, fade: readonly [number, number] | undefined): [number, number][] {
-  const gain = (u: number) => fadeAt(u, length, fade);
+export function fadeSteps(local: number, length: number, fade: readonly [number, number] | undefined, levels?: readonly (readonly [number, number])[]): [number, number][] {
+  const gain = (u: number) => fadeAt(u, length, fade) * (levels?.length ? levelAt(levels, u) : 1);
+  const at = new Set<number>();
+  if (fade) for (const u of [fade[0], length - fade[1], length]) at.add(u);
+  if (levels?.length) {
+    at.add(length);
+    for (let i = 0; i < levels.length; i++) {
+      at.add(levels[i][0]);
+      const next = levels[i + 1];
+      if (!next || next[1] === levels[i][1]) continue;
+      for (let k = 1; k < LEVEL_STEPS; k++) at.add(levels[i][0] + ((next[0] - levels[i][0]) * k) / LEVEL_STEPS);
+    }
+  }
   const steps: [number, number][] = [[local, gain(local)]];
-  if (!fade) return steps;
-  for (const u of [fade[0], length - fade[1], length]) if (u > local + 1e-6 && u <= length) steps.push([u, gain(u)]);
+  for (const u of [...at].sort((a, b) => a - b)) if (u > local + 1e-6 && u <= length) steps.push([u, gain(u)]);
   return steps;
 }
 
@@ -501,7 +517,7 @@ export class Player {
         const u = from + i / rate - s.at;
         const k = Math.round((s.from + u) * buffer.sampleRate);
         if (k < 0 || k >= left.length) continue;
-        const g = s.volume * fadeAt(u, length, s.fade);
+        const g = s.volume * fadeAt(u, length, s.fade) * (s.levels?.length ? levelAt(s.levels, u) : 1);
         l[i] += left[k] * g;
         r[i] += right[k] * g;
       }
@@ -730,12 +746,15 @@ export class Player {
     this.playingNodes.push(source);
   }
 
-  /** A sound's gain in the mix, its fades as ramps on the audio clock from `when` (film second `startFilm`) on. */
+  /**
+   * A sound's gain in the mix, its fades and its volume over its time as ramps on the audio clock from `when` (film
+   * second `startFilm`) on.
+   */
   private fades(s: Sound, startFilm: number, when: number, ctxAt: (filmT: number) => number): GainNode {
     const gain = this.context().createGain();
-    if (s.fade) {
+    if (s.fade || s.levels?.length) {
       /* sample-accurate: from where it starts, each corner at its own moment */
-      const [[, first], ...rest] = fadeSteps(startFilm - s.at, lengthOf(s), s.fade);
+      const [[, first], ...rest] = fadeSteps(startFilm - s.at, lengthOf(s), s.fade, s.levels);
       gain.gain.setValueAtTime(s.volume * first, when);
       for (const [u, g] of rest) gain.gain.linearRampToValueAtTime(s.volume * g, Math.max(when, ctxAt(s.at + u)));
     } else gain.gain.value = s.volume;

@@ -638,8 +638,10 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   const showError = useSettledProblem(failed, waiting || filmUnavailable);
   return (
     /* `data-film-drawn`: a load of the film has drawn its picture (the app waits for it as it readies a project's page
-       behind the one in front: apps/desktop main.mjs) */
-    <div className="stage-box" ref={box} data-film-drawn={shown ? '' : undefined}>
+       behind the one in front: apps/desktop main.mjs); `data-drawing` (and `aria-busy`) until then, unless it failed
+       (Studio holds the timeline left on screen while the next one's picture is drawing: lib/navigate showProjectHere) */
+    <div className="stage-box" ref={box} data-film-drawn={shown ? '' : undefined}
+      {...(!shown && !failed && !filmUnavailable ? { 'data-drawing': '', 'aria-busy': true } : {})}>
       <div className="stage" style={{ width: fit.w, height: fit.h }}>
         {/* the frames, clipped to the picture's whole-px box; each reaches BLEED px past it on every side, so the edge
             of a frame (a part of a device px a browser rounds its own way, a backdrop it paints under the film) is

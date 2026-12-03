@@ -61,10 +61,10 @@ export function useTopBar(owner: string, tools: readonly TopBarTool[]): void {
  * The block `id` of the workbench `owner`, drawn by this component while it is there: the place to draw it in (a
  * portal's container: `createPortal(content, slot)`), and whether it is shown now.
  */
-export function useBlock(owner: string, id: string): { slot: HTMLElement; shown: boolean } {
-  React.useLayoutEffect(() => blocks.draw(owner, id), [owner, id]);
-  const shown = React.useSyncExternalStore(blocks.subscribe, () => blocks.shown(owner, id));
-  return { slot: blocks.slot(owner, id), shown };
+export function useBlock(owner: string, id: string, projectId = ''): { slot: HTMLElement; shown: boolean } {
+  React.useLayoutEffect(() => blocks.draw(owner, id, projectId), [owner, id, projectId]);
+  const shown = React.useSyncExternalStore(blocks.subscribe, () => blocks.shown(owner, id, projectId));
+  return { slot: blocks.slot(owner, id, projectId), shown };
 }
 
 /**
@@ -90,6 +90,8 @@ export { useThemeChanges } from '@/lib/theme-changes';
 /** A project's pictures read one at a time as they come into view (`useMediaImages`); the project's frame and what a workbench tells it (`useFrame`, `usePublishWiring`), a value kept the same while it says the same (`useSteady`). */
 export { useMediaImages } from '@/lib/media-queue';
 export { useFrame, usePublishWiring, useSteady } from '@/shell/frame';
+/** Whether a project's page is the one in front, of those kept in the window (lib/page-front): one behind tells and takes nothing. */
+export { usePageInFront } from '@/lib/page-front';
 /** The library's index and what the person added (`useLibraryIndex`, `useLibraryAdded`); a recording made (`useRecorder`); the sound of the library playing now (`useAssetPlaybackKey`). */
 export { useLibraryAdded, useLibraryIndex } from '@/lib/library';
 export { useRecorder } from '@/components/RecordPane';

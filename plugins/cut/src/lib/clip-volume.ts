@@ -8,7 +8,7 @@
  *
  * Pure: the timeline draws a drag's line from here while the hand is on it, and writes it on release.
  */
-import { filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, parseFilmDocLoc } from '@openfilm/film/page';
+import { clipVolumeKeys, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, levelAt, parseFilmDocLoc } from '@openfilm/film/page';
 import type { ClipEdit } from './film-clip-edits.ts';
 import { dbToVolume, VOLUME_MAX, volumeToDb } from './loudness.ts';
 
@@ -71,4 +71,124 @@ export function volumeEdit(clip: VolumeClip, volume: number): ClipEdit | null {
   if (v === Math.round(volumeOf(clip) * 1000) / 1000) return null;
   if (parseFilmDocLoc(clip.loc) != null) return { loc: clip.loc, prop: 'volume', value: v };
   return { loc: clip.loc, prop: 'gainDb', value: filmVolumeToGainDb(v) ?? null };
+}
+
+/* ── volume over time: points on the line (film.html's own entry `volume`, SPEC §1) ── */
+
+/**
+ * A clip's volume points as film.html keeps them: `[second of its file, level]`, in order of that time. The level is
+ * the clip's own, times its `volume` (Cut writes points with `volume` at 1: the first point takes the clip's volume).
+ */
+export type VolumeKeys = readonly (readonly [number, number])[];
+
+/** A clip's points from its film.html row, or null without any. */
+export function volumeKeysOf(clip: { overrides?: readonly unknown[] } | null | undefined): [number, number][] | null {
+  return clipVolumeKeys(clip);
+}
+
+/** A clip as its points sit on it: where it is on the film, and the part of its file it plays. */
+export interface KeyedClip { startMs: number; endMs: number; inMs?: number; speed?: number; reverse?: boolean }
+
+/** Milliseconds into the clip on the film where the second `s` of its file plays (backwards when reversed). */
+export function keyMs(clip: KeyedClip, s: number): number {
+  const speed = clip.speed ?? 1, inMs = clip.inMs ?? 0;
+  const ms = (s * 1000 - inMs) / speed;
+  return clip.reverse ? clip.endMs - clip.startMs - ms : ms;
+}
+
+/** The second of its file the clip plays `ms` into it on the film (keyMs's inverse), to the millisecond. */
+export function keySec(clip: KeyedClip, ms: number): number {
+  const speed = clip.speed ?? 1, inMs = clip.inMs ?? 0;
+  const at = clip.reverse ? clip.endMs - clip.startMs - ms : ms;
+  return Math.round(inMs + at * speed) / 1000;
+}
+
+/** A point as the clip shows it: ms into it on the film, its level, and which of film.html's points it is. */
+export interface ClipKey { ms: number; level: number; i: number }
+
+/** A clip's points as it shows them, in order along it (a reversed clip's last point first). */
+export function clipKeys(keys: VolumeKeys | null | undefined, clip: KeyedClip): ClipKey[] {
+  return (keys ?? []).map(([s, level], i) => ({ ms: keyMs(clip, s), level, i })).sort((a, b) => a.ms - b.ms);
+}
+
+/** The level of a clip's points `ms` into it (1 without any): as it is heard (film-doc levelAt). */
+export function keyLevelAt(keys: readonly ClipKey[], ms: number): number {
+  return keys.length ? levelAt(keys.map((k) => [k.ms, k.level] as [number, number]), ms) : 1;
+}
+
+/** A level to the ten-thousandth, as film.html keeps it. */
+const level4 = (v: number) => Math.round(Math.max(0, v) * 1e4) / 1e4;
+
+/**
+ * The points with one added `ms` into the clip at `level` (the point within `frameMs / 2` of it changed instead), in
+ * order of the file's time.
+ */
+export function withKeyAt(keys: VolumeKeys | null | undefined, clip: KeyedClip, ms: number, level: number, frameMs: number): [number, number][] {
+  const s = keySec(clip, ms);
+  const near = (frameMs / 2 / 1000) * (clip.speed ?? 1);
+  const rest = (keys ?? []).filter(([x]) => Math.abs(x - s) >= Math.max(near, 0.0005));
+  return [...rest.map(([x, v]) => [x, v] as [number, number]), [s, level4(level)] as [number, number]].sort((a, b) => a[0] - b[0]);
+}
+
+/** The points without the `i`th of film.html's; null when none is left. */
+export function withoutKey(keys: VolumeKeys, i: number): [number, number][] | null {
+  const rest = keys.filter((_, k) => k !== i).map(([x, v]) => [x, v] as [number, number]);
+  return rest.length ? rest : null;
+}
+
+/**
+ * The `i`th point moved to `ms` into the clip at `level`: never onto or past the points beside it along the clip (a
+ * millisecond of its file short of them), nor off the clip.
+ */
+export function movedKey(keys: VolumeKeys, clip: KeyedClip, i: number, ms: number, level: number): [number, number][] {
+  const shown = clipKeys(keys, clip);
+  const at = shown.findIndex((k) => k.i === i);
+  const lenMs = clip.endMs - clip.startMs;
+  const gap = 1 / (clip.speed ?? 1);
+  const lo = at > 0 ? shown[at - 1]!.ms + gap : 0;
+  const hi = at < shown.length - 1 ? shown[at + 1]!.ms - gap : lenMs;
+  const s = keySec(clip, Math.max(Math.min(lo, hi), Math.min(Math.max(lo, hi), ms)));
+  const next = keys.map(([x, v], k) => (k === i ? [s, level4(level)] : [x, v]) as [number, number]);
+  return next.sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Which points a press on the line `ms` into the clip takes: the two the stretch is between, or the first before it
+ * and the last after it (the line holds their level there). Indices into film.html's points.
+ */
+export function segmentKeys(keys: readonly ClipKey[], ms: number): number[] {
+  if (!keys.length) return [];
+  const after = keys.findIndex((k) => k.ms > ms);
+  if (after === 0) return [keys[0]!.i];
+  if (after < 0) return [keys[keys.length - 1]!.i];
+  return [keys[after - 1]!.i, keys[after]!.i];
+}
+
+/** The points with some at other levels (by index into film.html's points). */
+export function withLevels(keys: VolumeKeys, levels: ReadonlyMap<number, number>): [number, number][] {
+  return keys.map(([x, v], i) => [x, levels.has(i) ? level4(levels.get(i)!) : v] as [number, number]);
+}
+
+/**
+ * The edits that give a clip `keys` (null: none), one step: the points, and its `volume` folded in. A clip that gets
+ * its first point keeps its volume in it (`volume` goes back to 1, so film.html reads as it sounds); one that loses
+ * its last keeps the level `heard` (as heard where the playhead is), as its `volume`.
+ */
+export function volumeKeysEdits(clip: VolumeClip & { loc?: string }, had: VolumeKeys | null | undefined, keys: VolumeKeys | null, heard?: number): ClipEdit[] {
+  if (!clip.loc || parseFilmDocLoc(clip.loc) == null || !hasVolume(clip)) return [];
+  const edits: ClipEdit[] = [];
+  const volume = volumeOf(clip);
+  if (keys?.length) {
+    const fold = !had?.length && volume !== 1 && volume > 0;
+    const written = fold ? keys.map(([x, v]) => [x, level4(v * volume)] as [number, number]) : keys.map(([x, v]) => [x, v] as [number, number]);
+    edits.push({ loc: clip.loc, prop: 'volumeKeys', value: written });
+    if (fold) edits.push({ loc: clip.loc, prop: 'volume', value: null });
+  } else {
+    edits.push({ loc: clip.loc, prop: 'volumeKeys', value: null });
+    if (heard != null) {
+      const v = Math.round(Math.max(0, heard) * 1000) / 1000;
+      if (v !== Math.round(volume * 1000) / 1000) edits.push({ loc: clip.loc, prop: 'volume', value: v === 1 ? null : v });
+    }
+  }
+  return edits;
 }

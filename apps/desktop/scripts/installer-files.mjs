@@ -7,18 +7,24 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * The files and folders installer.nsh names, as paths in the installation folder (backslashes, lower case: Windows
- * names do not tell case apart). `exe`: the program's own file, which the script names by a definition.
+ * The paths a list macro of installer.nsh names (`!macro <name> DO`, a line `!insertmacro ${DO} "<path>"` each), as
+ * paths in the installation folder (backslashes, lower case: Windows names do not tell case apart). `exe`: the
+ * program's own file, which the script names by a definition.
+ * @param {string} nsh @param {string} macro @param {string} [exe] @returns {string[]}
+ */
+export function namedIn(nsh, macro, exe = '') {
+  const body = new RegExp(`^[ \\t]*!macro ${macro} DO\\r?\\n([\\s\\S]*?)^[ \\t]*!macroend`, 'm').exec(nsh)?.[1];
+  if (body === undefined) throw new Error(`installer.nsh has no ${macro} macro`);
+  return [...body.matchAll(/^[ \t]*!insertmacro \$\{DO\} "([^"]+)"/gm)]
+    .map((line) => line[1].replace('${APP_EXECUTABLE_FILENAME}', exe).toLowerCase());
+}
+
+/**
+ * The files and folders installer.nsh names as OpenFilm's program files, which its uninstaller removes.
  * @param {string} nsh @param {string} exe @returns {{ files: string[], folders: string[] }}
  */
 export function programFiles(nsh, exe) {
-  const names = (/** @type {string} */ macro) => {
-    const body = new RegExp(`^!macro ${macro} DO\\r?\\n([\\s\\S]*?)^!macroend`, 'm').exec(nsh)?.[1];
-    if (body === undefined) throw new Error(`installer.nsh has no ${macro} macro`);
-    return [...body.matchAll(/^[ \t]*!insertmacro \$\{DO\} "([^"]+)"/gm)]
-      .map((line) => line[1].replace('${APP_EXECUTABLE_FILENAME}', exe).toLowerCase());
-  };
-  return { files: names('OpenFilmProgramFiles'), folders: names('OpenFilmProgramFolders') };
+  return { files: namedIn(nsh, 'OpenFilmProgramFiles', exe), folders: namedIn(nsh, 'OpenFilmProgramFolders', exe) };
 }
 
 /**

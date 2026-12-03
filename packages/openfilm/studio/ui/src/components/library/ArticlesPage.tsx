@@ -10,7 +10,7 @@ import * as React from 'react';
 import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Flag, Heart, LayoutGrid, Link2, MessageCircle, Pin, Play, Plus, Rows2, Rows4 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
-import { setLiked, useSocial } from '@/lib/community-social';
+import { commentsApi, setLiked, useSocial } from '@/lib/community-social';
 import { useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { requireAccount } from '@/lib/sign-in-gate';
 import { ReportDialog } from './ReportDialog';
@@ -62,9 +62,10 @@ export function BoardFlair({ type }: { type: ArticleType }) {
   return <span className={styles.flair} style={{ '--board': BOARD_COLOR[type] } as React.CSSProperties} data-board={type}>{typeName(type)}</span>;
 }
 
-/* a post the pointer rests on is read ahead, and the editor that draws its blocks fetched, so it opens at once */
+/* a post the pointer rests on is read ahead, its comments too, and the editor that draws its blocks fetched, so it opens at once */
 function readAhead(article: CommunityTutorial, language: string) {
   void tutorialsApi.read(article.owner, article.name, language).catch(() => {});
+  commentsApi.readAhead(articleEntry(article));
   void import('./ArticleBlockEditor').catch(() => {});
 }
 

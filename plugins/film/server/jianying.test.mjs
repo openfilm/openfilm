@@ -8,7 +8,7 @@ const facts = { w: 960, h: 540, duration: 10, hasVideo: true, hasAudio: true, ch
 const sound = { duration: 20, hasVideo: false, hasAudio: true, channels: 2, sampleRate: 48000 };
 
 /** A film: a page over footage placed small, its own sound, music fading in on a muted track's neighbour, a still. */
-const plan = (/** @type {Partial<{ musicOn: boolean, shotFade: [number, number], editable: boolean }>} */ o = {}) => planNleTimeline({
+const plan = (/** @type {Partial<{ musicOn: boolean, shotFade: [number, number], editable: boolean, bedLevels: [number, number][], shotLevels: [number, number][] }>} */ o = {}) => planNleTimeline({
   stage: { w: 1920, h: 1080 }, duration: 6,
   pictures: [
     { id: 'title', kind: 'page', src: 'title.html', path: '/p/title.html', at: 0, end: 2, from: 0, speed: 1, track: 0, hidden: false, facts: null },
@@ -16,8 +16,8 @@ const plan = (/** @type {Partial<{ musicOn: boolean, shotFade: [number, number],
     { id: 'still', kind: 'still', src: 'b.png', path: '/p/b.png', at: 5, end: 6, from: 0, speed: 1, track: 1, hidden: true, facts: { w: 1920, h: 1080 } },
   ],
   sounds: [
-    { id: 'shot', src: 'a.mp4', path: '/p/a.mp4', at: 1, from: 2, to: 6, speed: 1, volume: 0.5, enabled: true, role: 'footage', picture: 'shot', facts, ...(o.shotFade ? { fade: o.shotFade } : {}) },
-    { id: 'bed', src: 'assets/audio/music/bed.wav', path: '/p/bed.wav', at: 0, from: 0, to: 6, speed: 1, volume: 0.8, enabled: o.musicOn ?? true, role: 'music', facts: sound, fade: [1, 0] },
+    { id: 'shot', src: 'a.mp4', path: '/p/a.mp4', at: 1, from: 2, to: 6, speed: 1, volume: 0.5, enabled: true, role: 'footage', picture: 'shot', facts, ...(o.shotFade ? { fade: o.shotFade } : {}), ...(o.shotLevels ? { levels: o.shotLevels } : {}) },
+    { id: 'bed', src: 'assets/audio/music/bed.wav', path: '/p/bed.wav', at: 0, from: 0, to: 6, speed: 1, volume: 0.8, enabled: o.musicOn ?? true, role: 'music', facts: sound, fade: [1, 0], ...(o.bedLevels ? { levels: o.bedLevels } : {}) },
   ],
 }, { title: 'Film', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/drafts/Film/media', editable: o.editable });
 
@@ -257,4 +257,31 @@ test('lines of words: the app\'s own text, layered among the pictures as in the 
   assert.deepEqual(style.strokes, [{ width: 0.04, content: { render_type: 'solid', solid: { alpha: 1, color: [107 / 255, 51 / 255, 0] } } }]);
   assert.deepEqual(style.shadows, [texts[0].shadow]);
   assert.deepEqual(style.fill.content.solid, { alpha: 1, color: [245 / 255, 168 / 255, 28 / 255] });
+});
+
+test('a sound\'s volume over its time is 剪映\'s own volume keyframes, linear, timed from its segment\'s start; its fades stay 剪映\'s fades', () => {
+  const timeline = plan({ editable: true, bedLevels: [[1, 1], [2, 0.25], [4, 0.25], [5, 1]], shotLevels: [[0, 1], [2, 0]] });
+  for (const app of ['jianying', 'capcut']) {
+    const { info } = jianyingDraft(timeline, { app, name: 'Film', folder: '/d/Film', root: '/d' });
+    const bed = info.tracks.find((t) => t.type === 'audio').segments[0];
+    assert.equal(bed.volume, 0.8, 'its own level');
+    const keys = bed.common_keyframes.find((k) => k.property_type === 'KFTypeVolume');
+    assert.ok(keys, `${app}: volume keyframes`);
+    const at = (/** @type {number} */ us) => keys.keyframe_list.find((k) => k.time_offset === us)?.values[0];
+    assert.equal(at(0), 0.8);
+    assert.equal(at(1_000_000), 0.8);
+    assert.equal(at(2_000_000), 0.2);
+    assert.equal(at(4_000_000), 0.2);
+    assert.equal(at(5_000_000), 0.8);
+    assert.ok(keys.keyframe_list.every((k) => k.curveType === 'Line'));
+    const fade = info.materials.audio_fades.find((f) => bed.extra_material_refs.includes(f.id));
+    assert.equal(fade.fade_in_duration, 1_000_000, 'its fade in still 剪映\'s fade');
+    /* footage's own sound, on its video segment: its keyframes there */
+    const shot = info.tracks[0].segments[0];
+    const own = shot.common_keyframes.find((k) => k.property_type === 'KFTypeVolume');
+    assert.equal(own.keyframe_list.find((k) => k.time_offset === 0)?.values[0], 0.5);
+    assert.equal(own.keyframe_list.at(-1).values[0], 0, 'silent from 2 s into it on');
+  }
+  const plain = jianyingDraft(plan({ editable: true }), { name: 'Film', folder: '/d/Film', root: '/d' }).info;
+  assert.ok(plain.tracks.flatMap((t) => t.segments).every((s) => !s.common_keyframes.some((k) => k.property_type === 'KFTypeVolume')), 'none without points');
 });

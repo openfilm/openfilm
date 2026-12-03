@@ -134,23 +134,49 @@ test('on Windows, a Videos folder the registry does not say well falls back to S
 
 test("OpenFilm's folder goes in the videos folder: Movies on macOS, where Windows keeps Videos, unless earlier work is in the home's", () => {
   const person = mkdtempSync(join(tmpdir(), 'of-videos-'));
+  /* how the folder is first decided (none kept yet) */
   const windows = () => 'F:\\';
+  const o = { home: person, windows, kept: () => undefined, keep: () => {} };
   assert.equal(videosFolder({ platform: 'darwin', home: person, windows }), join(person, 'Movies'));
   assert.equal(videosFolder({ platform: 'linux', home: person, windows }), join(person, 'Videos'));
-  assert.equal(videosFolder({ platform: 'win32', home: person, windows }), 'F:\\', 'a new install: where Windows keeps it');
+  assert.equal(videosFolder({ platform: 'win32', ...o }), 'F:\\', 'a new install: where Windows keeps it');
   /* folders an earlier OpenFilm made with nothing of the person's in them (a catalog is not a file) */
   const earlier = join(person, 'Videos', 'OpenFilm');
   mkdirSync(join(earlier, 'Projects'), { recursive: true });
   mkdirSync(join(earlier, 'Saved'), { recursive: true });
   writeFileSync(join(earlier, 'Saved', '.openfilm-library.json'), '{}');
-  assert.equal(videosFolder({ platform: 'win32', home: person, windows }), 'F:\\');
+  assert.equal(videosFolder({ platform: 'win32', ...o }), 'F:\\');
   /* work an earlier OpenFilm (0.5.1 and before) kept in %USERPROFILE%\Videos stays found there, until moved in Settings */
   for (const kept of ['Projects', 'Saved', 'Skills']) {
     const at = join(earlier, kept, 'something');
     mkdirSync(at, { recursive: true });
-    assert.equal(videosFolder({ platform: 'win32', home: person, windows }), join(person, 'Videos'), kept);
+    assert.equal(videosFolder({ platform: 'win32', ...o }), join(person, 'Videos'), kept);
     rmSync(at, { recursive: true });
   }
+});
+
+test('on Windows the folder decided is kept: emptying or filling %USERPROFILE%\\Videos\\OpenFilm never moves it', () => {
+  const person = mkdtempSync(join(tmpdir(), 'of-videos-kept-'));
+  const windows = () => 'D:\\';
+  const earlierWork = join(person, 'Videos', 'OpenFilm', 'Projects', '神经');
+  /* in the shared prefs.json of this test's home, as Studio and the `openfilm` command both read it */
+  const at = () => videosFolder({ platform: 'win32', home: person, windows });
+  /* 0.5.1's work is there: OpenFilm's folder stays in the home's Videos, and is kept */
+  mkdirSync(earlierWork, { recursive: true });
+  assert.equal(at(), join(person, 'Videos'));
+  /* its last project deleted (0.5.2 then moved OpenFilm's folder to D:\\): it stays */
+  rmSync(earlierWork, { recursive: true });
+  assert.equal(at(), join(person, 'Videos'), 'new projects, Saved and Skills go on where they went');
+
+  /* a new install puts it where Windows keeps Videos, and work later made in the home's Videos does not bring it back */
+  const fresh = mkdtempSync(join(tmpdir(), 'of-videos-fresh-'));
+  process.env.OPENFILM_HOME = fresh;
+  assert.equal(at(), 'D:\\');
+  mkdirSync(earlierWork, { recursive: true });
+  assert.equal(at(), 'D:\\');
+  /* a folder chosen in Settings comes first, as ever */
+  writeFileSync(join(fresh, 'prefs.json'), JSON.stringify({ videosFolder: 'D:\\', projectsFolder: join(person, 'Chosen') }));
+  assert.equal(libraryRoot(), join(person, 'Chosen'));
 });
 
 test('on Windows, the real registry: a value named in Chinese reads as it is, and Videos is where Windows says', { skip: process.platform !== 'win32' }, () => {

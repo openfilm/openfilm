@@ -140,7 +140,9 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await tile.click({ button: 'right' });
     await editor.getByRole('menuitem', { name: /^Remove cover/ }).click();
     await tile.locator('img').waitFor({ state: 'detached' });
-    await listedProject.locator('img').waitFor({ state: 'detached' });
+    /* no cover chosen: the card shows the film's first frame, not the design taken away */
+    await listedProject.locator('img[src*="design="]').waitFor({ state: 'detached' });
+    await listedProject.locator('img[src*="/poster?v="]').waitFor({ state: 'attached' });
     await editor.close();
 
     await projects.getByRole('button', { name: 'Close', exact: true }).click();

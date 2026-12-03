@@ -41,7 +41,21 @@ const firstPosterOf = async (id) => {
   assert.fail('never drawn');
 };
 
-test('a project\'s card: its film\'s poster; once the film changes, the last one at once while the new one is drawn', async () => {
+test('a project\'s card shows its film\'s first frame with something in it, past a fade in from black', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Fade') } })).json();
+  /* black for its first 0.6 s, then a picture with plenty in it */
+  writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="margin:0;background:#000"><div id="b" style="width:1920px;height:1080px"></div><script>
+    const b = document.getElementById('b');
+    window.film = { duration: 3, frame(t) {
+      b.style.background = t < 0.6 ? '#000' : 'repeating-linear-gradient(37deg, #e33 0 23px, #3a7 23px 41px, #fd3 41px 67px, #36f 67px 89px)';
+    } };
+  </script></body>`);
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
+  const first = await firstPosterOf(project.id);
+  assert.ok(first.length > 5_000, `a picture, not the black of the fade (${first.length} bytes)`);
+});
+
+test('a project\'s card: its film\'s first frame; once the film changes, the last one at once while the new one is drawn', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Card') } })).json();
   /* a page slow to get ready: its film takes a while to draw, as a film of many pages does */
   const page = (color) => writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="margin:0"><div id="b" style="width:1920px;height:1080px"></div><script>
@@ -52,7 +66,7 @@ test('a project\'s card: its film\'s poster; once the film changes, the last one
   /* never drawn: drawn, asked for again meanwhile */
   const red = await firstPosterOf(project.id);
   assert.deepEqual([...red.subarray(0, 2)], [0xff, 0xd8]);
-  assert.ok(existsSync(join(project.path, '.openfilm', 'cache', 'film-poster.jpg')), 'kept as the film\'s last poster');
+  assert.ok(existsSync(join(project.path, '.openfilm', 'cache', 'film-first.jpg')), 'kept as the film\'s last first frame');
 
   page('#00f');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html', id: 'blue' }] }] }));

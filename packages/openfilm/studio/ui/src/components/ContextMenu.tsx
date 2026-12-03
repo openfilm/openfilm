@@ -20,7 +20,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, CircleHelp } from 'lucide-react';
 
 import { MENU_EDGE, menuPosition, menuStep } from '../lib/menu-position';
 import { tidySeparators } from '../lib/menu-separators';
@@ -37,6 +37,8 @@ export interface ContextMenuItem {
   hint?: string;
   /** A line under the label, in smaller type: what happens, or where to undo it (Hide row: where it comes back). */
   note?: string;
+  /** What it means, behind a (?) after the label, shown as the pointer rests on it (a menu's Pin to top explains itself so). */
+  help?: string;
   /** Shortcut, drawn on the right. */
   shortcut?: string;
   /** Currently selected (the check mark in a sort list). `false` still reserves the space, to line up with checked items. */
@@ -357,6 +359,11 @@ export function ContextMenu({
                 <span className="flex min-w-0 max-w-[260px] flex-1 flex-col">
                   <span className="truncate">{entry.label}</span>
                   <span className="of-menu-sub whitespace-normal">{entry.note}</span>
+                </span>
+              ) : entry.help ? (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="truncate">{entry.label}</span>
+                  <span className="of-menu-help" title={entry.help} aria-label={entry.help} role="img"><CircleHelp aria-hidden /></span>
                 </span>
               ) : (
                 <span className="min-w-0 flex-1 truncate">{entry.label}</span>

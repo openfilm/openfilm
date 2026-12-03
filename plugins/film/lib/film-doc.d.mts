@@ -37,6 +37,11 @@ export type FilmOverride = {
   /** The element's text (only where it holds text alone). */
   text?: string;
   /**
+   * Stretches of `text` in a look of their own: characters `from` (counted from 0, a line break one) up to `to`, each
+   * drawn in a span with `style` (camelCase CSS or --custom). In order and apart.
+   */
+  runs?: FilmTextRun[];
+  /**
    * Its words animated part by part: each character, word or line wrapped and given `animation` (the film's own
    * @keyframes), starting `start` + its place in `order` × `stagger` seconds into the page.
    */
@@ -44,6 +49,9 @@ export type FilmOverride = {
   /** The clip's own entry only: seconds its picture and sound ramp up from 0 at its start, and down to 0 at its end. */
   fade?: [number, number];
 }
+
+/** A stretch of an override's words in a look of its own. */
+export type FilmTextRun = { from: number; to: number; style: Record<string, string | number> };
 
 /** A clip. Which fields it takes follows what its file is (film-doc.mjs CLIP_FIELDS). */
 export type FilmClip = {
@@ -163,6 +171,10 @@ export declare function clipFade(clip: { overrides?: readonly unknown[] } | null
 export declare function fadeGain(local: number, length: number, fade: readonly [number, number] | null | undefined): number;
 /** Fades shortened alike to fit in `length`, or null. */
 export declare function fittedFade(fade: readonly [number, number] | null | undefined, length: number): [number, number] | null;
+export declare const VOLUME_KEYS_MAX: number;
+export declare function clipVolumeKeys(clip: { overrides?: readonly unknown[] } | null | undefined): [number, number][] | null;
+export declare function levelAt(points: readonly (readonly [number, number])[] | null | undefined, x: number): number;
+export declare function clipLevels(clip: { overrides?: readonly unknown[]; reverse?: boolean } | null | undefined, span: { from: number; to: number; speed: number }): [number, number][] | null;
 
 export declare function pictureRect(kind: FilmClipKind | null, own: { w: number; h: number } | null | undefined, stage: { w: number; h: number }, box?: FilmBox | null): { x: number; y: number; w: number; h: number; r: number };
 /** A style attribute's declarations, in order: `[property, value]`, the property in lower case. */

@@ -84,7 +84,7 @@ import { defaultWorkers, machine, renderWorkerLimit } from '../lib/render.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../lib/loudness.mjs';
 import { selectionClips } from '../lib/render-ranges.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
-import { FILM_FILE, clipFade, filmHtml, fittedFade, kindOf, pictureRect, readFilmFile } from '../lib/film-doc.mjs';
+import { FILM_FILE, clipFade, clipLevels, filmHtml, fittedFade, kindOf, pictureRect, readFilmFile } from '../lib/film-doc.mjs';
 import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -1591,7 +1591,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
-      /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number] })[]} */
+      /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number], levels?: [number, number][] })[]} */
       const nestedSounds = xmeml ? probe.film.meta.sounds : [];
       const probeUrl = new URL(probe.entry, probe.site.url);
       let browserVersion = '';
@@ -1678,14 +1678,21 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             } }) : null;
           if (text) {
             const span = frameSpan(c.at, c.end, rate);
-            let font = text.font;
-            if (font && text.ownFont) {
+            /* a project font goes beside the draft's media, once however many stretches use it */
+            const placed = (/** @type {import('./jianying-captions.mjs').DraftFont | undefined} */ font, /** @type {boolean} */ own) => {
+              if (!font || !own) return font;
               const name = textFonts.get(font.path) ?? freeName(basename(font.path), new Set(textFonts.values()));
               textFonts.set(font.path, name);
-              font = { name: font.name, path: join(final, 'media', 'fonts', name) };
-            }
+              return { name: font.name, path: join(final, 'media', 'fonts', name) };
+            };
+            const font = placed(text.font, text.ownFont);
+            const runs = text.runs.map((r) => {
+              const own = placed(r.font, r.ownFont);
+              return { from: r.from, to: r.to, look: { css: r.css }, ...(own ? { font: own } : {}), shadow: r.shadow };
+            });
             texts.push({ track: ti, start: span.start + text.motion.from, end: span.start + text.motion.to, visible: !track.hidden && !row.disabled,
-              words: text.words, look: { css: text.css }, ...(font ? { font } : {}), shadow: text.shadow, place: text.motion.place, keys: text.motion.keys });
+              words: text.words, look: { css: text.css }, ...(font ? { font } : {}), shadow: text.shadow, place: text.motion.place, keys: text.motion.keys,
+              ...(runs.length ? { runs } : {}) });
             continue;
           }
           if (kind !== 'sound') {
@@ -1723,11 +1730,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                own, which every editor plays (none picks a stream of a file the same way) */
             const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
             const own = stream > 1 && f.hasAudio ? await soundOfFile(path, stream, join(scratch, 'sounds'), signal) : null;
+            /* its volume over its time, at seconds into it on the film */
+            const levels = clipLevels(row, { from: c.from, to: c.to, speed: c.speed });
             if (f.hasAudio) {
               sounds.push({ id: row.id, src: own ? `${row.src}#track=${stream}` : row.src, path: own ?? path, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
                 enabled: heard, role: soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) });
+                ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
             }
           } else if (xmeml && kind === 'page' && compoundFolder(row.src)) {
             /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
@@ -1749,7 +1758,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                 at: sound.at, from: sound.from, to: sound.to, speed: sound.speed, volume: sound.volume, enabled: heard,
                 role: soundStem(src), track: ti, facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}) });
+                ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}) });
             }
           }
         }
@@ -1775,7 +1784,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           if (signal.aborted) throw new Error('cancelled');
           const file = join(scratch, `${role}.wav`);
           await mix(part.map((x) => ({ file: x.path, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
-            ...(x.fade ? { fade: { in: x.fade[0], out: x.fade[1], length: (x.to - x.from) / x.speed, skip: 0 } } : {}) })),
+            ...(x.fade || x.levels?.length ? { fade: { in: x.fade?.[0] ?? 0, out: x.fade?.[1] ?? 0, length: (x.to - x.from) / x.speed, skip: 0,
+              ...(x.levels?.length ? { levels: x.levels } : {}) } } : {}) })),
             duration || 0.001, file, SOUND_CODECS.wav);
           stems.set(role, file);
         }

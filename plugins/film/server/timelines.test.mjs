@@ -1,0 +1,181 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readFilmFile } from '../lib/film-doc.mjs';
+import { compoundOuter } from './parts.mjs';
+import { locate } from '../lib/shared.mjs';
+import {
+  TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, movedFilmText, nestedTimelines, orderTimelines, renameTimeline, swappedFilms, timelineName, timelineOuter,
+} from './timelines.mjs';
+
+const FILM = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<link rel="stylesheet" href="fonts/own.css">
+<style>.card { background: url(assets/paper.png); }</style>
+</head>
+<body>
+<section>
+  <video id="a" src="assets/a.mp4#t=2,8" at="0"></video>
+  <iframe id="t" src="scenes/title.html#t=0,3" at="1"></iframe>
+</section>
+<section>
+  <audio id="m" src="assets/bed.mp3" volume="0.5"></audio>
+</section>
+</body>
+</html>
+`;
+
+let root, trash, saved;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'of-timelines-'));
+  trash = mkdtempSync(join(tmpdir(), 'of-timelines-trash-'));
+  saved = process.env.OPENFILM_TRASH_DIR;
+  process.env.OPENFILM_TRASH_DIR = trash;
+  writeFileSync(join(root, 'film.html'), FILM);
+  mkdirSync(join(root, '.openfilm'));
+  writeFileSync(join(root, '.openfilm', 'settings.json'), '{"fps":30}\n');
+});
+afterEach(() => {
+  if (saved === undefined) delete process.env.OPENFILM_TRASH_DIR; else process.env.OPENFILM_TRASH_DIR = saved;
+  rmSync(root, { recursive: true, force: true });
+  rmSync(trash, { recursive: true, force: true });
+});
+
+const srcs = (text) => readFilmFile(text).value.tracks.flatMap((t) => t.clips.map((c) => c.src));
+
+test('a film moved into a timeline names its files from there, and back out as they were', () => {
+  const into = movedFilmText(FILM, '', 'timelines/Vertical');
+  assert.deepEqual(srcs(into), ['../../assets/a.mp4', '../../scenes/title.html', '../../assets/bed.mp3']);
+  assert.match(into, /src="\.\.\/\.\.\/assets\/a\.mp4#t=2,8"/, 'the part of the file it plays kept');
+  assert.match(into, /href="\.\.\/\.\.\/fonts\/own\.css"/);
+  assert.match(into, /url\(\.\.\/\.\.\/assets\/paper\.png\)/);
+  assert.equal(movedFilmText(into, 'timelines/Vertical', ''), FILM);
+  /* between two timelines, at the same depth: as it was */
+  assert.equal(movedFilmText(into, 'timelines/Vertical', 'timelines/Teaser'), into);
+  /* addresses with a scheme, from the root or within the page stay */
+  const kept = '<img src="https://openfilm.dev/a.png"><img src="/abs.png"><a href="#x"></a><img src="data:image/png;base64,AA">';
+  assert.equal(movedFilmText(kept, '', 'timelines/x'), kept);
+});
+
+test('the main timeline first, named as the person named it; a new one blank on the main film\'s stage, or a copy', async () => {
+  assert.deepEqual(await listTimelines(root, 'Main'), [{ folder: '', name: 'Main', main: true, nests: [] }]);
+  const blank = await createTimeline(root, { name: '竖版 9:16' });
+  assert.equal(blank, 'timelines/竖版 9-16', 'a folder every disk takes');
+  const made = readFilmFile(readFileSync(join(root, blank, 'film.html'), 'utf8'));
+  assert.ok(made.doc, made.problems.join('\n'));
+  assert.deepEqual(made.value.tracks.flatMap((t) => t.clips), [], 'no clips');
+  assert.match(readFileSync(join(root, blank, 'film.html'), 'utf8'), /href="\.\.\/\.\.\/fonts\/own\.css"/, 'the main film\'s head, its files named from there');
+  assert.equal(existsSync(join(root, blank, '.openfilm', 'settings.json')), false, 'a blank one starts with the editor\'s own settings');
+
+  const copy = await createTimeline(root, { name: '15 秒预告', from: '' });
+  assert.deepEqual(srcs(readFileSync(join(root, copy, 'film.html'), 'utf8')), ['../../assets/a.mp4', '../../scenes/title.html', '../../assets/bed.mp3']);
+  assert.equal(readFileSync(join(root, copy, '.openfilm', 'settings.json'), 'utf8'), '{"fps":30}\n', 'a copy keeps its settings');
+  const again = await createTimeline(root, { name: '15 秒预告', from: copy });
+  assert.equal(again, 'timelines/15 秒预告-2');
+  assert.deepEqual(srcs(readFileSync(join(root, again, 'film.html'), 'utf8')), srcs(readFileSync(join(root, copy, 'film.html'), 'utf8')));
+
+  assert.deepEqual((await listTimelines(root, 'Main')).map((t) => [t.folder, t.name, t.main]), [
+    ['', 'Main', true], [blank, '竖版 9:16', false], [copy, '15 秒预告', false], [again, '15 秒预告', false],
+  ]);
+  /* the project they are part of: theirs, for media and the projects list */
+  assert.equal(timelineOuter(join(root, blank)), root);
+  assert.equal(compoundOuter(join(root, blank)), root);
+  assert.equal(timelineOuter(root), root);
+});
+
+test('renamed, reordered and deleted; a folder an agent made is shown after the kept ones; refusals say why', async () => {
+  const a = await createTimeline(root, { name: 'A' });
+  const b = await createTimeline(root, { name: 'B' });
+  mkdirSync(join(root, 'timelines', 'agent cut'));
+  writeFileSync(join(root, 'timelines', 'agent cut', 'film.html'), FILM);
+  await renameTimeline(root, a, 'Rough cut');
+  await renameTimeline(root, '', 'Final');
+  await orderTimelines(root, [b, a]);
+  assert.deepEqual((await listTimelines(root)).map((t) => t.name), ['Final', 'B', 'Rough cut', 'agent cut']);
+  mkdirSync(join(root, b, '.openfilm'), { recursive: true });
+  writeFileSync(join(root, b, '.openfilm', 'id'), 'b-id\n');
+  assert.equal(await deleteTimeline(root, b), 'b-id', 'the id Studio knew it by, to forget it');
+  assert.equal(existsSync(join(root, b)), false);
+  assert.deepEqual(readdirSync(trash), [], 'deleted, not put in the recycle bin as a project');
+  assert.deepEqual((await listTimelines(root)).map((t) => t.name), ['Final', 'Rough cut', 'agent cut']);
+  await assert.rejects(deleteTimeline(root, ''), TimelineError, 'the main one is never deleted');
+  await assert.rejects(deleteTimeline(root, '../elsewhere'), TimelineError);
+  await assert.rejects(renameTimeline(root, a, '   '), TimelineError);
+  assert.equal(timelineName('  a\nb  '), 'a b');
+  /* the main one moved among them too; pinned again (made the main one), it is first */
+  await orderTimelines(root, [a, '', 'timelines/agent cut']);
+  assert.deepEqual((await listTimelines(root)).map((t) => t.name), ['Rough cut', 'Final', 'agent cut']);
+  await makeMainTimeline(root, a);
+  assert.deepEqual((await listTimelines(root)).map((t) => [t.name, t.main]), [['Rough cut', true], ['Final', false], ['agent cut', false]]);
+  /* made the main one, the last tab stays last, under its name; the one that was the main one stays first */
+  await makeMainTimeline(root, 'timelines/agent cut');
+  assert.deepEqual((await listTimelines(root)).map((t) => [t.name, t.main]), [['Rough cut', false], ['Final', false], ['agent cut', true]]);
+});
+
+test('made the main one: the two films swap places, files named from where each is now, with their settings and names', async () => {
+  const v = await createTimeline(root, { name: 'Vertical', from: '' });
+  /* the vertical cut changed: its own clip and its own frame rate */
+  const vertical = readFileSync(join(root, v, 'film.html'), 'utf8').replace('assets/bed.mp3', 'assets/other.mp3');
+  writeFileSync(join(root, v, 'film.html'), vertical);
+  writeFileSync(join(root, v, '.openfilm', 'settings.json'), '{"fps":25}\n');
+  await renameTimeline(root, '', 'Wide');
+  await makeMainTimeline(root, v);
+  assert.deepEqual(srcs(readFileSync(join(root, 'film.html'), 'utf8')), ['assets/a.mp4', 'scenes/title.html', 'assets/other.mp3']);
+  assert.equal(readFileSync(join(root, v, 'film.html'), 'utf8'), movedFilmText(FILM, '', v));
+  assert.equal(readFileSync(join(root, '.openfilm', 'settings.json'), 'utf8'), '{"fps":25}\n');
+  assert.equal(readFileSync(join(root, v, '.openfilm', 'settings.json'), 'utf8'), '{"fps":30}\n');
+  assert.deepEqual((await listTimelines(root)).map((t) => [t.folder, t.name, t.main]), [[v, 'Wide', false], ['', 'Vertical', true]], 'each tab where it was, under its name');
+});
+
+test('a timeline drawn alone (look, render, its export) is served from the project, whose files it names', async () => {
+  const v = await createTimeline(root, { name: 'Vertical', from: '' });
+  const at = locate(join(root, v));
+  assert.equal(at.root, root, 'the project served: ../../assets/a.mp4 is in it');
+  assert.equal(decodeURI(at.entry), `${v}/film.html`);
+  assert.equal(at.dir, join(root, v), 'its own folder, for what it writes');
+  assert.ok(at.isFilm);
+  const main = locate(root);
+  assert.deepEqual([main.root, main.entry], [root, 'film.html'], 'the project\'s own film as ever');
+});
+
+/** A film whose one clip plays `src`. */
+const holding = (src) => FILM.replace('<video id="a" src="assets/a.mp4#t=2,8" at="0"></video>', `<iframe id="n" src="${src}" at="0"></iframe>`);
+
+test('a timeline held as a clip of another: each says which it holds, from wherever it is', async () => {
+  const intro = await createTimeline(root, { name: 'Intro' });
+  const teaser = await createTimeline(root, { name: 'Teaser' });
+  writeFileSync(join(root, 'film.html'), holding('timelines/Intro/film.html#t=0,8'));
+  writeFileSync(join(root, teaser, 'film.html'), holding('../Intro/film.html#t=0,8').replace('<audio id="m" src="assets/bed.mp3" volume="0.5"></audio>', '<iframe id="w" src="../../film.html#t=0,4" at="8"></iframe>'));
+  const nests = Object.fromEntries((await listTimelines(root)).map((t) => [t.folder, t.nests]));
+  assert.deepEqual(nests, { '': [intro], [intro]: [], [teaser]: [intro, ''] });
+  assert.deepEqual(nestedTimelines(holding('parts/x/film.html'), ''), [], 'a compound clip is none');
+  assert.deepEqual(nestedTimelines(holding('timelines/A%20B/film.html'), ''), ['timelines/A B'], 'read as written in a link');
+});
+
+test('made the main one, the films that held either hold what was there, where it is now', async () => {
+  const v = await createTimeline(root, { name: 'Vertical' });
+  const w = await createTimeline(root, { name: 'Wide' });
+  /* the main film holds Vertical; Wide holds the main film */
+  writeFileSync(join(root, 'film.html'), holding('timelines/Vertical/film.html#t=0,8'));
+  writeFileSync(join(root, w, 'film.html'), holding('../../film.html#t=0,4'));
+  const vertical = readFileSync(join(root, v, 'film.html'), 'utf8');
+  await makeMainTimeline(root, v);
+  /* the film that was the main one is in Vertical's folder now, and still holds what was Vertical: the main film */
+  assert.match(readFileSync(join(root, v, 'film.html'), 'utf8'), /src="\.\.\/\.\.\/film\.html#t=0,8"/);
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), movedFilmText(vertical, v, ''), 'Vertical\'s film, held nothing');
+  /* Wide held the film that was the main one: it is in Vertical's folder now */
+  assert.match(readFileSync(join(root, w, 'film.html'), 'utf8'), /src="\.\.\/\.\.\/timelines\/Vertical\/film\.html#t=0,4"/);
+  assert.equal(swappedFilms('<img src="assets/a.png"><iframe src="https://x.dev/film.html">', '', 'film.html', 'timelines/V/film.html'),
+    '<img src="assets/a.png"><iframe src="https://x.dev/film.html">', 'nothing else touched');
+});
+
+test('a main timeline never named keeps the name the editor gives it as another is made the main one', async () => {
+  const v = await createTimeline(root, { name: 'Timeline 02' });
+  await makeMainTimeline(root, v, 'Timeline 01');
+  assert.deepEqual((await listTimelines(root)).map((t) => [t.name, t.main]), [['Timeline 01', false], ['Timeline 02', true]]);
+});

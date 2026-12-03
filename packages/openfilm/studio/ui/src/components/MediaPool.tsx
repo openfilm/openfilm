@@ -46,6 +46,7 @@ import {
   Unplug,
   FolderOpen,
   FolderPlus,
+  FolderTree,
   LayoutGrid,
   List,
   ListFilter,
@@ -368,6 +369,15 @@ export function MediaPool({
   const [osDrag, setOsDrag] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const inSaved = scope === 'saved';
+  /* the project's other files (outside the media: what an agent made beside the film), shown when asked, as a file
+     manager shows hidden files (River, 2026-12-02: "有点像windows查看隐藏文件那样"); kept per project on this computer */
+  const othersKey = `openfilm.media.projectFiles.${projectId}`;
+  const [showOthers, setShowOthers] = React.useState(() => { try { return localStorage.getItem(othersKey) === '1'; } catch { return false; } });
+  React.useEffect(() => { try { setShowOthers(localStorage.getItem(othersKey) === '1'); } catch { /* as it is */ } }, [othersKey]);
+  const keepOthers = React.useCallback((on: boolean) => {
+    setShowOthers(on);
+    try { localStorage.setItem(othersKey, on ? '1' : '0'); } catch { /* this time only */ }
+  }, [othersKey]);
   React.useLayoutEffect(() => {
     if (browser?.folder) { OPEN_FOLDER.set(projectId, browser.folder.path); setAtState(browser.folder.path); setQuery(''); setPicked([]); }
   }, [browser?.folder, setAt]);
@@ -399,6 +409,17 @@ export function MediaPool({
   const assetRel = React.useCallback((path: string) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path), [root]);
   /** Under assets/ (not one of the project's own pages, which are shown at the top). */
   const inMedia = React.useCallback((path: string) => path.startsWith(`${root}/`), [root]);
+  /* the project's files: in the pane under `:` and their folder in the project (`:output/a.png`, at its top `:a.md`),
+     a place no folder of the media can be (a name has no `:`) */
+  const othersCount = inSaved ? 0 : media?.others?.length ?? 0;
+  const othersOn = showOthers && othersCount > 0;
+  const projectBase = root === 'assets' ? '' : root.replace(/\/?assets$/, '');
+  const otherRel = React.useMemo(() => new Map((othersOn ? media?.others ?? [] : []).map((f) => [f.path, `:${f.dir ? `${f.dir}/` : ''}${f.name}`])), [othersOn, media]);
+  const otherFolderRel = React.useMemo(() => new Map((othersOn ? media?.otherDirs ?? [] : []).map((d) => [projectBase ? `${projectBase}/${d}` : d, `:${d}`])), [othersOn, media, projectBase]);
+  /** Where a file or folder is in the pane (a page: null, it is at the top). */
+  const relOf = React.useCallback((path: string) => (inMedia(path) ? assetRel(path) : otherRel.get(path) ?? otherFolderRel.get(path) ?? null), [inMedia, assetRel, otherRel, otherFolderRel]);
+  /** A folder of the pane as the project names it ('' the media's top). */
+  const folderPathOf = React.useCallback((rel: string) => (rel.startsWith(':') ? (projectBase ? `${projectBase}/${rel.slice(1)}` : rel.slice(1)) : rel ? `${root}/${rel}` : root), [root, projectBase]);
   const relDir = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 
   const allFiles = React.useMemo(() => {
@@ -406,16 +427,16 @@ export function MediaPool({
     /* every file, of any kind: a document or a model is material too (the agent can make a film of it); Studio
        plays and previews only pictures, videos, sounds and pages */
     const files = media.files.filter((f) => !hiddenDir(relDir(assetRel(f.path))));
-    return [...media.pages, ...files];
-  }, [media, assetRel]);
+    return [...media.pages, ...files, ...(othersOn ? media.others ?? [] : [])];
+  }, [media, assetRel, othersOn]);
 
   // A physical folder searches its descendants; Home and smart views search their own full result set.
   const scopedFiles = React.useMemo(() => browser?.explorer && !browser.flat && at
-    ? allFiles?.filter(file => file.path.startsWith(`${root}/${at}/`)) ?? null : allFiles,
-  [allFiles, root, at, Boolean(browser?.explorer), browser?.flat]);
+    ? allFiles?.filter(file => file.path.startsWith(`${folderPathOf(at)}/`)) ?? null : allFiles,
+  [allFiles, folderPathOf, at, Boolean(browser?.explorer), browser?.flat]);
 
   /* every folder under assets/ but a tool's (fonts) */
-  const folders = React.useMemo(() => (media ? media.dirs.filter((dir) => !hiddenDir(dir)) : []), [media]);
+  const folders = React.useMemo(() => (media ? [...media.dirs.filter((dir) => !hiddenDir(dir)), ...(othersOn ? (media.otherDirs ?? []).map((d) => `:${d}`) : [])] : []), [media, othersOn]);
 
   /* versions of one thing shown together are one tile: the one picked or pointed at, else the newest */
   const revealing = reveal && !reveal.done ? reveal.path : null;
@@ -456,11 +477,14 @@ export function MediaPool({
       return { items: [...gathered, ...found.files.map((file) => ({ type: 'file' as const, file }))], counts: found.counts };
     }
     /* the project's pages are at the top; a page put in a folder is in its folder */
-    const here = stacked(allFiles.filter((f) => (inMedia(f.path) ? relDir(assetRel(f.path)) === at : at === '')).sort(order));
+    const here = stacked(allFiles.filter((f) => { const rel = relOf(f.path); return rel != null ? relDir(rel) === at : at === ''; }).sort(order));
     /* the folders here, what each holds and its cover (lib/media-folders) */
-    const sub = folderFaces(allFiles, folders, at, (path) => (inMedia(path) ? assetRel(path) : null)).map((face) => ({ type: 'folder' as const, ...face }));
-    return { items: [...sub, ...here.files.map((file) => ({ type: 'file' as const, file }))], counts: here.counts };
-  }, [allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent, browser?.gatheredFolders]);
+    const sub = folderFaces(allFiles, folders, at, relOf).map((face) => ({ type: 'folder' as const, ...face, name: face.name.replace(/^:/, '') }));
+    /* the media first, the project's files after them: their folders, then their files */
+    const all: Item[] = [...sub, ...here.files.map((file) => ({ type: 'file' as const, file }))];
+    const theirs = (item: Item) => (item.type === 'folder' ? item.rel.startsWith(':') : otherRel.has(item.file.path));
+    return { items: [...all.filter((item) => !theirs(item)), ...all.filter((item) => theirs(item) && item.type === 'folder'), ...all.filter((item) => theirs(item) && item.type === 'file')], counts: here.counts };
+  }, [allFiles, scopedFiles, folders, at, query, view, relOf, otherRel, wordsOf, stacked, browser?.flat, browser?.recent, browser?.gatheredFolders]);
   const items = listed?.items ?? null;
   const stackCounts = listed?.counts;
   const addedPaths = React.useMemo(() => {
@@ -487,7 +511,11 @@ export function MediaPool({
   }, [renderCount, items?.length]);
   const revealFile = reveal && !reveal.done ? allFiles?.find((f) => f.path === reveal.path) : undefined;
   const revealFilter = revealFile ? filterOf(revealFile) : null;
-  const revealFolder = revealFile && inMedia(revealFile.path) ? relDir(assetRel(revealFile.path)) : '';
+  const revealFolder = revealFile ? relDir(relOf(revealFile.path) ?? '') : '';
+  /* one of the project's files asked to be shown (a link to it in the chat): they are shown */
+  React.useEffect(() => {
+    if (reveal && !reveal.done && !othersOn && media?.others?.some((f) => f.path === reveal.path)) keepOthers(true);
+  }, [reveal, othersOn, media, keepOthers]);
   const [flash, setFlash] = React.useState<{ path: string; seq: number } | null>(null);
   const scrolled = React.useRef<number | null>(null);
   React.useEffect(() => {
@@ -514,21 +542,27 @@ export function MediaPool({
 
   /* the open folder went away (deleted, renamed outside): back to All */
   React.useEffect(() => {
+    if (at.startsWith(':')) { if (!othersOn || (media && !media.otherDirs?.includes(at.slice(1)))) setAt(''); return; }
     if (at && media && !media.loading && (!media.scannedDirs || media.scannedDirs.includes(at)) && !media.dirs.includes(at)) setAt('');
-  }, [at, media, setAt]);
+  }, [at, media, setAt, othersOn]);
 
-  const folderPath = (rel: string) => (rel ? `${root}/${rel}` : root);
+  const folderPath = folderPathOf;
+  /* the project files' switch: how many there are said in its tip only, no count on its mark, which would draw the eye
+     from the media (River, 2026-12-02) */
+  const othersLabel = othersOn ? t('media.projectFilesHide') : t('media.projectFilesShow').replace('{n}', String(othersCount));
+  const othersMark = (size: number) => <FolderTree size={size} />;
+  const toggleOthers = () => { const next = !othersOn; keepOthers(next); if (!next && at.startsWith(':')) setAt(''); };
   /* a folder opened: in the pane, or where it is (a gathering place's: browser.openFolder) */
   const openFolder = (rel: string) => { setPicked([]); if (browser?.openFolder) browser.openFolder(rel); else setAt(rel); };
   const readOnly = Boolean(browser?.protectedPath?.(folderPath(at)));
-  const keyOf = React.useCallback((item: Item) => (item.type === 'folder' ? `${root}/${item.rel}` : item.file.path), [root]);
+  const keyOf = React.useCallback((item: Item) => (item.type === 'folder' ? folderPathOf(item.rel) : item.file.path), [folderPathOf]);
   /* the items as shown, by key: a ⇧-click's run goes along them */
   const order = React.useMemo(() => (items ?? []).map(keyOf), [items, keyOf]);
   const itemByKey = React.useMemo(() => new Map((items ?? []).map((item) => [keyOf(item), item])), [items, keyOf]);
   /* what is picked and shown: a search or another folder hides the rest, and what is hidden is not acted on */
   const chosen = React.useMemo(() => picked.filter((key) => itemByKey.has(key)), [picked, itemByKey]);
   /** The folder an item is in ('' the top, where the pages are shown). */
-  const hereOf = (key: string) => (key.startsWith(`${root}/`) ? relDir(assetRel(key)) : '');
+  const hereOf = (key: string) => { const rel = relOf(key); return rel != null ? relDir(rel) : ''; };
 
   const importFiles = async (list: File[], intoRel = at) => {
     if (!list.length) return;
@@ -593,7 +627,7 @@ export function MediaPool({
      came in is selected and scrolled to, so it is found among many */
   React.useEffect(() => {
     if (!media) return;
-    const have = new Set([...media.files.map((f) => f.path), ...media.dirs.map((d) => `${media.dir}/${d}`)]);
+    const have = new Set([...media.files.map((f) => f.path), ...media.dirs.map((d) => `${media.dir}/${d}`), ...(media.others ?? []).map((f) => f.path)]);
     const arrived = uploadsRef.current.flatMap((u) => (u.landed && have.has(u.landed) ? [u.landed] : []));
     dropUploads((u) => Boolean(u.landed && have.has(u.landed)));
     if (!arrived.length) return undefined;
@@ -645,7 +679,7 @@ export function MediaPool({
       else if (result === 'taken') taken ??= nameOf(path);
       else failed = true;
     }
-    if (taken) setNotice(t('media.moveTaken').replace('{name}', taken).replace('{folder}', intoRel ? intoRel.split('/').pop()! : topName));
+    if (taken) setNotice(t('media.moveTaken').replace('{name}', taken).replace('{folder}', intoRel ? intoRel.split('/').pop()!.replace(/^:/, '') : topName));
     else if (failed) setNotice(t('media.moveFailed'));
     if (selectedRef.current && moved.includes(selectedRef.current)) showFile(null);
     setPicked((cur) => cur.filter((key) => !moved.includes(key)));
@@ -793,13 +827,13 @@ export function MediaPool({
   /** Move to: the top or any folder, the one they are all in checked (they are there already). */
   const moveEntry = (keys: readonly string[]): ContextMenuEntry => {
     const heres = new Set(keys.map(hereOf));
-    const moving = keys.filter((key) => itemByKey.get(key)?.type === 'folder').map(assetRel);
+    const moving = keys.filter((key) => itemByKey.get(key)?.type === 'folder').map((key) => relOf(key) ?? assetRel(key));
     return {
       id: 'move-to', label: t('media.moveTo'), icon: <FolderInput size={14} />,
       submenu: moveTargets(folders, moving).filter(rel => !browser?.protectedPath?.(folderPath(rel))).map((rel) => {
         const here = heres.size === 1 && heres.has(rel);
         return {
-          id: `move:${rel}`, label: rel ? rel.split('/').join(' / ') : topName, checked: here, disabled: here,
+          id: `move:${rel}`, label: rel ? rel.replace(/^:/, '').split('/').join(' / ') : topName, checked: here, disabled: here,
           ...(here ? { hint: t('media.moveHere') } : {}),
           onSelect: () => { void moveAll(keys, rel); },
         };
@@ -835,15 +869,15 @@ export function MediaPool({
     ]),
   ];
   const folderMenu = (rel: string): ContextMenuEntry[] => [
-    ...copyEntries([`${root}/${rel}`]),
+    ...copyEntries([folderPath(rel)]),
     ...(browser?.folderMenu?.(rel) ?? []),
-    ...commonEntries(`${root}/${rel}`),
+    ...commonEntries(folderPath(rel)),
     { id: 'sep', separator: true },
-    ...linkEntries(`${root}/${rel}`, true),
-    ...(entryProtected(`${root}/${rel}`) ? [] : [
-      { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(`${root}/${rel}`) },
-      moveEntry([`${root}/${rel}`]),
-      { id: 'delete', label: t(browser?.isLinkEntry?.(`${root}/${rel}`) ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => askDelete([`${root}/${rel}`]) },
+    ...linkEntries(folderPath(rel), true),
+    ...(entryProtected(folderPath(rel)) ? [] : [
+      { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(folderPath(rel)) },
+      moveEntry([folderPath(rel)]),
+      { id: 'delete', label: t(browser?.isLinkEntry?.(folderPath(rel)) ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => askDelete([folderPath(rel)]) },
     ]),
   ];
   /** Several picked: what can be done to all of them at once. */
@@ -1192,7 +1226,7 @@ export function MediaPool({
         <nav className={resourceStyles.path} aria-label={t('projectBrowser.path')}>
           <button type="button" onClick={() => { if (!browser.flat) setAt(''); }} {...dropProps('')}>{browser.explorer.icon ?? <LibraryBig size={15} strokeWidth={1.75} />}<span>{browser.explorer.title ?? topName}</span></button>
           {browser.explorer.rootMenu ? <button type="button" data-explorer-places="" aria-haspopup="menu" aria-label={browser.explorer.title ?? topName} onClick={e => barMenu(e, browser.explorer!.rootMenu!)}><ChevronDown size={13} /></button> : null}
-          {!browser.flat ? crumbs.map((name, i) => { const rel = crumbs.slice(0, i + 1).join('/'); return <React.Fragment key={rel}><ChevronRight size={12} /><button type="button" onClick={() => setAt(rel)} {...dropProps(rel)}><span>{name}</span></button></React.Fragment>; }) : null}
+          {!browser.flat ? crumbs.map((name, i) => { const rel = crumbs.slice(0, i + 1).join('/'); return <React.Fragment key={rel}><ChevronRight size={12} /><button type="button" onClick={() => setAt(rel)} {...dropProps(rel)}><span>{name.replace(/^:/, '')}</span></button></React.Fragment>; }) : null}
         </nav>
         {/* making: a folder, files brought in, a folder connected */}
         <span className={resourceStyles.toolGap} aria-hidden />
@@ -1204,9 +1238,11 @@ export function MediaPool({
         <span className={resourceStyles.toolGap} aria-hidden />
         <button type="button" className={resourceStyles.iconButton} data-explorer-command="" aria-label={t('media.filter')} title={t('media.filter')} onClick={e => barMenu(e, FILTERS.map(f => ({ id: f, label: `${t(`media.filter_${f}`)}  ${counts[f]}`, checked: view.filter === f, onSelect: () => setView(v => ({ ...v, filter: f })) })))}><ListFilter size={15} /></button>
         <button type="button" className={resourceStyles.iconButton} data-explorer-command="" aria-label={t('media.sort')} title={t('media.sort')} onClick={e => barMenu(e, SORTS.map(key => ({ id: key, label: t(`media.sort_${key}`), checked: view.sort === key, onSelect: () => setView(v => ({ ...v, sort: key })) })))}><ArrowUpDown size={15} /></button>
+        {othersCount ? <button type="button" className={resourceStyles.iconButton} data-project-files={othersOn ? 'on' : 'off'} aria-pressed={othersOn}
+          aria-label={othersLabel} title={othersLabel} onClick={() => toggleOthers()}>{othersMark(15)}</button> : null}
         {browser.display ? <FileViewControl value={browser.display.value} onChange={browser.display.onChange} /> : null}
         <button type="button" className={resourceStyles.iconButton} aria-label={t('projectMenu.more')} title={t('projectMenu.more')} onClick={e => barMenu(e, [...toolbarMenu, ...(chosen.length ? pasteEntries() : []), { id: 'view-separator', separator: true }, { id: 'sort-options', label: t('media.sort'), submenu: SORTS.map(key => ({ id: key, label: t(`media.sort_${key}`), checked: view.sort === key, onSelect: () => setView(v => ({ ...v, sort: key })) })) }, { id: 'filter-options', label: t('media.filter'), submenu: FILTERS.map(f => ({ id: f, label: t(`media.filter_${f}`), checked: view.filter === f, onSelect: () => setView(v => ({ ...v, filter: f })) })) }])}><MoreHorizontal size={16} /></button>
-        <label className={resourceStyles.search}><Search size={14} /><input aria-label={t('media.search')} placeholder={t('resourceCenter.searchIn').replace('{name}', browser.flat ? browser.explorer.title ?? topName : at.split('/').at(-1) || topName)} value={query} onChange={e => setQuery(e.target.value)} /></label>
+        <label className={resourceStyles.search}><Search size={14} /><input aria-label={t('media.search')} placeholder={t('resourceCenter.searchIn').replace('{name}', browser.flat ? browser.explorer.title ?? topName : at.split('/').at(-1)?.replace(/^:/, '') || topName)} value={query} onChange={e => setQuery(e.target.value)} /></label>
         {browser.explorer.tools}
         <input ref={inputRef} type="file" multiple className="hidden" onChange={e => { const list = [...(e.target.files ?? [])]; e.target.value = ''; void importFiles(list); }} />
       </div> : <>
@@ -1264,6 +1300,7 @@ export function MediaPool({
           id: key, label: t(`media.sort_${key}`), checked: view.sort === key, onSelect: () => setView((v) => ({ ...v, sort: key })),
         })))}><ArrowUpDown size={14} /></BarButton>
         {!browser?.flat && !readOnly ? <BarButton label={t('assets.newFolder')} onClick={() => { setQuery(''); setView((v) => ({ ...v, filter: 'all' })); setCreating(true); }}><FolderPlus size={14} /></BarButton> : null}
+        {othersCount ? <span data-project-files={othersOn ? 'on' : 'off'} className="contents"><BarButton label={othersLabel} on={othersOn} onClick={() => toggleOthers()}>{othersMark(14)}</BarButton></span> : null}
         {/* any kind of file: what Studio cannot play is still the project's material */}
         <input ref={inputRef} type="file" multiple className="hidden"
           onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; void importFiles(list); }} />
@@ -1290,7 +1327,7 @@ export function MediaPool({
                   <ChevronRight size={12} className="shrink-0 text-[var(--text-faint)]" />
                   <button type="button" onClick={() => setAt(rel)} {...dropProps(rel)}
                     className={`min-w-0 truncate rounded px-1 ${last ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'} ${dropTarget === rel ? 'bg-[var(--bg-hover)] ring-1 ring-[var(--accent)]' : ''}`}>
-                    {name}
+                    {name.replace(/^:/, '')}
                   </button>
                 </React.Fragment>
               );
@@ -1376,17 +1413,17 @@ export function MediaPool({
                 offline={media?.linkedDirs?.[item.rel]?.missing ? t('resourceCenter.sourceOffline') : undefined}
                 progress={progressInto(item.rel)}
                 sources={sources}
-                cut={browser?.transfer && clipboard?.action === 'cut' && clipboard.paths.includes(`${root}/${item.rel}`)}
-                pickKey={`${root}/${item.rel}`}
-                selected={chosen.includes(`${root}/${item.rel}`)}
+                cut={browser?.transfer && clipboard?.action === 'cut' && clipboard.paths.includes(folderPath(item.rel))}
+                pickKey={folderPath(item.rel)}
+                selected={chosen.includes(folderPath(item.rel))}
                 target={dropTarget === item.rel}
-                renaming={renaming === `${root}/${item.rel}`}
+                renaming={renaming === folderPath(item.rel)}
                 drop={dropProps(item.rel)}
-                onDragStart={(e) => { const keys = dragKeys(`${root}/${item.rel}`); e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n')); if (browser?.transfer && keys.some(entryProtected)) e.dataTransfer.setData(COPY_DRAG, '1'); e.dataTransfer.effectAllowed = browser?.transfer ? 'all' : 'move'; }}
+                onDragStart={(e) => { const keys = dragKeys(folderPath(item.rel)); e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n')); if (browser?.transfer && keys.some(entryProtected)) e.dataTransfer.setData(COPY_DRAG, '1'); e.dataTransfer.effectAllowed = browser?.transfer ? 'all' : 'move'; }}
                 onPress={(e) => press(item, e)}
                 onOpen={() => openFolder(item.rel)}
                 onMenu={(e) => menuFor(item, e)}
-                onRename={(name) => void rename(`${root}/${item.rel}`, name, true)}
+                onRename={(name) => void rename(folderPath(item.rel), name, true)}
                 onCancelRename={() => setRenaming(null)}
               />
             ) : (

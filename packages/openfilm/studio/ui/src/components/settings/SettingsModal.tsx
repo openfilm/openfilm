@@ -187,9 +187,31 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
+      {studioHost?.tray ? <WindowGroup /> : null}
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
     </SettingsPage>
+  );
+}
+
+/** In the app on Windows: whether × puts the window at the taskbar's right end (src/tray.mjs), on until turned off. */
+function WindowGroup() {
+  const t = useT();
+  const tray = studioHost?.tray;
+  const [on, setOn] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    if (!tray) return undefined;
+    void tray.get().then(setOn);
+    return tray.onChange(setOn);
+  }, [tray]);
+  return (
+    <SettingsGroup title={t('settings.window.group')}>
+      <SettingsItem
+        title={t('settings.window.tray')}
+        description={t('settings.window.trayHint')}
+        control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.window.tray')} onChange={(next) => { setOn(next); void tray?.set(next); }} />}
+      />
+    </SettingsGroup>
   );
 }
 

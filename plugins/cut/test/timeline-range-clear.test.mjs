@@ -219,7 +219,9 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
 
     await resizeTimeline(-64);
     await scroll.evaluate((element) => element.scrollTo(0, 0));
-    const tools = page.locator('[data-timeline] button');
+    /* the mode tool and its menu's chevron, found by what they are: the project's timelines' `+` comes first on the
+       toolbar */
+    const tools = page.locator('[data-timeline] [data-mode-picker] button');
     await tools.nth(1).click();
     const modeMenu = page.locator('[data-popover-panel]').filter({ hasText: 'Split' });
     await modeMenu.waitFor();

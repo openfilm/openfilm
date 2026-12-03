@@ -411,6 +411,8 @@ test('with its render, a film is shared with what it is played from (made here o
   assert.deepEqual([played.master, played.preview, played.frames.path, played.frames.columns], ['master.m3u8', 'preview.mp4', 'frames.jpg', 10]);
   /* a 360p render comes in 360p alone */
   assert.deepEqual(played.files.map((f) => f.path).filter((p) => p.endsWith('.m3u8')).sort(), ['master.m3u8', 'v0/index.m3u8']);
+  /* the size's init piece goes up with it: without it no player can start */
+  assert.ok(played.files.some((f) => /^v0\/init(_0)?\.mp4$/.test(f.path)));
   assert.ok(played.files.every((f) => f.bytes > 0 && /^[a-f0-9]{64}$/.test(f.sha256)));
   /* each part what it is of the render, the whole said done with what the storage answered */
   assert.ok(Buffer.concat([parts.get(1), parts.get(2)]).equals(readFileSync(render)));

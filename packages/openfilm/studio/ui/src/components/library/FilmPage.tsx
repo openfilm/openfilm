@@ -32,7 +32,8 @@ import { FilePreview, previewTag, previewerOf } from '../surfaces';
 import { Toast, useToast } from '../Toast';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { ArticleBody, parseDoc } from './Article';
-import { CommentsSection, OwnWorkActions, SaidIn, useSocialSaid } from './CommunitySocial';
+import { OwnWorkActions, SaidIn, useSocialSaid } from './CommunitySocial';
+import { CommentsSection } from './WorkComments';
 import { MakerMark } from './CommunityHome';
 import { FilmRow } from './FilmCard';
 import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
@@ -483,7 +484,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
 
           {!own && !pending ? <FilmGets film={film} onRemix={remix} /> : null}
 
-          {entry && !pending ? <div id={`comments-${entry}`} className={styles.comments}><CommentsSection entry={entry} /></div> : null}
+          {entry && !pending ? <div className={styles.comments}><CommentsSection entry={entry} op={owner} /></div> : null}
         </main>
 
         <aside className={styles.rail}>

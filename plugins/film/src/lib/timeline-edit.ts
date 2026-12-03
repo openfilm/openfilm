@@ -20,6 +20,7 @@
  *
  * Pure: the timeline draws a plan's `placed` while the hand is still on a clip, and sends its `ops` on release.
  */
+import { clipVolumeKeys } from '../../lib/film-doc.mjs';
 import type { Clip, Op, PropEdit, PropValue } from './records.ts';
 import type { TimelineTrack } from './timeline-layout';
 import { MIN_BLOCK_MS, newTrackSide } from './timeline-drag.ts';
@@ -1356,8 +1357,9 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
           ...(video.at != null ? { at: video.at } : {}),
           ...(video.time ? { time: video.time } : {}),
           ...(video.speed != null ? { speed: video.speed } : {}),
-          /* the video's own sound keeps its level; another of its file's is heard at its own */
+          /* the video's own sound keeps its level, and its volume over its time; another of its file's is heard at its own */
           ...(stream <= 1 && video.volume != null && video.volume !== 0 ? { volume: video.volume } : {}),
+          ...(stream <= 1 && clipVolumeKeys(video) ? { overrides: [{ volume: clipVolumeKeys(video) }] } : {}),
           attrs: { 'data-link': link },
         },
         track,

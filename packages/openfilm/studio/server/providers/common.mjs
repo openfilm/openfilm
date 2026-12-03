@@ -735,6 +735,19 @@ export async function forgetSampleVoice(ctx, clones, voiceId) {
 export const billedBy = (/** @type {string} */ service) => ({ note: `billed by ${service} to your key` });
 
 /**
+ * A language code's name in English with the code after it ("German (de)", "Traditional Chinese (zh-TW)"): what a
+ * translation is asked for in, so a model need not guess a code. The code alone when it names nothing known.
+ * @param {string} code
+ */
+export function languageForPrompt(code) {
+  /* zh-CN and zh-TW name a script, not a country, here (simplified and traditional characters) */
+  const named = /^zh(-CN|-SG|-Hans)?$/i.test(code) ? 'zh-Hans' : /^zh-(TW|HK|MO|Hant)$/i.test(code) ? 'zh-Hant' : code;
+  let name = null;
+  try { name = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(named) ?? null; } catch { /* not a code */ }
+  return name ? `${name} (${code})` : `the language with the code "${code}"`;
+}
+
+/**
  * Subtitle translation's instruction: one request for all the lines (strings, or `{ text }`), the answer as
  * `{ "lines": [...] }` with exactly one translated line per line given, in order (the lines keep their own times).
  */
@@ -743,18 +756,21 @@ export function translationAsk(/** @type {unknown} */ lines, /** @type {unknown}
   const target = text(language);
   if (!target) throw new Error('translate needs a language.');
   if (!texts.length) throw new Error('translate needs lines.');
-  /* a post or a comment: each string a paragraph of it, its Markdown kept as it is */
+  const into = languageForPrompt(target);
+  /* a post or a comment: each string a paragraph of it, its Markdown kept as it is. Said so a model that does not
+     think first still translates them all: told that a string already in the language stays, or to keep names, it
+     kept whole English sentences full of names (DeepSeek V4.1 Flash, thinking off, 2026-12-02) */
   if (kind === 'text') {
     return {
       count: texts.length,
-      system: `Translate each string into the language with the code "${target}". Keep Markdown, links, code, names and emoji as they are. `
-        + `Answer with JSON only: {"lines": [string, ...]} holding exactly ${texts.length} strings, in order. A string already in that language stays as it is.`,
+      system: `The strings below are in one language or several. Rewrite every one of them in ${into}: each string you give back must read in ${into}. `
+        + `Keep Markdown, links, code, product names and emoji as they are. Answer with JSON only: {"lines": [string, ...]} holding exactly ${texts.length} strings, in order.`,
       user: JSON.stringify({ language: target, lines: texts }),
     };
   }
   return {
     count: texts.length,
-    system: `You translate video subtitles into the language with the code "${target}". Answer with JSON only, no other text: `
+    system: `You translate video subtitles into ${into}. Answer with JSON only, no other text: `
       + `{"lines": [string, ...]} holding exactly ${texts.length} strings, the i-th being the translation of the i-th line given. `
       + 'Keep each line\'s meaning in its own line: never merge, split, drop or reorder lines. Keep names as they are. Add no notes.',
     user: JSON.stringify({ language: target, lines: texts }),

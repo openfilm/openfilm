@@ -48,7 +48,7 @@ test('a Windows update or uninstall removes the program and keeps everything els
     const output = join(scratch, `out-${version}`);
     await put(join(app, `${name}.exe`), version);
     for (const file of ['ffmpeg.dll', 'locales/en-US.pak', 'resources/app.asar', 'resources/app.asar.unpacked/node_modules/openfilm/package.json',
-      'resources/runtime/ffmpeg/ffmpeg.exe', `resources/runtime/ms-playwright/browser-${version}/headless.exe`]) {
+      'resources/runtime/ffmpeg/ffmpeg.exe', 'resources/runtime/node/node.exe', `resources/runtime/ms-playwright/browser-${version}/headless.exe`]) {
       await put(join(app, file), 'bundled');
     }
     await put(join(bootstrap, 'package.json'), JSON.stringify({ name, version, author: 'OpenFilm', description: 'Installer test' }));
@@ -101,7 +101,7 @@ test('a Windows update or uninstall removes the program and keeps everything els
     /* uninstalling removes the program and leaves the folder with what the person keeps in it */
     assert.equal(await uninstall(install), 0);
     for (const gone of [`${name}.exe`, `Uninstall ${name}.exe`, 'ffmpeg.dll', 'locales', 'resources/app.asar', 'resources/app.asar.unpacked',
-      'resources/runtime/ffmpeg', 'resources/runtime/ms-playwright']) {
+      'resources/runtime/ffmpeg', 'resources/runtime/ms-playwright', 'resources/runtime/node']) {
       assert.equal(existsSync(join(install, gone)), false, gone);
     }
     await keptAll();

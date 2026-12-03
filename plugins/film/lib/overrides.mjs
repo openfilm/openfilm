@@ -30,7 +30,7 @@ export function override(c, list = [], keyframes = null) {
     if (nodes.length) c.found[i] = true;
     for (const el of nodes) {
       /* split into parts already, for the same words and the same way: as it is (each frame would start them over) */
-      const splitKey = o.split ? JSON.stringify([o.split, o.text ?? null]) : null;
+      const splitKey = o.split ? JSON.stringify([o.split, o.text ?? null, o.runs ?? null]) : null;
       const done = splitKey != null && c.touched.get(el)?.split === splitKey;
       if (o.t) set(el, 'translate', `${o.t[0]}px ${o.t[1]}px`);
       if (o.s != null) set(el, 'scale', Array.isArray(o.s) ? `${o.s[0]} ${o.s[1]}` : String(o.s));
@@ -39,16 +39,18 @@ export function override(c, list = [], keyframes = null) {
         /* a custom property (`--accent`) is set as it is named, its value as it is: what a number means is the page's */
         if (k.startsWith('--')) { set(el, k, String(v), 'important'); continue; }
         const prop = k.replace(/[A-Z]/g, (ch) => '-' + ch.toLowerCase());
-        set(el, prop, typeof v === 'number' && !/opacity|z-index|font-weight|line-height|flex/.test(prop) ? v + 'px' : String(v), 'important');
+        set(el, prop, cssValue(prop, v), 'important');
       }
       if (o.text != null && !done) {
         const saved = (touch(el, 'translate'), c.touched.get(el));
-        if ([...el.children].every((ch) => ch.localName === 'br')) {
-          /* words alone, or lines between <br>s: all of them change, a <br> at each line break (SPEC §1) */
+        if ([...el.children].every((ch) => ch.localName === 'br' || ch.hasAttribute?.(RUN))) {
+          /* words alone, or lines between <br>s: all of them change, a <br> at each line break (SPEC §1); some of their
+             characters in a look of their own (`runs`), each such stretch a <span> of its own */
           saved.nodes ??= [...el.childNodes];
-          if (linesOf(el) !== o.text) {
-            const doc = el.ownerDocument;
-            el.replaceChildren(...o.text.split('\n').flatMap((line, k) => (k ? [doc.createElement('br'), doc.createTextNode(line)] : [doc.createTextNode(line)])));
+          const runs = Array.isArray(o.runs) && o.runs.length ? JSON.stringify(o.runs) : null;
+          if (linesOf(el) !== o.text || (saved.runs ?? null) !== runs) {
+            el.replaceChildren(...wordsNodes(el.ownerDocument, o.text, runs ? o.runs : null));
+            saved.runs = runs;
           }
         } else {
           const parts = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
@@ -69,6 +71,56 @@ export function override(c, list = [], keyframes = null) {
 
 /** A part's mark: what restore takes back out (it puts the element's own nodes back). */
 const PART = 'data-film-part';
+/** The mark of a stretch of characters in a look of their own (an override's `runs`). */
+const RUN = 'data-film-run';
+
+/** A CSS value as an override's style gives it: a number is px where CSS wants a length. */
+const cssValue = (prop, v) => (typeof v === 'number' && !/opacity|z-index|font-weight|line-height|flex/.test(prop) ? v + 'px' : String(v));
+
+/**
+ * The nodes of `text`: its lines between <br>s, and the characters `runs` name ({ from, to, style }, counted as the
+ * text's characters, a line break one of them) each in a <span> of their own with that style: a stretch over a line
+ * break is a span each side of it. Runs past the text's end are cut to it (words changed while they show).
+ */
+export function wordsNodes(doc, text, runs = null) {
+  const chars = [...text];
+  /* where each character's look changes: the start and end of each run */
+  const marks = new Set([0, chars.length]);
+  const looks = [];
+  for (const r of runs ?? []) {
+    const from = Math.max(0, Math.min(chars.length, Math.trunc(Number(r?.from) || 0)));
+    const to = Math.max(from, Math.min(chars.length, Math.trunc(Number(r?.to) || 0)));
+    if (to <= from || !r.style || typeof r.style !== 'object') continue;
+    looks.push({ from, to, style: r.style });
+    marks.add(from); marks.add(to);
+  }
+  const cuts = [...marks].sort((a, b) => a - b);
+  const out = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const [a, b] = [cuts[i], cuts[i + 1]];
+    /* the last run naming these characters has the say, as a later override does */
+    const look = looks.findLast((l) => l.from <= a && b <= l.to);
+    chars.slice(a, b).join('').split('\n').forEach((line, k) => {
+      if (k) out.push(doc.createElement('br'));
+      if (!look) { out.push(doc.createTextNode(line)); return; }
+      if (!line) return;
+      const span = doc.createElement('span');
+      span.setAttribute(RUN, '');
+      for (const [key, v] of Object.entries(look.style)) {
+        const prop = key.startsWith('--') ? key : key.replace(/[A-Z]/g, (ch) => '-' + ch.toLowerCase());
+        span.style.setProperty(prop, key.startsWith('--') ? String(v) : cssValue(prop, v), 'important');
+      }
+      span.textContent = line;
+      out.push(span);
+    });
+  }
+  /* text nodes side by side made one: the element reads as the page wrote it */
+  return out.reduce((all, n) => {
+    const last = all[all.length - 1];
+    if (n.nodeType === 3 && last?.nodeType === 3) last.data += n.data; else all.push(n);
+    return all;
+  }, []);
+}
 
 /**
  * An element's words in parts (an override's `split`): each character or word in a <span> of its own (an
@@ -151,9 +203,9 @@ function keyframesIn(page, list, keyframes) {
   if (tag.textContent !== text) tag.textContent = text;
 }
 
-/** An element's words with a line break for each <br>, as a `text` override writes them. */
+/** An element's words with a line break for each <br>, as a `text` override writes them (its runs' words with them). */
 export function linesOf(el) {
-  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.localName === 'br' ? '\n' : '')).join('');
+  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.localName === 'br' ? '\n' : n.hasAttribute?.(RUN) ? n.textContent : '')).join('');
 }
 
 /** Put back what a clip's tweaks changed (before a changed list is applied, or when it is taken away). */

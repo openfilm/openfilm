@@ -139,7 +139,7 @@ function fork({ port, env, secrets = null, onOpen, onBrowser, onAsk, onRelease, 
  * with `stream`, each piece first as it comes, `{ type: 'answer-part', id, delta }`.
  * @typedef {{ agent: string, options: Record<string, string | number | boolean> }} WritingModel
  * @typedef {{ mimeType: string, data: string }} WritingImage
- * @typedef {(message: { type: 'ask' | 'ask-cancel', id: string, text?: string, model?: WritingModel, images?: WritingImage[], stream?: boolean }, reply: (answer: Record<string, unknown>) => void) => void} AskHandler
+ * @typedef {(message: { type: 'ask' | 'ask-cancel', id: string, text?: string, model?: WritingModel, images?: WritingImage[], stream?: boolean, light?: boolean }, reply: (answer: Record<string, unknown>) => void) => void} AskHandler
  */
 
 /**

@@ -50,7 +50,10 @@ const sameRecord = (a: Readonly<Record<string, string>>, b: Readonly<Record<stri
  * id once it was read (the kept workbenches are warmed after that); `showError`: the toast's; `rearranging`: whether
  * the page's panels are being rearranged (shell/layout writes it).
  */
-export function useWorkbenchShown(projectId: string, canvasProject: string | undefined, showError: (message: string) => void, rearranging: React.RefObject<boolean>, hideEditor: boolean) {
+export function useWorkbenchShown(projectId: string, canvasProject: string | undefined, showError: (message: string) => void, rearranging: React.RefObject<boolean>, hideEditor: boolean, front = true) {
+  /* behind the page in front (lib/page-front): it says nothing of what it shows, and takes no keys */
+  const frontRef = React.useRef(front);
+  frontRef.current = front;
   /* each conversation of the app's chat has its own: going to another shows the workbench it was left on */
   const conversation = useShownConversation(projectId);
   const [choice, setChoice] = React.useState(() => ({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null as NewWorkbenchTab }));
@@ -111,7 +114,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   const pickBench = benchPlugins.length > 2;
   const toggleBench = benchPlugins.length === 2;
   /* the workbench shown, told to the wiring (shell/frame): what the shell reaches is that workbench's first */
-  usePublishShown(showing);
+  usePublishShown(showing, front);
   /*
    * The elements the shell holds in the page itself, by the workbench that draws them: the one put in the page with it
    * (Cut's, drawing its views too) and each kept in a box of its own (the canvas's). For each, whether a
@@ -226,7 +229,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   React.useEffect(() => {
     const press = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (event.defaultPrevented || event.repeat || isTypingTarget(el) || el?.closest?.('[role="dialog"]')) return;
+      if (!frontRef.current || event.defaultPrevented || event.repeat || isTypingTarget(el) || el?.closest?.('[role="dialog"]')) return;
       /* a dialog of a kept workbench's open (the canvas's redraw, a library): it has the keys until it closes */
       if (document.querySelector('[data-workspace-kept] [role="dialog"]')) return;
       if (workModeRef.current(event)) event.preventDefault();

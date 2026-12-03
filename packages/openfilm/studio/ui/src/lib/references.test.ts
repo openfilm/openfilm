@@ -1,7 +1,9 @@
 /** References as the chat knows them (lib/references): read from a plugin, compared, and plain ones of a link. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plainReference, readReference, referenceId, referenceLinkOk, sameReference } from './references.ts';
+import {
+  linkIntoPart, linkOutOfPart, plainReference, readReference, referenceId, referenceIntoPart, referenceLinkOk, referenceOutOfPart, sameReference,
+} from './references.ts';
 
 test('a plugin\'s reference is kept to its fields and sizes; its owner is who gave it', () => {
   const read = readReference({
@@ -52,4 +54,32 @@ test('a link no plugin describes is a plain reference: its file, its moment or s
   assert.deepEqual([part.kind, part.icon, part.facts], ['region', 'crop', 'reel.html · at 12.500 s · part x=640 y=200 w=320 h=180']);
   assert.deepEqual([plainReference('.openfilm/board.json#n7')!.label, plainReference('.openfilm/board.json#n7')!.kind], ['n7', 'thing']);
   assert.equal(plainReference('https://example.com'), null);
+});
+
+test('a part of the project shown (a timeline, a compound clip\'s film): its links named from the project for the chat, and back', () => {
+  const within = 'timelines/竖版 9-16/';
+  assert.equal(linkOutOfPart('scene.html#c3', within), 'timelines/竖版 9-16/scene.html#c3');
+  assert.equal(linkOutOfPart('./scene.html#t=2.5,4', 'timelines/竖版 9-16'), 'timelines/竖版 9-16/scene.html#t=2.5,4', 'with or without the slash');
+  assert.equal(linkOutOfPart('../../assets/a.mp4#t=3', within), 'assets/a.mp4#t=3', 'the project\'s own media, named from it');
+  assert.equal(linkOutOfPart('../../../elsewhere.mp4', within), '../../../elsewhere.mp4', 'out of the project: as it was');
+  assert.equal(linkOutOfPart('https://openfilm.dev/a', within), 'https://openfilm.dev/a');
+  assert.equal(linkOutOfPart('scene.html#c3', ''), 'scene.html#c3', 'the project itself shown');
+  assert.equal(linkOutOfPart('scene.html', 'timelines/A#1/'), 'timelines/A%231/scene.html', 'a # in the folder written as a link writes it');
+  assert.equal(linkIntoPart('timelines/A%231/scene.html#c1', 'timelines/A#1'), 'scene.html#c1');
+
+  assert.equal(linkIntoPart('timelines/竖版 9-16/scene.html#c3', within), 'scene.html#c3');
+  assert.equal(linkIntoPart('scene.html#c3', within), null, 'the main film is not in the timeline');
+  assert.equal(linkIntoPart('timelines/竖版 9-16/', within), null);
+  assert.equal(linkIntoPart('https://openfilm.dev/a', within), 'https://openfilm.dev/a');
+
+  const clip = { id: 'scene.html#c3', link: 'scene.html#c3', owner: 'edit', kind: 'clip', label: 'Intro', facts: 'clip `c3`', data: { id: 'c3' } };
+  const out = referenceOutOfPart(clip, within);
+  assert.deepEqual(out, { ...clip, id: 'timelines/竖版 9-16/scene.html#c3', link: 'timelines/竖版 9-16/scene.html#c3' });
+  assert.deepEqual(referenceIntoPart(out, within), clip, 'back as Studio gave it');
+  assert.equal(referenceIntoPart(clip, within), null);
+  const voice = { id: 'tts:voice:7', owner: 'tts', kind: 'voice', label: 'Ava', facts: 'voice 7' };
+  assert.equal(referenceOutOfPart(voice, within), voice, 'what has no link is no place: as it is');
+  assert.equal(referenceIntoPart(voice, within), voice);
+  const named = { ...clip, id: 'edit:clip:c3' };
+  assert.equal(referenceOutOfPart(named, within).id, 'edit:clip:c3', 'an id that is not its link stays');
 });

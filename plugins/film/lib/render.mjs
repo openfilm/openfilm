@@ -170,7 +170,7 @@ export async function render(args, opts = {}) {
     await pool?.give(lent, { retire: true });
     throw e;
   }
-  const { entry, site, browser, isFilm, root } = probe;
+  const { entry, site, browser, isFilm, root, main } = probe;
   prepared(0.2);
   /* a burned-in render names the project it is for, not the page drawn for it */
   const dir = opts.nameAs?.dir ?? probe.dir;
@@ -192,9 +192,10 @@ export async function render(args, opts = {}) {
     captionPages.clear();
     await Promise.allSettled(open.map((page) => page.then((p) => p.close())));
   };
-  const film = isFilm ? entry : opts.root ? FILM_FILE : null;
+  /* `main`: the film the frozen text is of (shared.mjs open: the project's, or a timeline's of it) */
+  const film = isFilm ? entry : opts.root ? main : null;
   filmPath = film ? `/${decodeURI(film)}` : null;
-  const source = film === FILM_FILE ? { timeline: opts.timeline, renderRanges } : undefined;
+  const source = film === main ? { timeline: opts.timeline, renderRanges } : undefined;
   /* the film's videos graded by LUTs (SPEC.md --of-lut) get their graded copies, the ones the preview plays (a master
      export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
@@ -314,7 +315,7 @@ export async function render(args, opts = {}) {
      for a stage that one plain video fills, and is what is left when nothing is composed. Decided before any frame is
      drawn, from the film and a frame of each way it composes a clip drawn both ways */
   const composing = opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
-    ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: film === FILM_FILE ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
+    ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: film === main ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)),
       graded: (file, luts, time) => {
         const range = gradeRange(time);

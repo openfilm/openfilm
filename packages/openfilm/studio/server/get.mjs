@@ -935,10 +935,11 @@ export async function catalog(only, { web = false } = {}) {
 
 /**
  * One question answered by the person's agent's own model, with no chat (an app with a chat, studio-process.mjs):
- * its words, whole. Throws `code: 'no-agent'` when no agent is ready.
+ * its words, whole. `light`: quick work (translating), at the model's lightest thinking unless `model` names an effort.
+ * Throws `code: 'no-agent'` when no agent is ready.
  * @typedef {{ agent: string, options: Record<string, string | number | boolean> }} WritingModel
  * @typedef {{ mimeType: string, data: string }} WritingImage
- * @typedef {(text: string, signal?: AbortSignal, model?: WritingModel, images?: WritingImage[], onText?: (piece: string) => void) => Promise<string>} AskAgent
+ * @typedef {(text: string, signal?: AbortSignal, model?: WritingModel, images?: WritingImage[], onText?: (piece: string) => void, how?: { light?: boolean }) => Promise<string>} AskAgent
  */
 
 /** The JSON in an agent's answer: all of it, or from its first `{` to its last `}` when the agent wrapped it in words. */
@@ -957,21 +958,42 @@ export async function subtitleTranslator(root, { askAgent = null } = {}) {
   await servicesReady();
   const byProvider = await providerTranslator(root);
   if (!askAgent) return byProvider;
-  /* the agent, model and thinking chosen in Settings › Services › Translate; none: the agent the chat is on */
+  /* the agent, model and thinking chosen in Settings › Services › Translate; none: the agent the chat is on, thinking
+     at its lightest (translating needs no thinking, and it is most of the wait) */
   const chosen = (await providerSettings()).translateWith ?? undefined;
+  /** @param {string[]} lines @param {string} language @param {'subtitles' | 'text'} kind @param {AbortSignal | undefined} signal */
+  const translate = async (lines, language, kind, signal) => {
+    const ask = translationAsk(lines, language, kind);
+    const answer = await askAgent(`${ask.system}\n\n${ask.user}`, signal, chosen, undefined, undefined, { light: true });
+    return translatedLines(jsonIn(answer), ask.count);
+  };
   return async (job) => {
-    const ask = translationAsk(job.lines, job.language, /** @type {{ kind?: 'subtitles' | 'text' }} */ (job).kind ?? 'subtitles');
-    let answer;
+    const kind = /** @type {{ kind?: 'subtitles' | 'text' }} */ (job).kind ?? 'subtitles';
+    const lines = job.lines;
+    let out;
     try {
-      answer = await askAgent(`${ask.system}\n\n${ask.user}`, job.signal, chosen);
+      out = await translate(lines, job.language, kind, job.signal);
     } catch (e) {
       if (/** @type {{ code?: unknown }} */ (e)?.code !== 'no-agent') throw e;
       if (byProvider) return byProvider(job);
       throw Object.assign(new Error('No agent is connected to translate the subtitles.'), { code: 'not-connected' });
     }
-    return translatedLines(jsonIn(answer), ask.count);
+    /* a post's words in several languages: a line given back as it was is asked again with its like, apart (a model
+       not thinking first kept an English sentence among Chinese ones as it was, 2026-12-02; alone it translated it) */
+    const same = kind === 'text' && lines.length > 1 ? out.flatMap((line, i) => (line === String(lines[i]).trim() && wordy(String(lines[i])) ? [i] : [])) : [];
+    if (same.length && same.length < lines.length) {
+      const again = await translate(same.map((i) => lines[i]), job.language, kind, job.signal).catch(() => null);
+      if (again) same.forEach((i, k) => { out[i] = again[k] ?? out[i]; });
+    }
+    return out;
   };
 }
+
+/** Words enough that coming back the same is not a name or a word kept as it is: three words, or six letters of CJK. */
+const wordy = (/** @type {string} */ line) => {
+  const plain = line.replace(/`[^`]*`|\]\([^)]*\)|https?:\/\/\S+/g, ' ');
+  return (plain.match(/\p{L}{2,}/gu) ?? []).length >= 3 || (plain.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) ?? []).length >= 6;
+};
 
 /** Subtitle translation through the provider chosen for `translate`; null when none can. @param {string} root */
 async function providerTranslator(root) {

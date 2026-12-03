@@ -8,7 +8,8 @@
  *
  *   a project       TOOL_DIR, the folder of a project Studio keeps its own files in (`.openfilm`); projectById,
  *                   listProjects; openProject (a folder opened as a project, `{ create: false }`: one that is
- *                   one already); isProjectFolder
+ *                   one already); forgetProject (one whose folder the plugin deleted, a part of a project: Studio
+ *                   lists it no more); isProjectFolder
  *   its files       inside (a file of it to write, checked to be in it), readable (to read: a linked one followed),
  *                   inProject, bringIn (files copied or linked in), cleanName; writeAtomic; moveToTrash (the computer's
  *                   trash), recycle (Studio's recycle bin)
@@ -34,7 +35,7 @@
  */
 import { fileURLToPath } from 'node:url';
 
-export { TOOL_DIR, listProjects, openProject, projectById } from './projects.mjs';
+export { TOOL_DIR, forgetProject, listProjects, openProject, projectById } from './projects.mjs';
 export { isProjectFolder } from '../../src/project-folder.mjs';
 export { bringIn, cleanName, inProject, inside, readable } from './files.mjs';
 export { writeAtomic } from './atomic.mjs';

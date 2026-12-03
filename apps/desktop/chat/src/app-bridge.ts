@@ -52,6 +52,8 @@ interface AppBridge {
   onFfmpeg(listener: (state: FfmpegState) => void): () => void;
   /** take the person to a reference in Studio */
   showInStudio(reference: Reference): void;
+  /** the folder of the project Studio shows when it is a part of this one (a timeline: `timelines/Vertical/`), else '' */
+  shownPart?(): string;
   /** take the person to what a link of the project names (`film.html#<clip>`, `film.html#t=12.5`, a file), in Studio */
   openInStudio?(link: string): void;
   /** an example's folder on this computer, fetched when needed (a reference to one, as its message is sent) */
@@ -84,7 +86,8 @@ interface AppBridge {
   onStudioHover(listener: (reference: Reference | null) => void): () => void;
   /** the skills an empty conversation offers (Studio's, with a cover, not turned off), in their order */
   /** the project's files (Studio's listing), for the @ menu */
-  projectFiles(): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
+  /** the project's files: its media (`files`), its pages, and the rest of its folder (`others`) */
+  projectFiles(): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }>; others?: Array<{ path: string; kind: string; size: number }> }>;
   onSelection(listener: (selection: ReferenceSelection) => void): () => void;
   setChatWidth(width: number, done?: boolean): void;
   setChatOpen(open: boolean): void;

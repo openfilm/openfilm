@@ -12,6 +12,7 @@
  */
 import { ProjectFrame } from '@/shell/ProjectFrame';
 
-export function ProjectPage({ projectId }: { projectId: string }) {
-  return <ProjectFrame projectId={projectId} />;
+/** `front`: the page in front, of those kept in the window (lib/page-front); the others are drawn behind it, inert. */
+export function ProjectPage({ projectId, front = true }: { projectId: string; front?: boolean }) {
+  return <ProjectFrame projectId={projectId} front={front} />;
 }

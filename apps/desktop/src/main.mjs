@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -23,7 +23,7 @@ import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
-import { createPagePresentation, paintPage, preparePage, revealPage, syncPagePointer } from './page-presentation.mjs';
+import { createPagePresentation, keepPainted, paintPage, preparePage, revealPage, syncPagePointer } from './page-presentation.mjs';
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
@@ -33,7 +33,8 @@ import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
-import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
+import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
+import { closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
@@ -326,6 +327,9 @@ function presentation() {
     present(id, v) {
       if (!win) return;
       revealPage(win.contentView, v, views.values());
+      /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
+      const front = () => Boolean(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() && pagePresentation?.currentId() === id;
+      void keepPainted(v.webContents, { visible: front, log });
       if (!windows) v.webContents.setBackgroundThrottling(true);
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
@@ -630,6 +634,41 @@ function setTheme(next) {
   if (windows) win?.setTitleBarOverlay?.(overlayColours(theme));
 }
 
+/** OpenFilm in the Windows notification area (tray.mjs), made with the window; its menu in the app's language. */
+/** @type {Tray | null} */
+let tray = null;
+let trayLanguage = null;
+async function showTray() {
+  if (!windows || !win || quitting) return;
+  if (!tray) {
+    /* from source the repository's icon; installed, the program's own (resedit wrote it into OpenFilm.exe) */
+    const own = here('../build/icon.ico');
+    const icon = existsSync(own) ? nativeImage.createFromPath(own)
+      : await app.getFileIcon(process.execPath, { size: 'normal' }).catch(() => nativeImage.createEmpty());
+    if (tray || !win || quitting) return;
+    tray = new Tray(icon);
+    tray.setToolTip(PRODUCT_NAME);
+    tray.on('click', () => focusWindow());
+  }
+  const language = appLanguage(state.language, app.getPreferredSystemLanguages());
+  if (language === trayLanguage) return;
+  trayLanguage = language;
+  tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(trayWords(language, PRODUCT_NAME), { show: focusWindow, quit: () => app.quit() })));
+}
+
+/** The first time × puts the window in the notification area, where it went and how to quit (a notification). */
+function toldOfTray() {
+  if (readPreferences(DATA).trayTold) return;
+  try { writePreferences(DATA, { trayTold: true }); } catch { /* told again next time */ }
+  if (!Notification.isSupported()) return;
+  const words = trayWords(appLanguage(state.language, app.getPreferredSystemLanguages()), PRODUCT_NAME);
+  const shown = new Notification({ title: words.keptTitle, body: words.keptBody });
+  shown.on('click', () => focusWindow());
+  notices.add(shown);
+  shown.on('close', () => notices.delete(shown));
+  shown.show();
+}
+
 /** the notifications shown and not yet clicked or closed: one let go is garbage collected, and its click lost (macOS) */
 const notices = new Set();
 /** how many of them a long session keeps: an older one is closed, in Notification Center and Action Center too */
@@ -678,7 +717,8 @@ const asked = new Map();
 
 /**
  * Studio asks an agent a question of its own. Canvas writing names its model; other requests use the chat's last
- * agent or the first one ready in Settings → Agents. None ready:
+ * agent or the first one ready in Settings → Agents. `light`: quick work (translating), at the lightest thinking unless
+ * an effort was chosen. None ready:
  * `code: 'no-agent'`, so Studio says to connect one.
  * @type {import('./studio.mjs').AskHandler}
  */
@@ -692,7 +732,7 @@ function answerStudio(message, reply) {
   asked.set(message.id, stop);
   /* asked for as it comes (a note being written): each piece of the answer sent on its own */
   const onText = message.stream ? (delta) => reply({ type: 'answer-part', id: message.id, delta }) : undefined;
-  localAgents.ask(agent, String(message.text ?? ''), stop.signal, message.model?.options, message.images, onText)
+  localAgents.ask(agent, String(message.text ?? ''), stop.signal, message.model?.options, message.images, onText, { light: message.light === true })
     .then((text) => reply({ type: 'answer', id: message.id, text }))
     .catch((error) => { if (!stop.signal.aborted) reply({ type: 'answer', id: message.id, error: error?.message ?? String(error), ...(error?.code ? { code: String(error.code) } : {}) }); })
     .finally(() => asked.delete(message.id));
@@ -859,8 +899,15 @@ async function start() {
   win.on('leave-full-screen', () => broadcast('desktop:full-screen', false));
   cancelWindowClose = keepWindowOnClose(win, {
     mac, isQuitting: () => quitting, save: saveState,
-    ...(windows ? { shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy() } : {}),
+    /* Windows: × puts it in the notification area once its mark is there (tray.mjs), else minimizes it while at work */
+    ...(windows ? {
+      toTray: () => tray !== null && closesToTray(process.platform, readPreferences(DATA)), onTray: toldOfTray,
+      shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy(),
+    } : {}),
   });
+  /* the computer shutting down or signing out: nothing held back */
+  if (windows) win.on('session-end', () => markQuitting());
+  void showTray();
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
   browser = createBrowser({
@@ -892,6 +939,7 @@ async function start() {
     state = { ...state, language: next.slice(0, 20) };
     try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
     showMenu();
+    void showTray();
   });
   /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
   ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));

@@ -10,7 +10,7 @@ import * as React from 'react';
 import { studioHost } from '@/lib/host';
 import { DOCK_GAP, DockPaneDivider, PaneDivider } from '@/components/PaneDivider';
 import { centerOf, type BlockSpec } from '@/lib/workspaces';
-import { attached, blockKey, drawingStore, putInSlot, shownBlocks } from '@/studio/blocks';
+import { attached, blockKey, drawingStore, putInSlot, scopeOf, shownBlocks } from '@/studio/blocks';
 import type { useProjectFrame } from './ProjectFrame';
 
 /** How the arrangement among the panels is hidden while something else is shown over it (a workbench kept in a box of its own, a plugin's surface, the notice that none is on): what its blocks draw on top of themselves (the edit's marks on its picture) is not seen through. */
@@ -26,14 +26,25 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
   /* the arrangement is the one shown: not under a kept workbench, a plugin's surface, or the notice that none is on */
   const shown = keptOpen == null && !noBench && (surface == null || surfaceArrangement === among);
   const drawable = drawnIn(spec);
-  const keyOf = (block: BlockSpec) => blockKey(block.owner, block.id);
+  /* the blocks of this page's project: each project's page kept in the window has its own places (studio/blocks) */
+  const scope = frame.projectId;
+  /* a workbench that names no project draws its block in the page's one place, as before */
+  const scopeFor = (block: BlockSpec) => (drawing.has(blockKey(block.owner, block.id, scope)) || !drawing.has(blockKey(block.owner, block.id)) ? scope : '');
+  const keyOf = (block: BlockSpec) => blockKey(block.owner, block.id, scopeFor(block));
   const anyDrawn = Boolean(loaded) && !failure && spec.blocks.some((block) => drawing.has(keyOf(block)));
   const there = spec.blocks.filter((block) => drawing.has(keyOf(block)) && drawable(block.key) && amongDrawn[block.key]?.shown);
   /* which blocks are shown now: those of this arrangement while it is, and the kept workbench's own (the canvas's
      board) while it is */
   const keptShown = keptOpen != null && !away ? (specs.get(keptOpen)?.blocks ?? []).filter((block) => block.owner === keptOpen).map(keyOf) : [];
   const shownKeys = [...(shown && anyDrawn ? there.map(keyOf) : []), ...keptShown].join('\n');
-  React.useLayoutEffect(() => { shownBlocks.set(new Set(shownKeys ? shownKeys.split('\n') : [])); }, [shownKeys]);
+  React.useLayoutEffect(() => {
+    /* this page's own among those of the pages kept, theirs left as they are */
+    const others = [...shownBlocks.get()].filter((key) => !key.startsWith(scopeOf(scope)));
+    shownBlocks.set(new Set([...others, ...(shownKeys ? shownKeys.split('\n') : [])]));
+  }, [shownKeys, scope]);
+  React.useLayoutEffect(() => () => {
+    shownBlocks.set(new Set([...shownBlocks.get()].filter((key) => !key.startsWith(scopeOf(scope)))));
+  }, [scope]);
   /* the room the docked blocks share: the row's width, the column's height */
   React.useEffect(() => {
     const row = rowRef.current, col = colRef.current;
@@ -60,7 +71,7 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
     if (!ref) {
       ref = (el) => {
         if (!el) return () => {};
-        const out = putInSlot(block.owner, block.id, el);
+        const out = putInSlot(block.owner, block.id, el, scopeFor(block));
         attached(key, true);
         return () => { out(); attached(key, false); };
       };

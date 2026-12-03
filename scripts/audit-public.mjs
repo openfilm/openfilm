@@ -60,6 +60,7 @@ const ALLOWED = [
   { file: 'packages/openfilm/studio/ui/src/components/library/CloneVoiceDialog.tsx', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: 'the sentence a person reads aloud to clone their voice, in their language' },
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
   { file: 'plugins/doubao/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
+  { file: 'packages/openfilm/studio/ui/src/lib/translate-to.ts', check: 'cjk', match: /^\s*\{ code: '[\w-]+', native: '/, why: 'each language a translation can go into, named in that language' },
 ];
 
 const matches = (pattern, value) => (pattern instanceof RegExp ? pattern.test(value) : pattern === value);

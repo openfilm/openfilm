@@ -26,7 +26,7 @@ import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources'
 import type { ImportProgress } from '@/components/MediaPool';
 import type { SettingsSection } from '@/components/settings/SettingsModal';
 import { pluginApi, type PluginApi } from '@/lib/plugin-api';
-import { frameStore } from '@/shell/frame';
+import { frames, frameStore } from '@/shell/frame';
 import { OPEN_SETTINGS_EVENT } from '@/components/settings/use-settings';
 import { historyApi } from '@/lib/project-history';
 import { addTo, editorHelps, onCommand, open, provide, topBarTools, type EditorHelp, type TopBarTool, type Workbench, type WorkbenchCommand } from './hub';
@@ -107,8 +107,8 @@ export interface Project {
 /** What a clip tool is asked (`project(id).clipTool`): the tool, the clip's path, and what that tool takes. */
 export type ClipToolAsk = Parameters<typeof api.clipTool>[1];
 
-/** The frame of the project `id`, when it is the one shown. */
-const frameOf = (id: string) => { const frame = frameStore.get(); return frame?.projectId === id ? frame : null; };
+/** The frame of the project `id`: its page's, in front or kept behind it (lib/page-front). */
+const frameOf = (id: string) => frames.get(id);
 
 type Frame = NonNullable<ReturnType<typeof frameStore.get>>;
 /** What a project's state is made from; the same inputs make the same value. */
@@ -149,7 +149,7 @@ export function project(id: string): Project {
     get,
     subscribe: (listener) => {
       let was = get();
-      return frameStore.subscribe(() => { const now = get(); if (now !== was) { was = now; listener(); } });
+      return frames.subscribe(() => { const now = get(); if (now !== was) { was = now; listener(); } });
     },
     importFiles: async (files, options = {}) => {
       const frame = frameOf(id);
@@ -293,9 +293,9 @@ export const help = {
  * - `open(owner, id, open)`: show or hide it in the arrangement shown, as the person does from the layout's menu.
  */
 export const blocks = {
-  slot(owner: string, id: string): HTMLElement { return mountOf(owner, id); },
-  draw(owner: string, id: string): () => void { return drawing(owner, id); },
-  shown(owner: string, id: string): boolean { return shownBlocks.get().has(blockKey(owner, id)); },
+  slot(owner: string, id: string, projectId = ''): HTMLElement { return mountOf(owner, id, projectId); },
+  draw(owner: string, id: string, projectId = ''): () => void { return drawing(owner, id, projectId); },
+  shown(owner: string, id: string, projectId = ''): boolean { return shownBlocks.get().has(blockKey(owner, id, projectId)); },
   subscribe(listener: () => void): () => void { return shownBlocks.subscribe(listener); },
   open(owner: string, id: string, open: boolean): void { frameStore.get()?.openBlock(owner, id, open); },
 };
@@ -418,7 +418,8 @@ export {
  * (`historyMoved`); where Saved's files are read from (`savedSources`), a thing put there (`saveToEntry`); a folder
  * picked on this computer (`pickFolder`, in the desktop app).
  */
-export { openProject } from '@/lib/navigate';
+export { keepPages, openProject, showProjectHere } from '@/lib/navigate';
+export { pageInFront } from '@/lib/page-front';
 export { historyMoved } from '@/lib/project-history';
 export { savedSources } from '@/lib/saved';
 export { saveToEntry } from '@/lib/library-places';

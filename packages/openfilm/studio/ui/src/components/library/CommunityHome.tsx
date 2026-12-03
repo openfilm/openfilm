@@ -18,6 +18,7 @@ import { useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { cached, readCached, setCached } from '@/lib/community-cache';
+import { slideClock } from '@/lib/slide-clock';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -72,7 +73,7 @@ const HERO_COPY = [
   { slide: 'guides', title: 'communityHome.heroGuidesTitle', text: 'communityHome.heroGuidesText' },
 ] as const;
 
-/** The home banner advances after the progress ring finishes a complete turn. */
+/** The home banner: a slide turns once it has played its time, the progress ring drawing that time (lib/slide-clock). */
 function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
   const t = useT();
   const [at, setAt] = React.useState(0);
@@ -93,6 +94,18 @@ function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
   const slides: readonly ('discover' | 'film' | 'guides')[] = ['discover', ...(film ? ['film' as const] : []), ...(guides.length ? ['guides' as const] : [])];
   const slide = slides[at % slides.length]!;
   const step = (by: number) => setAt(i => (i + by + slides.length) % slides.length);
+  /* the slide turns once it has played its time (lib/slide-clock), the ring drawing that time: each slide shown starts a
+     clock of its own, which stands while the banner is paused or the window put away */
+  const clock = React.useRef(slideClock());
+  React.useEffect(() => { clock.current = slideClock(); }, [slide]);
+  const running = !paused && !hidden && slides.length > 1;
+  React.useEffect(() => {
+    if (!running) return;
+    const shown = clock.current;
+    shown.run(performance.now());
+    const timer = window.setTimeout(() => step(1), shown.left(performance.now()));
+    return () => { window.clearTimeout(timer); shown.stop(performance.now()); };
+  }, [running, slide]); // eslint-disable-line react-hooks/exhaustive-deps
   const tileButton = (tile: HeroTile) => (
     <button key={tile.key} type="button" className={styles.heroTile} aria-label={tile.label} title={tile.label} onClick={tile.onOpen}>
       <span className={styles.fill}>{tile.picture}</span>
@@ -116,7 +129,7 @@ function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
             onClick={() => setPaused(p => !p)}>
             <svg viewBox="0 0 32 32" className={styles.heroProgress} aria-hidden>
               <circle key={slide} cx="16" cy="16" r="15" pathLength="1"
-                style={{ animationPlayState: paused || hidden ? 'paused' : 'running' }} onAnimationEnd={() => step(1)} />
+                style={{ animationPlayState: paused || hidden ? 'paused' : 'running' }} />
             </svg>
             {paused ? <Play size={13} fill="currentColor" aria-hidden /> : <Pause size={14} aria-hidden />}
           </button>

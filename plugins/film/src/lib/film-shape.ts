@@ -4,7 +4,7 @@
  * and its track's flags. The preview reports what film.html can't say on its own: each clip's span on the film and
  * its source's own length and picture size (`spans`); media facts (whether a video has sound) come from probing.
  */
-import { compoundFolder } from '../../server/compound.mjs';
+import { nestedFilmSrc } from '../../server/compound.mjs';
 import type { ClipLook } from './clip-look.ts';
 import { missingStreams } from './clip-streams.ts';
 import { fileStem, filmAudioRoleOf, filmClipKind, filmDocLoc, filmSrcIsLibrary, filmSrcIsStill, filmSrcKind, filmTrackKind, type FilmClip, type FilmDoc, type FilmTrack } from './film.ts';
@@ -162,7 +162,7 @@ export function filmShape(
         z: -ti,
         anchor,
         ...(kind === 'mg' ? { src: clip.src } : {}),
-        ...(known?.src === clip.src && known.nestedAudio && compoundFolder(clip.src) ? { ownAudio: true } : {}),
+        ...(known?.src === clip.src && known.nestedAudio && nestedFilmSrc(clip.src) ? { ownAudio: true } : {}),
         ...(box ? { box } : {}),
         ...(size ? { size } : {}),
         ...(sourceDurMs != null && kind === 'mg' ? { sourceDurMs } : {}),

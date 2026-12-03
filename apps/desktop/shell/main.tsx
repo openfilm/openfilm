@@ -11,10 +11,15 @@ import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
 import { applyStudioHost } from 'openfilm/studio-ui/lib/host.ts';
 import { mountChat } from '../chat/src/mount';
 import { CanvasModelPicker, canvasWritingModel } from '../chat/src/components/ModelPopover';
+import { loadWritingMenu, watchWritingMenu, writingMenu } from '../chat/src/lib/writing-menu';
 import './shell.css';
 import '../chat/src/chat.css';
 
-host.canvasWriting = { Picker: CanvasModelPicker, selection: canvasWritingModel };
+host.canvasWriting = {
+  Picker: CanvasModelPicker,
+  selection: canvasWritingModel,
+  menu: { read: writingMenu, subscribe: watchWritingMenu, load: loadWritingMenu },
+};
 applyStudioHost();
 createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /><SignInDialog /></StrictMode>);
 void mountChat(document.getElementById('of-chat')!);

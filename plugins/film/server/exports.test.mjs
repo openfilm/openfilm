@@ -9,7 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createExports, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
 import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
-import { allocateLanes, containMotion, fadeKeyframes, frameSpan, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
+import { allocateLanes, containMotion, fadeKeyframes, frameSpan, levelKeyframes, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { pptxParts } from './slides.mjs';
 import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
@@ -870,6 +870,37 @@ test('fades in the editor\'s timeline: a picture that fades is rendered; a sound
   assert.equal(sound.in, 0);
   assert.deepEqual(sound.levels, [{ when: 0, value: 0 }, { when: 13, value: 1 }]);
   assert.match(xmemlDocument(timeline), /<parameterid>level<\/parameterid>[\s\S]*<keyframe>\s*<when>0<\/when>\s*<value>0<\/value>\s*<\/keyframe>\s*<keyframe>\s*<when>13<\/when>/);
+});
+
+test('a sound\'s volume over its time in the editor\'s timeline: level keyframes at its points and between, its fades on top', () => {
+  const rate = nleRate(25);
+  /* 4 s (100 frames) at 0.8: full to 1 s, down to 1/8 at 2 s, held; a fade out over its last second */
+  const levels = [[1, 1], [2, 0.125]];
+  const keys = levelKeyframes([0, 1], levels, 100, 0.8, rate);
+  const at = (/** @type {number} */ f) => keys.find((k) => k.when === f)?.value;
+  assert.equal(at(0), 0.8);
+  assert.equal(at(25), 0.8);
+  assert.equal(at(50), 0.1);
+  assert.equal(at(75), 0.1, 'where the fade out starts');
+  assert.equal(at(100), 0);
+  /* between two points the line bends: steps on it, close to it */
+  const between = keys.filter((k) => k.when > 25 && k.when < 50);
+  assert.ok(between.length >= 6, `${between.length} keyframes between the points`);
+  for (const k of between) assert.ok(Math.abs(k.value - 0.8 * (1 - (k.when / 25 - 1) / 2) ** 3) < 1e-6, `frame ${k.when}`);
+  /* held: nothing said between 50 and 75 */
+  assert.deepEqual(keys.filter((k) => k.when > 50 && k.when < 75), []);
+  const facts = { duration: 10, hasAudio: true, channels: 2, sampleRate: 48000 };
+  const timeline = planNleTimeline({ stage: { w: 320, h: 180 }, duration: 4, pictures: [],
+    sounds: [{ id: 'bed', src: 'bed.wav', path: '/p/bed.wav', at: 0, from: 2, to: 6, speed: 1, volume: 0.8, enabled: true, role: 'music', facts, levels }],
+  }, { title: 'T', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media' });
+  const sound = timeline.audio[0].clips[0];
+  /* Premiere and Resolve: its own part as a WAV from its first frame, so either way of counting keyframes agrees */
+  assert.deepEqual(timeline.files.find((f) => f.id === sound.fileId)?.job, { kind: 'transcode', from: '/p/bed.wav', to: 'wav', segment: { from: 2, to: 6, speed: 1, seconds: 4 } });
+  assert.match(timeline.files.find((f) => f.id === sound.fileId)?.name ?? '', /volume/);
+  assert.equal(sound.levels?.find((k) => k.when === 50)?.value, 0.1);
+  assert.equal(sound.volumeKeys?.find((k) => k.when === 50)?.value, 0.1, '剪映\'s keyframes: its level and points, no fades');
+  assert.equal(sound.fadeFrames, undefined);
+  assert.match(xmemlDocument(timeline), /<keyframe>\s*<when>50<\/when>\s*<value>0\.1<\/value>\s*<\/keyframe>/);
 });
 
 test('an editing project\'s copied files get names of their own when two differ only in case or in how an accent is written', () => {
@@ -2108,4 +2139,43 @@ test('剪映: the library\'s lines of words are the app\'s own text (its look, i
   assert.ok(Math.abs(segment.clip.transform.y - (1 - 180 / 180)) < 0.02, `y ${segment.clip.transform.y}`);
   assert.ok(segment.target_timerange.start > 0 && segment.target_timerange.start <= 40_000, 'from its first frame that shows');
   assert.equal(keys.KFTypeAlpha.at(-1).values[0], 1);
+});
+
+test('剪映: characters of a line in a look of their own are a style of its text for those characters, their font file beside the draft', { ...ffmpeg, timeout: 240_000 }, async () => {
+  /* the report of 2026-12-01: "走行政序列 · 九级到一级", its first two characters in another font, larger and yellow */
+  const dir = join(scratch, 'Words apart');
+  const text = join(dir, 'saved', 'openfilm', 'text-text');
+  mkdirSync(text, { recursive: true });
+  cpSync(fileURLToPath(new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'))), text, { recursive: true });
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  cpSync(join(text, 'fonts', 'ZCOOLKuaiLe.ttf'), join(dir, 'assets', 'Own Face.ttf'));
+  writeFileSync(join(text, 'fonts', 'own.css'), "@font-face { font-family: 'Own Face'; src: url('../../../../assets/Own Face.ttf') format('truetype'); }");
+  writeFileSync(join(dir, 'bg.html'), '<!doctype html><body style="margin:0;background:#123"><script>window.film={duration:2,frame(){}}</script></body>');
+  const line = '走行政序列 · 九级到一级';
+  const overrides = [{ at: ':root', style: { '--clip-length': '2s', '--size': '40vh', '--weight': '400', '--color': '#ffffff' } },
+    { at: '.t', text: line, runs: [{ from: 0, to: 2, style: { fontFamily: "'Own Face', sans-serif", fontSize: '1.5em', color: '#ffd400' } }] }];
+  writeFileSync(join(dir, 'film.html'), `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=640, height=360"></head><body>
+<section><iframe id="title" src="saved/openfilm/text-text/text.html#t=0,2" size="600x100" style="left:20px; top:130px"
+  overrides='${JSON.stringify(overrides).replace(/'/g, '&#39;')}'></iframe></section>
+<section><iframe id="bg" src="bg.html"></iframe></section>
+</body></html>`);
+  const drafts = join(scratch, 'Words apart drafts');
+  mkdirSync(drafts, { recursive: true });
+  const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
+  const done = await ended(exports, exports.start(project('Words apart', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
+  assert.equal(done.status, 'done', done.error);
+  const folder = dirname(done.out);
+  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['bg.mov', 'fonts'], 'the line is the editor\'s text, no picture of it');
+  assert.deepEqual(readdirSync(join(folder, 'media', 'fonts')), ['Own Face.ttf'], 'the two characters\' font beside the draft');
+  const [segment] = info.tracks.find((t) => t.type === 'text' && t.flag === 0).segments;
+  const content = JSON.parse(info.materials.texts.find((m) => m.id === segment.material_id).content);
+  assert.equal(content.text, line);
+  assert.deepEqual(content.styles.map((st) => st.range), [[0, 2], [2, 13]], 'a style for 走行, one for the rest');
+  const [apart, rest] = content.styles;
+  assert.equal(apart.font.path, join(folder, 'media', 'fonts', 'Own Face.ttf'));
+  assert.notEqual(rest.font?.path, apart.font.path);
+  assert.ok(Math.abs(apart.size / rest.size - 1.5) < 0.01, `half again as large: ${apart.size} and ${rest.size}`);
+  assert.deepEqual(apart.fill.content.solid.color.map((v) => Math.round(v * 255)), [255, 212, 0]);
+  assert.deepEqual(rest.fill.content.solid.color.map((v) => Math.round(v * 255)), [255, 255, 255]);
 });

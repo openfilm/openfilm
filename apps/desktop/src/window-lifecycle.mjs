@@ -1,5 +1,8 @@
-/** Keep the macOS window available for Dock activation, and background work alive when Windows closes its window. */
-export function keepWindowOnClose(win, { mac, isQuitting, save, shouldMinimize }) {
+/**
+ * Keep the macOS window available for Dock activation, and background work alive when Windows closes its window: put
+ * in the notification area while `toTray()` (tray.mjs; `onTray` after), else minimized while `shouldMinimize()`.
+ */
+export function keepWindowOnClose(win, { mac, isQuitting, save, shouldMinimize, toTray, onTray }) {
   let leavingFullScreen = false;
   let checking = false;
   let closeAllowed = false;
@@ -22,6 +25,10 @@ export function keepWindowOnClose(win, { mac, isQuitting, save, shouldMinimize }
       leavingFullScreen = true;
       win.once('leave-full-screen', hide);
       win.setFullScreen(false);
+    } else if (toTray?.() && !isQuitting()) {
+      event.preventDefault();
+      win.hide();
+      onTray?.();
     } else if (shouldMinimize && !isQuitting()) {
       event.preventDefault();
       if (checking) return;

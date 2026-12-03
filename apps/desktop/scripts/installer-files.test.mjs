@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { programFiles, unlistedProgramFiles } from './installer-files.mjs';
+import { ownNode } from '../src/node-runtime.mjs';
+import { namedIn, programFiles, unlistedProgramFiles } from './installer-files.mjs';
+import { NODE_ENTRIES } from './node-programs.mjs';
 
 const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
 
@@ -39,4 +41,20 @@ test('the uninstaller deletes folders whole only where they are OpenFilm\'s own,
   /* a check that needs PowerShell stops the installation where a policy or a virus scanner blocks it */
   assert.doesNotMatch(nsh, /powershell|nsExec/i);
   assert.doesNotMatch(nsh, /MessageBox|\bQuit\b/);
+});
+
+test('after installing, the installer checks what OpenFilm cannot start without, where a packaged app has it', () => {
+  const needed = namedIn(nsh, 'OpenFilmNeededFiles');
+  assert.deepEqual(needed, ['resources\\app.asar', 'resources\\app.asar.unpacked\\node_modules\\openfilm\\package.json', 'resources\\runtime\\node\\node.exe']);
+  /* the `openfilm` package is left out of the archive, beside it (asarUnpack, scripts/release.mjs) */
+  assert.ok(NODE_ENTRIES.packages.includes('openfilm'));
+  /* where the app looks for its own Node */
+  assert.equal(ownNode('resources', 'win32').split(/[\\/]/).join('\\').toLowerCase(), needed[2]);
+  /* each is among the program files an update and an uninstall remove */
+  const { files, folders } = programFiles(nsh, 'OpenFilm.exe');
+  for (const file of needed) assert.ok(files.includes(file) || folders.some((folder) => file.startsWith(`${folder}\\`)), file);
+  /* once it is missing, the app's package is unpacked straight into the folder again, never asking or stopping */
+  const install = /!macro customInstall\r?\n([\s\S]*?)!macroend/.exec(nsh)?.[1] ?? '';
+  assert.match(install, /!insertmacro OpenFilmNeededFiles OpenFilmFindMissing/);
+  assert.match(install, /SetOutPath \$INSTDIR\s+Nsis7z::Extract "\$R1"/);
 });

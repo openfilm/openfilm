@@ -104,7 +104,13 @@ export const STREAMS_MAX = 64;
 const KEPT_ATTRIBUTE = /^(alt|title|lang|dir|data-[a-z0-9-]+|aria-[a-z]+)$/;
 /** What a track keeps of its element that says nothing to the film: a name, a class, a description. */
 const KEPT_TRACK_ATTRIBUTE = /^(id|class|title|lang|dir|data-[a-z0-9-]+|aria-[a-z]+)$/;
-const OVERRIDE_FIELDS = ['at', 'n', 't', 's', 'r', 'style', 'lock', 'text', 'split', 'fade'];
+const OVERRIDE_FIELDS = ['at', 'n', 't', 's', 'r', 'style', 'lock', 'text', 'runs', 'split', 'fade', 'volume'];
+/** The most points a clip's volume over its time has (its own entry's `volume`). */
+export const VOLUME_KEYS_MAX = 1000;
+/** A stretch of an override's words in a look of its own (its `runs`). */
+const RUN_FIELDS = ['from', 'to', 'style'];
+/** The most stretches one line of words is cut into. */
+const RUNS_MAX = 200;
 /** How an element's words animate part by part (an override's `split`). */
 const SPLIT_FIELDS = ['by', 'animation', 'stagger', 'start', 'order'];
 /** A key of an override's style: a CSS property in camelCase, or a custom property as CSS writes it (`--accent`). */
@@ -141,16 +147,33 @@ function checkBox(v, where, problems) {
   if (v.r !== undefined && !isFinite(v.r)) problems.push(`${where}rotate has to be a number of degrees.`);
 }
 
+/** A clip's volume over its time: points of [second of its file, level], in order of time (SPEC §1). */
+function checkVolumeKeys(v, where, problems) {
+  if (!Array.isArray(v) || !v.length || v.length > VOLUME_KEYS_MAX || !v.every((p) => pair(p, isFinite) && p[0] >= 0 && p[1] >= 0)) {
+    problems.push(`${where}volume is its level over its time, [[second of its file, level], …]: from 1 to ${VOLUME_KEYS_MAX} points, seconds 0 or more as #t= counts them, levels 0 or more (1 the file's own level).`);
+    return;
+  }
+  for (let i = 1; i < v.length; i++) {
+    if (!(v[i][0] > v[i - 1][0])) { problems.push(`${where}volume's points go in order of time, each later than the one before (${v[i - 1][0]} s, then ${v[i][0]} s).`); return; }
+  }
+}
+
 function checkOverride(o, where, problems, kind) {
   if (!isObject(o)) { problems.push(`${where}an override has to be an object: { "at": "#title", … }.`); return; }
-  /* an entry without `at` is the clip's own: its fades */
+  /* an entry without `at` is the clip's own: its fades, and a video's or a sound's volume over its time */
   if (o.at === undefined) {
-    unknownKeys(o, ['fade'], `${where}the clip's own entry (no at) holds fade only: `, problems);
-    if (!pair(o.fade, (v) => isFinite(v) && v >= 0)) problems.push(`${where}fade has to be [in, out]: seconds, 0 or more.`);
+    const heard = kind === 'video' || kind === 'sound';
+    unknownKeys(o, heard ? ['fade', 'volume'] : ['fade'], `${where}the clip's own entry (no at) holds ${heard ? 'fade and volume' : 'fade'} only: `, problems);
+    if (o.fade === undefined && (!heard || o.volume === undefined)) {
+      problems.push(`${where}the clip's own entry (no at) holds its fades, { "fade": [in, out] }${heard ? ', or its volume over its time, { "volume": [[second of its file, level], …] }' : ''}.`);
+      return;
+    }
+    if (o.fade !== undefined && !pair(o.fade, (v) => isFinite(v) && v >= 0)) problems.push(`${where}fade has to be [in, out]: seconds, 0 or more.`);
+    if (heard && o.volume !== undefined) checkVolumeKeys(o.volume, where, problems);
     return;
   }
   if (kind !== 'page') { problems.push(`${where}at names an element inside a web page; this clip is not one (its own entry has no at: { "fade": [in, out] }).`); return; }
-  unknownKeys(o, OVERRIDE_FIELDS.filter((k) => k !== 'fade'), where, problems);
+  unknownKeys(o, OVERRIDE_FIELDS.filter((k) => k !== 'fade' && k !== 'volume'), where, problems);
   if (typeof o.at !== 'string' || !o.at || o.at.length > 512) problems.push(`${where}at has to be a CSS selector of the element.`);
   if (o.n !== undefined && !(Number.isInteger(o.n) && o.n > 0)) problems.push(`${where}n has to be a whole number from 1.`);
   if (o.t !== undefined && !pair(o.t, isFinite)) problems.push(`${where}t has to be [x, y] in px.`);
@@ -166,6 +189,7 @@ function checkOverride(o, where, problems, kind) {
   }
   if (o.lock !== undefined && o.lock !== true) problems.push(`${where}lock is true, or not written.`);
   if (o.text !== undefined && (typeof o.text !== 'string' || o.text.length > 2000)) problems.push(`${where}text has to be text (at most 2000 characters).`);
+  if (o.runs !== undefined) checkRuns(o, where, problems);
   if (o.split !== undefined) {
     const sp = o.split;
     if (!isObject(sp)) { problems.push(`${where}split has to be { "by": "char", "animation": "rise .5s ease-out", "stagger": 0.04 }.`); return; }
@@ -176,6 +200,36 @@ function checkOverride(o, where, problems, kind) {
     if (sp.start !== undefined && !(isFinite(sp.start) && sp.start >= 0)) problems.push(`${where}split.start has to be seconds, 0 or more.`);
     if (sp.order !== undefined && !['forward', 'reverse', 'center', 'random'].includes(sp.order)) problems.push(`${where}split.order is "forward", "reverse", "center" or "random".`);
   }
+}
+
+/**
+ * An override's `runs`: stretches of its `text` in a look of their own, each { from, to, style }, from and to counting
+ * the text's characters (a line break one), to not included, in order and apart.
+ */
+function checkRuns(o, where, problems) {
+  if (typeof o.text !== 'string') { problems.push(`${where}runs style stretches of its text: write the words with them ("text").`); return; }
+  if (!Array.isArray(o.runs) || o.runs.length > RUNS_MAX) {
+    problems.push(`${where}runs has to be a list of at most ${RUNS_MAX} stretches: [{ "from": 0, "to": 2, "style": { "color": "#ffd400" } }].`);
+    return;
+  }
+  const length = [...o.text].length;
+  let end = 0;
+  o.runs.forEach((r, i) => {
+    const at = `${where}runs[${i}]: `;
+    if (!isObject(r)) { problems.push(`${at}a stretch has to be { "from": 0, "to": 2, "style": { … } }.`); return; }
+    unknownKeys(r, RUN_FIELDS, at, problems);
+    if (!(Number.isInteger(r.from) && Number.isInteger(r.to) && r.from >= 0 && r.to > r.from && r.to <= length)) {
+      problems.push(`${at}from and to are whole numbers of characters into the text (0 to ${length}, a line break one of them), to after from.`);
+      return;
+    }
+    if (r.from < end) problems.push(`${at}stretches go in order and apart: this one starts before the last one ends (${end}).`);
+    end = Math.max(end, r.to);
+    const entries = isObject(r.style) ? Object.entries(r.style) : null;
+    if (!entries || !entries.length || entries.length > 24
+      || !entries.every(([k, v]) => STYLE_KEY.test(k) && ((typeof v === 'string' && v.length <= 500) || isFinite(v)))) {
+      problems.push(`${at}style has to be 1 to 24 properties, camelCase or custom (--name), each text or a number.`);
+    }
+  });
 }
 
 /** One clip, checked for what its file is. Returns the clip with its fields in their written order. */
@@ -234,8 +288,12 @@ function readClip(raw, where, problems) {
     /* no count: a page may have as many layers as it draws, and each the person changed is an entry */
     if (!Array.isArray(raw.overrides)) problems.push(`${at}overrides has to be a list.`);
     else {
-      /* fades to the millisecond, as every time is */
+      /* fades to the millisecond, as every time is; a volume's points too, their levels to a ten-thousandth */
       for (const o of raw.overrides) if (isObject(o) && Array.isArray(o.fade)) o.fade = o.fade.map((v) => (typeof v === 'number' && isFinite(v) ? toMs(v) : v));
+      for (const o of raw.overrides) {
+        if (!isObject(o) || o.at !== undefined || !Array.isArray(o.volume)) continue;
+        o.volume = o.volume.map((p) => (pair(p, isFinite) ? [toMs(p[0]), roundLevel(p[1])] : p));
+      }
       raw.overrides.forEach((o, i) => checkOverride(o, `${at}overrides[${i}]: `, problems, kind));
       const own = raw.overrides.filter((o) => isObject(o) && o.at === undefined);
       if (own.length > 1) problems.push(`${at}overrides has one entry of the clip's own (without at), not ${own.length}.`);
@@ -262,6 +320,8 @@ function readClip(raw, where, problems) {
 
 /** Seconds, to the millisecond. @param {number} s */
 const toMs = (s) => Math.round(s * 1000) / 1000 || 0;
+/** A level of a volume's point, to a ten-thousandth (a hundredth of a dB at the file's own level). @param {number} v */
+const roundLevel = (v) => Math.round(v * 1e4) / 1e4 || 0;
 
 /** A name without the dashes at its ends (by index: a pattern for it backtracks over a long run of them). */
 function trimDashes(/** @type {string} */ name) {
@@ -519,6 +579,55 @@ export function fadeGain(local, length, fade) {
   if (fin > 0) g = Math.min(g, local / fin);
   if (fout > 0) g = Math.min(g, (length - local) / fout);
   return Math.max(0, Math.min(1, g));
+}
+
+/* ── volume over time ────────────────────────────────────────────────────── */
+
+/**
+ * A video's or a sound's volume over its time (its overrides' entry without `at`, `volume`): its points, each
+ * `[second of its file, level]` in order of time, or null when it has none (SPEC §1).
+ * @returns {[number, number][] | null}
+ */
+export function clipVolumeKeys(clip) {
+  const own = Array.isArray(clip?.overrides) ? clip.overrides.find((o) => isObject(o) && o.at === undefined) : null;
+  const keys = own?.volume;
+  if (!Array.isArray(keys) || !keys.length || !keys.every((p) => pair(p, (v) => isFinite(v) && v >= 0))) return null;
+  return keys.map((p) => [p[0], p[1]]);
+}
+
+/**
+ * The level of a line of points `[x, level]` (in order of x) at `x`: the first point's before it, the last one's after
+ * it, and between two from one to the next with its cube root changing at a steady rate, as the volume line is drawn
+ * (close to a steady change in decibels, and reaching silence). SPEC §1.
+ * @param {readonly (readonly [number, number])[] | null | undefined} points @param {number} x
+ */
+export function levelAt(points, x) {
+  if (!points?.length) return 1;
+  if (!(x > points[0][0])) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    if (x < points[i][0]) {
+      const [a, va] = points[i - 1], [b, vb] = points[i];
+      const ca = Math.cbrt(va), cb = Math.cbrt(vb);
+      return (ca + ((cb - ca) * (x - a)) / (b - a)) ** 3;
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+/**
+ * A clip's volume points as its sound plays them: `[seconds into the clip on the film, level]`, in order of that time,
+ * from its file's seconds (`span` its clipSpan: from its `#t=` start, at its speed, backwards when reversed). Points
+ * outside the part it plays are kept: the line through its edges is theirs. Null without any.
+ * @param {{ overrides?: readonly unknown[], reverse?: boolean } | null | undefined} clip
+ * @param {{ from: number, to: number, speed: number }} span
+ * @returns {[number, number][] | null}
+ */
+export function clipLevels(clip, span) {
+  const keys = clipVolumeKeys(clip);
+  if (!keys) return null;
+  const speed = span.speed > 0 ? span.speed : 1;
+  const local = keys.map(([s, v]) => /** @type {[number, number]} */ ([Math.round((clip?.reverse ? (span.to - s) / speed : (s - span.from) / speed) * 1e6) / 1e6, v]));
+  return clip?.reverse ? local.reverse() : local;
 }
 
 /** A clip's fades fitted to its `length` (see fadeGain), or null. @returns {[number, number] | null} */

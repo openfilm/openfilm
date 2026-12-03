@@ -73,6 +73,8 @@ const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
 const RATIOS: { id: string; ratio?: number }[] = [
   { id: 'free' }, { id: 'original' }, { id: '16:9', ratio: 16 / 9 }, { id: '9:16', ratio: 9 / 16 }, { id: '1:1', ratio: 1 }, { id: '4:3', ratio: 4 / 3 },
+  /* portrait 3:4, the feeds' picture (Xiaohongshu's, Instagram's), asked for by people (2026-12-02) */
+  { id: '3:4', ratio: 3 / 4 },
 ];
 
 /**

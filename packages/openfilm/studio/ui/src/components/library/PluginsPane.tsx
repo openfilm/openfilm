@@ -85,7 +85,8 @@ import { recheckCommunityService, useCommunityService } from '@/lib/community-se
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
 import { compactCount, MakerPicture, MediaGallery, MediaStage, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './WorkPage';
 import { workUrl } from '@/lib/work-links';
-import { CommentsSection, SaidIn } from './CommunitySocial';
+import { SaidIn } from './CommunitySocial';
+import { CommentsSection } from './WorkComments';
 import { wordIn } from '@/lib/community-words';
 import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackSheet, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
 import { licenseNote } from './AssetDetail';

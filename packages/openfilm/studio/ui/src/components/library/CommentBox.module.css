@@ -39,13 +39,19 @@
 .emojiGrid button { display: grid; place-items: center; height: 36px; border-radius: 8px; font-size: 22px; line-height: 1; transition: background .1s ease, transform .1s ease; }
 .emojiGrid button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); transform: scale(1.12); }
 
-/* a reply, as YouTube's: the person's picture, one line underlined (lit when written in), emoji, Cancel and Reply */
-.reply { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; margin: 8px 0 4px; }
-.replyMe { width: 24px; height: 24px; margin-top: 2px; overflow: hidden; border-radius: 50%; }
+/* a reply, as YouTube's: the person's picture, one line underlined (lit when written in), emoji, Cancel and Reply.
+   A first comment in YouTube's form (`data-line`): the picture at 40, 16 from the line, Comment for Reply; the
+   formatting bar over the line when Aa is on. A work's comments set --comment-gap (YouTube's 16) for their replies. */
+.reply { --me: 24px; display: grid; grid-template-columns: var(--me) minmax(0, 1fr); gap: var(--comment-gap, 10px); margin: 8px 0 4px; }
+.reply[data-line] { gap: 16px; margin: 0; }
+.replyMe { width: var(--me); height: var(--me); margin-top: 2px; overflow: hidden; border-radius: 50%; }
+.reply[data-line] .replyMe { margin-top: 0; }
+.reply[data-line] .replyWords { padding-top: 8px; }
+.replyWords > .bar { margin: -6px 0 6px -6px; padding-bottom: 4px; }
 .replyMe img { width: 100%; height: 100%; object-fit: cover; }
 .replyWords { min-width: 0; }
 .replyWords textarea { display: block; width: 100%; min-height: 24px; padding: 2px 0 4px; resize: none; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--text) 30%, transparent); background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
 .replyWords textarea:focus { border-bottom-color: var(--text); box-shadow: 0 1px 0 var(--text); }
 .replyWords textarea::placeholder { color: var(--text-faint); }
 .replyFoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.replyFoot > .tool { margin-right: auto; margin-left: -6px; }
+.lineTools { display: flex; align-items: center; gap: 2px; margin-right: auto; margin-left: -6px; }

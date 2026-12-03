@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ArrowRight, Blocks, Check, ChevronRight, FolderPlus, Loader2, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ChevronRight, FolderPlus, Loader2, Sparkles, X } from 'lucide-react';
 import { keepFocus } from './Popover';
 import { useT } from '@/i18n';
 import { chatLayer } from '@/lib/chat-layer';
@@ -105,7 +105,7 @@ export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
   const replaces = (fetched?.skills ?? []).filter((s) => s.replaces).map((s) => s.name);
   const item = (s: { name: string; description: string }, facts?: string, editable = false) => (
     <div key={s.name} className="flex items-start gap-3 rounded-[10px] bg-[var(--bg-field)] px-3 py-2.5">
-      <span className="mt-[1px] flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-muted)]">{covers[s.name] ? <img src={covers[s.name]} alt="" className="h-full w-full object-cover" /> : <Blocks size={15} strokeWidth={1.75} />}</span>
+      <span className="mt-[1px] flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-muted)]">{covers[s.name] ? <img src={covers[s.name]} alt="" className="h-full w-full object-cover" /> : <Sparkles size={15} strokeWidth={1.75} />}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-medium text-[var(--text)]">{s.name}</span>
         {s.description ? <span className="mt-0.5 line-clamp-2 block text-[12px] leading-[17px] text-[var(--text-muted)]">{s.description}</span> : null}

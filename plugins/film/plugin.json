@@ -14,7 +14,8 @@
       "library": true,
       "parts": [
         "parts/*",
-        "covers/*"
+        "covers/*",
+        "timelines/*"
       ],
       "shares": [
         ".openfilm/settings.json",

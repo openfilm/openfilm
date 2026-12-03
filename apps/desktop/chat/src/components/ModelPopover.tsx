@@ -24,6 +24,7 @@ import { desktopBridge, type LocalAgentId, type RosterAgent } from '@/lib/deskto
 import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredChoices, offeredOption, optionLabel, optionValue, shownAgents, useLocalAgents } from '@/state/local-agent-store';
 import { chatLayer } from '@/lib/chat-layer';
 import { isSpeed, menuOptions, type MenuOption } from '@/lib/agent-menu-rows';
+import { writingModel } from '@/lib/writing-menu';
 
 /** the card, wider when it lists the agents; the side menu's least width; the gap between them; the window's margin */
 const CARD_W = 236;
@@ -84,18 +85,6 @@ export function CanvasModelPicker({ triggerClassName, isolated, onSelection, ini
 export function canvasWritingModel() {
   const state = useLocalAgents.getState();
   return writingModel(state, currentAgent(state), state.prefs);
-}
-
-function writingModel(state: ReturnType<typeof useLocalAgents.getState>, agent: LocalAgentId, chosen: Parameters<typeof effectivePrefs>[0]) {
-  if (!shownAgents(state.roster).some((entry) => entry.id === agent && entry.status === 'ready')) return null;
-  const options = agentOptions({ ...state, prefs: chosen }, agent);
-  const prefs = effectivePrefs(chosen, agent, state.roster, options);
-  const picked: Record<string, string | number | boolean> = {};
-  for (const option of menuOptions(options, '').filter((row) => offeredOption(agent, state.roster, row))) {
-    const value = optionValue(options, prefs, option.id);
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') picked[option.id] = value;
-  }
-  return { agent, options: picked };
 }
 
 function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {

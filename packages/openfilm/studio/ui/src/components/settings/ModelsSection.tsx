@@ -12,14 +12,17 @@
  *
  * Media, and web search (for an agent that has none of its own), in one list. Writing and looking at pictures are
  * the agent's own work, with its own model; translating too, by the agent, model and thinking chosen in its own row
- * (TranslateRow), else the chat's.
+ * (TranslateRow), a box and menu as the others' are, into the language chosen under it (TranslateToRow).
  *
  * Under them, the person's custom services, which their agent calls itself (CustomServices).
  */
 import React from 'react';
-import { Check, ChevronDown, FolderSearch, Languages } from 'lucide-react';
-import { studioHost, type HostWritingModel } from '@/lib/host';
-import { useT } from '@/i18n';
+import { Check, ChevronDown, FolderSearch, Globe, KeyRound, Languages, Search } from 'lucide-react';
+import { studioHost, type HostWritingMenu, type HostWritingModel } from '@/lib/host';
+import { agentMark } from '@/lib/provider-marks';
+import { openSettings } from '@/studio';
+import { useLanguage, useT } from '@/i18n';
+import { TRANSLATE_LANGUAGES, languageName, systemTranslateLanguage, useTranslateTo } from '@/lib/translate-to';
 import { SERVICE_VERBS, groupLead, offered, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { keyOf, madeWithOf } from '@/lib/models';
 import { useConnectAsk } from '@/lib/service-connect';
@@ -28,6 +31,7 @@ import { ModelTag } from '@/components/models/ModelMenu';
 import { ProviderMark } from './ProviderMark';
 import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage } from './ui';
+import { SettingsSelect } from './SettingsSelect';
 import { CustomServices } from './CustomServices';
 import { LocalModelsChip, LocalModelsDialog } from './LocalModels';
 import { useLocalModels } from '@/lib/local-models';
@@ -67,6 +71,7 @@ export function ModelsSection() {
             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
             <TranslateRow hook={hook} />
+            <TranslateToRow />
           </SettingsGroup>
         </>
       ) : null}
@@ -102,34 +107,166 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
 }
 
 /**
- * Translating: subtitles in the editor, posts and comments in the Community. By the agent, model and thinking chosen
- * here (the agent's model picker, as the canvas's writing has it), on the person's own subscription; none chosen, the
- * agent the chat is on. Only a change the person makes is kept (the picker says what it shows as it opens). In the
+ * Translating: subtitles in the editor, posts and comments in the Community. By its own agent, model and thinking,
+ * chosen here on the person's own subscription; before any is chosen, the chat's agent. The box and its menu are the
+ * other services' (ModelTag's), the agents in place of the services: each agent switched on, its models under it, the
+ * one in effect ticked; then its reasoning effort (and speed); then the agents not ready, which Settings › Agents sets
+ * up. The agents and their models are the chat's (StudioHost `canvasWriting.menu`); the choice is kept here. In the
  * browser there are no agents here, so no row: the translation service does it.
  */
 function TranslateRow({ hook }: { hook: ProvidersHook }) {
   const t = useT();
-  const Picker = studioHost?.canvasWriting?.Picker;
-  const saved = hook.state?.translateWith ?? null;
-  /* the picker says what it shows as it opens and as its agents load, more than once: only a change after the person
-     pressed or typed in it (its menu too, a portal of it) is their choice */
-  const touched = React.useRef(false);
-  const onSelection = React.useCallback((model: { agent: string; options: Record<string, string | number | boolean> } | null) => {
-    if (!touched.current || !model || JSON.stringify(model) === JSON.stringify(saved)) return;
-    void hook.setTranslateWith(model);
-  }, [hook, saved]);
-  if (!Picker) return null;
+  const api = studioHost?.canvasWriting?.menu;
+  const saved = (hook.state?.translateWith ?? null) as HostWritingModel | null;
+  const [open, setOpen] = React.useState(false);
+  const [, changed] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => { if (!api) return undefined; api.load(); return api.subscribe(changed); }, [api]);
+  if (!api) return null;
+  const menu = api.read(saved);
+  const label = t('settings.models.translate.title');
+  const now = menu.agents.find((a) => a.id === menu.agent);
+  const keep = (model: HostWritingModel | null) => {
+    setOpen(false);
+    if (model && JSON.stringify(model) !== JSON.stringify(saved)) void hook.setTranslateWith(model);
+  };
+  const trigger = (
+    <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={hook.busy === 'translate-with'} data-translate-with={saved?.agent ?? 'chat'}
+      className={`flex h-10 w-[300px] items-center gap-2.5 rounded-[9px] border px-3 text-left text-[14.5px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
+      <AgentMark id={menu.agent} />
+      <span className="min-w-0 flex-1 truncate">
+        {menu.model ?? (now ? agentName(t, now) : t('models.choose'))}
+        {menu.effort ? <span className="text-[var(--text-muted)]"> · {menu.effort}</span> : null}
+      </span>
+      <ChevronDown size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+    </button>
+  );
   return (
     <SettingsItem
       mark={<Languages size={17} strokeWidth={1.75} />}
-      title={t('settings.models.translate.title')}
-      description={<>{t('settings.models.translate.about')}{saved ? <> <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => { touched.current = false; void hook.setTranslateWith(null); }} data-translate-follow="">{t('settings.models.translate.follow')}</button></> : <> {t('settings.models.translate.following')}</>}</>}
+      title={label}
+      description={t('settings.models.translate.about')}
       control={(
-        <div data-translate-with={saved?.agent ?? 'chat'} onPointerDownCapture={() => { touched.current = true; }} onKeyDownCapture={() => { touched.current = true; }}>
-          <Picker key={JSON.stringify(saved)} isolated initial={saved as HostWritingModel | null} onSelection={onSelection} />
-        </div>
+        <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) api.load(menu.agent); }} placement="auto" align="end" layer={10060} trigger={trigger}>
+          <div className="of-menu p-0">
+            <AgentModelList menu={menu} onKeep={keep} onSetUp={() => { setOpen(false); openSettings('agents'); }} />
+          </div>
+        </Popover>
       )}
     />
+  );
+}
+
+/**
+ * The language posts and comments are put into (lib/translate-to): the system's, named in the language shown, then
+ * every language offered, each in itself so a person finds theirs whatever the app shows. Beside the translating
+ * agent, and only where there is one (in the browser the Community is the app's).
+ */
+function TranslateToRow() {
+  const t = useT();
+  const shown = useLanguage();
+  const { choice, set } = useTranslateTo();
+  if (!studioHost?.canvasWriting?.menu) return null;
+  const label = t('settings.models.translateTo.title');
+  /* a code chosen that is not listed (kept from elsewhere) is still offered, by its name */
+  const listed = TRANSLATE_LANGUAGES.some((l) => l.code === choice) || choice === 'system' ? TRANSLATE_LANGUAGES : [...TRANSLATE_LANGUAGES, { code: choice, native: languageName(choice, choice) }];
+  return (
+    <SettingsItem
+      mark={<Globe size={17} strokeWidth={1.75} />}
+      title={label}
+      description={t('settings.models.translateTo.about')}
+      control={(
+        <SettingsSelect<string>
+          label={label}
+          value={choice}
+          onChange={set}
+          width={300}
+          options={[
+            { value: 'system', label: t('settings.models.translateTo.system').replace('{lang}', languageName(systemTranslateLanguage(), shown)) },
+            ...listed.map((l) => ({ value: l.code, label: l.native })),
+          ]}
+        />
+      )}
+    />
+  );
+}
+
+const agentName = (t: ReturnType<typeof useT>, a: { id: string; name: string }) => (a.id === 'byok' ? t('settings.agents.byokName') : a.name);
+
+/** An agent's mark, as Settings › Agents shows it (its maker's; the own key, a key). */
+function AgentMark({ id, size = 15 }: { id: string; size?: number }) {
+  return id === 'byok' ? <KeyRound size={size} className="shrink-0" /> : <ProviderMark id={agentMark(id)} size={size} />;
+}
+
+/** The translation menu's lines, laid out as ModelMenu's: a search when it is long, each agent over its models. */
+function AgentModelList({ menu, onKeep, onSetUp }: { menu: HostWritingMenu; onKeep: (model: HostWritingModel | null) => void; onSetUp: () => void }) {
+  const t = useT();
+  const [query, setQuery] = React.useState('');
+  const q = query.trim().toLowerCase();
+  const ready = menu.agents.filter((a) => a.ready);
+  const waiting = menu.agents.filter((a) => !a.ready);
+  const many = ready.reduce((n, a) => n + a.models.length, 0) > 8;
+  const groups = ready.map((a) => ({ ...a, models: a.models.filter((m) => !q || `${m.name} ${agentName(t, a)}`.toLowerCase().includes(q)) }))
+    .filter((a) => !q || a.models.length);
+  /* a model's line, its name in line with its agent's (the icon's box and the gap before it) */
+  const indent = 'pl-[calc(var(--menu-row-px)+var(--menu-icon-box)+var(--menu-gap))]';
+  const line = (key: string, name: string, chosen: boolean, choose: (() => void) | null, inset = true) => (
+    <div key={key} role="option" aria-selected={chosen} aria-disabled={!choose} tabIndex={choose ? 0 : -1} data-translate-option={key}
+      onClick={choose ?? undefined} onKeyDown={(e) => { if (choose && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(); } }}
+      className={`of-menu-item cursor-default ${inset ? indent : ''} ${choose ? '' : 'text-[var(--menu-muted)]'}`}>
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {chosen ? <Check aria-hidden /> : !choose && inset ? <span className="of-menu-hint">{t('models.unavailable')}</span> : null}
+    </div>
+  );
+  const heading = (a: HostWritingMenu['agents'][number]) => (
+    <div className="of-menu-header min-h-[var(--menu-row-h)] gap-[var(--menu-gap)]">
+      <span className="of-menu-icon"><AgentMark id={a.id} /></span>
+      <span className="min-w-0 flex-1 truncate">{agentName(t, a)}</span>
+    </div>
+  );
+  const rowName = (row: HostWritingMenu['rows'][number]) => (row.kind === 'effort' ? t('settings.models.translate.effort') : row.kind === 'speed' ? t('settings.models.translate.speed') : row.name);
+
+  return (
+    <div className="flex max-h-[min(460px,var(--popover-max-h,460px))] w-[340px] flex-col" role="listbox" aria-label={t('settings.models.translate.title')}>
+      {many ? (
+        <label className="flex items-center gap-2 border-b border-[var(--menu-border,var(--border))] px-3 py-2 text-[var(--menu-muted)]">
+          <Search size={14} aria-hidden />
+          <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('models.search')}
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--menu-text)] outline-none placeholder:text-[var(--menu-muted)]" />
+        </label>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]">
+        {groups.map((a) => (
+          <div key={a.id} role="group" aria-label={agentName(t, a)} className="pb-1">
+            {heading(a)}
+            {a.models.length ? a.models.map((m) => line(`${a.id}|${m.value}`, m.name, a.id === menu.agent && m.value === a.model,
+              m.disabled ? null : () => onKeep(menu.pick(a.id, m.value))))
+              : line(`${a.id}|`, t('models.empty'), false, null)}
+          </div>
+        ))}
+        {!q ? menu.rows.filter((row) => row.choices.length > 1).map((row) => (
+          <div key={row.id} role="group" aria-label={rowName(row)}>
+            <div aria-hidden className="of-menu-sep" />
+            <div className="of-menu-header">{rowName(row)}</div>
+            {row.choices.map((c) => line(`${row.id}=${String(c.value)}`, c.name, c.value === row.value, c.disabled ? null : () => onKeep(menu.set(row.id, c.value)), false))}
+          </div>
+        )) : null}
+        {waiting.length && !q ? (
+          <div>
+            {groups.length ? <div aria-hidden className="of-menu-sep" /> : null}
+            <div className="of-menu-header">{t('settings.models.notConnected')}</div>
+            {waiting.map((a) => (
+              <button key={a.id} type="button" data-connect={a.id} disabled={a.checking} onClick={onSetUp}
+                className="of-menu-item group text-[length:var(--menu-font-small)] text-[var(--menu-muted)] disabled:cursor-default">
+                <span className="of-menu-icon"><AgentMark id={a.id} /></span>
+                <span className="min-w-0 flex-1 truncate">{agentName(t, a)}</span>
+                {a.checking ? null : <span className="of-menu-hint group-hover:text-[var(--menu-text)]">{t('settings.providers.connect')}</span>}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {!groups.length && (q || !waiting.length) ? <div className="of-menu-header">{t('models.empty')}</div> : null}
+      </div>
+    </div>
   );
 }
 

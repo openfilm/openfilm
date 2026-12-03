@@ -9,6 +9,8 @@
 # - The installer puts this uninstaller in place of the one a previous version registered, before electron-builder
 #   runs it for the update: OpenFilm 0.4.0 and earlier registered one that deletes the whole folder, and 0.4.1 one
 #   that stops when the folder holds anything else.
+# - The installer checks that what OpenFilm cannot start without arrived, and unpacks the app once more when it did
+#   not (customInstall).
 
 # OpenFilm's program files, by their path in the installation folder. A name stays here after a version stops shipping
 # it: this uninstaller removes the versions before it too. scripts/release.mjs fails when a package has a file that
@@ -133,6 +135,54 @@
 !endif
 
 !ifndef BUILD_UNINSTALLER
+  # What OpenFilm cannot start without, beside its archive: the `openfilm` package, which the archive leaves out
+  # (scripts/node-programs.mjs), and the app's own Node.
+  !macro OpenFilmNeededFiles DO
+    !insertmacro ${DO} "resources\app.asar"
+    !insertmacro ${DO} "resources\app.asar.unpacked\node_modules\openfilm\package.json"
+    !insertmacro ${DO} "resources\runtime\node\node.exe"
+  !macroend
+
+  # $R0: the first of them missing, or "".
+  !macro OpenFilmFindMissing NAME
+    ${If} $R0 == ""
+    ${AndIfNot} ${FileExists} "$INSTDIR\${NAME}"
+      StrCpy $R0 "$INSTDIR\${NAME}"
+    ${EndIf}
+  !macroend
+
+  # Runs once the files are in place. electron-builder unpacks the app into a temporary folder and copies it over;
+  # when that copy keeps failing it unpacks straight into the installation folder and goes on past whatever did not
+  # arrive. An installation in C:\Program Files\OpenFilm came out with app.asar and without app.asar.unpacked
+  # (2026-12-02), and the app stopped at its first import. So when what OpenFilm needs is missing, the app's package
+  # is unpacked straight into the folder once more, as electron-builder's last attempt does. What is missing after
+  # that, the app says itself when it opens, with the installer to download (src/boot.mjs).
+  !macro customInstall
+    Push $R0
+    Push $R1
+    StrCpy $R0 ""
+    !insertmacro OpenFilmNeededFiles OpenFilmFindMissing
+    ${If} $R0 != ""
+      # the package electron-builder put in $PLUGINSDIR for this computer's chip
+      StrCpy $R1 ""
+      ${If} ${FileExists} "$PLUGINSDIR\app-64.7z"
+        StrCpy $R1 "$PLUGINSDIR\app-64.7z"
+      ${ElseIf} ${FileExists} "$PLUGINSDIR\app-arm64.7z"
+        StrCpy $R1 "$PLUGINSDIR\app-arm64.7z"
+      ${ElseIf} ${FileExists} "$PLUGINSDIR\app-32.7z"
+        StrCpy $R1 "$PLUGINSDIR\app-32.7z"
+      ${EndIf}
+      ${If} $R1 != ""
+        DetailPrint `Missing "$R0": unpacking ${PRODUCT_NAME} into "$INSTDIR" again.`
+        SetOutPath $INSTDIR
+        Nsis7z::Extract "$R1"
+      ${EndIf}
+    ${EndIf}
+    ClearErrors
+    Pop $R1
+    Pop $R0
+  !macroend
+
   !macro OpenFilmUseThisUninstaller ROOT
     ReadRegStr $0 ${ROOT} "${UNINSTALL_REGISTRY_KEY}" "UninstallString"
     !ifdef UNINSTALL_REGISTRY_KEY_2

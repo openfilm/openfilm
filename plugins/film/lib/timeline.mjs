@@ -2,7 +2,7 @@
 // in host.mjs); the file's own elements are the clips: an <iframe> a web page, a <video>, an <img> a still, an
 // <audio> a sound for the mix. Where each plays and sits is what film-doc.mjs reads in the file, the same reading
 // Studio plays and exports by; how each looks is the file's own CSS. Track 0, the first <section>, is on top.
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipFade, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, readVtt, regionBox } from './captions.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
@@ -1845,6 +1845,8 @@ function settle(c, row, track, ti) {
   c.end = c.at + c.span.length;
   lengthNow = null;
   c.fade = fittedFade(clipFade(row), c.span.length);
+  /* its volume over its time, at seconds into the clip (a video's or a sound's) */
+  c.levels = c.kind === 'video' || c.kind === 'sound' ? clipLevels(row, c.span) : null;
   /* a video whose LUTs changed lets its file go, and is given it graded as it is now when drawn next (see wake); so
      does one that plays past the part it was given its file for (a proxy of the film's parts may not have it, see
      partOf): trimmed inward, it keeps it */
@@ -1868,7 +1870,8 @@ const nestedFilm = (src) => /(^|\/)film\.html$/.test(src.replace(/[#?].*$/, ''))
 /**
  * The film's sound: each sound clip's and each video's own, placed where its clip sits (`clip`: whose), and a film's in
  * the film: each of its sounds, cut to the part of it the clip plays, where that part sits here, as loud as it is
- * there times the clip's volume; the clip's fades go on the ones at its edges.
+ * there times the clip's volume; the clip's fades go on the ones at its edges. `levels`: a sound's volume over its time,
+ * `[seconds into it on the film, level]` (film-doc clipLevels), on top of its volume and fades.
  */
 function hear() {
   sounds.length = 0;
@@ -1884,16 +1887,18 @@ function hear() {
         if (c.fade && hi === to) fade[1] = Math.max(fade[1], c.fade[1]);
         const sourceFrom = s.reverse ? s.to - (hi - s.at) * s.speed : s.from + (lo - s.at) * s.speed;
         const sourceTo = s.reverse ? s.to - (lo - s.at) * s.speed : s.from + (hi - s.at) * s.speed;
+        /* its volume over its time from where this part of it starts */
+        const levels = s.levels?.map(([u, v]) => [Math.round((u - (lo - s.at)) * 1e6) / 1e6, v]);
         sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from),
           from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.speed,
-          ...(s.reverse ? { reverse: true } : {}), ...(fade[0] || fade[1] ? { fade } : {}) });
+          ...(s.reverse ? { reverse: true } : {}), ...(fade[0] || fade[1] ? { fade } : {}), ...(levels?.length ? { levels } : {}) });
       }
       continue;
     }
     if (c.volume <= 0 || (c.kind !== 'sound' && c.kind !== 'video')) continue;
     /* `stream`: which of its file's sounds (film.html's #track=); the first without one, as a video's own */
     sounds.push({ clip: c.id, src: url(c.row.src).pathname, ...(c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
-      ...(c.row.reverse ? { reverse: true } : {}), ...(c.fade ? { fade: c.fade } : {}) });
+      ...(c.row.reverse ? { reverse: true } : {}), ...(c.fade ? { fade: c.fade } : {}), ...(c.levels ? { levels: c.levels } : {}) });
   }
 }
 

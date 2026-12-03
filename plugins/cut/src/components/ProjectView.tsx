@@ -12,11 +12,11 @@ import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Layers,
 import { keyedBox, poseAt } from '../lib/motion-keys';
 import { CoverDesigner, type CoverLivePlace, type CoverPlayer } from './cover/CoverDesigner';
 import {
-  useFrame, useKeyHint, useLanguage, useMediaImages, usePluginsOn, usePublishWiring, useRecorder, useSteady, useT,
+  useFrame, useKeyHint, useLanguage, useMediaImages, usePageInFront, usePluginsOn, usePublishWiring, useRecorder, useSteady, useT,
 } from 'openfilm/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -41,6 +41,7 @@ import { replaceClip, type ReplaceFamily } from '../lib/clip-replace';
 import { fillFor, filmLength, filmTemplate, isSlotSrc, markedClips, placeFrame, retimedTemplate, templateFolderOf, templateMark, templateMarks, templateOf, templateOfFolder, withPlaceFrame } from '../lib/template-instance';
 import { keepTemplateFilm, TemplateFilmSection, TemplateSection, type TemplateHost } from './TemplateSection';
 import { ClipMotionSection, type ClipMotionHost } from './ClipMotionSection';
+import type { PlayheadHost } from './VolumeKeysField';
 import { TemplatePicker } from './TemplatePicker';
 import { organizeTracks } from '../lib/organize-tracks';
 import { useAgentWorking } from '../lib/agent-working';
@@ -61,9 +62,11 @@ import { planRetime, planSpeeds, retimeRange, retimeVtt, slowestSpeeds } from '.
 import { canChangeSpeed } from '../lib/clip-speed';
 import { MIXED } from '../lib/mixed';
 import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
-import { hasSoundToDetach } from '../lib/clip-volume';
+import { hasSoundToDetach, volumeKeysOf, type VolumeKeys } from '../lib/clip-volume';
 import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
+import { ReselectDialog } from './ReselectDialog';
+import { planReselect, reselectable, reselectBounds, reselectIds, reselectWindow } from '../lib/clip-reselect';
 import { splitHalves } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
@@ -99,6 +102,7 @@ import { useEditorTools } from './use-editor-tools';
 import { trackFlagStep, type SessionTimeline } from './OperationHistory';
 import { FilmFullscreenBar, useFullscreenKeys } from './FilmFullscreenBar';
 import { ViewerBar } from './ViewerBar';
+import { timelineLabel, useTimelines } from './TimelineTabs';
 import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
@@ -132,7 +136,7 @@ import type { MaskShape } from '../lib/clip-mask';
 import { nextOverrides, overrideOf, type OverrideGeometry, type OverrideTarget } from '../lib/film-overrides';
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
-import { blocks, onCommand, openSettings, provide } from 'openfilm/studio';
+import { blocks, onCommand, openSettings, provide, showProjectHere } from 'openfilm/studio';
 
 /** How far a caption track's translation sits above it (% of the frame): about a line. */
 const TRANSLATION_LIFT_PCT = 7;
@@ -333,6 +337,20 @@ export function ProjectView({ projectId, onProject }: {
      again (the editor gone) */
   const { showError } = toast;
   React.useEffect(() => { if (film.error) showError(film.error); }, [film.error, showError]);
+  /* the project's timelines: `+` on the timeline's toolbar, and their tabs once there are two (TimelineTabs). A
+     compound clip's or a cover's film has its way back instead */
+  /* another timeline put in at the playhead (its tab's Insert), as the media pane's Insert puts a file (addMedia, below) */
+  const placeTimelineRef = React.useRef<(item: WorkspaceResource) => void>(() => {});
+  const placeTimeline = React.useCallback((item: WorkspaceResource) => placeTimelineRef.current(item), []);
+  const timelinesHere = useTimelines(projectId, showError, placeTimeline);
+  /* kept in the window behind the timeline shown (a project's timelines: openfilm/studio keepPages), this editor tells
+     and takes nothing of the page's (its workbench, the app's commands, its selection for the chat, its wiring) until
+     it is in front again; its keys step aside under [inert] */
+  const inFront = usePageInFront(projectId);
+  const inFrontRef = React.useRef(inFront);
+  inFrontRef.current = inFront;
+  const timelines = loaded?.outer && loaded.outer.kind !== 'timeline' ? { ...timelinesHere, plus: null, tabs: null } : timelinesHere;
+  const nestedTimelineOf = timelines.nestedOf;
 
   /* for the pictures' thumbnails in a menu built after the render that made it */
   const mediaSourcesRef = React.useRef(mediaSources);
@@ -477,6 +495,10 @@ export function ProjectView({ projectId, onProject }: {
     preview.current?.seek(pictureAt(t));
     for (const fn of listeners.current) fn();
   }, [pictureAt, startPlayback]);
+  /* the playhead for the inspector's keyframes (VolumeKeysField): a store, so a seek re-renders the field, not the panel */
+  const playheadStore = React.useMemo(createPlayheadStore, []);
+  React.useEffect(() => { playheadStore.set(timeMs, playing); }, [playheadStore, timeMs, playing]);
+  const playheadHost = React.useMemo<PlayheadHost>(() => ({ store: playheadStore, clock, onSeek: seek }), [playheadStore, clock, seek]);
   /* ── J / K / L: the shuttle. 1×, 2× and 4× forward are the player's own (with sound); backwards, the picture alone
      is sought along at that rate, silent, as a scrub is (the player plays forward only, at most 4×) ── */
   const shuttleRateRef = React.useRef(0);
@@ -1139,6 +1161,11 @@ export function ProjectView({ projectId, onProject }: {
     const fade = fadeMsOf(c);
     return fade[0] > 0 || fade[1] > 0 ? [[c.id, fade] as const] : [];
   }))), [film.film]);
+  /** Each clip's volume over its time (its `overrides`' own entry): its points on its volume line. */
+  const clipVolumeKeys = React.useMemo(() => new Map<string, VolumeKeys>((film.film?.tracks ?? []).flatMap((tr) => tr.clips.flatMap((c) => {
+    const keys = volumeKeysOf(c);
+    return keys ? [[c.id, keys] as const] : [];
+  }))), [film.film]);
   /** What a transition's plan needs of each clip: picture or sound, its fades, whether it is the white page. */
   const clipFacts = React.useMemo(() => {
     const facts = new Map<string, ClipFacts>();
@@ -1488,12 +1515,15 @@ export function ProjectView({ projectId, onProject }: {
       return e instanceof Error ? e.message : String(e);
     }
   }, [edit, projectId]);
-  /* a compound clip double-clicked: its film opened as a project of its own, which leads back here */
+  /* a compound clip double-clicked: its film opened as a project of its own, which leads back here; another timeline
+     held as a clip: that timeline shown, as its tab shows it */
   const enterCompound = React.useCallback((block: TimelineBlock) => {
+    const timeline = nestedTimelineOf(block.src);
+    if (timeline) { if (timeline.id !== projectId) showProjectHere(timeline.id); return; }
     const folder = compoundFolder(block.src);
     if (!folder) return;
     void filmApi.openPartFilm(projectId, folder).then(({ project }) => onProject(project.id), (e) => toast.showError(e instanceof Error ? e.message : String(e)));
-  }, [projectId, onProject, toast]);
+  }, [projectId, onProject, toast, nestedTimelineOf]);
   const [clipboard, setClipboard] = React.useState<readonly TimelineClipboardItem[]>([]);
   /* layers copied (lib/layer-clipboard): kept in the browser, so another window or project pastes them too; the
      timeline's clipboard and this one are emptied by a copy to the other, so a paste pastes what was copied last */
@@ -1976,6 +2006,7 @@ export function ProjectView({ projectId, onProject }: {
     const failed = await edit([...keyframesOps(taken.keyframes), ...plan.ops.map((op) => (op.op === 'insert' ? { ...op, clip: clip as never } : op))], 'plugin.cut.history.stepDrop');
     if (failed) toast.show(failed);
   }, [projectId, editModel, edit, addMedia, t, toast]);
+  placeTimelineRef.current = (item) => { void addMedia(item, { atPlayhead: true, follow: true }); };
   const placeFromSource = React.useCallback((mode: EditMode, range: SourceRange | null) => {
     if (pickedMedia && pickedFrom) {
       /* another project's: copied into this one's assets first */
@@ -2128,7 +2159,8 @@ export function ProjectView({ projectId, onProject }: {
       /* as the Text inspector puts them on: a look in place of the last one, a motion in its slot; one line of words
          refitted to its new look (editClips), several each as they are */
       const slot = item.kind === 'textmotion' && (item.group === 'in' || item.group === 'loop' || item.group === 'out') ? item.group : null;
-      const next = (own: unknown[] | undefined) => (slot ? withMotion(own, slot, vars) : withRootVars(own, vars));
+      /* a look's font, weight and color go on every character, those styled apart too (as the Text inspector's) */
+      const next = (own: unknown[] | undefined) => (slot ? withMotion(own, slot, vars) : withoutRunKeys(withRootVars(own, vars), ['fontFamily', 'fontWeight', 'color']));
       const edits = on.map((c) => ({ loc: c.loc, prop: 'overrides' as const, value: next(c.overrides as unknown[] | undefined) as never }));
       void (on.length === 1 ? editClips(edits as never) : editBlocks(edits as never)).then((err) => {
         if (err) { toast.showError(err); return; }
@@ -2263,7 +2295,7 @@ export function ProjectView({ projectId, onProject }: {
     ];
   };
   /* caption tracks' edits are steps of the editor's history; a file written, the picture reads it again */
-  React.useEffect(() => { configureCaptionTracks({ record: film.record, written: () => preview.current?.captions?.() }); }, [film.record]);
+  React.useEffect(() => { if (inFront) configureCaptionTracks({ record: film.record, written: () => preview.current?.captions?.() }); }, [film.record, inFront]);
   /**
    * What is said in the film made a caption track (plugins/film/server/caption-tracks.mjs), on top: one undo step. False when
    * it was not (said why).
@@ -2503,9 +2535,42 @@ export function ProjectView({ projectId, onProject }: {
     if (!why) toast.show(t('plugin.cut.voiceChange.done'));
     return why;
   }, [edit, editModel, toast, t]);
+  /*
+   * ── Reselect part (ReselectDialog, lib/clip-reselect; 重选时段): another part of its file played by a clip, its place and
+   * length on the film kept. The film stops playing while the dialog plays the part. ──
+   */
+  const [reselecting, setReselecting] = React.useState<TimelineBlock | null>(null);
+  const reselect = React.useCallback((block: TimelineBlock) => {
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
+    if (reselectable(block) !== 'ok') { toast.show(t('plugin.cut.reselect.wholeUsed')); return; }
+    pause();
+    setReselecting(block);
+  }, [toast, t, pause]);
+  /* the clip as it is when the dialog opens: the part it plays, the clips slipping with it (its sound taken off it),
+     how far they all can go, and its file to play */
+  const reselectSetup = React.useMemo(() => {
+    if (!reselecting?.clipId) return null;
+    const srcOf = (id: string) => blocksRef.current.find((b) => b.clipId === id)?.src;
+    const block = blocksRef.current.find((b) => b.clipId === reselecting.clipId) ?? reselecting;
+    const w = reselectWindow(block);
+    if (!w) return null;
+    const model = editModel();
+    const ids = reselectIds(model, block.clipId!, srcOf);
+    return { block, w, ids, bounds: reselectBounds(model, ids, w), file: listing?.files.find((f) => f.path === block.src) ?? null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reselecting, editModel]);
+  const applyReselect = React.useCallback(async (clipId: string, ids: readonly string[], inMs: number): Promise<string | null> => {
+    /* from the clip as it is now (an agent may have changed it meanwhile): the edit moves it from where it is */
+    const block = blocksRef.current.find((b) => b.clipId === clipId);
+    const w = block ? reselectWindow(block) : null;
+    if (!w) return t('plugin.cut.timeline.editFail');
+    const plan = planReselect(editModel(), ids, w, inMs);
+    if (!plan) return null;
+    return editOps(plan.ops, clipStep('plugin.cut.history.stepReselected', [clipId]));
+  }, [editModel, editOps, t]);
   const tools = useEditorTools({
     projectId, tracks: timelineTracks, heights: trackHeights, film: film.film, settings, patchSettings, player, timeRef, seek: scrubCommit, edit: editOps, record: film.record,
-    editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement, onChangeVoice: changeVoice,
+    editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement, onChangeVoice: changeVoice, onReselect: reselect,
   });
   /*
    * ── Change film speed (lib/clip-retime planRetime): every track faster or slower by one factor, picture and sound in
@@ -3114,7 +3179,7 @@ export function ProjectView({ projectId, onProject }: {
   };
   const hostSelection = refChat.select;
   React.useEffect(() => {
-    if (!hostSelection) return undefined;
+    if (!hostSelection || !inFront) return undefined;
     const timer = setTimeout(() => {
       const refs: FilmRef[] = selectedClips.map(refOfBlock);
       if (layerPicked(stageElement)) refs.push(refOfLayer(stageElement));
@@ -3123,7 +3188,7 @@ export function ProjectView({ projectId, onProject }: {
     }, 80);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hostSelection, projectId, timeMs, selectedClips, stageElement, markedRange, captionPick]);
+  }, [hostSelection, projectId, timeMs, selectedClips, stageElement, markedRange, captionPick, inFront]);
   /* a box the app shows on the picture (show-box), flashed there */
   const [flashBox, setFlashBox] = React.useState<{ box: StageBox; seq: number } | null>(null);
   /* what the app's chat points at (lib/chat-marks): the pill hovered there, the references of the message being written */
@@ -3475,7 +3540,14 @@ export function ProjectView({ projectId, onProject }: {
     const keysMs = [...new Set([...own, ...vars])].filter((ms) => ms >= 0 && ms <= b.endMs - b.startMs).sort((x, y) => x - y);
     return keysMs.length ? { ...b, keysMs } : b;
   }, [film.film, filmClipById, motionOfBlock]);
-  const editTracks = React.useMemo(() => shownTracks.map((tr) => (tr.blocks.some((b) => b.clipId) ? { ...tr, blocks: tr.blocks.map(withKeyMarks) } : tr)), [shownTracks, withKeyMarks]);
+  /* a clip that is another timeline: its mark's word on the timeline */
+  const nestedWord = React.useCallback((b: TimelineBlock) => (nestedTimelineOf(b.src) ? t('plugin.cut.timelines.nestedClip') : null), [nestedTimelineOf, t]);
+  /* a clip that is another timeline is called by that timeline's name (its file is film.html) */
+  const withTimelineName = React.useCallback((b: TimelineBlock): TimelineBlock => {
+    const timeline = nestedTimelineOf(b.src);
+    return timeline ? { ...b, title: timelineLabel(t, timeline) } : b;
+  }, [nestedTimelineOf, t]);
+  const editTracks = React.useMemo(() => shownTracks.map((tr) => (tr.blocks.some((b) => b.clipId) ? { ...tr, blocks: tr.blocks.map((b) => withTimelineName(withKeyMarks(b))) } : tr)), [shownTracks, withKeyMarks, withTimelineName]);
   const previewClip = React.useCallback((clipLoc: string, patch: Partial<MgTransform> | null) => clipPreviewRef.current?.(clipLoc, patch), []);
   const previewLook = React.useCallback((clipLoc: string, css: string | null) => lookPreviewRef.current?.(clipLoc, css), []);
   /* a video clip's color (inspector-color): shown on the picture as dragged, baked there from the files as changed;
@@ -3606,6 +3678,7 @@ export function ProjectView({ projectId, onProject }: {
       ...(text ? {
         fits: true,
         settle: () => { pending = undefined; },
+        previewOverrides: (next: readonly unknown[] | null) => fitPreview(next),
         playMotion: (slot: 'in' | 'loop' | 'out') => playTextMotion(clip, slot),
       } : {}),
       page: block.src ?? '',
@@ -3709,9 +3782,11 @@ export function ProjectView({ projectId, onProject }: {
     const lead = referEntry(() => blocks.map(refOfBlock));
     if (clicked && compoundFolder(clicked.src)) {
       lead.push({ id: 'enter-compound', label: t('plugin.cut.timeline.menuEnterCompound'), icon: <FolderOpen size={14} />, onSelect: () => enterCompound(clicked) });
+    } else if (clicked && nestedTimelineOf(clicked.src)) {
+      lead.push({ id: 'enter-timeline', label: t('plugin.cut.timelines.open'), icon: <FolderOpen size={14} />, onSelect: () => enterCompound(clicked) });
     }
-    return menuGroups(lead, menuGroups(menuGroups(saveEntry(blocks), tools.menuExtra(blocks)), attrsEntries(blocks)));
-  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, enterCompound]); // eslint-disable-line react-hooks/exhaustive-deps
+    return menuGroups(lead, menuGroups(menuGroups(saveEntry(blocks), tools.menuExtra(blocks, clicked)), attrsEntries(blocks)));
+  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, enterCompound, nestedTimelineOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const trackMenuExtra = React.useCallback((track: TimelineTrack) => {
     const docIndex = track.docIndex;
     const refer = docIndex == null || !refChat.refer ? [] : referEntry(() => { const ref = trackRef(tracksRef.current, docIndex); return ref ? [ref] : []; }, false);
@@ -4006,7 +4081,7 @@ export function ProjectView({ projectId, onProject }: {
   const waveEpoch = React.useRef(Date.now());
   const waveUrl = React.useCallback((src: string, stream?: number) => {
     const mtime = mtimeOf.get(src) ?? 0;
-    const version = compoundFolder(src) ? `${mtime}.${waveEpoch.current}.${pageFilesTick}` : mtime;
+    const version = nestedFilmSrc(src) ? `${mtime}.${waveEpoch.current}.${pageFilesTick}` : mtime;
     /* another of its file's sounds than the first: that one's (film.html's #track=) */
     const track = stream && stream > 1 ? `&track=${stream}` : '';
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=wave&path=${encodeURIComponent(src)}${track}&v=${version}`;
@@ -4951,6 +5026,7 @@ export function ProjectView({ projectId, onProject }: {
      the links to the film it shows (lib/links: a clip, a moment, a stretch, as the app's commands they stand for); and
      the app's commands that are the edit's (openfilm/studio onCommand) */
   React.useEffect(() => {
+    if (!inFront) return undefined;
     const show = (link: string) => {
       const command = filmCommandOf(parseLink(link)?.fragment ?? null);
       if (command) hostCommands.current(command);
@@ -4982,8 +5058,8 @@ export function ProjectView({ projectId, onProject }: {
       restored: () => forHistory.current.restored(),
     });
     return () => { leaveEdit(); };
-  }, []);
-  React.useEffect(() => onCommand((command) => hostCommands.current(command)), []);
+  }, [inFront]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => onCommand((command) => { if (inFrontRef.current) hostCommands.current(command); }), []);
   /* the window is laid out by the shell (shell/layout); how the edit's blocks are drawn there is given here, for
      wherever they are and for the layout's menu, which draws each arrangement with it: each shown or not, its size
      (the layers' kept width while hidden, which rearranging begins from), its seam, and the timeline's fit */
@@ -5097,7 +5173,7 @@ export function ProjectView({ projectId, onProject }: {
     blocks: blockSizer,
     library: shellLibrary,
     topBar: shellTopBar,
-  }), [blockSizer, shellLibrary, shellTopBar]));
+  }), [blockSizer, shellLibrary, shellTopBar]), projectId);
 
   /* The page is the shell's (shell/ProjectFrame), and so is its top bar (shell/top-bar). In the edit's own element are
      only the edit's panes; the edit's own dialogs, which lie over the page, are put into the shell's places from here. */
@@ -5106,7 +5182,7 @@ export function ProjectView({ projectId, onProject }: {
 
   const viewerReady = Boolean(info);
   return (
-    <>
+    <BlockProject.Provider value={projectId}>
           {/* the panes, each drawn into its block's place, which the shell lays out among the page's panels
               (shell/arrangement) with the seams between them */}
           <>
@@ -5435,6 +5511,7 @@ export function ProjectView({ projectId, onProject }: {
                       pictures={pictureActions}
                       replaceEntries={tools.replaceEntries}
                       onChangeVoice={changeVoice}
+                      onReselect={reselect}
                       templateSection={templateSection}
                       motionSection={motionSection}
                       clipLookOf={clipLookOf}
@@ -5463,6 +5540,8 @@ export function ProjectView({ projectId, onProject }: {
                         ? { value: settings.motionBlur, onChange: (motionBlur) => patchSettings({ motionBlur }) }
                         : null}
                       fades={clipFades}
+                      volumeKeys={clipVolumeKeys}
+                      playhead={playheadHost}
                       transition={pickedTr && !selectedBlocks.length ? {
                         kind: pickedTr.kind,
                         durationMs: pickedTr.endMs - pickedTr.startMs,
@@ -5484,7 +5563,10 @@ export function ProjectView({ projectId, onProject }: {
                 onPointerDownCapture={() => { dismissLibraryPreview.current(); if (pickedMedia) pickMedia(null); }}>
                 {(film.film || previewError) && <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
                   style={timelineMetersShown ? { right: AUDIO_METERS_WIDTH } : undefined}>
+                  {/* the project's timelines as tabs, once there is more than one (TimelineTabs) */}
+                  {timelines.tabs}
                   <Timeline
+                    toolbarLead={timelines.plus}
                     keepMainOnResize={own.places.timeline?.size != null || own.free != null}
                     emptyMenuItem={timelineMeterItem}
                     blockMenuExtra={timelineMenuExtra}
@@ -5535,12 +5617,14 @@ export function ProjectView({ projectId, onProject }: {
                     onCompound={(blocks) => { void makeCompound(blocks).then((err) => { if (err) toast.showError(err); }); }}
                     onUncompound={(block) => { void breakCompound(block).then((err) => { if (err) toast.showError(err); }); }}
                     onEnterCompound={enterCompound}
-                    crumb={loaded?.outer ? { outer: loaded.outer.name, name: loaded.outer.folder, onBack: () => onProject(loaded.outer!.id) } : null}
+                    nestedWord={nestedWord}
+                    crumb={loaded?.outer && loaded.outer.kind !== 'timeline' ? { outer: loaded.outer.name, name: loaded.outer.folder, onBack: () => onProject(loaded.outer!.id) } : null}
                     cover={coverTile}
                     onEditBlocks={editBlocks}
                     onEditOps={editOps}
                     links={clipLinks}
                     fades={clipFades}
+                    volumeKeys={clipVolumeKeys}
                     transitions={filmTransitions}
                     onTransition={askTransition}
                     pickedTransition={pickedTr?.key ?? null}
@@ -5643,8 +5727,15 @@ export function ProjectView({ projectId, onProject }: {
         <ChangeVoiceDialog block={voiceChanging} folder={loaded.project.path} folderUrl={loaded.folder}
           onUse={(made) => putChangedVoice(voiceChanging, made)} onClose={() => setVoiceChanging(null)} />
       ) : null}
+      {reselectSetup ? (
+        <ReselectDialog key={reselectSetup.block.clipId} block={reselectSetup.block} window={reselectSetup.w} bounds={reselectSetup.bounds}
+          file={reselectSetup.file} sources={mediaSources}
+          strip={reselectSetup.block.kind === 'video' && reselectSetup.block.src ? strips.get(reselectSetup.block.src) : undefined}
+          waveUrl={reselectSetup.block.src ? waveUrl(reselectSetup.block.src, reselectSetup.block.stream) : undefined}
+          onApply={(inMs) => applyReselect(reselectSetup.block.clipId!, reselectSetup.ids, inMs)} onClose={() => setReselecting(null)} />
+      ) : null}
       </>, slots.overLibrary)}
-    </>
+    </BlockProject.Provider>
   );
 }
 
@@ -5655,13 +5746,17 @@ export function ProjectView({ projectId, onProject }: {
  * arrangement has no place for it (Screening's): its place waits out of sight at the size it had (studio/blocks), so
  * the viewer's film is not loaded again on the way back.
  */
+/* the project whose page this editor is: its blocks' places are that page's (studio/blocks), several projects' pages
+   kept in the window at once (a project's timelines) */
+const BlockProject = React.createContext('');
 function InBlock({ id, kept = false, children }: { id: string; kept?: boolean; children: React.ReactNode }) {
-  React.useLayoutEffect(() => blocks.draw('cut', id), [id]);
-  const key = blockKey('cut', id);
+  const project = React.useContext(BlockProject);
+  React.useLayoutEffect(() => blocks.draw('cut', id, project), [id, project]);
+  const key = blockKey('cut', id, project);
   const there = React.useSyncExternalStore(attachedBlocks.subscribe, () => attachedBlocks.get().has(key));
   const [drawn, setDrawn] = React.useState(false);
   if (kept && there && !drawn) setDrawn(true);
-  return there || (kept && drawn) ? ReactDOM.createPortal(children, blocks.slot('cut', id)) : null;
+  return there || (kept && drawn) ? ReactDOM.createPortal(children, blocks.slot('cut', id, project)) : null;
 }
 
 interface GeometryStore {
@@ -5686,6 +5781,21 @@ function createGeometryStore(): GeometryStore {
   return {
     get: () => value,
     set: (g) => { value = g; for (const fn of listeners) fn(); },
+    subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  };
+}
+
+/** The playhead while paused, and whether the film plays: only the fields that follow it read it (VolumeKeysField). */
+function createPlayheadStore(): PlayheadHost['store'] & { set: (ms: number, playing: boolean) => void } {
+  let value = { ms: 0, playing: false };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (ms, playing) => {
+      if (value.ms === ms && value.playing === playing) return;
+      value = { ms, playing };
+      for (const fn of listeners) fn();
+    },
     subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
 }

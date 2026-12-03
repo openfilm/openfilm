@@ -45,9 +45,13 @@ import { captionPosition, jianyingCaptionStyle } from './jianying-captions.mjs';
  * @typedef {{ track: number, start: number, end: number, visible: boolean, words: string,
  *   look: { css: Record<string, string> }, font?: import('./jianying-captions.mjs').DraftFont,
  *   shadow: ReturnType<typeof import('./jianying-captions.mjs').jianyingShadow>,
- *   place: import('./draft-texts.mjs').TextPlace, keys: import('./draft-texts.mjs').TextKeys[] }} JianyingText
+ *   place: import('./draft-texts.mjs').TextPlace, keys: import('./draft-texts.mjs').TextKeys[], runs?: readonly JianyingTextRun[] }} JianyingText
  *   A line of words as the editor's text: its film track (layered as the film's pictures are), its frames on the plan's
- *   rate, its words and their look (as a caption's CSS, see jianyingCaptionStyle), its place and keyframes (draft-texts.mjs)
+ *   rate, its words and their look (as a caption's CSS, see jianyingCaptionStyle), its place and keyframes (draft-texts.mjs),
+ *   and its characters in a look of their own, each stretch a style of the text for those characters
+ * @typedef {{ from: number, to: number, look: { css: Record<string, string> }, font?: import('./jianying-captions.mjs').DraftFont,
+ *   shadow: ReturnType<typeof import('./jianying-captions.mjs').jianyingShadow> }} JianyingTextRun
+ *   Characters `from` up to `to` of the words (counted as characters) and their look
  */
 
 /** @typedef {'jianying' | 'capcut'} DraftApp */
@@ -276,20 +280,36 @@ export function jianyingDraft(timeline, opts) {
     speed: 1, volume: 1, is_tone_modify: false, ...fields,
   });
 
-  const audioLevel = (/** @type {NleClip} */ c) => c.levels ? Math.max(...c.levels.map((k) => k.value)) : c.gain ?? 1;
+  /* a sound's level: its own gain (its volume over its time is keyframes of its own, see volumeKeyframes) */
+  const audioLevel = (/** @type {NleClip} */ c) => c.volumeKeys ? c.gain ?? 1 : c.levels ? Math.max(...c.levels.map((k) => k.value)) : c.gain ?? 1;
   /** A sound's fades use the same native material on a video segment and on an audio segment. */
   const audioFades = (/** @type {NleClip} */ c, /** @type {string[]} */ refs) => {
-    if (!c.levels || c.levels.length < 2) return;
-    const keys = c.levels;
-    const fadeIn = keys[0].value === 0 ? keys[1].when : 0;
-    const last = keys[keys.length - 1];
-    const fadeOut = last.value === 0 ? last.when - keys[keys.length - 2].when : 0;
+    let fadeIn = 0, fadeOut = 0;
+    if (c.fadeFrames) [fadeIn, fadeOut] = c.fadeFrames;
+    else if (c.levels && c.levels.length >= 2 && !c.volumeKeys) {
+      const keys = c.levels;
+      fadeIn = keys[0].value === 0 ? keys[1].when : 0;
+      const last = keys[keys.length - 1];
+      fadeOut = last.value === 0 ? last.when - keys[keys.length - 2].when : 0;
+    }
     if (fadeIn > 0 || fadeOut > 0) {
       const id = hex();
       materials.audio_fades.push({ id, fade_in_duration: us(fadeIn), fade_out_duration: us(fadeOut), fade_type: 0, type: 'audio_fade' });
       refs.push(id);
     }
   };
+
+  /**
+   * A sound's volume over its time as 剪映's own volume keyframes (KFTypeVolume: linear, 1 its file's level), its times
+   * from the segment's start on the timeline as its edges are: still there to drag in the editor. None without any.
+   */
+  const volumeKeyframes = (/** @type {NleClip | undefined} */ c) => (c?.volumeKeys?.length ? [{
+    id: hex(), material_id: '', property_type: 'KFTypeVolume',
+    keyframe_list: c.volumeKeys.map((k) => ({
+      curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
+      time_offset: us(c.start + k.when) - us(c.start), values: [round6(k.value)],
+    })),
+  }] : []);
 
   /* Only fold sound into a video that contains it on the same source clock. A linked external sound still needs
      its own segment; otherwise it could be dropped or played from the wrong trim after rendering. */
@@ -334,6 +354,7 @@ export function jianyingDraft(timeline, opts) {
           material_id: material(file, 'video'), target_timerange: span(c.start, c.end),
           source_timerange: file.video?.still ? { start: 0, duration: us(c.end) - us(c.start) } : span(c.in, c.out),
           visible: t.enabled && c.enabled, volume: level, last_nonzero_volume: sound?.kept || 1,
+          ...(level > 0 && sound?.clip.volumeKeys?.length ? { common_keyframes: volumeKeyframes(sound.clip) } : {}),
           speed: c.speed ?? 1, extra_material_refs: refs, clip: clipSettings(scale, x, y, c.draftLook), uniform_scale: { on: true, value: 1 },
           hdr_settings: { intensity: 1, mode: 1, nits: 1000 }, render_index: index,
         });
@@ -352,11 +373,25 @@ export function jianyingDraft(timeline, opts) {
         attribute: 0, flag: 0, id: hex(), is_default_name: false, name: `Text ${order + 1}${count > 1 ? ` (${lane + 1})` : ''}`, type: 'text',
         segments: own.map((t) => {
           const id = hex();
-          const { glyph, material: style } = jianyingCaptionStyle(t.look, timeline, t.font ? new Map([[t.look.css['font-family'], t.font]]) : undefined);
+          const glyphOf = (/** @type {{ look: { css: Record<string, string> }, font?: import('./jianying-captions.mjs').DraftFont }} */ l) =>
+            jianyingCaptionStyle(l.look, timeline, l.font ? new Map([[l.look.css['font-family'], l.font]]) : undefined);
+          const { glyph, material: style } = glyphOf(t);
+          /* the text's styles by ranges of its characters: its own look, and each stretch in a look of its own */
+          const length = [...t.words].length;
+          /** @type {Record<string, unknown>[]} */
+          const styles = [];
+          let at = 0;
+          for (const r of t.runs ?? []) {
+            if (r.from < at || r.to > length || r.to <= r.from) continue;
+            if (r.from > at) styles.push({ range: [at, r.from], ...glyph, ...(t.shadow ? { shadows: [t.shadow] } : {}) });
+            styles.push({ range: [r.from, r.to], ...glyphOf(r).glyph, ...(r.shadow ? { shadows: [r.shadow] } : {}) });
+            at = r.to;
+          }
+          if (at < length || !styles.length) styles.push({ range: [at, length], ...glyph, ...(t.shadow ? { shadows: [t.shadow] } : {}) });
           materials.texts.push({
             id, type: 'text', typesetting: 0, line_spacing: 0.02, line_feed: 1, line_max_width: 0.82, force_apply_line_max_width: false,
             global_alpha: 1, ...style, check_flag: style.check_flag | (t.shadow ? 32 : 0),
-            content: JSON.stringify({ styles: [{ range: [0, [...t.words].length], ...glyph, ...(t.shadow ? { shadows: [t.shadow] } : {}) }], text: t.words }),
+            content: JSON.stringify({ styles, text: t.words }),
           });
           return segment({
             material_id: id, target_timerange: span(t.start, t.end), source_timerange: null, extra_material_refs: [],
@@ -394,6 +429,7 @@ export function jianyingDraft(timeline, opts) {
           material_id: material(file, 'audio'), target_timerange: span(c.start, c.end), source_timerange: span(c.in, c.out),
           speed: c.speed ?? 1,
           volume: c.enabled ? round6(level) : 0, last_nonzero_volume: round6(level) || 1,
+          ...(c.enabled && c.volumeKeys?.length ? { common_keyframes: volumeKeyframes(c) } : {}),
           extra_material_refs: refs, clip: null, hdr_settings: null, render_index: index,
         });
       }),

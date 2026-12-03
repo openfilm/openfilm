@@ -4,6 +4,10 @@
  * shown (shell/arrangement, `putInSlot`), and keeps out of sight when the block is not in it. What a plugin draws in it
  * stays drawn (and its state kept, a frame in it loaded) wherever the shell moves it. The shell lays out a slot only for a block its workbench draws (`drawing`),
  * and says which blocks are shown now (`shownBlocks`).
+ *
+ * Several projects' pages kept in the window at once (lib/page-front: a project's timelines) each have their own
+ * places: a block's key, and so its place, is of a `scope`, the project whose page draws it ('' for a workbench that
+ * names none, as before: one place for the page).
  */
 
 /** Several told of a change. */
@@ -17,13 +21,15 @@ function store<T>(initial: T) {
   };
 }
 
-/** A block's key among all workbenches': `owner:id`. */
-export const blockKey = (owner: string, id: string): string => `${owner}:${id}`;
+/** A block's key among all workbenches': `owner:id`, of a project's page (`scope`, its id) when it names one. */
+export const blockKey = (owner: string, id: string, scope = ''): string => (scope ? `${scope}\u0000${owner}:${id}` : `${owner}:${id}`);
+/** What starts the keys of `scope`'s blocks. */
+export const scopeOf = (scope: string): string => (scope ? `${scope}\u0000` : '');
 
 const mounts = new Map<string, HTMLElement>();
 /** The place the block `id` of the workbench `owner` is drawn in: the same element for the page's life, taking no room of its own. */
-export function mountOf(owner: string, id: string): HTMLElement {
-  const key = blockKey(owner, id);
+export function mountOf(owner: string, id: string, scope = ''): HTMLElement {
+  const key = blockKey(owner, id, scope);
   let mount = mounts.get(key);
   if (!mount) {
     mount = document.createElement('div');
@@ -73,11 +79,11 @@ function waitingRoom(key: string, left: Element): HTMLElement {
  * do when that slot goes: the place waits in the page (`waitingRoom`) until it is put in a slot again, unless it is in
  * another one already.
  */
-export function putInSlot(owner: string, id: string, slot: Element): () => void {
-  const mount = mountOf(owner, id);
+export function putInSlot(owner: string, id: string, slot: Element, scope = ''): () => void {
+  const mount = mountOf(owner, id, scope);
   if (mount.parentNode !== slot) moveInto(slot, mount);
   return () => {
-    if (mount.parentNode === slot && slot.isConnected) moveInto(waitingRoom(blockKey(owner, id), slot), mount);
+    if (mount.parentNode === slot && slot.isConnected) moveInto(waitingRoom(blockKey(owner, id, scope), slot), mount);
   };
 }
 
@@ -85,8 +91,8 @@ export function putInSlot(owner: string, id: string, slot: Element): () => void 
 const drawn = new Map<string, number>();
 export const drawingStore = store<ReadonlySet<string>>(new Set());
 /** Say the block is drawn into its place; returns the way to say it is no longer. */
-export function drawing(owner: string, id: string): () => void {
-  const key = blockKey(owner, id);
+export function drawing(owner: string, id: string, scope = ''): () => void {
+  const key = blockKey(owner, id, scope);
   drawn.set(key, (drawn.get(key) ?? 0) + 1);
   if (drawn.get(key) === 1) drawingStore.set(new Set(drawn.keys()));
   let done = false;

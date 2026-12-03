@@ -93,14 +93,19 @@ export function checkSound(c) {
   if (c.reverse != null && typeof c.reverse !== 'boolean') throw new Error(`sound ${c.src}: reverse must be a boolean`);
   if (c.reverse && !finite(c.to)) throw new Error(`sound ${c.src}: reverse needs a source end`);
   if (c.fade != null && !(Array.isArray(c.fade) && c.fade.length === 2 && c.fade.every(finite))) throw new Error(`sound ${c.src}: fade must be two numbers`);
+  if (c.levels != null && !(Array.isArray(c.levels) && c.levels.every((p) => Array.isArray(p) && p.length === 2 && p.every(finite) && p[1] >= 0)
+    && c.levels.every((p, i) => i === 0 || p[0] > c.levels[i - 1][0]))) {
+    throw new Error(`sound ${c.src}: levels must be [seconds into it, level] pairs in order of time, levels 0 or more`);
+  }
   if (c.stream != null && !(Number.isInteger(c.stream) && c.stream >= 1)) throw new Error(`sound ${c.src}: stream must be which of the file's sounds, a whole number from 1`);
   return c;
 }
 
 /**
  * The film's sounds that exist on disk, moved so that `from` is film time 0. A sound's fades (`fade: [in, out]`,
- * film seconds) go along as its ramps: `length` its seconds on the film, `skip` how many of them were cut off its
- * start by `from`.
+ * film seconds) and its volume over its time (`levels: [[seconds into it, level], …]`) go along as its ramps
+ * (`fade`: `in`, `out`, `levels`): `length` its seconds on the film, `skip` how many of them were cut off its start by
+ * `from`.
  */
 export function audioClips(root, entry, clips, from = 0) {
   return soundSources(root, entry, clips, from).filter((c) => hasAudio(c.file, c.stream));
@@ -114,8 +119,11 @@ export function soundSources(root, entry, clips, from) {
     const skip = Math.max(0, -at);
     const start = (c.from ?? 0) + (c.reverse ? 0 : skip * speed);
     const to = c.reverse ? c.to - skip * speed : c.to;
-    const fade = Array.isArray(c.fade) && c.to != null && (c.fade[0] > 0 || c.fade[1] > 0)
-      ? { in: c.fade[0], out: c.fade[1], length: (c.to - (c.from ?? 0)) / speed, skip } : undefined;
+    const fades = Array.isArray(c.fade) && c.to != null && (c.fade[0] > 0 || c.fade[1] > 0);
+    const levels = Array.isArray(c.levels) && c.levels.length ? c.levels.map((p) => [p[0], p[1]]) : null;
+    const fade = fades || levels
+      ? { in: fades ? c.fade[0] : 0, out: fades ? c.fade[1] : 0, length: c.to != null ? (c.to - (c.from ?? 0)) / speed : Infinity, skip, ...(levels ? { levels } : {}) }
+      : undefined;
     /* which of its file's sounds: the first unless it names another (film.html's #track=) */
     const stream = c.stream > 1 ? { stream: c.stream } : {};
     return { file: fileOf(root, entry, c.src), ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
@@ -190,18 +198,55 @@ function tempo(speed) {
 }
 
 /**
- * A sound's fades as a filter: its gain, sample by sample, from its time on the film (`t` is the stream's, from 0;
- * `skip` seconds of the clip were cut off before it), the ramps of fadeGain (film-doc.mjs). Empty without fades.
+ * A sound's fades and its volume over its time as a filter: its gain, sample by sample, from its time on the film (`t`
+ * is the stream's, from 0; `skip` seconds of the clip were cut off before it), the ramps of fadeGain and the line of
+ * levelAt (film-doc.mjs). Empty without either.
  */
 export function fadeFilter(fade) {
   if (!fade) return '';
-  const n = (v) => String(Number(v.toFixed(6)));
-  const u = fade.skip > 0 ? `(t+${n(fade.skip)})` : 't';
+  const u = fade.skip > 0 ? `(t+${num(fade.skip)})` : 't';
   const parts = [];
-  if (fade.in > 0) parts.push(`min(1,${u}/${n(fade.in)})`);
-  if (fade.out > 0) parts.push(`min(1,(${n(fade.length)}-${u})/${n(fade.out)})`);
-  if (!parts.length) return '';
-  return `aeval='val(ch)*clip(${parts.join('*')},0,1)':c=same`;
+  if (fade.in > 0) parts.push(`min(1,${u}/${num(fade.in)})`);
+  if (fade.out > 0) parts.push(`min(1,(${num(fade.length)}-${u})/${num(fade.out)})`);
+  const gain = [parts.length ? `clip(${parts.join('*')},0,1)` : '', levelsExpression(fade.levels, u)].filter(Boolean);
+  if (!gain.length) return '';
+  return `aeval='val(ch)*${gain.join('*')}':c=same`;
+}
+
+const num = (/** @type {number} */ v) => String(Number(v.toFixed(6)));
+
+/**
+ * A volume over time, `[[seconds into the sound, level], …]` in order, as an ffmpeg expression of `u` (its seconds):
+ * the first level before the first point, the last after the last, and between two the level's cube root straight
+ * from one to the next (film-doc.mjs levelAt), written as a sum of clamped ramps so a hundred points nest nothing.
+ * Empty without points.
+ * @param {[number, number][] | undefined} levels @param {string} u
+ */
+export function levelsExpression(levels, u) {
+  if (!levels?.length) return '';
+  const roots = levels.map(([x, v]) => [x, Math.cbrt(v)]);
+  const terms = [];
+  for (let i = 1; i < roots.length; i++) {
+    const dy = roots[i][1] - roots[i - 1][1];
+    if (Math.abs(dy) < 1e-9) continue;
+    terms.push(`${dy < 0 ? '-' : '+'}${num(Math.abs(dy))}*clip((${u}-${num(roots[i - 1][0])})/${num(roots[i][0] - roots[i - 1][0])},0,1)`);
+  }
+  if (!terms.length) return num(levels[0][1]);
+  return `pow(${num(roots[0][1])}${terms.join('')},3)`;
+}
+
+/** A volume over time's level at `u` seconds into its sound: as levelsExpression says it (film-doc.mjs levelAt). */
+export function levelOf(levels, u) {
+  if (!levels?.length) return 1;
+  if (!(u > levels[0][0])) return levels[0][1];
+  for (let i = 1; i < levels.length; i++) {
+    if (u < levels[i][0]) {
+      const [a, va] = levels[i - 1], [b, vb] = levels[i];
+      const ca = Math.cbrt(va), cb = Math.cbrt(vb);
+      return (ca + ((cb - ca) * (u - a)) / (b - a)) ** 3;
+    }
+  }
+  return levels[levels.length - 1][1];
 }
 
 /**
@@ -255,10 +300,10 @@ function chainClip(c) {
     let g = 1;
     if (fade.in > 0) g *= Math.min(1, u / fade.in);
     if (fade.out > 0) g *= Math.min(1, (fade.length - u) / fade.out);
-    return Math.max(0, Math.min(1, g));
+    return Math.max(0, Math.min(1, g)) * levelOf(fade.levels, u);
   };
   return { args, start: Math.round(c.at * 1000) * (RATE / 1000), chain: /** @type {import('./sound-engine.mjs').Processor} */ (clipChain(c.chain)),
-    gain: fade && (fade.in > 0 || fade.out > 0) ? (i) => c.volume * ramp(i / RATE + fade.skip) : () => c.volume };
+    gain: fade && (fade.in > 0 || fade.out > 0 || fade.levels?.length) ? (i) => c.volume * ramp(i / RATE + fade.skip) : () => c.volume };
 }
 
 /** How long a mix's command may be before its graph goes in a file: well under Windows' limit, with room for the rest. */

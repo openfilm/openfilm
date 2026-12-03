@@ -30,6 +30,17 @@
 .count { margin-left: auto; color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 .threads { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; }
+/* comments still being read: a picture and two lines a row, breathing as the post's words do while they load */
+.waiting { display: flex; flex-direction: column; gap: 18px; margin-top: 14px; }
+.waiting > div { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: 12px 14px; gap: 8px; }
+.waiting i, .waiting span { display: block; background: color-mix(in srgb, var(--text) 7%, transparent); animation: comments-wait 1.4s ease-in-out infinite; }
+.waiting i { grid-row: 1 / 3; width: 28px; height: 28px; border-radius: 50%; }
+.waiting span { border-radius: 6px; }
+.waiting span:first-of-type { width: 22%; }
+.waiting span:last-of-type { width: 64%; }
+.waiting > div:nth-child(2) span:last-of-type { width: 48%; }
+@keyframes comments-wait { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .waiting i, .waiting span { animation: none; } }
 .none { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 16px 20px; color: var(--text-faint); text-align: center; }
 .none b { margin-top: 4px; color: var(--text); font-size: 15px; font-weight: 650; }
 .none span { font-size: 13px; }

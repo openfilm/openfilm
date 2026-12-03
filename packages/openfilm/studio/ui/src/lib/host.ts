@@ -48,6 +48,21 @@ export interface HostDeveloper { logs: boolean; changes: boolean }
 /** The project identity and current folder shared with an embedded chat. */
 export interface HostProject { id: string; name: string; path: string }
 export type HostWritingModel = { agent: HostAgentId; options: Record<string, string | number | boolean> };
+/**
+ * The chat's agents to write with, as a menu lists them (StudioHost `canvasWriting.menu`): the agent in effect and its
+ * model's and effort's names; the agents switched on, each ready one with its models (the one in effect for it); the
+ * agent in effect's other choices (its reasoning effort, its speed); and the choice each pick makes, to be kept (null:
+ * that agent can't be used now).
+ */
+export interface HostWritingMenu {
+  agent: HostAgentId;
+  model: string | null;
+  effort: string | null;
+  agents: Array<{ id: HostAgentId; name: string; ready: boolean; checking: boolean; model: string | null; models: Array<{ value: string; name: string; disabled?: boolean }> }>;
+  rows: Array<{ id: string; kind: 'effort' | 'speed' | 'other'; name: string; value: string | number | boolean | null; choices: Array<{ value: string | number | boolean; name: string; disabled?: boolean }> }>;
+  pick: (agent: HostAgentId, model: string) => HostWritingModel | null;
+  set: (row: string, value: string | number | boolean) => HostWritingModel | null;
+}
 
 /** A connector as the app has it: signed in or not (run out: `expired`), a sign-in under way, what failed, its tools. */
 export interface HostConnector {
@@ -126,10 +141,19 @@ export interface StudioHost {
    * when it is not on screen.
    */
   serve?: (studio: StudioReferences) => void;
-  /** The desktop composer's model picker and the options to use for the next canvas writing request. */
+  /**
+   * The desktop composer's model picker and the options to use for the next canvas writing request; and `menu`, the
+   * chat's agents and their models read for a menu Studio draws (Settings › Services › Translation): `read` for a
+   * choice kept (null: the chat's agent), `subscribe` to its changes, `load` once shown and as it opens (its agent).
+   */
   canvasWriting?: {
     Picker: React.ComponentType<{ triggerClassName?: string; isolated?: boolean; onSelection?: (model: HostWritingModel | null) => void; initial?: HostWritingModel | null }>;
     selection: () => HostWritingModel | null;
+    menu?: {
+      read: (chosen: HostWritingModel | null) => HostWritingMenu;
+      subscribe: (listener: () => void) => () => void;
+      load: (opening?: HostAgentId) => void;
+    };
   };
   /**
    * What is selected in the project shown and where the playhead is, each time either changes (the time a few times
@@ -296,6 +320,12 @@ export interface StudioHost {
    * error, or waiting for an answer, while the window is not in front (off until enabled).
    */
   notifications?: {
+    get: () => Promise<boolean>;
+    set: (on: boolean) => Promise<unknown>;
+    onChange: (listener: (on: boolean) => void) => () => void;
+  };
+  /** Windows: whether × puts the window in the notification area (on until turned off), for Settings › General. */
+  tray?: {
     get: () => Promise<boolean>;
     set: (on: boolean) => Promise<unknown>;
     onChange: (listener: (on: boolean) => void) => () => void;

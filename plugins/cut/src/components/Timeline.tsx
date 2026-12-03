@@ -100,7 +100,8 @@ import { clipAtPoint, clipDropZone, markReplaceTarget, trackDropBand, trackDropE
 import { useBlockDrag, type GestureTip } from './useBlockDrag';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '../lib/clip-fade';
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
-import { canDetachAudio, hasSoundToDetach, hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeText } from '../lib/clip-volume';
+import { canDetachAudio, clipKeys, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withKeyAt, withLevels, withoutKey, type VolumeKeys } from '../lib/clip-volume';
+import { VolumeKeysLine } from './VolumeKeysLine';
 
 /** Track head column: kind badge + lock + hide + original sound. */
 const HEAD_W = 108;
@@ -659,10 +660,17 @@ export interface TimelineProps {
   /** The picked clips made one compound clip; a compound clip taken apart (plugins/film/server/compound.mjs). */
   onCompound?: (blocks: readonly TimelineBlock[]) => void;
   onUncompound?: (block: TimelineBlock) => void;
+  /**
+   * A film in the film that is no compound clip (another timeline of the project, held as a clip): the word its mark
+   * says ("Timeline"); drawn, opened and heard as a compound clip is. Null for any other clip.
+   */
+  nestedWord?: (block: TimelineBlock) => string | null;
   /** A compound clip double-clicked: its film opened to edit. */
   onEnterCompound?: (block: TimelineBlock) => void;
   /** Editing a compound clip's film: the way back to the film it is in, said on the toolbar. */
   crumb?: { outer: string; name: string; onBack: () => void } | null;
+  /** What comes first on the toolbar, at its left (the project's timelines' `+`, TimelineTabs). */
+  toolbarLead?: React.ReactNode;
   /** The film's cover, at the head of the main track: its picture (null: none yet), what a click and the menu do (components/cover). */
   cover?: { thumb: string | null; open: () => void; menu: () => ContextMenuEntry[] };
   /**
@@ -742,6 +750,11 @@ export interface TimelineProps {
    * onEditOps). Nothing else is drawn for them: where the handle sits says how long they are.
    */
   fades?: ReadonlyMap<string, FadeMs>;
+  /**
+   * Each clip's volume over its time (clip id → its points, film.html's: [second of its file, level]; lib/clip-volume):
+   * drawn on its volume line, and moved, added and taken away there (written through onEditBlocks).
+   */
+  volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   /**
    * Rows under the picked clip's track that others draw (the cut's plug-in point for them, extend/lanes): their heads
    * under the track's head, their bodies along the clip; the track is that much taller.
@@ -1030,7 +1043,9 @@ export const Timeline = React.memo(function Timeline({
   onCompound,
   onUncompound,
   onEnterCompound,
+  nestedWord,
   crumb,
+  toolbarLead,
   cover,
   onCopy,
   onPaste,
@@ -1061,6 +1076,7 @@ export const Timeline = React.memo(function Timeline({
   onResizeTrack,
   onReplaceDrop,
   fades,
+  volumeKeys,
   clipLanes,
   layers = null,
   transitions,
@@ -2469,6 +2485,13 @@ export const Timeline = React.memo(function Timeline({
       if (e.defaultPrevented || isTypingTarget(e.target)) return;
       if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
       const picked = tracks.flatMap((tr) => tr.blocks).filter((b) => selected.includes(b.id) && b.loc);
+      /* a volume point picked: Esc lets it go first, the clip stays selected */
+      if (e.key === 'Escape' && pickedKeyRef.current && !e.metaKey && !e.ctrlKey && !e.altKey
+        && !document.querySelector('[role="menu"], [role="listbox"], [data-popover-panel]')) {
+        e.preventDefault();
+        setPickedKey(null);
+        return;
+      }
       if (e.key === 'Escape' && (selected.length || gap || pickedTransition || range) && !e.metaKey && !e.ctrlKey && !e.altKey
         && !document.querySelector('[role="menu"], [role="listbox"], [data-popover-panel]')) {
         e.preventDefault();
@@ -2487,6 +2510,14 @@ export const Timeline = React.memo(function Timeline({
         return;
       }
       if (action === 'remove' || action === 'ripple-delete') {
+        /* a volume point picked: taken away, not its clip (as an editor's selected keyframe) */
+        const key = pickedKeyRef.current;
+        const keyed = key ? tracks.flatMap((tr) => tr.blocks).find((b) => b.id === key.block) : null;
+        if (key && keyed) {
+          e.preventDefault();
+          removeKeyRef.current?.(keyed, key.i);
+          return;
+        }
         /* a transition picked: taken away (its fades, and the overlap it made) */
         if (pickedTransition && !picked.length && onTransition) {
           e.preventDefault();
@@ -2867,6 +2898,8 @@ export const Timeline = React.memo(function Timeline({
     gap?: { track: number; startMs: number; endMs: number };
     /** A transition's mark right-clicked. */
     transition?: FilmTransition;
+    /** A point of a clip's volume over its time right-clicked (film.html's index). */
+    volumeKey?: { block: TimelineBlock; i: number };
   }
   | null>(null);
   const closeMenu = React.useCallback(() => setMenu(null), []);
@@ -3359,6 +3392,9 @@ export const Timeline = React.memo(function Timeline({
     if (e.button !== 0 || !onEditBlocks || !block.loc) return;
     e.preventDefault();
     pickForTrim(e, block);
+    /* ⌘/⌥-click: a point of its volume over its time there, at the line's level (⌘ or ⌥, as editors
+       use either) */
+    if (e.metaKey || e.altKey || e.ctrlKey) { addKeyRef.current?.(e, block); return; }
     const left = (e.currentTarget.closest('[data-block-id]') ?? e.currentTarget).getBoundingClientRect().left;
     const from = volumeOf(block);
     const fromY = volumeLineY(from, areaPx);
@@ -3382,9 +3418,153 @@ export const Timeline = React.memo(function Timeline({
     window.addEventListener('pointercancel', up);
   }, [onEditBlocks, pickForTrim]);
 
+  /* ── volume over time: the points on a clip's volume line (lib/clip-volume), each clip's from film.html ── */
+  const volumeKeysRef = React.useRef(volumeKeys);
+  volumeKeysRef.current = volumeKeys;
+  /** A point picked (whose clip, which of film.html's points): ⌫ takes it away, Esc lets it go. */
+  const [pickedKey, setPickedKey] = React.useState<{ block: string; i: number } | null>(null);
+  const pickedKeyRef = React.useRef(pickedKey);
+  pickedKeyRef.current = pickedKey;
+  /** Points in hand: whose, as the hand has them now, and the label beside it (x: px along the clip). */
+  const [keysDrag, setKeysDrag] = React.useState<{ block: string; keys: VolumeKeys; x: number; text: string } | null>(null);
+  /** A clip's points as drawn: film.html's, or the ones in hand. */
+  const keysOfBlock = React.useCallback((b: TimelineBlock): VolumeKeys | null => (
+    keysDrag?.block === b.id ? keysDrag.keys : (b.clipId ? volumeKeys?.get(b.clipId) ?? null : null)
+  ), [volumeKeys, keysDrag]);
+  /** A clip's points written (null: none), in one step; `heard` its volume when the last goes. */
+  const writeKeys = React.useCallback((block: TimelineBlock, had: VolumeKeys | null, keys: VolumeKeys | null, heard?: number) => {
+    const edits = volumeKeysEdits(block, had, keys, heard);
+    if (edits.length && onEditBlocks) void onEditBlocks(edits).then((err) => { if (err) setDropError(err); });
+  }, [onEditBlocks]);
+  /** Where along a clip a pointer is: ms into it on the film, on the film's frames. */
+  const keyMsAt = React.useCallback((clientX: number, el: Element, block: TimelineBlock) => {
+    const left = el.getBoundingClientRect().left;
+    const frame = frameMs(1, fps);
+    const at = block.startMs + (clientX - left) / pxPerMs;
+    const snapped = frame > 0 ? Math.round(at / frame) * frame : at;
+    return Math.max(0, Math.min(block.endMs - block.startMs, snapped - block.startMs));
+  }, [fps, pxPerMs]);
+  /** A point added where the line was ⌘/⌥-clicked, at its level there; picked. */
+  const addKey = React.useCallback((e: React.PointerEvent | React.MouseEvent, block: TimelineBlock) => {
+    if (!block.clipId) return;
+    const el = (e.currentTarget as Element).closest('[data-block-id]') ?? (e.currentTarget as Element);
+    const had = volumeKeysRef.current?.get(block.clipId) ?? null;
+    const ms = keyMsAt(e.clientX, el, block);
+    const keys = withKeyAt(had, block, ms, keyLevelAt(clipKeys(had, block), ms), frameMs(1, fps));
+    const s = keySec(block, ms);
+    setPickedKey({ block: block.id, i: keys.findIndex(([x]) => x === s) });
+    writeKeys(block, had, keys);
+  }, [keyMsAt, writeKeys, fps]);
+  const addKeyRef = React.useRef(addKey);
+  addKeyRef.current = addKey;
+  /**
+   * A point pressed: picked; dragged, it follows the hand (its level up and down, its time along the clip between the
+   * points beside it, on the film's frames), written on release in one step.
+   */
+  const startKey = React.useCallback((e: React.PointerEvent, block: TimelineBlock, i: number, areaPx: number) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !onEditBlocks || !block.loc || !block.clipId) return;
+    e.preventDefault();
+    pickForTrim(e, block);
+    setPickedKey({ block: block.id, i });
+    const had = volumeKeysRef.current?.get(block.clipId);
+    const from = had ? clipKeys(had, block).find((k) => k.i === i) : null;
+    if (!had || !from) return;
+    const el = (e.currentTarget as Element).closest('[data-block-id]') ?? (e.currentTarget as Element);
+    const left = el.getBoundingClientRect().left;
+    const volume = volumeOf(block);
+    const per = volume > 0 ? volume : 1;
+    const fromY = volumeLineY(volume * from.level, areaPx);
+    const startX = e.clientX, startY = e.clientY;
+    let keys: VolumeKeys = had;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 3) return;
+      moved = true;
+      const heard = volumeAtLineY(fromY + ev.clientY - startY, areaPx);
+      keys = movedKey(had, block, i, keyMsAt(ev.clientX, el, block), heard / per);
+      const now = clipKeys(keys, block).find((k) => k.i === i);
+      setKeysDrag({ block: block.id, keys, x: ev.clientX - left,
+        text: `${t('plugin.cut.inspector.gainDb')} ${volumeText(heard)}${now ? ` · ${formatTimecode(block.startMs + now.ms)}` : ''}` });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setKeysDrag(null);
+      if (moved) writeKeys(block, had, keys);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }, [onEditBlocks, pickForTrim, keyMsAt, writeKeys, t]);
+  /**
+   * The line between two points pressed: ⌘/⌥, a point added there; else dragged up or down, both points (the first or
+   * the last alone, before or after them) follow the hand, written on release in one step.
+   */
+  const startKeyLine = React.useCallback((e: React.PointerEvent, block: TimelineBlock, areaPx: number) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !onEditBlocks || !block.loc || !block.clipId) return;
+    e.preventDefault();
+    pickForTrim(e, block);
+    if (e.metaKey || e.altKey || e.ctrlKey) { addKey(e, block); return; }
+    setPickedKey(null);
+    const had = volumeKeysRef.current?.get(block.clipId);
+    if (!had) return;
+    const el = (e.currentTarget as Element).closest('[data-block-id]') ?? (e.currentTarget as Element);
+    const left = el.getBoundingClientRect().left;
+    const volume = volumeOf(block);
+    const per = volume > 0 ? volume : 1;
+    const ids = segmentKeys(clipKeys(had, block), (e.clientX - left) / pxPerMs);
+    const fromY = new Map(ids.map((i) => [i, volumeLineY(volume * had[i]![1], areaPx)]));
+    const startY = e.clientY;
+    let keys: VolumeKeys = had;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 2) return;
+      moved = true;
+      const heard = new Map(ids.map((i) => [i, volumeAtLineY(fromY.get(i)! + ev.clientY - startY, areaPx)]));
+      keys = withLevels(had, new Map([...heard].map(([i, v]) => [i, v / per])));
+      setKeysDrag({ block: block.id, keys, x: ev.clientX - left,
+        text: `${t('plugin.cut.inspector.gainDb')} ${ids.map((i) => volumeText(heard.get(i)!)).join(' → ')}` });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setKeysDrag(null);
+      if (moved) writeKeys(block, had, keys);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }, [onEditBlocks, pickForTrim, pxPerMs, addKey, writeKeys, t]);
+  /** A clip's point taken away (its last: the clip keeps the level it had, as its volume). */
+  const removeKey = React.useCallback((block: TimelineBlock, i: number) => {
+    const had = block.clipId ? volumeKeysRef.current?.get(block.clipId) : null;
+    if (!had?.[i]) return;
+    const keys = withoutKey(had, i);
+    writeKeys(block, had, keys, keys ? undefined : volumeOf(block) * had[i]![1]);
+    setPickedKey(null);
+  }, [writeKeys]);
+  /** All of a clip's points taken away: it keeps the level heard at the playhead (its nearer end off it), as its volume. */
+  const clearKeys = React.useCallback((block: TimelineBlock) => {
+    const had = block.clipId ? volumeKeysRef.current?.get(block.clipId) : null;
+    if (!had?.length) return;
+    const ms = Math.max(0, Math.min(block.endMs - block.startMs, timeMsRef.current - block.startMs));
+    writeKeys(block, had, null, volumeOf(block) * keyLevelAt(clipKeys(had, block), ms));
+    setPickedKey(null);
+  }, [writeKeys]);
+  const removeKeyRef = React.useRef(removeKey);
+  removeKeyRef.current = removeKey;
+  /* a point picked lets go when its clip is no longer selected */
+  React.useEffect(() => {
+    if (pickedKey && !selected.includes(pickedKey.block)) setPickedKey(null);
+  }, [selected, pickedKey]);
+
   /* the clip whose fade handles and volume line show: none while a box is drawn, clips are moved or trimmed, or a
      handle or line is in hand (its clip keeps its own until let go) */
-  const hoveredBlock = marquee || drag.preview || fadeDrag || volumeDrag ? null : pointedBlock;
+  const hoveredBlock = marquee || drag.preview || fadeDrag || volumeDrag || keysDrag ? null : pointedBlock;
 
   /* ── transitions: a mark over each, picked, resized by its edges, deleted (lib/transitions) ── */
   /** A transition's edge in hand: how long it is now. */
@@ -3426,7 +3606,7 @@ export const Timeline = React.memo(function Timeline({
   const clipElements = React.useMemo(() => new Map<string, { pose: string; node: React.ReactElement<React.HTMLAttributes<HTMLDivElement>> }>(), [
     tracks, pxPerMs, waveUrl, mode, msAtClientX, onSplit,
     clipThumbs, posters, mediaTrouble, t, openBlockMenu, onEditBlocks, collapseIfClick, selectOne, setSelected,
-    drag.start, drag.can, withLinked, runSplit, pickForTrim, startFade, startVolume, onEditOps,
+    drag.start, drag.can, withLinked, runSplit, pickForTrim, startFade, startVolume, startKey, startKeyLine, onEditOps,
   ]);
   const movingClips = drag.preview?.mode === 'move' && !drag.preview.landed;
   const floatingScrollLeft = movingClips ? scrollLeft : 0;
@@ -3527,15 +3707,19 @@ export const Timeline = React.memo(function Timeline({
             /* its volume: as written, or as the line in hand has it */
             const volumeTip = volumeDrag?.block === block.id ? volumeDrag : null;
             const volume = volumeTip ? volumeTip.volume : volumeOf(block);
+            /* its volume over its time: its points, as written or as in hand, and the one picked */
+            const keysTip = keysDrag?.block === block.id ? keysDrag : null;
+            const keys = hasVolume(block) ? keysOfBlock(block) : null;
+            const keyPicked = pickedKey?.block === block.id ? pickedKey.i : null;
             /* Speed on: its edges change its speed instead of trimming it */
             const speeding = speedOn && picked && !track.locked && canChangeSpeed(block);
             /* its fade handles and volume line: on the clip under the pointer, and on the one whose handle or line is
                in hand until it is let go */
-            const pointed = hoveredBlock === block.id || Boolean(fadeTip) || Boolean(volumeTip);
+            const pointed = hoveredBlock === block.id || Boolean(fadeTip) || Boolean(volumeTip) || Boolean(keysTip);
             /* New captions open: whether the captions are made of it, and whether it is ticked */
             const captionMark = captionPick && block.clipId
               ? `${captionPick.lit.has(block.clipId) ? 'l' : ''}${captionPick.choosable.has(block.clipId) ? 'c' : ''}${captionPick.picked.has(block.clipId) ? 'p' : ''}` : '';
-            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}`;
+            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}`;
             /* on whole pixels: a fractional left and width blur the edges, and a cut between two clips is the key
                information. 1 px narrower: clips end to end must read as two; the gap is on the right so the start
                still lines up with the ruler */
@@ -3580,7 +3764,9 @@ export const Timeline = React.memo(function Timeline({
             /* the source under the clip as drawn, for its waveform: a left trim moves the in point, a speed does not */
             const waveInMs = block.reverse ? reverseIn : trimFromMs + (headTrimMs != null ? headTrimMs * ownSpeed : !speedLive && endMs === block.endMs ? (startMs - block.startMs) * ownSpeed : 0);
             const waveDurMs = (endMs - startMs) * thumbSpeed;
-            const compound = Boolean(compoundFolder(block.src));
+            /* a compound clip, or another timeline held as one (`nested`: the word its mark says) */
+            const nested = compoundFolder(block.src) ? null : nestedWord?.(block) ?? null;
+            const compound = Boolean(compoundFolder(block.src)) || nested !== null;
             const visual = block.kind === 'mg' || block.kind === 'video';
             const soundBand = compound ? Boolean(block.ownAudio) : block.kind === 'video' && !(block.src && filmSrcIsStill(block.src));
             /* Turned down is still a sound: keep its band and volume handle so silence can be turned up again. */
@@ -3596,7 +3782,10 @@ export const Timeline = React.memo(function Timeline({
             const fadeY = soundBand ? soundTop : visual ? clipHeight - FADE_DOT_INSET : INFO_H;
             /* the volume line: on the clip under the pointer, including silence, with nothing else on its edges */
             const volumeLine = pointed && !floating && !speeding && mode === 'select' && !track.locked && width > 18
-              && Boolean(onEditBlocks && block.loc) && hasVolume(block) && (!visual || bandAudio);
+              && Boolean(onEditBlocks && block.loc) && hasVolume(block) && (!visual || bandAudio) && !keys?.length;
+            /* a clip with points: its line through them, always drawn (faint); in hand on the clip under the pointer */
+            const keyLine = Boolean(keys?.length) && !floating && width > 18 && (!visual || bandAudio);
+            const keyLive = keyLine && pointed && !speeding && mode === 'select' && !track.locked && Boolean(onEditBlocks && block.loc);
             /* At silence/full scale the hit area must stay inside the clipped block, so the line can be grabbed. */
             const lineY = Math.max(soundTop + 4, Math.min(clipHeight - 4, soundTop + volumeLineY(volume, clipHeight - soundTop)));
             /* the labels of a drag go over the picture on a video, and down over the waveform on a sound */
@@ -3638,7 +3827,7 @@ export const Timeline = React.memo(function Timeline({
                      .tl-blade on the scroller sets the blade and an inline cursor would override it */
                   cursor: track.locked ? 'default' : mode === 'split' ? undefined : floating ? 'grabbing' : 'pointer',
                 }}
-                title={trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'plugin.cut.timeline.noLengthHint' : trouble === 'missing' ? 'plugin.cut.timeline.mediaMissingHint' : trouble === 'waiting' ? 'plugin.cut.timeline.mediaWaitingHint' : trouble === 'decode' ? 'plugin.cut.timeline.mediaCannotPlay' : 'plugin.cut.timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t('plugin.cut.timeline.compoundOpenHint')}` : blockTitleOf(block)}
+                title={trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'plugin.cut.timeline.noLengthHint' : trouble === 'missing' ? 'plugin.cut.timeline.mediaMissingHint' : trouble === 'waiting' ? 'plugin.cut.timeline.mediaWaitingHint' : trouble === 'decode' ? 'plugin.cut.timeline.mediaCannotPlay' : 'plugin.cut.timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t(nested ? 'plugin.cut.timelines.openHint' : 'plugin.cut.timeline.compoundOpenHint')}` : blockTitleOf(block)}
                 onDoubleClick={(e) => {
                   if (track.locked || mode === 'split') return;
                   /* a compound clip opens: its own film, edited as any (a breadcrumb leads back) */
@@ -3740,9 +3929,9 @@ export const Timeline = React.memo(function Timeline({
                       on scroll: scrolling rebuilds nothing) */}
                   <span className="flex min-w-0 origin-left items-center gap-1" data-pin={left} data-pin-max={width - 48} data-zoom-keep="">
                     {compound && width > 14 ? (
-                      <span data-clip-compound="" role="img" aria-label={t('plugin.cut.timeline.compoundClip')} className="flex shrink-0 items-center gap-0.5 text-white/90">
-                        <Layers size={12} />
-                        {width >= 160 ? <span aria-hidden className="text-[10px] leading-none text-white/75">{t('plugin.cut.timeline.compoundClip')}</span> : null}
+                      <span data-clip-compound={nested ? 'timeline' : ''} role="img" aria-label={nested ?? t('plugin.cut.timeline.compoundClip')} className="flex shrink-0 items-center gap-0.5 text-white/90">
+                        {nested ? <Film size={12} /> : <Layers size={12} />}
+                        {width >= 160 ? <span aria-hidden className="text-[10px] leading-none text-white/75">{nested ?? t('plugin.cut.timeline.compoundClip')}</span> : null}
                       </span>
                     ) : null}
                     {laid && width > 14 ? <span aria-hidden className="flex shrink-0 text-white/85"><CategoryIcon id={laid} on={false} size={12} /></span> : null}
@@ -3922,7 +4111,7 @@ export const Timeline = React.memo(function Timeline({
                     down (lib/clip-volume). Its grab, wider than it, leaves the trim handles their edges */}
                 {volumeLine ? (
                   <span role="presentation" data-volume-line={volume}
-                    title={`${t('plugin.cut.inspector.gainDb')} ${volumeText(volume)}`}
+                    title={`${t('plugin.cut.inspector.gainDb')} ${volumeText(volume)} · ${t('plugin.cut.timeline.volumeKeyHint')}`}
                     className="group/vol absolute z-[4] h-[7px] -translate-y-1/2 cursor-ns-resize"
                     style={{ top: lineY, left: trimHit(width), right: trimHit(width) }}
                     onPointerDown={(e) => startVolume(e, block, h - soundTop)}
@@ -3935,6 +4124,26 @@ export const Timeline = React.memo(function Timeline({
                         {`${t('plugin.cut.inspector.gainDb')} ${volumeText(volume)}`}
                       </span>
                     ) : null}
+                  </span>
+                ) : null}
+                {keyLine && keys ? (
+                  <VolumeKeysLine keys={clipKeys(keys, block)} volume={volume} offsetMs={startMs - block.startMs} pxPerMs={pxPerMs} width={width}
+                    top={soundTop} height={clipHeight - soundTop} edge={trimHit(width)} live={keyLive} picked={keyPicked} held={Boolean(keysTip)}
+                    label={t('plugin.cut.timeline.volumeKeys')} hint={t('plugin.cut.timeline.volumeKeyHint')}
+                    onKeyDown={(e, i) => startKey(e, block, i, clipHeight - soundTop)}
+                    onLineDown={(e) => startKeyLine(e, block, clipHeight - soundTop)}
+                    onKeyMenu={(e, i) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPickedKey({ block: block.id, i });
+                      setMenu({ x: e.clientX, y: e.clientY, blocks: [block], lane: null, atMs: msAtClientX(e.clientX), clicked: block, volumeKey: { block, i } });
+                    }} />
+                ) : null}
+                {keysTip ? (
+                  <span className={`pointer-events-none absolute z-[5] -translate-x-1/2 whitespace-nowrap rounded-[4px] px-1.5 py-[1px] text-[10.5px] font-medium leading-[15px] text-[var(--on-accent)] tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.35)]`}
+                    style={{ left: Math.max(60, Math.min(width - 60, keysTip.x)), ...(tipUp ? { bottom: clipHeight - soundTop + 4 } : { top: soundTop + 4 }), background: 'var(--accent)' }}
+                    data-volume-keys-tip="">
+                    {keysTip.text}
                   </span>
                 ) : null}
                 {/* fade handles on the clip under the pointer, a dot just inside each end, on the bottom of its picture or
@@ -4054,8 +4263,8 @@ export const Timeline = React.memo(function Timeline({
     tracks, trackPx, pxPerMs, ringed, selected, drag, waveUrl, mode, msAtClientX, onSplit, clipThumbs, posters, mediaTrouble, t, libraryTitle,
     openBlockMenu, openLaneMenu, onEditBlocks, collapseIfClick, selectOne, setSelected, clipElements, thumbWindow, thumbZoom, view.width,
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
-    fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
-    nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
+    fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, keysOfBlock, keysDrag, pickedKey, startKey, startKeyLine, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
+    nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, nestedWord, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
     movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop,
   ]);
 
@@ -4315,6 +4524,16 @@ export const Timeline = React.memo(function Timeline({
       return track ? trackControls(track) : [];
     }
     if (menu.head) return headEntries(menu.head);
+    /* a point of a clip's volume over its time: taking it away, or all of them */
+    if (menu.volumeKey) {
+      const { block, i } = menu.volumeKey;
+      return [
+        { id: 'volume-key-remove', label: t('plugin.cut.timeline.volumeKeyRemove'), icon: <Trash2 size={14} />, shortcut: keyHint('remove'),
+          onSelect: () => removeKey(block, i) },
+        { id: 'volume-key-sep', separator: true },
+        { id: 'volume-keys-clear', label: t('plugin.cut.timeline.volumeKeysClear'), onSelect: () => clearKeys(block) },
+      ];
+    }
     /* a transition's mark (one the film has; none is put on from a menu: an agent writes transitions): taking it away */
     if (menu.transition) {
       const there = menu.transition;
@@ -4530,6 +4749,11 @@ export const Timeline = React.memo(function Timeline({
         onSelect: () => { void onEditBlocks(sounding.map((b) => ({ loc: b.loc!, prop: 'volume', value: allSilent ? null : 0 }))); },
       });
     }
+    /* its volume over its time: all its points taken away, the level at the playhead kept */
+    if (one?.clipId && volumeKeysRef.current?.get(one.clipId)?.length && hasVolume(one)) {
+      out.push({ id: 'volume-keys-clear', label: t('plugin.cut.timeline.volumeKeysClear'), disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
+        onSelect: () => clearKeys(one) });
+    }
     /* fades at the clip's start and end (lib/transitions) */
     if (one && onTransition && one.clipId && !pickedLocked) {
       const row = tracks.find((tr) => tr.blocks.some((b) => b.id === one.id));
@@ -4631,12 +4855,12 @@ export const Timeline = React.memo(function Timeline({
     return out;
   }, [
     menu, t, keyHint, onSplit, onDetachAudio, onAddStreams, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, mediaTrouble, relinkCandidates,
-    onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked,
+    onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked, removeKey, clearKeys,
     runPlan, closeGapOn, rippleTrimToPlayhead, linkBlocks, unlinkBlocks, transitions, onTransition, onPickTransition, transitionEntries,
     speedOn, selectedKey, onEditBlocks, onDuplicate, onCompound, onUncompound, withTrackOrganizer, withSkimming, trackControls, timeRangeItem, emptyMenuItem, filmMenuItem,
   ]);
 
-  inHandRef.current = Boolean(drag.preview || assetHint || marquee || rangeDraft || referDraft || scrubbing || markerGuide?.held || laneOrder || fadeDrag || volumeDrag || transitionDrag);
+  inHandRef.current = Boolean(drag.preview || assetHint || marquee || rangeDraft || referDraft || scrubbing || markerGuide?.held || laneOrder || fadeDrag || volumeDrag || keysDrag || transitionDrag);
   const panCursor = trackPx > laneW + 1 ? ' cursor-grab active:cursor-grabbing' : '';
 
   return (
@@ -4663,6 +4887,10 @@ export const Timeline = React.memo(function Timeline({
         className="@container relative flex h-[34px] shrink-0 items-center gap-1.5 border-b px-2"
         style={{ background: TL.head, borderColor: TL.line }}
       >
+        {toolbarLead ? <>
+          {toolbarLead}
+          <span className="mx-0.5 h-4 w-px" style={{ background: TL.toolbarDivider }} />
+        </> : null}
         {onSplit && !layers ? <>
           <ModePicker mode={mode} onPick={setMode} />
           <span className="mx-0.5 h-4 w-px" style={{ background: TL.toolbarDivider }} />
@@ -5417,7 +5645,8 @@ function CaptionsIcon({ size = 16 }: { size?: number }) {
   );
 }
 
-function ToolButton({
+/** A button of the timeline's toolbar, as its others are drawn (the project's timelines' `+` too: TimelineTabs). */
+export function ToolButton({
   onClick,
   disabled,
   label,
@@ -5492,7 +5721,7 @@ function ModePicker({
   const current = items.find((i) => i.id === mode) ?? items[0]!;
 
   return (
-    <div ref={toolsRef} className="relative flex items-center">
+    <div ref={toolsRef} data-mode-picker="" className="relative flex items-center">
       {/* no active background: the cursor and the blade line already say split mode is on, and the icon changes.
           The button toggles between modes; its tooltip names the mode it switches to, with that mode's key. */}
       <ToolButton

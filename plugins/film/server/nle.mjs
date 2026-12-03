@@ -22,7 +22,11 @@
  *   · A hidden track's clips and a muted track's sounds are not dropped: they come disabled, one click from back on.
  *   · Fades (film.html `overrides`' `fade`): a picture that fades is rendered, its fades in its alpha; a sound that
  *     fades comes as a WAV of its own part, from its first frame, with Audio Levels keyframes for its ramps (counted
- *     from the file's start, which is the clip's, so editors that count keyframes from either agree).
+ *     from the file's start, which is the clip's, so editors that count keyframes from either agree). A sound's volume
+ *     over its time (the `overrides`' `volume`) is keyframes too, on the same Audio Levels, its fades on top: at each of
+ *     its points and a few steps between two (each editor goes straight from one keyframe to the next its own way,
+ *     the film's line bends), so it is heard within a fraction of a dB as the film has it; 剪映 gets its own volume
+ *     keyframes (`volumeKeys`) and its own fades.
  *   · Automatic exports keep complete source videos and convert formats that need it. Effects that cannot be
  *     carried over as settings are drawn for the used range; the complete footage is still available.
  *   · Footage drawn so (`originals`: Premiere Pro and DaVinci Resolve's XML) has its original on a track just under the
@@ -33,7 +37,7 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { clipKind, declarations, pictureRect, soundRole } from '../lib/film-doc.mjs';
+import { clipKind, declarations, levelAt, pictureRect, soundRole } from '../lib/film-doc.mjs';
 import { exactRate } from '../lib/rate.mjs';
 import { cssRules } from '../lib/captions.mjs';
 
@@ -54,9 +58,10 @@ import { cssRules } from '../lib/captions.mjs';
  *   A sound's stem (see soundStem)
  * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, volume: number,
  *   enabled: boolean, reverse?: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
- *   extracted?: string }} NleSound
+ *   levels?: [number, number][], extracted?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
- *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `extracted`: a file made for the
+ *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
+ *   `[seconds into it on the film, level]` (film-doc clipLevels); `extracted`: a file made for the
  *   export (another than the first of a file's sounds, taken out of it), by the name its media file gets (`rec - sound
  *   2`), copied into the media folder even when the others are linked
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
@@ -80,9 +85,11 @@ import { cssRules } from '../lib/captions.mjs';
  *   nativeRate?: NleRate }} NleFile
  * @typedef {{ id: string, name: string, fileId: string, start: number, end: number, in: number, out: number, enabled: boolean,
  *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, gain?: number, speed?: number,
- *   levels?: { when: number, value: number }[], linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number} }} NleClip
- *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades),
- *   frames from the clip's first
+ *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
+ *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number} }} NleClip
+ *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
+ *   volume over its time), frames from the clip's first; `fadeFrames` its fades in and out, frames; `volumeKeys` its
+ *   volume over its time alone (its gain times its level, no fades), keyframes as `levels` are
  * @typedef {{ name: string, enabled: boolean, clips: NleClip[], sourceTrack?: number, role?: SoundRole }} NleTrack
  * @typedef {{ name: string, rate: NleRate, width: number, height: number, durationFrames: number, video: NleTrack[],
  *   audio: NleTrack[], files: NleFile[] }} NleTimeline
@@ -505,13 +512,14 @@ export function planNleTimeline(film, opts) {
       let file;
       let inFrame;
       const faded = Boolean(s.fade && (s.fade[0] > 0 || s.fade[1] > 0));
-      const bakeSound = !renderedSound && (s.reverse || (!editable && (Math.abs(s.speed - 1) > 1e-6 || faded)));
+      const leveled = Boolean(s.levels?.length);
+      const bakeSound = !renderedSound && (s.reverse || (!editable && (Math.abs(s.speed - 1) > 1e-6 || faded || leveled)));
       if (bakeSound) {
         /* another speed: an editor would play the source at its own speed, so the part played comes slowed or sped
            (its pitch kept), as the film plays it, as a WAV of its own exactly as long as its clip: the source seconds
            its frames take, as the picture of a clip at another speed is rendered. A sound that fades too: its
            keyframes then count from the file's first frame, the clip's */
-        const named = `${stemOf(s.src)}${Math.abs(s.speed - 1) > 1e-6 ? ` x${round6(s.speed)}` : ''}${faded ? ' fade' : ''}${s.reverse ? ' reverse' : ''}`;
+        const named = `${stemOf(s.src)}${Math.abs(s.speed - 1) > 1e-6 ? ` x${round6(s.speed)}` : ''}${faded ? ' fade' : ''}${leveled ? ' volume' : ''}${s.reverse ? ' reverse' : ''}`;
         const seconds = len / rate.fps;
         const segment = s.reverse
           ? { from: Math.max(s.from, s.to - seconds * s.speed), to: s.to, reverse: true }
@@ -538,7 +546,13 @@ export function planNleTimeline(film, opts) {
         ...(sourceTracks && s.sourceRow ? { sourceRow: s.sourceRow } : {}),
         ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, s.volume)) } : {}),
       };
-      if (faded && s.fade) clip.levels = fadeKeyframes(s.fade, clip.end - clip.start, Math.min(3.98109, s.volume), rate);
+      const level = Math.min(3.98109, s.volume);
+      const frames = clip.end - clip.start;
+      if (leveled && s.levels) {
+        clip.levels = levelKeyframes(faded ? s.fade ?? null : null, s.levels, frames, level, rate);
+        clip.volumeKeys = levelKeyframes(null, s.levels, frames, level, rate);
+      } else if (faded && s.fade) clip.levels = fadeKeyframes(s.fade, frames, level, rate);
+      if (faded && s.fade) clip.fadeFrames = fadeFrames(s.fade, frames, rate);
       if (own && linked && !sourceTracks) {
         linked.clip.linkGroup = `link-${linked.clip.id}`;
         clip.linkGroup = linked.clip.linkGroup;
@@ -583,6 +597,46 @@ export function fadeKeyframes(fade, frames, gain, rate) {
     keys.push({ when: frames, value: 0 });
   }
   return keys;
+}
+
+/** A sound's fades in and out in frames of its `frames`, as fadeKeyframes counts them. @param {[number, number]} fade @param {number} frames @param {NleRate} rate @returns {[number, number]} */
+export function fadeFrames(fade, frames, rate) {
+  const fin = Math.min(frames, toFrame(fade[0], rate));
+  return [fin, Math.min(frames - fin, toFrame(fade[1], rate))];
+}
+
+/** How many straight steps a stretch between two volume points goes in, as keyframes (an editor goes straight between them). */
+const LEVEL_STEPS = 8;
+
+/**
+ * A sound's gain as keyframes over its `frames`: its level `gain` times its volume over its time (`levels`, film seconds
+ * into it) and its fades when given (ramps as fadeKeyframes'): at its first and last frame, at each corner of its fades,
+ * at each of its volume's points and LEVEL_STEPS steps between two, a keyframe where the gain stops going straight.
+ * @param {[number, number] | null} fade film seconds @param {[number, number][]} levels @param {number} frames
+ * @param {number} gain @param {NleRate} rate @returns {{ when: number, value: number }[]}
+ */
+export function levelKeyframes(fade, levels, frames, gain, rate) {
+  const [fin, fout] = fade ? fadeFrames(fade, frames, rate) : [0, 0];
+  const at = new Set([0, frames]);
+  if (fin > 0) at.add(fin);
+  if (fout > 0) at.add(frames - fout);
+  for (let i = 0; i < levels.length; i++) {
+    const from = levels[i][0] * rate.fps;
+    at.add(Math.round(from));
+    const next = levels[i + 1];
+    if (!next || next[1] === levels[i][1]) continue;
+    for (let k = 1; k < LEVEL_STEPS; k++) at.add(Math.round(from + ((next[0] * rate.fps - from) * k) / LEVEL_STEPS));
+  }
+  const ramp = (/** @type {number} */ f) => {
+    let g = 1;
+    if (fin > 0) g = Math.min(g, f / fin);
+    if (fout > 0) g = Math.min(g, (frames - f) / fout);
+    return Math.max(0, Math.min(1, g));
+  };
+  const keys = [...at].filter((f) => f >= 0 && f <= frames).sort((a, b) => a - b)
+    .map((f) => ({ when: f, value: round6(gain * ramp(f) * levelAt(levels, f / rate.fps)) }));
+  /* a keyframe the line goes straight through (the same level on both sides) says nothing */
+  return keys.filter((k, i) => i === 0 || i === keys.length - 1 || !(k.value === keys[i - 1].value && k.value === keys[i + 1].value));
 }
 
 /* ── xmeml ──────────────────────────────────────────────────────────────── */

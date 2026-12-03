@@ -4,7 +4,7 @@
  * (which shows the change at once, before the server has written it) apply, so the two never disagree. Pure: no file,
  * no clock, nothing but the film's value.
  */
-import { FILM_FILE, clipFade, clipIdFor, clipKind, clipSpeed, kindOf } from '../lib/film-doc.mjs';
+import { FILM_FILE, VOLUME_KEYS_MAX, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, kindOf, levelAt } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 
@@ -31,11 +31,12 @@ import { plainTrack } from './track-layout.mjs';
  *   | { op: 'keyframes', set: Record<string, string | null> }
  * )} Op
  */
-/** @typedef {number | string | boolean | readonly number[] | Record<string, unknown> | null} PropValue */
+/** @typedef {number | string | boolean | readonly number[] | readonly (readonly number[])[] | Record<string, unknown> | null} PropValue */
 /**
  * One property of one clip, as the timeline, the inspector and the picture write it: a field of the clip (`at`,
  * `start` / `end` = its trim in source seconds, `volume`, `speed`, `box`, `overrides`, `link` = its `data-link`, `fade` = its
- * fades `[in, out]` in seconds, kept in its `overrides`, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
+ * fades `[in, out]` in seconds, kept in its `overrides`, `volumeKeys` = its volume over its time, `[[second of its file,
+ * level], …]`, kept there too, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
  * its track (`locked` / `hidden` / `muted`), the track it goes to (`track`: an index, or `{ insert: index }` for a
  * new track there), or the order of the tracks (`trackOrder`: `{ from, to }`). `null` removes the field.
  * @typedef {{ clip: string, prop: string, value: PropValue }} PropEdit
@@ -188,6 +189,7 @@ export function applyOps(value, ops) {
           splitFades(left, right);
           for (const [prop, v] of Object.entries(op.left ?? {})) setField(left, prop, snapTime(prop, v));
           for (const [prop, v] of Object.entries(op.right ?? {})) setField(right, prop, snapTime(prop, v));
+          splitVolumeKeys(left, right);
           splitMotion(value, clip, right);
           value.tracks[t].clips.splice(c, 1, left, right);
           break;
@@ -200,6 +202,7 @@ export function applyOps(value, ops) {
         splitMotion(value, clip, rest);
         clip.time = op.time;
         splitFades(clip, rest);
+        splitVolumeKeys(clip, rest);
         value.tracks[t].clips.splice(c + 1, 0, rest);
         break;
       }
@@ -292,6 +295,31 @@ function splitFades(/** @type {Clip} */ left, /** @type {Clip} */ right) {
   if (!fade) return;
   setField(left, 'fade', [fade[0], 0]);
   setField(right, 'fade', [0, fade[1]]);
+}
+
+/**
+ * A clip cut in two: each half keeps the points of its volume over its time that are in the part of the file it plays,
+ * and a point where it is cut when the line goes on past it, so the volume at the cut stays as it was on both sides.
+ */
+function splitVolumeKeys(/** @type {Clip} */ left, /** @type {Clip} */ right) {
+  const keys = clipVolumeKeys(/** @type {{ overrides?: unknown[] }} */ (left));
+  if (!keys) return;
+  for (const half of [left, right]) setField(half, 'volumeKeys', /** @type {PropValue} */ (volumeKeysWithin(keys, /** @type {unknown} */ (half.time))));
+}
+
+/**
+ * Points of a volume over time within a part of the file, `time` a clip's `[start, end]` (`[start]` or none: to its
+ * end), with a point at each edge the line goes on past.
+ * @param {[number, number][]} keys @param {unknown} time @returns {[number, number][]}
+ */
+export function volumeKeysWithin(keys, time) {
+  const part = Array.isArray(time) ? /** @type {number[]} */ (time) : [];
+  const lo = Number(part[0] ?? 0), hi = part.length === 2 ? Number(part[1]) : Infinity;
+  const eps = 1e-6;
+  const out = keys.filter(([s]) => s >= lo - eps && s <= hi + eps);
+  if (keys[0][0] < lo - eps && !(out.length && Math.abs(out[0][0] - lo) <= eps)) out.unshift([lo, levelAt(keys, lo)]);
+  if (Number.isFinite(hi) && /** @type {[number, number]} */ (keys.at(-1))[0] > hi + eps && !(out.length && Math.abs(/** @type {[number, number]} */ (out.at(-1))[0] - hi) <= eps)) out.push([hi, levelAt(keys, hi)]);
+  return out;
 }
 
 /**
@@ -432,6 +460,24 @@ function snapTime(/** @type {string} */ prop, /** @type {PropValue} */ v) {
   return round(v);
 }
 
+/**
+ * A volume over time as film.html keeps it: points `[second of its file, level]` in order of time, each time to the
+ * millisecond (the later of two at one millisecond kept), each level to a ten-thousandth; undefined for none.
+ * @param {PropValue} v @returns {[number, number][] | undefined}
+ */
+function volumeKeysValue(v) {
+  if (v === null) return undefined;
+  if (!Array.isArray(v) || v.length > VOLUME_KEYS_MAX
+    || !v.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) {
+    throw new EditError(`volumeKeys has to be [[second of its file, level], …]: at most ${VOLUME_KEYS_MAX} points, seconds and levels 0 or more`, 'invalid');
+  }
+  /** @type {Map<number, number>} */
+  const at = new Map();
+  for (const p of /** @type {[number, number][]} */ (/** @type {unknown} */ (v))) at.set(round(p[0]), Math.round(p[1] * 1e4) / 1e4);
+  const keys = [...at].sort((a, b) => a[0] - b[0]);
+  return keys.length ? keys : undefined;
+}
+
 /** One field of a clip, as film.html writes it (defaults are not written). */
 function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @type {PropValue} */ v) {
   const raw = /** @type {Record<string, unknown>} */ (clip);
@@ -471,14 +517,23 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else raw.at = v;
     return;
   }
-  if (prop === 'fade') {
-    /* the clip's own entry of its overrides (the one without `at`): first, and gone when it fades nothing */
-    const list = Array.isArray(raw.overrides) ? /** @type {Record<string, unknown>[]} */ (raw.overrides).filter((o) => o?.at !== undefined) : [];
-    if (v !== null && !(Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) {
-      throw new EditError('fade has to be [in, out]: seconds, 0 or more', 'invalid');
-    }
-    const fade = v === null ? null : [round(/** @type {number[]} */ (v)[0]), round(/** @type {number[]} */ (v)[1])];
-    if (fade && (fade[0] > 0 || fade[1] > 0)) list.unshift({ fade });
+  if (prop === 'fade' || prop === 'volumeKeys') {
+    /* the clip's own entry of its overrides (the one without `at`): first, and gone when it holds nothing. It keeps
+       the clip's fades and its volume over its time, each written apart */
+    const all = Array.isArray(raw.overrides) ? /** @type {Record<string, unknown>[]} */ (raw.overrides) : [];
+    const was = all.find((o) => o && typeof o === 'object' && o.at === undefined);
+    const list = all.filter((o) => o?.at !== undefined);
+    let fade = /** @type {unknown} */ (was?.fade);
+    let volume = /** @type {unknown} */ (was?.volume);
+    if (prop === 'fade') {
+      if (v !== null && !(Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) {
+        throw new EditError('fade has to be [in, out]: seconds, 0 or more', 'invalid');
+      }
+      const next = v === null ? null : [round(/** @type {number[]} */ (v)[0]), round(/** @type {number[]} */ (v)[1])];
+      fade = next && (next[0] > 0 || next[1] > 0) ? next : undefined;
+    } else volume = volumeKeysValue(v);
+    const own = { ...(fade !== undefined ? { fade } : {}), ...(volume !== undefined ? { volume } : {}) };
+    if (Object.keys(own).length) list.unshift(own);
     if (list.length) raw.overrides = list;
     else delete raw.overrides;
     return;

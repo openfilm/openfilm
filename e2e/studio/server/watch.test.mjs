@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { revOf } from '../../../plugins/film/server/film.mjs';
-import { createWatchers, watchFolder, watchTree } from '../../../packages/openfilm/studio/server/watch.mjs';
+import { createWatchers, fileStamps, watchFolder, watchTree } from '../../../packages/openfilm/studio/server/watch.mjs';
 /* the film library follows film.html (plugins/film/watch.mjs), as Studio's watch of a project is given it */
 import { watch as filmFollow } from '../../../plugins/film/watch.mjs';
 
@@ -108,6 +108,73 @@ test('an open film picks up in-place and atomic writes even with no filesystem e
     assert.deepEqual(seen, [{ type: 'followed', file: 'film.html', rev: revOf('new') }, { type: 'followed', file: 'film.html', rev: revOf('old') }]);
   } finally {
     stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a page the native watcher never reported is told after a read of the files: changed, new, gone; not Studio\'s own', async () => {
+  /* Windows drops events now and then: a page an agent outside the app rewrote stayed as it was in the preview */
+  const root = mkdtempSync(join(tmpdir(), 'of-watch-missed-'));
+  writeFileSync(join(root, 'film.html'), 'film');
+  writeFileSync(join(root, 's1.html'), '<p>one</p>');
+  mkdirSync(join(root, '.openfilm'));
+  mkdirSync(join(root, 'node_modules'));
+  const seen = [];
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow], watch: () => () => {}, scanMs: 150 });
+  const told = () => seen.filter((e) => e.type === 'files').flatMap((e) => e.paths ?? ['(all)']);
+  try {
+    await settle(400);
+    seen.length = 0;
+    writeFileSync(join(root, 's1.html'), '<p>one, rewritten</p>');
+    await until(() => told().includes('s1.html'));
+    mkdirSync(join(root, 'scenes'));
+    writeFileSync(join(root, 'scenes', 's2.html'), '<p>two</p>');
+    await until(() => told().includes('scenes/s2.html'));
+    rmSync(join(root, 's1.html'));
+    await until(() => told().filter((p) => p === 's1.html').length === 2);
+    seen.length = 0;
+    writeFileSync(join(root, '.openfilm', 'cache'), 'z');
+    writeFileSync(join(root, 'node_modules', 'x.js'), 'z');
+    await settle(700);
+    assert.deepEqual(told(), [], 'Studio\'s own folder and dependencies are no change');
+  } finally {
+    stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('what the native watcher reported is not told again by the read of the files', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-watch-heard-'));
+  writeFileSync(join(root, 's1.html'), '<p>one</p>');
+  /** @type {(name: string | null) => void} */
+  let report = () => {};
+  const seen = [];
+  const stop = watchFolder(root, (event) => seen.push(event), { watch: (_root, onChange) => { report = onChange; return () => {}; }, scanMs: 150 });
+  try {
+    await settle(400);
+    seen.length = 0;
+    writeFileSync(join(root, 's1.html'), '<p>one, rewritten</p>');
+    report('s1.html');
+    await settle(900);
+    assert.deepEqual(seen, [{ type: 'files', paths: ['s1.html'] }], 'once, as the watcher said it');
+  } finally {
+    stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the read of the files stops at its limit and skips what the watch does not watch', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-watch-stamps-'));
+  for (let i = 0; i < 5; i++) writeFileSync(join(root, `p${i}.html`), String(i));
+  mkdirSync(join(root, '.git'));
+  writeFileSync(join(root, '.git', 'HEAD'), 'x');
+  mkdirSync(join(root, 'dist'));
+  writeFileSync(join(root, 'dist', 'out.js'), 'x');
+  writeFileSync(join(root, 'film.html.0123456789ab.tmp'), 'x');
+  try {
+    assert.deepEqual([...(await fileStamps(root)).keys()].sort(), ['p0.html', 'p1.html', 'p2.html', 'p3.html', 'p4.html']);
+    assert.equal((await fileStamps(root, 3)).size, 3);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

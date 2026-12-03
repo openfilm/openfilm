@@ -50,8 +50,12 @@ const unknownSpec = (name: string): ArrangementSpec => { let spec = UNKNOWN.get(
  * workbench draws its blocks now (its plugin on); `rearranging`: written here, whether the panels are being rearranged
  * (the workbench shown stays the one it is meanwhile, shell/workbenches).
  */
-export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean }) {
+export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean; front?: boolean }) {
   const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging, hideEditor } = of;
+  /* a page behind the one in front (lib/page-front) tells the app nothing of the window: what it would is kept as told */
+  const front = of.front ?? true;
+  const frontRef = React.useRef(front);
+  frontRef.current = front;
   /* the same list while it names the same ones */
   const keptKey = of.kept.join('\n');
   const kept = React.useMemo(() => (keptKey ? keptKey.split('\n') : []), [keptKey]);
@@ -151,6 +155,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   const applyHostWorkspace = (next: WorkspaceLayout) => {
     const native = studioHost?.panel, before = toldHost.current;
     toldHost.current = next;
+    if (!frontRef.current) return;
     const changed = (key: keyof WorkspaceLayout) => !before || before[key] !== next[key];
     if (changed('chat') && !next.chat && (next.libraryDock === 'chat' || next.libraryDock === 'top') && native?.assets?.open) hostAssets?.setOpen(false);
     if (changed('chatSide') || changed('libraryDock')) hostPanel?.setPlacement({ side: next.chatSide, libraryDock: next.libraryDock });
@@ -178,13 +183,13 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   React.useLayoutEffect(() => {
     const panel = studioHost?.panel;
     const before = panel?.preferredWidth;
-    if (!restoreWidth || !panel || preferred === before) return;
+    if (!front || !restoreWidth || !panel || preferred === before) return;
     let live = true;
     queueMicrotask(() => {
       if (live && panel.preferredWidth === before) panel.setWidth?.(preferred, true);
     });
     return () => { live = false; };
-  }, [workspaceMode, preferred, restoreWidth]);
+  }, [workspaceMode, preferred, restoreWidth, front]);
 
   React.useEffect(() => {
     // A profile can already match the host and produce no change event. Read the current host, not an older render's
@@ -238,12 +243,13 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   };
   /* The chat sits beside the editor or fills the workspace while the editor is hidden. */
   React.useLayoutEffect(() => {
+    if (!front) return undefined;
     const bounds = editorHidden ? { left: workspaceLeft, top: viewport.top, width: viewport.width - workspaceLeft, height: viewport.height - viewport.top } : null;
     let live = true;
     queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(bounds, workspaceLeft); });
     return () => { live = false; };
-  }, [editorHidden, workspaceLeft, viewport.top, viewport.width, viewport.height]);
-  React.useEffect(() => () => studioHost?.panel?.setBounds?.(null), []);
+  }, [editorHidden, workspaceLeft, viewport.top, viewport.width, viewport.height, front]);
+  React.useEffect(() => () => { if (frontRef.current) studioHost?.panel?.setBounds?.(null); }, []);
   const chatWidth = hostPanel?.width ?? 0;
   const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
     top: viewport.top, width: chatWidth, height: viewport.height - viewport.top };

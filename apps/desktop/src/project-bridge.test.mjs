@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from '../../../packages/openfilm/studio/ui/src/lib/workspaces.ts';
+import { linkIntoPart, referenceIntoPart, referenceOutOfPart } from '../../../packages/openfilm/studio/ui/src/lib/references.ts';
 
 const bridgeSource = readFileSync(new URL('../shell/bridge.ts', import.meta.url), 'utf8');
 const apiSource = readFileSync(new URL('../../../packages/openfilm/studio/ui/src/api.ts', import.meta.url), 'utf8');
@@ -42,6 +43,7 @@ function harness() {
     innerWidth: 1280,
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
+    linkIntoPart, referenceIntoPart, referenceOutOfPart,
     addEventListener: (name, listener) => events.set(name, listener),
     flushSync: (fn) => fn(),
     fetch: (url, init) => new Promise((resolve) => {
@@ -57,7 +59,7 @@ function harness() {
   const changed = [];
   bridge.onProject((project) => changed.push({ ...project }));
   return {
-    api, bridge, native, requests, changed, sockets, column, panel: context.window.openfilmHost.panel, notifications: context.window.openfilmHost.notifications,
+    api, bridge, native, requests, changed, sockets, column, host: context.window.openfilmHost, panel: context.window.openfilmHost.panel, notifications: context.window.openfilmHost.notifications,
     subscribe: (id = 'a', listener = () => {}) => projectEvents(id, listener),
     reconnect: () => { sockets.at(-1).onclose(); timers.at(-1)(); sockets.at(-1).onopen(); },
     navigate: (path) => context.history.pushState(null, '', path),
@@ -259,4 +261,48 @@ test('a refused rename leaves the chat path unchanged and preserves the reason f
   h.requests[1].respond({ error: 'Stop the agent first.', code: 'agent-running' }, 409);
   await assert.rejects(rename, (error) => error.status === 409 && error.body.code === 'agent-running');
   assert.deepEqual(h.changed, [shown(project())]);
+});
+
+test('a timeline of the project shown (a project in a folder of it): the chat stays the project\'s, and what is pointed at is named from there', async () => {
+  const h = harness();
+  await opened(h);
+  h.native.takeLink = async () => null;
+  h.native.onOpenLink = () => {};
+  const commands = [];
+  h.host.onCommand((command) => commands.push(JSON.parse(JSON.stringify(command)))); // the page's objects, as plain ones
+  const refers = [], selections = [];
+  h.bridge.onRefer((reference) => refers.push(reference));
+  h.bridge.onSelection((selection) => selections.push(selection));
+
+  h.navigate('/projects/t1');
+  h.requests[1].respond({ projects: [project()] }); // a part is not listed
+  await tick();
+  assert.equal(h.requests[2].url, '/api/projects/t1');
+  h.requests[2].respond({ project: { id: 't1', name: 'Vertical', path: '/projects/Untitled/timelines/Vertical' } });
+  await tick();
+  assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
+  assert.equal(h.changed.at(-1).id, 'a', 'the chat stays the project\'s');
+
+  const clip = { id: 'film.html#c3', link: 'film.html#c3', owner: 'edit', kind: 'clip', label: 'Intro', facts: 'clip `c3`' };
+  h.host.refer(clip);
+  await tick();
+  assert.equal(refers.at(-1).link, 'timelines/Vertical/film.html#c3');
+  h.host.onSelection({ projectId: 't1', refs: [clip], moment: { ...clip, id: 'film.html#t=2', link: 'film.html#t=2' } });
+  assert.equal(selections.at(-1).projectId, 'a', 'the chat\'s ⌘L takes it');
+  assert.equal(selections.at(-1).refs[0].id, 'timelines/Vertical/film.html#c3');
+  assert.equal(selections.at(-1).moment.link, 'timelines/Vertical/film.html#t=2');
+
+  h.bridge.showInStudio(refers.at(-1));
+  assert.deepEqual(commands.at(-1), { type: 'show-reference', reference: clip }, 'shown in Studio as Studio named it');
+  const before = commands.length;
+  h.bridge.showInStudio(clip);
+  h.bridge.openInStudio('film.html#t=3');
+  assert.equal(commands.length, before, 'the main film is not in the timeline shown');
+  h.bridge.openInStudio('timelines/Vertical/film.html#t=3');
+  assert.deepEqual(commands.at(-1), { type: 'open', link: 'film.html#t=3' });
+  h.bridge.draftRefsInStudio([refers.at(-1), clip]);
+  assert.deepEqual(commands.at(-1).references.map((r) => [r.id, r.link]), [['film.html#c3', 'film.html#c3'], ['chat:film.html#c3', undefined]], 'numbered by their place');
+
+  h.navigate('/projects/a');
+  assert.equal(h.bridge.shownPart(), '', 'the project itself again');
 });

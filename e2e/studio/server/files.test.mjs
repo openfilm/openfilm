@@ -88,6 +88,16 @@ test('media under assets/ at any depth, pages outside it, folders even when empt
   assert.deepEqual(pages.map((p) => p.path), ['index.html', 'scenes/title.html']);
 });
 
+test('a page taken from Saved is listed however deep its place there and its own folders put it', async () => {
+  /* saved.mjs takeSaved: `saved/<its place in the library>/` and the page's own folders under it */
+  put('saved/Library/sigh/scenes/sigh.html'); put('saved/Library/sigh/assets/bg.png');
+  put('saved/Shelf/Titles/Opening/pages/title.html');
+  /* elsewhere, three folders deep at most, as before */
+  put('a/b/c/page.html'); put('a/b/c/d/too-deep.html');
+  const { pages } = await listFiles(root);
+  assert.deepEqual(pages.map((p) => p.path), ['a/b/c/page.html', 'saved/Library/sigh/scenes/sigh.html', 'saved/Shelf/Titles/Opening/pages/title.html']);
+});
+
 test('an import is streamed under a free name, and a failed one leaves nothing', async () => {
   put('assets/clip.mp4', 'old');
   const { path: landed } = await importFile(root, 'assets/clip.mp4', Readable.from([Buffer.from('new '), Buffer.from('bytes')]));
@@ -468,4 +478,21 @@ test('media is dated when it came into the project: a copy now, a link when it w
   /* what a link leads to keeps its own date: its pictures are made again when it changes */
   assert.equal(of('assets/linked.mp4').mtime, new Date('2020-01-01').getTime());
   assert.equal(of('assets/here.png').added, of('assets/here.png').mtime);
+});
+
+test('the project\'s other files: what is in its folder outside assets/, no page, no part of it, nothing of the tools\'', async () => {
+  const at = mkdtempSync(join(tmpdir(), 'of-others-'));
+  const put = (rel, text = 'x') => { mkdirSync(join(at, rel, '..'), { recursive: true }); writeFileSync(join(at, rel), text); };
+  put('film.html', filmHtml({ tracks: [] }));
+  put('assets/a.mp4'); put('scene.html', '<!doctype html>');
+  put('README.md'); put('look.jpg'); put('output/brief.md'); put('output/sub/x.png'); put('output/page.html', '<!doctype html>');
+  put('timelines/V/film.html', filmHtml({ tracks: [] })); put('timelines/V/notes.md');
+  put('.openfilm/settings.json'); put('.git/HEAD'); put('node_modules/m/index.js'); put('saved/Library/a/a.png');
+  put('empty/.keep');
+  const listed = await listFiles(at);
+  assert.deepEqual(listed.others.map((f) => [f.path, f.kind]), [['look.jpg', 'image'], ['output/brief.md', 'other'], ['output/sub/x.png', 'image'], ['README.md', 'other']]);
+  assert.deepEqual(listed.otherFolders, ['output', 'output/sub'], 'a folder with nothing listed in it is not');
+  assert.ok(listed.pages.some((p) => p.path === 'output/page.html'), 'a page stays a page');
+  assert.deepEqual(listed.files.map((f) => f.path), ['assets/a.mp4']);
+  rmSync(at, { recursive: true, force: true });
 });

@@ -90,7 +90,8 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {said}
           {line}
-          {summary ? <p className="line-clamp-2 text-[12.5px] leading-[18px] text-[var(--text-muted)]">{summary}</p> : null}
+          {/* two lines high, one line or two, so the rows side by side keep their names level (as B站's cards their titles) */}
+          {summary ? <p className="line-clamp-2 min-h-[36px] text-[12.5px] leading-[18px] text-[var(--text-muted)]">{summary}</p> : null}
         </div>
         {action ? <Own className="shrink-0">{action}</Own> : null}
       </div>

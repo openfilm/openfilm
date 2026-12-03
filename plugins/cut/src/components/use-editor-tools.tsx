@@ -5,10 +5,11 @@
  * here; the edits go through the page's own edit, one write and one undo step each.
  */
 import * as React from 'react';
-import { AudioLines, HardDriveUpload, Replace, Snowflake, Speech } from 'lucide-react';
+import { AudioLines, GalleryHorizontal, HardDriveUpload, Replace, Rewind, Snowflake, Speech } from 'lucide-react';
 
 import { useKeyHint, useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '../lib/clip-replace';
+import { reselectable } from '../lib/clip-reselect';
 import { freezeSourceMs, planFreeze } from '../lib/freeze-frame';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '../lib/loudness';
 import { canChangeVoice } from '../lib/voice-change';
@@ -19,7 +20,7 @@ import type { ClipEdit } from '../lib/film-clip-edits';
 import { retimeMarkers } from '../lib/clip-retime';
 import { historyMoved, projectEvents, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '../lib/solo';
-import { filmApi, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
+import { filmApi, linkedIds, parseFilmDocLoc, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 import { type Clip, type Film, type Op, type ProjectSettings } from '@openfilm/film/page';
 import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '../lib/track-heights';
@@ -42,7 +43,7 @@ const sounding = (b: TimelineBlock) => Boolean(b.clipId && b.loc && b.src) && (
 ) && b.volume !== 0;
 
 export function useEditorTools({
-  projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile, onChangeVoice,
+  projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile, onChangeVoice, onReselect,
 }: {
   projectId: string;
   tracks: readonly TimelineTrack[];
@@ -69,6 +70,8 @@ export function useEditorTools({
   pickFile?: (family: ReplaceFamily) => Promise<string | null>;
   /** A clip's sound spoken in another voice (lib/voice-change): its menu's Change voice opens the dialog for it. */
   onChangeVoice?: (block: TimelineBlock) => void;
+  /** Another part of its file for a clip, in place (lib/clip-reselect): its menu's Reselect part opens ReselectDialog. */
+  onReselect?: (block: TimelineBlock) => void;
 }) {
   const t = useT();
   const keyHint = useKeyHint();
@@ -294,6 +297,16 @@ export function useEditorTools({
     if (failed) toast.showError(failed);
   }, [projectId, edit, editModel, timeRef, toast, t]);
 
+  /* ── reverse: a video plays from its end back to its start, the inspector's Timing switch from the clip's menu ── */
+  const reverse = React.useCallback(async (block: TimelineBlock) => {
+    if (!block.clipId) return;
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
+    const next = block.reverse !== true;
+    const failed = await edit([{ op: 'props', edits: [{ clip: block.clipId, prop: 'reverse', value: next ? true : null }] }],
+      `plugin.cut.history.${next ? 'stepReverse' : 'stepForward'}|${block.clipId}`);
+    if (failed) toast.showError(failed);
+  }, [edit, toast, t]);
+
   /* ── replace ── */
   const replace = React.useCallback(async (block: TimelineBlock, file: ReplaceFile) => {
     const clip: Clip | undefined = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === block.clipId);
@@ -358,10 +371,13 @@ export function useEditorTools({
     ];
   }, [media, replace, replaceFromComputer, pickFile, t]);
 
-  /** What the tools add to a clip's menu. */
-  const menuExtra = React.useCallback((blocks: readonly TimelineBlock[]): ContextMenuEntry[] => {
+  /** What the tools add to a clip's menu (`clicked`: the clip right-clicked, of those picked). */
+  const menuExtra = React.useCallback((blocks: readonly TimelineBlock[], clicked?: TimelineBlock): ContextMenuEntry[] => {
     const out: ContextMenuEntry[] = [];
     const one = blocks.length === 1 ? blocks[0]! : null;
+    /* a video and its sound taken off it are picked together: Reselect part is the clicked one's, its sound slipping along */
+    const linkedTo = clicked?.clipId ? linkedIds(editModel(), [clicked.clipId]) : [];
+    const lead = one ?? (clicked && blocks.every((b) => b.clipId && linkedTo.includes(b.clipId)) ? clicked : null);
     const atMs = timeRef.current;
     const anySound = blocks.some(sounding);
     out.push({
@@ -384,6 +400,13 @@ export function useEditorTools({
     if (one?.kind === 'video' && one.clipId && one.src && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(one.src)) {
       const inside = freezeSourceMs(one, atMs) != null;
       out.push({ id: 'freeze', label: t('plugin.cut.editorTools.freeze'), icon: <Snowflake size={14} />, disabled: !inside, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
+      /* beside freeze frame, ticked while it plays backwards (as the inspector's switch: not a held picture, not a clip
+         inside another) */
+      if (!one.anchor?.still && parseFilmDocLoc(one.loc ?? '') != null) {
+        const locked = tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === one.id));
+        out.push({ id: 'reverse', label: t('plugin.cut.inspector.reverse'), icon: <Rewind size={14} />, checked: one.reverse === true,
+          disabled: locked, hint: t('plugin.cut.timeline.trackLocked'), onSelect: () => { void reverse(one); } });
+      }
     }
     if (one?.clipId) {
       const choices = replaceEntries(one);
@@ -398,8 +421,20 @@ export function useEditorTools({
       const on = atMs >= one.startMs && atMs < one.endMs;
       out.push({ id: 'clip-marker', label: t('plugin.cut.editorTools.markerAddClip'), icon: <MarkerGlyph size={14} />, shortcut: keyHint('add-marker'), disabled: !on, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => addMarkerHere(one) });
     }
+    /* another part of its file, in place and as long: a video's or a sound's, after Replace (beside freeze frame and
+       reverse); a clip that plays its whole file has nothing else to pick */
+    const can = onReselect && lead ? reselectable(lead) : null;
+    if (can && lead) {
+      const locked = tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === lead.id));
+      const entry: ContextMenuEntry = {
+        id: 'reselect', label: t('plugin.cut.reselect.menu'), icon: <GalleryHorizontal size={14} />, disabled: locked || can === 'whole',
+        hint: t(locked ? 'plugin.cut.timeline.trackLocked' : 'plugin.cut.reselect.wholeUsed'), onSelect: () => onReselect?.(lead),
+      };
+      const at = out.findIndex((e) => e.id === 'replace');
+      out.splice(at >= 0 ? at + 1 : out.length, 0, entry);
+    }
     return out;
-  }, [measuring, media, normalize, freeze, replaceEntries, addMarkerHere, onChangeVoice, timeRef, t, keyHint]);
+  }, [measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
 
   /* ── what the timeline draws ── */
   const clipMarkersByTrack = React.useMemo(() => {
