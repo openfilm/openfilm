@@ -2,6 +2,7 @@
  * Small rules of the Projects page: how long its list is waited for, and when a card asks again for a poster that is
  * still being drawn.
  */
+import type { Project } from '@/api';
 
 /** How long the list is waited for before the page says it could not load it (and offers to try again). */
 export const LIST_WAIT_MS = 15_000;
@@ -27,6 +28,19 @@ export function onProjectCoverChange(notify: (projectId: string) => void): () =>
   const change = (event: Event) => notify((event as CustomEvent<string>).detail);
   window.addEventListener(COVER_EVENT, change);
   return () => window.removeEventListener(COVER_EVENT, change);
+}
+
+const RENAMED_EVENT = 'openfilm:project-renamed';
+
+/** A project was renamed on this page, for the lists that show its name. */
+export function notifyProjectRenamed(project: Project): void {
+  window.dispatchEvent(new CustomEvent(RENAMED_EVENT, { detail: project }));
+}
+
+export function onProjectRenamed(notify: (project: Project) => void): () => void {
+  const change = (event: Event) => notify((event as CustomEvent<Project>).detail);
+  window.addEventListener(RENAMED_EVENT, change);
+  return () => window.removeEventListener(RENAMED_EVENT, change);
 }
 
 /** What `promise` gives, or a failure once `ms` have passed without it. */
