@@ -332,6 +332,8 @@ export const ko: Words = {
     duplicating: '프로젝트 복제 중',
     duplicateFailed: '프로젝트를 복제하지 못했습니다: {error}',
     newProject: '새 프로젝트',
+    newProjectName: '프로젝트 이름',
+    createProject: '만들기',
     newProjectNote: "빈 프로젝트입니다. 만들고 싶은 영상을 대화에서 말해 보세요",
     listTitle: "모든 프로젝트",
     sideProjects: "프로젝트",

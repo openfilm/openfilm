@@ -337,6 +337,8 @@ export const es: Words = {
     duplicating: 'Duplicando proyecto',
     duplicateFailed: 'No se pudo duplicar el proyecto: {error}',
     newProject: 'Nuevo proyecto',
+    newProjectName: 'Nombre del proyecto',
+    createProject: 'Crear',
     newProjectNote: "Un proyecto en blanco. Cuéntale al agente en el chat qué película quieres",
     listTitle: "Todos los proyectos",
     sideProjects: "Proyectos",

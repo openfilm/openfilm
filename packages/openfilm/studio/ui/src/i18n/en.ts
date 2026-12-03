@@ -340,6 +340,8 @@ export const en = {
     duplicating: 'Duplicating project',
     duplicateFailed: 'Couldn’t duplicate the project: {error}',
     newProject: 'New project',
+    newProjectName: 'Project name',
+    createProject: 'Create',
     newProjectNote: "A blank project. Tell the agent in the chat what film you want",
     listTitle: "All projects",
     sideProjects: "Projects",

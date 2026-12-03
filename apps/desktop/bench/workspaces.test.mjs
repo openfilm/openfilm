@@ -255,9 +255,12 @@ async function checkNavigation(page, chat, output) {
   await navigator.locator('[data-navigation-page="community"][aria-current="page"]').click();
   await page.locator('[data-side-page-host]').waitFor({ state: 'detached' });
 
-  // A new native project opens in its own window view. Closing it restores the original conversation.
+  // Naming a new project opens its own window view. Closing it restores the original conversation.
   await openSidebar(page);
   await navigator.locator('[data-navigation-new-project]').click();
+  const createProject = page.getByRole('dialog', { name: 'New project' });
+  await createProject.getByRole('textbox', { name: 'Project name' }).fill('Preview edit');
+  await createProject.getByRole('button', { name: 'Create' }).click();
   const opened = await until(async () => page.context().pages().find(p => p.url() !== currentProject && /\/projects\//.test(p.url())));
   await opened.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   const otherSidebar = await openSidebar(opened);
