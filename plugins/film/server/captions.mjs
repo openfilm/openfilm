@@ -69,6 +69,7 @@ export const MIN_CAPTION_MS = 300;
 /** A word counts as inside a trim within this much. */
 const SLACK_MS = 60;
 const EDGE_PUNCT = /^[\s，,、。．.；;：:！!？?…]+|[\s，,、；;：:]+$/g;
+const HAS_WORD = /[\p{L}\p{N}]/u;
 const LEAD_PUNCT = /^[\s，,、。．.；;：:！!？?…]+/;
 /* standalone fillers (Chinese e, en, e; uh, um) are not printed; sentence particles that carry meaning are, and so is
    "um" where it is a word (umIsWord: Portuguese, German) */
@@ -88,10 +89,41 @@ const FULL_PUNCT = { ',': '\uff0c', ';': '\uff1b', ':': '\uff1a', '?': '\uff1f',
  * @param {string} t @param {boolean} [umWord]
  */
 export function captionText(t, umWord = umIsWord(t)) {
-  const out = subtitleEnd(t.replace(FALSE_START, (all, lead, stub, next) => (String(next).toLowerCase().startsWith(String(stub).toLowerCase()) ? lead : all))
-    .replace(HALF_PUNCT, (_all, mark) => FULL_PUNCT[mark] ?? mark)
-    .replace(FILLER, '$1').replace(UM, (all, lead) => (umWord ? all : lead)).replace(/\s+(?:\.{2,}|…+)\s*$/u, '').replace(/\s{2,}/g, ' ').replace(LEAD_PUNCT, '')).trim();
-  return /[\p{L}\p{N}]/u.test(out) ? out : '';
+  return captionPrint(t, umWord).text;
+}
+
+/**
+ * The same, and where each of its characters is in `t` (`at`, by code unit).
+ * @param {string} t @param {boolean} [umWord] @returns {{ text: string, at: number[] }}
+ */
+function captionPrint(t, umWord = umIsWord(t)) {
+  let text = t;
+  let at = Array.from({ length: t.length }, (_, i) => i);
+  /** Replace as String.replace does; what is put in stands where the match begins (`atEnd`: where it ends). */
+  const put = (/** @type {RegExp} */ re, /** @type {(...groups: string[]) => string} */ by, atEnd = false) => {
+    /** @type {number[]} */
+    let next = [];
+    let done = 0;
+    text = text.replace(re, (...args) => {
+      const offset = /** @type {number} */ (args.find((arg) => typeof arg === 'number'));
+      const made = by(...args);
+      const from = atEnd ? offset + args[0].length - made.length : offset;
+      next = next.concat(at.slice(done, offset), at.slice(from, from + made.length));
+      done = offset + args[0].length;
+      return made;
+    });
+    at = next.concat(at.slice(done));
+  };
+  put(FALSE_START, (all, lead, stub, next) => (next.toLowerCase().startsWith(stub.toLowerCase()) ? lead : all));
+  put(HALF_PUNCT, (_all, mark) => FULL_PUNCT[mark] ?? mark, true);
+  put(FILLER, (_all, lead) => lead);
+  put(UM, (all, lead) => (umWord ? all : lead));
+  put(/\s+(?:\.{2,}|…+)\s*$/u, () => '');
+  put(/\s{2,}/g, () => ' ');
+  put(LEAD_PUNCT, () => '');
+  const end = subtitleEnd(text).trim();
+  const start = text.indexOf(end);
+  return HAS_WORD.test(end) ? { text: end, at: at.slice(start, start + end.length) } : { text: '', at: [] };
 }
 
 /**
@@ -150,6 +182,12 @@ function piecesOf(line, extra) {
   return known;
 }
 
+/** The first place in a printed text that comes from `index` of what was said, or later (captionPrint's `at`). @param {readonly number[]} at @param {number} index */
+function placeOf(at, index) {
+  const i = at.findIndex((from) => from >= index);
+  return i < 0 ? at.length : i;
+}
+
 /**
  * One clip's subtitles. `span` is where it plays: source ms from `fromMs`, on the film from `startMs` for `durMs`, at
  * `speed` source ms per film ms. Each line is cut into subtitles first (segmentLine), its translations to follow
@@ -179,30 +217,31 @@ export function clipCues(lines, span, extra = {}) {
       const mine = piece.marks?.length
         ? piece.marks.some((m) => m.startMs >= span.fromMs - SLACK_MS && m.startMs < until - SLACK_MS)
         : (piece.startMs + piece.endMs) / 2 >= span.fromMs && (piece.startMs + piece.endMs) / 2 < until;
-      const said = captionText(trimToWindow(piece, span.fromMs, until), extra.umWord);
+      const trimmed = trimToWindow(piece, span.fromMs, until);
+      const { text: said, at } = captionPrint(trimmed, extra.umWord);
       /* what a trim leaves of a piece can be a scrap; a piece itself is as long as segmentLine made it */
       const cut = from > piece.startMs || to < piece.endMs;
       if (!mine || !said || to <= from || (cut && (to - from) / speed < MIN_CAPTION_MS)) continue;
-      /* the words shown: those the trim left in the text (trimToWindow), each from its mark to the next (the last to
-         the piece's end, or to where the trim cuts it), on the film; the last one ends as the subtitle does (no
-         trailing comma in Chinese, nor the comma a trim leaves it on) */
+      /* the words printed: those the trim left in the text (trimToWindow), as the subtitle writes them, without the
+         fillers and false starts it leaves out (nor a mark one of them leaves behind); each from its mark to the next (the last to the piece's end, or to
+         where the trim cuts it), on the film */
       const marks = piece.marks ?? [];
       const [first, last] = wordsInWindow(piece, span.fromMs, until) ?? [0, -1];
+      const origin = piece.text.indexOf(trimmed, first > 0 ? marks[first].index : 0);
       const words = marks.slice(first, last + 1).map((m, i) => {
-        /* the word after it in the line, shown or cut away: where this one's letters end */
         const next = marks[first + i + 1];
-        const more = first + i < last;
         const startMs = Math.min(to, Math.max(from, m.startMs));
-        const endMs = more ? Math.min(to, next.startMs) : to;
-        const text = piece.text.slice(m.index, next ? next.index : undefined).trim();
-        return { text: more ? text : subtitleEnd(next ? text.replace(EDGE_PUNCT, '') : text), startMs: film(startMs), durMs: Math.max(1, Math.round((endMs - startMs) / speed)) };
+        const endMs = i < last - first ? Math.min(to, next.startMs) : to;
+        const text = said.slice(placeOf(at, m.index - origin), next ? placeOf(at, next.index - origin) : undefined).trim();
+        const left = HAS_WORD.test(text) || !HAS_WORD.test(piece.text.slice(m.index, next?.index));
+        return { text: left ? text : '', startMs: film(startMs), durMs: Math.max(1, Math.round((endMs - startMs) / speed)) };
       }).filter((w) => w.text);
       const alt = Object.fromEntries(alts.map(([language, parts]) => [language, subtitleEnd(parts[piece.part].text)]).filter(([, text]) => text));
       out.push({
         startMs: film(from),
         durMs: Math.round((to - from) / speed),
         text: said,
-        ...(words.length > 1 ? { words } : {}),
+        ...(last > first && words.length ? { words } : {}),
         ...(extra.speaker ? { speaker: extra.speaker } : {}),
         ...(Object.keys(alt).length ? { alt } : {}),
         ...(extra.clip ? { clip: extra.clip } : {}),
