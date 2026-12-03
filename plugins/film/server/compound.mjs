@@ -31,7 +31,7 @@ export const TIMELINES = 'timelines';
  * a compound clip's, or another timeline of the project (`timelines/<name>/film.html`, `../<name>/film.html`).
  */
 export function nestedFilmSrc(/** @type {string | undefined} */ src) {
-  const path = (src ?? '').replace(/[#?].*$/, '');
+  const path = beforeMark(src ?? '', '#?');
   return /(^|\/)film\.html$/.test(path) && path.includes('/');
 }
 
