@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pluginCommand, runPluginCommand } from '../../packages/openfilm/src/plugin-commands.mjs';
 import { setPluginOn } from '../../packages/openfilm/src/plugins.mjs';
 import { allowProjectSkill, listSkills, setSkillOn } from '../../packages/openfilm/src/skills.mjs';
@@ -105,4 +106,62 @@ test('running one gives it its words, the project, its own folder and how openfi
     assert.equal(await runPluginCommand(['nothing'], 'openfilm', (line) => said.push(line), where), null);
   } finally { delete process.env.OUT; }
   rmSync(root, { recursive: true, force: true });
+});
+
+test('a running plugin owns one Windows SIGINT listener and releases it on completion or spawn failure', async () => {
+  const { root, where } = places();
+  plugin(join(where.mine, 'waiting'), 'waiting', 'wait.mjs', { 'wait.mjs': 'setTimeout(() => {}, 100);\n' });
+  const unrelated = () => {};
+  process.on('SIGINT', unrelated);
+  const before = process.listeners('SIGINT');
+  const waiting = process.platform === 'win32' ? 1 : 0;
+  let running;
+  try {
+    const completion = running = runPluginCommand(['waiting'], 'openfilm', () => {}, { ...where, stdio: 'ignore' });
+    assert.equal(process.listenerCount('SIGINT'), before.length + waiting);
+    assert.equal(await completion, 0);
+    assert.deepEqual(process.listeners('SIGINT'), before);
+
+    const said = [];
+    const failure = running = runPluginCommand(['waiting'], 'openfilm', (line) => said.push(line), { ...where, cwd: join(root, 'missing'), stdio: 'ignore' });
+    assert.equal(process.listenerCount('SIGINT'), before.length + waiting);
+    assert.equal(await failure, 1);
+    assert.match(said[0], /it could not be run:/);
+    assert.deepEqual(process.listeners('SIGINT'), before);
+  } finally { await running; process.removeListener('SIGINT', unrelated); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the Windows wait listener consumes only the first SIGINT', { skip: process.platform !== 'win32' }, async () => {
+  const { root, where } = places();
+  plugin(join(where.mine, 'waiting'), 'waiting', 'wait.mjs', { 'wait.mjs': 'setTimeout(() => {}, 100);\n' });
+  const before = process.listeners('SIGINT');
+  const completion = runPluginCommand(['waiting'], 'openfilm', () => {}, { ...where, stdio: 'ignore' });
+  try {
+    assert.equal(process.listenerCount('SIGINT'), before.length + 1);
+    // This checks listener ownership, not native console delivery. Do not emit a second signal in the test runner.
+    process.emit('SIGINT');
+    assert.deepEqual(process.listeners('SIGINT'), before);
+    assert.equal(await completion, 0);
+    assert.deepEqual(process.listeners('SIGINT'), before);
+  } finally { await completion; rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a plugin command waits for its inherited streams to close and keeps the plugin exit status', async () => {
+  const { root, where } = places();
+  const marker = join(root, 'streams-closed');
+  const descendant = `import { writeFileSync } from 'node:fs'; setTimeout(() => writeFileSync(${JSON.stringify(marker)}, 'done'), 200);`;
+  plugin(join(where.mine, 'streams'), 'streams', 'run.mjs', {
+    'run.mjs': `import { spawn } from 'node:child_process';\nconst child = spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' });\nchild.once('spawn', () => process.exit(3));\n`,
+  });
+  try {
+    assert.equal(await runPluginCommand(['streams'], 'openfilm', () => {}, { ...where, stdio: ['ignore', 'pipe', 'pipe'] }), 3);
+    assert.equal(readFileSync(marker, 'utf8'), 'done');
+  } finally {
+    // Even an unfixed host must let this test's descendant finish before its temporary directory is removed.
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      try { readFileSync(marker); break; } catch { await delay(20); }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
 });
