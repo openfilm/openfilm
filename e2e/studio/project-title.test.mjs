@@ -245,7 +245,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await web.waitForURL(url => url.pathname === '/projects', { timeout: 8000 });
     const survivor = web.getByRole('option', { name: 'Recent only', exact: true });
     await survivor.waitFor();
-    assert.equal(await web.getByRole('option', { name: 'Renamed in place', exact: true }).count(), 0);
+    await web.getByRole('option', { name: 'Renamed in place', exact: true }).waitFor({ state: 'detached' });
     await survivor.dblclick();
     await web.waitForURL(url => url.pathname.startsWith('/projects/'));
     const deleted = web.waitForResponse(response => response.request().method() === 'DELETE');
