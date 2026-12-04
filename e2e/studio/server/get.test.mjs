@@ -275,7 +275,7 @@ test('video: the person confirms what will be made first, without amounts; no pa
 
   const asked = [];
   const receipt = JSON.parse(await runGet(root, 'video', args, { ask: async (spend) => { asked.push(spend); return 'allow'; } }));
-  assert.deepEqual(asked, [{ kind: 'video', provider: 'fal.ai', model: 'Seedance 2.0', seconds: 5, prompt: args.prompt }]);
+  assert.deepEqual(asked, [{ kind: 'video', provider: 'fal.ai', model: 'Seedance 2.0', seconds: 5, resolution: '1080p', prompt: args.prompt }]);
   assert.equal(calls[0].path, '/bytedance/seedance-2.0/image-to-video');
   const sent = JSON.parse(calls[0].body);
   assert.deepEqual([sent.image_url, sent.duration], [`data:image/png;base64,${b64('png')}`, '5']);
@@ -521,18 +521,39 @@ test('Studio: GET /api/get lists what can be got, never who makes it; a video ru
     stream.onmessage = (e) => { seen.push(JSON.parse(String(e.data))); for (const check of [...waiting]) check(); };
     await new Promise((r) => { stream.onopen = r; });
     const next = (type) => new Promise((done) => {
-      const check = () => { const found = seen.find((e) => e.type === type); if (found) { waiting.delete(check); done(found); } };
+      const check = () => {
+        const index = seen.findIndex((e) => e.type === type);
+        if (index >= 0) { waiting.delete(check); done(seen.splice(index, 1)[0]); }
+      };
       waiting.add(check);
       check();
     });
-    const running = api('/api/get', { method: 'POST', body: JSON.stringify({ folder: opened.path, verb: 'video', args: { out: 'shot', prompt: 'p' } }) }).then((r) => r.json());
+    const requestVideo = (args, model) => api('/api/get', { method: 'POST', body: JSON.stringify({ folder: opened.path, verb: 'video', args, model }) }).then((r) => r.json());
+    const answerAsk = (id, answer) => api(`/api/get/asks/${id}`, { method: 'POST', body: JSON.stringify(answer) });
+    const running = requestVideo({ out: 'shot', prompt: 'p' });
     const { ask } = await next('ask');
-    assert.deepEqual([ask.kind, ask.provider, ask.model, ask.seconds], ['video', 'fal.ai', 'Seedance 2.0', 5]);
-    assert.deepEqual(await (await api(`/api/get/asks/${ask.id}`, { method: 'POST', body: JSON.stringify({ allow: true }) })).json(), { answered: true });
+    assert.deepEqual([ask.kind, ask.provider, ask.model, ask.seconds, ask.resolution], ['video', 'fal.ai', 'Seedance 2.0', 5, '1080p']);
+    const feedback = '用 Seedance 2.0 Fast，改成 720p 和 7 秒。';
+    assert.equal((await answerAsk(ask.id, { allow: true, feedback: '   ' })).status, 400);
+    assert.deepEqual(await (await answerAsk(ask.id, { allow: true, feedback })).json(), { answered: true });
     assert.equal((await next('asked')).id, ask.id);
-    const answer = await running;
+    const changed = await running;
+    assert.equal(changed.ok, false);
+    assert.ok(changed.text.includes(feedback));
+    assert.match(changed.text, /without --yes/);
+    assert.equal(calls.length, 0, 'feedback cannot submit the original proposal');
+    assert.deepEqual(await (await answerAsk(ask.id, { allow: true })).json(), { answered: false });
+
+    const revised = requestVideo({ out: 'shot', prompt: 'p', resolution: '720p', duration: '7' }, 'seedance-2.0-fast');
+    const { ask: newAsk } = await Promise.race([next('ask'), revised.then((answer) => assert.fail(answer.text))]);
+    assert.deepEqual([newAsk.model, newAsk.seconds, newAsk.resolution], ['Seedance 2.0 Fast', 7, '720p']);
+    assert.equal(calls.length, 0, 'the revised proposal still waits for approval');
+    assert.deepEqual(await (await answerAsk(newAsk.id, { allow: true })).json(), { answered: true });
+    assert.equal((await next('asked')).id, newAsk.id);
+    const answer = await revised;
     assert.equal(answer.ok, true);
     assert.equal(JSON.parse(answer.text).src, 'assets/video/shot.mp4');
+    assert.equal(calls.filter(({ method }) => method === 'POST').length, 1);
 
     /* no balance: the page is told, with the provider to top up, and nothing waits for an answer */
     refuse = () => [402, { detail: { status: 'quota_exceeded' } }];

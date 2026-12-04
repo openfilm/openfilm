@@ -1875,7 +1875,11 @@ export const ja: Words = {
   /* what an agent's `openfilm get` asks before it spends (see SpendAsks) */
   asks: {
     videoTitle: 'エージェントがビデオクリップを作成しようとしています',
-    videoNote: 'ビデオは最も費用のかかる種類のメディアです。',
+    resolution: '解像度 {resolution}',
+    modelDefault: 'モデルが決定',
+    feedbackLabel: '動画設定の変更内容',
+    feedbackPlaceholder: '例「720pで5秒にして」',
+    feedbackSubmit: '変更を依頼',
     make: '作成する',
     skip: 'スキップ',
     balanceTitle: '{provider}：残高が不足しています',

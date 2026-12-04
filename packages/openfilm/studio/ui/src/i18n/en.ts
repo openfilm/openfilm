@@ -1902,7 +1902,11 @@ export const en = {
   /* what an agent's `openfilm get` asks before it spends (see SpendAsks) */
   asks: {
     videoTitle: 'Your agent wants to make a video clip',
-    videoNote: 'Video is the most expensive kind of media to make.',
+    resolution: 'Resolution {resolution}',
+    modelDefault: 'set by model',
+    feedbackLabel: 'Changes to the video settings',
+    feedbackPlaceholder: 'Try “Make it 720p and 5 seconds”',
+    feedbackSubmit: 'Request changes',
     make: 'Make it',
     skip: 'Skip',
     balanceTitle: '{provider}: not enough balance',

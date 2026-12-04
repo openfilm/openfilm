@@ -1869,7 +1869,11 @@ export const ko: Words = {
   },
   asks: {
     videoTitle: '에이전트가 비디오 클립을 만들려고 합니다',
-    videoNote: '비디오는 가장 비용이 많이 드는 미디어입니다.',
+    resolution: '해상도 {resolution}',
+    modelDefault: '모델에서 결정',
+    feedbackLabel: '동영상 설정 변경 사항',
+    feedbackPlaceholder: '예: “720p로 5초만 만들어 줘”',
+    feedbackSubmit: '변경 요청',
     make: '만들기',
     skip: '건너뛰기',
     balanceTitle: '{provider}: 잔액 부족',

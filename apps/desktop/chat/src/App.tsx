@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Sparkles, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, ChevronLeft, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Sparkles, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
@@ -22,7 +22,8 @@ import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
-import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
+import { CardButton } from '@/components/ComposerCard';
+import { SpendAskCard } from '@/components/SpendAskCard';
 import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
@@ -1559,15 +1560,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                       own trouble, the asks waiting on the person, then this conversation's */}
                   {assetsOverlay ? null : banners}
-                  {spendAsk ? (
-                    <ComposerCard role="alertdialog" icon={<Coins size={14} />} title={spendAsk.title}
-                      body={spendAsk.body ? <span className="break-words">{spendAsk.body}</span> : undefined}>
-                      <CardActions>
-                        <CardButton weight="quiet" onClick={() => app.asks.answer(spendAsk.id, false)}>{spendAsk.denyLabel}</CardButton>
-                        <CardButton weight="primary" onClick={() => app.asks.answer(spendAsk.id, true)}>{spendAsk.allowLabel}</CardButton>
-                      </CardActions>
-                    </ComposerCard>
-                  ) : null}
+                  {spendAsk ? <SpendAskCard key={spendAsk.id} ask={spendAsk} /> : null}
                   {localTurn?.state.question ? (
                     <LocalAgentQuestionCard
                       key={localTurn.state.question.requestId}

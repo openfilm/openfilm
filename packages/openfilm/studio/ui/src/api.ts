@@ -248,7 +248,7 @@ export const api = {
     if (!res.ok || !body.ok) throw Object.assign(new Error(body.text ?? body.error ?? `Studio answered ${res.status}`), body.reason ? { reason: body.reason } : {});
     return body.text ?? '';
   },
-  answerAsk: (askId: string, allow: boolean) => call<{ answered: boolean }>(`get/asks/${encodeURIComponent(askId)}`, { method: 'POST', json: { allow } }),
+  answerAsk: (askId: string, allow: boolean, feedback?: string) => call<{ answered: boolean }>(`get/asks/${encodeURIComponent(askId)}`, { method: 'POST', json: { allow, feedback } }),
   /** the provider's own page for its balance, opened in the person's browser */
   openBilling: (providerId: string) => call<Record<string, never>>(`providers/${encodeURIComponent(providerId)}/billing`, { method: 'POST' }),
   /** clips (by id), clips together (a group) and files (by path) of a project put in Saved (studio/server/saved.mjs):
@@ -279,7 +279,7 @@ export type SavedAsk = { id?: string; name?: string; durationMs?: number; w?: nu
 
 /** What an agent's `openfilm get` asks the person before it spends (studio/server/get.mjs). */
 export type SpendAsk = {
-  id: string; kind: 'video'; provider: string; model?: string; seconds?: number; prompt?: string;
+  id: string; kind: 'video'; provider: string; model?: string; seconds?: number; resolution?: string; prompt?: string;
 };
 
 /** What the person is told without a question (studio/server/get.mjs): a provider with no balance left for a run. */

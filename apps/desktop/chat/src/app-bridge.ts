@@ -2,7 +2,7 @@
  * The parts of `window.openfilmDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, ConversationManagerSlot, HostAsk, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
@@ -134,7 +134,7 @@ interface AppBridge {
   };
   /** what an agent's command asks before it spends (a video clip), and what it tells the person (a provider with no
       balance left), worded by Studio: shown above the composer until answered; the command waits for a question */
-  asks: { get(): SpendAsk[]; onChange(listener: (asks: SpendAsk[]) => void): () => void; answer(id: string, allow: boolean): void };
+  asks: { get(): HostAsk[]; onChange(listener: (asks: HostAsk[]) => void): () => void; answer(id: string, allow: boolean, feedback?: string): void };
   /** the composer's Skills button (apps/desktop/src/skills-ipc.mjs) */
   skills: {
     list(project: string, agent: string): Promise<SkillListing>;
@@ -190,7 +190,6 @@ export interface SkillListing {
 }
 
 /** A question about spending, as Studio words it. */
-export interface SpendAsk { id: string; title: string; body: string | null; allowLabel: string; denyLabel: string }
 
 /** Where a read of a turn's log stopped: bytes into its events and its model requests, and which model log it was. */
 export interface TurnLogAt { events: number; calls: number; callsFile: number }

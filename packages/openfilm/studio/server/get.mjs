@@ -330,7 +330,8 @@ async function projectFile(root, rel, name, want) {
 
 /**
  * The question asked in Studio: 'allow', 'deny', 'timeout', or null when no page shows the project.
- * @typedef {(spend: Spend) => Promise<'allow' | 'deny' | 'timeout' | null>} Ask
+ * @typedef {'allow' | 'deny' | 'timeout' | { feedback: string }} SpendAnswer
+ * @typedef {(spend: Spend) => Promise<SpendAnswer | null>} Ask
  */
 
 /**
@@ -458,8 +459,8 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     runModel = routed.model ?? runModel;
     voiceNote = routed.note ?? '';
   }
+  const videoSpec = verb === 'video' ? (offered.find((m) => m.id === runModel) ?? offered[0])?.spec : undefined;
   if (verb === 'video') {
-    const videoSpec = (offered.find((m) => m.id === runModel) ?? offered[0])?.spec;
     for (const [flag, count] of /** @type {const} */ ([['video', videoSpec?.clip], ['voice', videoSpec?.voice]])) {
       const files = args[flag];
       const max = typeof count === 'number' ? count : 1;
@@ -476,7 +477,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   const approve = async (spend) => {
     if (yes) return;
     clock.pause();
-    try { await approved(spend, ask ? await ask(spend) : null); } finally { clock.resume(); }
+    try { approved(ask ? await ask(spend) : null); } finally { clock.resume(); }
   };
   /* the person's key stays here: the run is given a door that puts it where the service says (providers/door.mjs) */
   const keyValue = providerKey(provider, settings)?.key ?? '';
@@ -508,6 +509,21 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   /** @type {RunResult | undefined} */
   let result;
   try {
+    if (verb === 'video' && !yes) {
+      const words = typeof args.prompt === 'string' ? args.prompt : '';
+      const named = (offered.find((m) => m.id === runModel) ?? offered[0])?.name ?? runModel;
+      const sizes = videoSpec?.sizes ?? [];
+      const requested = typeof args.resolution === 'string' ? args.resolution : undefined;
+      const resolution = sizes.length === 1 ? sizes[0]
+        : requested ?? videoSpec?.defaultResolution ?? (sizes.includes('720p') ? '720p' : undefined);
+      /* A voice-driven clip follows the recording. A reference video can have a different length from the new clip. */
+      const source = typeof args.audio === 'string' ? args.audio
+        : typeof args.video === 'string' && videoSpec?.needs === 'clip' ? args.video : null;
+      const from = source ? await mediaSeconds(root, source) : null;
+      await approve({ kind: 'video', provider: provider.name, ...(named ? { model: named } : {}), seconds: from !== null ? Math.round(from) : Number(args.duration),
+        ...(resolution ? { resolution } : {}),
+        ...(words ? { prompt: words.length > 200 ? `${words.slice(0, 199).trimEnd()}…` : words } : {}) });
+    }
     const ownAudio = audio && provider.id !== 'openfilm';
     if (resumable(provider.id, verb) || ownAudio) {
       const identity = { verb, args: { ...args, fresh: undefined }, model: runModel ?? null, inputs: await inputVersions(root, spec, args) };
@@ -526,14 +542,6 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
       if (recoverOnly && !journal?.reply?.job) {
         throw new GetError(`${provider.name} never took this run, so there is nothing to collect and nothing was paid. Make it again to have it.`);
       }
-    }
-    if (verb === 'video' && !yes) {
-      const words = typeof args.prompt === 'string' ? args.prompt : '';
-      const named = offered.find((m) => m.id === runModel)?.name ?? runModel;
-      /* a clip that speaks a recording is as long as it; one made from another, about as long as that one */
-      const from = typeof args.audio === 'string' ? await mediaSeconds(root, args.audio) : typeof args.video === 'string' ? await mediaSeconds(root, args.video) : null;
-      await approve({ kind: 'video', provider: provider.name, ...(named ? { model: named } : {}), seconds: from !== null ? Math.round(from) : Number(args.duration),
-        ...(words ? { prompt: words.length > 200 ? `${words.slice(0, 199).trimEnd()}…` : words } : {}) });
     }
     submittedAudio = audio;
     result = await provider.run(/** @type {Verb} */ (verb), args, ctx);
@@ -659,9 +667,12 @@ function madeWith(provider, model, offered, settings, kind, verb) {
   return `Made by ${provider.name}${model ? ` with ${nameOf(model)}` : ''}, which is not the person's choice for this in Studio's Settings${now && !('off' in now) ? '' : ' (none is chosen)'}: say in your reply which model you used, and why.`;
 }
 
-/** Go on when the person said yes; otherwise say what the agent does now. @param {Spend} spend @param {'allow' | 'deny' | 'timeout' | null} answer */
-function approved(spend, answer) {
+/** Go on when the person said yes; otherwise say what the agent does now. @param {SpendAnswer | null} answer */
+function approved(answer) {
   if (answer === 'allow') return;
+  if (answer && typeof answer === 'object') {
+    throw new GetError(`The person requested changes before generating the video: ${JSON.stringify(answer.feedback)}. This video was not submitted or charged. Revise the settings they asked to change and request confirmation for the new settings by running the revised command without --yes. If their request is unclear or the settings are unavailable, ask them first.`);
+  }
   if (answer === null) {
     throw new GetError('A video clip is expensive, so the person confirms it first, and no Studio page is showing this project to ask them in. Ask the person; once they agree, run the same command again with --yes.');
   }
@@ -1042,18 +1053,18 @@ export async function subtitleTranscriber() {
  * @param {{ emit: (root: string, event: AskEvent) => void, roots: () => string[] }} pages
  */
 export function createAsks(pages) {
-  /** @type {Map<string, { root: string, event: { type: 'ask', ask: Spend & { id: string } }, settle: (answer: 'allow' | 'deny' | 'timeout') => void }>} */
+  /** @type {Map<string, { root: string, event: { type: 'ask', ask: Spend & { id: string } }, settle: (answer: SpendAnswer) => void }>} */
   const waiting = new Map();
   const real = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   return {
-    /** @param {string} root @param {Spend} spend @param {AbortSignal} [signal] @returns {Promise<'allow' | 'deny' | 'timeout' | null>} */
+    /** @param {string} root @param {Spend} spend @param {AbortSignal} [signal] @returns {Promise<SpendAnswer | null>} */
     ask(root, spend, signal) {
       const shown = pages.roots().find((r) => real(r) === real(root));
       if (!shown) return Promise.resolve(null);
       const id = randomUUID();
       const event = /** @type {const} */ ({ type: 'ask', ask: { id, ...spend } });
       return new Promise((done) => {
-        const settle = (/** @type {'allow' | 'deny' | 'timeout'} */ answer) => {
+        const settle = (/** @type {SpendAnswer} */ answer) => {
           clearTimeout(timer);
           signal?.removeEventListener('abort', cancel);
           waiting.delete(id);
@@ -1068,10 +1079,10 @@ export function createAsks(pages) {
         pages.emit(shown, event);
       });
     },
-    /** The person's answer from a page; false when nothing waits for it (answered elsewhere, or too late). @param {string} id @param {boolean} allow */
-    answer(id, allow) {
+    /** The person's answer from a page. @param {string} id @param {boolean} allow @param {string} [feedback] */
+    answer(id, allow, feedback) {
       const one = waiting.get(id);
-      one?.settle(allow ? 'allow' : 'deny');
+      one?.settle(feedback ? { feedback } : allow ? 'allow' : 'deny');
       return Boolean(one);
     },
     /** Tell the pages showing the project (none showing it: nobody is told). @param {string} root @param {Notice} notice */
@@ -1120,7 +1131,7 @@ export async function quoteGet(verb, args, { via, model } = {}) {
  *   POST /api/get           { folder, verb, args, via?, model?, yes? } → { ok: true, text } once it is done, or
  *                           { ok: false, code, text, reason? }: code 2, not a project or a wrong command; 1, it did not run
  *                           (`reason` 'balance': the service's account had too little left)
- *   POST /api/get/asks/:id  { allow } → { answered }: the person's answer to a question about spending
+ *   POST /api/get/asks/:id  { allow, feedback? } → { answered }: the person's answer to a question about spending
  *   POST /api/get/quote     { verb, args, via?, model? } → what that run would cost now (quoteGet)
  *   POST /api/get/library   { verb, args } → { code, lines }: a search of OpenFilm's own library (src/library-search.mjs),
  *                           answered with the library and its model kept loaded here, so it takes milliseconds
@@ -1134,8 +1145,11 @@ export async function getRoute(req, res, parts, asks, made) {
     return json(res, 200, await catalog(query.get('verb') ?? undefined, { web: query.get('web') === '1' }));
   }
   if (parts[0] === 'asks' && parts[1] && req.method === 'POST') {
-    const { allow } = /** @type {{ allow?: unknown }} */ (await readJson(req));
-    return json(res, 200, { answered: asks.answer(parts[1], allow === true) });
+    const { allow, feedback } = /** @type {{ allow?: unknown, feedback?: unknown }} */ (await readJson(req));
+    if (feedback !== undefined && (typeof feedback !== 'string' || !feedback.trim() || feedback.length > 1000)) {
+      throw new HttpError(400, 'Feedback must be between 1 and 1,000 characters.');
+    }
+    return json(res, 200, { answered: asks.answer(parts[1], allow === true, feedback?.trim()) });
   }
   if (parts[0] === 'quote' && parts.length === 1 && req.method === 'POST') {
     const body = /** @type {{ verb?: unknown, args?: unknown, via?: unknown, model?: unknown }} */ (await readJson(req));

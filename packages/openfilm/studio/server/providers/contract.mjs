@@ -52,12 +52,13 @@
 
 /**
  * What spending needs the person's go-ahead for: a video clip before it is made (the provider, the model's name, how
- * long, what it shows), whoever makes it. It carries no amounts: what an account has left is on the provider's own page.
+ * long, at which resolution, what it shows), whoever makes it.
  * @typedef {{
  *   kind: 'video',
  *   provider: string,
  *   model?: string,
  *   seconds?: number,
+ *   resolution?: string,
  *   prompt?: string,
  * }} Spend
  */
@@ -125,6 +126,7 @@
  *   framedMaxSeconds?: number,
  *   referenceMaxSeconds?: number,
  *   sizes?: string[],
+ *   defaultResolution?: string,
  *   transparent?: boolean,
  *   formats?: string[],
  *   mask?: boolean,

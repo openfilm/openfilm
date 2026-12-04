@@ -1875,7 +1875,11 @@ export const es: Words = {
   /* what an agent's `openfilm get` asks before it spends (see SpendAsks) */
   asks: {
     videoTitle: 'Tu agente quiere crear un clip de video',
-    videoNote: 'El video es el tipo de medio más caro de crear.',
+    resolution: 'Resolución {resolution}',
+    modelDefault: 'según el modelo',
+    feedbackLabel: 'Cambios en los ajustes del video',
+    feedbackPlaceholder: 'Por ejemplo: «Ponlo a 720p y 5 segundos»',
+    feedbackSubmit: 'Pedir cambios',
     make: 'Crearlo',
     skip: 'Omitir',
     balanceTitle: '{provider}: saldo insuficiente',

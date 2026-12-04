@@ -340,7 +340,7 @@ async function withPicture(reference: Reference): Promise<Reference> {
 
 /* ── what an agent's command asks before it spends (Studio words it): the chat shows it above its composer ── */
 const asks = signal<HostAsk[]>([]);
-let answerAsk: (id: string, allow: boolean) => void = () => {};
+let answerAsk: (id: string, allow: boolean, feedback?: string) => void = () => {};
 
 /* ── Settings → Developer (kept by the app): Studio switches it, the chat shows each turn's log and changes by it ── */
 interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean; tray?: boolean }
@@ -693,7 +693,7 @@ const ready = hello.then((h) => {
   /* the chat's record of each project, in its .openfilm/chat and .openfilm/logs */
   chat: native.chat,
   skills: native.skills,
-  asks: { get: asks.get, onChange: asks.on, answer: (id: string, allow: boolean) => answerAsk(id, allow) },
+  asks: { get: asks.get, onChange: asks.on, answer: (id: string, allow: boolean, feedback?: string) => answerAsk(id, allow, feedback) },
   developer,
 };
 

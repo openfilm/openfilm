@@ -1901,7 +1901,11 @@ export const zhCN: Words = {
   /* what an agent's `openfilm get` asks before it spends (see SpendAsks) */
   asks: {
     videoTitle: '智能体想生成一段视频片段',
-    videoNote: '视频是最昂贵的一类媒体。',
+    resolution: '分辨率 {resolution}',
+    modelDefault: '由模型决定',
+    feedbackLabel: '要调整的视频参数',
+    feedbackPlaceholder: '比如“改成 720p，只做 5 秒”',
+    feedbackSubmit: '提交修改意见',
     make: '生成',
     skip: '跳过',
     balanceTitle: '{provider}：余额不足',

@@ -291,7 +291,7 @@ export interface StudioHost {
    * the agent, above its composer, instead of Studio's own card: the agent's command waits for a question's answer. Studio calls `show` with every question waiting in the project shown (an
    * empty list when none is left), worded in the language shown; `answer` gives the person's answer.
    */
-  asks?: { show: (asks: HostAsk[], answer: (id: string, allow: boolean) => void) => void };
+  asks?: { show: (asks: HostAsk[], answer: (id: string, allow: boolean, feedback?: string) => void) => void };
   /**
    * The app's own updates, shown in Studio's top bar beside the projects button: a new version downloaded and ready,
    * and Restart to install it. `onChange` gives the state now and on every change (null: nothing to show), and returns
@@ -372,7 +372,10 @@ export interface StudioHost {
 }
 
 /** A question about spending, worded for the person (see `asks`). */
-export interface HostAsk { id: string; title: string; body: string | null; allowLabel: string; denyLabel: string }
+export interface HostAsk {
+  id: string; title: string; body: string | null; allowLabel: string; denyLabel: string;
+  feedback?: { label: string; placeholder: string; submitLabel: string };
+}
 
 /**
  * Where the app's update is: `off` (this build never updates) · idle · checking · current · available · downloading

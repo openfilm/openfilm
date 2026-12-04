@@ -62,6 +62,7 @@ const REFS = /** @type {Record<string, number>} */ ({
 /** The models that make fewer sizes than 1K, 2K and 4K. */
 const SIZES = /** @type {Record<string, string[]>} */ ({ 'bytedance-seed/seedream-5-0-pro': ['1k', '2k'] });
 const HEYGEN = 'heygen/heygen-video-1';
+const RESOLUTION = '720p';
 const HEYGEN_INLINE_IMAGE_MAX_BYTES = 5_000_000;
 const SEEDANCE_20_REFERENCES = /** @type {const} */ ({ refs: 9, voice: 3, voiceNeedsVisual: true, clip: 'reference', clips: 3 });
 const WAN_30_REFERENCES = /** @type {const} */ ({ refs: 10, voice: 5, clip: 'reference', clips: 5, clipMinSeconds: 1, clipMaxSeconds: 15, maxClipSeconds: 15 });
@@ -110,11 +111,11 @@ export function videoModelSpec(/** @type {string} */ id, canLink = false) {
     refs: v.refs, frames: v.frames ?? true,
     ...(acceptsMedia && v.voice ? { voice: v.voice } : {}), ...(acceptsMedia && v.clip ? { clip: v.clips ?? 1 } : {}),
     ...(v.framed ? { framedMaxSeconds: v.framed } : {}),
-    ...(v.sizes ? { sizes: v.sizes } : {}), ...(v.referenceMaxSeconds ? { referenceMaxSeconds: v.referenceMaxSeconds } : {}),
+    ...(v.sizes ? { sizes: v.sizes, defaultResolution: v.resolution ?? RESOLUTION } : {}),
+    ...(v.referenceMaxSeconds ? { referenceMaxSeconds: v.referenceMaxSeconds } : {}),
     ...(acceptsMedia && v.voiceNeedsVisual ? { voiceNeedsVisual: true } : {}),
   });
 }
-const RESOLUTION = '720p';
 /** Each size's lines of picture, to find the nearest a model makes. */
 const LINES = /** @type {Record<string, number>} */ ({ '360p': 360, '480p': 480, '720p': 720, '768p': 768, '1080p': 1080, '2K': 1440, '4K': 2160 });
 
