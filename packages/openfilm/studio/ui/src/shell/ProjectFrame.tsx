@@ -68,11 +68,10 @@ function takeCommands(projectId: string, handle: (command: StudioCommand) => voi
 export function useProjectFrame(projectId: string, front = true) {
   const t = useT();
   const toast = useToast();
-  const frontRef = React.useRef(front);
-  frontRef.current = front;
+  const navigation = React.useRef({ front, projectsOpen: false });
 
   /* ── the project and its files, as the folder has them (shell/project-read) ── */
-  const read = useProjectRead(projectId, frontRef);
+  const read = useProjectRead(projectId, navigation);
   const { loaded, setLoaded, filesTick, rawListing, setRawListing } = read;
   const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>>(new Map());
 
@@ -350,6 +349,7 @@ export function useProjectFrame(projectId: string, front = true) {
 
   /* ── the page's own windows (the projects, Settings, the desktop app's dialog), and the project's name (shell/top-bar) ── */
   const windows = usePageWindows(loaded, front);
+  navigation.current = { front, projectsOpen: windows.projectsOpen };
 
   /* ── links (lib/links): the workbench that shows the link's file (studio/hub workbenchOpens: what each said it shows,
      `provide`'s `opens`) is shown, unless it is, and told to show it (`show`, kept until it is in the page); a file no
@@ -535,7 +535,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
       {failure ? (
         <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-3 bg-[var(--bg-app)] text-[13px] text-[var(--text-muted)]">
           <p>{failure}</p>
-          <button type="button" onClick={leaveProject} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
+          <button type="button" onClick={() => leaveProject('/projects')} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
         </div>
       ) : null}
       {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" /> : null}

@@ -226,6 +226,21 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await field.press('Escape');
     await tabs.getByRole('tab', { name: 'Renamed in place', exact: true }).waitFor();
 
+    // In browser Studio the library can sit over the very project being deleted.
+    const web = await browser.newPage({ locale: 'en-US' });
+    await web.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+    await web.locator('[data-project-title-arrow]').click();
+    await web.getByRole('button', { name: 'All projects…' }).click();
+    await web.getByRole('option', { name: 'Renamed in place', exact: true }).click({ button: 'right' });
+    await web.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await web.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await web.waitForURL(url => url.pathname === '/projects', { timeout: 8000 });
+    const survivor = web.getByRole('option', { name: 'Recent only', exact: true });
+    await survivor.waitFor();
+    assert.equal(await web.getByRole('option', { name: 'Renamed in place', exact: true }).count(), 0);
+    await survivor.dblclick();
+    await web.waitForURL(url => url.pathname.startsWith('/projects/'));
+
   } finally {
     await browser?.close();
     await studio?.close();

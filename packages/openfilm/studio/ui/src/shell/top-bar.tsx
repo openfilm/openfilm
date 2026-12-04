@@ -533,7 +533,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
         onOpen={(id) => {
           if (!studioHost?.tabs || host) setProjectsOpen(false);
           if (id !== projectId) openProject(id);
-        }} onCurrentRemoved={leaveProject} onClose={() => setProjectsOpen(false)} />
+        }} onCurrentRemoved={() => leaveProject('/projects')} onClose={() => setProjectsOpen(false)} />
   );
   return (
     <>
