@@ -589,9 +589,18 @@ test('deleting the current project in Projects shows the remaining films without
     const card = id => `[data-browser-item="project:${id}"]`;
     await current.page.locator(card(current.id)).click({ button: 'right' });
     await current.page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-    await current.page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
-
-    await until(async () => (await home.evaluate(() => window.openfilmNative.tabs.list())).tabs.length === 1);
+    // A slow delete response leaves the project event stream as the first notice the desktop receives.
+    const releaseDelete = Promise.withResolvers();
+    await current.page.route(`**/api/projects/${current.id}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      const response = await route.fetch();
+      await releaseDelete.promise;
+      if (!current.page.isClosed()) await route.fulfill({ response });
+    });
+    try {
+      await current.page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+      await until(async () => (await home.evaluate(() => window.openfilmNative.tabs.list())).tabs.length === 1);
+    } finally { releaseDelete.resolve(); }
     const tabs = await home.evaluate(async () => (await window.openfilmNative.tabs.list()).tabs);
     assert.deepEqual(tabs.map(tab => [tab.projectId, tab.active]), [[other.id, false]]);
     await home.locator(card(other.id)).waitFor();

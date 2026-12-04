@@ -348,7 +348,7 @@ export interface StudioHost {
     /** a project's tab: shown, opened when it is not */
     open: (projectId: string) => void;
     move: (id: string, index: number) => void;
-    report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean }) => void;
+    report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean; toProjects?: boolean }) => void;
     /** projects this page deleted: their tabs close together, none of them to be opened again */
     gone?: (projectIds: string[]) => Promise<unknown>;
     /** another tab's title, its project renamed from this page's tabs (its page may be gone, and cannot say it) */

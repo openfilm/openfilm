@@ -148,5 +148,5 @@ export async function showProjectHere(projectId: string): Promise<void> {
 /** Leave a deleted project. In a browser the Projects list has its own address, while / resumes the last project. */
 export function leaveProject(to: '/' | '/projects' = '/'): void {
   const tabs = studioHost?.tabs ?? null;
-  if (tabs) tabs.report({ gone: true }); else go(to, true);
+  if (tabs) tabs.report({ gone: true, toProjects: to === '/projects' }); else go(to, true);
 }
