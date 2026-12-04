@@ -452,12 +452,20 @@ function closeGoneTabs() {
   goneProjects.clear();
   goneToProjects = false;
   if (!tabs || !win || !ids.length) return;
+  const previous = tabs.activeId();
   const { closed, front } = tabs.closeProjects(ids, { toProjects });
   if (!closed.length) return;
   for (const id of closed) presentation().retire(id);
   for (const projectId of ids) { browser?.closeProject(projectId); browserDoor?.forget(projectId); }
   if (front) showTab(front.id);
-  else { showPage(HOME); tellTabs(); }
+  else {
+    void showPage(HOME).then(shown => {
+      if (shown && toProjects && previous && closed.includes(previous) && pagePresentation?.wantedId() === HOME) {
+        views.get(HOME)?.webContents.send('desktop:tabs:pick');
+      }
+    });
+    tellTabs();
+  }
 }
 
 /**
