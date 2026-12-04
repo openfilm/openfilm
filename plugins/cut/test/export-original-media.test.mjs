@@ -41,7 +41,7 @@ test('editing-project exports keep effects automatically and remember whether to
     await page.locator('[data-block-id]').first().waitFor({ state: 'visible' });
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     const open = async () => { await page.getByRole('button', { name: 'Export', exact: true }).click(); await dialog.waitFor({ state: 'visible' }); };
-    for (const [app, format] of [['Premiere Pro', 'xml'], ['DaVinci Resolve', 'xml'], ['Final Cut Pro', 'fcpxml'], ['CapCut', 'capcut']]) {
+    for (const [app, format] of [['Premiere Pro', 'xml'], ['DaVinci Resolve', 'xml'], ['Final Cut Pro', 'fcpxml'], ['OpenTimelineIO', 'otio'], ['CapCut', 'capcut']]) {
       await open();
       await dialog.getByRole('button', { name: app, exact: true }).click();
       assert.equal(await dialog.getByRole('button', { name: /Keep original media|Keep effects automatically|Keep rendered effects/ }).count(), 0);

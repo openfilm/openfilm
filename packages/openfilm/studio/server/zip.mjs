@@ -23,7 +23,7 @@ const PIECE = 4 << 20;
  * (a TrueType font comes to two thirds or less; WOFF2, PNG, JPEG, MP4 and the like are compressed already and gain
  * nothing for the time it takes).
  */
-const DEFLATED = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.json', '.jsonl', '.map', '.svg', '.xml', '.rels', '.fcpxml',
+const DEFLATED = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.json', '.jsonl', '.map', '.svg', '.xml', '.rels', '.fcpxml', '.otio',
   '.txt', '.md', '.csv', '.tsv', '.log', '.yml', '.yaml', '.toml', '.srt', '.vtt', '.ass', '.ssa', '.lrc', '.cube', '.3dl', '.edl',
   '.glsl', '.frag', '.vert', '.wgsl', '.py', '.sh', '.obj', '.gltf', '.ttf', '.otf']);
 /** A larger file is stored: deflating holds the whole of it in memory. */
