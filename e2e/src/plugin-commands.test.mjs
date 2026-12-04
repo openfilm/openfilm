@@ -149,9 +149,11 @@ test('the Windows wait listener consumes only the first SIGINT', { skip: process
 test('a plugin command waits for its inherited streams to close and keeps the plugin exit status', async () => {
   const { root, where } = places();
   const marker = join(root, 'streams-closed');
-  const descendant = `import { writeFileSync } from 'node:fs'; setTimeout(() => writeFileSync(${JSON.stringify(marker)}, 'done'), 200);`;
+  const descendant = `import { writeFileSync } from 'node:fs'; setTimeout(() => writeFileSync(${JSON.stringify(marker)}, 'done'), 200); process.send('ready');`;
   plugin(join(where.mine, 'streams'), 'streams', 'run.mjs', {
-    'run.mjs': `import { spawn } from 'node:child_process';\nconst child = spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' });\nchild.once('spawn', () => process.exit(3));\n`,
+    // A Windows child must be detached to outlive its parent. Keep its inherited output pipes open either way.
+    // Wait for the actual program, rather than just CreateProcess, before testing the parent's close boundary.
+    'run.mjs': `import { spawn } from 'node:child_process';\nconst child = spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(descendant)}], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], detached: process.platform === 'win32', windowsHide: true });\nchild.once('message', () => process.exit(3));\nchild.once('error', (error) => { console.error(error); process.exit(4); });\n`,
   });
   try {
     assert.equal(await runPluginCommand(['streams'], 'openfilm', () => {}, { ...where, stdio: ['ignore', 'pipe', 'pipe'] }), 3);
