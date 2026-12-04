@@ -233,6 +233,14 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await web.getByRole('button', { name: 'All projects…' }).click();
     await web.getByRole('option', { name: 'Renamed in place', exact: true }).click({ button: 'right' });
     await web.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    // The gone event reaches the page while the delete response is still on its way.
+    const releaseDelete = Promise.withResolvers();
+    await web.route(`**/api/projects/${project.id}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      const response = await route.fetch();
+      await releaseDelete.promise;
+      await route.fulfill({ response });
+    });
     await web.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await web.waitForURL(url => url.pathname === '/projects', { timeout: 8000 });
     const survivor = web.getByRole('option', { name: 'Recent only', exact: true });
@@ -240,6 +248,10 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     assert.equal(await web.getByRole('option', { name: 'Renamed in place', exact: true }).count(), 0);
     await survivor.dblclick();
     await web.waitForURL(url => url.pathname.startsWith('/projects/'));
+    const deleted = web.waitForResponse(response => response.request().method() === 'DELETE');
+    releaseDelete.resolve();
+    await (await deleted).finished();
+    await web.locator('[data-project-title-name]').filter({ hasText: 'Recent only' }).waitFor({ timeout: 8000 });
 
   } finally {
     await browser?.close();

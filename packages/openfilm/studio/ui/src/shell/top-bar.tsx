@@ -24,6 +24,7 @@ import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { renameProjectError } from '@/lib/rename-error';
 import { leaveProject, openProject } from '@/lib/navigate';
+import { pageFront } from '@/lib/page-front';
 import { setSidePageHost, setSidePageShown, useSidePageHost } from '@/lib/side-page';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
@@ -533,7 +534,10 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
         onOpen={(id) => {
           if (!studioHost?.tabs || host) setProjectsOpen(false);
           if (id !== projectId) openProject(id);
-        }} onCurrentRemoved={() => leaveProject('/projects')} onClose={() => setProjectsOpen(false)} />
+        }} onCurrentRemoved={() => {
+          // The gone event may have returned to Projects before this delete request finished.
+          if (pageFront.get() === projectId) leaveProject('/projects');
+        }} onClose={() => setProjectsOpen(false)} />
   );
   return (
     <>
