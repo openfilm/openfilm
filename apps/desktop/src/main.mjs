@@ -434,20 +434,25 @@ async function closeTab(id) {
 /**
  * Projects gone (deleted, here or elsewhere; their folders gone): their tabs close without asking, all those told within
  * a moment together, so the front never lands on a tab about to close, and none can be opened again (tabs.mjs
- * `closeProjects`). Each page of such a project says so, and the page that deleted them says which.
+ * `closeProjects`). Each page of such a project says so, and the page that deleted them says which: deleted from the
+ * projects page (`toProjects`), the projects stay in front instead of the next project's tab (#570).
  */
 const goneProjects = new Set();
+let goneToProjects = false;
 let goneTimer = /** @type {NodeJS.Timeout | null} */ (null);
-function projectsGone(/** @type {string[]} */ projectIds) {
+function projectsGone(/** @type {string[]} */ projectIds, { toProjects = false } = {}) {
   for (const id of projectIds) if (typeof id === 'string' && id) goneProjects.add(id);
+  if (toProjects) goneToProjects = true;
   if (!goneTimer) goneTimer = setTimeout(closeGoneTabs, GONE_TOGETHER_MS);
 }
 function closeGoneTabs() {
   goneTimer = null;
   const ids = [...goneProjects];
+  const toProjects = goneToProjects;
   goneProjects.clear();
+  goneToProjects = false;
   if (!tabs || !win || !ids.length) return;
-  const { closed, front } = tabs.closeProjects(ids);
+  const { closed, front } = tabs.closeProjects(ids, { toProjects });
   if (!closed.length) return;
   for (const id of closed) presentation().retire(id);
   for (const projectId of ids) { browser?.closeProject(projectId); browserDoor?.forget(projectId); }
@@ -1113,9 +1118,9 @@ async function start() {
     tellTabs();
     return { ok: true };
   });
-  /* projects this page deleted: their tabs close together (projectsGone) */
+  /* projects this page deleted (on its projects page): their tabs close together, the projects staying in front (projectsGone) */
   tabHandle('desktop:tabs:gone', (_self, { projectIds }) => {
-    if (Array.isArray(projectIds)) projectsGone(projectIds.filter((id) => typeof id === 'string'));
+    if (Array.isArray(projectIds)) projectsGone(projectIds.filter((id) => typeof id === 'string'), { toProjects: true });
     return { ok: true };
   });
   /* another tab's project renamed from this page's tabs: its title, also while that tab has no page to say it */
