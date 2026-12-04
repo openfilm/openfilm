@@ -584,8 +584,8 @@ test('deleting the current project in Projects shows the remaining films without
     };
     const other = await open('Surviving film');
     const current = await open('Deleted film');
-    const sidebar = await openSidebar(current.page);
-    await sidebar.locator('[data-navigation-page="projects"]').click();
+    await current.page.locator('[data-project-sidebar-trigger]').first().click();
+    await current.page.locator('[data-navigation-page="projects"]').click();
     const card = id => `[data-browser-item="project:${id}"]`;
     await current.page.locator(card(current.id)).click({ button: 'right' });
     await current.page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
