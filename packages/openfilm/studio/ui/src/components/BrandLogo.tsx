@@ -1,4 +1,5 @@
 import React from 'react';
+import { studioHost } from '../lib/host';
 
 /*
  * The mark: a playhead over two clips, forming an F, in the surrounding text's color. The clips are cut away around
@@ -9,6 +10,17 @@ const PLAYHEAD = 'M17 12H37Q40 12 40 15V27Q40 29 38.5 30.5L31 37V88Q31 92 27 92Q
 
 export function BrandLogo({ size = 18 }: { size?: number }) {
   const gap = `openfilm-gap-${React.useId().replace(/:/g, '')}`;
+  if (studioHost?.logoUrl) {
+    return (
+      <img
+        src={studioHost.logoUrl}
+        alt={studioHost.name ?? 'OpenFilm'}
+        width={size}
+        height={size}
+        className="block shrink-0 object-contain"
+      />
+    );
+  }
   return (
     <svg width={size} height={size} viewBox={VIEWBOX} fill="currentColor" className="block shrink-0" role="img" aria-label="OpenFilm">
       <mask id={gap} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
