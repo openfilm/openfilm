@@ -104,6 +104,8 @@ export interface StudioHost {
   browser?: { address: (text: string) => string | null; open: (url: string) => Promise<string | null> };
   /** the app's name, for the person */
   name?: string;
+  /** The address of the app's mark, resolved from the Studio page. */
+  logoUrl?: string;
   /** A successful rename, here or in another page: the chat keeps its identity but uses the new name and folder. */
   projectChanged?: (project: HostProject) => void;
   /** The workspace the app's conversation is looking at, with the editors available in this project. */
