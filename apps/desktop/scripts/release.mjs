@@ -1,7 +1,9 @@
 /**
  * Build the app people install: `pnpm --filter @openfilm/desktop release` (`--arch=x64` for Intel Macs, default this
- * Mac's; `--unsigned` for a local try; `--platform=win --arch=x64|arm64` for the Windows installer, built here too;
- * `--official` for the project's own build; `--preview` for "OpenFilm Preview", an app of its own to try a build in).
+ * machine's; `--unsigned` for a local try; `--platform=win --arch=x64|arm64` for the Windows installer;
+ * `--platform=linux --arch=x64 [--target=deb,AppImage]` for Linux `.deb` and `.AppImage` packages, default on
+ * Linux; `--official` for the project's own build; `--preview` for "OpenFilm Preview", an app of its own to try a
+ * build in).
  *
  * Which build it is comes from the `openfilm` package's product files: a build of this source uses product.json,
  * empty in the repository (no update feed: the app never looks for updates); `--official` uses product.official.json
@@ -56,15 +58,24 @@ const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const protocol = dirname(require.resolve('openfilm/package.json'));
 const asked = process.argv.find((a) => a.startsWith('--arch='))?.slice('--arch='.length);
 const arch = asked === 'x64' || asked === 'arm64' ? asked : process.arch === 'arm64' ? 'arm64' : 'x64';
-const win = process.argv.includes('--platform=win');
-const work = join(desktop, '.release', win ? `win-${arch}` : arch);
+const askedPlatform = process.argv.find((a) => a.startsWith('--platform='))?.slice('--platform='.length);
+const targetPlatform = askedPlatform === 'win' || askedPlatform === 'linux' || askedPlatform === 'mac'
+  ? askedPlatform
+  : process.platform === 'linux' ? 'linux' : process.platform === 'win32' ? 'win' : 'mac';
+const win = targetPlatform === 'win';
+const linux = targetPlatform === 'linux';
+const mac = targetPlatform === 'mac';
+if (linux && arch !== 'x64') throw new Error(`Linux release builds only support --arch=x64 (got ${arch}).`);
+const askedTargets = process.argv.filter((a) => a.startsWith('--target=')).flatMap((a) => a.slice('--target='.length).split(',')).filter(Boolean);
+const linuxTargets = askedTargets.length ? askedTargets : ['deb', 'AppImage'];
+const work = join(desktop, '.release', mac ? arch : `${targetPlatform}-${arch}`);
 const stage = join(work, 'app');
 const out = join(work, 'out');
 /* the Developer ID ("Name (TEAMID)") and its team, from the environment (the release pipeline's secrets) */
 const IDENTITY = process.env.OPENFILM_SIGN_IDENTITY?.trim() || '';
 const TEAM_ID = process.env.APPLE_TEAM_ID?.trim() || '';
-const unsigned = process.argv.includes('--unsigned') || (!win && (!IDENTITY || !TEAM_ID));
-if (unsigned && !win && !process.argv.includes('--unsigned')) {
+const unsigned = process.argv.includes('--unsigned') || !mac || (!IDENTITY || !TEAM_ID);
+if (mac && unsigned && !process.argv.includes('--unsigned')) {
   console.warn('OPENFILM_SIGN_IDENTITY and APPLE_TEAM_ID are not set: building an unsigned app (not notarized). Official builds are signed by the release pipeline.');
 }
 
@@ -75,11 +86,12 @@ const official = process.argv.includes('--official');
 const preview = process.argv.includes('--preview');
 if (preview && official) throw new Error('--preview is never the official build');
 const NAME = preview ? 'OpenFilm Preview' : 'OpenFilm';
+const executableName = preview ? 'openfilm-preview' : 'openfilm';
 const productFile = join(protocol, official ? 'product.official.json' : 'product.json');
 const product = JSON.parse(readFileSync(productFile, 'utf8'));
 const updates = typeof product.desktop?.updates === 'string' ? product.desktop.updates.trim().replace(/\/+$/, '') : '';
 /** Where the packaged app looks for updates (the release's files are uploaded there), or null: it never looks. */
-export const FEED = updates ? `${updates}/${win ? 'win' : 'mac'}/${arch}` : null;
+export const FEED = updates ? `${updates}/${targetPlatform}/${arch}` : null;
 const NOTARY_PROFILE = process.env.OPENFILM_NOTARY_PROFILE || 'openfilm-notary';
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -96,6 +108,7 @@ rmSync(work, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
 cpSync(join(desktop, 'shell/dist'), join(stage, 'shell/dist'), { recursive: true });
+if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png'));
 const pack = (dir) => execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', work, '--silent'], { cwd: dir, encoding: 'utf8' }).trim().split('\n').pop();
 /* the plugins that come with OpenFilm go in the package's own folder while it is packed (the release packs with
    --ignore-scripts, so the package's prepack does not), then away again */
@@ -108,9 +121,11 @@ const lockedTree = JSON.parse(execFileSync('pnpm', ['list', '--prod', '--depth',
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify({
   name: 'openfilm-desktop',
   productName: NAME,
+  ...(linux ? { desktopName: `${executableName}.desktop` } : {}),
   ...(preview ? { openfilmFlavor: 'preview' } : {}),
   version: pkg.version,
   description: pkg.description,
+  homepage: 'https://openfilm.dev',
   author: 'OpenFilm',
   license: 'UNLICENSED',
   private: true,
@@ -131,39 +146,78 @@ cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
 /* 2b. ffmpeg, the headless browser and Node, for the platform and chip built for */
 const runtime = join(work, 'runtime');
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
-const platform = win ? 'win32' : 'darwin';
+const platform = win ? 'win32' : linux ? 'linux' : 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
 else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
+const playwrightPlatform = win
+  ? 'win64'
+  : linux
+    ? 'ubuntu22.04-x64'
+    : arch === 'arm64' ? 'mac15-arm64' : 'mac15';
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
-  env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: win ? 'win64' : arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
+  env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: playwrightPlatform },
 });
 const node = await fetchNode(join(runtime, 'node'), { platform, arch });
-if (!win && !nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
+if (mac && !nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
 /* what that Node runs, which it reads only outside the archive */
 const unpacked = nodeProgramFiles(stage, NODE_ENTRIES);
 
 /* 3. the app */
+const linuxIcons = linux ? extractLinuxIcons(join(desktop, 'build/icon.icns'), join(work, 'icons')) : null;
 const builder = require('electron-builder');
 const appId = preview ? 'dev.openfilm.desktop.preview' : 'dev.openfilm.desktop';
 const electronVersion = require('electron/package.json').version;
-const env = unsigned || win ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
+const env = unsigned || !mac ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
 Object.assign(process.env, env);
 await builder.build({
   projectDir: stage,
   publish: 'never',
-  ...(win ? { win: ['nsis'] } : { mac: ['dmg', 'zip'] }),
+  ...(win ? { win: ['nsis'] } : linux ? { linux: linuxTargets } : { mac: ['dmg', 'zip'] }),
   [arch]: true,
   config: {
     /* a Mac app: its system connections encrypted but to this computer, after electron-builder opened them to any
        (mac-info.mjs), then its Node signed apart (signNode); both before the app is signed */
-    afterPack: win ? async (context) => { await windowsResources(context); requireListedProgramFiles(context); } : (context) => {
-      strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
-      if (!unsigned) signNode(context);
-    },
+    afterPack: win
+      ? async (context) => { await windowsResources(context); requireListedProgramFiles(context); }
+      : mac
+        ? (context) => {
+          strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
+          if (!unsigned) signNode(context);
+        }
+        : undefined,
     /* unsigned on a Mac: signed ad hoc, whole, before the .dmg and .zip are made. Electron's fuses are written into
        its framework after the linker signed it, and an Apple chip kills a program whose pages no longer match its
        signature ("Code Signature Invalid") the moment it starts */
-    afterSign: !win && unsigned ? (context) => adHocSign(context) : undefined,
+    afterSign: mac && unsigned ? (context) => adHocSign(context) : undefined,
+    ...(linux ? { executableName, toolsets: { appimage: '1.0.3' } } : {}),
+    linux: {
+      icon: linuxIcons ?? join(desktop, 'build/icon.png'),
+      category: 'AudioVideo',
+      maintainer: 'OpenFilm <support@openfilm.dev>',
+      vendor: 'OpenFilm',
+      synopsis: pkg.description,
+      syncDesktopName: true,
+    },
+    deb: {
+      packageName: executableName,
+      packageCategory: 'video',
+      /* t64 alternatives keep the package installable across Ubuntu 22.04 and Ubuntu 24.04–26.04 / Debian 13+ */
+      depends: [
+        'libgtk-3-0t64 | libgtk-3-0',
+        'libnotify4',
+        'libnss3',
+        'libxss1',
+        'libxtst6',
+        'xdg-utils',
+        'libatspi2.0-0t64 | libatspi2.0-0',
+        'libuuid1',
+        'libsecret-1-0',
+      ],
+      artifactName: `${executableName}_\${version}_\${arch}.\${ext}`,
+    },
+    appImage: {
+      artifactName: `${NAME.replace(' ', '-')}-\${version}-\${arch}.\${ext}`,
+    },
     win: {
       icon: join(desktop, 'build/icon.ico'),
       /* resedit writes the icon and version (afterPack); rcedit would need wine on this Mac */
@@ -195,7 +249,7 @@ await builder.build({
     /* what the app's own Node runs (2b): the CLI the agents run, the agents' adapters, OpenFilm's own agent, what Studio
        starts, and every package they need. The rest (the main process's own code, the updater) stays in the archive */
     asarUnpack: unpackPatterns(unpacked),
-    files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*'],
+    files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...(linux ? ['build/icon.png'] : [])],
     /* ffmpeg, the headless browser and Node (2b), as files of their own beside the archive: they run as programs */
     extraResources: [{ from: runtime, to: 'runtime' }],
     directories: { output: out, buildResources: join(desktop, 'build') },
@@ -205,7 +259,8 @@ await builder.build({
       enableCookieEncryption: true,
       enableNodeOptionsEnvironmentVariable: false,
       enableNodeCliInspectArguments: false,
-      enableEmbeddedAsarIntegrityValidation: true,
+      /* Electron embeds ASAR integrity hashes on macOS and Windows only; Linux does not embed one in its ELF binary */
+      enableEmbeddedAsarIntegrityValidation: !linux,
       onlyLoadAppFromAsar: true,
     },
     /* one feed folder for both channels: the app reads latest(-mac).yml, or beta(-mac).yml when Beta Updates is on
@@ -233,12 +288,12 @@ await builder.build({
   },
 });
 
-if (!unsigned && !win) {
+if (mac && !unsigned) {
   /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
   checkedNode(join(app, 'Contents/Resources/runtime/node/node'));
 }
-if (!unsigned && !win && FEED) {
+if (mac && !unsigned && FEED) {
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
   run('/usr/bin/xcrun', ['stapler', 'validate', app]);
@@ -256,9 +311,10 @@ if (!unsigned && !win && FEED) {
   writeFileSync(feed, readFileSync(feed, 'utf8').replace(new RegExp(`(- url: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n\\s+sha512: )\\S+(\\n\\s+size: )\\d+`), `$1${sha512}$2${bytes.length}`));
   if (!readFileSync(feed, 'utf8').includes(sha512)) throw new Error('the feed does not list the signed .dmg');
 }
-console.log(`\n${readdirSync(out).filter((f) => /\.(dmg|zip|exe|yml)$/.test(f)).map((f) => join(out, f)).join('\n')}`);
+console.log(`\n${readdirSync(out).filter((f) => /\.(dmg|zip|exe|deb|AppImage)$|^(?:latest|beta).*\.yml$/.test(f)).map((f) => join(out, f)).join('\n')}`);
 console.log(`feed: ${FEED ?? 'none (a build of this source: it never looks for updates)'}`);
-if (FEED && !existsSync(join(out, win ? 'latest.yml' : 'latest-mac.yml'))) process.exitCode = 1;
+const feedFile = win ? 'latest.yml' : linux ? 'latest-linux.yml' : 'latest-mac.yml';
+if (FEED && (!linux || linuxTargets.includes('AppImage')) && !existsSync(join(out, feedFile))) process.exitCode = 1;
 
 /**
  * The app's Node, signed as OpenFilm's before electron-builder signs the rest (which leaves it be: mac.signIgnore),
@@ -320,4 +376,30 @@ async function windowsResources(context) {
   info.outputToResourceEntries(res.entries);
   res.outputResource(exe);
   writeFileSync(file, Buffer.from(exe.generate()));
+}
+
+/**
+ * Extract standard freedesktop hicolor PNG sizes (32–512 px; hicolor's index.theme stops at 512x512, so a lone
+ * 1024x1024 PNG is ignored by GNOME/GTK app launchers) from build/icon.icns into `dir`.
+ * @param {string} icnsFile @param {string} dir @returns {string}
+ */
+function extractLinuxIcons(icnsFile, dir) {
+  const bytes = readFileSync(icnsFile);
+  mkdirSync(dir, { recursive: true });
+  const sizes = new Map([['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic08', 256], ['ic09', 512]]);
+  let count = 0;
+  for (let at = 8; at + 8 <= bytes.length;) {
+    const type = bytes.toString('ascii', at, at + 4);
+    const len = bytes.readUInt32BE(at + 4);
+    if (len < 8 || at + len > bytes.length) break;
+    const size = sizes.get(type);
+    const payload = bytes.subarray(at + 8, at + len);
+    if (size && payload.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) {
+      writeFileSync(join(dir, `${size}x${size}.png`), payload);
+      count += 1;
+    }
+    at += len;
+  }
+  if (!count) throw new Error(`No standard PNG icons found in ${icnsFile}`);
+  return dir;
 }

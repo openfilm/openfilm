@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  childEnvironment, environmentCache, expandWindowsVars, lastPathSource, loginShellVariables, macProxy, mergePath,
-  nodeVersionDirs, noProxyList, parseRegQuery, parseScutilProxy, proxyVariables, registryVariables, regQuery,
+  childEnvironment, environmentCache, expandWindowsVars, lastPathSource, launcherEnvironment, loginShellVariables, macProxy, mergePath,
+  nodeVersionDirs, noProxyList, osEnvironment, parseRegQuery, parseScutilProxy, proxyVariables, registryVariables, regQuery,
   shellSubset, shellVariables, windowsFreshPath, windowsProxy, withSystemProxy,
 } from './environment.mjs';
 
@@ -289,5 +289,35 @@ test("Studio's Node takes the proxy it is given (it goes direct without NODE_USE
   } finally {
     proxy.close();
     here.close();
+  }
+});
+
+test('on Linux, osEnvironment keeps display, D-Bus and XDG session variables while stripping unrelated caller variables', () => {
+  const source = {
+    HOME: '/home/me/', DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-0', XAUTHORITY: '/run/user/1000/gdm/Xauthority',
+    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', XDG_RUNTIME_DIR: '/run/user/1000',
+    XDG_SESSION_TYPE: 'x11', XDG_CURRENT_DESKTOP: 'zorin:GNOME', CLAUDECODE: '1', ANTHROPIC_BASE_URL: 'https://x.test',
+  };
+  const linuxEnv = osEnvironment(source, { home: '/home/me/', shell: '/bin/bash', platform: 'linux' });
+  assert.equal(linuxEnv.DISPLAY, ':0');
+  assert.equal(linuxEnv.WAYLAND_DISPLAY, 'wayland-0');
+  assert.equal(linuxEnv.XAUTHORITY, '/run/user/1000/gdm/Xauthority');
+  assert.equal(linuxEnv.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/run/user/1000/bus');
+  assert.equal(linuxEnv.XDG_RUNTIME_DIR, '/run/user/1000');
+  assert.equal(linuxEnv.XDG_SESSION_TYPE, 'x11');
+  assert.equal(linuxEnv.XDG_CURRENT_DESKTOP, 'zorin:GNOME');
+  assert.equal(linuxEnv.CLAUDECODE, undefined);
+  assert.equal(linuxEnv.ANTHROPIC_BASE_URL, undefined);
+
+  const macEnv = osEnvironment(source, { home: '/home/me/', shell: '/bin/zsh', platform: 'darwin' });
+  assert.equal(macEnv.DISPLAY, undefined);
+  assert.equal(macEnv.DBUS_SESSION_BUS_ADDRESS, undefined);
+
+  if (process.platform === 'linux') {
+    const launched = launcherEnvironment({ ...source, ELECTRON_OZONE_PLATFORM_HINT: 'auto' }, '/usr/bin');
+    assert.equal(launched.DISPLAY, ':0');
+    assert.equal(launched.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/run/user/1000/bus');
+    assert.equal(launched.ELECTRON_OZONE_PLATFORM_HINT, 'auto');
+    assert.equal(launched.CLAUDECODE, undefined);
   }
 });

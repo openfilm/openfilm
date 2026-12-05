@@ -204,10 +204,22 @@ function focusWindow() {
   win.focus();
 }
 
+/** The window's client area size; on Linux fullscreen, guard against stale menu-bar height subtraction. */
+function contentDimensions() {
+  const viewBounds = win.contentView?.getBounds?.();
+  let { width, height } = viewBounds && viewBounds.width > 0 && viewBounds.height > 0 ? viewBounds : win.getContentBounds();
+  if (!mac && !windows && win.isFullScreen()) {
+    const full = win.getBounds();
+    width = Math.max(width, full.width);
+    height = Math.max(height, full.height);
+  }
+  return { width, height };
+}
+
 /** Each page fills the window (only the one in front shows). */
 function layout() {
-  if (!win) return;
-  const { width, height } = win.getContentBounds();
+  if (!win || win.isDestroyed()) return;
+  const { width, height } = contentDimensions();
   for (const v of views.values()) v.setBounds({ x: 0, y: 0, width, height });
 }
 
@@ -256,7 +268,7 @@ function makeView(tabId) {
   v.setVisible(false);
   views.set(tabId, v);
   win.contentView.addChildView(v);
-  const { width, height } = win.getContentBounds();
+  const { width, height } = contentDimensions();
   v.setBounds({ x: 0, y: 0, width, height });
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
   /* what went wrong with the page, for the log (logs/studio.log) */
@@ -316,13 +328,13 @@ function presentation() {
     prepare(id) {
       const v = makeView(id);
       const url = pageAddress(id === HOME ? null : tabs?.get(id));
-      // A covered Windows view can stop drawing. Load its document and let it paint after it is raised.
-      const ready = windows
-        ? preparePage(v.webContents, url, { waitForPaint: false })
-        : stage(id, v, () => preparePage(v.webContents, url, frameOptions(id)));
+      // A covered Aura view (Windows, Linux) can stop drawing. Load its document and let it paint after it is raised.
+      const ready = mac
+        ? stage(id, v, () => preparePage(v.webContents, url, frameOptions(id)))
+        : preparePage(v.webContents, url, { waitForPaint: false });
       return { view: v, ready };
     },
-    resume: windows ? undefined : (id, v) => stage(id, v, () => paintPage(v.webContents, frameOptions(id))),
+    resume: mac ? (id, v) => stage(id, v, () => paintPage(v.webContents, frameOptions(id))) : undefined,
     canKeep: v => !unresponsivePages.has(v) && !v.webContents.isDestroyed() && !v.webContents.isCrashed(),
     present(id, v) {
       if (!win) return;
@@ -330,7 +342,7 @@ function presentation() {
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
       const front = () => Boolean(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() && pagePresentation?.currentId() === id;
       void keepPainted(v.webContents, { visible: front, log });
-      if (!windows) v.webContents.setBackgroundThrottling(true);
+      if (mac) v.webContents.setBackgroundThrottling(true);
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
       /* the pages now behind it are told: one waiting to be covered (its projects window opening another tab) is done */
@@ -886,17 +898,28 @@ async function start() {
     ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 11 } } : {}),
     /* Windows: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
     ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
+    ...(!mac && !windows ? { autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
   });
   if (state.maximized) win.maximize();
   launch.dismiss();
 
+  const syncLayout = () => {
+    layout();
+    if (!mac && !windows) {
+      setTimeout(layout, 50);
+      setTimeout(layout, 200);
+    }
+  };
   win.on('resize', layout);
+  win.contentView.on('bounds-changed', layout);
+  win.on('maximize', syncLayout);
+  win.on('unmaximize', syncLayout);
   /* the taskbar button a turn's notification set flashing (noticeTurn) stops once the window is in front */
   if (windows) win.on('focus', () => win?.flashFrame(false));
-  win.on('resized', saveState);
+  win.on('resized', () => { layout(); saveState(); });
   win.on('moved', saveState);
-  win.on('enter-full-screen', () => broadcast('desktop:full-screen', true));
-  win.on('leave-full-screen', () => broadcast('desktop:full-screen', false));
+  win.on('enter-full-screen', () => { syncLayout(); broadcast('desktop:full-screen', true); });
+  win.on('leave-full-screen', () => { syncLayout(); broadcast('desktop:full-screen', false); });
   cancelWindowClose = keepWindowOnClose(win, {
     mac, isQuitting: () => quitting, save: saveState,
     /* Windows: × puts it in the notification area once its mark is there (tray.mjs), else minimizes it while at work */
