@@ -9,9 +9,30 @@ import { createWatchers, fileStamps, watchFolder, watchTree } from '../../../pac
 import { watch as filmFollow } from '../../../plugins/film/watch.mjs';
 
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
-const until = async (ready) => {
-  for (const end = Date.now() + 4000; !ready() && Date.now() < end;) await settle(25);
-  assert.ok(ready(), 'the presence change was reported');
+const until = async (ready, said = 'the presence change was reported', ms = 4000) => {
+  for (const end = Date.now() + ms; !ready() && Date.now() < end;) await settle(25);
+  assert.ok(ready(), said);
+};
+/**
+ * Once the watch has started and told what the test's own setup did, `seen` is emptied for the events a test counts.
+ * Both come some time after the watch is asked for: macOS starts its native watch a moment later (a file written at once
+ * was never reported, 1 run in 10 here), and reports a folder made just before it started after that (some 10 ms later
+ * here; on a busy runner after the 600 ms waited before, which then counted it with the test's writes: "several files
+ * settle into one event", 2 !== 1). A file is written until one is reported: it was written once the watch was
+ * running, and everything before it is reported first. A file of its own each time, so none still to come is mistaken
+ * for one the test made. (A read of the files is kept out of the way, `scanMs`: one between such a write and its report
+ * would tell it twice.)
+ */
+const caughtUp = async (root, seen) => {
+  const told = (name) => seen.some((e) => e.type === 'files' && (!e.paths || e.paths.includes(name)));
+  for (let n = 0, end = Date.now() + 15000; ; n++) {
+    const name = `caught-up-${n}.txt`;
+    writeFileSync(join(root, name), '');
+    for (const wait = Date.now() + 500; !told(name) && Date.now() < wait;) await settle(25);
+    if (told(name)) break;
+    assert.ok(Date.now() < end, 'the watch reported a file written once it had started');
+  }
+  seen.length = 0;
 };
 
 test('a deleted film is said missing once, never gone, while its folder remains; no empty film is published', async () => {
@@ -19,10 +40,9 @@ test('a deleted film is said missing once, never gone, while its folder remains;
   writeFileSync(join(root, 'film.html'), 'original');
   mkdirSync(join(root, '.openfilm'));
   const seen = [];
-  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow] });
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow], scanMs: 600_000 });
   try {
-    await settle(600);
-    seen.length = 0;
+    await caughtUp(root, seen);
     rmSync(join(root, 'film.html'));
     await until(() => seen.some((e) => (e.type === 'followed' && e.missing)));
     writeFileSync(join(root, '.openfilm', 'cache'), 'cache written after deletion');
@@ -38,10 +58,9 @@ test('a film deleted and written again seconds later (an agent replacing it whol
   const root = mkdtempSync(join(tmpdir(), 'of-watch-film-back-'));
   writeFileSync(join(root, 'film.html'), 'original');
   const seen = [];
-  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow] });
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow], scanMs: 600_000 });
   try {
-    await settle(600);
-    seen.length = 0;
+    await caughtUp(root, seen);
     rmSync(join(root, 'film.html'));
     await until(() => seen.some((e) => (e.type === 'followed' && e.missing)));
     await settle(1500);
@@ -184,13 +203,13 @@ test('film.html changes come with their revision, other files as one files event
   writeFileSync(join(root, 'film.html'), '{"stage":{"w":1,"h":1},"tracks":[]}');
   mkdirSync(join(root, '.openfilm'));
   mkdirSync(join(root, 'assets'));
-  const watchers = createWatchers({ follows: () => [filmFollow] });
+  /* the native watcher's events alone: a read of the files that came between the writes and their report would tell
+     them too (that read is tested on its own above) */
+  const watchers = createWatchers({ follows: () => [filmFollow], scanMs: 600_000 });
   const seen = [];
   const stop = watchers.subscribe(root, (e) => seen.push(e));
   try {
-  /* macOS reports the folder's own creation a moment late: let it pass before the writes this test counts */
-  await settle(600);
-  seen.length = 0;
+  await caughtUp(root, seen);
 
   const text = '{"stage":{"w":2,"h":2},"tracks":[]}';
   writeFileSync(join(root, 'film.html'), text);
