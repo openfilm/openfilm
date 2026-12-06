@@ -20,7 +20,10 @@ const under = (at, key) => (at ? `${at}.${key}` : key);
 /** The schema a `$ref` names, `#/…` within the root. @param {Schema} root @param {string} ref @returns {Schema} */
 function resolveRef(root, ref) {
   if (!ref.startsWith('#/')) throw new Error(`a $ref outside the schema: ${ref}`);
-  return ref.slice(2).split('/').reduce((node, part) => node?.[part.replace(/~1/g, '/').replace(/~0/g, '~')], root) ?? {};
+  return ref.slice(2).split('/').reduce((node, part) => {
+    const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
+    return node && typeof node === 'object' && Object.hasOwn(node, key) ? node[key] : undefined;
+  }, root) ?? {};
 }
 
 /**
@@ -72,14 +75,14 @@ export function checkJson(value, schema, { root = schema, at = '' } = {}) {
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const object = /** @type {Record<string, unknown>} */ (value);
-    for (const key of Array.isArray(schema.required) ? schema.required : []) if (!(key in object)) say(`must have ${key}`);
+    for (const key of Array.isArray(schema.required) ? schema.required : []) if (!Object.hasOwn(object, key)) say(`must have ${key}`);
     if (Number.isInteger(schema.maxProperties) && Object.keys(object).length > schema.maxProperties) say(`must have at most ${schema.maxProperties}`);
     for (const [key, v] of Object.entries(object)) {
       if (schema.propertyNames) {
         const named = checkJson(key, schema.propertyNames, { root, at: under(at, key) });
         if (named.length) { out.push(`${under(at, key)}: is not a name it may have`); continue; }
       }
-      const own = schema.properties?.[key];
+      const own = schema.properties && Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
       if (own) out.push(...checkJson(v, own, { root, at: under(at, key) }));
       else if (schema.additionalProperties === false) out.push(`${under(at, key)}: is not one it may have`);
       else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') out.push(...checkJson(v, schema.additionalProperties, { root, at: under(at, key) }));
