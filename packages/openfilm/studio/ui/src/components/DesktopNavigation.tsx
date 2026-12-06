@@ -20,6 +20,7 @@ import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
+import { onProjectRenamed } from '@/lib/projects-page';
 import { renameProjectError } from '@/lib/rename-error';
 import { useCollapsedSidebarSections, useOpenProjects } from '@/lib/sidebar-state';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -258,6 +259,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [load, tabProjects, shownAgain]);
+  /* renamed here or anywhere else on this page (the projects, the open project's title) */
+  React.useEffect(() => onProjectRenamed(project => setProjects(list => list.map(item => (item.id === project.id ? project : item)))), []);
   /* kept as it is now (read, renamed, taken off), for the next time the app opens */
   React.useEffect(() => { try { localStorage.setItem(LIST_KEY, JSON.stringify(projects)); } catch { /* shown when read, then */ } }, [projects]);
   /* the tree scrolled as the other pages' are (SCROLL_KEY): told by the one in front, taken up by the others */
@@ -322,8 +325,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   };
   const rename = async (id: string, name: string) => {
     try {
-      const project = await onRename(id, name);
-      setProjects(list => list.map(item => (item.id === id ? project : item)));
+      await onRename(id, name);
     } catch (e) {
       /* why, as every other place that renames a project says it (an agent or an export at work, Windows holding the folder) */
       setError(renameProjectError(e, name, t));

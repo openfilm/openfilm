@@ -218,12 +218,23 @@ test(
       await page.keyboard.press('Control+a');
       assert.equal(await selected().count(), 7, 'select all includes folders and projects');
       await page.keyboard.press('Escape');
-      await item('Brand story').click();
+      await sidebarToggle.click();
+      const sidebar = page.locator('[data-project-sidebar]');
+      const sidebarName = (name) => sidebar.locator(`[data-navigation-project="${projects[1].id}"]`).getByText(name, { exact: true });
+      await sidebarName('Brand story').hover();
+      await sidebar.locator(`[data-project-more="${projects[1].id}"]`).click();
+      await page.getByRole('menuitem', { name: /^Rename\b/ }).click();
+      await sidebar.getByRole('textbox').fill('Brand story cut');
+      await page.keyboard.press('Enter');
+      await item('Brand story cut').waitFor();
+      await item('Brand story cut').click();
       await page.keyboard.press('F2');
-      const rename = item('Brand story').getByRole('textbox');
+      const rename = item('Brand story cut').getByRole('textbox');
       await rename.fill('Brand story final');
       await page.keyboard.press('Enter');
       await item('Brand story final').waitFor();
+      await sidebarName('Brand story final').waitFor();
+      await sidebarToggle.click();
       assert.deepEqual(
         await page.evaluate(() => window.openedProjects),
         [],
