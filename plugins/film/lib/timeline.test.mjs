@@ -1074,12 +1074,17 @@ test('a drag\'s moment is drawn at once with what is there: a page not open is l
     const [pass] = shut;
     /* a drag passes over a page not open: drawn at once, without it; what is under it shows, and with that picture
        in the frame the page before it goes */
-    const passed = await s.film.page.evaluate(async (t) => {
+    const passed = await s.film.page.evaluate(async ({ t, pass }) => {
+      /* the film's asks to draw again, counted from the drag on (a small page can open before the test could look
+         again: on the Mac runner one opened between two round trips, and an ask counted only from then never came):
+         those made once the page is open */
+      window.askedOpen = 0;
+      window.__filmEditor.redraw = () => { if (document.querySelectorAll('iframe')[pass].contentWindow?.film) window.askedOpen += 1; };
       const whole = window.__filmEditor.canScrub(t);
       const t0 = performance.now();
       const drawn = await window.__filmEditor.watch(t, null, { scrub: true });
       return { whole, drawn, quick: performance.now() - t0 < 100 };
-    }, pass + 0.5);
+    }, { t: pass + 0.5, pass });
     /* drawn, and said to be without a page: whoever asked may have the whole picture of the moment to show */
     assert.deepEqual(passed, { whole: false, drawn: 'partial', quick: true });
     let now = await state();
@@ -1087,13 +1092,11 @@ test('a drag\'s moment is drawn at once with what is there: a page not open is l
     /* the page begins to open at that frame, with no wait for the drag to slow: the film says to draw again once it
        is open, and the next frame has it */
     const opened = await s.film.page.evaluate(async (at) => {
-      let again = 0;
-      window.__filmEditor.redraw = () => { again += 1; };
       const clock = window.filmHost?.now ?? performance.now.bind(performance);
       const t0 = clock();
-      while (!again && clock() - t0 < 5000) await new Promise((r) => setTimeout(r, 20));
+      while (!window.askedOpen && clock() - t0 < 5000) await new Promise((r) => setTimeout(r, 20));
       await window.__filmEditor.watch(at + 0.5, null, { scrub: true });
-      return again;
+      return window.askedOpen;
     }, pass);
     assert.ok(opened >= 1, 'the film asks for the moment to be drawn again once the page is open');
     now = await state();
@@ -1484,15 +1487,16 @@ window.seen.push(look());await new Promise((r)=>setTimeout(r,150));window.seen.p
 
 /**
  * Play the film in its page as Studio's preview does (src/../studio/server/bridge.js): a frame each refresh, on the
- * film's frame grid, for `seconds`, from film second 0. Says how long each frame took to draw (ms).
+ * film's frame grid, for `seconds` (or until `frames` were drawn, if sooner), from film second 0. Says how long each
+ * frame took to draw (ms).
  */
-async function playFor(film, seconds, fps = 30) {
-  return film.page.evaluate(async ([seconds, fps]) => {
+async function playFor(film, seconds, fps = 30, frames = 0) {
+  return film.page.evaluate(async ([seconds, fps, frames]) => {
     const clock = window.filmHost?.now ?? performance.now.bind(performance);
     const t0 = clock();
     const took = [];
     let last = -1;
-    while (clock() - t0 < seconds * 1000) {
+    while (clock() - t0 < seconds * 1000 && (!frames || took.length < frames)) {
       await new Promise((r) => requestAnimationFrame(r));
       const now = (clock() - t0) / 1000;
       const t = Math.floor((now + 1 / 60) * fps + 1e-6) / fps;
@@ -1503,7 +1507,7 @@ async function playFor(film, seconds, fps = 30) {
       took.push(clock() - s);
     }
     return took;
-  }, [seconds, fps]);
+  }, [seconds, fps, frames]);
 }
 
 test('fast clips play, preroll and scrub at the correct source time even beyond the browser rate limit', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
@@ -1725,7 +1729,9 @@ window.film = {
       window.seeks = 0;
       v.addEventListener('seeking', () => { window.seeks += 1; });
     });
-    const took = await playFor(s.film, 2);
+    /* forty frames and more, however fast this machine draws them: the Mac runner drew 35 to 39 in the two seconds this
+       played for before (its animation frames slower, the video's first frames longer to come) */
+    const took = await playFor(s.film, 3.5, 30, 45);
     const playing = await s.film.page.evaluate(() => {
       const page = document.getElementById('page').contentWindow;
       const v = page.document.getElementById('v');

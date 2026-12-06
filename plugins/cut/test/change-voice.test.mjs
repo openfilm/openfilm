@@ -116,6 +116,6 @@ test('Change voice: a sound clip\'s and a video\'s own sound spoken in another v
     await studio?.close();
     await new Promise((done) => fake.close(done));
     for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
