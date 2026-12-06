@@ -76,9 +76,16 @@ export async function runPluginCommand(words, run, say = (line) => console.error
   if ('error' in found) { say(`${run} ${words[0]}: ${found.error}`); return found.status; }
   const script = ['.js', '.mjs', '.cjs'].includes(extname(found.file).toLowerCase());
   const env = { ...process.env, OPENFILM_PROJECT: found.project ?? '', OPENFILM_PLUGIN: found.plugin.folder, OPENFILM_RUN: run };
+  // A native Windows Ctrl+C reaches both the host and its plugin. Keep the
+  // host's console alive until the plugin has closed; a second Ctrl+C retains
+  // the default force-exit behavior. Never signal or clean another invocation.
+  const waitForPlugin = () => {};
+  if (process.platform === 'win32') process.once('SIGINT', waitForPlugin);
   return new Promise((done) => {
     const child = spawn(script ? process.execPath : found.file, script ? [found.file, ...found.rest] : found.rest, { stdio, cwd: where.cwd, env });
     child.on('error', (e) => { say(`${run} ${words[0]} ${found.command}: it could not be run: ${e.message}`); done(1); });
-    child.on('exit', (code, signal) => done(code ?? (signal ? 1 : 0)));
+    child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0)));
+  }).finally(() => {
+    if (process.platform === 'win32') process.removeListener('SIGINT', waitForPlugin);
   });
 }
