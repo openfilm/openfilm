@@ -403,7 +403,7 @@ export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'cop
 export interface HostAgentDiagnosis { found: string | null; program?: string; hint: 'chosen-missing' | 'wsl' | 'unusable' | 'none' | null; text: string }
 
 export interface HostAgentUpdate {
-  status: 'unchecked' | 'checking' | 'current' | 'available' | 'unknown' | 'managed' | 'queued' | 'updating' | 'error';
+  status: 'unchecked' | 'checking' | 'current' | 'available' | 'unknown' | 'unconfirmed' | 'managed' | 'queued' | 'updating' | 'error';
   version?: string | null;
   latestVersion?: string | null;
   checkedAt?: number;
