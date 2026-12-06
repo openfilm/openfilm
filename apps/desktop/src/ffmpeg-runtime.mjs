@@ -39,6 +39,12 @@ const BUILDS = Object.freeze({
     ffmpeg: { url: `${SHAKA}/ffmpeg-osx-x64`, sha256: '62c87854d851f202fc4a29bdda0fe7b6ebcddd37b863482ce1bdc81151b03fe4' },
     ffprobe: { url: `${SHAKA}/ffprobe-osx-x64`, sha256: 'd530823f480a3c7eb6334f18a00197d1e9f1070e86172b9aa89c4bf4022bd879' },
   },
+  'linux-x64': {
+    version: '8.1.2',
+    by: `the Shaka project's static build n8.1.2-1 (${SHAKA}), made by its scripts at https://github.com/shaka-project/static-ffmpeg-binaries`,
+    ffmpeg: { url: `${SHAKA}/ffmpeg-linux-x64`, sha256: '9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee' },
+    ffprobe: { url: `${SHAKA}/ffprobe-linux-x64`, sha256: '065d3c56926052a76e884c4e4b51b7d95248da9391ab7effdcca6b94ceab98cf' },
+  },
   'win32-x64': {
     version: '9.0.2',
     by: `gyan.dev's essentials build 9.0.2 (${GYAN})`,

@@ -85,6 +85,6 @@ test('preview fullscreen and tooltips follow the active keys, in a custom scheme
   } finally {
     await browser?.close(); await studio?.close();
     for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

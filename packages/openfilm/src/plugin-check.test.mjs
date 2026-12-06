@@ -53,6 +53,15 @@ test('a value checked by a schema: each thing wrong said where it is', () => {
   ]);
   assert.deepEqual(checkJson({}, schema), ['it: must have name']);
   assert.deepEqual(checkJson('x', schema), ['it: must be object, not string']);
+  /* Object.prototype keys must not satisfy required or bypass additionalProperties */
+  assert.deepEqual(checkJson({ name: 'ok', constructor: 1, toString: 'x' }, schema), [
+    'constructor: is not one it may have',
+    'toString: is not one it may have',
+  ]);
+  assert.deepEqual(checkJson({}, { type: 'object', required: ['toString', 'constructor'] }), [
+    'it: must have toString',
+    'it: must have constructor',
+  ]);
 });
 
 test('OpenFilm\'s own plugins are written as the standard says, as anyone\'s must be', () => {
@@ -78,10 +87,11 @@ test('what keeps one from being installed, and what is only left out of it', () 
     const dotted = put('dotted', { 'plugin.json': JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'my.plugin' }) });
     assert.match(checkPlugin(dotted).errors[0], /its name is not one a plugin may have/);
     /* a field it does not know, one written wrong, a skill named otherwise than its folder: left out, installed */
-    const odd = checkPlugin(plugin('odd', { later: 1, icon: 'Big Icon' }, { 'skills/odd/SKILL.md': '---\nname: Odd One\ndescription: x\n---\n' }));
+    const odd = checkPlugin(plugin('odd', { later: 1, constructor: 2, icon: 'Big Icon' }, { 'skills/odd/SKILL.md': '---\nname: Odd One\ndescription: x\n---\n' }));
     assert.deepEqual(odd.errors, []);
     assert.deepEqual(odd.warnings, [
       'extensions["dev.openfilm"].later: OpenFilm does not know it, and leaves it out',
+      'extensions["dev.openfilm"].constructor: OpenFilm does not know it, and leaves it out',
       'extensions["dev.openfilm"].icon: "Big Icon" is not written as it must be (left out)',
       'skills/odd/SKILL.md: its name is "Odd One", and is taken as "odd", its folder\'s',
     ]);

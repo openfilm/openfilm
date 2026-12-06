@@ -91,7 +91,7 @@ async function fixture(run) {
   } finally {
     await studio?.close(); await new Promise((done) => upstream ? upstream.close(done) : done());
     for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 

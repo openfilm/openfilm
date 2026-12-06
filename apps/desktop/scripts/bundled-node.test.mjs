@@ -30,7 +30,8 @@ test('a Node download that is not the one pinned is not kept', async () => {
     const fetch = async () => { asked += 1; return new Response('not node'); };
     await assert.rejects(fetchNode(join(dir, 'node'), { platform: 'darwin', arch: 'arm64', fetch }), /did not match its checksum/);
     assert.equal(asked, 3, 'tried again, then given up');
-    await assert.rejects(fetchNode(join(dir, 'node'), { platform: 'linux', arch: 'x64', fetch }), /no Node to bring for linux-x64/);
+    await assert.rejects(fetchNode(join(dir, 'node'), { platform: 'linux', arch: 'x64', fetch }), /did not match its checksum/);
+    await assert.rejects(fetchNode(join(dir, 'node'), { platform: 'freebsd', arch: 'x64', fetch }), /no Node to bring for freebsd-x64/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

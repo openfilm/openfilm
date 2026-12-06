@@ -137,6 +137,6 @@ test('with the app\'s chat, a ruler click moves the playhead and a ⌘-click (Ct
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

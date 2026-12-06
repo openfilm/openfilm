@@ -15,6 +15,16 @@ test('the Windows installer keeps the videos under node_modules', () => {
   assert.match(script, /nsis: \{[^}]*preCompressedFileExtensions: null/s);
 });
 
+test('Linux packaging configures deb, AppImage, desktop metadata, and disables unsupported ELF ASAR integrity', () => {
+  const script = readFileSync(new URL('./release.mjs', import.meta.url), 'utf8');
+  assert.match(script, /linuxTargets = .*?\['deb', 'AppImage'\]/);
+  assert.match(script, /toolsets: \{ appimage: '1\.0\.3' \}/);
+  assert.match(script, /linux: \{[^}]*syncDesktopName: true/s);
+  assert.match(script, /deb: \{[^}]*packageName: executableName[^}]*libgtk-3-0t64 \| libgtk-3-0/s);
+  assert.match(script, /appImage: \{[^}]*artifactName:/s);
+  assert.match(script, /enableEmbeddedAsarIntegrityValidation: !linux/);
+});
+
 test('a Windows update or uninstall removes the program and keeps everything else in its folder', {
   skip: process.platform !== 'win32', timeout: 480_000,
 }, async () => {

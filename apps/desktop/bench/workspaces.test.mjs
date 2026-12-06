@@ -556,6 +556,64 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
   }
 });
 
+test('deleting the current project in Projects shows the remaining films without opening one', { timeout: 90_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'of-desktop-project-deletion-'));
+  let app, browser;
+  try {
+    prepare(dir);
+    app = await launch({ dir, cdpPort: await port() });
+    await waitForCdp(app.cdp);
+    browser = await chromium.connectOverCDP(app.cdp);
+    const context = browser.contexts()[0];
+    await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
+    const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
+    const home = await pageAt('/');
+    // Home has already read the empty library. It must refresh when the deleted tab gives way to it.
+    await home.locator('[data-project-browser]').waitFor();
+    const open = async name => {
+      const response = await fetch(`${run.origin}/api/projects`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ name }),
+      });
+      assert.ok(response.ok);
+      const { project } = await response.json();
+      await home.evaluate(id => window.openfilmNative.tabs.open(id), project.id);
+      const page = await pageAt(`/projects/${project.id}`);
+      await page.locator(`[data-project-navigation-ready="${project.id}"]`).waitFor();
+      return { id: project.id, page };
+    };
+    const other = await open('Surviving film');
+    const current = await open('Deleted film');
+    await current.page.locator('[data-project-sidebar-trigger]').first().click();
+    await current.page.locator('[data-navigation-page="projects"]').click();
+    const card = id => `[data-browser-item="project:${id}"]`;
+    await current.page.locator(card(current.id)).click({ button: 'right' });
+    await current.page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    // A slow delete response leaves the project event stream as the first notice the desktop receives.
+    const releaseDelete = Promise.withResolvers();
+    await current.page.route(`**/api/projects/${current.id}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      const response = await route.fetch();
+      await releaseDelete.promise;
+      if (!current.page.isClosed()) await route.fulfill({ response });
+    });
+    try {
+      await current.page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+      await until(async () => (await home.evaluate(() => window.openfilmNative.tabs.list())).tabs.length === 1);
+    } finally { releaseDelete.resolve(); }
+    const tabs = await home.evaluate(async () => (await window.openfilmNative.tabs.list()).tabs);
+    assert.deepEqual(tabs.map(tab => [tab.projectId, tab.active]), [[other.id, false]]);
+    await home.locator(card(other.id)).waitFor();
+    assert.equal(await home.locator(card(current.id)).count(), 0);
+    await home.locator(card(other.id)).dblclick();
+    await until(async () => (await home.evaluate(() => window.openfilmNative.tabs.list())).tabs[0]?.active);
+  } finally {
+    await browser?.close();
+    if (app) await quit(app.child);
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
 test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { timeout: 120_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(),'of-desktop-workspace-'));
   let app, browser, page;

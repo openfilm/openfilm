@@ -204,10 +204,22 @@ function focusWindow() {
   win.focus();
 }
 
+/** The window's client area size; on Linux fullscreen, guard against stale menu-bar height subtraction. */
+function contentDimensions() {
+  const viewBounds = win.contentView?.getBounds?.();
+  let { width, height } = viewBounds && viewBounds.width > 0 && viewBounds.height > 0 ? viewBounds : win.getContentBounds();
+  if (!mac && !windows && win.isFullScreen()) {
+    const full = win.getBounds();
+    width = Math.max(width, full.width);
+    height = Math.max(height, full.height);
+  }
+  return { width, height };
+}
+
 /** Each page fills the window (only the one in front shows). */
 function layout() {
-  if (!win) return;
-  const { width, height } = win.getContentBounds();
+  if (!win || win.isDestroyed()) return;
+  const { width, height } = contentDimensions();
   for (const v of views.values()) v.setBounds({ x: 0, y: 0, width, height });
 }
 
@@ -256,7 +268,7 @@ function makeView(tabId) {
   v.setVisible(false);
   views.set(tabId, v);
   win.contentView.addChildView(v);
-  const { width, height } = win.getContentBounds();
+  const { width, height } = contentDimensions();
   v.setBounds({ x: 0, y: 0, width, height });
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
   /* what went wrong with the page, for the log (logs/studio.log) */
@@ -316,13 +328,13 @@ function presentation() {
     prepare(id) {
       const v = makeView(id);
       const url = pageAddress(id === HOME ? null : tabs?.get(id));
-      // A covered Windows view can stop drawing. Load its document and let it paint after it is raised.
-      const ready = windows
-        ? preparePage(v.webContents, url, { waitForPaint: false })
-        : stage(id, v, () => preparePage(v.webContents, url, frameOptions(id)));
+      // A covered Aura view (Windows, Linux) can stop drawing. Load its document and let it paint after it is raised.
+      const ready = mac
+        ? stage(id, v, () => preparePage(v.webContents, url, frameOptions(id)))
+        : preparePage(v.webContents, url, { waitForPaint: false });
       return { view: v, ready };
     },
-    resume: windows ? undefined : (id, v) => stage(id, v, () => paintPage(v.webContents, frameOptions(id))),
+    resume: mac ? (id, v) => stage(id, v, () => paintPage(v.webContents, frameOptions(id))) : undefined,
     canKeep: v => !unresponsivePages.has(v) && !v.webContents.isDestroyed() && !v.webContents.isCrashed(),
     present(id, v) {
       if (!win) return;
@@ -330,7 +342,7 @@ function presentation() {
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
       const front = () => Boolean(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() && pagePresentation?.currentId() === id;
       void keepPainted(v.webContents, { visible: front, log });
-      if (!windows) v.webContents.setBackgroundThrottling(true);
+      if (mac) v.webContents.setBackgroundThrottling(true);
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
       /* the pages now behind it are told: one waiting to be covered (its projects window opening another tab) is done */
@@ -437,27 +449,35 @@ async function closeTab(id) {
  * `closeProjects`). Each page of such a project says so, and the page that deleted them says which: deleted from the
  * projects page (`toProjects`), the projects stay in front instead of the next project's tab (#570).
  */
-const goneProjects = new Set();
-let goneToProjects = false;
+// Each id remembers whether its own page was showing Projects. Reports and delete responses may arrive in either order.
+const goneProjects = new Map();
 let goneTimer = /** @type {NodeJS.Timeout | null} */ (null);
-function projectsGone(/** @type {string[]} */ projectIds, { toProjects = false } = {}) {
-  for (const id of projectIds) if (typeof id === 'string' && id) goneProjects.add(id);
-  if (toProjects) goneToProjects = true;
+function projectsGone(/** @type {string[]} */ projectIds, /** @type {string | null} */ browsingProject = null) {
+  for (const id of projectIds) {
+    if (typeof id === 'string' && id) goneProjects.set(id, id === browsingProject || goneProjects.get(id) === true);
+  }
   if (!goneTimer) goneTimer = setTimeout(closeGoneTabs, GONE_TOGETHER_MS);
 }
 function closeGoneTabs() {
   goneTimer = null;
-  const ids = [...goneProjects];
-  const toProjects = goneToProjects;
+  const ids = [...goneProjects.keys()];
+  const previous = tabs?.activeId();
+  const toProjects = previous && goneProjects.get(tabs.get(previous)?.projectId) === true;
   goneProjects.clear();
-  goneToProjects = false;
   if (!tabs || !win || !ids.length) return;
-  const { closed, front } = tabs.closeProjects(ids, { toProjects });
+  const { closed, front } = tabs.closeProjects(ids, { toProjects: Boolean(toProjects) });
   if (!closed.length) return;
   for (const id of closed) presentation().retire(id);
   for (const projectId of ids) { browser?.closeProject(projectId); browserDoor?.forget(projectId); }
   if (front) showTab(front.id);
-  else { showPage(HOME); tellTabs(); }
+  else {
+    void showPage(HOME).then(shown => {
+      if (shown && toProjects && pagePresentation?.wantedId() === HOME) {
+        views.get(HOME)?.webContents.send('desktop:tabs:pick');
+      }
+    });
+    tellTabs();
+  }
 }
 
 /**
@@ -891,17 +911,28 @@ async function start() {
     ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 11 } } : {}),
     /* Windows: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
     ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
+    ...(!mac && !windows ? { autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
   });
   if (state.maximized) win.maximize();
   launch.dismiss();
 
+  const syncLayout = () => {
+    layout();
+    if (!mac && !windows) {
+      setTimeout(layout, 50);
+      setTimeout(layout, 200);
+    }
+  };
   win.on('resize', layout);
+  win.contentView.on('bounds-changed', layout);
+  win.on('maximize', syncLayout);
+  win.on('unmaximize', syncLayout);
   /* the taskbar button a turn's notification set flashing (noticeTurn) stops once the window is in front */
   if (windows) win.on('focus', () => win?.flashFrame(false));
-  win.on('resized', saveState);
+  win.on('resized', () => { layout(); saveState(); });
   win.on('moved', saveState);
-  win.on('enter-full-screen', () => broadcast('desktop:full-screen', true));
-  win.on('leave-full-screen', () => broadcast('desktop:full-screen', false));
+  win.on('enter-full-screen', () => { syncLayout(); broadcast('desktop:full-screen', true); });
+  win.on('leave-full-screen', () => { syncLayout(); broadcast('desktop:full-screen', false); });
   cancelWindowClose = keepWindowOnClose(win, {
     mac, isQuitting: () => quitting, save: saveState,
     /* Windows: × puts it in the notification area once its mark is there (tray.mjs), else minimizes it while at work */
@@ -1098,14 +1129,16 @@ async function start() {
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
   tabHandle('desktop:tabs:move', (_self, { id, index }) => { if (tabs?.move(String(id), Number(index))) tellTabs(); return { ok: true }; });
   /* what a page shows now: its project's title, an export's progress; or its project gone */
-  tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone }) => {
+  tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone, toProjects }) => {
     if (!tabs) return { ok: false };
     /* its project gone (deleted, in this page or another; its folder gone): its tab closes, without asking. Asked of
        Studio first: a tab closed stops its agent, and a project with a file gone is not gone (tabs.mjs projectGone) */
     if (gone === true) {
       const tab = tabs.get(self);
       if (tab) {
-        void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
+        void studioApi(ALL_PROJECTS).then(({ projects }) => {
+          if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId], toProjects === true ? tab.projectId : null);
+        }, () => {});
       }
       return { ok: true };
     }
@@ -1119,8 +1152,8 @@ async function start() {
     return { ok: true };
   });
   /* projects this page deleted (on its projects page): their tabs close together, the projects staying in front (projectsGone) */
-  tabHandle('desktop:tabs:gone', (_self, { projectIds }) => {
-    if (Array.isArray(projectIds)) projectsGone(projectIds.filter((id) => typeof id === 'string'), { toProjects: true });
+  tabHandle('desktop:tabs:gone', (self, { projectIds }) => {
+    if (Array.isArray(projectIds)) projectsGone(projectIds, tabs?.get(self)?.projectId);
     return { ok: true };
   });
   /* another tab's project renamed from this page's tabs: its title, also while that tab has no page to say it */

@@ -44,6 +44,8 @@ function harness() {
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
     linkIntoPart, referenceIntoPart, referenceOutOfPart,
+    /* the projects page's word that a project was renamed (lib/projects-page): no other list here to tell */
+    notifyProjectRenamed() {},
     addEventListener: (name, listener) => events.set(name, listener),
     flushSync: (fn) => fn(),
     fetch: (url, init) => new Promise((resolve) => {

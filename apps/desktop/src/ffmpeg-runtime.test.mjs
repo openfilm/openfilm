@@ -14,10 +14,12 @@ test('a build whose checksum is not the pinned one is not kept', async () => {
   const fetch = async () => answer(Buffer.from('not ffmpeg'));
   await assert.rejects(fetchFfmpeg(dir, { platform: 'darwin', arch: 'arm64', fetch }), /did not match its checksum/);
   assert.equal(ffmpegIn(dir, 'darwin'), false);
+  await assert.rejects(fetchFfmpeg(dir, { platform: 'linux', arch: 'x64', fetch }), /did not match its checksum/);
+  assert.equal(ffmpegIn(dir, 'linux'), false);
 });
 
 test('no build for a platform says so', async () => {
-  await assert.rejects(fetchFfmpeg(mkdtempSync(join(tmpdir(), 'of-ffmpeg-')), { platform: 'linux', arch: 'x64' }), /no ffmpeg to download for linux-x64/);
+  await assert.rejects(fetchFfmpeg(mkdtempSync(join(tmpdir(), 'of-ffmpeg-')), { platform: 'freebsd', arch: 'x64' }), /no ffmpeg to download for freebsd-x64/);
 });
 
 test('a download that fails is tried again, three times in all', async () => {
