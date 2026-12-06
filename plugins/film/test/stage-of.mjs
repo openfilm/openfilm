@@ -23,6 +23,13 @@ export async function stageOf(dir, query = '') {
   const browser = await launch();
   const close = async () => { await browser.close(); server.closeAllConnections?.(); server.close(); };
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  /* what went wrong as the film opened, told with a setup that fails: once on the Windows runner (CI 47639413638)
+     window.film did not come in 30 s, and nothing said why */
+  const trouble = [];
+  page.on('pageerror', (e) => trouble.push(`page error: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') trouble.push(`console: ${m.text()}`); });
+  page.on('requestfailed', (r) => trouble.push(`failed: ${r.url()} (${r.failure()?.errorText})`));
+  page.on('response', (r) => { if (r.status() >= 400) trouble.push(`${r.status()}: ${r.url()}`); });
   /* a setup that fails closes what it opened: a browser left open keeps the test file, and the run, from ending */
   try {
     await page.goto(`${origin}/film.html${query}`);
@@ -31,6 +38,7 @@ export async function stageOf(dir, query = '') {
     await page.evaluate(async () => { await window.film.ready; await window.film.frame(0.5); });
   } catch (e) {
     await close();
+    if (trouble.length && e instanceof Error) e.message += `\n${trouble.join('\n')}`;
     throw e;
   }
   let seq = 0;
