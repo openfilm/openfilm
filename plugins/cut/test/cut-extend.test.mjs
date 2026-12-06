@@ -109,6 +109,6 @@ test('a plugin that extends Cut adds a tab of the inspector and rows under the c
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

@@ -221,6 +221,6 @@ test('the clip under the pointer, and it alone, has a fade dot just inside each 
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

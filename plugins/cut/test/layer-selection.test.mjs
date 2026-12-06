@@ -116,7 +116,7 @@ async function withCard(name, run, { chat = false, again = false, mixed = false,
       if (value === undefined) delete process.env[n];
       else process.env[n] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 

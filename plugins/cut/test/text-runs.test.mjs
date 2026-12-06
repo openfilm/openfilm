@@ -133,6 +133,6 @@ test('two characters of a line picked in the Text box get their own size and col
     await browser?.close();
     await studio?.close?.();
     for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

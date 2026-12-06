@@ -118,6 +118,6 @@ test('Reselect part (重选时段): a clip plays another part of its file from i
     await browser?.close();
     await studio?.close();
     for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
