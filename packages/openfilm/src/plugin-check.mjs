@@ -46,7 +46,7 @@ function checkPart(part, where, openfilm, out) {
   if (!part || typeof part !== 'object' || Array.isArray(part)) { out.warnings.push(`${where}: is not an object, and is left out`); return; }
   const fields = /** @type {Record<string, unknown>} */ (part);
   const known = PLUGIN_STANDARD.properties ?? {};
-  for (const key of Object.keys(fields)) if (!(key in known)) out.warnings.push(`${where}.${key}: OpenFilm does not know it, and leaves it out`);
+  for (const key of Object.keys(fields)) if (!Object.hasOwn(known, key)) out.warnings.push(`${where}.${key}: OpenFilm does not know it, and leaves it out`);
   for (const line of checkJson(fields, PLUGIN_STANDARD)) {
     const said = `${where}.${line}`;
     /* what it may reach is held to as it says: said wrong, it cannot be (its network permission; the service it brings,
