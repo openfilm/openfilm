@@ -11,7 +11,7 @@ import { CLIPS_NOTE, SPEECH_NOTE, clipsNote, cueEscape, cuePlain, madeOfSpeech, 
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
 import { editProjectFilm, readProjectFilm } from './film.mjs';
-import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
+import { FILM_SUBTITLE_DEFAULT, filmSubtitlePieces, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
 
 export { subtitleStyleVtt };
 import { FileError, inside } from 'openfilm/kernel/server/files';
@@ -47,20 +47,11 @@ export function subtitlesVtt(cues, style, clips = null) {
 
 /**
  * A cue's line with each word's time before it, the line's own spaces and marks kept between them (`Comfortable,
- * right?`, not `Comfortable,right?`). The line is what the subtitle prints: a word heard that is not in it as it reads
- * (a filler, a false start: captions.mjs captionText) is passed over, and the words after it keep their times.
+ * right?`, not `Comfortable,right?`).
  * @param {string} line @param {readonly { text: string, startMs: number }[]} words
  */
 function timedWords(line, words) {
-  let out = '';
-  let at = 0;
-  for (const w of words) {
-    const i = line.indexOf(w.text, at);
-    if (i < 0) continue;
-    out += `${cueEscape(line.slice(at, i))}<${vttTime(w.startMs / 1000)}>${cueEscape(w.text)}`;
-    at = i + w.text.length;
-  }
-  return out + cueEscape(line.slice(at));
+  return filmSubtitlePieces(line, words).map(({ text, word }) => (word ? `<${vttTime(word.startMs / 1000)}>` : '') + cueEscape(text)).join('');
 }
 
 /**

@@ -8,7 +8,7 @@ import {
   CaptionError, SUBTITLE_STYLE_FILE, captionRoutes, captionText, filmCaptions, readSubtitleStyle, spokenLines,
   subtitlesForExport, transcriptOutlasts, translateFilmSubtitles, writeSubtitleStyle,
 } from './captions.mjs';
-import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, filmSubtitleSrt, filmSubtitleVtt } from './film-subtitle.mjs';
+import { FILM_SUBTITLE_DEFAULT, filmSubtitleFrameHtml, filmSubtitleShown, filmSubtitleSrt, filmSubtitleVtt } from './film-subtitle.mjs';
 import { HttpError, json } from 'openfilm/kernel/server/http';
 import { readTranscript, vttOf } from 'openfilm/kernel/server/transcripts';
 import { subtitlesVtt } from './caption-tracks.mjs';
@@ -168,6 +168,40 @@ test('a voice clip says its transcript\'s lines where it sits on the film, each 
   assert.deepEqual(cues[1].words, [{ text: 'Four', startMs: 11500, durMs: 300 }, { text: 'five', startMs: 11800, durMs: 300 }, { text: 'six.', startMs: 12100, durMs: 900 }], 'the last word lasts until its line ends');
   assert.deepEqual([cues[1].src, cues[1].line], ['assets/vo.mp3', 1500]);
   assert.deepEqual(untranscribed, []);
+});
+
+test('a subtitle\'s timed words are the ones it prints: a filler or a false start is neither drawn nor lit', async () => {
+  /* each word said 400 ms after the one before; its words as [film ms, text] */
+  const cuesOf = async (/** @type {string[]} */ said, /** @type {[number, number] | undefined} */ time) => {
+    const stamp = (/** @type {number} */ i) => `00:00:0${Math.floor(i * 0.4)}.${(i * 4) % 10}00`;
+    const line = said.map((w, i) => (i ? `<${stamp(i)}>` : '') + w).join('');
+    const vtt = `WEBVTT\n\n00:00:00.000 --> ${stamp(said.length)}\n${line}\n`;
+    return (await filmCaptions(project([{ clips: [{ id: 'vo', src: 'assets/vo.mp3', ...(time ? { time } : {}) }] }], { 'assets/vo.vtt': vtt }), noProbe)).cues;
+  };
+  const words = async (/** @type {string[]} */ said, /** @type {[number, number] | undefined} */ time) => {
+    const cues = await cuesOf(said, time);
+    return [cues.map((c) => c.text).join(' / '), cues.flatMap((c) => c.words ?? []).map((w) => `${w.startMs} ${w.text}`).join(' | ')];
+  };
+  assert.deepEqual(await words(['So, ', 'uh, ', 'we ', 'start ', 'at ', 'eight.']), ['So, we start at eight.', '0 So, | 800 we | 1200 start | 1600 at | 2000 eight.']);
+  assert.deepEqual(await words(['uh, ', 'yes.']), ['yes.', '400 yes.']);
+  assert.deepEqual(await words(['Play ', 'um ', 'the ', 'album ', 'now.']), ['Play the album now.', '0 Play | 800 the | 1200 album | 1600 now.'], 'not the "um" in album');
+  assert.deepEqual(await words(['I ', 'I- ', 'I\'m ', 'here.']), ['I I\'m here.', '0 I | 800 I\'m | 1200 here.'], 'a false start of the word before it');
+  assert.deepEqual(await words(['a- ', 'a ', 'cat ', 'and ', 'a ', 'dog.']), ['a cat and a dog.', '400 a | 800 cat | 1200 and | 1600 a | 2000 dog.']);
+  assert.deepEqual(await words(['嗯，', '你好,', '世界', '，对', '吧。']), ['你好，世界，对吧', '400 你好， | 800 世界 | 1200 ，对 | 1600 吧'], 'as the subtitle sets its marks');
+  assert.deepEqual(await words(['Two ', '+ ', 'um ', 'two.']), ['Two + / two.', '0 Two | 400 + | 1200 two.'], 'a sign is a word too');
+  assert.deepEqual(await words(['So ', 'we ', 'go, ', 'uh.']), ['So we go, .', '0 So | 400 we | 800 go,'], 'nor is a mark a filler leaves behind lit');
+  /* a trim that begins inside the line: the words are found where they are in the line, not in the part left of it */
+  assert.deepEqual(await words(['So, ', 'uh, ', 'we ', 'start ', 'now.'], [0.8, 2]), ['we start now.', '0 we | 400 start | 800 now.']);
+  assert.deepEqual(await words(['go ', 'now ', 'go ', 'now'], [0.8, 1.6]), ['go now', '0 go | 400 now'], 'what it says twice');
+  /* a burned-in frame with word highlight reads as the plain subtitle does */
+  const cues = await cuesOf(['So, ', 'uh, ', 'we ', 'start ', 'at ', 'eight.']);
+  const frame = (/** @type {number} */ ms, /** @type {import('./film-subtitle.mjs').FilmSubtitleKaraoke | null} */ karaoke) => filmSubtitleFrameHtml(cues, { ...FILM_SUBTITLE_DEFAULT, on: true, karaoke }, { w: 1920, h: 1080 }, ms);
+  const plain = (/** @type {string} */ html) => html.replace(/<[^>]+>/g, '');
+  const lit = (/** @type {string} */ html) => /<span style="color:#ff0000">([^<]*)<\/span>/.exec(html)?.[1];
+  for (const [ms, word] of /** @type {const} */ ([[0, 'So,'], [450, undefined], [850, 'we'], [2100, 'eight.']])) {
+    assert.equal(plain(frame(ms, { mode: 'color', color: '#ff0000' })), plain(frame(ms, null)));
+    assert.equal(lit(frame(ms, { mode: 'color', color: '#ff0000' })), word);
+  }
 });
 
 test('a trim keeps only the words inside it, and speed scales the times', async () => {
