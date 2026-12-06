@@ -26,20 +26,23 @@ import { join } from 'node:path';
 import { clipSpan, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { footageFrames, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
+import { buildMotionFilter, evalMotion, samplePieceMotion } from './compose-motion.mjs';
 import { hardwareDecoding } from 'openfilm/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';
-import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
+import { ffmpeg, fileOf, hash, kill, outDir } from './shared.mjs';
 
 /**
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
  * @typedef {import('./browser-color.mjs').Kind} Kind
+ * @typedef {import('./compose-motion.mjs').MotionTrack} MotionTrack
  * @typedef {{ kind: 'pct' | 'px', v: number }} Offset one of object-position's two
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
- *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null }} Layer
+ *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
+ *   animations?: MotionTrack[] | null }} Layer
  *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`)
  * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[] }} Film
- * @typedef {{ layer: Layer, first: number, frames: number, want: number }} Piece frames [first, first + frames) of a plan of one clip
+ * @typedef {{ layer: Layer, first: number, frames: number, want: number, t0?: number }} Piece frames [first, first + frames) of a plan of one clip
  * @typedef {{ state: number, runs: [number, number][], at: number }} Picture the pages' picture over frames [from, to) of a plan, drawn at the film's frame `at`
  * @typedef {{ frames: number, pieces: Piece[], pictures: Picture[] }} Plan
  */
@@ -50,7 +53,7 @@ const COST = { browser: 34, picture: 36, composed: 2 };
 /** A stretch is composed when that costs less than this share of drawing it. */
 const WORTH = 0.8;
 /** Changing how a way is composed or checked forgets the ways found alike before. */
-const CHECKS = 1;
+const CHECKS = 2;
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
 const pageLayers = () => {
@@ -58,33 +61,148 @@ const pageLayers = () => {
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
   const body = getComputedStyle(document.body);
+  const META_KEYS = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+  const ALLOWED_PROPS = new Set(['opacity', 'scale', 'translate']);
+  const parseScale = (/** @type {unknown} */ v) => {
+    const s = String(v ?? '').trim();
+    if (!s || s === 'none') return [1, 1];
+    const parts = s.split(/\s+/).map((p) => (/^-?[\d.e+-]+%$/.test(p) ? parseFloat(p) / 100 : Number(p)));
+    if (parts.length < 1 || parts.length > 2 || parts.some((n) => !Number.isFinite(n) || n < 1)) return null;
+    return [parts[0], parts[1] ?? parts[0]];
+  };
+  const parseTranslate = (/** @type {unknown} */ v) => {
+    const s = String(v ?? '').trim();
+    if (!s || s === 'none') return [{ kind: 'px', v: 0 }, { kind: 'px', v: 0 }];
+    const parts = s.split(/\s+/);
+    if (parts.length < 1 || parts.length > 2) return null;
+    const one = (/** @type {string} */ p) => (p === '0' ? { kind: 'px', v: 0 }
+      : /^-?[\d.e+-]+px$/.test(p) ? { kind: 'px', v: parseFloat(p) }
+      : /^-?[\d.e+-]+%$/.test(p) ? { kind: 'pct', v: parseFloat(p) / 100 } : null);
+    const x = one(parts[0]), y = parts[1] ? one(parts[1]) : { kind: 'px', v: 0 };
+    return x && y ? [x, y] : null;
+  };
+  /** Extract supported CSS animations (`opacity`, `scale >= 1`, `translate`) from an element, or null if unsupported. */
+  const readAnimations = (/** @type {HTMLElement} */ el, /** @type {CSSStyleDeclaration} */ baseCss, /** @type {DOMRect} */ baseRect) => {
+    const anims = el.getAnimations?.().filter((a) => a.effect instanceof KeyframeEffect && !a.effect.pseudoElement) ?? [];
+    if (!anims.length) return null;
+    /* Only centered transform-origin matches our center-crop scale math */
+    const origin = baseCss.transformOrigin.split(/\s+/).map((p) => parseFloat(p));
+    const centered = origin.length >= 2 && Math.abs(origin[0] - baseRect.width / 2) <= 1.5 && Math.abs(origin[1] - baseRect.height / 2) <= 1.5;
+    /** @type {any[]} */
+    const tracks = [];
+    for (const a of anims) {
+      const eff = /** @type {KeyframeEffect} */ (a.effect);
+      const timing = eff.getTiming();
+      const duration = typeof timing.duration === 'number' ? timing.duration : NaN;
+      const delay = typeof timing.delay === 'number' ? timing.delay : 0;
+      const iterations = typeof timing.iterations === 'number' ? timing.iterations : 1;
+      if (!Number.isFinite(duration) || !Number.isFinite(delay) || iterations !== 1) return null;
+      if (timing.direction && timing.direction !== 'normal') return null;
+      const raw = eff.getKeyframes();
+      if (!raw.length) return null;
+      let usesSpatial = false;
+      /** @type {any[]} */
+      const keyframes = [];
+      for (const kf of raw) {
+        const keys = Object.keys(kf).filter((k) => !META_KEYS.has(k));
+        if (!keys.length || keys.some((k) => !ALLOWED_PROPS.has(k))) return null;
+        const offset = typeof kf.computedOffset === 'number' ? kf.computedOffset : Number(kf.offset);
+        if (!Number.isFinite(offset)) return null;
+        /** @type {any} */
+        const entry = { offset, easing: String(kf.easing || timing.easing || 'linear') };
+        if (kf.opacity !== undefined) {
+          const op = Number(kf.opacity);
+          if (!Number.isFinite(op)) return null;
+          entry.opacity = op;
+        }
+        if (kf.scale !== undefined) {
+          const sc = parseScale(kf.scale);
+          if (!sc) return null;
+          usesSpatial = true;
+          entry.scale = sc;
+        }
+        if (kf.translate !== undefined) {
+          const tr = parseTranslate(kf.translate);
+          if (!tr) return null;
+          usesSpatial = true;
+          entry.translate = tr;
+        }
+        keyframes.push(entry);
+      }
+      if (usesSpatial && !centered) return null;
+      keyframes.sort((x, y) => x.offset - y.offset);
+      /* Fill implicit 0% / 100% identity endpoints for shorthand keyframes */
+      for (const prop of /** @type {const} */ (['opacity', 'scale', 'translate'])) {
+        const has = keyframes.filter((k) => k[prop] !== undefined);
+        if (!has.length) continue;
+        const id = prop === 'opacity' ? 1 : prop === 'scale' ? [1, 1] : [{ kind: 'px', v: 0 }, { kind: 'px', v: 0 }];
+        if (has[0].offset > 0) keyframes.unshift({ offset: 0, easing: String(timing.easing || 'ease'), [prop]: id });
+        if (has[has.length - 1].offset < 1) keyframes.push({ offset: 1, easing: 'linear', [prop]: id });
+      }
+      tracks.push({ duration, delay, fill: String(timing.fill || 'none'), keyframes });
+    }
+    return tracks.length ? tracks : null;
+  };
   /** @type {any[]} */
   const layers = [];
   E.stage.clips().forEach((/** @type {any} */ c, /** @type {number} */ order) => {
     if (c.kind === 'sound' || !c.el || c.hidden || c.disabled || c.missing) return;
     const el = /** @type {HTMLElement} */ (c.el);
+    const span = spans.get(c.id);
     /* a clip not on draws no filter (the host's rule, host.mjs): it is read as it is when on */
     const was = el.style.visibility;
+    const wasLen = el.style.getPropertyValue('--clip-length');
     el.style.visibility = 'visible';
-    const css = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
+    if (span && span.end > span.at && !wasLen) el.style.setProperty('--clip-length', `${span.end - span.at}s`);
+    const snapshotCss = (/** @type {CSSStyleDeclaration} */ s) => ({
+      opacity: s.opacity, mixBlendMode: s.mixBlendMode, clipPath: s.clipPath, maskImage: s.maskImage,
+      animationName: s.animationName, transform: s.transform, rotate: s.rotate, scale: s.scale, translate: s.translate,
+      boxShadow: s.boxShadow, backdropFilter: s.backdropFilter, objectViewBox: s.getPropertyValue('object-view-box'),
+      backgroundColor: s.backgroundColor, objectFit: s.objectFit, objectPosition: s.objectPosition, filter: s.filter,
+      transformOrigin: s.transformOrigin,
+      hasBoxEdge: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomLeftRadius, s.borderBottomRightRadius,
+        s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth,
+        s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].some((v) => parseFloat(v) !== 0),
+    });
+    let css = snapshotCss(getComputedStyle(el));
+    let r = el.getBoundingClientRect();
+    let animations = null;
+    const animProps = new Set();
+    if ((c.kind === 'video' || c.kind === 'still') && !flat(css.animationName)) {
+      /* Never toggle el.style.animation='none' here: doing so cancels CSSAnimation instances held by timeline.mjs!
+         Layout coordinates (offsetLeft/Top/Width/Height) already ignore CSS scale/translate transforms. */
+      const layoutRect = /** @type {DOMRect} */ ({
+        x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight,
+      });
+      animations = readAnimations(el, /** @type {any} */ (css), layoutRect.width > 0 && layoutRect.height > 0 ? layoutRect : r);
+      if (animations) {
+        for (const tr of animations) for (const kf of tr.keyframes) {
+          if (kf.opacity !== undefined) animProps.add('opacity');
+          if (kf.scale !== undefined) animProps.add('scale');
+          if (kf.translate !== undefined) animProps.add('translate');
+        }
+        if ((animProps.has('scale') || animProps.has('translate')) && layoutRect.width > 0 && layoutRect.height > 0) {
+          r = layoutRect;
+        }
+      }
+    }
     const moved = /^matrix\(1, 0, 0, 1, (-?[\d.e+-]+), (-?[\d.e+-]+)\)$/.test(css.transform);
     const why = [
-      css.opacity !== '1' && 'opacity', !flat(css.mixBlendMode) && 'blend', !flat(css.clipPath) && 'clip-path', !flat(css.maskImage) && 'mask',
-      !flat(css.animationName) && 'animation', !(css.transform === 'none' || moved) && 'transform', !flat(css.rotate) && 'rotate', !flat(css.scale) && 'scale',
-      !flat(css.translate) && 'translate', !flat(css.boxShadow) && 'shadow', !flat(css.backdropFilter) && 'backdrop-filter',
+      (!animProps.has('opacity') && css.opacity !== '1') && 'opacity', !flat(css.mixBlendMode) && 'blend', !flat(css.clipPath) && 'clip-path', !flat(css.maskImage) && 'mask',
+      (!animations && !flat(css.animationName)) && 'animation', !(css.transform === 'none' || moved) && 'transform', !flat(css.rotate) && 'rotate',
+      (!animProps.has('scale') && !flat(css.scale)) && 'scale',
+      (!animProps.has('translate') && !flat(css.translate)) && 'translate', !flat(css.boxShadow) && 'shadow', !flat(css.backdropFilter) && 'backdrop-filter',
       /* a part of the picture shown (a crop, as the edit's zoom writes it): not a box ffmpeg fits the whole picture to */
-      !flat(css.getPropertyValue('object-view-box')) && 'object-view-box',
-      [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.borderTopWidth, css.borderRightWidth,
-        css.borderBottomWidth, css.borderLeftWidth, css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].some((v) => parseFloat(v) !== 0) && 'border',
+      !flat(css.objectViewBox) && 'object-view-box',
+      css.hasBoxEdge && 'border',
       !['rgba(0, 0, 0, 0)', 'transparent'].includes(css.backgroundColor) && 'background',
       c.fade && 'fade', c.anim && 'moving picture',
       /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/--of-lut\s*:[^;]*;?/g, '')) && 'effect',
     ].filter(Boolean);
-    const span = spans.get(c.id);
     layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
-      rect: [r.x, r.y, r.width, r.height], fit: css.objectFit, position: css.objectPosition, filter: css.filter, why });
+      rect: [r.x, r.y, r.width, r.height], fit: css.objectFit, position: css.objectPosition, filter: css.filter, why, animations });
     el.style.visibility = was;
+    if (!wasLen) el.style.removeProperty('--clip-length');
   });
   return { ground: body.backgroundColor, picture: body.backgroundImage, depth: body.perspective, layers };
 };
@@ -138,7 +256,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     /** @type {Layer} */
     const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, end: f.end, file: null, from: 0, speed: 1,
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
-      filter: lookFilter(f.filter), why: [...f.why], look: null };
+      filter: lookFilter(f.filter), why: [...f.why], look: null, animations: f.animations ?? null };
     if (f.kind === 'page') { layers.push(layer); continue; }
     try { layer.file = fileOf(root, entry, srcHref(row.src)); } catch { layer.why.push('a file out of the folder'); }
     if (layer.file && (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(row.src) || !existsSync(layer.file))) { layer.why.push('a file not here'); layer.file = null; }
@@ -354,7 +472,7 @@ export function composePlan(film, states, f0, a, b, fps, duration) {
       const piece = pieces.get(l);
       if (piece && piece.first + piece.frames === f - a) { piece.frames++; continue; }
       if (piece) throw new Error(`clip "${l.id}" comes on twice in a part`);
-      pieces.set(l, { layer: l, first: f - a, frames: 1, want: l.from + (t - l.at) * l.speed });
+      pieces.set(l, { layer: l, first: f - a, frames: 1, want: l.from + (t - l.at) * l.speed, t0: t });
     }
     const state = states[f - f0];
     if (lit && lit.state !== state) close(f);
@@ -392,33 +510,71 @@ export function placed(l, scale) {
  * on, then each picture of the pages over the frames it is on at (`pictures`: its file, a PNG with alpha, by its
  * state). `[film]` is 8-bit RGB. Run in looksDir(), where the looks are read by name.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string> }} how
- * @returns {{ inputs: string[], graph: string, count: number }}
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string>, cudaScale?: boolean }} how
+ * @returns {{ inputs: string[], graph: string, count: number, tempFiles: string[] }}
  */
-export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map() }) {
+export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map(), cudaScale = false }) {
   const R = ffmpegRate(rate);
   const inputs = [];
-  const chains = [`color=c=${film.ground}:s=${size.w}x${size.h}:r=${R}:d=${num(plan.frames / rate.fps + 1)},format=gbrp,trim=end_frame=${plan.frames}[b0]`];
-  let input = 0, under = 0;
-  const at = (/** @type {number} */ first) => `setpts=PTS+${first}/((${R})*TB)`;
+  /** @type {string[]} */
+  const tempFiles = [];
   /* the bottom first: the last track, and in a track the earlier clip */
   const pieces = [...plan.pieces].sort((p, q) => q.layer.track - p.layer.track || p.layer.order - q.layer.order);
+  const singleFull = pieces.length === 1 && pieces[0].first === 0 && pieces[0].frames === plan.frames && (() => {
+    const a = placed(pieces[0].layer, scale);
+    return a.x === 0 && a.y === 0 && a.cw === size.w && a.ch === size.h;
+  })();
+  /* When a single full-stage video is being upscaled (e.g. 1080p -> 4K) with no page overlays and format.pix runs
+     scale_cuda to final size, keep the CPU 3D LUT + motion stage at native resolution (4x fewer pixels) and let the
+     GPU upscale straight into NVENC. */
+  let workScale = scale;
+  if (singleFull && cudaScale && plan.pictures.length === 0 && pieces[0].layer.kind === 'video') {
+    const l0 = pieces[0].layer;
+    if (l0.own.w > 0 && l0.own.h > 0 && l0.own.w < size.w && l0.own.h < size.h) {
+      const candidate = l0.own.w / film.stage.w;
+      const wW = Math.round(film.stage.w * candidate), wH = Math.round(film.stage.h * candidate);
+      const a0 = placed(l0, candidate);
+      if (wW >= 64 && wH >= 64 && wW % 2 === 0 && wH % 2 === 0 && a0.x === 0 && a0.y === 0 && a0.cw === wW && a0.ch === wH) {
+        workScale = candidate;
+      }
+    }
+  }
+  const chains = singleFull ? [] : [`color=c=${film.ground}:s=${size.w}x${size.h}:r=${R}:d=${num(plan.frames / rate.fps + 1)},format=gbrp,trim=end_frame=${plan.frames}[b0]`];
+  let input = 0, under = 0;
+  const at = (/** @type {number} */ first) => `setpts=PTS+${first}/((${R})*TB)`;
   for (const p of pieces) {
     const l = p.layer;
     const look = /** @type {{ kind: Kind, cube: string }} */ (l.look);
-    const at0 = placed(l, scale);
+    const pieceScale = singleFull ? workScale : scale;
+    const at0 = placed(l, pieceScale);
     if (at0.cw <= 0 || at0.ch <= 0) continue;
-    const fit = `scale=${at0.w}:${at0.h}:flags=bilinear,crop=${at0.cw}:${at0.ch}:${at0.cx}:${at0.cy}`;
+    const upscaling = l.kind === 'video' && at0.w * at0.h > l.own.w * l.own.h;
+    const sameSize = l.kind === 'video' && at0.w === l.own.w && at0.h === l.own.h && at0.cx === 0 && at0.cy === 0 && at0.cw === l.own.w && at0.ch === l.own.h;
+    const fit = sameSize ? '' : `scale=${at0.w}:${at0.h}:flags=bilinear,crop=${at0.cw}:${at0.ch}:${at0.cx}:${at0.cy}`;
+    const local0 = (p.t0 ?? (l.at + (p.want - l.from) / l.speed)) - l.at;
+    const motion = samplePieceMotion(l.animations, local0, p.frames, rate.fps, l.box, pieceScale);
+    const motionChain = motion ? buildMotionFilter(motion, {
+      w: at0.cw, h: at0.ch, fps: rate.fps, ground: film.ground,
+      alphaFade: !(singleFull && film.ground === '0x000000'), tag: String(under),
+    }) : null;
+    if (motionChain?.tempFile) tempFiles.push(motionChain.tempFile);
+    const colorAndFit = upscaling
+      ? `${lookChain(look.kind, look.cube)},format=gbrp${fit ? `,${fit}` : ''}`
+      : `${fit ? `${fit},` : ''}${lookChain(look.kind, look.cube)},format=gbrp`;
+    const post = motionChain?.filters ? `,${motionChain.filters}` : '';
+    const outLabel = singleFull ? 'b1' : `p${under}`;
     if (l.kind === 'video') {
       const frames = footageFrames(/** @type {string} */ (l.file), { want: p.want, speed: l.speed, frames: p.frames }, rate, decoding);
       inputs.push(...frames.input);
-      chains.push(`${frames.chain(input++)},${fit},${lookChain(look.kind, look.cube)},format=gbrp,${at(p.first)}[p${under}]`);
+      chains.push(`${frames.chain(input++)},${colorAndFit}${post}${singleFull ? '' : `,${at(p.first)}`}[${outLabel}]`);
     } else {
-      /* a still is fitted and colored once, then held for its frames */
+      /* a still is fitted and colored once, then held for its frames (motion applied after loop) */
       inputs.push('-i', /** @type {string} */ (l.file));
-      chains.push(`[${input++}:v:0]${fit},${lookChain(look.kind, look.cube)},format=gbrp,loop=loop=${p.frames - 1}:size=1:start=0,settb=AVTB,setpts=N/((${R})*TB),${at(p.first)}[p${under}]`);
+      chains.push(`[${input++}:v:0]${colorAndFit},loop=loop=${p.frames - 1}:size=1:start=0,settb=AVTB,setpts=N/((${R})*TB)${post}${singleFull ? '' : `,${at(p.first)}`}[${outLabel}]`);
     }
-    chains.push(`[b${under}][p${under}]overlay=x=${at0.x}:y=${at0.y}:format=gbrp:eof_action=pass:repeatlast=0[b${under + 1}]`);
+    if (!singleFull) {
+      chains.push(`[b${under}][p${under}]overlay=x=${at0.x}:y=${at0.y}:format=gbrp:eof_action=pass:repeatlast=0[b${under + 1}]`);
+    }
     under++;
   }
   for (const pic of plan.pictures) {
@@ -431,8 +587,11 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
     under++;
   }
   chains.push(`[b${under}]null[film]`);
-  return { inputs, graph: chains.join(';'), count: input };
+  return { inputs, graph: chains.join(';'), count: input, tempFiles };
 }
+
+/** Remove temporary sendcmd files created by composeGraph. @param {string[]} files */
+const cleanTemp = (files) => { for (const f of files) try { rmSync(f, { force: true }); } catch { /* best effort */ } };
 
 /** How many pictures a file holds. @param {string} file @returns {Promise<number>} */
 function framesIn(file) {
@@ -453,12 +612,13 @@ function framesIn(file) {
  */
 export async function compose(plan, film, file, { size, scale, rate, format, pictures, signal, onFrames }) {
   const chip = await hardwareDecoding();
+  const cudaScale = format.pix.includes(`scale_cuda=${size.w}:${size.h}`);
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
-    const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
+    const { inputs, graph, tempFiles } = composeGraph(plan, film, { size, scale, rate, decoding, pictures, cudaScale });
     const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
-    const stop = () => run.proc.kill('SIGKILL');
+    const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done;
@@ -470,6 +630,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
       failure = e;
     } finally {
       signal?.removeEventListener('abort', stop);
+      cleanTemp(tempFiles);
     }
   }
   throw failure;
@@ -492,15 +653,16 @@ const COLOR_APART = 1.8;
  * @returns {Promise<{ most: number, mean: number, color: number } | null>}
  */
 export function composedApart(plan, film, drawn, how, region) {
-  const { inputs, graph, count } = composeGraph(plan, film, how);
+  const { inputs, graph, count, tempFiles } = composeGraph(plan, film, how);
   /* even, inside the frame: 4:2:0's color is a pixel of two by two */
   const even = (/** @type {number} */ n) => Math.max(0, Math.floor(n / 2) * 2);
   const x = even(region?.x ?? 0), y = even(region?.y ?? 0);
   const W = even(Math.min(how.size.w, (region?.x ?? 0) + (region?.w ?? how.size.w)) - x), H = even(Math.min(how.size.h, (region?.y ?? 0) + (region?.h ?? how.size.h)) - y);
-  if (W < 16 || H < 16) return Promise.resolve(null);
+  if (W < 16 || H < 16) { cleanTemp(tempFiles); return Promise.resolve(null); }
   const crop = `crop=${W}:${H}:${x}:${y}`;
   const w = Math.ceil(W / 16) * 2, h = Math.ceil(H / 16) * 2;
   return new Promise((done) => {
+    const finish = (/** @type {{ most: number, mean: number, color: number } | null} */ v) => { cleanTemp(tempFiles); done(v); };
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...inputs, '-f', 'image2pipe', '-c:v', 'png', '-i', 'pipe:0',
       '-filter_complex', `${graph};[film]${crop},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[made];[${count}:v]scale=${how.size.w}:${how.size.h},${crop},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[drawn];`
         + `[made][drawn]blend=all_mode=difference,scale=${w}:${h}:flags=area[out]`,
@@ -508,22 +670,22 @@ export function composedApart(plan, film, drawn, how, region) {
     /** @type {Buffer[]} */
     const out = [];
     proc.stdout.on('data', (d) => out.push(d));
-    proc.on('error', () => done(null));
+    proc.on('error', () => finish(null));
     proc.on('close', (code) => {
       const blocks = Buffer.concat(out);
-      if (code !== 0 || blocks.length !== w * h * 1.5) return done(null);
+      if (code !== 0 || blocks.length !== w * h * 1.5) return finish(null);
       let sum = 0, most = 0, color = 0;
       for (let i = 0; i < w * h; i++) { const v = blocks[i]; sum += v; if (v > most) most = v; }
       for (let i = w * h; i < blocks.length; i++) color += blocks[i];
-      done({ most, mean: sum / (w * h), color: color / (blocks.length - w * h) });
+      finish({ most, mean: sum / (w * h), color: color / (blocks.length - w * h) });
     });
     proc.stdin.on('error', () => {});
     proc.stdin.end(drawn);
   });
 }
 
-/** Whether a composed frame is the browser's picture. @param {{ most: number, mean: number, color: number } | null} far */
-export const alikeComposed = (far) => !!far && far.most < BLOCK_APART && far.mean < FRAME_APART && far.color < COLOR_APART;
+/** Whether a composed frame is the browser's picture. Animated zoom/shake uses integer crop pixels vs browser sub-pixel sampling, so one sharp edge block can differ slightly more while whole-frame mean and color stay under 1.8. @param {{ most: number, mean: number, color: number } | null} far @param {boolean} [animated] */
+export const alikeComposed = (far, animated = false) => !!far && far.most < (animated ? 56 : BLOCK_APART) && far.mean < FRAME_APART && far.color < COLOR_APART;
 
 /**
  * The ways clips are composed, told by the picture: for each (files of a kind, through a look, fitted alike), a frame
@@ -545,7 +707,8 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
     /* files of one kind through one look, fitted alike, compose alike: one is checked for all (a film of fifteen
        phone clips in two places checks two, not fifteen) */
     const p = placed(l, scale);
-    const way = JSON.stringify([l.kind, l.look.kind, l.look.cube, l.fit, l.own, p.w, p.h, p.cx, p.cy, p.cw, p.ch]);
+    const animKind = l.animations?.length ? 'animated' : 'static';
+    const way = JSON.stringify([l.kind, animKind, l.look.kind, l.look.cube, l.fit, l.own, p.w, p.h, p.cx, p.cy, p.cw, p.ch]);
     ways.set(way, [...(ways.get(way) ?? []), l]);
   }
   /** @type {string[]} */
@@ -559,9 +722,19 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
   const keyOf = (/** @type {string} */ way) => hash(Buffer.from(`${known}\0${scale}\0${way}`));
   for (const [way, layers] of ways.entries()) {
     if (known && alike[keyOf(way)]) { skipped++; continue; }
-    /* a frame a quarter into one of its clips, where everything on is composed */
+    /* a frame a quarter into one of its clips (or an actively animated moment), where everything on is composed */
     let f = -1;
     for (const l of layers) {
+      if (l.animations?.length) {
+        for (let step = 1; step < 20; step++) {
+          const share = step / 20;
+          const g = Math.round((l.at + (l.end - l.at) * share) * fps);
+          if (g < f0 || g >= f1 || !composable(film, secondOf(g, fps, duration))) continue;
+          const m = evalMotion(l.animations, secondOf(g, fps, duration) - l.at, l.box, scale);
+          if (m.opacity < 0.9 || m.sx > 1.02 || m.sy > 1.02 || Math.abs(m.tx) > 1 || Math.abs(m.ty) > 1) { f = g; break; }
+        }
+        if (f >= 0) break;
+      }
       for (const share of [0.25, 0.5, 0.75]) {
         const g = Math.round((l.at + (l.end - l.at) * share) * fps);
         if (g >= f0 && g < f1 && composable(film, secondOf(g, fps, duration))) { f = g; break; }
@@ -581,7 +754,7 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
     const p = placed(layers[0], scale);
     const far = await composedApart(plan, film, shot, { size, scale, rate, pictures }, { x: p.x, y: p.y, w: p.cw, h: p.ch });
     checked++;
-    if (alikeComposed(far)) {
+    if (alikeComposed(far, Boolean(layers[0].animations?.length))) {
       if (known) {
         alike[keyOf(way)] = Date.now();
         try { writeFileSync(`${book}.${process.pid}`, JSON.stringify(alike)); renameSync(`${book}.${process.pid}`, book); } catch { /* checked again next time */ }
@@ -612,11 +785,20 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
   let pages = null;
   /** @type {string | null} */
   let folder = null;
+  let closed = false;
+  let queue = Promise.resolve();
   const close = async () => {
+    closed = true;
     await drawn?.close().catch(() => {});
     await pages?.close().catch(() => {});
+    await queue.catch(() => {});
     drawn = pages = null;
-    if (folder) rmSync(folder, { recursive: true, force: true });
+    if (folder) {
+      const dirToRemove = folder;
+      folder = null;
+      /* Windows may briefly hold handles on .pages-* from exiting FFmpeg or Defender: retry and never mask render outcome */
+      try { rmSync(dirToRemove, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* swept on next render */ }
+    }
   };
   try {
     const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded });
@@ -628,16 +810,19 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();
     /* one picture at a time: the page is at one moment */
-    let queue = Promise.resolve();
     let warm = false;
     const picture = (/** @type {number} */ f, /** @type {number} */ state) => {
       if (!made.has(state)) {
         const file = join(into, `pages-${state}.png`);
         const drawing = queue.then(async () => {
+          if (closed) throw new Error('cancelled');
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
           if (!warm) { await alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end)); await alone.capture({ format: 'png' }); warm = true; }
+          if (closed) throw new Error('cancelled');
           await alone.seek(secondOf(f, rate.fps, end));
-          writeFileSync(file, await alone.capture({ format: 'png' }));
+          const buf = await alone.capture({ format: 'png' });
+          if (closed) throw new Error('cancelled');
+          writeFileSync(file, buf);
           return file;
         });
         queue = drawing.then(() => {}, () => {});
@@ -671,7 +856,7 @@ export async function composeFrames(plan, film, { size, scale, rate, pictures })
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
-    const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
+    const { inputs, graph, tempFiles } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
     try {
       const data = await new Promise((done, fail) => {
         const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...inputs, '-filter_complex', `${graph};[film]format=gbrp[out]`, '-map', '[out]',
@@ -688,6 +873,8 @@ export async function composeFrames(plan, film, { size, scale, rate, pictures })
       return { input: ['-f', 'rawvideo', '-pix_fmt', 'gbrp', '-s', `${size.w}x${size.h}`, '-framerate', '30', '-i', 'pipe:0'], data: /** @type {Buffer} */ (data) };
     } catch (e) {
       failure = e;
+    } finally {
+      cleanTemp(tempFiles);
     }
   }
   throw failure;

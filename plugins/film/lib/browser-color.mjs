@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sharedHome } from 'openfilm/kernel/locations';
+import { encoders } from 'openfilm/kernel/encoders';
 import { hash } from './shared.mjs';
 
 /** Changing how tables are learned makes new ones (2: 33 colors a side, not 17). */
@@ -55,7 +56,7 @@ export function lookKind(stream, source = 'video') {
   if (!stream) return null;
   const codec = String(stream.codec_name);
   const depth = /^yuvj?420p$/.test(stream.pix_fmt) ? 8 : stream.pix_fmt === 'yuv420p10le' ? 10 : 0;
-  if (!depth || !['hevc', 'h264'].includes(codec) || (codec === 'h264' && depth !== 8)) return null;
+  if (!depth || !['hevc', 'h264', 'av1', 'vp9'].includes(codec) || (codec === 'h264' && depth !== 8)) return null;
   const matrix = said(stream.color_space) ?? (stream.height < 720 ? 'smpte170m' : 'bt709');
   if (!(matrix in MATRICES)) return null;
   return { source: 'video', codec, depth, matrix, primaries: said(stream.color_primaries), transfer: said(stream.color_transfer),
@@ -135,12 +136,25 @@ async function patches(kind, dir) {
   const tags = [kind.primaries && `color_primaries=${kind.primaries}`, kind.transfer && `color_trc=${kind.transfer}`, `colorspace=${kind.matrix}`, `range=${kind.range}`].filter(Boolean).join(':');
   /* lossless HEVC (a flat patch's codes come back as they went in); H.264 nearly so, in High (lossless H.264 is a
      profile the Mac's decoder does not take), each patch one flat block */
+  const have = await encoders();
+  const colorOpts = [
+    ...(kind.primaries ? ['-color_primaries', kind.primaries] : []),
+    ...(kind.transfer ? ['-color_trc', kind.transfer] : []),
+    '-colorspace', kind.matrix, '-color_range', kind.range,
+  ];
+  const av1Encoder = have.has('libsvtav1') ? ['-c:v', 'libsvtav1', '-preset', '10', '-crf', '1', ...colorOpts]
+    : have.has('libaom-av1') ? ['-c:v', 'libaom-av1', '-cpu-used', '8', '-crf', '1', '-b:v', '0', ...colorOpts]
+    : null;
+  if (kind.codec === 'av1' && !av1Encoder) throw new Error('no AV1 encoder available for color patches');
+  if (kind.codec === 'vp9' && !have.has('libvpx-vp9')) throw new Error('no VP9 encoder available for color patches');
   const vui = kind.codec === 'hevc' ? ['-c:v', 'libx265', '-x265-params', ['lossless=1', 'log-level=error', kind.primaries && `colorprim=${kind.primaries}`,
     kind.transfer && `transfer=${kind.transfer}`, `colormatrix=${kind.matrix}`, `range=${kind.range === 'tv' ? 'limited' : 'full'}`].filter(Boolean).join(':'), '-tag:v', 'hvc1']
-    : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow',
-      ...(kind.primaries ? ['-color_primaries', kind.primaries] : []), ...(kind.transfer ? ['-color_trc', kind.transfer] : []), '-colorspace', kind.matrix, '-color_range', kind.range];
-  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, 'patches.mp4')], raw);
-  return { name: 'patches.mp4', w, h };
+    : kind.codec === 'av1' ? /** @type {string[]} */ (av1Encoder)
+    : kind.codec === 'vp9' ? ['-c:v', 'libvpx-vp9', '-lossless', '1', '-row-mt', '1', ...colorOpts]
+    : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow', ...colorOpts];
+  const ext = kind.codec === 'vp9' ? 'webm' : 'mp4';
+  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, `patches.${ext}`)], raw);
+  return { name: `patches.${ext}`, w, h };
 }
 
 /** ffmpeg, `input` on its standard input; its error when it fails. @param {string[]} args @param {Buffer} [input] @returns {Promise<Buffer>} */

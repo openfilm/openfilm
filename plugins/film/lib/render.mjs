@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
-import { alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
+import { alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, hasCudaFilters, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
 import { memoryError } from 'openfilm/kernel/browser-memory';
 import { encoderWait } from './encoder-wait.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
@@ -41,16 +41,22 @@ const CHIP_BPP = 0.165;
  * @param {string} ext @param {{ w: number, h: number }} size @param {number} fps
  */
 async function chipFormat(ext, size, fps) {
-  if (Math.min(size.w, size.h) < 64 || Math.max(size.w, size.h) > 4096) return null;
+  if (Math.min(size.w, size.h) < 64 || Math.max(size.w, size.h) > 8192) return null;
   const have = await encoders();
   if (ext === '.mp4') {
-    const encoder = await hardwareEncoder('h264', have);
+    const codec = Math.max(size.w, size.h) > 4096 ? 'hevc' : 'h264';
+    const encoder = await hardwareEncoder(codec, have);
     const bits = Math.min(120e6, Math.max(2e6, size.w * size.h * fps * CHIP_BPP));
     if (!encoder) return null;
     const quality = await holdsQuality(encoder) ? /** @type {const} */ ('high') : undefined;
-    return { encoder, format: chipDelivery(encoder, bits, { gop: fps * 2, quality }, BT709) };
+    const delivery = chipDelivery(encoder, bits, { gop: fps * 2, quality }, BT709);
+    if (encoder.endsWith('_nvenc') && await hasCudaFilters()) {
+      return { encoder, format: { ...delivery, pix: `scale=out_color_matrix=bt709:out_range=tv,format=nv12,${FRAMES_709},hwupload_cuda,scale_cuda=${size.w}:${size.h}:interp_algo=lanczos:format=nv12` } };
+    }
+    return { encoder, format: delivery };
   }
   if (ext === '.mov') {
+    if (Math.max(size.w, size.h) > 4096) return null;
     const encoder = await hardwareEncoder('prores', have);
     return encoder ? { encoder, format: prores709(encoder, true) } : null;
   }
@@ -597,6 +603,19 @@ export async function render(args, opts = {}) {
          it looks ahead (fifty at `slow`), so a chunk is mostly encoded once its last frame is in: at 4K that kept each
          browser idle ten seconds and more after every chunk, a third of an export. One encoder at most finishes behind
          the one being fed: the frames it holds are what it weighs (near 3 GB at 4K), and a new one holds few at first */
+      const isNvenc = /_nvenc$/.test(encoderOf(f.video));
+      /* Consumer NVIDIA GPUs cap concurrent NVENC sessions (typically 8). Gate active FFmpeg NVENC processes so high
+         Render Concurrency (e.g. 8 browsers + parallel compose) never trips the driver limit and falls back to CPU. */
+      let nvencActive = 0;
+      /** @type {(() => void)[]} */
+      const nvencWaiters = [];
+      const NVENC_MAX = 5;
+      const withNvencSlot = async (/** @type {() => Promise<any>} */ work) => {
+        if (!isNvenc) return work();
+        if (nvencActive >= NVENC_MAX) await new Promise((r) => nvencWaiters.push(/** @type {() => void} */ (r)));
+        nvencActive++;
+        try { return await work(); } finally { nvencActive--; nvencWaiters.shift()?.(); }
+      };
       const draw = (/** @type {FilmPage} */ film) => async () => {
         /** @type {Promise<void> | null} */
         let behind = null;
@@ -607,14 +626,19 @@ export async function render(args, opts = {}) {
           /* the one behind failing stops this one at its next frame, with that one's error */
           const failed = behind?.then(() => new Promise(() => {}));
           failed?.catch(() => {});
-          const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
+          const encoded = withNvencSlot(() => encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
             sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed })
-            .then((held) => { heldFrames += held; return store.finished(chunk, used); });
+            .then((held) => { heldFrames += held; return store.finished(chunk, used); }));
           encoded.catch(() => {});
           encodes.push(encoded);
-          await Promise.race([allDrawn, encoded]);
-          await behind;
-          behind = encoded;
+          /* Avoid overlapping two NVENC encoders per browser when many browsers run at once */
+          if (isNvenc && pages.length > 3) {
+            await encoded;
+          } else {
+            await Promise.race([allDrawn, encoded]);
+            await behind;
+            behind = encoded;
+          }
         }
         await behind;
       };
@@ -629,7 +653,7 @@ export async function render(args, opts = {}) {
          and two at once come to less than one (a 4K master: 11 frames a second against 13) */
       const readQueue = [...read];
       /* (footage read straight draws its captions' pictures in one page as it goes: one at a time) */
-      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(3, Math.floor(machine().cores / 2))) : 1;
+      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(isNvenc ? 4 : 3, Math.floor(machine().cores / 2))) : 1;
       const readOne = async () => {
         for (let c = readQueue.shift(); c; c = readQueue.shift()) {
           if (stop.signal.aborted) return;
@@ -645,7 +669,7 @@ export async function render(args, opts = {}) {
               /** @type {Map<number, string>} */
               const over = new Map();
               for (const pic of made.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
-              await compose(made, composing.film, store.drawing(c), { size, scale, rate, format: f, pictures: over, signal: stop.signal, onFrames: tell });
+              await withNvencSlot(() => compose(made, composing.film, store.drawing(c), { size, scale, rate, format: f, pictures: over, signal: stop.signal, onFrames: tell }));
             } catch (e) {
               if (stop.signal.aborted) throw e;
               untell();
@@ -699,8 +723,9 @@ export async function render(args, opts = {}) {
         }
       } catch (e) {
         stop.abort();
-        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder */
+        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder or holds .pages-* handles */
         if (e !== gone) await Promise.allSettled([...runs, ...encodes]);
+        else await Promise.allSettled([reading, ...encodes]);
         throw e === gone ? e : outOfMemory(e, pages.length);
       } finally {
         opts.signal?.removeEventListener('abort', quit);

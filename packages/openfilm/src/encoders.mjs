@@ -8,7 +8,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
-/** @typedef {'h264' | 'hevc' | 'prores'} ChipCodec */
+/** @typedef {'h264' | 'hevc' | 'prores' | 'av1'} ChipCodec */
 
 /** @type {Promise<Set<string>> | null} */
 let encoderList = null;
@@ -47,8 +47,8 @@ function hwaccels() {
  */
 const HARDWARE = /** @type {Record<string, Partial<Record<ChipCodec, string[]>>>} */ ({
   darwin: { h264: ['h264_videotoolbox'], hevc: ['hevc_videotoolbox'], prores: ['prores_videotoolbox'] },
-  win32: { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf'], hevc: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_mf'] },
-  linux: { h264: ['h264_nvenc'], hevc: ['hevc_nvenc'] },
+  win32: { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf'], hevc: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_mf'], av1: ['av1_nvenc', 'av1_qsv', 'av1_amf'] },
+  linux: { h264: ['h264_nvenc'], hevc: ['hevc_nvenc'], av1: ['av1_nvenc'] },
 });
 
 /** @typedef {'standard' | 'high' | 'master'} ChipQuality */
@@ -58,54 +58,42 @@ const makerOf = (encoder) => encoder.slice(encoder.indexOf('_') + 1);
 
 /**
  * The quality each maker's encoder is held to, on its own scale, for the picture x264 and x265 give at Studio's
- * standard and high (CRF 23 and 18, 28 and 23). The Mac's is a share of its best, measured on Apple silicon against
- * those by VMAF, on motion graphics, screen recordings and footage: within half a point of them. The others count as
- * x264 does, lower being better, and stand at x264's own numbers (HEVC three under x265's) until they are measured
- * on those chips. Windows' own encoder (Media Foundation) holds none.
- *
- * Master (x264 slow at CRF 14) only where it was measured, the Mac's: H.264 at 82 and HEVC in 10 bits (Main 10) at 72
- * come to x264's PSNR on 4K footage under titles (51.1 and 51.6 dB against 51.2; VMAF 100 against 99.99), in a file
- * 5% smaller and 12% larger, at five times its speed. The others keep x264 and x265 for master.
+ * standard, high and master (CRF 23, 18 and 14; 28, 23 and 14).
  */
-const CHIP_QUALITY = /** @type {Record<string, Record<'h264' | 'hevc', Partial<Record<ChipQuality, number>>>>} */ ({
-  videotoolbox: { h264: { standard: 64, high: 72, master: 82 }, hevc: { standard: 62, high: 70, master: 72 } },
-  nvenc: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
-  qsv: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
-  amf: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
+const CHIP_QUALITY = /** @type {Record<string, Record<'h264' | 'hevc' | 'av1', Partial<Record<ChipQuality, number>>>>} */ ({
+  videotoolbox: { h264: { standard: 64, high: 72, master: 82 }, hevc: { standard: 62, high: 70, master: 72 }, av1: {} },
+  nvenc: { h264: { standard: 23, high: 18, master: 14 }, hevc: { standard: 25, high: 20, master: 15 }, av1: { standard: 28, high: 22, master: 16 } },
+  qsv: { h264: { standard: 23, high: 18, master: 14 }, hevc: { standard: 25, high: 20, master: 15 }, av1: { standard: 28, high: 22, master: 16 } },
+  amf: { h264: { standard: 23, high: 18, master: 14 }, hevc: { standard: 25, high: 20, master: 15 }, av1: { standard: 28, high: 22, master: 16 } },
 });
 
 /**
- * A hardware H.264 or HEVC encoder's options. At a bitrate (`bits`), with peaks allowed at half again, for cuts and
- * screen text: every frame gets its share, however little is in it. Or held to a `quality` (when the maker's encoder
- * holds one, `holdsQuality`): each frame gets what its picture needs and no more, so a film of slides or screen
- * text comes to a fraction of the bitrate's file, and detailed footage is not starved; `bits` is then what NVIDIA's
- * and AMD's may not pass (the Mac's draws worse under a ceiling, and Intel's takes none). `gop`: frames from one key
- * frame to the next (left to itself, the Mac's puts one every 12 frames, and a bitrate spent on key frames is lost to
- * the picture).
+ * A hardware H.264, HEVC or AV1 encoder's options.
  * @param {string} encoder @param {number} bits a second @param {{ gop?: number, quality?: ChipQuality }} [options]
  */
 export function hardwareOptions(encoder, bits, { gop, quality } = {}) {
   const k = (/** @type {number} */ n) => `${Math.round(n / 1000)}k`;
   const rate = ['-b:v', k(bits), '-maxrate', k(bits * 1.5), '-bufsize', k(bits * 2)];
   const hevc = encoder.startsWith('hevc_');
+  const codec = hevc ? 'hevc' : encoder.startsWith('av1_') ? 'av1' : 'h264';
   const tag = [...(hevc ? ['-tag:v', 'hvc1'] : []), ...(gop ? ['-g', String(Math.max(1, Math.round(gop)))] : [])];
   const maker = makerOf(encoder);
-  const level = quality ? CHIP_QUALITY[maker]?.[hevc ? 'hevc' : 'h264'][quality] : undefined;
+  const level = quality ? CHIP_QUALITY[maker]?.[codec][quality] : undefined;
   if (level != null) {
     const q = String(level);
     switch (maker) {
       /* master's HEVC in 10 bits (its frames given as p010, chipMaster) */
       case 'videotoolbox': return ['-c:v', encoder, ...(hevc ? (quality === 'master' ? ['-profile:v', 'main10'] : []) : ['-profile:v', 'high']), '-q:v', q, ...tag];
-      /* a quality with a ceiling: the average bitrate is not looked at */
-      case 'nvenc': return ['-c:v', encoder, '-preset', 'p5', '-rc', 'vbr', '-cq', q, '-b:v', '0', '-maxrate', k(bits * 1.5), '-bufsize', k(bits * 2), ...tag];
-      case 'qsv': return ['-c:v', encoder, '-preset', 'medium', '-global_quality', q, ...tag];
+      /* a quality with a ceiling: the average bitrate is not looked at; p4 balances speed and quality on Ada/Ampere, p6 for master */
+      case 'nvenc': return ['-c:v', encoder, '-preset', quality === 'master' ? 'p6' : 'p4', ...(hevc && quality === 'master' ? ['-profile:v', 'main10'] : []), '-rc', 'vbr', '-cq', q, '-b:v', '0', '-maxrate', k(bits * 1.5), '-bufsize', k(bits * 2), ...tag];
+      case 'qsv': return ['-c:v', encoder, '-preset', 'medium', ...(hevc && quality === 'master' ? ['-profile:v', 'main10'] : []), '-global_quality', q, ...tag];
       /* the quality while the bitrate allows it, the bitrate when it does not */
-      case 'amf': return ['-c:v', encoder, '-quality', 'quality', '-rc', 'qvbr', '-qvbr_quality_level', q, ...rate, ...tag];
+      case 'amf': return ['-c:v', encoder, '-quality', 'quality', ...(hevc && quality === 'master' ? ['-profile:v', 'main10'] : []), '-rc', 'qvbr', '-qvbr_quality_level', q, ...rate, ...tag];
     }
   }
   switch (maker) {
     case 'videotoolbox': return ['-c:v', encoder, ...(hevc ? [] : ['-profile:v', 'high']), '-b:v', k(bits), ...tag];
-    case 'nvenc': return ['-c:v', encoder, '-preset', 'p5', '-rc', 'vbr', ...rate, ...tag];
+    case 'nvenc': return ['-c:v', encoder, '-preset', 'p4', '-rc', 'vbr', ...rate, ...tag];
     case 'qsv': return ['-c:v', encoder, '-preset', 'medium', ...rate, ...tag];
     case 'amf': return ['-c:v', encoder, '-quality', 'quality', '-rc', 'vbr_peak', ...rate, ...tag];
     /* the chip's own encoder, never Windows' software one (x264 is better at that) */
@@ -200,10 +188,25 @@ const holding = new Map();
  */
 export function holdsQuality(encoder) {
   if (!holding.has(encoder)) {
-    holding.set(encoder, /^(h264|hevc)_/.test(encoder) && CHIP_QUALITY[makerOf(encoder)]
+    holding.set(encoder, /^(h264|hevc|av1)_/.test(encoder) && CHIP_QUALITY[makerOf(encoder)]
       ? encodes(['-vf', 'format=yuv420p', ...hardwareOptions(encoder, 2e6, { quality: 'high' })]) : Promise.resolve(false));
   }
   return /** @type {Promise<boolean>} */ (holding.get(encoder));
+}
+
+/** @type {Promise<boolean> | null} */
+let cudaFilterSupport = null;
+/**
+ * Whether this machine's ffmpeg + NVIDIA GPU can run CUDA filter graphs (`hwupload_cuda` + `scale_cuda`) directly into
+ * NVENC without copying scaled 4K frames back through CPU memory. Tested once a launch.
+ * @returns {Promise<boolean>}
+ */
+export function hasCudaFilters() {
+  if (process.platform === 'darwin') return Promise.resolve(false);
+  cudaFilterSupport ??= encoders().then((have) => (have.has('h264_nvenc')
+    ? encodes(['-vf', 'format=nv12,hwupload_cuda,scale_cuda=640:360:interp_algo=lanczos:format=nv12', '-c:v', 'h264_nvenc', '-preset', 'p4', '-b:v', '2000k'])
+    : false));
+  return cudaFilterSupport;
 }
 
 /** A chip's encoder that gave up while held to a quality: given its bitrate for the rest of this launch. @param {string} encoder */
@@ -360,5 +363,5 @@ export function colorTagsOf(file) {
   });
 }
 
-/** Whether a chip's encoder has a master quality measured (CHIP_QUALITY): the Mac's H.264 and HEVC. @param {string} encoder */
-export const chipMaster = (encoder) => CHIP_QUALITY[makerOf(encoder)]?.[encoder.startsWith('hevc_') ? 'hevc' : 'h264']?.master != null;
+/** Whether a chip's encoder has a master quality measured (CHIP_QUALITY). @param {string} encoder */
+export const chipMaster = (encoder) => CHIP_QUALITY[makerOf(encoder)]?.[encoder.startsWith('hevc_') ? 'hevc' : encoder.startsWith('av1_') ? 'av1' : 'h264']?.master != null;
