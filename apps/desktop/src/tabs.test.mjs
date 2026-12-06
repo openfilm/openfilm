@@ -97,6 +97,21 @@ test('projects gone take their tabs together: the front to the nearest that stay
   assert.equal(tabs.get(tabs.activeId()).projectId, 'y');
 });
 
+test('projects deleted from the projects page: the front goes to the projects, not to the next project (#570)', () => {
+  const tabs = createTabs({ newId: ids() });
+  for (const projectId of ['a', 'b', 'c']) tabs.open({ projectId });
+  tabs.activate(tabs.byProject('b').id);
+  /* b's page shows the projects and b is deleted there: no tab comes forward */
+  const { closed, front } = tabs.closeProjects(['b'], { toProjects: true });
+  assert.deepEqual(closed, ['t2']);
+  assert.equal(front, null);
+  assert.equal(tabs.activeId(), null);
+  assert.deepEqual(tabs.list().map((t) => [t.projectId, t.active]), [['a', false], ['c', false]]);
+  /* a project whose tab is behind: the one in front stays */
+  tabs.activate(tabs.byProject('a').id);
+  assert.equal(tabs.closeProjects(['c'], { toProjects: true }).front.projectId, 'a');
+});
+
 test('a project is gone for its tab when it is off the list or its folder is; a file of it gone, it stays (#304)', () => {
   const projects = [
     { id: 'here', missing: false },
