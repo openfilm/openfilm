@@ -48,7 +48,9 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
     return browser;
   };
   /* a Mac's GPU through Metal (without it, SwiftShader on the CPU), the stronger one on a Mac with two, as the preview asks */
+  const forcedAngle = process.env.OPENFILM_ANGLE ? [`--use-angle=${process.env.OPENFILM_ANGLE}`] : null;
   const browser = extra.some((a) => a.startsWith('--use-angle')) ? await open([])
+    : forcedAngle ? await open(forcedAngle)
     : process.platform === 'darwin' ? await open(['--use-angle=metal', '--force_high_performance_gpu'])
     : process.platform === 'win32' ? await onWindows(open)
     : process.platform === 'linux' ? await onLinux(open)
@@ -153,7 +155,10 @@ const deviceOf = (/** @type {string} */ renderer) => {
  * @param {(browser: import('playwright-core').Browser) => Promise<boolean>} [presents]
  * @param {{ direct?: boolean }} [options] `direct`: whether Direct3D is tried (Windows only)
  */
-export function vulkanFirst(renderer = rendererOf, presents = presentsVideo, { direct: hasDirect = true } = {}) {
+/** A renderer string that is likely an integrated GPU on a dual-GPU Windows laptop (where Vulkan may reach a discrete GPU). */
+const INTEGRATED_GL = /\bintel\(r\)\s+(?:uhd|hd|iris)|radeon\(tm\)\s+graphics|amd\s+radeon\s+graphics\b/i;
+
+export function vulkanFirst(renderer = rendererOf, presents = presentsVideo, { direct: hasDirect = true, preferDirect = false } = {}) {
   /** @type {Promise<string[]> | null} what every browser after the first is opened with */
   let chosen = null;
   /* false once a film's videos were never seen in Vulkan's browsers (videoNotShown): its check is not trusted again */
@@ -168,7 +173,33 @@ export function vulkanFirst(renderer = rendererOf, presents = presentsVideo, { d
     const shows = (/** @type {import('playwright-core').Browser} */ b) => inTime(presents(b), 30_000, '').catch(() => true);
     const vulkan = ['--use-angle=vulkan'];
     const d3d11 = ['--use-angle=d3d11'];
-    const openDirect = async () => (hasDirect ? open(d3d11).catch(() => null) : null);
+    const d3d11High = ['--use-angle=d3d11', '--force_high_performance_gpu'];
+    const openDirect = async () => (hasDirect ? open(preferDirect ? d3d11High : d3d11).catch(() => null) : null);
+    /* Windows desktop/dGPU: Direct3D 11 keeps --enable-gpu-rasterization enabled (Vulkan headless hits hasRasterTileBug
+       and falls back to CPU rasterization). Try D3D11 first; if it already reaches a discrete GPU and shows video, keep it.
+       If D3D11 lands on an integrated GPU, probe Vulkan to see if a discrete GPU is available. */
+    if (preferDirect && hasDirect) {
+      const direct = await openDirect();
+      const directGpu = direct ? await read(direct) : 'none';
+      const directOk = Boolean(direct) && directGpu !== 'none' && !SOFTWARE_GL.test(directGpu);
+      if (directOk && !INTEGRATED_GL.test(directGpu) && await shows(/** @type {import('playwright-core').Browser} */ (direct))) {
+        choose(d3d11High);
+        return /** @type {import('playwright-core').Browser} */ (direct);
+      }
+      if (directOk && await shows(/** @type {import('playwright-core').Browser} */ (direct))) {
+        const vk = await open(vulkan).catch(() => null);
+        const vkGpu = vk ? await read(vk) : 'none';
+        if (vk && vkGpu !== 'none' && !SOFTWARE_GL.test(vkGpu) && deviceOf(vkGpu) !== deviceOf(directGpu) && !INTEGRATED_GL.test(vkGpu) && vulkanVideo && await shows(vk)) {
+          await direct?.close().catch(() => {});
+          choose(vulkan);
+          return vk;
+        }
+        await vk?.close().catch(() => {});
+        choose(d3d11High);
+        return /** @type {import('playwright-core').Browser} */ (direct);
+      }
+      await direct?.close().catch(() => {});
+    }
     const browser = await open(vulkan).catch(() => null);
     const gpu = browser ? await read(browser) : 'none';
     if (!browser || gpu === 'none' || SOFTWARE_GL.test(gpu)) {
@@ -231,7 +262,7 @@ export function vulkanFirst(renderer = rendererOf, presents = presentsVideo, { d
   };
   return pick;
 }
-const onWindows = vulkanFirst();
+const onWindows = vulkanFirst(rendererOf, presentsVideo, { direct: true, preferDirect: true });
 const onLinux = vulkanFirst(rendererOf, presentsVideo, { direct: false });
 
 /** A film's video frames were never seen (FilmPage.seek): on Windows and Linux, browsers opened from now on show video another way. */

@@ -78,7 +78,7 @@ import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, launch } from '../lib/host.mjs';
 import { startRenderWorker } from './render-process.mjs';
-import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from 'openfilm/kernel/encoders';
+import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, hasCudaFilters, holdsQuality, onTheChip, prores709, proresOptions, unheld } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../lib/shared.mjs';
 import { defaultWorkers, machine, renderWorkerLimit } from '../lib/render.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../lib/loudness.mjs';
@@ -815,14 +815,30 @@ function encoding(codec, quality, size, fps, have, hw = null, held = false) {
  * Each of render's parts is an encode held to the rate on its own, so a part is PART_SECONDS at least: shorter ones do
  * not settle (a second's parts came out a sixth over).
  * @param {VideoCodec} codec @param {number} bits a second @param {number | undefined} peak @param {Set<string>} have
+ * @param {string | null} [hw] @param {number} [gop]
  */
-function targetEncoding(codec, bits, peak, have) {
+function targetEncoding(codec, bits, peak, have, hw = null, gop = 60) {
   const k = (/** @type {number} */ n) => `${Math.round(n / 1000)}k`;
   const rate = ['-b:v', k(bits), '-maxrate', k(peak ?? bits * 1.2), '-bufsize', k(bits)];
+  const gopOpt = gop ? ['-g', String(Math.max(1, Math.round(gop)))] : [];
+  /* NVENC, QSV and AMF hold a target bitrate with constrained VBR; macOS VideoToolbox overshoots and stays on CPU */
+  const hwRate = hw && /_(nvenc|qsv|amf)$/.test(hw) ? hw : null;
   switch (codec) {
     case 'h264':
+      if (hwRate) {
+        const opts = hwRate.endsWith('_nvenc') ? ['-c:v', hwRate, '-preset', 'p4', '-rc', 'vbr', ...rate, ...gopOpt, ...BT709]
+          : hwRate.endsWith('_qsv') ? ['-c:v', hwRate, '-preset', 'medium', ...rate, ...gopOpt, ...BT709]
+            : ['-c:v', hwRate, '-quality', 'quality', '-rc', 'vbr_peak', ...rate, ...gopOpt, ...BT709];
+        return { encoder: hwRate, format: { video: opts } };
+      }
       return { encoder: 'libx264', format: { video: ['-c:v', 'libx264', '-preset', 'medium', ...rate, ...BT709] } };
     case 'hevc':
+      if (hwRate) {
+        const opts = hwRate.endsWith('_nvenc') ? ['-c:v', hwRate, '-preset', 'p4', '-rc', 'vbr', ...rate, '-tag:v', 'hvc1', ...gopOpt, ...BT709]
+          : hwRate.endsWith('_qsv') ? ['-c:v', hwRate, '-preset', 'medium', ...rate, '-tag:v', 'hvc1', ...gopOpt, ...BT709]
+            : ['-c:v', hwRate, '-quality', 'quality', '-rc', 'vbr_peak', ...rate, '-tag:v', 'hvc1', ...gopOpt, ...BT709];
+        return { encoder: hwRate, format: { video: opts, tag: ['-tag:v', 'hvc1', ...HEVC_709] } };
+      }
       if (!have.has('libx265')) throw new ExportError('a bitrate for HEVC needs ffmpeg with libx265');
       return { encoder: 'libx265', format: { video: ['-c:v', 'libx265', '-preset', 'medium', ...rate, '-x265-params', 'log-level=error', '-tag:v', 'hvc1', ...BT709], tag: ['-tag:v', 'hvc1', ...HEVC_709] } };
     case 'vp9':
@@ -1151,17 +1167,29 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const fps = ask.fps;
       const quality = ask.quality ?? 'high';
       const have = await encoders();
-      /* a bitrate asked is held on the processor (targetEncoding) */
-      const chipFor = ask.bitrate ? null : chipCodec(codec, quality);
+      /* NVENC/QSV/AMF can also hold target bitrate; VideoToolbox stays on CPU inside targetEncoding */
+      const chipFor = chipCodec(codec, quality);
       const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have) : null;
-      let held = found ? await holdsQuality(found) : false;
+      let held = found && !ask.bitrate ? await holdsQuality(found) : false;
       /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
          the processor never falls back to a chip) */
-      const hw = found && (quality !== 'master' || (held && chipMaster(found))) ? found : null;
+      const hw = found && (ask.bitrate || quality !== 'master' || (held && chipMaster(found))) ? found : null;
+      const cuda = hw?.endsWith('_nvenc') && !alpha && (codec === 'h264' || codec === 'hevc') && quality !== 'master' ? await hasCudaFilters() : false;
       /** @param {string | null} chip */
       const how = (chip) => {
-        const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have) : encoding(codec, quality, size, fps ?? 30, have, chip, held);
-        const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => `${place.vf},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
+        const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have, chip, Math.round((fps ?? 30) * 2)) : encoding(codec, quality, size, fps ?? 30, have, chip, held);
+        const useCuda = cuda && encoder.endsWith('_nvenc');
+        const simpleScale = /^scale=\d+:\d+:flags=lanczos$/.test(place.vf);
+        const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => {
+          if (useCuda && !f.pix && simpleScale) {
+            /* Upload to VRAM and run Lanczos scaling on the GPU straight into NVENC (zero CPU 4K upscale) */
+            return `${TO_709},format=nv12,${FRAMES_709},hwupload_cuda,scale_cuda=${size.w}:${size.h}:interp_algo=lanczos:format=nv12`;
+          }
+          if (useCuda && !f.pix) {
+            return `${place.vf},${TO_709},format=nv12,${FRAMES_709},hwupload_cuda`;
+          }
+          return `${place.vf},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
+        };
         /* master on the chip: x264's or x265's master beside it, for a film whose picture the chip would not keep (a
            grain or a dither changing by a level from frame to frame, which the chip's encoder holds still: render's
            `keepsChange` tells, and encodes with this one instead) */
