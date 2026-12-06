@@ -85,19 +85,52 @@ export function useEditorTools({
   const filmRef = React.useRef(film);
   filmRef.current = film;
 
-  /* ── markers: read once per project and again when a version is restored, written whole on each change (one at a
-     time, in order), each change a step of the history (⌘Z puts the list back as it was) ── */
+  /* ── markers: shared by the editor and other workbenches; local changes also enter the edit history ── */
   const [markers, setMarkers] = React.useState<Marker[]>([]);
   const markersRef = React.useRef(markers);
   markersRef.current = markers;
   const writes = React.useRef<Promise<unknown>>(Promise.resolve());
   React.useEffect(() => {
     let live = true;
-    setMarkers([]);
-    const load = () => { void filmApi.markers(projectId).then((raw) => { if (live) setMarkers(parseMarkers(raw)); }, () => {}); };
-    load();
-    const stop = projectEvents(projectId, (event) => { if (historyMoved(event)) load(); });
-    return () => { live = false; stop(); };
+    let reading = false;
+    markersRef.current = [];
+    setMarkers(markersRef.current);
+    const refresh = async () => {
+      if (!live || reading || document.hidden) return;
+      reading = true;
+      const pending = writes.current;
+      try {
+        await pending;
+        if (!live || pending !== writes.current) return;
+        const next = parseMarkers(await filmApi.markers(projectId));
+        // A local edit made while the GET was in flight wins over its old response.
+        if (!live || pending !== writes.current) return;
+        const current = markersRef.current;
+        if (next.length === current.length && next.every((marker, i) => {
+          const previous = current[i];
+          return marker.id === previous.id && marker.t === previous.t && marker.name === previous.name
+            && marker.clip === previous.clip && marker.color === previous.color;
+        })) return;
+        markersRef.current = next;
+        setMarkers(next);
+      } catch {
+        // Keep the visible pins if the project cannot be read; the next refresh retries.
+      } finally {
+        reading = false;
+      }
+    };
+    void refresh();
+    const stop = projectEvents(projectId, (event) => { if (historyMoved(event)) void refresh(); });
+    const timer = window.setInterval(refresh, 1000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      live = false;
+      stop();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [projectId]);
   const writeMarkers = React.useCallback((next: Marker[]): Promise<string | null> => {
     setMarkers(next);
