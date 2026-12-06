@@ -449,27 +449,35 @@ async function closeTab(id) {
  * `closeProjects`). Each page of such a project says so, and the page that deleted them says which: deleted from the
  * projects page (`toProjects`), the projects stay in front instead of the next project's tab (#570).
  */
-const goneProjects = new Set();
-let goneToProjects = false;
+// Each id remembers whether its own page was showing Projects. Reports and delete responses may arrive in either order.
+const goneProjects = new Map();
 let goneTimer = /** @type {NodeJS.Timeout | null} */ (null);
-function projectsGone(/** @type {string[]} */ projectIds, { toProjects = false } = {}) {
-  for (const id of projectIds) if (typeof id === 'string' && id) goneProjects.add(id);
-  if (toProjects) goneToProjects = true;
+function projectsGone(/** @type {string[]} */ projectIds, /** @type {string | null} */ browsingProject = null) {
+  for (const id of projectIds) {
+    if (typeof id === 'string' && id) goneProjects.set(id, id === browsingProject || goneProjects.get(id) === true);
+  }
   if (!goneTimer) goneTimer = setTimeout(closeGoneTabs, GONE_TOGETHER_MS);
 }
 function closeGoneTabs() {
   goneTimer = null;
-  const ids = [...goneProjects];
-  const toProjects = goneToProjects;
+  const ids = [...goneProjects.keys()];
+  const previous = tabs?.activeId();
+  const toProjects = previous && goneProjects.get(tabs.get(previous)?.projectId) === true;
   goneProjects.clear();
-  goneToProjects = false;
   if (!tabs || !win || !ids.length) return;
-  const { closed, front } = tabs.closeProjects(ids, { toProjects });
+  const { closed, front } = tabs.closeProjects(ids, { toProjects: Boolean(toProjects) });
   if (!closed.length) return;
   for (const id of closed) presentation().retire(id);
   for (const projectId of ids) { browser?.closeProject(projectId); browserDoor?.forget(projectId); }
   if (front) showTab(front.id);
-  else { showPage(HOME); tellTabs(); }
+  else {
+    void showPage(HOME).then(shown => {
+      if (shown && toProjects && pagePresentation?.wantedId() === HOME) {
+        views.get(HOME)?.webContents.send('desktop:tabs:pick');
+      }
+    });
+    tellTabs();
+  }
 }
 
 /**
@@ -1121,14 +1129,16 @@ async function start() {
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
   tabHandle('desktop:tabs:move', (_self, { id, index }) => { if (tabs?.move(String(id), Number(index))) tellTabs(); return { ok: true }; });
   /* what a page shows now: its project's title, an export's progress; or its project gone */
-  tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone }) => {
+  tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone, toProjects }) => {
     if (!tabs) return { ok: false };
     /* its project gone (deleted, in this page or another; its folder gone): its tab closes, without asking. Asked of
        Studio first: a tab closed stops its agent, and a project with a file gone is not gone (tabs.mjs projectGone) */
     if (gone === true) {
       const tab = tabs.get(self);
       if (tab) {
-        void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
+        void studioApi(ALL_PROJECTS).then(({ projects }) => {
+          if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId], toProjects === true ? tab.projectId : null);
+        }, () => {});
       }
       return { ok: true };
     }
@@ -1142,8 +1152,8 @@ async function start() {
     return { ok: true };
   });
   /* projects this page deleted (on its projects page): their tabs close together, the projects staying in front (projectsGone) */
-  tabHandle('desktop:tabs:gone', (_self, { projectIds }) => {
-    if (Array.isArray(projectIds)) projectsGone(projectIds.filter((id) => typeof id === 'string'), { toProjects: true });
+  tabHandle('desktop:tabs:gone', (self, { projectIds }) => {
+    if (Array.isArray(projectIds)) projectsGone(projectIds, tabs?.get(self)?.projectId);
     return { ok: true };
   });
   /* another tab's project renamed from this page's tabs: its title, also while that tab has no page to say it */

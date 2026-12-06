@@ -1,7 +1,7 @@
 /**
  * Studio is one place: a project (/projects/<id>). The projects are a popover inside it; `/` goes to the project
- * opened last, or (none left, or only ones whose folder is gone) shows the Projects window on its own, with "New
- * project" in it: no folder is made that the person did not ask for. The address is the state, so the agent's
+ * opened last, or to the Projects window when no available project remains. `/projects` shows that window directly.
+ * No project is created until the person asks for one. The address is the state, so the agent's
  * `openfilm open` (which sends the page to a project) and the browser's back button both work.
  *
  * In an app with tabs (lib/host.ts `tabs`) this page is one project's tab: a project picked opens in its own tab (the
@@ -48,6 +48,7 @@ export function App() {
     }
   }, [librariesOn]);
   const id = projectIn(path);
+  const projectsPage = path === '/projects';
 
   useEffect(() => {
     const onPop = () => setPath(location.pathname);
@@ -65,7 +66,7 @@ export function App() {
      tabs, the projects (no tab is open) */
   const [none, setNone] = useState(false);
   useEffect(() => {
-    if (id || tabs) return;
+    if (id || tabs || projectsPage) return;
     let alive = true;
     /* the list not read (refused, or no answer in time): the Projects window, which says so and tries again */
     void within(api.projects(), LIST_WAIT_MS).then((projects) => {
@@ -75,7 +76,7 @@ export function App() {
       else setNone(true);
     }, () => { if (alive) setNone(true); });
     return () => { alive = false; setNone(false); };
-  }, [id]);
+  }, [id, projectsPage, tabs]);
 
   /* the pages in the window: the one shown, and of its group (keepPages) the ones shown last, then the rest, up to
      KEEP_MAX; mounted in the order they came, never moved (a page's frames would load again), the others one at a time
@@ -106,7 +107,7 @@ export function App() {
 
   const page = id ? <>{shownPages.map((pid) => <ProjectPage key={pid} projectId={pid} front={pid === id} />)}</>
     : tabs ? <DesktopHome />
-    : !none ? <BrandLoadingScreen labelKey="projects.opening" />
+    : !projectsPage && !none ? <BrandLoadingScreen labelKey="projects.opening" />
       : (
         <div className="workspace-shell bg-[var(--bg-app)]">
           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />

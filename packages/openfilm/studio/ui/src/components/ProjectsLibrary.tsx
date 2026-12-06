@@ -118,9 +118,11 @@ function useProjectLibrary(open: boolean) {
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
     const stop = onProjectCoverChange(refresh);
+    // Desktop can bring an already-mounted Projects page forward after another tab deleted a project.
+    const stopPick = studioHost?.tabs?.onPick(refresh);
     window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
-    return () => { alive = false; stop(); window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
+    return () => { alive = false; stop(); stopPick?.(); window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
   }, [open, tries]);
   const retryLoad = React.useCallback(() => setTries((n) => n + 1), []);
 

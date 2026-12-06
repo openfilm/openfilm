@@ -8,8 +8,8 @@ import * as React from 'react';
 import { api, ApiError, projectEvents, type Listing, type ProjectRead } from '@/api';
 import { leaveProject } from '@/lib/navigate';
 
-/** `front`: whether its page is the one in front (lib/page-front): one behind leaves nothing when its project goes. */
-export function useProjectRead(projectId: string, front: { current: boolean } = { current: true }) {
+/** A deletion can arrive through the project event stream before the Projects window gets its HTTP response. */
+export function useProjectRead(projectId: string, navigation: { current: { front: boolean; projectsOpen: boolean } }) {
   /* how many times the project's files changed since it opened (see the folder's events below) */
   const [filesTick, setFilesTick] = React.useState(0);
   const [loaded, setLoaded] = React.useState<ProjectRead | null>(null);
@@ -37,19 +37,25 @@ export function useProjectRead(projectId: string, front: { current: boolean } = 
   React.useEffect(() => {
     let live = true;
     const first = filmReads.current;
+    const leaveIfShown = () => {
+      const { front, projectsOpen } = navigation.current;
+      if (front) leaveProject(projectsOpen ? '/projects' : '/');
+      return front;
+    };
     /* a project the list no longer has (deleted meanwhile, a tab of it opened again): gone, so this page leaves it */
     api.read(projectId, AbortSignal.timeout(8000)).then((l) => {
       if (!live || first !== filmReads.current) return;
       setLoaded(l); setFirstRead(l);
     }, (e: Error) => {
       if (!live || first !== filmReads.current) return;
-      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) { if (front.current) leaveProject(); else setFailure(e.message); } else setFailure(e.message);
+      if (e instanceof ApiError && (e.status === 404 || e.status === 410) && leaveIfShown()) return;
+      setFailure(e.message);
     });
     void api.opened(projectId).catch(() => {});
     void listFiles();
     const stop = projectEvents(projectId, (event) => {
       /* deleted (here, in another tab, by an agent), or its folder gone: this page leaves it (with tabs, its tab closes) */
-      if (event.type === 'gone') { if (front.current) leaveProject(); return; }
+      if (event.type === 'gone') { leaveIfShown(); return; }
       /* renamed from another tab, or the projects list */
       if (event.type === 'project') { setLoaded((l) => (l ? { ...l, project: event.project } : l)); return; }
       if (event.type !== 'files') return;
@@ -59,7 +65,7 @@ export function useProjectRead(projectId: string, front: { current: boolean } = 
       setFilesTick((n) => n + 1);
     });
     return () => { live = false; stop(); };
-  }, [projectId, listFiles]);
+  }, [projectId, listFiles, navigation]);
 
   return { loaded, setLoaded, failure, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
 }
