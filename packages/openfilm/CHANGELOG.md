@@ -1,5 +1,11 @@
 # openfilm
 
+## 0.6.0
+
+### Minor Changes
+
+- [#564](https://github.com/openfilm/openfilm/pull/564) [`c987f0c`](https://github.com/openfilm/openfilm/commit/c987f0c483a9e7145e2dc8b24e9e399bfa014977) Thanks [@Xiaobaicai350](https://github.com/Xiaobaicai350)! - Generate music and sound effects with Qwen Audio 3.1 TTS Next using an Alibaba Cloud Model Studio key.
+
 ## 0.5.3
 
 ### Patch Changes
