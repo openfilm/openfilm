@@ -107,7 +107,7 @@ export function useEditorTools({
         if (!live || pending !== writes.current) return;
         const current = markersRef.current;
         if (next.length === current.length && next.every((marker, i) => {
-          const previous = current[i];
+          const previous = current[i]!;
           return marker.id === previous.id && marker.t === previous.t && marker.name === previous.name
             && marker.clip === previous.clip && marker.color === previous.color;
         })) return;
