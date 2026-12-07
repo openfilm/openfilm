@@ -699,8 +699,9 @@ export async function render(args, opts = {}) {
         }
       } catch (e) {
         stop.abort();
-        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder */
+        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder or holds .pages-* handles */
         if (e !== gone) await Promise.allSettled([...runs, ...encodes]);
+        else await Promise.allSettled([reading, ...encodes]);
         throw e === gone ? e : outOfMemory(e, pages.length);
       } finally {
         opts.signal?.removeEventListener('abort', quit);

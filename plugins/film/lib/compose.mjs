@@ -28,7 +28,7 @@ import { footageFrames, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { hardwareDecoding } from 'openfilm/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';
-import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
+import { ffmpeg, fileOf, hash, kill, outDir } from './shared.mjs';
 
 /**
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
@@ -458,7 +458,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
     const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
-    const stop = () => run.proc.kill('SIGKILL');
+    const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done;
@@ -612,11 +612,20 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
   let pages = null;
   /** @type {string | null} */
   let folder = null;
+  let closed = false;
+  let queue = Promise.resolve();
   const close = async () => {
+    closed = true;
     await drawn?.close().catch(() => {});
     await pages?.close().catch(() => {});
+    await queue.catch(() => {});
     drawn = pages = null;
-    if (folder) rmSync(folder, { recursive: true, force: true });
+    if (folder) {
+      const dirToRemove = folder;
+      folder = null;
+      /* Windows may briefly hold handles on .pages-* from exiting FFmpeg or Defender: retry and never mask render outcome */
+      try { rmSync(dirToRemove, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* swept on next render */ }
+    }
   };
   try {
     const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded });
@@ -628,16 +637,19 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();
     /* one picture at a time: the page is at one moment */
-    let queue = Promise.resolve();
     let warm = false;
     const picture = (/** @type {number} */ f, /** @type {number} */ state) => {
       if (!made.has(state)) {
         const file = join(into, `pages-${state}.png`);
         const drawing = queue.then(async () => {
+          if (closed) throw new Error('cancelled');
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
           if (!warm) { await alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end)); await alone.capture({ format: 'png' }); warm = true; }
+          if (closed) throw new Error('cancelled');
           await alone.seek(secondOf(f, rate.fps, end));
-          writeFileSync(file, await alone.capture({ format: 'png' }));
+          const buf = await alone.capture({ format: 'png' });
+          if (closed) throw new Error('cancelled');
+          writeFileSync(file, buf);
           return file;
         });
         queue = drawing.then(() => {}, () => {});
