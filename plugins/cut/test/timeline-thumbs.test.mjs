@@ -72,7 +72,10 @@ test('a page clip edited, or written by an agent, keeps its thumbnails until the
     const gaps = () => page.evaluate(() => { const n = window.thumbFrames.filter((count) => count <= 0).length; window.thumbFrames = []; return n; });
 
     /* a layer moved in the picture: the clip's pictures are drawn again with the move; the old ones stay meanwhile */
-    const film = await page.locator('[data-viewer-picture] iframe').first().boundingBox();
+    /* the film the viewer shows now: a frame still loading, or one leaving, may be gone before its box is read */
+    const shownFilm = page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
+    await shownFilm.waitFor({ state: 'visible' });
+    const film = await shownFilm.boundingBox();
     const scale = film.width / 1080;
     await page.mouse.click(film.x + 200 * scale, film.y + 440 * scale);
     await page.waitForTimeout(400);
