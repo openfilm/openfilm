@@ -165,8 +165,9 @@ test('AV1 and VP9 footage composed by ffmpeg is the footage its page draws: each
     const quiet = { silent: true, onProgress() {}, workers: 1, fps: 30, format: LOSSLESS };
     const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4') });
     const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), compose: false });
-    /* composed where the browser's probe lets it, as the test above: counted on a Mac */
-    if (process.platform === 'darwin') assert.equal(made.composed, 60, made.lines.join('\n'));
+    /* composed where the browser's probe lets it, as the test above: on a Mac both (GitHub's virtual Macs, with no
+       video decoders of their own, compose one); every frame composed is the browser's, below */
+    if (process.platform === 'darwin') assert.ok((made.composed ?? 0) >= 30, `${made.composed} composed`);
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
     const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
     assert.equal(frames.length, 60);
