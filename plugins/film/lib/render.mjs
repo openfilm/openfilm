@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
-import { alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
+import { acquireNvencSlot, alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
 import { memoryError } from 'openfilm/kernel/browser-memory';
 import { encoderWait } from './encoder-wait.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
@@ -973,6 +973,13 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
      only once it has written none for encoderTimeoutMs (see encoderWait) */
   const alive = { at: Date.now() };
   let written = 0;
+  /* Warm the tab before acquiring an NVENC session slot or spawning ffmpeg so warmup never holds a GPU encoder slot. */
+  for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
+    if (signal?.aborted) throw new Error('cancelled');
+    await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
+    await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
+  }
+  const releaseNvenc = await acquireNvencSlot(format.video, signal);
   const enc = ffmpeg(['-f', 'image2pipe', '-framerate', ffmpegRate(rate, samples), '-c:v', still === 'png' ? 'png' : 'mjpeg',
     ...(oneGraph ? ['-reinit_filter', '0'] : []), '-i', '-',
     '-vf', (oneGraph ? 'scale,' : '') + even + (oneGraph ? `${alphaCompositeFilter(blur.slice(0, -1))},` : blur) + format.pix, '-r', ffmpegRate(rate), ...format.video, file],
@@ -995,15 +1002,6 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   let previous = null, held = 0;
   const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs, alive });
   try {
-    /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
-       two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
-       first part), so a frame is the same however many browsers share the render. They warm the tab, not the
-       picture: each is drawn as a preview (SPEC §2), so a page that takes many samples of its own takes one. Drawn
-       whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2 */
-    for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
-      await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
-      await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
-    }
     for (let f = a; f < b; f++) {
       if (signal?.aborted) {
         stop();
@@ -1049,5 +1047,6 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
     /* stopped: told once ffmpeg has exited, so the part it was writing can be removed (Windows keeps a file open
        until then, and a kill there takes a moment) */
     if (stopped) await Promise.allSettled([enc.done, watch?.ended]);
+    releaseNvenc();
   }
 }

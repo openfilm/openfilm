@@ -362,3 +362,61 @@ export function colorTagsOf(file) {
 
 /** Whether a chip's encoder has a master quality measured (CHIP_QUALITY): the Mac's H.264 and HEVC. @param {string} encoder */
 export const chipMaster = (encoder) => CHIP_QUALITY[makerOf(encoder)]?.[encoder.startsWith('hevc_') ? 'hevc' : 'h264']?.master != null;
+
+/**
+ * Maximum concurrent NVENC ffmpeg encodes across this entire Node process. Consumer NVIDIA drivers cap concurrent
+ * NVENC sessions (5 on older drivers, 8 on 551+); exceeding the cap fails an encode and causes `render.mjs` to mark
+ * the NVENC encoder broken for the rest of the launch and fall back to CPU x264/x265.
+ */
+export const NVENC_LIMIT = 5;
+let nvencActive = 0;
+/** @type {(() => void)[]} */
+const nvencWaiters = [];
+
+/** Whether `encoder` (name or ffmpeg video option list) uses NVIDIA NVENC. @param {string | string[] | null | undefined} encoder */
+const isNvenc = (encoder) => {
+  const name = Array.isArray(encoder) ? (encoder[encoder.indexOf('-c:v') + 1] ?? '') : (encoder ?? '');
+  return /_nvenc$/.test(name);
+};
+
+/**
+ * Acquire one process-wide NVENC session slot before spawning an NVENC ffmpeg process; returns a release callback.
+ * Non-NVENC encoders return a no-op immediately. Rejects with `cancelled` if `signal` aborts while queued.
+ * @param {string | string[] | null | undefined} encoder @param {AbortSignal} [signal] @param {number} [limit]
+ * @returns {Promise<() => void>}
+ */
+export async function acquireNvencSlot(encoder, signal, limit = NVENC_LIMIT) {
+  if (!isNvenc(encoder)) return () => {};
+  if (signal?.aborted) throw new Error('cancelled');
+  if (nvencActive >= limit) {
+    await new Promise((resolve, reject) => {
+      const wake = () => { signal?.removeEventListener('abort', onAbort); resolve(undefined); };
+      const onAbort = () => {
+        const i = nvencWaiters.indexOf(wake);
+        if (i >= 0) nvencWaiters.splice(i, 1);
+        reject(new Error('cancelled'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      nvencWaiters.push(wake);
+    });
+  }
+  nvencActive++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    nvencActive--;
+    nvencWaiters.shift()?.();
+  };
+}
+
+/**
+ * Run `work` while holding one process-wide NVENC session slot (only for NVENC encoders).
+ * @template T
+ * @param {string | string[] | null | undefined} encoder @param {() => Promise<T>} work @param {AbortSignal} [signal] @param {number} [limit]
+ * @returns {Promise<T>}
+ */
+export async function withNvencSlot(encoder, work, signal, limit = NVENC_LIMIT) {
+  const release = await acquireNvencSlot(encoder, signal, limit);
+  try { return await work(); } finally { release(); }
+}

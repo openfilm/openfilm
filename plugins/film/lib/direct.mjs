@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readVtt } from './captions.mjs';
 import { clipFade, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
-import { hardwareDecoding } from 'openfilm/kernel/encoders';
+import { hardwareDecoding, withNvencSlot } from 'openfilm/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';
 import { ffmpeg, fileOf } from './shared.mjs';
 
@@ -422,19 +422,19 @@ export async function straight(plan, file, { size, rate, ground, format, picture
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = straightGraph(plan, { size, rate, ground, decoding, pictures });
-    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
-    const stop = () => run.proc.kill('SIGKILL');
-    signal?.addEventListener('abort', stop, { once: true });
     try {
-      await run.done;
+      await withNvencSlot(format.video, async () => {
+        const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
+        const stop = () => run.proc.kill('SIGKILL');
+        signal?.addEventListener('abort', stop, { once: true });
+        try { await run.done; } finally { signal?.removeEventListener('abort', stop); }
+      }, signal);
       const frames = await framesIn(file);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames read straight from the footage, ${plan.frames} wanted`);
       return;
     } catch (e) {
       if (signal?.aborted) throw new Error('cancelled');
       failure = e;
-    } finally {
-      signal?.removeEventListener('abort', stop);
     }
   }
   throw failure;
