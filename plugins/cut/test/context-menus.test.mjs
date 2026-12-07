@@ -110,6 +110,6 @@ test('a click only selects; a right click gives the whole menu, Reference first,
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

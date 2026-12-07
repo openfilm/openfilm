@@ -18,3 +18,15 @@ test('a voice-over\'s transcript is said without the voice generator\'s controls
   assert.equal(cuePlain(readVtt(voiceTranscriptText('assets/audio/vo/a.wav.vtt', body)).cues[0].text).replace(/\s+/g, ' '), 'Hi there');
   assert.equal(voiceTranscriptText('assets/other.vtt', body), body, 'another file\'s is left as it is');
 });
+
+test('cue text leaves out-of-range numeric entities and Object.prototype names literal', () => {
+  assert.equal(
+    cuePlain('&#x110000; &#99999999; &constructor; &#x41; &#128512;'),
+    '&#x110000; &#99999999; &constructor; A \u{1f600}',
+  );
+  const nodes = cueNodes('<v &constructor;>&#x110000;</v>');
+  assert.equal(nodes.length, 1);
+  assert.equal(nodes[0].type, 'tag');
+  assert.equal(nodes[0].annotation, '&constructor;');
+  assert.deepEqual(nodes[0].children, [{ type: 'text', text: '&#x110000;', t: null }]);
+});

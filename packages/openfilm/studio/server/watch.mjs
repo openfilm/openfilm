@@ -292,15 +292,15 @@ export function watchTree(root, onChange, native = process.platform === 'darwin'
 /**
  * Every project someone is watching, and who: `subscribe` starts the folder's watcher with its first listener and stops
  * it with its last. `onChange` hears every change of a watched folder itself (not what `emit` tells); `follows`: the
- * files plugins follow on their own as a folder's watcher starts (Follow).
- * @param {{ onChange?: (root: string, e: FolderEvent) => void, follows?: () => readonly Follow[] }} [o]
+ * files plugins follow on their own as a folder's watcher starts (Follow). `scanMs`: as watchFolder's.
+ * @param {{ onChange?: (root: string, e: FolderEvent) => void, follows?: () => readonly Follow[], scanMs?: number }} [o]
  */
-export function createWatchers({ onChange, follows = () => [] } = {}) {
+export function createWatchers({ onChange, follows = () => [], scanMs } = {}) {
   /** @typedef {{ root: string, listener: (e: FolderEvent) => void }} Subscription */
   /** @type {Map<string, { close: () => void, listeners: Set<Subscription> }>} */
   const byRoot = new Map();
   /** @param {string} root @param {Set<Subscription>} listeners */
-  const start = (root, listeners) => ({ listeners, close: watchFolder(root, (e) => { onChange?.(root, e); for (const { listener } of listeners) listener(e); }, { follows: follows() }) });
+  const start = (root, listeners) => ({ listeners, close: watchFolder(root, (e) => { onChange?.(root, e); for (const { listener } of listeners) listener(e); }, { follows: follows(), scanMs }) });
   return {
     /** @param {string} root @param {(e: FolderEvent) => void} listener */
     subscribe(root, listener) {

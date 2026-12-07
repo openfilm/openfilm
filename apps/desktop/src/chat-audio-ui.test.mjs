@@ -124,6 +124,6 @@ test('chat audio uses Studio file URLs: playback, ranges, large files and projec
   } finally {
     await browser?.close(); await server?.close(); await studio?.close();
     for (const [name, value] of env) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

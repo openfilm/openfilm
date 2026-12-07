@@ -27,7 +27,7 @@ import { stillThere } from '@/lib/project-delete';
 import { renameProjectError } from '@/lib/rename-error';
 import { studioHost } from '@/lib/host';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
-import { LIST_WAIT_MS, onProjectCoverChange, posterUrl, within } from '@/lib/projects-page';
+import { LIST_WAIT_MS, onProjectCoverChange, onProjectRenamed, posterUrl, within } from '@/lib/projects-page';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProjectsView, type LibraryProject } from './ProjectsView';
 import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
@@ -118,9 +118,11 @@ function useProjectLibrary(open: boolean) {
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
     const stop = onProjectCoverChange(refresh);
+    // Desktop can bring an already-mounted Projects page forward after another tab deleted a project.
+    const stopPick = studioHost?.tabs?.onPick(refresh);
     window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
-    return () => { alive = false; stop(); window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
+    return () => { alive = false; stop(); stopPick?.(); window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible); };
   }, [open, tries]);
   const retryLoad = React.useCallback(() => setTries((n) => n + 1), []);
 
@@ -140,6 +142,9 @@ function useProjectLibrary(open: boolean) {
     window.addEventListener(LIBRARY_EVENT, reloadFolders);
     return () => window.removeEventListener(LIBRARY_EVENT, reloadFolders);
   }, [open, reloadFolders]);
+
+  /* renamed here or in the sidebar: the server cleans the name for the file system, so show what the folder is really called */
+  React.useEffect(() => onProjectRenamed((renamed) => setProjects((list) => list.map((p) => (p.id === renamed.id ? { ...p, ...renamed } : p)))), []);
 
   /**
    * How many of `ids` an agent is working in right now, read afresh (an agent may have started or finished since the
@@ -249,8 +254,6 @@ function useProjectLibrary(open: boolean) {
     setProjects((list) => list.map((p) => (p.id === id ? { ...p, name } : p)));
     try {
       const renamed = await api.rename(id, name);
-      /* the server cleans the name for the file system: show what the folder is really called */
-      setProjects((list) => list.map((p) => (p.id === id ? { ...p, ...renamed } : p)));
       /* its tab says the new name, also while that tab has no page to say it */
       const tab = (await studioHost?.tabs?.list().catch(() => null))?.tabs.find((x) => x.projectId === id);
       if (tab) void studioHost?.tabs?.retitle?.(tab.id, renamed.name);

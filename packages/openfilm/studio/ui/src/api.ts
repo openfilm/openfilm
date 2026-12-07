@@ -4,6 +4,7 @@
  */
 import { partsAll } from './studio/parts.ts';
 import { studioHost, type HostWritingModel } from '@/lib/host';
+import { notifyProjectRenamed } from '@/lib/projects-page';
 import { watchStudioVersion } from '@/lib/studio-version';
 
 /** `working`: an agent of the app's chat is working in it right now (it cannot be deleted meanwhile). */
@@ -162,6 +163,7 @@ export const api = {
   openFolder: (path: string) => call<{ project: Project }>('projects', { method: 'POST', json: { path } }).then((r) => r.project),
   rename: (id: string, name: string) => call<{ project: Project }>(p(id), { method: 'PATCH', json: { name } }).then((r) => {
     studioHost?.projectChanged?.(r.project);
+    notifyProjectRenamed(r.project);
     return r.project;
   }),
   deleteProject: (id: string) => call<object>(p(id), { method: 'DELETE' }),

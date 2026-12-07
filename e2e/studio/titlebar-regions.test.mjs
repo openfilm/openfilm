@@ -91,6 +91,6 @@ test('the way on a page beside the docked sidebar takes its clicks, on Windows a
     await browser?.close();
     await studio?.close?.();
     for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
