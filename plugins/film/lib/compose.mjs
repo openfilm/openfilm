@@ -28,7 +28,8 @@ import { footageFrames, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { hardwareDecoding } from 'openfilm/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';
-import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
+import { removeLetGo } from './render-resume.mjs';
+import { ffmpeg, fileOf, hash, kill, outDir } from './shared.mjs';
 
 /**
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
@@ -458,7 +459,8 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
     const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
-    const stop = () => run.proc.kill('SIGKILL');
+    /* the whole tree on Windows (an ffmpeg shim runs the real one as its child, which would hold the chunk's file) */
+    const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done;
@@ -612,11 +614,20 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
   let pages = null;
   /** @type {string | null} */
   let folder = null;
+  /* the pages' pictures, one at a time (the page is at one moment); none is begun or written once closed */
+  let queue = Promise.resolve();
+  let closed = false;
   const close = async () => {
+    closed = true;
     await drawn?.close().catch(() => {});
     await pages?.close().catch(() => {});
+    await queue;
     drawn = pages = null;
-    if (folder) rmSync(folder, { recursive: true, force: true });
+    const was = folder;
+    folder = null;
+    /* on Windows a file just let go may be held a moment longer (ffmpeg's tree going, a scanner): tried again while
+       held, and never thrown over the render's own outcome (one left is swept by a later render, render-resume.mjs) */
+    if (was) await removeLetGo(was, { recursive: true, force: true }).catch(() => {});
   };
   try {
     const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded });
@@ -627,17 +638,18 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     const into = folder = mkdtempSync(join(outDir(dir, 'render'), `.pages-${process.pid}-`));
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();
-    /* one picture at a time: the page is at one moment */
-    let queue = Promise.resolve();
     let warm = false;
     const picture = (/** @type {number} */ f, /** @type {number} */ state) => {
       if (!made.has(state)) {
         const file = join(into, `pages-${state}.png`);
         const drawing = queue.then(async () => {
+          if (closed) throw new Error('cancelled');
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
           if (!warm) { await alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end)); await alone.capture({ format: 'png' }); warm = true; }
           await alone.seek(secondOf(f, rate.fps, end));
-          writeFileSync(file, await alone.capture({ format: 'png' }));
+          const shot = await alone.capture({ format: 'png' });
+          if (closed) throw new Error('cancelled');
+          writeFileSync(file, shot);
           return file;
         });
         queue = drawing.then(() => {}, () => {});
