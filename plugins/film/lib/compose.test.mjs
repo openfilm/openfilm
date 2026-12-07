@@ -8,6 +8,7 @@ import { composable, composePlan, composeRuns, placed, positionOf } from './comp
 import { lookFilter, lookKind } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { render } from './render.mjs';
+import { open } from './shared.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
@@ -161,16 +162,27 @@ test('AV1 and VP9 footage composed by ffmpeg is the footage its page draws: each
       { id: 'a', src: 'assets/a.mp4', time: [0, 1], volume: 0, style: 'left: 0px; top: 0px; width: 640px; height: 360px; object-fit: cover' },
       { id: 'b', src: 'assets/b.webm', time: [1, 2], at: 1, volume: 0, style: 'left: 0px; top: 0px; width: 640px; height: 360px; object-fit: cover; filter: saturate(1.2)' },
     ] }] }));
+    /* what the browser reads of each file: each clip its own second of the film (one it cannot read says so here) */
+    const s = await open(dir);
+    try {
+      const read = await s.film.page.evaluate(() => ({
+        spans: window.__filmSpans().map((c) => [c.id, c.at, c.end, c.native]),
+        av1: document.createElement('video').canPlayType('video/mp4; codecs="av01.0.04M.08"'),
+        vp9: document.createElement('video').canPlayType('video/webm; codecs="vp09.02.10.10"'),
+      }));
+      assert.deepEqual(read.spans.map(([id, at, end]) => [id, at, end]), [['a', 0, 1], ['b', 1, 2]], JSON.stringify(read));
+    } finally { await s.close(); }
     const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
     const quiet = { silent: true, onProgress() {}, workers: 1, fps: 30, format: LOSSLESS };
     const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4') });
     const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), compose: false });
-    /* composed where the browser's probe lets it, as the test above: on a Mac both (GitHub's virtual Macs, with no
-       video decoders of their own, compose one); every frame composed is the browser's, below */
-    if (process.platform === 'darwin') assert.ok((made.composed ?? 0) >= 30, `${made.composed} composed`);
+    const said = `composed: ${made.lines.join(' / ')}\ndrawn: ${drawn.lines.join(' / ')}`;
+    /* composed where the browser's probe lets it, as the test above: on a Mac both; every frame composed is the
+       browser's, below */
+    if (process.platform === 'darwin') assert.ok((made.composed ?? 0) >= 30, said);
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
     const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
-    assert.equal(frames.length, 60);
+    assert.equal(frames.length, 60, said);
     assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB at ${frames.indexOf(Math.min(...frames))}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
