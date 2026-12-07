@@ -83,6 +83,20 @@ const probe = (file, args) => new Promise((done, fail) => {
   execFile('ffprobe', ['-v', 'error', ...args, file], { maxBuffer: 16 << 20, windowsHide: true }, (error, stdout) => (error ? fail(error) : done(String(stdout))));
 });
 
+/**
+ * A stream's tag by its name, in whichever case the file wrote it. ffprobe matches the name asked for without its
+ * case, but gives the key as the file has it: a WebM's alpha is `alpha_mode` from ffmpeg's encoder and `ALPHA_MODE`
+ * once it is remuxed, or made by most other tools.
+ * @param {{ tags?: Record<string, string | undefined> } | null | undefined} stream @param {string} name
+ * @returns {string | undefined}
+ */
+export function streamTag(stream, name) {
+  const tags = stream?.tags ?? {};
+  if (tags[name] != null) return tags[name];
+  const key = Object.keys(tags).find((k) => k.toLowerCase() === name);
+  return key == null ? undefined : tags[key];
+}
+
 /** What ffprobe is asked of a video stream to tell whether it has an alpha (hasAlpha). */
 const ALPHA_ENTRIES = 'pix_fmt,view_ids_available:stream_tags=alpha_mode';
 
@@ -91,11 +105,11 @@ const ALPHA_ENTRIES = 'pix_fmt,view_ids_available:stream_tags=alpha_mode';
  * QuickTime Animation…), beside its picture as a VP9's is (its `alpha_mode` tag), or as a second layer, as Apple's HEVC
  * with alpha has it, its pixel format plain yuv420p (ffprobe 7.1 and later list the layers; a spatial video's second
  * view counts too, and is left alone the same way). An older ffprobe ignores the entry it does not know.
- * @param {{ pix_fmt?: string, view_ids_available?: string, tags?: { alpha_mode?: string } }} stream
+ * @param {{ pix_fmt?: string, view_ids_available?: string, tags?: Record<string, string | undefined> }} stream
  */
 export function hasAlpha(stream) {
   return /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(String(stream.pix_fmt))
-    || stream.tags?.alpha_mode === '1'
+    || streamTag(stream, 'alpha_mode') === '1'
     || String(stream.view_ids_available ?? '').includes(',');
 }
 
