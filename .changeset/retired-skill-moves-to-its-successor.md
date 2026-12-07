@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-A skill its author took down for a new one moves to the new one. When OpenFilm takes down a skill and lists another in its place (a new name, a new repository), the Community said nothing of it: the old one stayed installed and was never updated again, and the Community's first page, its skills and its search showed both side by side. Now a skill taken down and replaced moves to the one that takes its place by itself, when it would have updated by itself (the same author, updating by itself, nothing more it may do, an OpenFilm new enough): the new one is installed, turned off if the old one was, and the old one goes to the Trash with its kept versions, said in the Library's "Updated by itself". Otherwise its page and its row in the Library mark it taken down and offer "Switch to the new one", and "Update all" switches what it can. A skill moves once: one put back from the Trash stays. The Community no longer lists skills that were taken down, and a page asked for by the old name opens the new one.

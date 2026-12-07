@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-Blender and DaVinci Resolve Studio on your computer are connectors: get one in the Community, press Connect, and every agent you use in OpenFilm can work in the app through its makers' own MCP server (Blender Lab's, Resolve's own), as `openfilm blender …` and `openfilm davinci-resolve …`. Connect checks the app is there and new enough (Blender 5.1, with uv; Resolve Studio 21.1), says what the agent may then do and asks your yes once, and puts in what the app needs (Blender Lab's MCP add-on); a missing app says where to get it. The app's server runs only while an agent uses it and stops after five idle minutes and when OpenFilm quits; a call through it costs about a millisecond more than calling the server straight. Before the agent changes something in the app it asks you, but for what your yes covered (Resolve's sandboxed scripts). Each comes with a skill: renders at the film's size, into the project, then onto the timeline. A connector's plugin can now name any program on this computer this way (its plugin.json's `local`).
