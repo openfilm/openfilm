@@ -699,9 +699,12 @@ export async function render(args, opts = {}) {
         }
       } catch (e) {
         stop.abort();
-        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder or holds .pages-* handles */
+        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder. With the
+           browser gone its pages' draws are not waited for (one may never settle), but ffmpeg's are, composing's and
+           the encoders', which the abort stops: let go of their files before the folders are cleared (on Windows a
+           file still held refuses its removal, which was thrown over the crash), ten seconds at most */
         if (e !== gone) await Promise.allSettled([...runs, ...encodes]);
-        else await Promise.allSettled([reading, ...encodes]);
+        else await Promise.race([Promise.allSettled([reading, ...encodes]), new Promise((done) => { setTimeout(done, 10_000).unref(); })]);
         throw e === gone ? e : outOfMemory(e, pages.length);
       } finally {
         opts.signal?.removeEventListener('abort', quit);

@@ -113,7 +113,8 @@ export async function removeLetGo(path, options, { rm = rmSync, limit, every } =
 
 /**
  * The chunks of other renders in `renderDir` no one will resume: those stopped more than `KEPT_DAYS` ago, and the
- * parts folders of renders from before chunks (`.parts-<pid>`), left by a process that is gone.
+ * parts folders of renders from before chunks (`.parts-<pid>`) and the pages' pictures of composing (`.pages-<pid>-`,
+ * compose.mjs: one held past its render on Windows), left by a process that is gone.
  * @param {string} renderDir @param {number} [now]
  */
 export function sweep(renderDir, now = Date.now()) {
@@ -121,7 +122,7 @@ export function sweep(renderDir, now = Date.now()) {
   try { names = readdirSync(renderDir); } catch { return; }
   for (const name of names) {
     const folder = join(renderDir, name);
-    const parts = /^\.parts-(\d+)(-|$)/.exec(name);
+    const parts = /^\.(?:parts|pages)-(\d+)(-|$)/.exec(name);
     let old = false;
     if (parts) old = Number(parts[1]) !== process.pid && !running(Number(parts[1]));
     else if (name.startsWith('.chunks-') && ownerOf(folder) === null) {

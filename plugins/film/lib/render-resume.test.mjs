@@ -197,9 +197,12 @@ test('chunks no one resumed in two weeks, and the parts of a process that is gon
     writeFileSync(join(owned, 'owner'), String(living.pid));
     for (const pid of [dead.pid, living.pid, process.pid]) mkdirSync(join(dir, `.parts-${pid}`));
     mkdirSync(join(dir, `.parts-${dead.pid}-0a1b2c`));
+    /* the pages' pictures a composing render left (held on Windows past its end), and a running one's */
+    mkdirSync(join(dir, `.pages-${dead.pid}-Ab12Cd`));
+    mkdirSync(join(dir, `.pages-${living.pid}-Ef34Gh`));
     mkdirSync(join(dir, 'kept-render.mp4'));
     sweep(dir);
-    assert.deepEqual(readdirSync(dir).sort(), ['.chunks-owned', '.chunks-recent', `.parts-${living.pid}`, `.parts-${process.pid}`, 'kept-render.mp4'].sort());
+    assert.deepEqual(readdirSync(dir).sort(), ['.chunks-owned', '.chunks-recent', `.pages-${living.pid}-Ef34Gh`, `.parts-${living.pid}`, `.parts-${process.pid}`, 'kept-render.mp4'].sort());
   } finally {
     living.kill();
     rmSync(dir, { recursive: true, force: true });
