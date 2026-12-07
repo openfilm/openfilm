@@ -24,6 +24,9 @@ jobs:
     env:
       # the tests never start Electron: no need for its 100 MB download
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # Studio's editor is built in `pnpm install` (the openfilm package's prepare) and needs about 2.5 GB of heap;
+      # Node's default is a quarter of the memory, about 1.75 GB on GitHub's 7 GB macOS runner, where it ran out
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v4
       # the pnpm version package.json names (packageManager)
