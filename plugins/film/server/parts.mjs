@@ -6,6 +6,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { COVERS, PARTS, TIMELINES, srcInto } from './compound.mjs';
 import { trimEnds } from '../lib/text-scan.mjs';
@@ -55,7 +56,7 @@ export async function writePartFilm(root, name, film) {
  */
 export function compoundOuter(folder) {
   let at = resolve(folder);
-  while ([PARTS, COVERS, TIMELINES].includes(basename(dirname(at))) && existsSync(join(dirname(dirname(at)), FILM_FILE))) at = dirname(dirname(at));
+  while ([PARTS, COVERS, TIMELINES].includes(basename(dirname(at))) && isProjectFolder(dirname(dirname(at)))) at = dirname(dirname(at));
   return at;
 }
 
