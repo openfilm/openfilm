@@ -58,8 +58,8 @@
  *       Kdenlive imports natively (File › OpenTimelineIO import) and other OTIO tools read; what OTIO carries is the
  *       tracks, cuts, gaps, media links, speed and the project's markers, and `notes.txt` says what stays in
  *       `metadata.openfilm`. Media inside the folder are named relative to the `.otio`, so the folder can move whole.
- *       The project's markers (`.openfilm/markers.json`, markers.mjs) travel in the xml and the `.otio`: the film's own
- *       as timeline guides, a clip's on its clip, one whose handle was trimmed away onto the track that holds it.
+ *       The project's markers (`.openfilm/markers.json`, markers.mjs) travel in the `.otio`: the film's own as timeline
+ *       guides, a clip's on its clip, one whose handle was trimmed away onto the track that holds it.
  *       `jianying`, `capcut`: the same timeline as a 剪映 or CapCut draft (see jianying.mjs), made in the app's drafts folder when this
  *       computer has one (else in the exports folder, to be moved there), its subtitles a text track
  *
@@ -1587,9 +1587,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (fcp) throw error;
       return { cues: [], style: null };
     });
-    /* the project's markers (.openfilm/markers.json): the .otio and the Premiere/Resolve XML carry them; FCPXML and a
-       draft do not yet */
-    const markers = (xmeml || otio) ? await readMarkers(root) : [];
+    /* the project's markers (.openfilm/markers.json): the .otio carries them; the XMLs and a draft do not yet */
+    const markers = otio ? await readMarkers(root) : [];
     const fonts = app ? await jianyingCaptionFonts(cues) : new Map();
     const captionBackup = Boolean(app && cues.some((cue) => captionNeedsRendering(cue.draftLook, fonts)));
     const captionId = `captions-${randomBytes(4).toString('hex')}`;
@@ -2128,8 +2127,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             'other NLEs and pipeline tools with the opentimelineio library.',
             'The media are named by paths relative to this folder, so keep everything together; after moving the folder, relink them in your editor.',
             'What an importer applies: the tracks and their order (picture tracks, then sound), the cuts and gaps, each clip pointing at its own',
-            'media file, a clip\u2019s speed, and the markers \u2014 the film\u2019s own as timeline guides (the nearest Kdenlive guide colour to their own),',
-            'a clip\u2019s markers on that clip.',
+            'media file, and the markers \u2014 the film\u2019s own as timeline guides (the nearest Kdenlive guide colour to their own), a clip\u2019s',
+            'markers on that clip.',
+            'A clip at another speed keeps its length and place on the timeline, and says its speed as a LinearTimeWarp; Kdenlive does not',
+            'apply time effects yet, so it plays such a clip at normal speed: set its speed there (metadata.openfilm.speed has it too).',
             'What stays in metadata.openfilm, which no OTIO reader applies yet: each clip\u2019s place in the picture (motion scale and centre),',
             'its sound gain and volume keyframes, roles and source rows, the link groups, source timecodes, a track or clip being switched off,',
             'and the stage size and fps \u2014 OTIO carries no render size, so Kdenlive takes the picture size from the first video clip.',
@@ -2137,11 +2138,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             'No transitions by design: a transition would fight the handles trimmed around the clips on each side of it.',
             markers.length ? `Markers: ${placed.stack.length} on the timeline, ${placed.clips.length} on clips, ${placed.tracks.length} moved onto their track (their clip\u2019s handle was trimmed away).` : 'Markers: none in this project.',
             placed.dropped ? `${placed.dropped} clip marker(s) were dropped: they name a clip this export does not have, and there is no honest sequence position to invent for them.` : '',
-            'FCPXML (Final Cut Pro) and \u526a\u6620/CapCut drafts do not carry markers yet; the Premiere Pro / DaVinci Resolve XML and this .otio do.',
+            'Of the editing-project exports, only this .otio carries markers so far.',
             '',
           ].filter(Boolean).join('\n'), 'utf8');
         } else {
-          const xml = fcp ? fcpxmlDocument(timeline, { cues }) : xmemlDocument(timeline, { markers });
+          const xml = fcp ? fcpxmlDocument(timeline, { cues }) : xmemlDocument(timeline);
           await writeFile(join(staging, `${title}.${fcp ? 'fcpxml' : 'xml'}`), xml, 'utf8');
         }
       }

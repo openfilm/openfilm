@@ -143,7 +143,13 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
     const native = nativeOf(file);
     /* the plan counts clip.in/out on the sequence clock — that is what its trims are cut in — so they become this
        file's own frames at its rate, exactly as xmeml's `sourceFrame` does */
-    const from = toNative(clip.in, native), length = toNative(clip.out, native) - from;
+    /* a clip at another speed (a LinearTimeWarp) still lasts on its track what `source_range.duration` says: OTIO
+       places it by `trimmed_range_in_parent()`, which time effects do not change, and Kdenlive's importer takes its
+       length from there and applies no time effect. So its length is its time on the timeline (in the file's frames),
+       and the warp says how fast it plays the file from `start_time`: a 2× clip of six seconds of footage is three
+       seconds long, and the clip after it starts three seconds later, not six */
+    const warped = clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6;
+    const from = toNative(clip.in, native), length = warped ? toNative(clip.end - clip.start, native) : toNative(clip.out, native) - from;
     return {
       OTIO_SCHEMA: SCHEMA.clip,
       name: clip.name,
@@ -151,8 +157,7 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
       active_media_reference_key: 'MAIN',
       media_references: { MAIN: reference(file, native) },
       source_range: range(from, length, native),
-      effects: clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6
-        ? [{ OTIO_SCHEMA: SCHEMA.warp, name: 'OpenFilm speed', enabled: true, time_scalar: clip.speed }] : [],
+      effects: warped ? [{ OTIO_SCHEMA: SCHEMA.warp, name: 'OpenFilm speed', enabled: true, time_scalar: clip.speed }] : [],
       markers: markersFor(clip.id),
       metadata: { openfilm: openfilmMeta(clip, file) },
     };

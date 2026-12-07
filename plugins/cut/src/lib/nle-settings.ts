@@ -25,15 +25,12 @@ export interface SavedNle {
 /** An editing destination this version offers, or the default when the saved name is one it no longer has. */
 export const savedApp = (app: unknown): 'auto' | 'draft' | keyof typeof NLE_APPS => {
   if (app === 'auto' || app === 'draft') return app;
-  /* saved state from before the choice was named for the format rather than for one app that reads it */
-  if (app === 'kdenlive') return 'otio';
   return Object.hasOwn(NLE_APPS, String(app)) ? app as keyof typeof NLE_APPS : 'auto';
 };
 
 /**
- * The saved `nle` choice as this version reads it: the defaults under what is still understood, and an older name for a
- * destination turned into the one that replaced it. `footage` and `subtitles`, which older versions kept here, are left
- * to the caller to drop.
+ * The saved `nle` choice as this version reads it: the defaults under what is still understood. `footage` and
+ * `subtitles`, which older versions kept here, are left to the caller to drop.
  */
 export function readSavedNle(saved: SavedNle): { app: 'auto' | 'draft' | keyof typeof NLE_APPS; media: 'link' | 'copy' } {
   return { app: savedApp(saved.app), media: saved.media === 'link' || saved.media === 'copy' ? saved.media : 'copy' };

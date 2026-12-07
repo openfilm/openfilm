@@ -122,7 +122,7 @@ function loadSettings(language: string, projectFps: number): Settings {
     }) | null;
     if (!raw || typeof raw !== 'object') return first;
     const { footage: _oldFootage, subtitles: _oldSubtitles, ...savedNle } = raw.nle ?? {};
-    /* what this version understands of an older choice, including one named for an app rather than for its format */
+    /* what this version understands of a saved choice */
     const nle = { ...DEFAULTS.nle, ...savedNle, ...readSavedNle(savedNle) };
     const images = { ...DEFAULTS.images, ...raw.images };
     if (!IMAGE_OUTPUTS.includes(images.as)) images.as = 'files';

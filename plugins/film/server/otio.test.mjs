@@ -132,6 +132,24 @@ test('a Windows path stays a native path, relative under a Windows mediaBase', (
     'a linked original outside the export keeps its own path');
 });
 
+test('a 2× clip lasts its time on the timeline, with a LinearTimeWarp: the clip after it starts where it ends', () => {
+  /* footage kept as it is (the export's default, `footage: 'auto'`) keeps a clip's speed. OTIO places a clip by its
+     source_range.duration (trimmed_range_in_parent, which time effects leave alone), and so does Kdenlive's importer:
+     a 2× clip of three seconds on the film that plays six of its file is three seconds long here, from two seconds into
+     the file, and the next clip is three seconds after its start, as on the film */
+  const fast = { ...picture, speed: 2 };
+  const after = { ...picture, id: 'after', at: 4, end: 5, from: 0 };
+  const track = otioDocument(plan({ footage: 'auto' }, [fast, after], [])).tracks.children[0];
+  assert.deepEqual(track.children.map((c) => c.name), ['Gap', 'shot', 'after']);
+  const [gap, clip, next] = track.children;
+  assert.deepEqual([clip.source_range.start_time.value, clip.source_range.duration.value], [60, 90]);
+  assert.equal(clip.effects[0].time_scalar, 2);
+  /* where each child begins on the track: the sum of the durations before it, in seconds */
+  const seconds = (/** @type {any} */ r) => r.duration.value / r.duration.rate;
+  assert.equal(seconds(gap.source_range) + seconds(clip.source_range), 4, 'the clip after it starts at four seconds, as on the film');
+  assert.deepEqual([next.source_range.start_time.value, next.source_range.duration.value, next.effects.length], [0, 30, 0]);
+});
+
 test('a 2× clip gets a LinearTimeWarp and its speed in metadata', () => {
   const timeline = plan({ editable: true }, [{ ...picture, speed: 2 }], []);
   const clip = walk(otioDocument(timeline)).find((n) => n?.OTIO_SCHEMA === 'Clip.2');

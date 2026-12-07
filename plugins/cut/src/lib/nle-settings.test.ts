@@ -1,15 +1,13 @@
 /*
- * The export center's editing-project choices as kept in this browser (`openfilm.exportCenter.v1`): what an older
- * choice becomes when a destination is renamed, and the label each "For" choice and its job carries.
+ * The export center's editing-project choices as kept in this browser (`openfilm.exportCenter.v1`): what a saved
+ * choice comes back as, and the label each "For" choice and its job carries.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NLE_APPS, nleLabel, readSavedNle } from './nle-settings.ts';
 
-test('a saved Kdenlive choice becomes the OpenTimelineIO one: the same .otio, named for its format', () => {
-  assert.equal(readSavedNle({ app: 'kdenlive' }).app, 'otio');
-  /* nothing else about what was chosen is lost on the way */
-  const kept = readSavedNle({ app: 'kdenlive', media: 'link' });
+test('a saved editing destination comes back as it was chosen, OpenTimelineIO too', () => {
+  const kept = readSavedNle({ app: 'otio', media: 'link' });
   assert.deepEqual([kept.app, kept.media], ['otio', 'link']);
   for (const app of ['auto', 'draft', 'premiere', 'resolve', 'finalcut', 'otio']) assert.equal(readSavedNle({ app }).app, app);
   assert.equal(readSavedNle({ app: 'filmora' }).app, 'auto', 'a choice this version has no more falls back to the default');

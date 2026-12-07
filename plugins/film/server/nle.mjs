@@ -40,7 +40,6 @@ import { pathToFileURL } from 'node:url';
 import { clipKind, declarations, levelAt, pictureRect, soundRole } from '../lib/film-doc.mjs';
 import { exactRate } from '../lib/rate.mjs';
 import { cssRules } from '../lib/captions.mjs';
-import { placeMarkers, xmemlMarkerColor } from './nle-markers.mjs';
 
 /**
  * @typedef {import('../lib/film-doc.mjs').FilmBox} FilmBox
@@ -707,23 +706,6 @@ const levelXml = (gain, pad, keys) => [
   `${pad}    </parameter>`, `${pad}  </effect>`, `${pad}</filter>`,
 ].join('\n');
 
-/**
- * A marker as FCP7 writes one: `<name><comment><in>F</in><out>-1</out>` — `-1` for a point marker, which is all an
- * OpenFilm marker is — and its color in the element catalog's red/green/blue/alpha form. `frame` is on the clock the
- * holder counts in: the sequence's for a `<sequence>` marker, the file's native one for a `<clipitem>`'s. Kept in one
- * helper so a Premiere or Resolve check can switch the color to a plain name without touching placement.
- * @param {{ name: string, color: string, frame: number }} marker @param {string} pad
- */
-const markerXml = (marker, pad) => {
-  const c = xmemlMarkerColor(marker.color);
-  return [
-    `${pad}<marker>`, `${pad}  <name>${xmlEscape(marker.name)}</name>`, `${pad}  <comment></comment>`,
-    `${pad}  <in>${marker.frame}</in>`, `${pad}  <out>-1</out>`,
-    `${pad}  <color><red>${c.red}</red><green>${c.green}</green><blue>${c.blue}</blue><alpha>${c.alpha}</alpha></color>`,
-    `${pad}</marker>`,
-  ].join('\n');
-};
-
 /** Basic Motion: scale and center. @param {NonNullable<NleClip['motion']>} m @param {string} pad */
 const motionXml = (m, pad) => [
   `${pad}<filter>`, `${pad}  <effect>`, `${pad}    <name>Basic Motion</name>`, `${pad}    <effectid>basic</effectid>`,
@@ -749,12 +731,10 @@ const speedXml = (/** @type {number} */ speed, /** @type {'video' | 'audio'} */ 
 /**
  * The timeline as an xmeml v4 document. A file is written whole the first time a clip uses it and referred to after
  * (one source used three times is one source in the editor, not three); links name the other clip's track and place
- * (both from 1), so audio channels must be laid out before any clips are written. The project's markers (markers.mjs,
- * placed by nle-markers.mjs) come too: the film's own as `<marker>` on the `<sequence>`, a clip's inside its
- * `<clipitem>` — on the video clipitem, or the audio one when the clip is audio-only.
- * @param {NleTimeline} timeline @param {{ markers?: readonly import('./nle-markers.mjs').Marker[] }} [opts]
+ * (both from 1), so audio channels must be laid out before any clips are written.
+ * @param {NleTimeline} timeline
  */
-export function xmemlDocument(timeline, { markers = [] } = {}) {
+export function xmemlDocument(timeline) {
   const files = new Map(timeline.files.map((f) => [f.id, f]));
   const channelsOf = (/** @type {NleClip} */ clip) => files.get(clip.fileId)?.audio?.channels ?? 1;
   /** @typedef {{ index: number, count: number }} AudioChannel */
@@ -773,22 +753,6 @@ export function xmemlDocument(timeline, { markers = [] } = {}) {
     });
   });
   const written = new Set();
-  const rate = timeline.rate;
-  /* placeMarkers counts a source-backed file's frames on the plan's clock; here, as in `fileXml` and `clipitem`'s
-     `<in>`/`<out>`, they are that file's own frames at its native rate */
-  const placed = placeMarkers(markers, timeline);
-  /** A video track's index in `plan.video`, which is where nle-markers' track fallback counts. */
-  const trackIndex = new Map(timeline.video.map((t, i) => [t, i]));
-  /* a clip marker belongs on the picture when the film clip shows as one (its render or its plate), and on the audio
-     clipitem only when it does not; which items are pictures is known once the tracks are laid out */
-  const pictureIds = new Set(timeline.video.flatMap((t) => t.clips.map((c) => c.id)));
-  /** A clip's markers on the clock its `<clipitem>` counts in: file frames for source-backed media (FCP7 says a
-   * clipitem's `in` is source-relative), the sequence's inside a baked file, where both clocks are the same. */
-  const clipMarkers = (/** @type {NleClip} */ clip, /** @type {NleFile} */ file) => {
-    const native = file.nativeRate ?? rate;
-    const toNative = (/** @type {number} */ frame) => Math.round(frame / rate.fps * native.fps);
-    return placed.clips.filter((m) => m.clipId === clip.id).map((m) => ({ ...m, frame: m.domain === 'source' ? m.frame : toNative(m.frame) }));
-  };
   /** @type {Map<string, { clip: NleClip, media: 'video' | 'audio', track: number, index: number }[]>} */
   const groups = new Map();
   const place = (/** @type {NleTrack[]} */ tracks, /** @type {'video' | 'audio'} */ media) => tracks.forEach((t, ti) => t.clips.forEach((clip, ci) => {
@@ -796,6 +760,7 @@ export function xmemlDocument(timeline, { markers = [] } = {}) {
   }));
   place(timeline.video, 'video');
   place(audioTracks.map(({ track }) => track), 'audio');
+  const rate = timeline.rate;
 
   const clipXml = (/** @type {NleClip} */ clip, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => {
     const file = files.get(clip.fileId);
@@ -815,11 +780,6 @@ export function xmemlDocument(timeline, { markers = [] } = {}) {
     }
     if (written.has(file.id)) lines.push(`${pad}  <file id="${xmlEscape(file.id)}"/>`);
     else { written.add(file.id); lines.push(fileXml(file, rate, `${pad}  `)); }
-    /* the clip's markers right after its file, on the video clipitem or, for a sound with no picture of that id, on
-       the audio one (the same marker is not written twice) */
-    if (media === 'video' || !pictureIds.has(clip.name)) {
-      lines.push(...clipMarkers(clip, file).map((m) => markerXml(m, `${pad}  `)));
-    }
     if (media === 'audio') {
       lines.push(`${pad}  <sourcetrack>`, `${pad}    <mediatype>audio</mediatype>`, `${pad}    <trackindex>${channel?.index ?? 1}</trackindex>`, `${pad}  </sourcetrack>`);
       if (clip.gain != null || clip.levels) lines.push(levelXml(clip.gain ?? 1, `${pad}  `,
@@ -843,7 +803,6 @@ export function xmemlDocument(timeline, { markers = [] } = {}) {
       : media === 'audio' ? `${pad}<track premiereTrackType="Stereo">` : `${pad}<track>`,
     ...(channel ? [`${pad}  <outputchannelindex>${channel.index}</outputchannelindex>`] : []),
     ...track.clips.map((c) => clipXml(c, media, `${pad}  `, channel)),
-    ...(media === 'video' ? placed.tracks.filter((m) => m.track === trackIndex.get(track)).map((m) => markerXml(m, `${pad}  `)) : []),
     `${pad}  <enabled>${bool(track.enabled)}</enabled>`, `${pad}  <locked>FALSE</locked>`, `${pad}</track>`,
   ].join('\n');
 
@@ -863,10 +822,7 @@ export function xmemlDocument(timeline, { markers = [] } = {}) {
     `${p}<format>`, `${p}  <samplecharacteristics>`, `${p}    <depth>16</depth>`, `${p}    <samplerate>48000</samplerate>`, `${p}  </samplecharacteristics>`, `${p}</format>`,
     ...(exploded ? [`${p}<outputs>`, ...outputs, `${p}</outputs>`] : []),
     ...audioTracks.map(({ track, channel }) => trackXml(track, 'audio', p, channel)),
-    '      </audio>', '    </media>',
-    /* the film's own markers, after </media>: where the FCP7 element catalog puts a sequence's */
-    ...placed.stack.map((m) => markerXml(m, '    ')),
-    '  </sequence>', '</xmeml>', '',
+    '      </audio>', '    </media>', '  </sequence>', '</xmeml>', '',
   ].join('\n');
 }
 

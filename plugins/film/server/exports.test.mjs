@@ -984,7 +984,7 @@ test('an .otio names its media so an importer finds them: replay of Kdenlive’s
   }
 });
 
-test('markers reach the .otio and the Premiere/Resolve XML at the same frames', ffmpeg, async () => {
+test('markers reach the .otio: the film’s on the timeline, a clip’s on its clip, one of a missing clip dropped and said', ffmpeg, async () => {
   const folder = join(scratch, 'Markers');
   mkdirSync(join(folder, '.openfilm'), { recursive: true });
   writeFileSync(join(folder, '.openfilm', 'markers.json'), JSON.stringify([
@@ -996,29 +996,20 @@ test('markers reach the .otio and the Premiere/Resolve XML at the same frames', 
     { clips: [{ src: 'tone.wav', id: 'tone', time: [0, 1] }] },
   ] }));
   cpSync(join(root, 'assets', 'tone.wav'), join(folder, 'tone.wav'));
-  for (const [format, rate] of [['otio', 25], ['xml', 29.97]]) {
-    const done = await exported({ kind: 'nle', format, fps: rate, audio: 'clips', subtitles: false }, `Markers ${format}`, folder);
-    const frame = Math.round(0.4 * nleRate(rate).fps);
-    if (format === 'otio') {
-      const doc = JSON.parse(readFileSync(done.out, 'utf8'));
-      assert.deepEqual(doc.markers.map((m) => [m.name, m.colors, m.marked_range.start_time.value]), [['Beat', 'Red', frame]]);
-      /* the clip marker on its clip: one second of the tone file, at the plan's clock, inside its used range */
-      const clip = doc.tracks.children.flatMap((t) => t.children).filter((c) => c.OTIO_SCHEMA === 'Clip.2').find((c) => c.name === 'tone');
-      assert.equal(clip.markers.length, 1);
-      assert.equal(clip.markers[0].marked_range.start_time.value, Math.round(nleRate(rate).fps) - clip.source_range.start_time.value);
-      /* the marker of a clip this export does not have: dropped, and notes.txt says so */
-      const notes = readFileSync(join(dirname(done.out), 'notes.txt'), 'utf8');
-      assert.match(notes, /1 clip marker\(s\) were dropped/);
-    } else {
-      const [{ error, found }] = await parseXml([readFileSync(done.out, 'utf8')], (doc) => ({
-        stack: [...doc.querySelectorAll('sequence > marker')].map((m) => [m.querySelector('name')?.textContent, Number(m.querySelector('in')?.textContent)]),
-        onClip: [...doc.querySelectorAll('clipitem > marker')].map((m) => Number(m.querySelector('in')?.textContent)),
-      }));
-      assert.equal(error, null);
-      assert.deepEqual(found.stack, [['Beat', frame]]);
-      assert.deepEqual(found.onClip, [Math.round(nleRate(rate).fps)]);
-    }
-  }
+  const rate = 25;
+  const done = await exported({ kind: 'nle', format: 'otio', fps: rate, audio: 'clips', subtitles: false }, 'Markers otio', folder);
+  const doc = JSON.parse(readFileSync(done.out, 'utf8'));
+  assert.deepEqual(doc.markers.map((m) => [m.name, m.colors, m.marked_range.start_time.value]), [['Beat', 'Red', Math.round(0.4 * nleRate(rate).fps)]]);
+  /* the clip marker on its clip: one second of the tone file, at the plan's clock, inside its used range */
+  const clip = doc.tracks.children.flatMap((t) => t.children).filter((c) => c.OTIO_SCHEMA === 'Clip.2').find((c) => c.name === 'tone');
+  assert.equal(clip.markers.length, 1);
+  assert.equal(clip.markers[0].marked_range.start_time.value, Math.round(nleRate(rate).fps) - clip.source_range.start_time.value);
+  /* the marker of a clip this export does not have: dropped, and notes.txt says so */
+  const notes = readFileSync(join(dirname(done.out), 'notes.txt'), 'utf8');
+  assert.match(notes, /1 clip marker\(s\) were dropped/);
+  /* the Premiere/Resolve XML carries none yet: not opened in either app */
+  const xml = await exported({ kind: 'nle', format: 'xml', fps: rate, audio: 'clips', subtitles: false }, 'Markers xml', folder);
+  assert.doesNotMatch(readFileSync(xml.out, 'utf8'), /<marker>/);
 });
 
 test('Final Cut Pro keeps source audio rows when an effect overlaps adjacent narration clips', () => {

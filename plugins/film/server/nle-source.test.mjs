@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -142,11 +142,13 @@ test('the .otio keeps one file per clip: source ranges on the native clock, at t
   assert.equal(clips.length, 2, 'the picture and its own sound');
   for (const clip of clips) {
     /* the plan's source range is on the sequence clock (two seconds into the file: sixty frames at 29.97); the writer
-       writes it as that file's own frames at its native 60 fps: one hundred twenty, and three hundred sixty for the
-       six seconds of it the clip plays */
+       writes it as that file's own frames at its native 60 fps: one hundred twenty. The clip plays six seconds of the
+       file at 2× in three on the timeline, and a clip lasts on its track what its duration says (time effects do not
+       change it): one hundred eighty, its time warp saying how fast */
     assert.equal(clip.source_range.start_time.rate, 60);
     assert.equal(clip.source_range.start_time.value, Math.round(2 * 60));
-    assert.equal(clip.source_range.duration.value, Math.round(6 * 60));
+    assert.equal(clip.source_range.duration.value, Math.round(3 * 60));
+    assert.equal(clip.effects[0].time_scalar, 2);
     assert.equal(clip.media_references.MAIN.OTIO_SCHEMA, 'ExternalReference.1');
   }
   /* the timeline's own clock stays the exact NTSC rate */
@@ -212,7 +214,7 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
         /* the .otio names media it wrote beside itself by a relative path, which is what an importer joins with the
            .otio's folder; a linked original outside the folder keeps its own path. The xmeml writer's pathurl is a file
            URL; the other writers point at the original where it lies. */
-        const from = format === 'otio' && !linked.startsWith('/') ? join(dirname(done.out), linked)
+        const from = format === 'otio' && !isAbsolute(linked) ? join(dirname(done.out), linked)
           : linked.startsWith('file:') ? fileURLToPath(linked) : linked;
         assert.equal(await realpath(from), await realpath(original));
       }
@@ -225,7 +227,8 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
       } else if (format === 'otio') {
         const doc = JSON.parse(text);
         const clip = walk(doc).find((n) => n?.OTIO_SCHEMA === 'Clip.2');
-        assert.deepEqual([clip.source_range.start_time.value, clip.source_range.duration.value], [60, 180]);
+        /* the 2× clip plays six seconds of its file in three on the timeline: three seconds long, from two in */
+        assert.deepEqual([clip.source_range.start_time.value, clip.source_range.duration.value], [60, 90]);
         assert.equal(clip.effects[0].time_scalar, 2);
         assert.equal(walk(doc).find((n) => n?.OTIO_SCHEMA === 'ExternalReference.1').available_range.duration.value, 360);
       } else {
