@@ -91,7 +91,10 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     const timeline = await page.locator('[data-timeline]').boundingBox();
     await page.mouse.click(timeline.x + timeline.width - 40, timeline.y + timeline.height - 20);
     await until(async () => (await menu()) === null, 'a click outside closes the Layers menu');
-    const film = await page.locator('[data-viewer-picture] iframe').first().boundingBox();
+    /* the film the viewer shows now: a frame still loading, or one leaving, may be gone before its box is read */
+    const shownFilm = page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
+    await shownFilm.waitFor({ state: 'visible' });
+    const film = await shownFilm.boundingBox();
     const scale = film.width / 320;
     await page.mouse.click(film.x + 60 * scale, film.y + 68 * scale, { button: 'right' });
     await until(async () => (await menu())?.length, 'the picture menu opens');

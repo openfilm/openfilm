@@ -48,7 +48,10 @@ test('a click or a box in the dark around the picture selects no text: the pictu
 
     /* a slow machine takes a while to open the project and fill its Layers */
     await page.locator('[data-layers-panel] [role="treeitem"]').filter({ hasText: 'Every day' }).waitFor({ state: 'visible', timeout: 240_000 });
-    const film = await page.locator('[data-viewer-picture] iframe').first().boundingBox();
+    /* the film the viewer shows now: a frame still loading, or one leaving, may be gone before its box is read */
+    const shownFilm = page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
+    await shownFilm.waitFor({ state: 'visible' });
+    const film = await shownFilm.boundingBox();
     const area = await page.locator('[data-viewer-picture]').boundingBox();
     const scale = film.width / 1080;
     const dark = { x: area.x + (film.x - area.x) / 2, y: film.y + film.height / 2 };
