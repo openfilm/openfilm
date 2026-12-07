@@ -10,7 +10,7 @@ import { patchProjectSettings } from '@openfilm/film';
 import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 
-test('timeline range selection, fixed markers and scrollable track padding', { timeout: 60_000 }, async () => {
+test('timeline range selection, fixed markers and scrolling tracks and tabs', { timeout: 60_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-range-clear-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -23,7 +23,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     const film = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'card', src: 'assets/card.svg', time: [0, 4] }] }] });
     await writeFile(join(root, 'film.html'), film);
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);
@@ -324,6 +324,36 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await page.reload();
     const savedSettings = await openCutSettings();
     assert.match(await savedSettings.getByRole('button', { name: /^Scroll timeline horizontally/ }).getAttribute('aria-label'), /Alt|Option/);
+
+    const timelineNames = Array.from('ABCDEFG', (suffix) => `Alternate timeline for preview ${suffix}`);
+    const blank = filmHtml({ stage: { w: 320, h: 180 }, tracks: [] });
+    for (const name of timelineNames) {
+      const folder = join(root, 'timelines', name);
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'film.html'), blank);
+    }
+    await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+    const tabs = page.locator('[data-page-front] [data-timeline-tabs]');
+    const scrollTabs = async (delta) => {
+      await tabs.hover({ position: { x: 20, y: 12 } });
+      await page.mouse.wheel(0, delta);
+      await page.waitForFunction((right) => {
+        const row = document.querySelector('[data-page-front] [data-timeline-tabs]');
+        if (!row) return false;
+        return right ? row.scrollLeft > 0 && row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 : row.scrollLeft === 0;
+      }, delta > 0, { timeout: 5000 });
+    };
+    await scrollTabs(2000);
+    const last = timelineNames.at(-1);
+    await tabs.getByRole('tab', { name: last, exact: true }).click();
+    const selected = tabs.getByRole('tab', { name: last, selected: true });
+    await selected.waitFor();
+    assert.ok(await selected.evaluate((tab) => {
+      const bounds = tab.getBoundingClientRect();
+      const row = tab.closest('[data-timeline-tabs]').getBoundingClientRect();
+      return bounds.left >= row.left && bounds.right <= row.right;
+    }), 'the selected tab remains in view after switching');
+    await scrollTabs(-2000);
   } finally {
     await browser?.close();
     await studio?.close();

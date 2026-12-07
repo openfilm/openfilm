@@ -133,6 +133,20 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const ids = list ? list.map((x) => x.id).join('\n') : null;
   /* said by the page in front only, once its list is read (a page kept behind, or one still reading, says nothing) */
   const inFront = usePageInFront(projectId);
+  const attachTabRow = React.useCallback((row: HTMLDivElement | null) => {
+    if (!row) return;
+    // Each timeline has its own tab row, so the one coming to the front may still be scrolled away from its selection.
+    if (inFront) row.querySelector('[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const wheel = (event: WheelEvent) => {
+      const { ctrlKey, metaKey, shiftKey, deltaMode, deltaX, deltaY } = event;
+      if (ctrlKey || metaKey || shiftKey || Math.abs(deltaX) >= Math.abs(deltaY) || row.scrollWidth <= row.clientWidth) return;
+      const scale = deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : deltaMode === WheelEvent.DOM_DELTA_PAGE ? row.clientWidth : 1;
+      event.preventDefault();
+      row.scrollLeft += deltaY * scale;
+    };
+    row.addEventListener('wheel', wheel, { passive: false });
+    return () => row.removeEventListener('wheel', wheel);
+  }, [inFront]);
   /* brought to the front: read again, for what changed while it was behind (an agent's timeline) */
   React.useEffect(() => { if (inFront) load(); }, [inFront, load]);
   React.useEffect(() => {
@@ -271,7 +285,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
      shown in white, the pinned (main) one first with its pin, the one shown with its
      menu; dragged along the row they take another place, dragged onto the timeline one goes in as a clip */
   const tabs = list.length < 2 ? null : (
-    <div role="tablist" aria-label={t('plugin.cut.timelines.tabs')} data-timeline-tabs=""
+    <div ref={attachTabRow} role="tablist" aria-label={t('plugin.cut.timelines.tabs')} data-timeline-tabs=""
       className="relative flex h-[34px] shrink-0 items-stretch overflow-x-auto border-b border-[var(--border)] [scrollbar-width:none]"
       onDragOver={(e) => {
         if (dragging === null) return;
