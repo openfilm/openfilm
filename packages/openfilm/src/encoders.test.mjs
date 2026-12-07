@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chipDelivery, colorTagsOf, decoderCandidates, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, holdsQuality, onTheChip, proresOptions, unheld } from './encoders.mjs';
+import { chipDelivery, colorTagsOf, decoderCandidates, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, holdsQuality, onTheChip, proresOptions, unheld, withNvencSlot } from './encoders.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 };
@@ -194,4 +194,29 @@ test('on a Mac with a ProRes engine, ProRes keeps half alpha; the chip\'s H.264 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('withNvencSlot caps concurrent NVENC encodes process-wide, skips non-NVENC, and honors abort while queued', async () => {
+  let active = 0, peak = 0;
+  const run = (/** @type {string | string[]} */ enc) => withNvencSlot(enc, async () => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 25));
+    active--;
+    return 'ok';
+  }, undefined, 2);
+  await Promise.all([run('hevc_nvenc'), run(['-c:v', 'h264_nvenc']), run('hevc_nvenc'), run('h264_nvenc')]);
+  assert.equal(peak, 2, 'at most 2 concurrent NVENC slots');
+  assert.equal(active, 0);
+  /* non-NVENC encoders are never gated */
+  peak = 0;
+  await Promise.all([run('libx264'), run('h264_videotoolbox'), run('h264_qsv'), run('h264_amf')]);
+  assert.equal(peak, 4);
+  /* a waiter aborted while queued rejects immediately and does not leak a slot */
+  const stop = new AbortController();
+  const hold = withNvencSlot('h264_nvenc', () => new Promise((r) => setTimeout(r, 40)), undefined, 1);
+  const queued = withNvencSlot('h264_nvenc', async () => 'never', stop.signal, 1);
+  stop.abort();
+  await assert.rejects(queued, /cancelled/);
+  await hold;
 });

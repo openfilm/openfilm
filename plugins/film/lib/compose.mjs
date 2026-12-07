@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { clipSpan, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { footageFrames, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
-import { hardwareDecoding } from 'openfilm/kernel/encoders';
+import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';
 import { removeLetGo } from './render-resume.mjs';
 import { ffmpeg, fileOf, hash, kill, outDir } from './shared.mjs';
@@ -458,12 +458,14 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
+    /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
+    const release = await acquireNvencSlot(format.video, signal);
     const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
     /* the whole tree on Windows (an ffmpeg shim runs the real one as its child, which would hold the chunk's file) */
     const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
     try {
-      await run.done;
+      await run.done.finally(release);
       const frames = await framesIn(file);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames composed, ${plan.frames} wanted`);
       return;
