@@ -106,7 +106,9 @@ function wordsOf(dir, c) {
     }
   }
   /* and as read, its tags taken out: words that come in one character at a time are spans of one each */
-  return `${text}\n${text.replace(/<[^>]*>/g, '')}`;
+  let read = text;
+  for (let before = ''; before !== read;) { before = read; read = read.replace(/<[^>]*>/g, ''); }
+  return `${text}\n${read}`;
 }
 /** The files of the project a clip draws from: its page, and the files its page names (relative to the project). */
 function filesOf(dir, c) {

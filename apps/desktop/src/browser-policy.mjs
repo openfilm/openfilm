@@ -344,7 +344,7 @@ export function pageIcons(html, base) {
   const address = (/** @type {string | undefined} */ href) => {
     if (!href) return null;
     try {
-      const url = new URL(href.trim().replace(/&amp;/gi, '&').replace(/&#x2f;/gi, '/').replace(/&#47;/g, '/'), base);
+      const url = new URL(href.trim().replace(/&(amp|#x2f|#47);/gi, (_, e) => (e.toLowerCase() === 'amp' ? '&' : '/')), base);
       return LOADED.has(url.protocol) ? url.href : null;
     } catch { return null; }
   };

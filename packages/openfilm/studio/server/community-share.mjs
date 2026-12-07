@@ -1384,7 +1384,7 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
  * @param {string} name @param {number} version
  */
 function postAsListed(asked, owner, name, version) {
-  const words = asked.body.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*_`~|-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const words = asked.body.replace(/!?\[([^[\]]*)\]\([^)[]*\)/g, '$1').replace(/[#>*_`~|-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return {
     owner, name, title: asked.title, description: asked.about || (words.length > 200 ? `${words.slice(0, 199)}…` : words),
     language: asked.language, languages: [asked.language, ...Object.keys(asked.translations ?? {})], type: asked.type ?? 'tutorial',

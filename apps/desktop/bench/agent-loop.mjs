@@ -174,7 +174,7 @@ export function pageSeconds(text) {
   const rest = text.slice(at);
   const said = /\bduration\s*:\s*([\d.]+|[A-Za-z_$][\w$]*)/.exec(rest)?.[1] ?? (/^window\.film\s*=\s*\{[^}]*?\bduration\s*[,}]/.test(rest) ? 'duration' : null);
   if (!said) return null;
-  const value = /^[\d.]+$/.test(said) ? Number(said) : Number(new RegExp(`\\b(?:const|let|var)\\s+${said.replace(/\$/g, '\\$')}\\s*=\\s*([\\d.]+)`).exec(text)?.[1]);
+  const value = /^[\d.]+$/.test(said) ? Number(said) : Number(new RegExp(`\\b(?:const|let|var)\\s+${said.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\s*=\\s*([\\d.]+)`).exec(text)?.[1]);
   return value > 0 ? value : null;
 }
 

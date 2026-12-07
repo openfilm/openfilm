@@ -483,7 +483,7 @@ const http = createServer((req, res) => {
   const now = /** @type {Asked} */ ({ who: who ?? /** @type {Who} */ ({}), ...(folder ? { folder } : {}) });
   asked.run(now, () => writingFor(typeof session === 'string' ? session : null, answering)).catch((/** @type {any} */ e) => {
     const status = typeof e?.status === 'number' ? e.status : 500;
-    if (status === 500) console.error(`plugin ${who ? nameOf(who) : '?'}:`, e);
+    if (status === 500) console.error('plugin %s:', who ? nameOf(who) : '?', e);
     if (res.headersSent) { res.end(); return; }
     json(res, status, { error: e instanceof Error ? e.message : String(e), ...(e?.extra ?? {}), ...(e?.code && typeof e.code === 'string' ? { code: e.code } : {}) });
   });
@@ -524,7 +524,7 @@ function watched() {
 const uncaught = (/** @type {string} */ how) => (/** @type {unknown} */ e) => {
   const stack = e instanceof Error ? e.stack ?? e.message : String(e);
   const uid = whoseStack(stack);
-  console.error(`plugin ${uid ?? '(host)'}: ${how}:`, stack);
+  console.error('plugin %s: %s:', uid ?? '(host)', how, stack);
   recordProblem({ area: 'plugin', step: uid ?? 'host', what: `${how}: ${e instanceof Error ? e.message : String(e)}` });
 };
 process.on('uncaughtException', uncaught('an error nothing caught'));
