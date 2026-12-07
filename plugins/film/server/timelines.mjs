@@ -24,6 +24,7 @@
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
@@ -51,7 +52,7 @@ export class TimelineError extends Error {
 export function timelineOuter(root) {
   const at = resolve(root);
   const up = resolve(at, '..', '..');
-  return resolve(at, '..') === resolve(up, TIMELINES) && existsSync(join(up, FILM_FILE)) ? up : at;
+  return resolve(at, '..') === resolve(up, TIMELINES) && isProjectFolder(up) ? up : at;
 }
 
 /** A name as a person gave it: one line, not empty, 40 characters at most. @param {unknown} name */

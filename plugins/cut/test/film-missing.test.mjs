@@ -412,3 +412,27 @@ test('opening a project with no film yet shows a blank viewer and leaves film.ht
   assert.equal(await notice(page).count(), 0, 'not said to be missing: it never was there');
   assert.equal(existsSync(join(root, 'film.html')), false, 'nothing written by opening it');
 });
+
+test('timeline tabs stay available when switching without a main film', { timeout: 60_000 }, async (t) => {
+  const { root, page, address } = await open(t, 'Timelines without a main film', async ({ root }) => {
+    await unlink(join(root, 'film.html'));
+    const folder = join(root, 'timelines', 'Alternate');
+    await mkdir(folder, { recursive: true });
+    const blank = filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] });
+    await writeFile(join(folder, 'film.html'), blank);
+  });
+  const tabs = page.locator('[data-page-front] [data-timeline-tabs]');
+  const alternate = tabs.getByRole('tab', { name: 'Alternate', exact: true });
+  await alternate.waitFor({ timeout: 8000 });
+  const id = (await readFile(join(root, 'timelines', 'Alternate', '.openfilm', 'id'), 'utf8')).trim();
+  const [read] = await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname === `/api/plugins/film/projects/${id}/timelines` && res.ok(),
+      { timeout: 8000 }),
+    alternate.click(),
+  ]);
+  assert.equal((await read.json()).timelines.length, 2);
+  await tabs.getByRole('tab', { name: 'Alternate', selected: true }).waitFor({ timeout: 8000 });
+  await tabs.getByRole('tab', { name: 'Timeline 01', exact: true }).click();
+  await page.waitForURL((url) => url.pathname === address, { timeout: 8000 });
+  await tabs.getByRole('tab', { name: 'Timeline 01', selected: true }).waitFor({ timeout: 8000 });
+});
