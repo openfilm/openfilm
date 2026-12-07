@@ -1,5 +1,20 @@
 # @openfilm/desktop
 
+## 0.5.4
+
+### Patch Changes
+
+- [#586](https://github.com/openfilm/openfilm/pull/586) [`06a4244`](https://github.com/openfilm/openfilm/commit/06a4244a23d0c13a4e343feddd9a382543a3319b) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - When an agent update terminal closes, show that the result is unconfirmed instead of reporting a failed update, keep a verified current version, and record exits caused by signals.
+
+- [#576](https://github.com/openfilm/openfilm/pull/576) [`ee01518`](https://github.com/openfilm/openfilm/commit/ee01518a1147ecfeb74b2da83b3e92a0953c44ad) Thanks [@WEBGRS](https://github.com/WEBGRS)! - Desktop: a project deleted on the projects page leaves the projects in front. When it was the project whose tab was in front, its tab closed and the next project's tab came forward, so deleting one project seemed to open another (#570).
+
+- [#583](https://github.com/openfilm/openfilm/pull/583) [`ecce0d3`](https://github.com/openfilm/openfilm/commit/ecce0d37a3ee5372d5c77daae6383ecc94b81258) Thanks [@Eyup-16](https://github.com/Eyup-16)! - Linux: add .deb and AppImage desktop packaging with bundled Node, static FFmpeg, desktop icons, and Linux display/fullscreen fixes.
+
+- [#600](https://github.com/openfilm/openfilm/pull/600) [`17a8034`](https://github.com/openfilm/openfilm/commit/17a80348e26043dfa15042667ab783832547d4c8) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - The app and its agents use patched versions of cross-spawn (a Windows command injection when a batch file is run), ws, minimatch and tar.
+
+- Updated dependencies [[`06a4244`](https://github.com/openfilm/openfilm/commit/06a4244a23d0c13a4e343feddd9a382543a3319b), [`f7b1098`](https://github.com/openfilm/openfilm/commit/f7b10982472fb568bd32a3eb0ca84fa6b9f6236c), [`399d97d`](https://github.com/openfilm/openfilm/commit/399d97d90f4a13e1eee42f1a86585e3445cdd37f), [`c987f0c`](https://github.com/openfilm/openfilm/commit/c987f0c483a9e7145e2dc8b24e9e399bfa014977), [`967c921`](https://github.com/openfilm/openfilm/commit/967c92103e01aca80560b5daac5f53f366817d5d), [`57e05b7`](https://github.com/openfilm/openfilm/commit/57e05b73e84dad2c876d241316aa6516ca30e1fc), [`f4ac2cd`](https://github.com/openfilm/openfilm/commit/f4ac2cdbd20175f4d0dbf037e865bee94c50a9f7), [`260775e`](https://github.com/openfilm/openfilm/commit/260775e819d7524d149c32d199306bac40c5ce72), [`17a8034`](https://github.com/openfilm/openfilm/commit/17a80348e26043dfa15042667ab783832547d4c8), [`c1288b0`](https://github.com/openfilm/openfilm/commit/c1288b0197762eaec4f44e9021b7c6dd00774132), [`26f6bf6`](https://github.com/openfilm/openfilm/commit/26f6bf6db96360c3d4a78035b0fd6e33db14c2c7), [`63f83e3`](https://github.com/openfilm/openfilm/commit/63f83e355d641843ac19b7228e8f0fd97da9b226), [`8f30dc1`](https://github.com/openfilm/openfilm/commit/8f30dc1749506e86658bcdbfe747835afa28aec4), [`fdf2168`](https://github.com/openfilm/openfilm/commit/fdf2168bd706330afb56b334ff5f9c96092ede43), [`817fef6`](https://github.com/openfilm/openfilm/commit/817fef6e2d487cc580645c2fba8908980e09bcc2)]:
+  - openfilm@0.5.4
+
 ## 0.5.3
 
 ### Patch Changes

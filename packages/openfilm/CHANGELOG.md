@@ -1,5 +1,39 @@
 # openfilm
 
+## 0.5.4
+
+### Patch Changes
+
+- [#586](https://github.com/openfilm/openfilm/pull/586) [`06a4244`](https://github.com/openfilm/openfilm/commit/06a4244a23d0c13a4e343feddd9a382543a3319b) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - When an agent update terminal closes, show that the result is unconfirmed instead of reporting a failed update, keep a verified current version, and record exits caused by signals.
+
+- [#597](https://github.com/openfilm/openfilm/pull/597) [`f7b1098`](https://github.com/openfilm/openfilm/commit/f7b10982472fb568bd32a3eb0ca84fa6b9f6236c) Thanks [@SanguineLoki700](https://github.com/SanguineLoki700)! - Exports compose AV1 and VP9 footage (OBS's AV1 recordings among them) in ffmpeg, as they already did H.264 and HEVC, instead of drawing every frame of it in the browser. A computer whose ffmpeg cannot write that codec draws it in the browser as before.
+
+- [#579](https://github.com/openfilm/openfilm/pull/579) [`399d97d`](https://github.com/openfilm/openfilm/commit/399d97d90f4a13e1eee42f1a86585e3445cdd37f) Thanks [@d3f4au1t](https://github.com/d3f4au1t)! - Deleting the current project from the Projects list in browser Studio keeps the list open so you can choose another project.
+
+- [#564](https://github.com/openfilm/openfilm/pull/564) [`c987f0c`](https://github.com/openfilm/openfilm/commit/c987f0c483a9e7145e2dc8b24e9e399bfa014977) Thanks [@Xiaobaicai350](https://github.com/Xiaobaicai350)! - Generate music and sound effects with Qwen Audio 3.1 TTS Next using an Alibaba Cloud Model Studio key.
+
+- [#591](https://github.com/openfilm/openfilm/pull/591) [`967c921`](https://github.com/openfilm/openfilm/commit/967c92103e01aca80560b5daac5f53f366817d5d) Thanks [@Sinfinal](https://github.com/Sinfinal)! - Plugin and action schema checks no longer ignore keys named after `Object.prototype` properties such as `constructor` or `toString`.
+
+- [#596](https://github.com/openfilm/openfilm/pull/596) [`57e05b7`](https://github.com/openfilm/openfilm/commit/57e05b73e84dad2c876d241316aa6516ca30e1fc) Thanks [@WeiXunWuMing](https://github.com/WeiXunWuMing)! - Keep the timeline tabs visible when switching between timelines in a project with an unsaved main timeline.
+
+- [#599](https://github.com/openfilm/openfilm/pull/599) [`f4ac2cd`](https://github.com/openfilm/openfilm/commit/f4ac2cdbd20175f4d0dbf037e865bee94c50a9f7) Thanks [@SanguineLoki700](https://github.com/SanguineLoki700)! - On a computer with an NVIDIA graphics card, a long export no longer falls back to encoding on the CPU partway through: at most five of its encoders use the card's encoder (NVENC) at once, across every export and composing step running in the app, and the rest wait their turn.
+
+- [#578](https://github.com/openfilm/openfilm/pull/578) [`260775e`](https://github.com/openfilm/openfilm/commit/260775e819d7524d149c32d199306bac40c5ce72) Thanks [@edurenye](https://github.com/edurenye)! - OpenFilm exports an OpenTimelineIO (`.otio`) project: File ▸ Export ▸ Editing project ▸ OpenTimelineIO. Kdenlive and other OTIO-reading NLEs and pipeline tools open it natively; tracks, cuts, gaps, media links and markers come across — the film's own markers as timeline guides, a clip's on its clip — and media written into the export's folder are named by paths relative to the `.otio`, so moving the folder needs no relinking. A clip at another speed keeps its length and place on the timeline and says its speed as OTIO's time warp. Clip placement, sound levels and roles travel in `metadata.openfilm`, and `notes.txt` says what is what.
+
+- [#600](https://github.com/openfilm/openfilm/pull/600) [`17a8034`](https://github.com/openfilm/openfilm/commit/17a80348e26043dfa15042667ab783832547d4c8) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - The app and its agents use patched versions of cross-spawn (a Windows command injection when a batch file is run), ws, minimatch and tar.
+
+- [#595](https://github.com/openfilm/openfilm/pull/595) [`c1288b0`](https://github.com/openfilm/openfilm/commit/c1288b0197762eaec4f44e9021b7c6dd00774132) Thanks [@WeiXunWuMing](https://github.com/WeiXunWuMing)! - Use the mouse wheel to scroll through timeline tabs that extend beyond the available space.
+
+- [#572](https://github.com/openfilm/openfilm/pull/572) [`26f6bf6`](https://github.com/openfilm/openfilm/commit/26f6bf6db96360c3d4a78035b0fd6e33db14c2c7) Thanks [@o-gojayev](https://github.com/o-gojayev)! - **Desktop:** A project renamed on the projects page takes its new name in My projects at once, and one renamed in the sidebar takes it on the projects page.
+
+- [#592](https://github.com/openfilm/openfilm/pull/592) [`63f83e3`](https://github.com/openfilm/openfilm/commit/63f83e355d641843ac19b7228e8f0fd97da9b226) Thanks [@Sinfinal](https://github.com/Sinfinal)! - Subtitles with out-of-range numeric HTML entities (such as `&#x110000;`) no longer crash WebVTT parsing, and entities named after `Object.prototype` properties (such as `&constructor;`) stay literal instead of expanding to function source.
+
+- [#598](https://github.com/openfilm/openfilm/pull/598) [`8f30dc1`](https://github.com/openfilm/openfilm/commit/8f30dc1749506e86658bcdbfe747835afa28aec4) Thanks [@SanguineLoki700](https://github.com/SanguineLoki700)! - On Windows, an export that composes footage in ffmpeg no longer fails, or hides why it failed, on a folder still held when it ends: ffmpeg is stopped with the programs it started, the folder of the pages' pictures is removed once it is let go (or by a later export), and when the browser drawing the film crashes the export waits for its ffmpeg to stop before clearing up.
+
+- [#577](https://github.com/openfilm/openfilm/pull/577) [`fdf2168`](https://github.com/openfilm/openfilm/commit/fdf2168bd706330afb56b334ff5f9c96092ede43) Thanks [@wolilenace06](https://github.com/wolilenace06)! - CLI: Let plugins finish cancellation cleanup on Windows after the first Ctrl+C; a second Ctrl+C still forces exit.
+
+- [#573](https://github.com/openfilm/openfilm/pull/573) [`817fef6`](https://github.com/openfilm/openfilm/commit/817fef6e2d487cc580645c2fba8908980e09bcc2) Thanks [@o-gojayev](https://github.com/o-gojayev)! - Subtitles with word highlight read as the plain subtitles do: "So, uh, we start at eight." is drawn "So, we start at eight.", where it came out as "So,uh,we start at eight." Captions made of what is said no longer time a left-out "um" inside a word such as "album".
+
 ## 0.5.3
 
 ### Patch Changes
