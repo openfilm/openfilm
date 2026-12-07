@@ -67,7 +67,8 @@ test("the app's own agent sends one system prompt and five tools, byte for byte,
     const systems = first.messages.filter((m) => m.role === 'system' || m.role === 'developer');
     assert.equal(systems.length, 1);
     assert.equal(words(systems[0]).trim(), ownAgentPrompt().trim(), 'nothing of Pi\'s added: no skills, folder or AGENTS.md');
-    assert.deepEqual(first.tools.map((t) => t.function.name).sort(), ['ask', 'bash', 'edit', 'read', 'write']);
+    /* commands run in PowerShell on Windows (pi-config.mjs agentTools) */
+    assert.deepEqual(first.tools.map((t) => t.function.name).sort(), ['ask', process.platform === 'win32' ? 'powershell' : 'bash', 'edit', 'read', 'write'].sort());
     assert.equal(head(second), head(first), 'the same after a plugin was turned off');
     assert.equal(head(other), head(first), 'the same in another project');
     /* the first message: the context, as every agent is told it (agent-context.mjs), then the person's words */

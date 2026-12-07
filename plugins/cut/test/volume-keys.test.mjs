@@ -141,7 +141,7 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     await until(async () => (await menu()) == null, 'the menu closes');
     await hover();
     await sound.locator('[data-volume-key="1"] circle').click();
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('ControlOrMeta+V');
     await until(async () => (await keysOf())?.length === 3, 'the point is pasted');
     const pasted = (await keysOf()).find(([x]) => x !== eased[0][0] && x !== eased[1][0]);
     assert.deepEqual(pasted.slice(1), [eased[0][1], 'ease-in'], `as loud, its curve with it: ${JSON.stringify(await keysOf())}`);

@@ -103,9 +103,12 @@ function tunnel(proxy, origin, waitMs) {
       headers: { host: to, ...(user ? { 'proxy-authorization': `Basic ${Buffer.from(user).toString('base64')}` } : {}) },
     });
     const timer = setTimeout(() => req.destroy(new Error('The proxy took too long to open a tunnel.')), waitMs);
-    req.once('connect', (res, socket) => {
+    req.once('connect', (res, socket, head) => {
       clearTimeout(timer);
       if (res.statusCode !== 200) { socket.destroy(); reject(new Error(`The proxy refused the tunnel (${res.statusCode}).`)); return; }
+      /* what came in the same read after the proxy's answer is the service's own first bytes (over cleartext its
+         SETTINGS, sent before it is asked anything): back in front of the socket, or HTTP/2 never hears them */
+      if (head.length) socket.unshift(head);
       resolve(origin.protocol === 'https:' ? tls.connect({ socket, servername: origin.hostname, ALPNProtocols: ['h2'] }) : socket);
     });
     req.once('error', (e) => { clearTimeout(timer); reject(e); });

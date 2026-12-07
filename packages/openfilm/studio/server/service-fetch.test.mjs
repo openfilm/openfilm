@@ -222,7 +222,11 @@ test('a connection whose pings go unanswered is let go, and the next request ope
   assert.equal(ways.length, 2, 'a second connection');
 });
 
-/** A proxy that opens tunnels (CONNECT), as a proxy app does: each tunnel it was asked for. */
+/**
+ * A proxy that opens tunnels (CONNECT), as a proxy app does: each tunnel it was asked for. Its answer goes out with the
+ * service's first bytes (HTTP/2's SETTINGS, which the service sends first) in one write, as they reached the client
+ * together on Linux and Windows.
+ */
 async function tunnelingProxy() {
   /** @type {string[]} */
   const asked = [];
@@ -231,10 +235,12 @@ async function tunnelingProxy() {
     asked.push(`${req.url} ${req.headers['proxy-authorization'] ?? ''}`.trim());
     const [host, port] = String(req.url).split(':');
     const out = net.connect(Number(port), host, () => {
-      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length) out.write(head);
-      out.pipe(client);
-      client.pipe(out);
+      out.once('data', (first) => {
+        client.write(Buffer.concat([Buffer.from('HTTP/1.1 200 Connection Established\r\n\r\n'), first]));
+        out.pipe(client);
+        client.pipe(out);
+      });
     });
     out.on('error', () => client.destroy());
     client.on('error', () => out.destroy());
