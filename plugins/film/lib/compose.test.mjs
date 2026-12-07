@@ -13,6 +13,18 @@ import { open } from './shared.mjs';
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
 
+/**
+ * Each frame's PSNR between two renders, in dB (99 where they are the same). The test's lossless format tags no colour,
+ * so footage read straight from its file keeps the file's tags and the browser's frames have none: a render whose tags
+ * change partway. ffmpeg 9 builds its filters again at such a change, and psnr's log starts over with it; read without
+ * that (`-reinit_filter 0`), every frame is compared.
+ * @param {string} dir @param {string} a @param {string} b @returns {number[]}
+ */
+function psnrFrames(dir, a, b) {
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-reinit_filter', '0', '-i', a, '-reinit_filter', '0', '-i', b, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
+  return readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+}
+
 /** A layer as composeLayers makes one: composed (a look) unless `why`. */
 const layer = (/** @type {Record<string, any>} */ over) => ({ id: 'v', kind: 'video', track: 1, order: 0, at: 0, end: 10, file: '/v.mp4', from: 0, speed: 1,
   box: { x: 0, y: 0, w: 640, h: 360 }, own: { w: 1280, h: 720 }, fit: 'cover', position: positionOf('50% 50%'), filter: '', why: [],
@@ -133,8 +145,7 @@ test('a film of footage in boxes, a still and a title composed by ffmpeg is the 
     assert.equal(made.composed, 60, made.lines.join('\n'));
     /* the title's two pictures, each drawn once */
     assert.ok(made.lines.some((l) => /60 of them composed by ffmpeg, the pages over them drawn 2 times/.test(l)), made.lines.join('\n'));
-    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
-    const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+    const frames = psnrFrames(dir, made.out, drawn.out);
     assert.equal(frames.length, 60);
     /* a picture missing, a frame a cut off or the wrong title is under 25 dB */
     assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB at ${frames.indexOf(Math.min(...frames))}`);
@@ -180,8 +191,7 @@ test('AV1 and VP9 footage composed by ffmpeg is the footage its page draws: each
     /* composed where the browser's probe lets it, as the test above: on a Mac both; every frame composed is the
        browser's, below */
     if (process.platform === 'darwin') assert.ok((made.composed ?? 0) >= 30, said);
-    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
-    const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+    const frames = psnrFrames(dir, made.out, drawn.out);
     assert.equal(frames.length, 60, said);
     assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB at ${frames.indexOf(Math.min(...frames))}`);
   } finally {
@@ -206,8 +216,7 @@ test('composed from the film a host serves (its edit), not the film.html on disk
     /* ffmpeg composes where the browser's probe lets it: on the CI's Linux and Windows (software WebGL) it declines and the
        browser draws, which the comparison below still holds. Counted on a Mac (to look into: why the probe declines there) */
     if (process.platform === 'darwin') assert.equal(made.composed, 30, made.lines.join('\n'));
-    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
-    const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+    const frames = psnrFrames(dir, made.out, drawn.out);
     assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
