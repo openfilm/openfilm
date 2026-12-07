@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sharedHome } from 'openfilm/kernel/locations';
+import { encoders } from 'openfilm/kernel/encoders';
 import { hash } from './shared.mjs';
 
 /** Changing how tables are learned makes new ones (2: 33 colors a side, not 17). */
@@ -55,7 +56,7 @@ export function lookKind(stream, source = 'video') {
   if (!stream) return null;
   const codec = String(stream.codec_name);
   const depth = /^yuvj?420p$/.test(stream.pix_fmt) ? 8 : stream.pix_fmt === 'yuv420p10le' ? 10 : 0;
-  if (!depth || !['hevc', 'h264'].includes(codec) || (codec === 'h264' && depth !== 8)) return null;
+  if (!depth || !['hevc', 'h264', 'av1', 'vp9'].includes(codec) || (codec === 'h264' && depth !== 8)) return null;
   const matrix = said(stream.color_space) ?? (stream.height < 720 ? 'smpte170m' : 'bt709');
   if (!(matrix in MATRICES)) return null;
   return { source: 'video', codec, depth, matrix, primaries: said(stream.color_primaries), transfer: said(stream.color_transfer),
@@ -87,7 +88,8 @@ export const looksDir = () => join(sharedHome(), 'cache', 'looks');
 
 /**
  * The patches of a kind as the frame of a file the browser plays (a video's frames, or a PNG for a still), in `dir`.
- * @param {Kind} kind @param {string} dir @returns {Promise<{ name: string, w: number, h: number }>}
+ * Returns null when this machine's ffmpeg lacks the lossless encoder needed for `kind.codec`.
+ * @param {Kind} kind @param {string} dir @returns {Promise<{ name: string, w: number, h: number } | null>}
  */
 async function patches(kind, dir) {
   const rows = Math.ceil(SIDE ** 3 / COLUMNS);
@@ -133,14 +135,24 @@ async function patches(kind, dir) {
   const raw = Buffer.concat([Y, U, V].map((p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength)));
   const pix = wide ? 'yuv420p10le' : 'yuv420p';
   const tags = [kind.primaries && `color_primaries=${kind.primaries}`, kind.transfer && `color_trc=${kind.transfer}`, `colorspace=${kind.matrix}`, `range=${kind.range}`].filter(Boolean).join(':');
-  /* lossless HEVC (a flat patch's codes come back as they went in); H.264 nearly so, in High (lossless H.264 is a
+  const have = await encoders();
+  if (kind.codec === 'av1' && !have.has('libaom-av1')) return null;
+  if (kind.codec === 'vp9' && !have.has('libvpx-vp9')) return null;
+  const colorOpts = [
+    ...(kind.primaries ? ['-color_primaries', kind.primaries] : []),
+    ...(kind.transfer ? ['-color_trc', kind.transfer] : []),
+    '-colorspace', kind.matrix, '-color_range', kind.range,
+  ];
+  /* lossless HEVC, AV1 and VP9 (a flat patch's codes come back as they went in); H.264 nearly so, in High (lossless H.264 is a
      profile the Mac's decoder does not take), each patch one flat block */
   const vui = kind.codec === 'hevc' ? ['-c:v', 'libx265', '-x265-params', ['lossless=1', 'log-level=error', kind.primaries && `colorprim=${kind.primaries}`,
     kind.transfer && `transfer=${kind.transfer}`, `colormatrix=${kind.matrix}`, `range=${kind.range === 'tv' ? 'limited' : 'full'}`].filter(Boolean).join(':'), '-tag:v', 'hvc1']
-    : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow',
-      ...(kind.primaries ? ['-color_primaries', kind.primaries] : []), ...(kind.transfer ? ['-color_trc', kind.transfer] : []), '-colorspace', kind.matrix, '-color_range', kind.range];
-  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, 'patches.mp4')], raw);
-  return { name: 'patches.mp4', w, h };
+    : kind.codec === 'av1' ? ['-c:v', 'libaom-av1', '-cpu-used', '8', '-aom-params', 'lossless=1', ...colorOpts]
+    : kind.codec === 'vp9' ? ['-c:v', 'libvpx-vp9', '-lossless', '1', '-row-mt', '1', ...colorOpts]
+    : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow', ...colorOpts];
+  const ext = kind.codec === 'vp9' ? 'webm' : 'mp4';
+  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, `patches.${ext}`)], raw);
+  return { name: `patches.${ext}`, w, h };
 }
 
 /** ffmpeg, `input` on its standard input; its error when it fails. @param {string[]} args @param {Buffer} [input] @returns {Promise<Buffer>} */
@@ -168,7 +180,9 @@ export async function learnedLook(browser, kind, filter, { renderer = '' } = {})
   const learning = (learn[key] ??= (async () => {
     const work = mkdtempSync(join(tmpdir(), 'openfilm-look-'));
     try {
-      const { name: media, w, h } = await patches(kind, work);
+      const made = await patches(kind, work);
+      if (!made) return null;
+      const { name: media, w, h } = made;
       const tag = kind.source === 'image' ? `<img id="p" src="${media}"` : `<video id="p" src="${media}" muted preload="auto"`;
       writeFileSync(join(work, 'page.html'), `<!doctype html><html><body style="margin:0;background:#000">${tag} style="display:block;width:${w}px;height:${h}px;object-fit:fill;filter:${filter || 'none'}">
 <script>
