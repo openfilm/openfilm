@@ -1,0 +1,19 @@
+/* A window over the publish page (PublishDialog), in the app's windows' look: --dialog-shade under it, --dialog-bg,
+   its line and shadow, 16 px corners; its name and × at its top, what it holds scrolling under them, its foot fixed. */
+.back { position: fixed; inset: 0; z-index: 10060; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); animation: shade .14s ease-out; }
+.box { display: flex; flex-direction: column; width: 560px; max-width: 100%; max-height: min(86vh, 760px); overflow: hidden; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); outline: none; animation: rise .16s cubic-bezier(.2, .8, .2, 1); }
+.box[data-size='lg'] { width: 1040px; max-height: min(88vh, 820px); }
+.box[data-size='xl'] { width: 1120px; height: min(90vh, 1000px); max-height: none; }
+.head { display: flex; flex: none; align-items: flex-start; gap: 12px; padding: 18px 18px 14px 24px; }
+.titles { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; padding-top: 3px; }
+.titles h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; line-height: 1.35; }
+.titles p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.tools { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.close { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text-muted); transition: background .12s ease, color .12s ease; }
+.close:hover { background: var(--bg-hover); color: var(--text); }
+.close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 20px; }
+.foot { display: flex; flex: none; align-items: center; gap: 10px; padding: 14px 18px 14px 24px; border-top: 1px solid var(--border); }
+@keyframes shade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(.99); } }
+@media (prefers-reduced-motion: reduce) { .back, .box { animation: none; } }

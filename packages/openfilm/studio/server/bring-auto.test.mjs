@@ -118,3 +118,6 @@ test('a folder cloned on a Mac\'s own disk is the project\'s own, without its hi
   assert.equal(lstatSync(join(root, 'assets', 'shoot', '.DS_Store'), { throwIfNoEntry: false }), undefined);
   assert.equal(lstatSync(join(root, 'assets', 'shoot', 'day1', '.hidden.mp4'), { throwIfNoEntry: false }), undefined);
 });
+
+/* media brought into a timeline, a part of its project as a plugin declares, is the product's test:
+   e2e/studio/server/bring-auto.test.mjs */

@@ -39,19 +39,141 @@
           "image": [
             {
               "id": "gpt-image-2.6-flare",
-              "name": "GPT Image 2.6 Flare"
+              "name": "GPT Image 2.6 Flare",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "transparent": true,
+                "mask": true,
+                "markup": true,
+                "formats": [
+                  "png",
+                  "gif",
+                  "svg"
+                ]
+              }
             },
             {
               "id": "gpt-image-2.6-sunburst",
-              "name": "GPT Image 2.6 Sunburst"
+              "name": "GPT Image 2.6 Sunburst",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "transparent": true,
+                "mask": true,
+                "markup": true,
+                "formats": [
+                  "png",
+                  "gif",
+                  "svg"
+                ]
+              }
             },
             {
               "id": "gpt-image-2.5-flare",
-              "name": "GPT Image 2.5 Flare"
+              "name": "GPT Image 2.5 Flare",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "transparent": true,
+                "mask": true,
+                "markup": true
+              }
             },
             {
               "id": "gpt-image-2.5-sunburst",
-              "name": "GPT Image 2.5 Sunburst"
+              "name": "GPT Image 2.5 Sunburst",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "transparent": true,
+                "mask": true,
+                "markup": true
+              }
             }
           ],
           "asr": [

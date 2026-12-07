@@ -107,7 +107,7 @@
     "previewBrowser": "このページは、お使いのブラウザにない機能を使っています。映像は Chromium で描画・書き出しされるため、Studio は Chrome か Edge で開いてください。",
     "previewDetails": "詳細",
     "previewFailed": "この時点で表示できないものが映画にあります。",
-    "previewPrevious": "最後に表示できたバージョンを表示中",
+    "previewPrevious": "この変更は描画できませんでした。変更前の画面です",
     "previewStageMount": "最初のフレームを描画中"
   },
   "settings": {

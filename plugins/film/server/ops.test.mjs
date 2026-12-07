@@ -168,6 +168,32 @@ test('volumeKeys: a split gives each half the points in its part of the file, an
   assert.deepEqual(t.tracks[1].clips[0].overrides, [{ volume: [[3, 1], [7, 0.125]] }]);
 });
 
+test('volumeKeys: a point\'s curve to the next is its third, kept as written, linear none; a cut inside a curve keeps the points beyond it', () => {
+  const keyed = (value) => applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'volumeKeys', value }] }]);
+  assert.deepEqual(keyed([[3, 1, 'ease-in'], [5, 0.5, 'linear'], [7, 0.125, 'ease-in-out'], [7.0004, 0.25, 'ease-out']]).tracks[1].clips[0].overrides,
+    [{ volume: [[3, 1, 'ease-in'], [5, 0.5], [7, 0.25, 'ease-out']] }], 'the later of two at one millisecond kept, with its curve');
+  assert.throws(() => keyed([[3, 1, 'hold']]), EditError);
+  assert.throws(() => keyed([[3, 1, 'ease-in', 2]]), EditError);
+  assert.throws(() => keyed([[3, 1, 2]]), EditError);
+  const splits = [
+    { op: 'split', clip: 'v', left: { end: 5 }, right: { at: 3, start: 5 } },
+    { op: 'split', clip: 'v', at: 3, time: [2, 5], restTime: [5, 8] },
+  ];
+  /* cut at the file's 5 s inside a curved stretch: no curve of its own fits a part of it, so each half keeps the
+     point beyond the cut, and hears what it heard */
+  for (const op of splits) {
+    const [l, r] = applyOps(keyed([[3, 1, 'ease-in'], [7, 0.125]]), [op]).tracks[1].clips;
+    assert.deepEqual(l.overrides, [{ volume: [[3, 1, 'ease-in'], [7, 0.125]] }]);
+    assert.deepEqual(r.overrides, [{ volume: [[3, 1, 'ease-in'], [7, 0.125]] }]);
+  }
+  /* cut inside a straight stretch beside a curved one: a point at the cut, as before; the curve goes with its point */
+  for (const op of splits) {
+    const [l, r] = applyOps(keyed([[3, 1], [6, 0.125, 'ease-out'], [8, 1]]), [op]).tracks[1].clips;
+    assert.deepEqual(l.overrides, [{ volume: [[3, 1], [5, 0.2963]] }]);
+    assert.deepEqual(r.overrides, [{ volume: [[5, 0.2963], [6, 0.125, 'ease-out'], [8, 1]] }]);
+  }
+});
+
 test('a page that offers its clip\'s length is told it after every edit: an insert, a trim, a split', () => {
   const props = JSON.stringify([{ name: 'Text', type: 'text', at: '.t' }, { name: 'Length', type: 'var', var: '--clip-length' }]);
   const clip = { src: 'text.html', id: 'w', time: [0, 3], attrs: { 'data-props': props }, overrides: [{ fade: [0.2, 0] }, { at: ':root', style: { '--color': 'red' } }] };
@@ -244,4 +270,12 @@ test('caption tracks: put in at a place, known by their file, kept though they h
   assert.throws(() => applyOps(g, [{ op: 'captions', at: 1, captions: { src: 'x.srt' } }]), EditError);
   const h = applyOps(g, [{ op: 'uncaptions', src: 'captions/zh.vtt' }]);
   assert.deepEqual(ids(h), [['a', 'b'], ['v']]);
+});
+
+test("a clip's name given in Studio is its data-name, kept with its other attributes; emptied, it goes", () => {
+  const f = applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'link', value: 'v' }, { clip: 'v', prop: 'name', value: '开场 远景' }] }]);
+  assert.deepEqual(f.tracks[1].clips[0].attrs, { 'data-link': 'v', 'data-name': '开场 远景' });
+  const back = applyOps(structuredClone(f), [{ op: 'props', edits: [{ clip: 'v', prop: 'name', value: null }] }]);
+  assert.deepEqual(back.tracks[1].clips[0].attrs, { 'data-link': 'v' });
+  assert.equal('name' in back.tracks[1].clips[0], false, 'never a field of the clip itself');
 });

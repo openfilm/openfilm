@@ -9,18 +9,17 @@
  * Any other is shown here, in the panes' place. One someone made is a web page (its skill's `index.html`,
  * lib/project-plugins), shown in a frame on the plugins' own origin (studio/server/plugin-pages.mjs): it is told
  * where the project's files are (`?project=`, their address there), reads them from there, and writes them (PUT) once
- * the person lets it; it cannot reach the editor. One that brings a program (studio/server/plugin-programs.mjs) is
- * shown what its program serves, started when its workbench is first shown, once the person lets it run. One that
+ * the person lets it; it cannot reach the editor. One that
  * brings an element (its package.json's `browser`: a module whose default export is a custom element) is not in a
  * frame at all: the module is loaded into this page and the element put where the workbench is, so it does all a
  * workbench of OpenFilm's own does (menus over the library, drags from it, the editor's API), again once the person
- * lets it run. The shell shows the one picked without knowing which there are.
+ * lets it run; what it asks of its own server code (its server.mjs, in the plugin host: lib/plugin-api) is answered
+ * once the person lets that run too. The shell shows the one picked without knowing which there are.
  */
 import React from 'react';
 import { useT } from '@/i18n';
 import { claimantOf } from '@/lib/links';
 import { usePlugins, type Plugin } from '@/lib/plugins';
-import { sourcesApi, SourceError } from '@/lib/project-sources';
 
 export interface SurfaceProps {
   projectId: string;
@@ -30,36 +29,18 @@ export interface SurfaceProps {
 
 /**
  * A plugin's surface by its workbench's name: its element (one of OpenFilm's own, or one someone made once the person
- * lets it run), the page of one someone made, or what its program serves; one this build has nothing to show for says so.
+ * lets it run) or the page of one someone made; one this build has nothing to show for says so.
  */
-export function PluginSurface({ id, page, files, title, program, runs, inApp, element, keep, ...props }: SurfaceProps & { id: string; page?: string; files?: string; title?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string; keep?: boolean }) {
+export function PluginSurface({ id, page, files, title, inApp, element, keep, ...props }: SurfaceProps & { id: string; page?: string; files?: string; title?: string; inApp?: boolean; element?: string; keep?: boolean }) {
   const t = useT();
   if (element) return <ElementSurface key={element} url={element} plugin={id} files={files} projectId={props.projectId} folder={props.folder} keep={keep} />;
   if (inApp) return <p className={NOTE}>{t('assetDrawer.surfaceNotAllowed')}</p>;
-  if (program) return <ProgramSurface key={`${id}:${props.projectId}:${runs ? 1 : 0}`} uid={id} projectId={props.projectId} title={title ?? id} />;
   if (page) return <iframe key={page} src={`${page}${files ? `?project=${encodeURIComponent(files)}` : ''}`} title={title ?? id} allow="autoplay" className="min-h-0 min-w-0 flex-1 border-0 bg-[var(--bg-panel)]" />;
   return <p className="m-auto max-w-[360px] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]">{t('assetDrawer.surfaceMissing')}</p>;
 }
 
 /** How a plugin's surface or element says something in its place: it is starting, it is not let run, it failed. */
 export const NOTE = 'm-auto max-w-[420px] whitespace-pre-wrap px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]';
-
-/** The surface of a plugin that brings a program: the program started (or found running), then what it serves. */
-function ProgramSurface({ uid, projectId, title }: { uid: string; projectId: string; title: string }) {
-  const t = useT();
-  const [state, setState] = React.useState<{ url: string } | { error: string; refused?: boolean } | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    sourcesApi.startPlugin(uid, projectId).then(
-      (url) => { if (live) setState({ url }); },
-      (e) => { if (live) setState({ error: e instanceof Error ? e.message : String(e), refused: e instanceof SourceError && e.status === 403 }); },
-    );
-    return () => { live = false; };
-  }, [uid, projectId]);
-  if (!state) return <p className={NOTE}>{t('assetDrawer.surfaceStarting')}</p>;
-  if ('error' in state) return <p className={NOTE}>{state.refused ? t('assetDrawer.surfaceNotAllowed') : `${t('assetDrawer.surfaceFailed')}\n\n${state.error}`}</p>;
-  return <iframe src={state.url} title={title} allow="autoplay" className="min-h-0 min-w-0 flex-1 border-0 bg-[var(--bg-panel)]" />;
-}
 
 /* a module's address → the name its element is defined under: a module is loaded, and its class defined, once. Names
    are counted as classes are defined, not as modules are asked for: several may load at once */

@@ -51,6 +51,15 @@ async function harness(t) {
   };
 }
 
+test("the agent picked stays the chat's while it is held up on its own side; signed out, switched off or not found, the first ready one is used", async () => {
+  const { currentAgent } = await import(`../chat/src/state/local-agent-store.ts?test=${serial++}`);
+  const roster = (status) => [{ id: 'codex', name: 'Codex', shown: true, status: 'ready' }, { id: 'openfilm', name: 'OpenFilm', shown: true, status }];
+  /* OpenFilm's service not reached for a moment (as a first check can be, just after the app starts): never Codex */
+  for (const status of ['ready', 'checking', 'waiting', 'offline', 'unavailable']) assert.equal(currentAgent({ picked: 'openfilm', roster: roster(status) }), 'openfilm', status);
+  for (const status of ['sign-in', 'off', 'missing']) assert.equal(currentAgent({ picked: 'openfilm', roster: roster(status) }), 'codex', status);
+  assert.equal(currentAgent({ picked: 'openfilm', roster: null }), 'openfilm', 'the roster not read yet');
+});
+
 test('a saved model catalog is refreshed on launch without changing the selected model', async (t) => {
   const h = await harness(t);
   h.catalog('5.2');

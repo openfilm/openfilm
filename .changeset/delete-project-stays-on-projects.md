@@ -2,4 +2,4 @@
 "@openfilm/desktop": patch
 ---
 
-Desktop: a project deleted on the projects page leaves the projects in front. When it was the project whose tab was in front, its tab closed and the next project's tab came forward, so deleting one project seemed to open another (#570).
+Deleting the project you have open, from its Projects page, leaves you on the Projects page. Before, another open project came to the front, its chat in view, as if you had switched to it; and the Projects list or the sidebar shown next could still list the deleted project for a moment (#570).

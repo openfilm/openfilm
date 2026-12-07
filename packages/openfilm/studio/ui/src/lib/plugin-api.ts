@@ -1,8 +1,8 @@
 /**
  * A plugin's own routes, for its element in the editor's page: what its server code answers under
- * `/api/plugins/<id>/…`. OpenFilm's own plugins' is their `server.mjs` (studio/server/plugin-servers.mjs); a plugin
- * someone made has its program (its package.json's `scripts.start`, studio/server/plugin-programs.mjs), started for the
- * project named (`project`) once the person lets it run, and named by its uid (`local/grade`). Called as the editor
+ * `/api/plugins/<id>/…`: its `server.mjs`, in the plugin host (studio/server/plugin-host.mjs), OpenFilm's own and
+ * anyone's alike, each request for the project named (`project`); a plugin someone made answers once the person lets it
+ * run, and is named by its uid (`local/grade`). Called as the editor
  * calls Studio (api.ts): from the editor's own origin, so the key travels as the cookie Studio set, and a refusal is an
  * ApiError with its status.
  *

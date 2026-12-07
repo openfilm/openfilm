@@ -1,5 +1,5 @@
 /**
- * The canvas plugin's routes, for its board in the page (plugins/canvas/server.mjs, under `/api/plugins/canvas/`): a
+ * The canvas plugin's routes, for its board in the page (plugins/canvas/server.mjs, in the plugin host, under `/api/plugins/canvas/`): a
  * project's boards, what its nodes made, the person's characters and templates, an example's board laid down on the
  * project's, and what its server code tells the page (an agent changed the board shown). Studio's own routes it uses
  * (the project's files, the agent's writing) are `openfilm/studio`'s.
@@ -19,10 +19,16 @@ export interface CanvasCharacter { id: string; name: string; kind: SubjectKind; 
 /** one thing a canvas made: in this project, or (`project`) another */
 export interface CanvasMade { path: string; make: 'image' | 'video' | 'sfx' | 'music'; prompt?: string; via?: string; model?: string; at: number; project?: string; projectName?: string }
 
+/** a board written (`rev`, its revision now), or not, because it changed since the revision it was written over */
+export type BoardPut = { nodes: unknown; edges: unknown; rev?: string; stale?: undefined } | { stale: true; canvas: { nodes: unknown; edges: unknown }; rev: string };
+
 export const canvasApi = {
-  /** a board (`.openfilm/canvas.json` the first, `main`), read and written whole */
-  canvas: (id: string, board = 'main') => canvas.get<{ nodes: unknown; edges: unknown }>(`${p(id)}/boards/${one(board)}`),
-  putCanvas: (id: string, doc: { nodes: unknown[]; edges: unknown[] }, board = 'main') => canvas.put<{ nodes: unknown; edges: unknown }>(`${p(id)}/boards/${one(board)}`, doc),
+  /** a board (`.openfilm/canvas.json` the first, `main`), read and written whole; `rev`, the revision read or written */
+  canvas: (id: string, board = 'main') => canvas.get<{ nodes: unknown; edges: unknown; rev?: string }>(`${p(id)}/boards/${one(board)}`),
+  /** written over `base`, the revision it was read as: changed since, it is not written, and what is there comes back
+      (`stale`) to be merged with (boards.mjs) */
+  putCanvas: (id: string, doc: { nodes: unknown[]; edges: unknown[] }, board = 'main', base?: string) =>
+    canvas.put<BoardPut>(`${p(id)}/boards/${one(board)}`, base === undefined ? doc : { ...doc, base }),
   /** a project's boards: listed, made (empty or a copy), renamed, deleted into the trash */
   canvasBoards: (id: string) => canvas.get<{ boards: CanvasBoard[] }>(`${p(id)}/boards`).then((r) => r.boards),
   newCanvasBoard: (id: string, body: { name?: string; from?: string }) => canvas.post<{ id: string; name?: string }>(`${p(id)}/boards`, body),

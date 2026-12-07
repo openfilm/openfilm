@@ -13,11 +13,14 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, Clapperboard, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, MessageCircle, PencilLine, Puzzle, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, PencilLine, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
+import { ReplyIcon } from '../ReplyIcon';
+import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { wordsApi, type EditedField, type WorkWords, type WordsBy } from '@/lib/community-words';
 import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, shareTutorialAgain, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
 import { refreshArticles, type TutorialDraft } from '@/lib/community-tutorials';
+import { SKILLS_CHANGED, sourcesApi } from '@/lib/project-sources';
 import { CardButton } from '../Card';
 import { useOwnPacks } from '@/lib/own-packs';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
@@ -31,7 +34,8 @@ import { useMyName } from '@/lib/community-profiles';
 
 type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'rejected' | 'drafts' | 'withdrawn';
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
-const KIND_ICON = { pack: Boxes, media: Boxes, film: Clapperboard, tutorial: BookOpen, skill: Puzzle, workbench: Puzzle, connector: Puzzle } as const;
+/* as Publish and the Community's chips mark them (feature-kinds) */
+const KIND_ICON = { pack: AssetsIcon, media: AssetsIcon, film: FILM_ICON, tutorial: ARTICLE_ICON, skill: SKILL_ICON, workbench: PLUGIN_ICON, connector: PLUGIN_ICON } as const;
 export const kindOf = (w: Pick<Work, 'kind'>): Exclude<Kind, 'all'> => (w.kind === 'media' ? 'pack' : w.kind === 'connector' ? 'workbench' : w.kind);
 export const TONE: Record<string, string> = {
   listed: 'text-[#2fbf71] before:bg-[#2fbf71]',
@@ -48,7 +52,8 @@ const COLUMNS = 'grid-cols-[20px_minmax(220px,1fr)_100px_88px_84px_56px_48px_48p
 const TABLE_MIN = 'min-w-[860px]';
 const BOX = 'h-[15px] w-[15px] shrink-0 cursor-pointer accent-[var(--accent)]';
 /* in the order the Community lists them everywhere: films, plugins, skills, assets, then articles */
-const KINDS = ['film', 'workbench', 'skill', 'pack', 'tutorial'] as const;
+/* in the Community's order: films, articles, plugins, skills, assets (River, 2026-12-05) */
+const KINDS = ['film', 'tutorial', 'workbench', 'skill', 'pack'] as const;
 /* each kind's way to publish one (the Community's Publish menu), and its guide's name */
 const PUBLISH_OF: Record<Exclude<Kind, 'all'>, { kind: PublishKind; sort?: string; guide: string }> = {
   film: { kind: 'film', guide: 'film' }, workbench: { kind: 'code', sort: 'plugin', guide: 'plugin' }, skill: { kind: 'code', sort: 'skill', guide: 'skill' },
@@ -141,6 +146,10 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
     setChosen(new Set());
     reload();
     if (gone.some((w) => w.kind === 'tutorial')) refreshArticles();
+    /* the Community's lists here read again without them: its plugins and skills (Studio read them again as it
+       deleted), its films */
+    if (gone.some((w) => kindOf(w) === 'skill' || kindOf(w) === 'workbench')) window.dispatchEvent(new Event(SKILLS_CHANGED));
+    if (gone.some((w) => w.kind === 'film')) void sourcesApi.examples();
     if (problem) toast.showError(problem);
     else if (gone.length) toast.show(gone.length === 1 ? t('works.deletedOne').replace('{title}', look(gone[0]!).title) : t('works.deletedMany').replace('{n}', String(gone.length)));
   };
@@ -277,7 +286,8 @@ function BareKind({ kind }: { kind: Exclude<Kind, 'all'> }) {
 /** No work yet: what one may publish, each its own way in (a film's notes once a film of theirs is listed: not yet). */
 export function FirstWork() {
   const t = useT();
-  const kinds: Array<[PublishKind, typeof Boxes]> = [['pack', Boxes], ['film', Clapperboard], ['code', Puzzle]];
+  /* in the Community's order: films, plugins, assets (River, 2026-12-05) */
+  const kinds: Array<[PublishKind, React.ComponentType<{ size?: number; className?: string }>]> = [['film', FILM_ICON], ['code', PLUGIN_ICON], ['pack', AssetsIcon]];
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center" data-works-first="">
       <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]"><Upload size={22} aria-hidden /></span>
@@ -444,9 +454,9 @@ function DeleteWorks({ works, look, onDone, onCancel }: {
     onDone(gone, t('works.deleteSome').replace('{done}', String(gone.length)).replace('{left}', String(works.length - gone.length)).replace('{why}', why));
   };
   return createPortal(
-    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
+    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4" style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
       onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }} data-works-delete={works.length}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[460px] rounded-[14px] border border-[var(--border)] bg-[var(--bg-raised)] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.55)]">
+      <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[460px] rounded-[14px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] p-5 shadow-[var(--dialog-shadow)]">
         <h2 className="text-[16px] font-semibold leading-snug text-[var(--text)]">{title}</h2>
         <ul className="mt-3.5 flex flex-col gap-2">
           {works.slice(0, 3).map((w) => {
@@ -592,7 +602,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
               </Card>
               {listed && entry ? (
                 <Card title={t('studio.latestComments')} data="comments" all={said && said.length > 3 ? () => setTab('comments') : undefined}>
-                  {said === null ? <p className={studio.quiet}>…</p> : said.length ? threads(said.slice(0, 3)) : <Quiet icon={MessageCircle} text={t('studio.noCommentsShort')} />}
+                  {said === null ? <p className={studio.quiet}>…</p> : said.length ? threads(said.slice(0, 3)) : <Quiet icon={ReplyIcon} text={t('studio.noCommentsShort')} />}
                 </Card>
               ) : null}
             </div>
@@ -616,7 +626,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
           </ol>
         ) : tab === 'words' && entry ? <WordsTab entry={entry} />
           : said === null ? <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>
-            : said.length ? threads(said) : <div className={studio.empty}><MessageCircle size={22} strokeWidth={1.6} aria-hidden /><p>{t('studio.noComments')}</p></div>}
+            : said.length ? threads(said) : <div className={studio.empty}><ReplyIcon size={22} strokeWidth={1.6} aria-hidden /><p>{t('studio.noComments')}</p></div>}
       </div>
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} items={[

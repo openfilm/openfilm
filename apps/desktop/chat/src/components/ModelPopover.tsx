@@ -47,6 +47,7 @@ const MODEL_PROVIDER_ICONS = new Map<string, React.ReactNode>([
   ['google', <AgentIcon id="gemini" size={14} />],
   ['tencent', <AgentIcon id="hunyuan" size={14} />],
   ['deepseek', <AgentIcon id="deepseek" size={14} />],
+  ['minimax', <AgentIcon id="minimax" size={14} />],
 ]);
 
 type Option = MenuOption;
@@ -185,6 +186,8 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
     if (a.status === 'checking') return t('composer.agentLoading');
     if (a.status === 'missing') return t('composer.agentNotFound');
     if (a.status === 'waiting') return t('composer.agentWaiting');
+    /* OpenFilm's service not reached a moment: asked again by itself, the chat staying with it meanwhile */
+    if (a.status === 'offline') return t('composer.agentOffline');
     return t('composer.agentSetUp');
   };
   const chooseAgent = (a: RosterAgent) => {

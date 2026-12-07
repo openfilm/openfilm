@@ -49,7 +49,7 @@ test('an example, or a part of it; a voice of the library: named, and how the ag
   const voice: StudioRef = { kind: 'voice', provider: 'cartesia', service: 'Cartesia', id: 'db6b0ed5', name: 'Skylar', via: 'openfilm', models: ['cartesia/sonic-3.6'], language: 'en-US', description: 'Friendly guide' };
   const v = referenceOf(voice);
   assert.deepEqual([v.id, v.owner, v.label, v.detail, v.card!.text], ['library:voice:cartesia/db6b0ed5', 'library', 'Skylar', 'Cartesia', ['Friendly guide']]);
-  assert.match(v.facts, /^voice "Skylar" of Cartesia for voice-over, id `db6b0ed5` · speaks en-US · speak in it with `openfilm get tts --via openfilm --model cartesia\/sonic-3\.6 --voice db6b0ed5`/);
+  assert.match(v.facts, /^voice "Skylar" of Cartesia for voice-over, id `db6b0ed5` · speaks en-US · speak in it with `openfilm media get tts --via openfilm --model cartesia\/sonic-3\.6 --voice db6b0ed5`/);
   assert.match(referenceOf({ ...voice, id: 'Aanya', provider: 'inworld', service: 'Inworld', name: 'Aanya', via: null, models: [] }).facts, /not connected: the person connects Inworld or OpenFilm in Studio's Settings › Services first/);
 });
 

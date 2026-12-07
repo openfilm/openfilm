@@ -17,11 +17,12 @@
  */
 import { lstat, readdir, rm, stat } from 'node:fs/promises';
 import { basename, join, relative, isAbsolute } from 'node:path';
-import { libraryRoot, savedRoot, sharedHome, studioHomeDir } from '../../src/locations.mjs';
+import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 import { sweepProxies } from './proxies.mjs';
+import { binDelete, binList } from './recycle-bin.mjs';
 
 /** The cache's folders that hold only what can be made again. */
 const CLEARABLE = new Set(['audio', 'frames', 'look', 'pageframes', 'posters', 'preview', 'probe', 'render', 'seek', 'waves', 'proxies', 'playable', 'commits', 'export']);
@@ -36,6 +37,11 @@ const RECENT = 15 * 60_000;
  *   conversations and logs
  */
 
+/** What a file takes on disk: its size, or its blocks when they are fewer (a file with a hole in it, which the disk
+    keeps unwritten: a copy of some parts of a long video, src/seekable.mjs asBigAs). A file with none here (kept in
+    iCloud alone) counts its size: it comes back to the disk once it is opened. @param {import('node:fs').Stats} info */
+const taken = (info) => (info.blocks > 0 && info.blocks * 512 < info.size ? info.blocks * 512 : info.size);
+
 /** The bytes under `dir`, links not followed, given to `count` with each file's path below `dir` as its folders. */
 async function walk(/** @type {string} */ dir, /** @type {string[]} */ below, /** @type {(below: string[], bytes: number) => void} */ count) {
   let entries;
@@ -45,7 +51,7 @@ async function walk(/** @type {string} */ dir, /** @type {string[]} */ below, /*
     if (entry.isDirectory()) await walk(at, [...below, entry.name], count);
     else {
       const info = await lstat(at).catch(() => null);
-      if (info) count(below, info.size);
+      if (info) count(below, taken(info));
     }
   }
 }
@@ -158,4 +164,146 @@ export async function storage({ fresh = false } = {}) {
     measuring.set(key, run);
   }
   return run;
+}
+
+/*
+ * What OpenFilm keeps for itself (the "app" area), in parts the person can tell apart, by the top folders of its
+ * home(s): the projects deleted and kept to put back (recycle-bin.mjs), what it fetched from its library and the
+ * Community (models, voices, packs; library.mjs), what it keeps to show examples and pictures again quickly, the
+ * skills' catalogue and installs, unpublished Community drafts, its logs, and the rest (settings, keys, the account).
+ * Every top folder is in one part, so the parts add up to the area.
+ */
+const APP_PARTS = /** @type {const} */ ([
+  ['recycle', ['recycle']],
+  ['library', ['library']],
+  ['cache', ['cache']],
+  ['skills', ['skill-catalog', 'skills-installed', 'skills-previous']],
+  ['drafts', ['drafts']],
+  ['logs', ['logs']],
+]);
+/** The cache's folders made again when next needed (an example fetched again, a picture drawn again). */
+const APP_CLEARABLE = ['examples', 'looks', 'community-pictures'];
+
+/**
+ * The app area's parts, the biggest first: each its key, bytes, the folders it is (`paths`), what it holds (`items`:
+ * its folders' own entries, for library and cache) and, for the cache, the part that can be cleared.
+ * @returns {Promise<{ key: string, bytes: number, paths: string[], clearable?: number, items?: { name: string, bytes: number }[] }[]>}
+ */
+export async function appParts() {
+  const homes = [...new Set([studioHomeDir(), sharedHome()])];
+  /** @type {Map<string, { key: string, bytes: number, paths: string[], clearable?: number, items?: { name: string, bytes: number }[] }>} */
+  const parts = new Map();
+  const part = (/** @type {string} */ key) => {
+    let p = parts.get(key);
+    if (!p) parts.set(key, p = { key, bytes: 0, paths: [] });
+    return p;
+  };
+  for (const home of homes) {
+    for (const name of await readdir(home).catch(() => /** @type {string[]} */ ([]))) {
+      const at = join(home, name);
+      const key = APP_PARTS.find(([, names]) => /** @type {readonly string[]} */ (names).includes(name))?.[0] ?? 'other';
+      const p = part(key);
+      const info = await lstat(at).catch(() => null);
+      const bytes = info?.isDirectory() ? await folderSize(at) : info ? taken(info) : 0;
+      p.bytes += bytes;
+      if (key !== 'other') p.paths.push(at);
+      if (key === 'library' || key === 'cache') {
+        p.items ??= [];
+        for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+          if (entry.name.startsWith('.')) continue;
+          const size = entry.isDirectory() ? await folderSize(join(at, entry.name)) : await lstat(join(at, entry.name)).then(taken, () => 0);
+          const had = p.items.find((i) => i.name === entry.name);
+          if (had) had.bytes += size; else p.items.push({ name: entry.name, bytes: size });
+          if (key === 'cache' && APP_CLEARABLE.includes(entry.name)) p.clearable = (p.clearable ?? 0) + size;
+        }
+        p.items.sort((a, b) => b.bytes - a.bytes);
+      }
+    }
+  }
+  if (homes.length) part('other').paths.push(homes[0]);
+  return [...parts.values()].sort((a, b) => b.bytes - a.bytes);
+}
+
+/** Clear what OpenFilm keeps to show examples and pictures again quickly (made again when next needed). → bytes freed. */
+export async function clearAppCache() {
+  let freed = 0;
+  for (const home of new Set([studioHomeDir(), sharedHome()])) {
+    for (const name of APP_CLEARABLE) {
+      const at = join(home, 'cache', name);
+      const bytes = await folderSize(at);
+      await rm(at, { recursive: true, force: true }).then(() => { freed += bytes; }, () => {});
+    }
+  }
+  kept = null;
+  return freed;
+}
+
+/*
+ * Cleaning by itself, so what can be made again or was thrown away does not grow for good (Settings → Storage, on
+ * unless the person turns it off: the shared prefs' `autoClean`). Never the work, the versions, the conversations, the
+ * library or anything downloaded to use:
+ *   - in every listed project's cache, what can be made again (CLEARABLE) and was not written for AUTO.cacheDays
+ *     (the preview's renders of stretches of a film, one for every version of it, frames, waveforms…); what a render
+ *     reads back is left in a project an export or an agent is at work in;
+ *   - the projects in OpenFilm's recycle bin deleted more than AUTO.binDays ago, as a system's trash does;
+ *   - the examples and pictures OpenFilm keeps to show again quickly, not fetched for AUTO.appCacheDays.
+ * Run with the copies' sweep (sweepProjectCopies), a few times a day; what it freed last is kept to say.
+ */
+export const AUTO = { cacheDays: 14, binDays: 30, appCacheDays: 30 };
+const DAY = 864e5;
+
+export const autoCleanOn = () => sharedPref('autoClean') !== false;
+/** @param {boolean} on */
+export const setAutoClean = (on) => setSharedPref('autoClean', on);
+/** What the last clean gave back, and when (or null). */
+export function lastAutoClean() {
+  const last = sharedPref('autoCleaned');
+  return last && typeof last === 'object' && typeof last.at === 'string' && typeof last.freed === 'number' ? /** @type {{ at: string, freed: number }} */ (last) : null;
+}
+
+/** Remove the files under `dir` not written since `before`, and folders left empty. → bytes freed. */
+async function removeOlder(/** @type {string} */ dir, /** @type {number} */ before) {
+  let freed = 0;
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const entry of entries) {
+    const at = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      freed += await removeOlder(at, before);
+      if (!(await readdir(at).catch(() => ['x'])).length) await rm(at, { recursive: true, force: true }).catch(() => {});
+      continue;
+    }
+    const info = await lstat(at).catch(() => null);
+    if (info && info.mtimeMs < before) await rm(at, { force: true }).then(() => { freed += taken(info); }, () => {});
+  }
+  return freed;
+}
+
+/**
+ * Clean by itself (see above), unless turned off (`force`: whether or not). `busy(path)`: an export or an agent at
+ * work in that project. → bytes freed.
+ * @param {{ now?: number, force?: boolean, busy?: (path: string) => boolean | Promise<boolean> }} [o]
+ */
+export async function autoClean({ now = Date.now(), force = false, busy = () => false } = {}) {
+  if (!force && !autoCleanOn()) return 0;
+  let freed = 0;
+  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+    const cache = join(p.path, TOOL_DIR, 'cache');
+    const working = await busy(p.path);
+    for (const name of await readdir(cache).catch(() => /** @type {string[]} */ ([]))) {
+      /* the copies of footage have their own sweep, by when they were last used */
+      if (!CLEARABLE.has(name) || name === 'seek' || name === 'proxies' || (working && IN_USE.has(name))) continue;
+      freed += await removeOlder(join(cache, name), now - AUTO.cacheDays * DAY);
+    }
+  }
+  const old = (await binList().catch(() => [])).filter((item) => Date.parse(item.at) < now - AUTO.binDays * DAY);
+  if (old.length) {
+    await binDelete(old.map((item) => item.id)).then(() => { freed += old.reduce((n, item) => n + item.size, 0); }, () => {});
+  }
+  for (const home of new Set([studioHomeDir(), sharedHome()])) {
+    for (const name of APP_CLEARABLE) freed += await removeOlder(join(home, 'cache', name), now - AUTO.appCacheDays * DAY);
+  }
+  if (freed) kept = null;
+  try { setSharedPref('autoCleaned', { at: new Date(now).toISOString(), freed }); } catch { /* not kept */ }
+  return freed;
 }

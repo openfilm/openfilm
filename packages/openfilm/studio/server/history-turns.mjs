@@ -20,12 +20,14 @@
  * `merge`: the film library's film.html by its clips, the canvas's boards by their nodes), else by its lines
  * (text-merge.mjs), the turn's changes taken out, and where both changed one thing, what is there now stands; the file
  * is named in `kept` then, as is media changed since, which is left as it is. What cannot be put back is named in
- * `missed`: a file the app could not keep as the turn found it, a link in the way, one the trash would not take.
+ * `missed`: a file the app could not keep as the turn found it, a link in the way, one the trash would not take. A file
+ * the turn made that another file names now (another timeline's film, a page, a canvas's board: another conversation's
+ * work, or the person's) stays where it is, named in `used` (River, 2026-12-05: "我们各个情况都能做好吗").
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { namesPath, projectState } from '../../src/project-folder.mjs';
 import { replaceFile, tempPath, writeAtomic } from './atomic.mjs';
 import { cloneFile } from './clone.mjs';
@@ -141,7 +143,8 @@ async function entryNow(repo, path) {
  * or no link could be made). None: there was no file (the turn made it).
  * @typedef {{ kind: 'text' } | { kind: 'held', size: number, mtimeMs: number } | { kind: 'lost' } | null} Before
  * @typedef {{ path: string, before: Before }} TurnFile
- * @typedef {{ path: string, change: 'added' | 'removed' | 'changed', lost?: true }} Changed
+ * @typedef {{ path: string, change: 'added' | 'removed' | 'changed', lost?: true, shared?: true }} Changed
+ *   `shared`: another turn running then may have written some of it too (turn-journal.mjs)
  * @typedef {{ turn: string, agent: string, session: string, at: number, files: Changed[] }} TurnMeta
  */
 
@@ -170,11 +173,17 @@ const turnCommit = async (/** @type {string} */ root, /** @type {string} */ turn
  * Keep a turn that changed files: how each was as it began (`files`: the app's word, the content read from the turn's
  * hold, turnHold), and how each is now. A turn kept before (picked up again after it settled) keeps its files as it
  * first found them; what it changes now is added. A file as it was is left out.
+ *
+ * `own` (Studio's turn journal, turn-journal.mjs): how much of a file is the turn's, what others wrote while it ran
+ * (the person in Studio, another turn) being theirs. A file only others changed is left out ('none'); one both did is
+ * kept as it would be with the turn's changes alone ('part'), so undoing the turn takes back its own and nobody
+ * else's. Said back in `own`, for the app to show the turn's changes as they are: the files left out, and each kept
+ * as the turn's alone, with its text.
  * @param {string} root @param {string} turn
- * @param {{ agent?: string, session?: string, files: TurnFile[] }} o
- * @returns {Promise<{ files: number }>}
+ * @param {{ agent?: string, session?: string, files: TurnFile[], own?: (path: string) => Promise<import('./turn-journal.mjs').Own> }} o
+ * @returns {Promise<{ files: number, own?: ({ path: string, as: 'none' } | { path: string, as: 'part', text: string })[] }>}
  */
-export function keepTurn(root, turn, { agent = '', session = '', files }) {
+export function keepTurn(root, turn, { agent = '', session = '', files, own }) {
   if (!TURN_ID.test(turn)) throw new HistoryError('which turn?', 400);
   if (!Array.isArray(files) || !files.every((f) => f && turnPath(f.path))) throw new HistoryError('which files?', 400);
   const hold = turnHold(turn);
@@ -186,6 +195,8 @@ export function keepTurn(root, turn, { agent = '', session = '', files }) {
     const tree = new Map();
     /** @type {Changed[]} */
     const changed = [];
+    /** @type {({ path: string, as: 'none' } | { path: string, as: 'part', text: string })[]} */
+    const judged = [];
     /** @type {Map<string, Before | 'kept'>} each file: how the record has it as the turn found it ('kept': in the record before) */
     const paths = new Map(files.map((f) => [f.path, f.before ?? null]));
     for (const f of was?.meta.files ?? []) paths.set(f.path, 'kept');
@@ -207,16 +218,31 @@ export function keepTurn(root, turn, { agent = '', session = '', files }) {
         }
         if (!before) lost = true;
       } else if (said?.kind === 'lost') lost = true;
-      const after = await entryNow(repo, path);
+      let after = await entryNow(repo, path);
+      /* what others wrote meanwhile is theirs (turn-journal.mjs): a file only they changed is not the turn's; one
+         both changed is kept as the turn's changes alone left it */
+      let shared = false;
+      if (own && said !== 'kept') {
+        const mine = await own(path).catch(() => /** @type {import('./turn-journal.mjs').Own} */ ({ as: 'all' }));
+        if (mine.as === 'none') { judged.push({ path, as: 'none' }); continue; }
+        shared = Boolean(mine.shared);
+        if (mine.as === 'part' && after && !after.media) {
+          after = await blobEntry(repo, mine.text, after.mode);
+          judged.push({ path, as: 'part', text: mine.text });
+        }
+      }
       /* as the turn found it after all: not its change */
-      if (!lost && (before && after ? before.oid === after.oid : !before && !after)) continue;
+      if (!lost && (before && after ? before.oid === after.oid : !before && !after)) {
+        if (judged.at(-1)?.path === path) judged[judged.length - 1] = { path, as: 'none' };
+        continue;
+      }
       if (before) tree.set(`before/${path}`, before);
       if (after) tree.set(`after/${path}`, after);
-      changed.push({ path, change: lost ? 'changed' : !before ? 'added' : !after ? 'removed' : 'changed', ...(lost ? { lost: true } : {}) });
+      changed.push({ path, change: lost ? 'changed' : !before ? 'added' : !after ? 'removed' : 'changed', ...(lost ? { lost: true } : {}), ...(shared ? { shared: true } : {}) });
     }
     if (!changed.length) {
       if (had) await git(root, ['update-ref', '-d', refOf(turn)]);
-      return { files: 0 };
+      return { files: 0, ...(judged.length ? { own: judged } : {}) };
     }
     /** @type {TurnMeta} */
     const meta = { turn, agent: String(agent).slice(0, 200), session: String(session).slice(0, 200), at: was?.meta.at ?? Date.now(), files: changed };
@@ -230,7 +256,7 @@ export function keepTurn(root, turn, { agent = '', session = '', files }) {
       for (const ref of refs.slice(TURNS_KEPT)) await git(root, ['update-ref', '-d', ref]);
       await sweep(repo);
     }
-    return { files: changed.length };
+    return { files: changed.length, ...(judged.length ? { own: judged } : {}) };
   });
 }
 
@@ -252,10 +278,11 @@ export async function turnsKept(root) {
  * Undo a turn: what it changed taken back, what changed since kept (see above). `replacing`: called with the files
  * about to be written, before any is (Studio then takes a film.html it writes as its own, person-edits.mjs). It says
  * `state` when it put back plugins' state (a board): pages showing it read it again. → how many files came back,
- * those that could not (`missed`), and those that keep changes made since (`kept`). A turn not kept, or undone
- * already, is 'gone'.
+ * those that could not (`missed`), those that keep changes made since (`kept`), and those it made that another file
+ * names now, left where they are (`used`). A turn not kept, or undone already, is 'gone'.
  * @param {string} root @param {string} turn @param {{ replacing?: (paths: string[]) => void }} [o]
- * @returns {Promise<{ restored: number, missed: string[], kept: string[], state: string[] }>}
+ * `shared`: files another turn running then may have written some of too (turn-journal.mjs), left as they are.
+ * @returns {Promise<{ restored: number, missed: string[], kept: string[], state: string[], shared?: string[], used?: string[] }>}
  */
 export function undoTurn(root, turn, { replacing } = {}) {
   if (!TURN_ID.test(turn)) throw new HistoryError('which turn?', 400);
@@ -271,8 +298,15 @@ export function undoTurn(root, turn, { replacing } = {}) {
     const missed = [], kept = [];
     /** @type {import('./history.mjs').Kept[]} */
     const refused = [];
+    /** the files the turn made, as it left them: to the trash once the rest is back, unless another file names them */
+    /** @type {string[]} */
+    const made = [];
     for (const file of meta.files) {
       const { path } = file;
+      /* another turn running then may have written it too (turn-journal.mjs): left as it is, and said, never taken back
+         with this one's (together bench, 2026-12-07: undoing Codex's turn put in the trash the stylesheet DeepSeek's
+         command wrote while one of Codex's ran) */
+      if (file.shared) continue;
       const was = before.get(path), left = after.get(path);
       if (!turnPath(path) || !(await plainWay(root, path))) { missed.push(path); continue; }
       const there = (await lstat(join(root, path)).catch(() => null))?.isFile() === true;
@@ -281,12 +315,7 @@ export function undoTurn(root, turn, { replacing } = {}) {
       const untouched = left ? there && await sameAs(repo, path, left) : !there;
       if (untouched) {
         if (file.lost) { missed.push(path); continue; }
-        if (!was) {
-          const before = refused.length;
-          await toTrash(root, path, refused);
-          if (refused.length > before) missed.push(path); else restored += 1;
-          continue;
-        }
+        if (!was) { made.push(path); continue; }
         const { missing } = await writeFiles(repo, new Map([[path, was]]));
         if (missing.length) missed.push(path); else restored += 1;
         continue;
@@ -297,7 +326,7 @@ export function undoTurn(root, turn, { replacing } = {}) {
         const found = blobs.get(was.oid)?.toString('utf8'), base = blobs.get(left.oid)?.toString('utf8');
         const now = await readFile(join(root, path), 'utf8').catch(() => null);
         if (found != null && base != null && now != null) {
-          const merged = await mergeFile(path, base, now, found);
+          const merged = await mergeFile(path, base, now, found, root);
           if (merged) {
             const mode = ((await lstat(join(root, path)).catch(() => null))?.mode ?? 0o644) & 0o777;
             await writeAtomic(join(root, path), merged.text, { mode });
@@ -309,11 +338,94 @@ export function undoTurn(root, turn, { replacing } = {}) {
       }
       kept.push(path);
     }
+    /* what it made goes, once what it changed is back (so what named it then names it no more): unless another file
+       names it now */
+    const named = made.length ? await namedElsewhere(root, made) : new Set();
+    /** @type {string[]} */
+    const used = [];
+    for (const path of made) {
+      if (named.has(path)) { used.push(path); continue; }
+      const before = refused.length;
+      await toTrash(root, path, refused);
+      if (refused.length > before) missed.push(path); else restored += 1;
+    }
     /* undone: a commit on top saying so, the same files */
     const undone = (await git(root, ['commit-tree', `${commit}^{tree}`, '-p', commit, '-m', `undone ${turn}`])).trim();
     await git(root, ['update-ref', refOf(turn), undone, commit]);
-    return { restored, missed, kept, state: meta.files.filter((f) => isState(f.path)).map((f) => f.path) };
+    const shared = meta.files.filter((f) => f.shared).map((f) => f.path);
+    return { restored, missed, kept, state: meta.files.filter((f) => isState(f.path)).map((f) => f.path), ...(shared.length ? { shared } : {}), ...(used.length ? { used } : {}) };
   });
+}
+
+/** the files of a project that name others: its films and pages, their styles and scripts, subtitles, notes */
+const NAMING = /\.(html?|css|m?js|json|md|vtt|srt|svg|txt)$/i;
+const NAMING_FILES_MAX = 3000;
+const NAMING_BYTES_MAX = 2 * 1024 * 1024;
+
+/**
+ * Which of `paths` (files of the project) another of its files names now, as a page or a film names a file, from its
+ * own folder or the project's (`../../assets/a.png`, `assets/a.png`, `/assets/a.png`): the films and pages of every
+ * timeline, and the plugins' state (a canvas's boards); and, as those of `paths` stay then, what they name in turn (the
+ * stylesheet only a page that stays loads). Read as they are; a folder no tool hides.
+ * @param {string} root @param {string[]} paths @returns {Promise<Set<string>>}
+ */
+export async function namedElsewhere(root, paths) {
+  /** @type {Set<string>} */
+  const named = new Set();
+  const asked = new Set(paths);
+  /** @type {string[]} */
+  const files = [];
+  const walk = async (/** @type {string} */ dir, /** @type {number} */ depth) => {
+    if (depth > 8 || files.length >= NAMING_FILES_MAX) return;
+    const entries = await readdir(join(root, dir), { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (files.length >= NAMING_FILES_MAX) return;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) await walk(rel, depth + 1);
+      else if (e.isFile() && NAMING.test(e.name) && !asked.has(rel)) files.push(rel);
+    }
+  };
+  await walk('', 0);
+  /* the plugins' state in Studio's folder (a canvas's boards), as their names say */
+  for (const pattern of STATE) {
+    if (!/[*?[\]{}]/.test(pattern)) { files.push(pattern); continue; }
+    const dir = posix.dirname(pattern);
+    if (/[*?[\]{}]/.test(dir)) continue;
+    for (const name of await readdir(join(root, dir)).catch(() => [])) if (namesPath(pattern, `${dir}/${name}`)) files.push(`${dir}/${name}`);
+  }
+  /** those of `paths` not named yet that `file` names, now named */
+  const namedBy = async (/** @type {string} */ file) => {
+    const info = await lstat(join(root, file)).catch(() => null);
+    if (!info?.isFile() || info.size > NAMING_BYTES_MAX) return [];
+    const text = await readFile(join(root, file), 'utf8').catch(() => '');
+    if (!text) return [];
+    /** @type {string[]} */
+    const found = [];
+    for (const path of asked) {
+      if (named.has(path)) continue;
+      const name = posix.basename(path);
+      if (!text.includes(name) && !text.includes(encodeURIComponent(name))) continue;
+      const fromIt = posix.relative(posix.dirname(file), path);
+      const ways = [fromIt, path, `/${path}`];
+      if (ways.some((way) => text.includes(way) || text.includes(encodeURI(way)))) { named.add(path); found.push(path); }
+    }
+    return found;
+  };
+  /** @type {string[]} */
+  let staying = [];
+  for (const file of files) {
+    if (named.size === asked.size) break;
+    staying.push(...await namedBy(file));
+  }
+  /* what those that stay name in turn stays too (together bench, 2026-12-07: a title page another timeline showed
+     stayed, its stylesheet, named by it alone, went to the trash) */
+  while (staying.length && named.size < asked.size) {
+    const these = staying;
+    staying = [];
+    for (const file of these) if (NAMING.test(file)) staying.push(...await namedBy(file));
+  }
+  return named;
 }
 
 /**
@@ -321,15 +433,16 @@ export function undoTurn(root, turn, { replacing } = {}) {
  * opens the file (plugin-hooks.mjs `merge`: the film library's film.html by its clips, the canvas's boards by their
  * nodes), what is there now standing where both changed one thing; else, or when that cannot, by its lines. Null when
  * they cannot be merged. `clash`: something changed since stood over what the turn found.
- * @param {string} path @param {string} base @param {string} now @param {string} found
+ * A plugin someone made merges what its program says (program-hooks.mjs), in the project at `root`.
+ * @param {string} path @param {string} base @param {string} now @param {string} found @param {string} [root]
  * @returns {Promise<{ text: string, clash: boolean } | null>}
  */
-export async function mergeFile(path, base, now, found) {
+export async function mergeFile(path, base, now, found, root) {
   if (now === base) return { text: found, clash: false };
-  for (const hooks of await historyHooks()) {
+  for (const hooks of await historyHooks(undefined, root)) {
     for (const [pattern, merge] of Object.entries(hooks.merge ?? {})) {
       if (!namesPath(pattern, path)) continue;
-      const merged = merge(base, now, found);
+      const merged = await merge(base, now, found, path);
       if (merged) return merged;
     }
   }

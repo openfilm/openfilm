@@ -57,7 +57,7 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
   if (inPage) {
     const said = (
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14px] leading-5 font-semibold'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
+        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[15px] leading-5 font-semibold'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
         {badges}
       </div>
     );
@@ -83,15 +83,17 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
         </div>
       </div>
     );
+    /* a light row, as Figma lists plugins and skills: a 48 px icon, 16 px from its name, whose it is with how many like
+       and use it, what it is for in two lines, the next step at the right beside the name (River, 2026-12-07: the
+       home's cards were too heavy; "图标大小可以参考figma", sizes measured from his Figma screenshots) */
     return (
-      <div {...opener(onOpen)} data-store-card={title} data-store-row=""
-        className="-mx-2.5 flex min-h-[78px] min-w-0 cursor-pointer items-center gap-3.5 rounded-[10px] px-2.5 py-2.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+      <div {...opener(onOpen)} data-store-card={title} data-store-row="" title={summary || undefined}
+        className="-mx-3 flex min-w-0 cursor-pointer items-start gap-4 rounded-[12px] px-3 py-3 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
         <span className={`shrink-0 [&>*]:!h-12 [&>*]:!w-12 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 flex-col">
           {said}
           {line}
-          {/* two lines high, one line or two, so the rows side by side keep their names level (as B站's cards their titles) */}
-          {summary ? <p className="line-clamp-2 min-h-[36px] text-[12.5px] leading-[18px] text-[var(--text-muted)]">{summary}</p> : null}
+          {summary ? <p className="mt-1 line-clamp-2 text-[13px] leading-[17px] text-[var(--text-muted)]">{summary}</p> : null}
         </div>
         {action ? <Own className="shrink-0">{action}</Own> : null}
       </div>
@@ -140,9 +142,9 @@ export function StoreCardSkeleton({ cover = false }: { cover?: boolean }) {
       <div className="px-3 py-3"><div className="skeleton h-3 w-1/2 rounded-full" /><div className="skeleton mt-2 h-2.5 w-3/5 rounded-full opacity-70" /></div>
     </div>
   ) : (
-    <div aria-hidden className="flex min-w-0 items-start gap-3.5">
-      <div className="skeleton h-11 w-11 shrink-0 rounded-[11px]" />
-      <div className="min-w-0 flex-1"><div className="skeleton h-3.5 w-2/5 rounded-full" /><div className="skeleton mt-2 h-3 w-4/5 rounded-full opacity-70" /></div>
+    <div aria-hidden className="flex min-w-0 items-start gap-4 py-3">
+      <div className="skeleton h-12 w-12 shrink-0 rounded-[13px]" />
+      <div className="min-w-0 flex-1"><div className="skeleton h-3.5 w-2/5 rounded-full" /><div className="skeleton mt-2 h-3 w-1/3 rounded-full opacity-70" /><div className="skeleton mt-2.5 h-3 w-4/5 rounded-full opacity-60" /></div>
     </div>
   );
   return cover ? (

@@ -20,6 +20,7 @@ import {
   nameTyped,
 } from '@/lib/community-share';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
+import { followShare, keepSharePlace, onShareDone, samePlace, shareDone, shareDropped, shareEnded, sharePlaces, shareStoppable, tellShares, type SharePlace } from '@/lib/share-progress';
 import { tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/community-tutorials';
 import { exampleEntry } from '@/lib/community-social';
 import { wordIn } from '@/lib/community-words';
@@ -139,26 +140,77 @@ export function YouStep({ state }: { state: ReturnType<typeof useWho> }) {
  */
 export const PublishBusy = React.createContext<(busy: boolean) => void>(() => {});
 
-/** A share started once, then asked how far it is until it ends. `said`: what went wrong, in the editor's words. */
-export function useSharing(said: (code: string | null | undefined, message: string) => string) {
+/**
+ * A share started once, then asked how far it is until it ends. `said`: what went wrong, in the editor's words.
+ * `place`: the page's own place in the Community; kept for the share as it begins, so the sidebar's card goes back to
+ * it, and the page opened again while it is on its way (or failed) follows it again. While the page shows it, the
+ * sidebar leaves it to the page. `start(asked, onDone, then)`: `onDone` once it is done, whoever sees it so (the page is
+ * usually left by then); `then` as soon as it is on its way: the page goes, and the person goes on with other things
+ * (River, 2026-12-06: upload in the background, so nobody waits on it unable to do anything else). `cancel` stops it.
+ */
+export function useSharing(said: (code: string | null | undefined, message: string) => string, place?: SharePlace) {
   const [job, setJob] = React.useState<ShareJob | null>(null);
+  const [id, setId] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const timer = React.useRef<number | undefined>(undefined);
   React.useEffect(() => () => window.clearTimeout(timer.current), []);
-  const follow = (id: string, onDone?: () => void) => {
-    void shareApi.job(id).then((next) => {
+  const follow = (at: string) => {
+    void shareApi.job(at).then((next) => {
       setJob(next);
-      if (next.state === 'failed') setError(said(next.code, next.error ?? ''));
-      else if (next.state === 'done') onDone?.();
-      else timer.current = window.setTimeout(() => follow(id, onDone), 500);
+      if (next.state === 'failed') { setError(said(next.code, next.error ?? '')); tellShares(); }
+      else if (next.state === 'cancelled') { shareDropped(at); setId(null); setJob(null); tellShares(); }
+      else if (next.state === 'done') {
+        shareDone(at);
+        /* seen through here: no card for it in the sidebar */
+        void shareApi.putAway(at).catch(() => {}).finally(tellShares);
+      } else timer.current = window.setTimeout(() => follow(at), 500);
     }, (e) => { setJob(null); setError(e instanceof Error ? e.message : String(e)); });
   };
-  const start = (asked: Promise<{ job: string }>, onDone?: () => void) => {
+  const start = (asked: Promise<{ job: string }>, onDone?: () => void, then?: () => void) => {
+    /* the share that failed here before gives way to this one */
+    if (id && job?.state === 'failed') void shareApi.putAway(id).catch(() => {});
+    window.clearTimeout(timer.current);
     setStarting(true); setError(null); setJob(null);
-    void asked.then(({ job: id }) => follow(id, onDone), (e) => setError(said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)))).finally(() => setStarting(false));
+    void asked.then(({ job: at }) => {
+      if (place) keepSharePlace(at, place);
+      if (onDone) onShareDone(at, onDone);
+      setId(at);
+      tellShares();
+      follow(at);
+      then?.();
+    }, (e) => setError(said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)))).finally(() => setStarting(false));
   };
-  const busy = starting || (job !== null && job.state !== 'done' && job.state !== 'failed');
+  /* stopped by the person: the page is as it was before Publish */
+  const cancel = () => {
+    if (!id) return;
+    const at = id;
+    window.clearTimeout(timer.current);
+    void shareApi.cancel(at).then(() => { shareDropped(at); setId(null); setJob(null); setError(null); }, (e) => {
+      setError(said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)));
+      follow(at);
+    }).finally(tellShares);
+  };
+  /* opened again while its share is on its way, or after it failed: that one, followed here */
+  const line = place?.line;
+  const sub = place?.sub ?? null;
+  React.useEffect(() => {
+    if (!line) return undefined;
+    let live = true;
+    void shareApi.jobs().then((all) => {
+      if (!live) return;
+      const places = sharePlaces();
+      const mine = all.find((j) => !shareEnded(j.state) || j.state === 'failed' ? samePlace(places[j.id], { line, sub }) : false);
+      if (!mine) return;
+      setId(mine.id);
+      setJob(mine);
+      if (mine.state === 'failed') setError(said(mine.code, mine.error ?? ''));
+      else follow(mine.id);
+    }, () => {});
+    return () => { live = false; };
+  }, [line, sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => (id ? followShare(id) : undefined), [id]);
+  const busy = starting || (job !== null && !shareEnded(job.state));
   const tell = React.useContext(PublishBusy);
   React.useEffect(() => { tell(busy); return () => tell(false); }, [busy, tell]);
   /* the computer kept awake while files are on their way (a sleeping one drops them), let go when they arrive */
@@ -169,7 +221,7 @@ export function useSharing(said: (code: string | null | undefined, message: stri
     void navigator.wakeLock.request('screen').then((lock) => { if (live) held = lock; else void lock.release(); }, () => { /* refused: the share goes on */ });
     return () => { live = false; void held?.release().catch(() => {}); };
   }, [busy]);
-  return { job, busy, done: job?.state === 'done', error, start };
+  return { job, busy, starting, done: job?.state === 'done', failed: job?.state === 'failed', error, start, cancel, stoppable: Boolean(job && shareStoppable(job)) };
 }
 
 /** The last step of either flow: the person's word that it is theirs to share, the button, how far it is, and its end. */
@@ -238,10 +290,10 @@ export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) =
   };
 }
 
-/** The kinds of film the Community's examples are sorted by. */
-export const FILM_KINDS = ['launch', 'explainer', 'slides', 'captions', 'ads', 'commerce', 'music'] as const;
+/** The kinds of film the Community's examples are sorted by (lib/film-kinds). */
+export { FILM_KINDS } from '@/lib/film-kinds';
 export const FILM_PROBLEM: Record<string, string> = {
-  'no-film': 'shareFilmProblem_no_film', 'too-big': 'shareFilmProblem_too_big', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
+  'no-film': 'shareFilmProblem_no_film', 'no-length': 'shareFilmProblem_no_length', 'too-big': 'shareFilmProblem_too_big', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
   'left-empty': 'shareFilmProblem_left_empty', 'left-name': 'shareFilmProblem_left_name', 'left-too-big': 'shareFilmProblem_left_too_big',
 };
 

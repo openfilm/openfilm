@@ -38,93 +38,752 @@
           "image": [
             {
               "id": "openai/gpt-image-2.6-flare",
-              "name": "GPT Image 2.6 Flare"
+              "name": "GPT Image 2.6 Flare",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "transparent": true
+              }
             },
             {
               "id": "openai/gpt-image-2.6-sunburst",
-              "name": "GPT Image 2.6 Sunburst"
+              "name": "GPT Image 2.6 Sunburst",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "transparent": true
+              }
             },
             {
               "id": "openai/gpt-image-2.5-flare",
-              "name": "GPT Image 2.5 Flare"
+              "name": "GPT Image 2.5 Flare",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "transparent": true
+              }
             },
             {
               "id": "openai/gpt-image-2.5-sunburst",
-              "name": "GPT Image 2.5 Sunburst"
+              "name": "GPT Image 2.5 Sunburst",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 16,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "qualities": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "transparent": true
+              }
             },
             {
               "id": "google/gemini-nano-banana-2.1",
-              "name": "Nano Banana 2.1"
+              "name": "Nano Banana 2.1",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 14,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ]
+              }
             },
             {
               "id": "google/gemini-3-pro-image",
-              "name": "Nano Banana Pro"
+              "name": "Nano Banana Pro",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 14,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ]
+              }
             },
             {
               "id": "bytedance-seed/seedream-5-0-pro",
-              "name": "Seedream 5.0 Pro"
+              "name": "Seedream 5.0 Pro",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 14,
+                "sizes": [
+                  "1k",
+                  "2k"
+                ]
+              }
             },
             {
               "id": "black-forest-labs/flux-3-image",
-              "name": "FLUX.3"
+              "name": "FLUX.3",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 10,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ]
+              }
             }
           ],
           "video": [
             {
               "id": "bytedance/seedance-2.0-fast",
-              "name": "Seedance 2.0 Fast"
+              "name": "Seedance 2.0 Fast",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "9:21"
+                ],
+                "seconds": [
+                  4,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "9:21"
+                ],
+                "seconds": [
+                  4,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "voice": 3,
+                "clip": 3,
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p",
+                "voiceNeedsVisual": true
+              }
             },
             {
               "id": "bytedance/seedance-2.0-mini",
-              "name": "Seedance 2.0 Mini"
+              "name": "Seedance 2.0 Mini",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "9:21"
+                ],
+                "seconds": [
+                  4,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "9:21"
+                ],
+                "seconds": [
+                  4,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "voice": 3,
+                "clip": 3,
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p",
+                "voiceNeedsVisual": true
+              }
             },
             {
               "id": "bytedance/seedance-2.0",
-              "name": "Seedance 2.0"
+              "name": "Seedance 2.0",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "9:21"
+                ],
+                "seconds": [
+                  4,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p",
+                  "4K"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "9:21"
+                ],
+                "seconds": [
+                  4,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "voice": 3,
+                "clip": 3,
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p",
+                  "4K"
+                ],
+                "defaultResolution": "720p",
+                "voiceNeedsVisual": true
+              }
             },
             {
               "id": "bytedance/seedance-2.5",
-              "name": "Seedance 2.5"
+              "name": "Seedance 2.5",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  4,
+                  30
+                ],
+                "refs": 30,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  4,
+                  30
+                ],
+                "refs": 30,
+                "frames": true,
+                "voice": 10,
+                "clip": 10,
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "alibaba/wan-3.0",
-              "name": "Wan 3.0"
+              "name": "Wan 3.0",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  2,
+                  30
+                ],
+                "refs": 10,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  2,
+                  30
+                ],
+                "refs": 10,
+                "frames": true,
+                "voice": 5,
+                "clip": 5,
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "alibaba/wan-3.0-prime",
-              "name": "Wan 3.0 Prime"
+              "name": "Wan 3.0 Prime",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  2,
+                  30
+                ],
+                "refs": 10,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  2,
+                  30
+                ],
+                "refs": 10,
+                "frames": true,
+                "voice": 5,
+                "clip": 5,
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "minimax/hailuo-3",
-              "name": "MiniMax Hailuo 3"
+              "name": "MiniMax Hailuo 3",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  5,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "sizes": [
+                  "2K"
+                ],
+                "defaultResolution": "2K"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  5,
+                  15
+                ],
+                "refs": 9,
+                "frames": true,
+                "voice": 3,
+                "clip": 3,
+                "sizes": [
+                  "2K"
+                ],
+                "defaultResolution": "2K",
+                "voiceNeedsVisual": true
+              }
             },
             {
               "id": "minimax/hailuo-3-max",
-              "name": "MiniMax Hailuo 3 Max"
+              "name": "MiniMax Hailuo 3 Max",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  5,
+                  15
+                ],
+                "refs": 0,
+                "frames": true,
+                "sizes": [
+                  "480p",
+                  "768p"
+                ],
+                "defaultResolution": "768p"
+              }
             },
             {
               "id": "heygen/heygen-video-1",
-              "name": "HeyGen Video"
+              "name": "HeyGen Video",
+              "spec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  5,
+                  15
+                ],
+                "refs": 9,
+                "frames": "first",
+                "sizes": [
+                  "480p",
+                  "768p",
+                  "1080p",
+                  "2K"
+                ],
+                "defaultResolution": "768p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "seconds": [
+                  5,
+                  15
+                ],
+                "refs": 9,
+                "frames": "first",
+                "voice": 3,
+                "clip": 3,
+                "sizes": [
+                  "480p",
+                  "768p",
+                  "1080p",
+                  "2K"
+                ],
+                "defaultResolution": "768p",
+                "voiceNeedsVisual": true
+              }
             },
             {
               "id": "kwaivgi/kling-v3.0-std",
-              "name": "Kling 3.0 Standard"
+              "name": "Kling 3.0 Standard",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1"
+                ],
+                "seconds": [
+                  3,
+                  15
+                ],
+                "refs": 0,
+                "frames": true,
+                "sizes": [
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "kwaivgi/kling-v3.0-pro",
-              "name": "Kling 3.0 Pro"
+              "name": "Kling 3.0 Pro",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1"
+                ],
+                "seconds": [
+                  3,
+                  15
+                ],
+                "refs": 0,
+                "frames": true,
+                "sizes": [
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "google/gemini-omni-1.2-flash",
-              "name": "Gemini Omni 1.2 Flash"
+              "name": "Gemini Omni 1.2 Flash",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16"
+                ],
+                "seconds": [
+                  3,
+                  15
+                ],
+                "refs": 6,
+                "frames": true,
+                "clip": 1,
+                "framedMaxSeconds": 10,
+                "sizes": [
+                  "360p",
+                  "720p",
+                  "1080p",
+                  "4K"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "tbc/mischief-1",
-              "name": "TBC mischief 1"
+              "name": "TBC mischief 1",
+              "spec": {
+                "ratios": [
+                  "16:9"
+                ],
+                "only": [
+                  3,
+                  5
+                ],
+                "refs": 0,
+                "frames": "first-required",
+                "sizes": [
+                  "480p",
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              }
             },
             {
               "id": "x-ai/grok-imagine-video-1.5-lite",
-              "name": "Grok Imagine Video 1.5 Lite"
+              "name": "Grok Imagine Video 1.5 Lite",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3"
+                ],
+                "seconds": [
+                  1,
+                  15
+                ],
+                "refs": 0,
+                "frames": "first",
+                "sizes": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "defaultResolution": "720p"
+              }
             }
           ]
         },

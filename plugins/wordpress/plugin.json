@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wordpress",
+  "description": "Your WordPress.com site: the agent writes posts around your videos and puts them on your site.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wordpress",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 45,
+      "icon": "plug",
+      "title": {
+        "en": "WordPress.com",
+        "zh-CN": "WordPress.com",
+        "ja": "WordPress.com",
+        "ko": "WordPress.com",
+        "es": "WordPress.com"
+      },
+      "summary": {
+        "en": "Your WordPress.com site: the agent writes posts around your videos and puts them on your site.",
+        "zh-CN": "用你的 WordPress.com 网站：智能体围绕视频写文章，放到你的网站上。",
+        "ja": "WordPress.com のサイト：映像を中心に記事を書き、サイトに載せます。",
+        "ko": "WordPress.com 사이트: 영상을 중심으로 글을 써서 사이트에 올립니다.",
+        "es": "Tu web en WordPress.com: el agente escribe entradas sobre tus vídeos y las pone en tu web."
+      },
+      "details": {
+        "en": "When to use it: your blog or site is on WordPress.com.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a blog post about this film with the video at the top\". The agent asks you before it changes anything in WordPress.com.",
+        "zh-CN": "什么时候用：你的博客或网站在 WordPress.com 上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「写一篇介绍这部片子的博客，视频放在最上面」。智能体改动 WordPress.com 里的东西前会先问你。",
+        "ja": "使うとき：ブログやサイトが WordPress.com にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像についてのブログ記事を、先頭に動画を置いて書いて」。WordPress.com の中を変える前には確認されます。",
+        "ko": "언제: 블로그나 사이트가 WordPress.com에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상에 관한 블로그 글을 맨 위에 영상을 넣어 써 줘\". WordPress.com의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu blog o tu web está en WordPress.com.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una entrada de blog sobre esta película con el vídeo arriba». El agente te pregunta antes de cambiar algo en WordPress.com."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "写一篇介绍这部片子的博客，视频放在最上面",
+            "does": "写好文章，把视频放进去，存为草稿。"
+          },
+          {
+            "say": "列出上个月还没配视频的文章",
+            "does": "读你的文章，列出没有视频的那些。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write a blog post about this film with the video at the top",
+            "does": "Writes the post, puts the video in it and saves it as a draft."
+          },
+          {
+            "say": "List last month's posts that have no video yet",
+            "does": "Reads your posts and lists those without one."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像についてのブログ記事を、先頭に動画を置いて書いて",
+            "does": "記事を書いて動画を入れ、下書きとして保存します。"
+          },
+          {
+            "say": "先月の記事で、まだ動画がないものを一覧にして",
+            "does": "記事を読み、動画のないものを挙げます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상에 관한 블로그 글을 맨 위에 영상을 넣어 써 줘",
+            "does": "글을 쓰고 영상을 넣어 초안으로 저장합니다."
+          },
+          {
+            "say": "지난달 글 중 아직 영상이 없는 것을 정리해 줘",
+            "does": "글을 읽고 영상이 없는 것을 나열합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe una entrada de blog sobre esta película con el vídeo arriba",
+            "does": "Escribe la entrada, pone el vídeo y la guarda como borrador."
+          },
+          {
+            "say": "Haz la lista de entradas del mes pasado que aún no tienen vídeo",
+            "does": "Lee tus entradas y lista las que no tienen."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "写文章",
+              "text": "围绕视频写文章。"
+            },
+            {
+              "icon": "video",
+              "title": "文章配视频",
+              "text": "片子放在读者看得到的地方。"
+            },
+            {
+              "icon": "list",
+              "title": "先存草稿",
+              "text": "存成草稿等你发布。"
+            },
+            {
+              "icon": "search",
+              "title": "你的内容",
+              "text": "搜你的文章和页面。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Posts",
+              "text": "Writes posts around your videos."
+            },
+            {
+              "icon": "video",
+              "title": "Videos in posts",
+              "text": "Puts the film where readers see it."
+            },
+            {
+              "icon": "list",
+              "title": "Drafts first",
+              "text": "Saves drafts for you to publish."
+            },
+            {
+              "icon": "search",
+              "title": "Your content",
+              "text": "Searches your posts and pages."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "記事",
+              "text": "映像を中心に記事を書きます。"
+            },
+            {
+              "icon": "video",
+              "title": "記事に動画",
+              "text": "読者が見る場所に映像を。"
+            },
+            {
+              "icon": "list",
+              "title": "まず下書き",
+              "text": "公開待ちの下書きで保存。"
+            },
+            {
+              "icon": "search",
+              "title": "コンテンツ",
+              "text": "記事とページを検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "글",
+              "text": "영상을 중심으로 글을 씁니다."
+            },
+            {
+              "icon": "video",
+              "title": "글에 영상",
+              "text": "독자가 보는 곳에 영상을."
+            },
+            {
+              "icon": "list",
+              "title": "초안 먼저",
+              "text": "게시 대기 초안으로 저장합니다."
+            },
+            {
+              "icon": "search",
+              "title": "내 콘텐츠",
+              "text": "글과 페이지를 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Entradas",
+              "text": "Escribe entradas sobre tus vídeos."
+            },
+            {
+              "icon": "video",
+              "title": "Vídeos en entradas",
+              "text": "Pone la película donde se lee."
+            },
+            {
+              "icon": "list",
+              "title": "Primero borradores",
+              "text": "Guarda borradores para que publiques."
+            },
+            {
+              "icon": "search",
+              "title": "Tu contenido",
+              "text": "Busca entradas y páginas."
+            }
+          ]
+        }
+      },
+      "about": "reads and writes posts and pages on the person's WordPress.com sites (WordPress.com's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Bloggers and sites on WordPress.com",
+        "zh-CN": "在 WordPress.com 上写博客、建站的人",
+        "ja": "WordPress.com でブログやサイトを運営する人",
+        "ko": "WordPress.com에서 블로그나 사이트를 운영하는 사람",
+        "es": "Blogueros y webs en WordPress.com"
+      },
+      "on": false
+    }
+  }
+}

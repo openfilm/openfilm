@@ -51,6 +51,7 @@
           "billing": "https://portal.azure.com/#view/Microsoft_Azure_CostManagement/Menu/~/overview",
           "pricing": "https://azure.microsoft.com/pricing/details/speech/"
         },
+        "checksAccount": true,
         "site": "azure.microsoft.com"
       }
     }

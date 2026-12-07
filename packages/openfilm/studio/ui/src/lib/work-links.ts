@@ -13,3 +13,6 @@ export function workUrl(entry: string): string {
   if (kind === 'user') return `https://openfilm.dev/@${path}`;
   return 'https://openfilm.dev/';
 }
+
+/** A maker's collection of films on openfilm.dev, by its id as the Community's index carries it. */
+export const collectionUrl = (id: string): string => `https://openfilm.dev/collections/${encodeURIComponent(id.toLowerCase())}`;

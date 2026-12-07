@@ -31,10 +31,12 @@ export function isNewer(candidate, current) {
  * @param {{ updater: import('node:events').EventEmitter & Record<string, any>, nativeUpdater?: import('node:events').EventEmitter | null,
  *           version: string, channel?: 'stable' | 'beta', onChange: (state: object) => void,
  *           prepareRestart: () => Promise<{ ok: true } | { ok: false, error: string }>, install: () => Promise<void> | void,
- *           now?: () => number }} options
+ *           failedVersion?: string | null, now?: () => number }} options
  * `nativeUpdater`: Electron's own autoUpdater, on macOS only (Squirrel.Mac). Windows' installer has no second step.
+ * `failedVersion`: the version Windows' installer last failed to install and left this one in place for
+ * (install-log.mjs): once it is ready again, it says it could not install (`install-failed`) instead of looking new.
  */
-export function createUpdateController({ updater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, now = Date.now }) {
+export function createUpdateController({ updater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, failedVersion = null, now = Date.now }) {
   let state = { status: 'idle', version, channel, availableVersion: null, progress: 0, checkedAt: null, error: null };
   /** the check under way, which a second asker waits on instead of starting another */
   let checking = null;
@@ -62,11 +64,13 @@ export function createUpdateController({ updater, nativeUpdater = null, version,
     /* a download cached from before, of this version or an older one, is not an update */
     if (!isNewer(info?.version, version)) return;
     downloadedVersion = info.version;
-    publish({ status: nativeUpdater ? 'staging' : 'ready', availableVersion: info.version, progress: 100, error: null });
+    publish({ status: nativeUpdater ? 'staging' : 'ready', availableVersion: info.version, progress: 100, error: nativeUpdater ? null : failedBefore() });
   });
   nativeUpdater?.on('update-downloaded', () => {
-    if (downloadedVersion && !installing && state.status !== 'installing') publish({ status: 'ready', error: null });
+    if (downloadedVersion && !installing && state.status !== 'installing') publish({ status: 'ready', error: failedBefore() });
   });
+  /** `install-failed` for the update the installer could not install last time, else nothing to say */
+  const failedBefore = () => (downloadedVersion && downloadedVersion === failedVersion ? 'install-failed' : null);
 
   const fail = (error) => {
     if (installing) return;

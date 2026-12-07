@@ -14,6 +14,11 @@ import { mergeFile } from '../../../packages/openfilm/studio/server/history-turn
 before(() => {
   process.env.OPENFILM_HOME = mkdtempSync(join(tmpdir(), 'of-hooks-home-'));
   process.env.OPENFILM_TRASH_DIR = mkdtempSync(join(tmpdir(), 'of-hooks-trash-'));
+  /* Studio, for the canvas's code in the plugin host: nothing of this computer's person */
+  process.env.OPENFILM_SHARED_HOME = mkdtempSync(join(tmpdir(), 'of-hooks-shared-'));
+  process.env.OPENFILM_LIBRARY = mkdtempSync(join(tmpdir(), 'of-hooks-library-'));
+  process.env.OPENFILM_SKILLS = mkdtempSync(join(tmpdir(), 'of-hooks-skills-'));
+  process.env.OPENFILM_NO_UPDATE_CHECK = '1';
 });
 
 const film = (...clips) => `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n<section>\n${clips.join('\n')}\n</section>\n</body>\n</html>\n`;
@@ -30,14 +35,25 @@ function project() {
   return root;
 }
 
-test('as OpenFilm comes, the film library and the canvas bring their history; the film is kept whole and merged by its clips', async () => {
-  assert.deepEqual((await historyHooks()).map((h) => h.id).sort(), ['canvas', 'film']);
+test('as OpenFilm comes, the film library and the canvas bring their history; the film is kept whole and merged by its clips', async (t) => {
+  /* the film library's in Studio's process; the canvas's from the plugin host, for a project, while Studio runs it */
+  assert.deepEqual((await historyHooks()).map((h) => h.id), ['film']);
   const root = project();
   assert.ok((await versionFiles(root)).has('assets/shot.mp4'), 'the footage the film uses');
   assert.deepEqual(Object.keys((await status(root)).changes.summary).sort(), ['other', 'scenes', 'sounds', 'stage'], 'told as the film');
   const base = film(clip('title'), clip('end'));
   const merged = await mergeFile('film.html', base, film(clip('title', ' style="opacity: 0.5"'), clip('end')), film(clip('title')));
   assert.deepEqual(merged, { text: film(clip('title', ' style="opacity: 0.5"')), clash: false });
+
+  const { startStudio } = await import('../../../packages/openfilm/studio/server/server.mjs');
+  const studio = await startStudio({ port: 0, openBrowser: () => {} });
+  t.after(() => studio.close());
+  assert.deepEqual((await historyHooks(undefined, root)).map((h) => h.id), ['film', 'openfilm/canvas']);
+  /* a board on one line, two of its notes changed apart: by lines a clash, by its notes none */
+  const board = (...xs) => JSON.stringify({ nodes: xs.map((x, i) => ({ id: `n${i}`, x, y: 0, text: `note ${i}` })), edges: [] });
+  const boardMerged = await mergeFile('.openfilm/canvas.json', board(0, 0), board(5, 0), board(0, 9), root);
+  assert.equal(boardMerged?.clash, false);
+  assert.deepEqual(JSON.parse(boardMerged?.text ?? '{}').nodes.map((n) => n.x), [5, 9]);
 });
 
 test('every plugin off: the kernel keeps the folder and undoes by lines, knowing no film', async () => {

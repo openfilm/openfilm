@@ -71,6 +71,13 @@
   --overlay-line: var(--border-strong);
   --dialog-side: var(--bg-panel);
   --dialog-main: var(--bg-raised);
+  /* every dialog, large or small, Studio's or the Community's: the shade over the page under it, then its surface
+     (--dialog-bg, which a side page or the Community's frame does not change as they do --dialog-main) with this edge
+     and this shadow (River, 2026-12-05: dialogs' backdrops and colours were all different) */
+  --dialog-shade: rgb(0 0 0 / 0.5);
+  --dialog-bg: var(--bg-raised);
+  --dialog-line: var(--border);
+  --dialog-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.5), 0 4px 16px rgb(0 0 0 / 0.14);
   --bg-viewer: var(--bg-panel);
   --dock-line: #dedede;
   --frame-line: #d7d7d7;
@@ -178,6 +185,10 @@
   /* large windows use the panel color for the sidebar and the raised color for the page */
   --dialog-side: var(--bg-panel);
   --dialog-main: var(--bg-raised);
+  --dialog-shade: rgb(0 0 0 / 0.5);
+  --dialog-bg: var(--bg-raised);
+  --dialog-line: var(--border);
+  --dialog-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.5), 0 4px 16px rgb(0 0 0 / 0.14);
   --bg-viewer: #191919;
   --dock-line: #2b2b2b;
   /* the lines of the window's own frame (the sidebar's edge, the title bar's, the chat's): not the panes' gaps */
@@ -844,6 +855,11 @@ html[data-file-drag] iframe { pointer-events: none; }
 }
 .openfilm-canvas .react-flow__minimap { overflow: hidden; border-radius: 12px; box-shadow: var(--cv-float-shadow); }
 .openfilm-canvas .react-flow__node { border-radius: var(--cv-card-radius); }
+/* a card's or a group's name row (canvas/nodes.tsx) keeps its size on the screen however far the board is zoomed, as
+   the board's dots do: laid out as wide as its card is on the screen, then scaled by 1 / zoom, so it reads at 10% as at
+   100%. Too narrow for its name and its size, the size goes first. */
+.openfilm-canvas .cv-title { width: calc(100% * var(--cv-zoom, 1)); margin-bottom: calc(2px / var(--cv-zoom, 1)); transform: scale(calc(1 / var(--cv-zoom, 1))); transform-origin: left bottom; container-type: inline-size; }
+@container (max-width: 200px) { .openfilm-canvas .cv-title-meta { display: none; } }
 .cv-card-resize { opacity: 0; }
 .cv-card-resize:hover,
 .cv-card-resize.is-resizing { opacity: 1; }

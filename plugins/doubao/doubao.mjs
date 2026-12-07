@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { billedBy, call, clamp, landing, needed, noBalance, number, service, serviceUrl, sleep, text } from 'openfilm/service';
 import { DOUBAO_TTS_MODELS, DOUBAO_VOICES, doubaoTts } from './doubao-tts.mjs';
-import { doubaoSampleUrl } from './doubao-samples.mjs';
+import { SAMPLE_FOLDERS } from './doubao-samples.mjs';
 import { DIALOGUE_MODEL, DOUBAO_KEY, DOUBAO_PAIRS, doubaoDialogue, pairOf } from './doubao-dialogue.mjs';
 
 const NAME = 'Doubao';
@@ -72,10 +72,10 @@ const definition = {
     if (verb !== 'asr') throw new Error(`${NAME} does not do ${verb}.`);
     return ctx.model === ASR ? recognize(args, ctx) : flash(args, ctx);
   },
-  /* the resource library's own: the podcast pairs, listed with the stock voices; an official recording's address */
-  libraryVoices: () => DOUBAO_PAIRS.map((p) => ({ provider: 'doubao', id: p.id, name: p.name, description: p.description,
+  /* the resource library's own: the podcast pairs, listed with the stock voices; where its official recordings are */
+  libraryVoices: DOUBAO_PAIRS.map((p) => ({ provider: 'doubao', id: p.id, name: p.name, description: p.description,
     gender: null, age: null, language: p.language, accent: null, tags: [], sample: p.sample, featured: true, uses: null, pair: true, members: p.members })),
-  sampleUrl: (/** @type {string} */ source) => doubaoSampleUrl(source),
+  samples: [...SAMPLE_FOLDERS],
 };
 
 /** The flash recognition: the recording inside the request, the transcript in the answer. @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx */

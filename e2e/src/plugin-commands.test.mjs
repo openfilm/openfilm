@@ -78,7 +78,7 @@ test('a plugin that is off runs nothing, and two of one name are told apart', ()
   plugin(join(where.cwd, 'skills', 'outline'), 'outline', { list: 'list.mjs' }, { 'list.mjs': '' });
   const two = pluginCommand(['outline', 'list'], where);
   assert.equal(two.status, 2);
-  assert.match(two.error, /^Two are named outline: say which, `openfilm project\/outline` or `openfilm local\/outline`\.$/);
+  assert.match(two.error, /^Two are named outline: say which, `openfilm local\/outline` or `openfilm project\/outline`\.$/);
   /* a project's own runs nothing until allowed in the project (src/skills.mjs projectSkillAllowed) */
   assert.match(pluginCommand(['project/outline', 'list'], where).error, /^The outline skill comes with this project and is not allowed yet/);
   allowProjectSkill(listSkills({ project: where.cwd, mine: where.mine, official: where.official }).find((k) => k.uid === 'project/outline'), where.cwd, true, where.home);
@@ -89,7 +89,8 @@ test('a plugin that is off runs nothing, and two of one name are told apart', ()
 test('running one gives it its words, the project, its own folder and how openfilm is typed; its status is its own', async () => {
   const { root, where } = places();
   const folder = plugin(join(where.mine, 'outline'), 'outline', { list: 'list.mjs', fail: 'fail.mjs' }, {
-    'list.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.OUT, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), project: process.env.OPENFILM_PROJECT, plugin: process.env.OPENFILM_PLUGIN, run: process.env.OPENFILM_RUN }));\n`,
+    /* outside the repository, the kernel by its name: the OpenFilm running it (src/kernel-names.mjs) */
+    'list.mjs': `import { writeFileSync } from 'node:fs';\nimport { UsageError } from 'openfilm/plugin-command';\nwriteFileSync(process.env.OUT, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), project: process.env.OPENFILM_PROJECT, plugin: process.env.OPENFILM_PLUGIN, run: process.env.OPENFILM_RUN, kernel: typeof UsageError }));\n`,
     'fail.mjs': 'process.exit(3);\n',
   });
   const out = join(root, 'out.json');
@@ -97,7 +98,7 @@ test('running one gives it its words, the project, its own folder and how openfi
   const said = [];
   try {
     assert.equal(await runPluginCommand(['outline', 'list', '--long', 'a b'], 'npx openfilm', (line) => said.push(line), { ...where, stdio: 'ignore' }), 0);
-    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { args: ['--long', 'a b'], cwd: where.cwd, project: where.cwd, plugin: folder, run: 'npx openfilm' });
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { args: ['--long', 'a b'], cwd: where.cwd, project: where.cwd, plugin: folder, run: 'npx openfilm', kernel: 'function' });
     assert.equal(await runPluginCommand(['outline', 'fail'], 'openfilm', (line) => said.push(line), { ...where, stdio: 'ignore' }), 3);
     assert.deepEqual(said, []);
     /* what cannot be run is said, with how it was typed */

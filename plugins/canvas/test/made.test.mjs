@@ -53,7 +53,7 @@ test("what a board's making nodes were given is noted, and stays noted when the 
   }
 });
 
-test('a version made with `openfilm get` is noted with the service, model and words that made it, not the node\'s', async () => {
+test('a version made with `openfilm media get` is noted with the service, model and words that made it, not the node\'s', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-made-'));
   try {
     mkdirSync(join(root, 'assets/image'), { recursive: true });

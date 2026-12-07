@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { billedBy, call, failure, mediaSeconds, modelOf, needed, noBalance, service, serviceUrl } from 'openfilm/service';
 import { fileTranscription } from './dashscope-filetrans.mjs';
-import { QWEN_AUDIO_MAX_SECONDS, QWEN_AUDIO_MODEL, QWEN_AUDIO_PATH, qwenAudioGeneration } from './dashscope-audio.mjs';
+import { QWEN_AUDIO_MAX_SECONDS, QWEN_AUDIO_MIN_MUSIC_SECONDS, QWEN_AUDIO_MODEL, QWEN_AUDIO_PATH, qwenAudioGeneration } from './dashscope-audio.mjs';
 
 /** @typedef {import('openfilm/service').Provider} Provider */
 /** @typedef {{ token: string, start: number, end: number }} Word */
@@ -25,7 +25,7 @@ const MODELS = { asr: [
   { id: 'qwen-audio-3.1-asr-flash-filetrans', name: 'Qwen Audio 3.1 ASR Flash Filetrans' },
   { id: 'qwen-audio-3.0-asr-flash-filetrans', name: 'Qwen Audio 3.0 ASR Flash Filetrans' },
   { id: 'qwen3-asr-flash-filetrans', name: 'Qwen3 ASR Flash Filetrans' },
-], music: [{ ...QWEN_AUDIO_MODEL, spec: { seconds: [3, QWEN_AUDIO_MAX_SECONDS] } }], sfx: [QWEN_AUDIO_MODEL] };
+], music: [{ ...QWEN_AUDIO_MODEL, spec: { seconds: [QWEN_AUDIO_MIN_MUSIC_SECONDS, QWEN_AUDIO_MAX_SECONDS] } }], sfx: [QWEN_AUDIO_MODEL] };
 const API_LIMIT_SECONDS = 300;
 const CORE_SECONDS = 285;
 const OVERLAP_SECONDS = 2;

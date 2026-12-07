@@ -184,6 +184,65 @@ export function normalizeLayout(layout: WorkspaceLayout, spec: ArrangementSpec):
   return blocks || tree !== layout.tree ? { ...layout, ...(blocks ? { blocks } : {}), tree } : layout;
 }
 
+/**
+ * The saved layout a new conversation or timeline opens in, one for each arrangement by its name (River, 2026-12-07:
+ * bring back custom layouts, so a new one is not always the default): kept with the saved layouts, by a saved layout's id.
+ */
+export type WorkspaceStarts = Readonly<Record<string, string>>;
+export function parseWorkspaceStarts(raw: string | null, rows: readonly SavedWorkspace[] = parseWorkspaces(raw)): WorkspaceStarts {
+  try {
+    const stored = JSON.parse(raw ?? 'null');
+    if (stored?.version !== 3 || !stored.starts || typeof stored.starts !== 'object' || Array.isArray(stored.starts)) return {};
+    const out: Record<string, string> = {};
+    for (const [name, id] of Object.entries(stored.starts as Record<string, unknown>).slice(0, 64)) {
+      /* only a saved layout of that arrangement */
+      if (NAME.test(name) && typeof id === 'string' && rows.some((row) => row.id === id && row.layout.mode === name)) out[name] = id;
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/**
+ * Each conversation's own layout of each of a project's timelines (River, 2026-12-07: "剪辑布局是每个会话每个时间线
+ * 独立的，而不是全局共享的"): by the page's project (a timeline's own) and the conversation, every arrangement shown
+ * there as it was left, with when it was last shown (the oldest let go past MAX_CONTEXTS); and the conversation each
+ * project's chat showed last, for the page opened before its chat says which.
+ */
+export const CONTEXT_LAYOUTS_KEY = 'openfilm.workspace.contexts.v1';
+export const MAX_CONTEXTS = 300;
+export interface WorkspaceContext { at: number; arrangements: Readonly<Record<string, WorkspaceLayout>> }
+export interface ContextLayouts { contexts: Readonly<Record<string, WorkspaceContext>>; conversations: Readonly<Record<string, string>> }
+/** A page's place among the contexts: its project (a timeline's own) and the conversation (none: Studio in a browser). */
+export const contextKey = (page: string, conversation: string) => `${page}#${conversation}`;
+const ID = /^[\w.:-]{1,128}$/;
+export function parseContextLayouts(raw: string | null): ContextLayouts {
+  const contexts: Record<string, WorkspaceContext> = {}, conversations: Record<string, string> = {};
+  try {
+    const stored = JSON.parse(raw ?? 'null');
+    if (stored?.version !== 1) return { contexts, conversations };
+    for (const [key, value] of Object.entries((stored.contexts ?? {}) as Record<string, unknown>).slice(0, MAX_CONTEXTS * 2)) {
+      const entry = value as { at?: unknown; arrangements?: unknown } | null;
+      if (key.length > 260 || !entry || typeof entry.at !== 'number' || !entry.arrangements || typeof entry.arrangements !== 'object') continue;
+      const arrangements: Record<string, WorkspaceLayout> = {};
+      for (const [name, layout] of Object.entries(entry.arrangements as Record<string, unknown>).slice(0, 64)) {
+        const read = NAME.test(name) ? readWorkspaceLayout(layout) : null;
+        if (read?.mode === name) arrangements[name] = read;
+      }
+      contexts[key] = { at: entry.at, arrangements };
+    }
+    for (const [project, conversation] of Object.entries((stored.conversations ?? {}) as Record<string, unknown>).slice(0, MAX_CONTEXTS)) {
+      if (ID.test(project) && typeof conversation === 'string' && (conversation === '' || ID.test(conversation))) conversations[project] = conversation;
+    }
+  } catch { /* none kept */ }
+  return { contexts, conversations };
+}
+/** As kept: the contexts shown last, up to MAX_CONTEXTS. */
+export function serializeContextLayouts(value: ContextLayouts): string {
+  const contexts = Object.entries(value.contexts).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_CONTEXTS);
+  const conversations = Object.entries(value.conversations).slice(-MAX_CONTEXTS);
+  return JSON.stringify({ version: 1, contexts: Object.fromEntries(contexts), conversations: Object.fromEntries(conversations) });
+}
+
 export function parseWorkspaces(raw: string | null): SavedWorkspace[] {
   try {
     const stored = JSON.parse(raw ?? 'null');
@@ -200,7 +259,12 @@ export function parseWorkspaces(raw: string | null): SavedWorkspace[] {
 }
 /** The named layouts kept in this browser. */
 export const readSavedWorkspaces = (storage: Pick<Storage, 'getItem'>): SavedWorkspace[] => parseWorkspaces(storage.getItem(WORKSPACES_KEY));
-export const serializeWorkspaces = (rows: readonly SavedWorkspace[]) => JSON.stringify({ version: 3, layouts: rows.slice(0, MAX_WORKSPACES) });
+/** The saved layouts as kept, with the one each arrangement's new ones open in (`starts`, of those kept only). */
+export const serializeWorkspaces = (rows: readonly SavedWorkspace[], starts: WorkspaceStarts = {}) => {
+  const layouts = rows.slice(0, MAX_WORKSPACES);
+  const kept = Object.entries(starts).filter(([name, id]) => layouts.some((row) => row.id === id && row.layout.mode === name));
+  return JSON.stringify({ version: 3, layouts, ...(kept.length ? { starts: Object.fromEntries(kept) } : {}) });
+};
 /** Whether two arrangements are the same: their trees, and of the workbench's blocks those `spec` declares (the page's fields are the app's, not theirs). */
 export function sameWorkspace(a: WorkspaceLayout, b: WorkspaceLayout, spec?: ArrangementSpec): boolean {
   if (a.mode !== b.mode) return false;

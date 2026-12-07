@@ -36,6 +36,8 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
   const open = async (/** @type {string[]} */ angle) => {
     const switches = [...args, ...angle];
     const backend = switches.findLast((arg) => arg.startsWith('--use-angle='));
+    /* a headless browser on Windows drawing through Vulkan or SwiftShader copied tiles into the tile below when its
+       pages were rastered on the GPU (TILES_PAGE): there they are rastered on the CPU */
     const hasRasterTileBug = !headed && process.platform === 'win32'
       && (backend === '--use-angle=vulkan' || backend === '--use-angle=swiftshader');
     const drawing = hasRasterTileBug
@@ -45,9 +47,11 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
     const marker = `--openfilm-browser=${randomUUID()}`;
     const browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: !headed, args: [...drawing, marker], ...(env ? { env } : {}) });
     guard(browser, marker);
+    DRAWING.set(browser, drawing.filter((a) => DRAWING_SWITCH.test(a)));
     return browser;
   };
-  /* a Mac's GPU through Metal (without it, SwiftShader on the CPU), the stronger one on a Mac with two, as the preview asks */
+  /* a Mac's GPU through Metal (without it, SwiftShader on the CPU), the stronger one on a Mac with two, as the preview
+     asks; on Windows and Linux the first of their ways that draws (WINDOWS_WAYS, LINUX_WAYS) */
   const browser = extra.some((a) => a.startsWith('--use-angle')) ? await open([])
     : process.platform === 'darwin' ? await open(['--use-angle=metal', '--force_high_performance_gpu'])
     : process.platform === 'win32' ? await onWindows(open)
@@ -57,6 +61,17 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
   browser.on('disconnected', () => LIVE.delete(browser));
   return browser;
 }
+
+/** The switches each browser launch opened was given that decide how it draws, by browser. @type {WeakMap<import('playwright-core').Browser, string[]>} */
+const DRAWING = new WeakMap();
+/** Its backend, its chip, where its pages are rastered, where its videos are decoded, Skia's renderer */
+const DRAWING_SWITCH = /^--(use-angle=.+|force_high_performance_gpu|disable-accelerated-video-decode|(enable|disable)-gpu-rasterization|disable-skia-graphite)$/;
+/**
+ * How `browser` draws, as its switches say (an export's log says it): its backend, its chip, where its pages are
+ * rastered and its videos decoded. None for a browser launch did not open.
+ * @param {import('playwright-core').Browser} browser
+ */
+export const drawingOf = (browser) => DRAWING.get(browser) ?? [];
 
 /** A renderer string that is not a GPU: WebGL drawn on the CPU. Windows' WARP is one: "Microsoft Basic Render Driver". */
 export const SOFTWARE_GL = /swiftshader|llvmpipe|software|basic render/i;
@@ -127,112 +142,185 @@ export async function presentsVideo(browser) {
   }
 }
 
-/** The device id in an ANGLE renderer string (`(0x00002489)`), the same GPU's through Vulkan and D3D11. */
-const deviceOf = (/** @type {string} */ renderer) => {
-  const id = /\(0x([0-9a-f]+)\)/i.exec(renderer);
-  return id ? parseInt(id[1], 16) : null;
-};
+/* A page a headless browser on Windows drew wrong where its pages were rastered on the GPU through Vulkan or
+   SwiftShader: from its third picture on, a tile's drawing was copied into the tile below (the red mark, in the tiles
+   from y 512, came again under it). drawsTiles draws it as a film's page is drawn. */
+const TILES_PAGE = `<!doctype html><meta charset="utf-8"><style>
+html,body{width:1920px;height:1080px;margin:0;overflow:hidden;background:#04112a}
+main{position:absolute;inset:0;overflow:hidden;background:#04112a}
+main::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 170px 32px #000b}
+.plane,.blend,svg{position:absolute}
+.plane{left:-10%;right:-10%;bottom:-26%;height:76%;opacity:.45;background:#102733;transform:rotateX(62deg);transform-origin:center bottom}
+.blend{inset:0;opacity:.12;background:#fff2;mix-blend-mode:soft-light}
+svg{z-index:4;left:68px;top:168px}
+</style><main><div class="plane"></div><div class="blend"></div>
+<svg width="1320" height="790" viewBox="0 0 1320 790" fill="none">
+<rect x="460" y="340" width="120" height="75" fill="#f00022"/>
+<circle cx="500" cy="325" r="75" stroke="#ffb65b" pathLength="1000"/>
+<circle cx="650" cy="375" r="100" stroke="#ffb65b" pathLength="1000"/>
+<circle cx="800" cy="325" r="75" stroke="#ffb65b" pathLength="1000"/>
+<path d="M220 280H480M975 400H1190" stroke="#59d8df" pathLength="1000"/>
+<path d="M82 694H1246M132 736V52" stroke="#80bfff66"/>
+</svg></main><script>
+const lines = document.querySelectorAll('[pathLength]');
+window.drawAt = (t) => { lines.forEach((line, i) => { line.style.strokeDasharray = String(720 + i + t * 120); }); };
+</script>`;
 
 /**
- * Windows: headless Chromium picks no ANGLE backend by itself and draws WebGL with SwiftShader, on the CPU. Vulkan
- * reaches the GPU (on a laptop with two, the discrete one: d3d11 and gl take the integrated one). A virtual machine, a
- * CI runner or a computer without a Vulkan driver has none, so the first browser reads its renderer once: when Vulkan
- * did not start, or is software too, it and every later browser take Direct3D when that reaches a GPU (a computer
- * whose driver has no Vulkan), else Chromium's default.
- *
- * Vulkan on a GPU may still never show a video's frames (presentsVideo). Then Direct3D is taken when it reaches the
- * same GPU (a computer with one), else Vulkan with videos decoded on the CPU, else Direct3D on the other GPU; each only
- * when it shows them. When none does, the default.
- *
- * Linux takes the same way without Direct3D (`direct: false`). There Chromium's own GPU setup can fail as a headless
- * browser starts (an NVIDIA GPU with a Vulkan driver: the GPU process logs "Creation of StagingBuffer's SharedImage
- * failed"), and every WebGL context made in its first second is lost, back a second later on SwiftShader or never when
- * the page does not handle the event: `look` showed white canvases and a render white frames (#458). With no GPU the
- * default stays: it draws 2D canvases on the CPU, where SwiftShader asked for by name draws them far slower.
- * @param {(browser: import('playwright-core').Browser) => Promise<string>} [renderer]
- * @param {(browser: import('playwright-core').Browser) => Promise<boolean>} [presents]
- * @param {{ direct?: boolean }} [options] `direct`: whether Direct3D is tried (Windows only)
+ * Whether this browser draws a page whose pictures change frame after frame where they are (TILES_PAGE, or `html`
+ * drawn the same way): three frames drawn and captured one after another, as a render draws them, and in the third the
+ * red mark where it is and nothing of it in the tile below.
+ * @param {import('playwright-core').Browser} browser @param {string} [html]
  */
-export function vulkanFirst(renderer = rendererOf, presents = presentsVideo, { direct: hasDirect = true } = {}) {
-  /** @type {Promise<string[]> | null} what every browser after the first is opened with */
+export async function drawsTiles(browser, html = TILES_PAGE) {
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    /* captured as FilmPage captures: its own session holding the page's size, a clip, from the surface */
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false, screenWidth: 1920, screenHeight: 1080 });
+    let data = '';
+    for (const frame of [40, 41, 42]) {
+      await page.evaluate((t) => new Promise((done) => {
+        /** @type {any} */ (window).drawAt(t);
+        requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)));
+      }), frame / 30);
+      ({ data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1920, height: 1080, scale: 1 }, fromSurface: true, optimizeForSpeed: true }));
+    }
+    const [mark, below] = await page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext('2d'));
+      return [520, 805].map((y) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.drawImage(image, 565, y, 1, 1, 0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data];
+      });
+    }, data);
+    return Math.abs(mark[0] - 240) <= 3 && mark[1] <= 3 && Math.abs(mark[2] - 34) <= 3 && mark[3] === 255 && below[0] < 40 && below[3] === 255;
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+/**
+ * A way a browser is opened to draw: its switches (`args`); whether it must reach a graphics chip (`gpu`: its WebGL
+ * renderer one, not software) and show a video's frames once sought (presentsVideo); whether its pages are rastered
+ * on that chip and must draw TILES_PAGE right (`tiles`). A way without `gpu` is taken as it is.
+ * @typedef {{ args: string[], gpu: boolean, tiles?: boolean }} Way
+ */
+
+const DECODED = '--disable-accelerated-video-decode';
+
+/**
+ * Windows. Direct3D 11 first, as the desktop app's preview draws (Chromium's own backend on Windows), on the stronger
+ * graphics chip: `--force_high_performance_gpu` makes Chromium take the adapter Windows ranks first for performance,
+ * the discrete one on a laptop with two, where Direct3D took the integrated one by itself (#64). Its pages are
+ * rastered on that chip, and it is taken when it shows a video's frames and draws TILES_PAGE right; else the same
+ * with videos decoded on the CPU. Headless Chromium picks no backend by itself on Windows: without one WebGL is drawn
+ * by SwiftShader, on the CPU.
+ *
+ * Then Vulkan, the first way until December 2026: its pages are rastered on the CPU in a headless browser (on the GPU
+ * it copied tiles into the tile below, launch's hasRasterTileBug), then Vulkan with videos decoded on the CPU, then
+ * the default. A virtual machine or a CI runner reaches no GPU either way (WARP, Microsoft's software Direct3D, is
+ * no GPU; nor is SwiftShader's Vulkan).
+ * @type {Way[]}
+ */
+export const WINDOWS_WAYS = [
+  { args: ['--use-angle=d3d11', '--force_high_performance_gpu'], gpu: true, tiles: true },
+  { args: ['--use-angle=d3d11', '--force_high_performance_gpu', DECODED], gpu: true, tiles: true },
+  { args: ['--use-angle=vulkan'], gpu: true },
+  { args: ['--use-angle=vulkan', DECODED], gpu: true },
+  { args: [], gpu: false },
+];
+
+/**
+ * Linux: Vulkan, then Vulkan with videos decoded on the CPU, then the default. Chromium's own GPU setup can fail as a
+ * headless browser starts (an NVIDIA GPU with a Vulkan driver: the GPU process logs "Creation of StagingBuffer's
+ * SharedImage failed"), and every WebGL context made in its first second is lost, back a second later on SwiftShader
+ * or never when the page does not handle the event: `look` showed white canvases and a render white frames (#458).
+ * With no GPU the default stays: it draws 2D canvases on the CPU, where SwiftShader asked for by name draws them far
+ * slower.
+ * @type {Way[]}
+ */
+export const LINUX_WAYS = [
+  { args: ['--use-angle=vulkan'], gpu: true },
+  { args: ['--use-angle=vulkan', DECODED], gpu: true },
+  { args: [], gpu: false },
+];
+
+/**
+ * The first of `ways` that draws on this computer, found once by the first browser and taken by every later one
+ * (browsers opened at the same time wait for it): opened, its renderer read, its videos and tiles checked as its way
+ * asks. A backend that reached no GPU, or drew tiles wrong, is not tried again with other switches.
+ * @param {Way[]} ways the last of them taken as it is
+ * @param {{ renderer?: (browser: import('playwright-core').Browser) => Promise<string>,
+ *   presents?: (browser: import('playwright-core').Browser) => Promise<boolean>,
+ *   tiles?: (browser: import('playwright-core').Browser) => Promise<boolean> }} [checks]
+ */
+export function firstWay(ways, { renderer = rendererOf, presents = presentsVideo, tiles = drawsTiles } = {}) {
+  /** @type {Promise<Way> | null} what every browser after the first is opened with */
   let chosen = null;
-  /* false once a film's videos were never seen in Vulkan's browsers (videoNotShown): its check is not trusted again */
-  let vulkanVideo = true;
+  /* the first of the ways still tried: past those whose videos a film never saw (videoNotShown) */
+  let from = 0;
   /** @param {(angle: string[]) => Promise<import('playwright-core').Browser>} open */
   const pick = async (open) => {
-    if (chosen) return open(await chosen);
-    /** @type {(angle: string[]) => void} */
+    if (chosen) return open((await chosen).args);
+    /** @type {(way: Way) => void} */
     let choose = () => {};
     chosen = new Promise((r) => { choose = r; });
     const read = (/** @type {import('playwright-core').Browser} */ b) => inTime(renderer(b), 30_000, 'no renderer').catch(() => 'none');
     const shows = (/** @type {import('playwright-core').Browser} */ b) => inTime(presents(b), 30_000, '').catch(() => true);
-    const vulkan = ['--use-angle=vulkan'];
-    const d3d11 = ['--use-angle=d3d11'];
-    const openDirect = async () => (hasDirect ? open(d3d11).catch(() => null) : null);
-    const browser = await open(vulkan).catch(() => null);
-    const gpu = browser ? await read(browser) : 'none';
-    if (!browser || gpu === 'none' || SOFTWARE_GL.test(gpu)) {
-      await browser?.close().catch(() => {});
-      /* no Vulkan on a GPU (an older driver, or none for it): Direct3D reaches the GPU of most such computers, and is
-         taken when it does and shows a video's frames; else the default, on the CPU */
-      const direct = await openDirect();
-      const directGpu = direct ? await read(direct) : 'none';
-      if (direct && directGpu !== 'none' && !SOFTWARE_GL.test(directGpu) && await shows(direct)) {
-        choose(d3d11);
-        return direct;
+    const draws = (/** @type {import('playwright-core').Browser} */ b) => inTime(tiles(b), 30_000, '').catch(() => false);
+    /** backends (their `--use-angle`) that reached no GPU, or drew tiles wrong on it */
+    const noGpu = new Set(), wrongTiles = new Set();
+    const last = ways.at(-1) ?? { args: [], gpu: false };
+    for (const way of ways.slice(from)) {
+      if (!way.gpu) {
+        choose(way);
+        return open(way.args);
       }
-      await direct?.close().catch(() => {});
-      choose([]);
-      return open([]);
-    }
-    if (vulkanVideo && await shows(browser)) {
-      choose(vulkan);
+      const backend = way.args.find((a) => a.startsWith('--use-angle=')) ?? '';
+      if (noGpu.has(backend) || (way.tiles && wrongTiles.has(backend))) continue;
+      const browser = await open(way.args).catch(() => null);
+      const gpu = browser ? await read(browser) : 'none';
+      if (!browser || gpu === 'none' || SOFTWARE_GL.test(gpu)) {
+        noGpu.add(backend);
+        await browser?.close().catch(() => {});
+        continue;
+      }
+      if (!await shows(browser)) {
+        await browser.close().catch(() => {});
+        continue;
+      }
+      if (way.tiles && !await draws(browser)) {
+        wrongTiles.add(backend);
+        await browser.close().catch(() => {});
+        continue;
+      }
+      choose(way);
       return browser;
     }
-    await browser.close().catch(() => {});
-    /* Direct3D, asked for by name (the default is SwiftShader, on the CPU): first on the same GPU, a computer with one */
-    const direct = await openDirect();
-    const directGpu = direct ? await read(direct) : 'none';
-    /** @type {boolean | null} */
-    let directShows = null;
-    const directShown = async () => (directShows ??= Boolean(direct) && await shows(/** @type {import('playwright-core').Browser} */ (direct)));
-    if (deviceOf(gpu) != null && deviceOf(directGpu) === deviceOf(gpu) && await directShown()) {
-      choose(d3d11);
-      return /** @type {import('playwright-core').Browser} */ (direct);
-    }
-    /* then Vulkan with videos decoded on the CPU: pages stay on its GPU, the discrete one on a laptop with two (#64) */
-    const decoded = [...vulkan, '--disable-accelerated-video-decode'];
-    const cpu = await open(decoded).catch(() => null);
-    if (cpu && await shows(cpu)) {
-      await direct?.close().catch(() => {});
-      choose(decoded);
-      return cpu;
-    }
-    await cpu?.close().catch(() => {});
-    /* then Direct3D on the other GPU, still not the CPU */
-    if (direct && directGpu !== 'none' && !SOFTWARE_GL.test(directGpu) && await directShown()) {
-      choose(d3d11);
-      return direct;
-    }
-    await direct?.close().catch(() => {});
-    choose([]);
-    return open([]);
+    choose(last);
+    return open(last.args);
   };
   /**
-   * A film's video frames were never seen in browsers opened with Vulkan, though its check passed (footage it does
-   * not tell, as the check's clips do): the browsers opened from now on take the next way. Whether there was one.
+   * A film's video frames were never seen in browsers whose way decodes them on the GPU, though its check passed
+   * (footage it does not tell, as the check's clips do): the browsers opened from now on take the ways after it, the
+   * same backend decoding them on the CPU first. Whether there was one.
    */
   pick.videoNotShown = async () => {
     const was = chosen && await chosen;
-    if (!was || was.join() !== '--use-angle=vulkan') return false;
-    vulkanVideo = false;
+    if (!was || !was.gpu || was.args.includes(DECODED)) return false;
+    from = ways.indexOf(was) + 1;
     chosen = null;
     return true;
   };
   return pick;
 }
-const onWindows = vulkanFirst();
-const onLinux = vulkanFirst(rendererOf, presentsVideo, { direct: false });
+const onWindows = firstWay(WINDOWS_WAYS);
+const onLinux = firstWay(LINUX_WAYS);
 
 /** A film's video frames were never seen (FilmPage.seek): on Windows and Linux, browsers opened from now on show video another way. */
 export const videoNotShown = () => (process.platform === 'win32' ? onWindows.videoNotShown()

@@ -1,4 +1,4 @@
-/** A dialogue of two voices as the speak dialog writes it (SpeakDialog) and `openfilm get tts` takes it: a turn a line. */
+/** A dialogue of two voices as the speak dialog writes it (SpeakDialog) and `openfilm media get tts` takes it: a turn a line. */
 
 /** A turn of a dialogue: whose (the pair's first or second voice) and what is said. */
 export type Turn = { who: 0 | 1; text: string };
@@ -19,5 +19,5 @@ export function pastedTurns(text: string, names: string[], from: 0 | 1): Turn[] 
   return turns;
 }
 
-/** The dialogue as `openfilm get tts` takes it: a turn a line, each saying whose. */
+/** The dialogue as `openfilm media get tts` takes it: a turn a line, each saying whose. */
 export const dialogueText = (turns: Turn[]) => turns.filter((t) => t.text.trim()).map((t) => `${t.who + 1}: ${t.text.trim()}`).join('\n');

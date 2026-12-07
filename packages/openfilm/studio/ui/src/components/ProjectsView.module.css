@@ -404,6 +404,8 @@
   top: 0;
   z-index: 2;
   height: 34px;
+  /* the rows' own room at their sides, so each name sits over its column */
+  padding: 0 8px;
   background: var(--bg-topbar-popover);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
@@ -414,7 +416,6 @@
   align-items: center;
   gap: 5px;
   text-align: left;
-  padding-left: 9px;
   height: 100%;
 }
 .row {
@@ -518,8 +519,6 @@
 
 .dialog {
   border-radius: 18px;
-  border-color: color-mix(in srgb, var(--text) 12%, transparent);
-  box-shadow: 0 32px 100px #0006, 0 8px 24px #0003, 0 1px 0 color-mix(in srgb, var(--text) 4%, transparent) inset;
 }
 .brand {
   display: flex;
@@ -599,8 +598,8 @@
 .navigation .action { flex-shrink: 0; height: 30px; padding-inline: 8px; }
 .navigation .iconButton { width: 29px; height: 30px; border-radius: 5px; }
 .compactAction { margin-right: 3px; }
-.namingOverlay { position: fixed; inset: 0; z-index: 10200; display: grid; place-items: center; background: #0005; }
-.namingDialog { width: 340px; max-width: 90vw; padding: 20px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--dialog-main); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 16px; color: var(--text); }
+.namingOverlay { position: fixed; inset: 0; z-index: 10200; display: grid; place-items: center; background: var(--dialog-shade); }
+.namingDialog { width: 340px; max-width: 90vw; padding: 20px; border: 1px solid var(--dialog-line); border-radius: 12px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 16px; color: var(--text); }
 .namingDialog > div { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 .namingDialog input { height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-field); font-size: 13px; outline: none; }
 .namingDialog input:focus { border-color: var(--accent); }
@@ -652,7 +651,7 @@
 .listTools > .search svg { top: 9px; left: 11px; }
 .listTools > .action { height: 30px; margin-right: 6px; border-radius: 15px; padding-inline: 12px; }
 .listTools .iconButton { width: 32px; height: 32px; border-radius: 8px; }
-.listBar + .grid, .listBar + .list { padding-top: 6px; }
+.listBar + .grid { padding-top: 6px; }
 @container (max-width: 820px) { .starts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .startNew { grid-column: 1 / -1; } .listTools > .search { width: 150px; } }
 @container (max-width: 560px) { .starts { grid-template-columns: minmax(0, 1fr); } .startCard { height: 76px; } .listTools > .search { width: 110px; } }
 .listBar ~ .list .listHeader { top: 56px; background: var(--dialog-main); }
@@ -692,6 +691,8 @@
 :global([data-side-page-frame='projects']) .card .meta { margin-top: 1px; padding-inline: 2px; color: var(--text-muted); font-size: 12px; letter-spacing: 0; }
 :global([data-side-page-frame='projects']) .card .itemMenu { margin-right: -4px; }
 :global([data-side-page-frame='projects']) .card .duration { z-index: 2; right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(0, 0, 0, .6); font-size: 11px; font-weight: 500; backdrop-filter: blur(4px); }
-:global([data-side-page-frame='projects']) .list { padding: 4px var(--page-x) 32px; }
+/* the list's head is at its very top, where it stays as the rows go up under it: room above it would close as they
+   start to scroll and the head move up with them */
+:global([data-side-page-frame='projects']) .list { padding: 0 var(--page-x) 32px; }
 :global([data-side-page-frame='projects']) .listHeader { background: var(--bg-panel); }
 :global([data-side-page-frame='projects']) .row[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent; }

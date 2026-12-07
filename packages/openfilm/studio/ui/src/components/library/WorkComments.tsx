@@ -19,7 +19,9 @@ import { languageName, useTranslateTo } from '@/lib/translate-to';
 import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
 import { refreshOwnProfile, useOwnProfileSeen } from '@/lib/community-profiles';
-import { translateLines, TranslateError } from '@/lib/community-tutorials';
+import { TranslateError } from '@/lib/community-tutorials';
+import { translatedDiffers, useCommentTranslations, usePageTranslated, type CommentTranslation } from '@/lib/community-translate';
+import { inLanguage } from '@/lib/translate-text';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { ago, useSocialSaid } from './CommunitySocial';
@@ -44,7 +46,7 @@ const answersOf = (c: CommunityComment): CommunityComment[] => {
   return all.sort((a, b) => at(a) - at(b));
 };
 
-type Translations = Readonly<Record<string, { text?: string; busy?: boolean; original?: boolean }>>;
+type Translations = Readonly<Record<string, CommentTranslation>>;
 
 interface ItemProps {
   comment: CommunityComment;
@@ -97,11 +99,12 @@ function Item(p: ItemProps) {
   const toAuthor = () => { if (who.name) showPluginsLine(`author:${who.name}`); };
   const size = p.answer ? 24 : 40;
   const said = p.translations[c.id];
-  const shownText = said?.text && !said.original ? said.text : null;
+  const differs = translatedDiffers(said, c.body);
+  const shownText = differs && !said.original ? said.text : null;
   const liked = p.liked.has(c.id);
   const likes = p.likes(c);
   const menuItems = [
-    ...(c.body && !said?.text ? [{ id: 'translate', label: t('articles.translateTo').replace('{lang}', languageName(translateTo, language)), icon: <Languages size={16} aria-hidden />, onSelect: () => p.onTranslate(c) }] : []),
+    ...(c.body && !said?.text && inLanguage(c.body, translateTo) !== 'same' ? [{ id: 'translate', label: t('articles.translateTo').replace('{lang}', languageName(translateTo, language)), icon: <Languages size={16} aria-hidden />, onSelect: () => p.onTranslate(c) }] : []),
     mine ? { id: 'delete', label: t('social.delete'), icon: <Trash2 size={16} aria-hidden />, danger: true, onSelect: () => p.onRemove(c.id) }
       : { id: 'report', label: t('social.report'), icon: <Flag size={16} aria-hidden />, onSelect: () => { if (requireAccount('report', () => setReporting(true))) setReporting(true); } },
   ];
@@ -123,7 +126,7 @@ function Item(p: ItemProps) {
           <>
             {c.body ? <Said key={shownText ? 'translated' : 'own'} text={shownText ?? c.body} /> : null}
             {said?.busy ? <p className={styles.translated}><Loader2 size={12} className={styles.spin} aria-hidden />{t('articles.translatingComment')}</p>
-              : said?.text ? (
+              : differs ? (
                 <p className={styles.translated}><Languages size={12} aria-hidden />{said.original ? null : t('articles.translatedBy')}
                   <button type="button" onClick={() => p.onTranslate(c, !said.original)}>{t(said.original ? 'articles.showTranslation' : 'articles.showOriginal')}</button></p>
               ) : null}
@@ -197,7 +200,7 @@ export function CommentsSection({ entry, op = '', inTab = false }: { entry: stri
   const t = useT();
   const language = useLanguage();
   const { target: translateTo } = useTranslateTo();
-  const said = useSocialSaid();
+  const sayError = useSocialSaid();
   const service = useCommunityService();
   const seen = useOwnProfileSeen();
   React.useEffect(() => { void refreshOwnProfile(); }, []);
@@ -215,22 +218,13 @@ export function CommentsSection({ entry, op = '', inTab = false }: { entry: stri
   const [sortMenu, setSortMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [writing, setWriting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  /* comments translated on asking, by the person's own agent (Settings › Services › Translate), as a post's */
-  const [translations, setTranslations] = React.useState<Translations>({});
-  /* another language chosen: what was put in the one before is not shown as this one's */
-  React.useEffect(() => { setTranslations({}); }, [translateTo]);
-  const translate = (c: CommunityComment, original?: boolean) => {
-    const had = translations[c.id];
-    if (had?.text) { setTranslations((now) => ({ ...now, [c.id]: { ...had, original: Boolean(original) } })); return; }
-    setTranslations((now) => ({ ...now, [c.id]: { busy: true } }));
-    void translateLines([c.body], translateTo).then(
-      ([text]) => setTranslations((now) => ({ ...now, [c.id]: { text: text ?? c.body } })),
-      (e: unknown) => {
-        setTranslations((now) => { const next = { ...now }; delete next[c.id]; return next; });
-        setError(e instanceof TranslateError && e.code === 'no-translator' ? t('articles.translateNoAgent') : t('articles.translateFailed'));
-      },
-    );
-  };
+  /* comments put in the person's language by their own agent, as a post's: one on asking, or all of them as they
+     come on screen while its comments are translated (lib/community-translate) */
+  const page = usePageTranslated(entry);
+  const said = useCommentTranslations(list, translateTo, page.on ? 'page' : page.state === 'off' ? 'off' : 'always');
+  const translations: Translations = said.translations;
+  const translate = said.translate;
+  const translateFailed = said.failed ? t(said.failed instanceof TranslateError && said.failed.code === 'no-translator' ? 'articles.translateNoAgent' : 'articles.translateFailed') : null;
   /* the latest read only: one answering after a newer one began is dropped */
   const asked = React.useRef(0);
   const read = React.useCallback(() => {
@@ -239,24 +233,26 @@ export function CommentsSection({ entry, op = '', inTab = false }: { entry: stri
       () => { if (n === asked.current) setList((now) => now ?? []); });
   }, [entry]);
   React.useEffect(() => { void read(); }, [read]);
+  /* said, liked or taken back by someone else: read again now */
+  React.useEffect(() => commentsApi.changed(entry, () => { void read(); }), [entry, read]);
   React.useEffect(() => { if (me) void commentsApi.liked(entry).then((ids) => setLiked(new Set(ids))); else setLiked(new Set()); }, [entry, me]);
   const likes = React.useCallback((c: CommunityComment) => own[c.id] ?? c.likes ?? 0, [own]);
   const post = async (body: string, parent?: string) => {
     setError(null);
     try { await commentsApi.add(entry, body, parent); await read(); return true; } catch (e) {
       /* the sign-in ran out: signed in again, what they wrote is still there to post */
-      if (!askedToSignIn(e, 'comment')) setError(said(e));
+      if (!askedToSignIn(e, 'comment')) setError(sayError(e));
       return false;
     }
   };
-  const remove = (id: string) => { setError(null); void commentsApi.remove(entry, id).then(read, (e: unknown) => setError(said(e))); };
+  const remove = (id: string) => { setError(null); void commentsApi.remove(entry, id).then(read, (e: unknown) => setError(sayError(e))); };
   const like = (c: CommunityComment) => {
     const run = () => {
       const on = !liked.has(c.id);
       const before = likes(c);
       const set = (yes: boolean, n: number) => { setLiked((now) => { const next = new Set(now); if (yes) next.add(c.id); else next.delete(c.id); return next; }); setOwn((now) => ({ ...now, [c.id]: n })); };
       set(on, Math.max(0, before + (on ? 1 : -1)));
-      void commentsApi.like(c.id, on).then((r) => set(r.liked, r.likes), (e: unknown) => { set(!on, before); if (!askedToSignIn(e, 'like')) setError(said(e)); });
+      void commentsApi.like(c.id, on).then((r) => set(r.liked, r.likes), (e: unknown) => { set(!on, before); if (!askedToSignIn(e, 'like')) setError(sayError(e)); });
     };
     if (requireAccount('like', run)) run();
   };
@@ -271,13 +267,24 @@ export function CommentsSection({ entry, op = '', inTab = false }: { entry: stri
   if (service === 'unavailable') return null;
   const total = list ? count : expected ?? 0;
   return (
-    <section id={`comments-${entry}`} className={styles.section} data-comments={entry} data-in-tab={inTab || undefined}>
+    <section ref={said.watch} id={`comments-${entry}`} className={styles.section} data-comments={entry} data-in-tab={inTab || undefined}>
       <div className={styles.top}>
         {inTab ? null : <h2 className={styles.count}>{total === 1 ? t('workComments.oneComment') : t('workComments.comments').replace('{n}', total.toLocaleString(language))}</h2>}
         <button type="button" className={styles.sort} aria-haspopup="menu" aria-expanded={Boolean(sortMenu)} data-comment-sort={sort}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: r.left, y: r.bottom + 4 }); }}>
           <ListFilter size={20} aria-hidden />{t('workComments.sortBy')}
         </button>
+        {/* some in another language: all of them put in the reader's, as they come on screen; translated, back */}
+        {page.on ? (
+          <span className={styles.translateAll} data-comments-translated="">
+            <Languages size={14} aria-hidden />{t('articles.translatedBy')}
+            <button type="button" onClick={() => page.set(false)} data-comments-original="">{t('articles.showOriginal')}</button>
+          </span>
+        ) : said.foreign ? (
+          <button type="button" className={styles.translateAll} onClick={() => page.set(true)} data-comments-translate="">
+            <Languages size={14} aria-hidden />{t('articles.translateTo').replace('{lang}', languageName(translateTo, language))}
+          </button>
+        ) : null}
       </div>
       {writing ? (
         <CommentBox line formatting placeholder={t('workComments.add')} onCancel={() => setWriting(false)}
@@ -288,7 +295,7 @@ export function CommentsSection({ entry, op = '', inTab = false }: { entry: stri
           <span className={styles.addLine}>{t('workComments.add')}</span>
         </button>
       )}
-      {error ? <p role="status" className={styles.error}>{error}</p> : null}
+      {error ?? translateFailed ? <p role="status" className={styles.error}>{error ?? translateFailed}</p> : null}
       {shown === null && expected !== 0 ? (
         <div className={styles.waiting} role="status" aria-busy="true" aria-label={t('postComments.loading')} data-comments-loading="">
           {Array.from({ length: Math.min(3, Math.max(1, expected ?? 2)) }, (_, i) => <div key={i}><i /><span /><span /></div>)}

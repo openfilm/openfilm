@@ -6,7 +6,7 @@
  */
 import type { TimelineBlock } from '@openfilm/film/page';
 
-export type ClipEditValue = number | string | boolean | readonly number[] | readonly (readonly number[])[] | Record<string, unknown> | null;
+export type ClipEditValue = number | string | boolean | readonly number[] | readonly (readonly (number | string | undefined)[])[] | Record<string, unknown> | null;
 
 export interface ClipEdit {
   loc: string;

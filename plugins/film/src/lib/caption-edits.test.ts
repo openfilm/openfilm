@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cueNodes, cuePlain, readVtt, writeVtt } from '../../lib/captions.mjs';
 import {
-  MIN_CUE_S, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutIndex, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, withIds,
+  MIN_CUE_S, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutIndex, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, splitCueAtWords, withIds,
 } from './caption-edits.ts';
 
 const FILE = `WEBVTT
@@ -206,4 +206,23 @@ test('a correction after a stray \'<\' lands in the word cueNodes reads there, i
   const text = setCueText(vtt, 'x', 'xy sword').cues[0]!.text;
   assert.equal(text, 'x<y <b>sword</b>');
   assert.equal(cuePlain(text), 'xy sword');
+});
+
+test('Enter in a caption\'s words cuts it there: timed words keep their times and its look goes with the new one; else time is shared by characters', () => {
+  const v = withIds(readVtt(FILE));
+  const timed = splitCueAtWords(v, 'b', 'Second line', 7);
+  assert.ok(timed.id);
+  assert.deepEqual(timed.vtt.cues.filter((c) => c.id === 'b' || c.id === timed.id).map((c) => [c.start, c.end, c.text]), [[2, 2.8, '<00:00:02.000>Second'], [2.8, 3.5, '<00:00:02.800>line']]);
+  assert.deepEqual(cueRule(timed.vtt, `::cue(#${timed.id})`), { color: '#ffd400' }, 'the cut-off half looks as it did');
+  const plain = splitCueAtWords(v, 'a', 'First line', 6);
+  assert.deepEqual(plain.vtt.cues.filter((c) => c.id === 'a' || c.id === plain.id).map((c) => [c.start, c.end, c.text]), [[0.5, 1.333, 'First'], [1.333, 2, 'line']]);
+  /* corrected words: cut as typed, the time by their characters */
+  const edited = splitCueAtWords(v, 'b', 'Second word', 7);
+  assert.deepEqual(edited.vtt.cues.filter((c) => c.id === 'b' || c.id === edited.id).map((c) => [c.start, c.end, c.text]), [[2, 2.9, 'Second'], [2.9, 3.5, 'word']]);
+  /* Chinese, cut between characters */
+  const zh = splitCueAtWords({ ...v, cues: [{ id: 'z', start: 0, end: 2, settings: '', text: '住在百步亭专业教练' }] }, 'z', '住在百步亭专业教练', 5);
+  assert.deepEqual(zh.vtt.cues.map((c) => [c.start, c.end, c.text]), [[0, 1.111, '住在百步亭'], [1.111, 2, '专业教练']]);
+  assert.equal(splitCueAtWords(v, 'a', 'First line', 10).id, null, 'at the end: nothing after it');
+  assert.equal(splitCueAtWords(v, 'a', 'First line', 0).id, null, 'at the start: nothing before it');
+  assert.equal(splitCueAtWords({ ...v, cues: [{ id: 'q', start: 0, end: 0.15, settings: '', text: 'ab' }] }, 'q', 'ab', 1).id, null, 'too short to be two');
 });

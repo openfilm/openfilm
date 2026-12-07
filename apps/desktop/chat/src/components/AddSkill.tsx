@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ArrowRight, Check, ChevronRight, FolderPlus, Loader2, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpenText, Check, ChevronRight, FolderPlus, Loader2, X } from 'lucide-react';
 import { keepFocus } from './Popover';
 import { useT } from '@/i18n';
 import { chatLayer } from '@/lib/chat-layer';
@@ -105,7 +105,7 @@ export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
   const replaces = (fetched?.skills ?? []).filter((s) => s.replaces).map((s) => s.name);
   const item = (s: { name: string; description: string }, facts?: string, editable = false) => (
     <div key={s.name} className="flex items-start gap-3 rounded-[10px] bg-[var(--bg-field)] px-3 py-2.5">
-      <span className="mt-[1px] flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-muted)]">{covers[s.name] ? <img src={covers[s.name]} alt="" className="h-full w-full object-cover" /> : <Sparkles size={15} strokeWidth={1.75} />}</span>
+      <span className="mt-[1px] flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-muted)]">{covers[s.name] ? <img src={covers[s.name]} alt="" className="h-full w-full object-cover" /> : <BookOpenText size={15} strokeWidth={1.75} />}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-medium text-[var(--text)]">{s.name}</span>
         {s.description ? <span className="mt-0.5 line-clamp-2 block text-[12px] leading-[17px] text-[var(--text-muted)]">{s.description}</span> : null}
@@ -185,7 +185,7 @@ export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
             <div className={`${LABEL} mt-5`}>{t('skills.makeTitle')}</div>
             <button type="button" onMouseDown={keepFocus} onClick={() => { onMake(); onClose(); }} disabled={busy}
               className="flex w-full items-center gap-3 rounded-[10px] border border-[var(--border)] px-3 py-2.5 text-left transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bg-field)] text-[var(--text-muted)]"><Sparkles size={15} strokeWidth={1.75} /></span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bg-field)] text-[var(--text-muted)]"><BookOpenText size={15} strokeWidth={1.75} /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] text-[var(--text)]">{t('skills.make')}</span>
                 <span className="block text-[11.5px] leading-[16px] text-[var(--text-muted)]">{t('skills.makeHint')}</span>
@@ -199,9 +199,9 @@ export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[10060] grid place-items-center bg-black/45 p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-[10060] grid place-items-center bg-[var(--dialog-shade)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div role="dialog" aria-modal="true" aria-label={t('skills.addTitle')}
-        className="relative w-[min(440px,calc(100vw-24px))] rounded-[14px] border border-[var(--border-strong)] bg-[var(--bg-raised)] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.4)]"
+        className="relative w-[min(440px,calc(100vw-24px))] rounded-[14px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] p-5 shadow-[var(--dialog-shadow)]"
         onDragOver={(e) => { if (!dragsFiles(e) || step !== 'choose') return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true); }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
         onDrop={(e) => {

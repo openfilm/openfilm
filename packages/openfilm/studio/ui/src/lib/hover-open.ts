@@ -10,22 +10,35 @@ const readDocked = () => { try { return localStorage.getItem(DOCKED_KEY) === '1'
 const keepDocked = (docked: boolean) => { try { localStorage.setItem(DOCKED_KEY, docked ? '1' : '0'); } catch { /* private window */ } };
 const CLOSE_MS = 220;
 
+/*
+ * Docked or put away: one answer for the page. A project's timelines are pages kept in the window together
+ * (lib/navigate keepPages), each with its own sidebar's state: put away in the one in front, it is put away in every
+ * one of them, so the one shown next never brings it back (nor one behind draws it over the page). Another tab's
+ * page is told through storage.
+ */
+let dockedNow: boolean | null = null;
+const dockedTold = new Set<() => void>();
+const dockedGet = () => (dockedNow ??= readDocked());
+function setDocked(next: boolean, keep = true) {
+  if (keep) keepDocked(next);
+  if (next === dockedGet()) return;
+  dockedNow = next;
+  for (const listener of [...dockedTold]) listener();
+}
+const dockedSubscribe = (listener: () => void) => { dockedTold.add(listener); return () => { dockedTold.delete(listener); }; };
+if (typeof window !== 'undefined') window.addEventListener('storage', (event) => { if (event.key === DOCKED_KEY) setDocked(event.newValue === '1', false); });
+
 export function useHoverOpen() {
   const corner = React.useRef<HTMLDivElement>(null);
   const trigger = React.useRef<HTMLButtonElement>(null);
   const drawer = React.useRef<HTMLElement>(null);
-  const [mode, setMode] = React.useState<'preview' | 'docked' | null>(() => (readDocked() ? 'docked' : null));
-  /* docked or put away in another project's page: the same here */
-  React.useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key !== DOCKED_KEY) return;
-      setMode(previous => (event.newValue === '1' ? 'docked' : previous === 'docked' ? null : previous));
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, []);
+  const docked = React.useSyncExternalStore(dockedSubscribe, dockedGet);
+  /* over the page for a moment (a pointer at the corner), not docked: this page's own */
+  const [previewing, setPreviewing] = React.useState(false);
+  const mode: 'preview' | 'docked' | null = docked ? 'docked' : previewing ? 'preview' : null;
+  /* docked, no preview is left to come back once it is put away */
+  React.useEffect(() => { if (docked) setPreviewing(false); }, [docked]);
   const open = mode !== null;
-  const docked = mode === 'docked';
   const timer = React.useRef<number | null>(null);
   const hoverSuppressed = React.useRef(false);
   const clear = React.useCallback(() => {
@@ -36,29 +49,29 @@ export function useHoverOpen() {
   const dismiss = React.useCallback(() => {
     clear();
     hoverSuppressed.current = Boolean(corner.current?.matches(':hover'));
-    setMode(null);
+    setPreviewing(false);
   }, [clear]);
   const dismissPreview = React.useCallback(() => {
     clear();
-    setMode(previous => previous === 'preview' ? null : previous);
+    setPreviewing(false);
   }, [clear]);
   const showPreview = () => {
     clear();
-    setMode(previous => previous ?? 'preview');
+    if (!dockedGet()) setPreviewing(true);
   };
   const toggle = () => {
-    keepDocked(!docked);
-    if (docked) dismiss();
+    if (docked) { setDocked(false); dismiss(); }
     else {
       clear();
-      setMode('docked');
+      setPreviewing(false);
+      setDocked(true);
     }
   };
   const hover = (event: React.PointerEvent) => {
     if (event.pointerType !== 'mouse' || event.buttons || open || hoverSuppressed.current || timer.current !== null) return;
     timer.current = window.setTimeout(() => {
       timer.current = null;
-      if (corner.current?.matches(':hover')) setMode(previous => previous ?? 'preview');
+      if (corner.current?.matches(':hover') && !dockedGet()) setPreviewing(true);
     }, OPEN_MS);
   };
   const leaveCorner = (event: React.PointerEvent) => {
@@ -99,7 +112,7 @@ export function useHoverOpen() {
         tabFrame = requestAnimationFrame(() => { if (!inside(document.activeElement)) dismissPreview(); });
       } else if (event.key === 'Escape' && (!docked || inside(document.activeElement)) && !ownedPanels().length) {
         event.preventDefault();
-        if (docked) keepDocked(false);
+        if (docked) setDocked(false);
         dismiss();
         trigger.current?.focus({ preventScroll: true });
       }

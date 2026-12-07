@@ -107,7 +107,7 @@
     "previewBrowser": "This page uses something your browser doesn't have. Films are drawn and exported with Chromium: open Studio in Chrome or Edge.",
     "previewDetails": "Details",
     "previewFailed": "Something in the film can't be shown at this moment.",
-    "previewPrevious": "Showing the last available version",
+    "previewPrevious": "This change couldn't be drawn; the picture is from before it",
     "previewStageMount": "Drawing the first frame"
   },
   "settings": {

@@ -1,0 +1,16 @@
+/* The bar every store of the Community has (library/StoreBar), drawn first for the films (River, 2026-12-07: "所有子商店
+   规范保持和影片类似"): it stays at the top; All and the store's kinds as chips at its left; its search, its menus (where
+   they come from, their order) and its Publish at its right. It reaches past the store's column by `--store-pad`, the
+   column's own padding. */
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 calc(-1 * var(--store-pad, 24px)); padding: 12px var(--store-pad, 24px); background: var(--bg-panel, var(--bg-app)); }
+.chips { display: flex; flex-wrap: wrap; gap: 12px; }
+.chip { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 14px; font-weight: 500; white-space: nowrap; transition: background .15s ease, color .15s ease; }
+.chip:hover { background: var(--bg-hover); }
+.chip[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the search, the menus and Publish at the right, the search narrowing before any of them goes under the chips */
+.menus { display: flex; flex: 1 1 0; align-items: center; justify-content: flex-end; gap: 8px; min-width: min-content; }
+/* the way to publish one's own, filled as the posts' Post (River, 2026-12-06: Publish can have a background) */
+.publish { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 36px; margin-left: 4px; padding: 0 18px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; white-space: nowrap; transition: opacity .12s ease; }
+.publish:hover { opacity: .9; }
+.publish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -1,12 +1,16 @@
 /**
  * A clip's volume over its time on the timeline: its volume line through its points (lib/clip-volume), across its
  * sound. Straight between two points: the line goes by the volume's cube root, as its level does between them (SPEC §1),
- * so what is drawn is what is heard. Drawn whenever the clip has points, faint; on the clip under the pointer (`live`)
- * the line and its points take the hand: a point dragged moves (up and down its level, along the clip its time), the
- * line between two dragged moves both, ⌘/⌥-click on the line adds one, right-click on a point opens its menu.
+ * so what is drawn is what is heard; where a point's stretch has a curve (Ease In, Ease Out, Ease), that curve. Drawn on
+ * the clip under the pointer (and while one of its points is picked): its points diamonds, white, lit when picked. On
+ * the clip under the pointer (`live`) the line and its points take the hand: a point dragged moves (up and down its
+ * level, along the clip its time), the line between two dragged moves both, ⌘/⌥-click on the line adds one,
+ * right-click on a point opens its menu.
  */
 import * as React from 'react';
+import { eased } from '@openfilm/film/page';
 import { volumeLineY, type ClipKey } from '../lib/clip-volume';
+import { bezierOf } from '../lib/motion-keys';
 
 export interface VolumeKeysLineProps {
   /** Its points as the clip shows them (ms into it on the film, the clip's own level). */
@@ -28,6 +32,8 @@ export interface VolumeKeysLineProps {
   picked: number | null;
   /** In hand: drawn plainly, without its hover. */
   held: boolean;
+  /** Its clip is selected: its points drawn white, not grey. */
+  selected?: boolean;
   label?: string;
   /** What the line's tooltip says: how to add a point. */
   hint?: string;
@@ -39,28 +45,43 @@ export interface VolumeKeysLineProps {
 /** How near the top or bottom of its sound a point may be drawn (px): grabbed there, it stays inside the clip. */
 const EDGE = 4;
 
-export function VolumeKeysLine({ keys, volume, offsetMs, pxPerMs, width, top, height, edge = 0, live, picked, held, label, hint, onKeyDown, onKeyMenu, onLineDown }: VolumeKeysLineProps) {
+export function VolumeKeysLine({ keys, volume, offsetMs, pxPerMs, width, top, height, edge = 0, live, picked, held, selected = false, label, hint, onKeyDown, onKeyMenu, onLineDown }: VolumeKeysLineProps) {
   const y = (level: number) => Math.max(EDGE, Math.min(height - EDGE, volumeLineY(volume * level, height)));
   const x = (ms: number) => (ms - offsetMs) * pxPerMs;
   if (!keys.length || !(height > 2 * EDGE)) return null;
-  const first = keys[0]!, last = keys[keys.length - 1]!;
-  const d = [`M${Math.min(0, x(first.ms)).toFixed(1)} ${y(first.level).toFixed(1)}`,
-    ...keys.map((k) => `L${x(k.ms).toFixed(1)} ${y(k.level).toFixed(1)}`),
-    `L${Math.max(width, x(last.ms)).toFixed(1)} ${y(last.level).toFixed(1)}`].join(' ');
-  /* the line that takes a press: from `edge` in from each end, the trim handles' grab outside it (straight between
-     points, so cut where it crosses there) */
+  const last = keys[keys.length - 1]!;
   const pts = keys.map((k) => [x(k.ms), y(k.level)] as const);
+  const f = (n: number) => n.toFixed(1);
+  /* each stretch from a point to the next: straight, or its curve's handles laid on it (y goes by the level's cube
+     root, as the curve does, so the curve drawn is the one heard) */
+  const stretch = (i: number) => {
+    const [x0, y0] = pts[i - 1]!, [x1, y1] = pts[i]!;
+    const b = keys[i - 1]!.ease ? bezierOf(keys[i - 1]!.ease) : null;
+    return b ? `C${f(x0 + (x1 - x0) * b[0])} ${f(y0 + (y1 - y0) * b[1])} ${f(x0 + (x1 - x0) * b[2])} ${f(y0 + (y1 - y0) * b[3])} ${f(x1)} ${f(y1)}` : `L${f(x1)} ${f(y1)}`;
+  };
+  const d = [`M${f(Math.min(0, pts[0]![0]))} ${f(pts[0]![1])}`, `L${f(pts[0]![0])} ${f(pts[0]![1])}`,
+    ...keys.slice(1).map((_, k) => stretch(k + 1)),
+    `L${f(Math.max(width, x(last.ms)))} ${f(y(last.level))}`].join(' ');
+  /* the line that takes a press: from `edge` in from each end, the trim handles' grab outside it (cut where it crosses
+     there; a curve followed every few px) */
   const yAt = (px: number) => {
     if (px <= pts[0]![0]) return pts[0]![1];
     for (let i = 1; i < pts.length; i++) {
       const [x1, y1] = pts[i]!;
-      if (px <= x1) { const [x0, y0] = pts[i - 1]!; return x1 > x0 ? y0 + ((y1 - y0) * (px - x0)) / (x1 - x0) : y1; }
+      if (px <= x1) { const [x0, y0] = pts[i - 1]!; return x1 > x0 ? y0 + (y1 - y0) * eased(keys[i - 1]!.ease, (px - x0) / (x1 - x0)) : y1; }
     }
     return pts[pts.length - 1]![1];
   };
   const lo = Math.min(edge, width / 2), hi = Math.max(lo, width - edge);
-  const grab = [`M${lo.toFixed(1)} ${yAt(lo).toFixed(1)}`, ...pts.filter(([px]) => px > lo && px < hi).map(([px, py]) => `L${px.toFixed(1)} ${py.toFixed(1)}`),
-    `L${hi.toFixed(1)} ${yAt(hi).toFixed(1)}`].join(' ');
+  const along: (readonly [number, number])[] = [[lo, yAt(lo)]];
+  if (pts[0]![0] > lo && pts[0]![0] < hi) along.push(pts[0]!);
+  for (let i = 1; i < pts.length; i++) {
+    const x0 = pts[i - 1]![0], x1 = pts[i]![0];
+    if (keys[i - 1]!.ease) for (let px = Math.max(lo, x0) + 3; px < Math.min(hi, x1); px += 3) along.push([px, yAt(px)]);
+    if (x1 > lo && x1 < hi) along.push(pts[i]!);
+  }
+  along.push([hi, yAt(hi)]);
+  const grab = along.map(([px, py], i) => `${i ? 'L' : 'M'}${f(px)} ${f(py)}`).join(' ');
   /* only the points near the clip are drawn: one far past its edge (trimmed off) is kept, not shown */
   const shown = keys.filter((k) => x(k.ms) >= -6 && x(k.ms) <= width + 6);
   return (
@@ -74,13 +95,16 @@ export function VolumeKeysLine({ keys, volume, offsetMs, pxPerMs, width, top, he
         </path>
       ) : null}
       <path d={d} fill="none" stroke="#fff" strokeWidth={1} strokeLinejoin="round"
-        className={`pointer-events-none transition-opacity ${held ? 'opacity-80' : live ? 'opacity-70 group-hover/keys:opacity-90' : 'opacity-50'}`} />
+        className={`pointer-events-none transition-opacity ${held ? 'opacity-80' : live ? 'opacity-70 group-hover/keys:opacity-90' : selected ? 'opacity-60' : 'opacity-40'}`} />
       {shown.map((k) => {
         const lit = picked === k.i;
+        const cx = x(k.ms), cy = y(k.level);
         return (
           <g key={k.i} data-volume-key={k.i} data-volume-key-picked={lit ? '' : undefined}>
-            <circle cx={x(k.ms)} cy={y(k.level)} r={lit ? 3.5 : 3} className="pointer-events-none"
-              fill={lit ? 'var(--accent)' : 'rgba(0,0,0,.45)'} stroke={lit ? 'var(--accent)' : '#fff'} strokeWidth={1.25} />
+            {/* a diamond, 9 px across, as a keyframe is drawn on any clip */}
+            <path d={`M${cx.toFixed(1)} ${(cy - 4.5).toFixed(1)}l4.5 4.5l-4.5 4.5l-4.5 -4.5Z`} className="pointer-events-none"
+              fill={lit ? 'var(--accent)' : selected || live ? '#fff' : 'rgb(190 190 190)'}
+              stroke={lit ? '#fff' : 'rgb(0 0 0 / 0.5)'} strokeWidth={1} strokeLinejoin="round" />
             {live ? (
               <circle cx={x(k.ms)} cy={y(k.level)} r={6} fill="transparent" data-volume-line="" style={{ pointerEvents: 'all', cursor: 'move' }}
                 onPointerDown={(e) => onKeyDown(e, k.i)} onContextMenu={(e) => onKeyMenu(e, k.i)} />

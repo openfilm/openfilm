@@ -7,32 +7,45 @@
  * never the person's ~/.pi), the person's models (`models`, each its own service with its key in a variable, its name,
  * the model asked for and its reasoning efforts: pi-config.mjs OwnModel; `model` the id of the one a session starts
  * on; the chat switches between them with the session's `model` option, and a model's efforts with `effort`, for one
- * offering more than one; `auto` sends none), and its whole system prompt (agents.mjs ownAgentPrompt), in place of Pi's. Of the project's instructions only its own AGENTS.md (or CLAUDE.md) is read, not
- * the folders above it; no SYSTEM.md; of skills only OpenFilm's (`skills`: their folder and names, agent-skills.mjs). Besides Pi's read, bash (PowerShell on Windows: pi-config.mjs agentTools), edit and write it has `ask`: questions for
- * the person, with options, shown in the chat as Claude Code's and Codex's are (an ACP form).
+ * offering more than one; `auto` sends none), and its whole system prompt (agents.mjs ownAgentPrompt), in place of Pi's:
+ * the request's system prompt is that text and nothing else, the same for every person, project and conversation and
+ * all through one, so a model's cache of it holds. Pi adds no skills to it, and no SYSTEM.md is read. Its tools are
+ * five, and the same all through: Pi's read, bash (PowerShell on Windows: pi-config.mjs agentTools), edit and write,
+ * and `ask`, questions for the person, with options, shown in the chat as Claude Code's and Codex's are (an ACP form);
+ * a plugin's actions and the browser are `openfilm` commands it runs with bash, never tools.
+ *
+ * What a conversation is told of OpenFilm besides comes with its messages, as for every agent in the chat: the
+ * project's folder, its own AGENTS.md (or CLAUDE.md), the skills given and the connectors signed in, and later what
+ * changed (agents.mjs, agent-context.mjs). Pi reads none of it itself: no skills, no context files, no folder in its
+ * system prompt. A compaction is said to the app (`compaction_update`), which tells it all again with the next message.
  *
  * A conversation's session is kept with the project it is about (chat-store.mjs: `.openfilm/chat/agent/`), so it goes
  * where the project goes. Each prompt may name, in `_meta.openfilm`, the turn's log: each request to the model (its whole
  * context, as Pi sends it, and the answer) is written there (chat-store.mjs's `<turn>.model.jsonl`), only what is new
  * since the request before.
  *
- * Pictures stay unchanged until a request reaches its size/count limit, then a batch of the oldest is left out with
- * room for more (Claude Code's strategy, pi-config.mjs). Pi's custom session entries remember the omissions, including
- * across restoration and compaction. Tool pictures are reduced before Pi saves them. A service refusing a request as too large (HTTP 413, a proxy's page included) is
- * tried again once with half of those pictures, as Pi tries a busy one; that half stays the conversation's limit. A
- * request with no pictures in it is not tried again: its own words are too large, and the turn says so.
+ * A file there already is written whole only as it was when the agent last read or wrote it (stale-writes.mjs): never
+ * over a change the person or another conversation made meanwhile.
+ *
+ * Pi encodes each picture once, as it enters (attached, read, or a tool's), at most the model's limit (pi-config.mjs
+ * PICTURE_LIMIT, Pi's own setting for a model). Pictures then stay unchanged until a request reaches its size/count
+ * limit, then a batch of the oldest is left out with room for more (Claude Code's strategy, pi-config.mjs). Pi's custom
+ * session entries remember the omissions, including across restoration and compaction. A service refusing a request
+ * as too large (HTTP 413, a proxy's page included) is tried again once with half of those pictures, as Pi tries a
+ * busy one; that half stays the conversation's limit. A request with no pictures in it is not tried again: its own
+ * words are too large, and the turn says so.
  *
  * What Pi does goes to the chat as ACP session updates: its words and thinking as they stream, each tool call (its
  * kind, title and input) and its result, after each answer how full the context is, and a model service tried again.
  */
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
-import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, formatDimensionNote, resizeImage } from '@earendil-works/pi-coding-agent';
+import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createWriteToolDefinition } from '@earendil-works/pi-coding-agent';
 import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
-import { connectorTools } from './pi-connectors.mjs';
+import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
 import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
@@ -43,18 +56,28 @@ console.log = console.info = console.warn = console.debug = (...args) => process
    minutes), with fetch and its connections from one undici, as Pi's own command line sets them */
 const WAIT_MS = WAIT_MINUTES * 60_000;
 const PROGRESS_MS = 2 * 60_000;
-const TOOL_IMAGE_SIDE = 768;
-const TOOL_IMAGE_BYTES = 96 * 1024;
-/* environment.mjs passes on the person's proxy; a plain Agent would silently bypass it. */
+/* environment.mjs passes on the person's proxy; a plain Agent would silently bypass it. The connection to the model
+   stays open a minute between requests, pinged every 15 s so a proxy or a router keeps it (undici closes one idle
+   for 4 s): a request after a tool that ran longer (a look, a search, a render) needs no new connection first, which
+   took about 2 s on a far or proxied route, and every connection error the agent-loop bench saw was on a new one. */
 setGlobalDispatcher(new EnvHttpProxyAgent({
   headersTimeout: WAIT_MS, bodyTimeout: WAIT_MS, proxyTunnel: true,
+  keepAliveTimeout: 60_000, h2Options: { pingInterval: 15_000 },
   connect: { autoSelectFamilyAttemptTimeout: 2000 },
 }));
 install();
 
+/* Studio's notes (what the person changed in the project meanwhile) reach the model in the results of this agent's
+   steps (openfilm-studio-notes below), not in what its `openfilm` commands print, which a step may cut with tail or
+   grep: the commands it runs leave them to here (openfilm's studio/client.mjs keptNote) */
+process.env.OPENFILM_HOST_NOTES = '1';
+
+/** Studio's note for this agent about the project around `dir` ({ line, said }), or null: never a failure. */
+async function studioNote(/** @type {string} */ dir) {
+  try { return await (await import('openfilm/plugin-command')).keptNote(dir, { host: true }); } catch { return null; }
+}
+
 const config = JSON.parse(process.env.OPENFILM_PI ?? '{}');
-/** OpenFilm's skills for this session (agent-skills.mjs): Pi loads these and no others */
-const ownSkills = { paths: Array.isArray(config.skills?.paths) ? config.skills.paths : [], names: Array.isArray(config.skills?.names) ? config.skills.names : [] };
 const VERSION = '1.1.0';
 /** @type {import('./pi-config.mjs').OwnModel[]} */
 const models = Array.isArray(config.models) ? config.models : [];
@@ -143,7 +166,7 @@ function modelLog(cwd, turnId) {
   };
 }
 
-async function open(client, cwd, resumeId, mcpServers = []) {
+async function open(client, cwd, resumeId) {
   const sessionDir = agentSessionsDir(cwd);
   const file = resumeId ? SessionManager.findById(cwd, resumeId, sessionDir) : null;
   if (resumeId && !file) throw new Error('That conversation is not here any more.');
@@ -177,18 +200,14 @@ async function open(client, cwd, resumeId, mcpServers = []) {
     if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'notice') lastVisible = Date.now();
     void client.sessionUpdate({ sessionId, update }).catch(() => {});
   };
-  /* the connectors given (connectors.mjs doors): their tools Pi's (pi-connectors.mjs); one that changes things is asked
-     of the person at the door, as for every agent */
-  const connectors = await connectorTools(mcpServers, { log: (line) => process.stderr.write(`${line}\n`) });
   const resourceLoader = new DefaultResourceLoader({
     cwd, agentDir: config.agentDir, settingsManager, noExtensions: true, noPromptTemplates: true, noThemes: true,
-    /* OpenFilm's skills, and no other Pi would find (in the project, or its own folders), listed in the order named */
-    noSkills: !ownSkills.names.length, additionalSkillPaths: ownSkills.paths,
-    skillsOverride: (base) => ({ ...base, skills: base.skills.filter((skill) => ownSkills.names.includes(skill.name))
-      .sort((a, b) => ownSkills.names.indexOf(a.name) - ownSkills.names.indexOf(b.name)) }),
+    /* no skills nor context files of Pi's finding: the conversation is told OpenFilm's skills and the project's own
+       instructions as every agent is (agents.mjs), each skill read with `openfilm skill` */
+    noSkills: true,
+    noContextFiles: true,
     systemPromptOverride: () => config.systemPrompt,
     appendSystemPromptOverride: () => [],
-    agentsFilesOverride: ({ agentsFiles }) => ({ agentsFiles: agentsFiles.filter((f) => dirname(resolve(f.path)) === resolve(cwd)) }),
     extensionFactories: [
       /* Check the complete context, including its system/tools, before logging it. Keep history stable between batches. */
       { name: 'openfilm-images', hidden: true, factory: (pi) => {
@@ -212,23 +231,42 @@ async function open(client, cwd, resumeId, mcpServers = []) {
           }
           return fitted.messages === event.messages ? undefined : { messages: fitted.messages };
         });
-        pi.on('tool_result', async (event) => {
-          if (!event.content.some(block => block.type === 'image')) return;
-          const content = [];
-          for (const block of event.content) {
-            if (block.type !== 'image') { content.push(block); continue; }
-            const preview = await resizeImage(Buffer.from(block.data, 'base64'), block.mimeType, {
-              maxWidth: TOOL_IMAGE_SIDE, maxHeight: TOOL_IMAGE_SIDE, maxBytes: TOOL_IMAGE_BYTES,
-            }).catch(() => null);
-            if (!preview) {
-              content.push({ type: 'text', text: '[The picture was omitted to keep this turn small. The original is still on disk.]' });
-              continue;
-            }
-            content.push({ type: 'image', mimeType: preview.mimeType, data: preview.data });
-            const dimensions = formatDimensionNote(preview);
-            if (dimensions) content.push({ type: 'text', text: dimensions });
-          }
-          return { content, details: event.details };
+      } },
+      /* never a whole write over a change it has not seen: the person's, or another conversation's (stale-writes.mjs) */
+      { name: 'openfilm-stale-writes', hidden: true, factory: (pi) => {
+        /* Pi's own write, told the rule before it meets it (Pi's way to change a built-in tool: one of its name) */
+        pi.registerTool({ ...createWriteToolDefinition(cwd), description: WRITE_DESCRIPTION });
+        const guard = staleWrites();
+        pi.on('tool_call', async (event, ctx) => {
+          if (event.toolName !== 'write' || typeof event.input?.path !== 'string') return undefined;
+          const why = await guard.refuse(event.input.path, ctx?.cwd || cwd);
+          return why ? { block: true, reason: why } : undefined;
+        });
+        pi.on('tool_result', async (event, ctx) => {
+          if (event.isError || !['read', 'edit', 'write'].includes(event.toolName) || typeof event.input?.path !== 'string') return undefined;
+          await guard.saw(event.input.path, ctx?.cwd || cwd);
+          return undefined;
+        });
+      } },
+      /* What the person changed in the project since the agent last had it (Studio's note: their edits, those that stood
+         over a write of its, what Studio wrote by itself), in the result of the step it came after, so the model has it
+         before its next step: as Claude Code puts a note of a file changed on disk since it was read in its next request
+         (its edited_text_file), which tells it to take the change as it is. Told only once it is in a result: a step
+         that printed it cut (an `openfilm` command's output through tail or grep) once left an agent working against
+         the person's edits for fifteen requests. Asking costs a local request a step, and nothing in the context while
+         nobody changes anything. */
+      { name: 'openfilm-studio-notes', hidden: true, factory: (pi) => {
+        /* one result at a time: two calls of one step ending together get the note once, in the first */
+        let last = Promise.resolve();
+        pi.on('tool_result', (event, ctx) => {
+          const next = last.then(async () => {
+            const note = await studioNote(ctx?.cwd || cwd);
+            if (!note) return undefined;
+            await note.said();
+            return { content: [...(Array.isArray(event.content) ? event.content : []), { type: 'text', text: `\n\n<studio_note>${note.line}</studio_note>` }] };
+          });
+          last = next.catch(() => {});
+          return next;
         });
       } },
       { name: 'openfilm-log', hidden: true, factory: (pi) => {
@@ -239,8 +277,12 @@ async function open(client, cwd, resumeId, mcpServers = []) {
             imageContext: { keptBytes: imagesSent, removed: imagesRemoved, pruned: imagesPruned, reason: imagePruneReason } };
         });
       } },
+      /* the system prompt as given, alone (Pi's would add the folder and the date to it, which change): what changes is
+         told in the conversation (agents.mjs) */
+      { name: 'openfilm-system-prompt', hidden: true, factory: (pi) => {
+        pi.on('before_agent_start', () => ({ systemPrompt: config.systemPrompt }));
+      } },
       { name: 'openfilm-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId, (waiting) => { awaitingAnswer = waiting; })) },
-      { name: 'openfilm-connectors', hidden: true, factory: (pi) => { for (const tool of connectors.tools) pi.registerTool(tool); } },
     ],
   });
   await resourceLoader.reload();
@@ -248,7 +290,7 @@ async function open(client, cwd, resumeId, mcpServers = []) {
   const { session } = await createAgentSession({
     cwd, agentDir: config.agentDir, modelRuntime, model: piModel(startModel, startEffort),
     ...(startEffort !== 'auto' ? { thinkingLevel: startEffort } : {}),
-    resourceLoader, sessionManager, settingsManager, tools: [...agentTools(), ...connectors.tools.map((tool) => tool.name)],
+    resourceLoader, sessionManager, settingsManager, tools: agentTools(),
   });
   // Use Pi's retry loop so a retry starts after the last completed tool result.
   const retryable = session._isRetryableError.bind(session);
@@ -266,7 +308,7 @@ async function open(client, cwd, resumeId, mcpServers = []) {
   const now = ownOf(session.model);
   const onModel = now.id ?? startModel;
   const levels = byId.get(onModel)?.levels ?? ['auto'];
-  const entry = { session, connectors, transport, log: null, answer: null, overflow: null, modelConnection: null, retries: 0, model: onModel,
+  const entry = { session, transport, log: null, answer: null, overflow: null, modelConnection: null, retries: 0, model: onModel,
     effort: now.thinking && levels.includes(session.thinkingLevel) ? session.thinkingLevel : !now.thinking && levels.includes('auto') ? 'auto' : byId.get(onModel)?.effort ?? 'auto' };
   /* a conversation taken up again on a model no longer set up: on the one a session starts on */
   if (!now.id) await use(entry, onModel, entry.effort);
@@ -313,7 +355,7 @@ async function open(client, cwd, resumeId, mcpServers = []) {
         break;
       }
       case 'tool_execution_start':
-        send({ sessionUpdate: 'tool_call', toolCallId: event.toolCallId, status: 'in_progress', ...toolCall(event.toolName, event.args, connectors.labels) });
+        send({ sessionUpdate: 'tool_call', toolCallId: event.toolCallId, status: 'in_progress', ...toolCall(event.toolName, event.args) });
         break;
       case 'tool_execution_update': {
         const content = toolContent(event.partialResult);
@@ -335,6 +377,11 @@ async function open(client, cwd, resumeId, mcpServers = []) {
       case 'compaction_end':
         /* Pi could not make room for the conversation: the turn ends on that (its last answer may not say it) */
         if (event.reason === 'overflow' && event.errorMessage) entry.overflow = event.errorMessage;
+        /* made room: what the app told it of OpenFilm may be in the summary only, so the app tells it all again with
+           the next message (agents.mjs; the protocol's compaction update, which the chat does not show) */
+        if (event.result && !event.aborted && !event.errorMessage) {
+          send({ sessionUpdate: 'compaction_update', compactionId: `compaction-${Date.now()}`, status: 'completed' });
+        }
         break;
       default: break;
     }
@@ -461,15 +508,15 @@ const connection = new acp.AgentSideConnection((client) => ({
   async initialize() {
     return {
       protocolVersion: acp.PROTOCOL_VERSION,
-      /* remote MCP servers taken: the connectors' doors (pi-connectors.mjs) */
-      agentCapabilities: { loadSession: false, promptCapabilities: { image: true, embeddedContext: true }, mcpCapabilities: { http: true, sse: false }, sessionCapabilities: { resume: {} } },
+      /* no MCP servers: a connector is a command (`openfilm <connector> <tool>`), as for every agent */
+      agentCapabilities: { loadSession: false, promptCapabilities: { image: true, embeddedContext: true }, mcpCapabilities: { http: false, sse: false }, sessionCapabilities: { resume: {} } },
       agentInfo: { name: 'pi', title: 'Pi', version: VERSION },
       authMethods: [],
     };
   },
   async authenticate() { return {}; },
-  newSession: said((params) => open(client, params.cwd, null, params.mcpServers)),
-  resumeSession: said((params) => open(client, params.cwd, params.sessionId, params.mcpServers)),
+  newSession: said((params) => open(client, params.cwd, null)),
+  resumeSession: said((params) => open(client, params.cwd, params.sessionId)),
   prompt: said(async (params) => {
     const entry = sessions.get(params.sessionId);
     if (!entry) throw new Error('This conversation has ended.');
@@ -518,7 +565,6 @@ const connection = new acp.AgentSideConnection((client) => ({
   async closeSession(params) {
     const entry = sessions.get(params.sessionId);
     entry?.session.dispose();
-    void entry?.connectors.close();
     sessions.delete(params.sessionId);
   },
 }), acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));

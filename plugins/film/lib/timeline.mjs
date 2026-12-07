@@ -442,11 +442,14 @@ async function showVideoAt(v, t, frame = null) {
   if (!v.seeking && Math.abs(v.currentTime - t) < SAME_TIME && v.readyState >= 2) return true;
   const before = v.currentTime;
   let sought = false;
-  /* the frame a seek to t lands in starts at most a frame before t (and the seek goes a millisecond in, see host.mjs),
-     with a quarter frame to spare for footage whose frames are not all as long; without the frame's length, the old
-     frame is the one nearer where the video was than where it is sought (a frame there would look the same) */
-  const right = (m) => (frame ? m <= t + 0.002 && t + 0.001 - m < frame * 1.25 : sought || Math.abs(m - t) <= Math.abs(m - before));
+  /* the frame the video holds once sought (see heldAt): unknown while it seeks */
+  let held = null;
+  /* the frame a seek to t lands in (see landsIn); without the frame's length, the old frame is the one nearer where
+     the video was than where it is sought (a frame there would look the same) */
+  const right = (m) => (frame ? landsIn(m, t, frame, held) : sought || Math.abs(m - t) <= Math.abs(m - before));
   const callback = typeof v.requestVideoFrameCallback === 'function';
+  /* the last frame said presented, by any try: the one on screen */
+  let onScreen = null;
   /* a seek made just after the file loaded can decode its frame and never present it (Chromium): the picture stays on
      the frame it had (the clip's first, where it was woken), however long it is waited for. Not presented in a
      moment, the seek is made again; the last try waits as long as a slow machine may need */
@@ -454,13 +457,21 @@ async function showVideoAt(v, t, frame = null) {
     const last = tries === SEEK_TRIES || !callback;
     let handle = 0;
     let timer = 0;
+    let settle = (/** @type {boolean} */ _shown) => {};
     const presented = callback
       ? new Promise((done) => {
-        const next = () => { handle = v.requestVideoFrameCallback((now, meta) => { if (right(meta.mediaTime + (v.__filmFrom ?? 0))) done(true); else next(); }); };
+        settle = done;
+        const next = () => {
+          handle = v.requestVideoFrameCallback((now, meta) => {
+            onScreen = meta.mediaTime + (v.__filmFrom ?? 0);
+            if (right(onScreen)) done(true); else next();
+          });
+        };
         next();
         timer = setTimeout(() => done(false), last ? 3000 : PRESENT_MS);
       })
       : null;
+    held = null;
     /* again, half a millisecond on (the same frame): a seek to where the element already is may be skipped */
     v.currentTime = t + (tries - 1) * 0.0005;
     await new Promise((done) => {
@@ -470,6 +481,10 @@ async function showVideoAt(v, t, frame = null) {
       setTimeout(done, 10000);
     });
     sought = true;
+    held = heldAt(v);
+    /* the frame it holds was presented before the seek was done, or was on screen already (a frame held a second,
+       sought again inside it): nothing more comes, and it is the one */
+    if (held != null && onScreen != null && sameFrame(onScreen * 1e6, held * 1e6)) settle(true);
     const shown = presented ? await presented : true;
     clearTimeout(timer);
     if (handle) v.cancelVideoFrameCallback?.(handle);
@@ -492,6 +507,28 @@ function frameHeld(v) {
     return at;
   } catch { return null; }
 }
+
+/**
+ * The time (s, its source's, as a clip's video is sought) of the frame a video holds once sought: its decoder's frame
+ * for where it is, presented or not. Null while it seeks, or when it cannot be read.
+ */
+function heldAt(v) {
+  if (v.seeking || v.readyState < 2) return null;
+  const at = frameHeld(v);
+  return at == null ? null : at / 1e6 + (v.__filmFrom ?? 0);
+}
+
+/**
+ * Whether a frame presented, at `m` (s, its source's), is the one a seek to `t` lands in. That frame starts at most a
+ * frame before t (and the seek goes a millisecond in, see host.mjs): `frame`, how long the file's frames last on
+ * average (as the host says), with a quarter frame to spare. Or it is the frame the video holds once sought (`held`,
+ * see heldAt), however long before t that one began: footage whose frames do not all last alike, as a phone's screen
+ * recording holds a still screen a second or more, has its frame for t far before t. Told by the average alone, that
+ * frame was never taken for the one sought: every try ran out (five seconds a frame), and the export failed as one
+ * whose browser shows no video.
+ * @param {number} m @param {number} t @param {number} frame @param {number | null} held
+ */
+const landsIn = (m, t, frame, held) => (m <= t + 0.002 && t + 0.001 - m < frame * 1.25) || (held != null && sameFrame(m * 1e6, held * 1e6));
 
 /** Whether an element is in the picture as its page is laid out now: displayed, visible, not clear through, in view. */
 function inPicture(el) {
@@ -590,7 +627,10 @@ function videoShown(v, limit, steady) {
 async function mediaShown(page, steady) {
   const began = realNow();
   const videos = [...page.querySelectorAll('video')];
-  const waited = videos.filter((v) => v.seeking || v.readyState < 2);
+  /* one with no file to load (a film in the film keeps its clips' videos empty until the playhead comes near, see
+     rest) has nothing coming: waited for, it held every frame of a timeline played as a clip its whole ten seconds,
+     and an export of a few minutes ran for hours (a user, 2026-12-07) */
+  const waited = videos.filter((v) => v.seeking || (v.readyState < 2 && v.networkState !== v.NETWORK_EMPTY && v.networkState !== v.NETWORK_NO_SOURCE));
   await Promise.all(waited.map((v) => videoShown(v, 10000, steady)));
   /* the frame is drawn: a video in the picture now is followed until the next frame, and shows the frame it was waited
      for; one out of the picture is not followed */
@@ -776,8 +816,8 @@ async function onScreen(c, want, first = PRESENT_MS) {
   const v = c.el;
   const frame = await frameOf(c);
   if (!frame || !c.following) return;
-  /* the frame a seek to want lands in, as showVideoAt tells it */
-  const right = () => c.presented != null && c.presented <= want + 0.002 && want + 0.001 - c.presented < frame * 1.25;
+  /* the frame a seek to want lands in, as showVideoAt tells it: the one on screen already, when the video holds it */
+  const right = () => c.presented != null && landsIn(c.presented, want, frame, heldAt(v));
   const still = () => c.lastWant === want && v.paused && !v.seeking;
   for (let tries = 1; ; tries++) {
     if (right() || !still()) return;
@@ -1868,29 +1908,50 @@ function settle(c, row, track, ti) {
 const nestedFilm = (src) => /(^|\/)film\.html$/.test(src.replace(/[#?].*$/, '')) && src.includes('/');
 
 /**
+ * The film a page clip would open that is this one or one playing it (a timeline put in itself, or in one it holds):
+ * its address, or null. The browser opens no frame of a document its frame is inside, so such a page never came, and
+ * an export said only that window.film did not appear, ten seconds later.
+ */
+function holding(src) {
+  const plain = (href) => href.replace(/[#?].*$/, '');
+  const target = plain(url(src).href);
+  for (let w = window; ; w = w.parent) {
+    let at = null;
+    try { at = plain(w.location.href); } catch { return null; }
+    if (at === target) return target;
+    if (w === w.parent) return null;
+  }
+}
+
+/**
  * The film's sound: each sound clip's and each video's own, placed where its clip sits (`clip`: whose), and a film's in
  * the film: each of its sounds, cut to the part of it the clip plays, where that part sits here, as loud as it is
- * there times the clip's volume; the clip's fades go on the ones at its edges. `levels`: a sound's volume over its time,
- * `[seconds into it on the film, level]` (film-doc clipLevels), on top of its volume and fades.
+ * there times the clip's volume; the clip's fades go on the ones at its edges. At the clip's speed, its sounds are
+ * too: each that much faster (keeping its pitch, as a video's own), its place, fades and volume line in this film's
+ * seconds. `levels`: a sound's volume over its time, `[seconds into it on the film, level, curve to the next?]` (film-doc
+ * clipLevels), on top of its volume and fades.
  */
 function hear() {
   sounds.length = 0;
   for (const c of clips) {
     if (c.inner && c.volume > 0) {
       const from = c.span.from, to = c.span.to;
+      /* its film's seconds a second here */
+      const k = c.span.speed > 0 ? c.span.speed : 1;
+      const here = (/** @type {number} */ s) => Math.round((s / k) * 1e6) / 1e6;
       for (const s of c.inner) {
         const end = s.at + (s.to - s.from) / s.speed;
         const lo = Math.max(s.at, from), hi = Math.min(end, to);
         if (!(hi > lo)) continue;
-        const fade = s.fade ? [Math.max(0, s.fade[0] - (lo - s.at)), Math.max(0, s.fade[1] - (end - hi))] : [0, 0];
+        const fade = s.fade ? [here(Math.max(0, s.fade[0] - (lo - s.at))), here(Math.max(0, s.fade[1] - (end - hi)))] : [0, 0];
         if (c.fade && lo === from) fade[0] = Math.max(fade[0], c.fade[0]);
         if (c.fade && hi === to) fade[1] = Math.max(fade[1], c.fade[1]);
         const sourceFrom = s.reverse ? s.to - (hi - s.at) * s.speed : s.from + (lo - s.at) * s.speed;
         const sourceTo = s.reverse ? s.to - (lo - s.at) * s.speed : s.from + (hi - s.at) * s.speed;
         /* its volume over its time from where this part of it starts */
-        const levels = s.levels?.map(([u, v]) => [Math.round((u - (lo - s.at)) * 1e6) / 1e6, v]);
-        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from),
-          from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.speed,
+        const levels = s.levels?.map(([u, v, ease]) => (ease ? [here(u - (lo - s.at)), v, ease] : [here(u - (lo - s.at)), v]));
+        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from) / k,
+          from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.speed * k,
           ...(s.reverse ? { reverse: true } : {}), ...(fade[0] || fade[1] ? { fade } : {}), ...(levels?.length ? { levels } : {}) });
       }
       continue;
@@ -1965,6 +2026,8 @@ async function load(row, track, ti, el) {
     /* a page that is not there: its clip keeps its time, at the stage's size */
     c.missing = true;
     c.nw = stage.w; c.nh = stage.h;
+  } else if (holding(row.src)) {
+    throw new Error(`clip "${row.id}" of ${decodeURI(location.pathname).replace(/^\//, '')} plays ${row.src.replace(/#.*$/, '')}, a film this clip is inside: a timeline can't be put in itself or in a timeline it holds. Take that clip out.`);
   } else if (nestedFilm(row.src)) {
     /* a film in the film (its own folder's film.html): opened now, as it is loaded, for its sound, heard in this one
        (see hear) wherever the playhead is */

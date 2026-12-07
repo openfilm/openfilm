@@ -1,12 +1,14 @@
-/* A film's page (library/FilmPage), laid out as YouTube's and Bilibili's watch pages are: the film and all about it in a
-   left column, what to watch next in a column of 360 at the right (under it when the window is narrower than 1100).
-   In the window's own shades; the film and the pictures carry the colour. */
+/* A film's page (library/FilmPage), laid out as YouTube's watch page is (River, 2026-12-06: "对标youtube"), on its
+   measures: the film and all about it in a column as wide as lets the film be seen whole with its name and buttons
+   under it (YouTube's (100vh - 216px) × 16/9, here the window's bar and not YouTube's), what to watch next in a
+   column of 402 at its right (under it in a page narrower than 1000), 24 between and round them. In the window's own
+   shades; the film and the pictures carry the colour. */
 
 .page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 28px; width: 100%; max-width: 1760px; margin: 0 auto; padding: 24px 28px 104px; }
+.layout { --film-max: max(640px, calc((100dvh - 212px) * 16 / 9)); display: grid; grid-template-columns: minmax(0, var(--film-max)) 402px; justify-content: center; align-items: start; gap: 24px; width: 100%; padding: 24px 24px 96px; }
 .main { min-width: 0; }
 .rail { min-width: 0; }
-@container (max-width: 1099px) {
+@container (max-width: 999px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 40px; }
 }
 @container (max-width: 640px) {
@@ -29,7 +31,7 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---- its name, whose, what one does with it */
-.title { margin: 16px 0 0; color: var(--text); font-size: 22px; font-weight: 650; line-height: 1.38; letter-spacing: -.005em; text-wrap: pretty; overflow-wrap: anywhere; }
+.title { margin: 12px 0 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 28px; text-wrap: pretty; overflow-wrap: anywhere; }
 .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
 .who { display: inline-flex; align-items: center; gap: 12px; min-width: 0; text-align: left; }
 .whoWords { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
@@ -42,7 +44,7 @@
 .following { background: var(--bg-field); color: var(--text-muted); }
 .follow:disabled, .following:disabled { opacity: .6; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 15px; border-radius: 999px; background: var(--bg-field); color: var(--text); font-size: 13.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background .15s ease, color .15s ease, opacity .15s ease; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 999px; background: var(--bg-field); color: var(--text); font-size: 14px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background .15s ease, color .15s ease, opacity .15s ease; }
 .pill:hover { background: var(--bg-hover); }
 .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .primary { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 650; }
@@ -51,59 +53,69 @@
 .liked { color: #ff5c76; }
 .saved { color: var(--accent); }
 
-/* ---- a box of what it is: its counts and facts, its words, its chapters, its 说明 folded */
-.about { margin-top: 14px; padding: 14px 16px 12px; border-radius: 12px; background: var(--bg-field); }
+/* ---- its description, as it was before 6a095260f (River, 2026-12-06: "不如之前旧版本的"): its first line (played,
+   when, made their own, then what it is), its words whole, its tags, chapters, its description folded to its first lines and
+   faded, Show more under it */
+.about { margin-top: 14px; padding: 14px 16px 12px; border-radius: 12px; background: var(--bg-field); color: var(--text); }
 .about:empty { display: none; }
-.stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13.5px; }
+/* folded with more under it: the whole box opens it, as YouTube's does */
+.about[data-shut] { cursor: pointer; transition: background .15s ease; }
+.about[data-shut]:hover { background: var(--bg-hover); }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13.5px; line-height: 20px; }
 .stats b { color: var(--text); font-weight: 600; }
 .stats span { color: var(--text-muted); }
 .description { margin: 6px 0 0; color: var(--text); font-size: 14.5px; line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
-.stats + .description { margin-top: 6px; }
-.readmeLanguages { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
-.readmeLanguages button { height: 26px; padding: 0 10px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); font-size: 12.5px; }
-.readmeLanguages button[aria-pressed='true'] { background: var(--text); color: var(--bg-app); font-weight: 600; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; color: var(--accent); font-size: 13.5px; }
-.chapters { margin-top: 14px; }
-.chaptersHead { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--text-muted); font-size: 13px; font-weight: 600; }
-.chaptersHead small { color: var(--text-faint); font-size: 12px; font-weight: 400; }
-.chapters ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
-.chapter { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); font-size: 13px; text-align: left; transition: background .15s ease; }
-.chapter:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.chapter[aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
-.chapter b { flex: none; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-.chapter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.readmeLanguages { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+.readmeLanguages button { height: 26px; padding: 0 10px; border-radius: 99px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-muted); font-size: 12.5px; }
+.readmeLanguages button[aria-pressed='true'] { background: var(--text); color: var(--bg-app); font-weight: 600; }
+.toggle { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 2px 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
+.toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 .readme { position: relative; margin-top: 14px; }
-.readme[data-folded] { max-height: 168px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent); mask-image: linear-gradient(to bottom, #000 50%, transparent); }
+/* the article it goes with (lib/film-readme), its card over the rest of the 说明, in sight folded or not */
+.readmeArticle { max-width: 560px; margin-top: 14px; cursor: auto; }
+/* its 说明 while it is read the first time: three still lines where its words will be */
+/* seen only once the reading takes a moment (a kept one comes at once), its place held from the first */
+.readmeReading { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding-bottom: 6px; opacity: 0; animation: readmeSlow .2s ease .25s forwards; }
+@keyframes readmeSlow { to { opacity: 1; } }
+.readmeReading i { display: block; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--text) 9%, transparent); animation: breathe 1.6s ease-in-out infinite; }
+.readmeReading i:nth-child(1) { width: 92%; }
+.readmeReading i:nth-child(2) { width: 84%; }
+.readmeReading i:nth-child(3) { width: 58%; }
+/* folded: its first nine lines or so, the last of them fading (more than before, River 2026-12-06: "默认显示行数可以再多一些") */
+.readme[data-folded] { max-height: 240px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .readme [data-article-body] { max-width: none; font-size: 14.5px; line-height: 1.8; }
 .readme [data-article-body] > :first-child { margin-top: 0; }
 .readme [data-article-body] h2 { margin-top: 1.8em; font-size: 18px; }
 .readme [data-article-body] h3 { margin-top: 1.5em; font-size: 16px; }
-.more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 2px 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
-.more:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-/* ---- what "Make one like it" gives */
-.gets { margin-top: 20px; padding: 16px 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
-.getsHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.getsHead h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 650; }
-.getsHead span { color: var(--text-faint); font-size: 13px; }
-.getsHead .pill { height: 34px; margin-left: auto; }
-.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.parts li { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4.5%, transparent); }
-.parts b { display: block; color: var(--text); font-size: 13.5px; font-weight: 600; }
-.parts small { display: block; color: var(--text-faint); font-size: 12px; line-height: 1.45; }
-.partIcon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--bg-field); color: var(--text-muted); }
-.total { margin: 10px 0 0; color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.comments { margin-top: 24px; }
 
-.comments { margin-top: 32px; }
-
-/* ---- what to watch next */
+/* ---- beside it, as YouTube's: its chapters when opened (as tall as the film), then chips and what to watch next */
 .next { display: flex; flex-direction: column; }
-.nextHead { margin: 0 0 12px; color: var(--text); font-size: 15px; font-weight: 650; }
-.nextChoices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-.nextChoice { display: inline-flex; align-items: center; height: 30px; max-width: 100%; padding: 0 12px; overflow: hidden; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; transition: background .15s ease; }
+.nextChoices { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+.nextChoice { display: inline-flex; align-items: center; height: 32px; max-width: 100%; padding: 0 12px; overflow: hidden; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; transition: background .15s ease; }
 .nextChoice:hover { background: var(--bg-hover); }
-.nextChoice[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
-.nextList { display: flex; flex-direction: column; gap: 12px; }
+.nextChoice[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.nextList { display: flex; flex-direction: column; gap: 8px; }
+
+.panel { display: flex; flex-direction: column; min-height: 240px; margin-bottom: 24px; overflow: hidden; border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; }
+.panel[data-under] { margin: 14px 0 0; }
+.panelHead { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
+.panelHead h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--text); font-size: 18px; font-weight: 700; line-height: 28px; }
+.panelHead small { color: var(--text-faint); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.panelClose { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--text); }
+.panelClose:hover { background: var(--bg-hover); }
+.panelList { flex: 1; min-height: 0; margin: 0; padding: 8px 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; position: relative; }
+.panelRow { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: start; width: 100%; padding: 8px 16px; text-align: left; transition: background .12s ease; }
+.panelRow:hover { background: var(--bg-hover); }
+.panelRow[aria-current] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.panelPicture { display: grid; place-items: center; width: 88px; height: 49.5px; overflow: hidden; border-radius: 6px; background: #0c0c0c; }
+.panelPicture i { display: block; flex: none; background-repeat: no-repeat; }
+.panelPicture em { color: rgb(255 255 255 / .5); font-size: 14px; font-style: normal; font-weight: 650; font-variant-numeric: tabular-nums; }
+.panelWords { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.panelWords b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-size: 14px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.panelWords time { padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: 12px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
 
 /* ---- the bar that comes down once its buttons are scrolled away */
 .bar { position: sticky; top: 0; z-index: 20; height: 0; }
@@ -125,5 +137,7 @@
 @keyframes breathe { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) {
   .barInner { transition: none; }
-  .skeletonStage, .skeletonLine, .skeletonBox, .skeletonRow { animation: none; }
+  .skeletonStage, .skeletonLine, .skeletonBox, .skeletonRow, .readmeReading i { animation: none; }
+  .readmeReading { opacity: 1; animation: none; }
+  .about[data-shut] { transition: none; }
 }

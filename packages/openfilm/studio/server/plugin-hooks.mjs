@@ -1,8 +1,9 @@
 // @ts-check
 /**
- * What the plugins on bring to the kernel's own work on a project's files: their server code's `history` export
- * (`plugins/<id>/server.mjs`, beside the routes plugin-servers.mjs answers). The kernel keeps versions of a folder,
- * takes an agent's turn back and merges three ways; what a kind of file means is the plugin's that opens it, so the
+ * What the libraries on bring to the kernel's own work on a project's files: their server code's `history` export
+ * (`plugins/<id>/server.mjs`, beside the routes plugin-servers.mjs answers), in Studio's process; every other
+ * plugin's server code answers in the plugin host (program-hooks.mjs, plugin-host.mjs), after these. The kernel keeps
+ * versions of a folder, takes an agent's turn back and merges three ways; what a kind of file means is the plugin's that opens it, so the
  * kernel names none (internal/plugin-system.md §12):
  *
  *   kept(root)            → Map<path, size>   what a version of the folder keeps for it beyond the kernel's own (the
@@ -59,7 +60,7 @@
  *   saving                { clip(root, id, o), group(root, ids, o) }   what Saved keeps of what it plays (the film's
  *                                            clips, saved-clips.mjs), each a bundle's path
  *   needs(root, path)     → string[]   the files a page of the project needs: it and what it loads (saved.mjs)
- *   using(root, taken, o) → string[]   how a thing of the library taken into the project is used, as `openfilm get
+ *   using(root, taken, o) → string[]   how a thing of the library taken into the project is used, as `openfilm media get
  *                                            <verb> --take` says it (the film's: the clip to write in film.html)
  *   taken(root, taken)    → taken      a thing of Saved as the project takes it (the film's: the @keyframes it plays
  *                                            under names free there)
@@ -81,16 +82,20 @@
  *                                            pages, footage from its proxies, the preview's renders), made in the
  *                                            origin's thread
  *
- * A plugin's hooks are read while it is on (a library while a plugin on needs it). One someone made brings none yet:
- * its program runs apart (plugin-programs.mjs) and would answer the same over its routes.
+ * A plugin's hooks are read while it is on (a library while a plugin on needs it). One in the plugin host (anyone's,
+ * and OpenFilm's own but the libraries: the canvas) answers `merge`, `summary`, `made` and `notes` there
+ * (program-hooks.mjs, internal/plugin-spec.md §17.3, §17.6); the rest are the libraries', which stay in Studio's
+ * process (the engine every editor builds on, as VS Code's editor is no extension).
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
+import { madeByPrograms, noteFromPrograms, noteSaidByPrograms, programHistoryHooks } from './program-hooks.mjs';
 
 /**
- * @typedef {(base: string, ours: string, theirs: string) => { text: string, clash: boolean } | null} MergeDriver
+ * @typedef {(base: string, ours: string, theirs: string, path?: string) => { text: string, clash: boolean } | null | Promise<{ text: string, clash: boolean } | null>} MergeDriver
+ *   `path`: the file's, in the project (a hosted plugin's driver sends it on, program-hooks.mjs)
  * @typedef {{
  *   kept?: (root: string) => Promise<Map<string, number>>,
  *   keptIn?: (view: import('./history-view.mjs').FolderView) => Promise<Map<string, number>>,
@@ -146,16 +151,20 @@ const hooksIn = async (/** @type {string} */ folder) => {
 };
 
 /**
- * The history hooks of the plugins on, in their order, each with its plugin's id.
- * @param {string} [home] where the person's switches are (src/plugins.mjs) @returns {Promise<(HistoryHooks & { id: string })[]>}
+ * The history hooks of the plugins on, in their order, each with its plugin's id; for a project (`root`), the ones
+ * plugins in the plugin host answer there too, after (program-hooks.mjs: their `merge` and `summary`; the canvas's,
+ * those of plugins someone made).
+ * @param {string} [home] where the person's switches are (src/plugins.mjs) @param {string} [root] the project's folder
+ * @returns {Promise<(HistoryHooks & { id: string })[]>}
  */
-export async function historyHooks(home) {
+export async function historyHooks(home, root) {
   const out = [];
   for (const p of pluginStates(home)) {
-    if (!p.on) continue;
+    if (!p.on || p.program) continue;
     const hooks = await hooksIn(join(pluginsDir(), p.id));
     if (hooks) out.push({ id: p.id, ...hooks });
   }
+  if (root) out.push(...await programHistoryHooks(root).catch(() => []));
   return out;
 }
 
@@ -169,7 +178,7 @@ export async function watchedByPlugins(home) {
   /** @type {import('./watch.mjs').Follow[]} */
   const out = [];
   for (const p of pluginStates(home)) {
-    if (!p.on) continue;
+    if (!p.on || p.program) continue;
     const watch = /** @type {any} */ ((await serverOf(join(pluginsDir(), p.id)))?.watch);
     if (watch && typeof watch === 'object' && typeof watch.file === 'string' && typeof watch.read === 'function'
       && typeof watch.settle === 'function') out.push(/** @type {import('./watch.mjs').Follow} */ (watch));
@@ -187,7 +196,7 @@ export async function openedByPlugins(root, context, home) {
   /** @type {Record<string, unknown>} */
   const out = {};
   for (const p of pluginStates(home)) {
-    if (!p.on) continue;
+    if (!p.on || p.program) continue;
     const opened = (await serverOf(join(pluginsDir(), p.id)))?.opened;
     if (typeof opened !== 'function') continue;
     const said = await opened(root, context);
@@ -204,7 +213,7 @@ export async function openedByPlugins(root, context, home) {
 export async function fromPlugins(name, home) {
   const out = [];
   for (const p of pluginStates(home)) {
-    if (!p.on) continue;
+    if (!p.on || p.program) continue;
     const value = (await serverOf(join(pluginsDir(), p.id)))?.[name];
     if (value != null) out.push({ id: p.id, value });
   }
@@ -266,13 +275,14 @@ export async function noteFor(root, agent, home) {
     const note = typeof value?.for === 'function' ? value.for(root, agent) : null;
     if (note) return note;
   }
-  return null;
+  /* then a running program's, of a plugin someone made (program-hooks.mjs) */
+  return noteFromPrograms(root, agent).catch(() => null);
 }
 
 /** A note told its agent (`id`, as noteFor gave it): whether a plugin on knew it. @param {string} id @param {string} [home] */
 export async function noteSaid(id, home) {
   for (const { value } of await fromPlugins('notes', home)) if (typeof value?.said === 'function' && value.said(id)) return true;
-  return false;
+  return noteSaidByPrograms(id).catch(() => false);
 }
 
 /**
@@ -336,11 +346,13 @@ export async function closePlugins() {
 export async function madeByPlugins(root, home) {
   const out = /** @type {PluginMade[]} */ ([]);
   for (const p of pluginStates(home)) {
-    if (!p.on) continue;
+    if (!p.on || p.program) continue;
     const made = (await serverOf(join(pluginsDir(), p.id)))?.made;
     if (typeof made !== 'function') continue;
     const list = await Promise.resolve().then(() => made(root)).catch(() => []);
     if (Array.isArray(list)) out.push(...list);
   }
+  /* and those of the plugins in the plugin host (program-hooks.mjs) */
+  out.push(...await madeByPrograms(root).catch(() => []));
   return out;
 }

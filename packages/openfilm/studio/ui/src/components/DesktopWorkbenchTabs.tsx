@@ -1,9 +1,16 @@
-/** Tabs in a desktop project window select the same workbench as the shell's keyboard shortcuts and native menu. */
+/**
+ * Tabs in a desktop project window select the same workbench as the shell's keyboard shortcuts and native menu. A tab
+ * goes into a window of its own (lib/workbench-windows), from its menu or dragged out of the window: it has no tab
+ * here meanwhile, and is back where it was when that window closes.
+ */
 import * as React from 'react';
-import { Clapperboard, Plus, X } from 'lucide-react';
+import { Clapperboard, Plus, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useT } from '@/i18n';
+import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { workbenchTabsKey } from '@/lib/workbench-start';
+import { canOwnWindow, useAway } from '@/lib/workbench-windows';
+import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import type { Plugin } from '@/lib/plugins';
 import { usePluginWords } from './library/PluginsPane';
 import { PLUGIN_ICONS } from './WorkbenchMark';
@@ -67,8 +74,10 @@ function useOpenTabs(projectId: string, conversation: string | null, now: string
   return { names: now && !picking ? withTab(names, now) : names, change };
 }
 
-export function DesktopWorkbenchTabs({ projectId, conversation = null, now, initialWorkbench, plugins, onPick, newTab, onOpenNewTab, onCloseNewTab, disabled = false }: {
+export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, conversation = null, now, initialWorkbench, plugins, onPick, newTab, onOpenNewTab, onCloseNewTab, onChatAlone, disabled = false }: {
   projectId: string;
+  /** the project the page shows (one of `projectId`'s timelines, or it): what a window of its own opens on */
+  pageProjectId?: string;
   /** the conversation shown beside them (the app's chat): its own tabs */
   conversation?: string | null;
   now: string | null;
@@ -78,17 +87,46 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, init
   newTab: 'active' | 'inactive' | null;
   onOpenNewTab: () => void;
   onCloseNewTab: () => void;
+  /** every workbench gone into windows of their own: the chat alone (true); one back while none is shown: the editor again (false) */
+  onChatAlone?: (alone: boolean) => void;
   disabled?: boolean;
 }) {
   const t = useT();
   const words = usePluginWords();
   const { names, change } = useOpenTabs(projectId, conversation, now, newTab === 'active', initialWorkbench);
-  // Keep temporarily disabled or still-loading plugin names in storage. Only available editors get a tab.
+  // Keep temporarily disabled or still-loading plugin names in storage. Only available editors get a tab, and none
+  // of those in windows of their own.
   const available = new Map(plugins.map(plugin => [plugin.workbench, plugin]));
+  const away = useAway(projectId);
   const tabs = names.flatMap(name => {
     const plugin = available.get(name);
-    return plugin ? [{ name, title: words(plugin).title, Icon: PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard }] : [];
+    return plugin && !away.has(name) ? [{ name, title: words(plugin).title, Icon: PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard }] : [];
   });
+  /* the one shown gone into a window of its own: the tab beside it comes forward; none left, the new tab, and the chat
+     alone in the window. One back from its window while none is shown here: shown again */
+  const awayKey = [...away].sort().join('\n');
+  const wasAway = React.useRef(away);
+  React.useLayoutEffect(() => {
+    const before = wasAway.current;
+    wasAway.current = away;
+    const back = [...before].find(name => !away.has(name) && available.has(name));
+    if (back && newTab === 'active') { onPick(back); onChatAlone?.(false); return; }
+    if (!now || !away.has(now) || newTab === 'active') return;
+    const here = (name: string) => !away.has(name) && available.has(name);
+    const at = names.indexOf(now);
+    const next = names.slice(at + 1).find(here) ?? names.slice(0, Math.max(0, at)).reverse().find(here);
+    if (next) { onPick(next); return; }
+    onOpenNewTab();
+    onChatAlone?.(true);
+  }, [now, awayKey, newTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* a tab into a window of its own: from its menu, or dragged out of the window and dropped there (`at`, in the screen's px) */
+  const toWindow = (name: string, at?: { x: number; y: number }) => {
+    if (disabled || !canOwnWindow()) return;
+    studioHost?.windows?.open({ projectId, page: pageProjectId, workbench: name, at: at ?? null });
+  };
+  const [menu, setMenu] = React.useState<{ name: string; x: number; y: number } | null>(null);
+  /* the pointer left the page while a tab is dragged (where it is dropped is read from the drop itself, when it says) */
+  const leftPage = React.useRef(false);
   const newTabTitle = t('canvas.newWorkbenchTab');
   const list = React.useRef<HTMLDivElement>(null);
   const newTabButton = React.useRef<HTMLButtonElement>(null);
@@ -123,6 +161,24 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, init
     const at = index + Number(event.clientX > box.left + box.width / 2);
     if (dragging.index !== at) setDragging({ ...dragging, index: at });
   };
+  /* a tab dropped nowhere that takes it, out of the window: into a window of its own there */
+  const dragEnd = (event: React.DragEvent, name: string) => {
+    setDragging(null);
+    if (event.dataTransfer.dropEffect !== 'none' || !studioHost?.windows) return;
+    const { screenX: x, screenY: y } = event;
+    const known = x !== 0 || y !== 0;
+    const out = known ? x < window.screenX || x >= window.screenX + window.outerWidth || y < window.screenY || y >= window.screenY + window.outerHeight : leftPage.current;
+    if (out) toWindow(name, known ? { x, y } : undefined);
+  };
+  React.useEffect(() => {
+    if (!dragging) return undefined;
+    leftPage.current = false;
+    const over = () => { leftPage.current = false; };
+    const leave = (event: DragEvent) => { if (!event.relatedTarget) leftPage.current = true; };
+    window.addEventListener('dragover', over, true);
+    window.addEventListener('dragleave', leave, true);
+    return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('dragleave', leave, true); };
+  }, [dragging?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const drop = (event: React.DragEvent) => {
     if (!dragging || dragging.index === null) return;
     event.preventDefault();
@@ -162,6 +218,14 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, init
       newTabButton.current?.focus();
     }
   };
+  const menuTab = menu ? tabs.findIndex(tab => tab.name === menu.name) : -1;
+  const menuEntries: ContextMenuEntry[] = menu && menuTab >= 0 ? [
+    ...(canOwnWindow() ? [{
+      id: 'window', icon: <SquareArrowOutUpRight size={14} aria-hidden />, label: t('canvas.openInWindow'),
+      onSelect: () => toWindow(menu.name),
+    }, { id: 'window-sep', separator: true as const }] : []),
+    { id: 'close', icon: <X size={14} aria-hidden />, label: t('desktopNavigation.closeTab'), onSelect: () => close(menuTab) },
+  ] : [];
   if (!now || (!tabs.length && !newTab)) return null;
   /* where the dragged tab would land, unless that is where it is */
   const from = dragging ? tabs.findIndex(tab => tab.name === dragging.name) : -1;
@@ -179,7 +243,12 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, init
             event.dataTransfer.setData(DRAG_TYPE, name);
             setDragging({ name, index: null });
           }}
-          onDragOver={event => dropAt(event, index)} onDrop={drop} onDragEnd={() => setDragging(null)}>
+          onDragOver={event => dropAt(event, index)} onDrop={drop} onDragEnd={event => dragEnd(event, name)}
+          onContextMenu={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!disabled) setMenu({ name, x: event.clientX, y: event.currentTarget.getBoundingClientRect().bottom + 4 });
+          }}>
           <button type="button" className={tabStyles.select} role="tab" aria-selected={selected} data-workbench-tab={name}
             tabIndex={selected ? 0 : -1} disabled={disabled} title={title}
             onClick={() => { if (!selected) onPick(name); }} onKeyDown={event => tabKey(event, index)}>
@@ -202,5 +271,6 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, init
     </div>
     <button type="button" className={tabStyles.add} data-add-workbench disabled={disabled}
       aria-label={newTabTitle} title={newTabTitle} onClick={onOpenNewTab}><Plus size={16} aria-hidden /></button>
+    {menu && menuEntries.length ? <ContextMenu x={menu.x} y={menu.y} items={menuEntries} onClose={() => setMenu(null)} /> : null}
   </div>;
 }

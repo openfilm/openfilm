@@ -1,5 +1,5 @@
 /**
- * What an agent's `openfilm get` asks before it spends (studio/server/get.mjs): a video clip, with what it will make,
+ * What an agent's `openfilm media get` asks before it spends (studio/server/get.mjs): a video clip, with what it will make,
  * whoever makes it. The agent's command waits for the answer, and closing the question is no. Every page showing the
  * project gets it; the first answer wins and the others drop it.
  *
@@ -14,6 +14,7 @@ import { api, projectEvents, type SpendAsk, type StudioNotice } from '@/api';
 import { studioHost, type HostAsk } from '@/lib/host';
 import { useT } from '@/i18n';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SpendFeedbackInput } from './SpendFeedbackInput';
 
 export function SpendAsks({ projectId }: { projectId: string }) {
   const t = useT();
@@ -30,16 +31,16 @@ export function SpendAsks({ projectId }: { projectId: string }) {
 
   const shown = React.useRef(asks);
   shown.current = asks;
-  const answerOne = React.useCallback((id: string, allow: boolean) => {
+  const answerOne = React.useCallback((id: string, allow: boolean, feedback?: string) => {
     const one = shown.current.find((a) => a.id === id);
-    setAsks((list) => list.filter((a) => a.id !== id));
     /* a notice: "Manage" opens the provider's page, "Close" only closes it */
     if (one?.kind === 'balance') {
+      setAsks((list) => list.filter((a) => a.id !== id));
       if (allow) void api.openBilling(one.providerId).catch(() => {});
       return;
     }
     /* answered elsewhere already, or Studio gone: the command has its answer either way */
-    void api.answerAsk(id, allow).catch(() => {});
+    void api.answerAsk(id, allow, feedback).then(() => setAsks((list) => list.filter((a) => a.id !== id))).catch(() => {});
   }, []);
 
   /* the app's chat shows them: each worded here, in the language shown */
@@ -51,22 +52,29 @@ export function SpendAsks({ projectId }: { projectId: string }) {
   }, [host, asks, t, answerOne]);
 
   const ask = asks[0];
-  const answer = React.useCallback((allow: boolean) => { if (ask) answerOne(ask.id, allow); }, [ask, answerOne]);
-  const allow = React.useCallback(() => answer(true), [answer]);
-  const deny = React.useCallback(() => answer(false), [answer]);
-
   if (!ask || host) return null;
-  const words = worded(ask, t);
+  return <SpendDialog key={ask.id} ask={worded(ask, t)} answer={answerOne} />;
+}
+
+function SpendDialog({ ask, answer }: { ask: HostAsk; answer: (id: string, allow: boolean, feedback?: string) => void }) {
+  const [feedback, setFeedback] = React.useState('');
+  const changes = feedback.trim();
   return (
     <ConfirmDialog
       open
-      title={words.title}
-      {...(words.body ? { description: words.body } : {})}
-      confirmLabel={words.allowLabel}
-      cancelLabel={words.denyLabel}
-      onConfirm={allow}
-      onCancel={deny}
-    />
+      title={ask.title}
+      {...(ask.body ? { description: ask.body } : {})}
+      confirmLabel={ask.allowLabel}
+      cancelLabel={ask.denyLabel}
+      initialFocus={ask.feedback ? 'cancel' : 'confirm'}
+      confirmDisabled={Boolean(changes)}
+      altDisabled={!changes}
+      {...(ask.feedback ? { altLabel: ask.feedback.submitLabel, onAlt: () => answer(ask.id, false, changes) } : {})}
+      onConfirm={() => answer(ask.id, true)}
+      onCancel={() => answer(ask.id, false)}
+    >
+      {ask.feedback ? <SpendFeedbackInput wording={ask.feedback} value={feedback} onChange={setFeedback} /> : null}
+    </ConfirmDialog>
   );
 }
 
@@ -81,8 +89,12 @@ function worded(ask: SpendAsk | StudioNotice, t: (path: string) => string): Host
       denyLabel: t('asks.close'),
     };
   }
-  /* "a slow push…" · fal.ai · Seedance 2.0 · 5s, as Settings → Services names a model */
   const by = ask.model ? `${ask.provider} · ${ask.model}` : ask.provider;
-  const facts = [ask.prompt ? `“${ask.prompt}”` : null, by, ask.seconds ? `${ask.seconds}s` : null].filter(Boolean).join(' · ');
-  return { id: ask.id, title: t('asks.videoTitle'), body: `${facts}. ${t('asks.videoNote')}`, allowLabel: t('asks.make'), denyLabel: t('asks.skip') };
+  const resolution = t('asks.resolution').replace('{resolution}', ask.resolution ?? t('asks.modelDefault'));
+  const facts = [by, resolution, ask.seconds ? `${ask.seconds}s` : null].filter(Boolean).join(' · ');
+  return {
+    id: ask.id, title: t('asks.videoTitle'), body: [facts, ask.prompt ? `“${ask.prompt}”` : null].filter(Boolean).join('\n'),
+    allowLabel: t('asks.make'), denyLabel: t('asks.skip'),
+    feedback: { label: t('asks.feedbackLabel'), placeholder: t('asks.feedbackPlaceholder'), submitLabel: t('asks.feedbackSubmit') },
+  };
 }

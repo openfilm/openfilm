@@ -7,5 +7,5 @@
 </defs>
 <rect width="1024" height="1024" fill="url(#bg)"/>
 <rect width="1024" height="1024" fill="url(#sheen)"/>
-<g transform="translate(116.0 116.0) scale(33.0)" filter="url(#lift)"><g opacity="0.55" fill="url(#ink)"><path d="M18.5 14.5l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9Z"/></g><g fill="url(#ink)"><path d="M12 2.8l1.9 5.3 5.3 1.9-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.9Z"/></g></g>
+<g transform="translate(116.0 116.0) scale(33.0)" filter="url(#lift)"><g fill="none" stroke="url(#ink)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M12 7v14M16 12h2M16 8h2M6 12h2M6 8h2"/></g></g>
 </svg>

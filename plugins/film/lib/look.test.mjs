@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { WORDS_AFTER_S, look, watchLines, wordsLine } from './look.mjs';
+import { WORDS_AFTER_S, look, towards, watchLines, wordsLine } from './look.mjs';
 import { watch } from './watch.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { chromium } from 'playwright-core';
@@ -160,10 +160,16 @@ test('a small shift that depends on drawing order fails, at the frames where it 
   assert.equal(r.ok, false); assert.match(r.text, DIFFERENT);
 });
 
-test('text cut off by the frame or by its box is named, with its element', { timeout: 60_000 }, async () => {
+test('text cut off by the frame or by its box is named, with its element; text on its way in is not', { timeout: 90_000 }, async () => {
   const r = await run('cut-text');
   assert.match(r.text, /text cut off by the edge of the frame .*#headline/);
   assert.match(r.text, /text cut off by its box .*div\.card > p/);
+  assert.doesNotMatch(r.text, /#fly|#rise/);
+  /* its way in looked at closely, in many frames: still not cut off (bench, 2026-12-07: a word rising from behind its
+     mask was named, and the agent went searching OpenFilm's own code for what the warning meant) */
+  const close = (await look([page('cut-text'), '0-0.6'], { count: 12 })).lines.join('\n');
+  assert.match(close, /text cut off by its box .*div\.card > p/);
+  assert.doesNotMatch(close, /#fly|#rise/);
 });
 
 test('layered pages with transparency are pure', { timeout: 60_000 }, async () => {
@@ -186,6 +192,23 @@ test('a film of page clips on its timeline reports no failed request', { timeout
   const r = await look([dir], { count: 2 });
   assert.notEqual(r.ok, false, r.lines.join('\n'));
   assert.ok(!r.lines.some((l) => /request|ERR_/.test(l)), r.lines.join('\n'));
+});
+
+test('a stretch of the film with no picture is named: a gap between pictures, and sound going on after the last', { timeout: 90_000 }, async () => {
+  /* as a person's delete left an agent's film (bench, 2026-12-07): the music six seconds past the last picture */
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-gaps-'));
+  writeFileSync(join(dir, 'a.html'), '<!doctype html><body style="margin:0;background:#123"><script>window.film = { duration: 1, width: 320, height: 180, frame(t) { document.body.style.opacity = String(0.5 + t / 2); } };</script>');
+  encode(join(dir, 'bed.wav'), 'sine=frequency=220:duration=4');
+  const clips = [{ id: 'one', src: 'a.html', time: [0, 1] }, { id: 'two', src: 'a.html', at: 1.5, time: [0, 1] }];
+  const gapped = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }, { clips: [{ id: 'bed', src: 'bed.wav', time: [0, 4] }] }] });
+  writeFileSync(join(dir, 'film.html'), gapped);
+  const said = (await look([dir], { count: 4 })).lines.join('\n');
+  assert.match(said, /nothing is drawn from 1s to 1\.5s: the film is black there/);
+  assert.match(said, /nothing is drawn after 2\.5s, to the film's end at 4s: only sound plays there/);
+  /* pictures end to end, the sound ending with them: nothing said */
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [clips[0], { ...clips[1], at: 1 }] }, { clips: [{ id: 'bed', src: 'bed.wav', time: [0, 2] }] }] }));
+  assert.doesNotMatch((await look([dir], { count: 4 })).lines.join('\n'), /nothing is drawn/);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('a film of more pages than are kept open reports no failed request as its pages close and open again', { timeout: 90_000 }, async () => {
@@ -229,8 +252,8 @@ test('a page without a duration has no end: look and render of it alone need a r
   const { render } = await import('./render.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'of-look-endless-'));
   writeFileSync(join(dir, 'index.html'), '<!doctype html><body style="margin:0;background:#123"><script>window.film = { width: 320, height: 180, frame(t) { document.body.style.opacity = String(0.5 + Math.sin(t) / 4); } };</script>');
-  await assert.rejects(look([dir], {}), /this page has no duration, so it has no end: say what to look at, a range \(openfilm look 0-6\) or a time \(openfilm look 2\)/);
-  await assert.rejects(render([dir], {}), /this page has no duration, so it has no end: give a range to render, e\.g\. openfilm render 0-6/);
+  await assert.rejects(look([dir], {}), /this page has no duration, so it has no end: say what to look at, a range \(openfilm film look 0-6\) or a time \(openfilm film look 2\)/);
+  await assert.rejects(render([dir], {}), /this page has no duration, so it has no end: give a range to render, e\.g\. openfilm film render 0-6/);
   const r = await look([dir, '0-6'], { count: 2 });
   assert.ok(r.ok !== false, r.lines.join('\n'));
   assert.match(r.lines[0], /^film {2}320×180 · no duration · 0 sounds/);
@@ -360,11 +383,77 @@ test('look --loudness says how far the mix is from the target, and what brings i
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#123"><script>window.film = { duration: 2, width: 320, height: 180, frame(t) { document.body.style.opacity = String(0.5 + t / 4); } };</script>');
   encode(join(dir, 'assets', 'vo.wav'), 'sine=frequency=220:duration=2', '-af', 'volume=-30dB');
-  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'page.html' }] }, { clips: [{ id: 'vo', src: 'assets/vo.wav' }] }] }));
+  /* a video without a sound track is in the film's sounds too (the player cannot tell): it is not heard, nor counted */
+  clip(join(dir, 'assets', 'v.mp4'), 'color=c=blue:s=320x180:r=30:d=2[v]');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'page.html' }] }, { clips: [{ id: 'vo', src: 'assets/vo.wav' }] }, { clips: [{ id: 'v', src: 'assets/v.mp4' }] }] }));
   const r = await look([dir], { count: 2, loudness: -14 });
-  assert.ok(r.lines.some((l) => /^♪ target {2}[\d.]+ LU below -14 LUFS: render --loudness=-14 \(or the export's loudness\) brings it there$/.test(l)), r.lines.join('\n'));
+  /* each frame's time in words under the sheet's path, for a reader that sees the picture small */
+  const sheet = r.lines.findIndex((l) => l.startsWith('→ '));
+  assert.match(r.lines[sheet + 1] ?? '', /^ {2}frames {2}#1 [\d.]+s · #2 [\d.]+s$/, r.lines.join('\n'));
+  /* a quiet tone with room under the ceiling: one change to every volume gets there */
+  assert.ok(r.lines.some((l) => /^♪ target {2}[\d.]+ LU below -14 LUFS: every sound's volume ×[\d.]+ \(\+[\d.]+ dB\) brings it to -14 LUFS \(#vo 1 → [\d.]+\)$/.test(l)), r.lines.join('\n'));
+  assert.match(r.lines[0], / 1 sound$/, 'the head counts the sounds heard');
   const plain = await look([dir], { count: 2 });
   assert.ok(!plain.lines.some((l) => l.startsWith('♪ target')), 'without a target, nothing is said of one');
+});
+
+test('look --loudness --apply sets those volumes in film.html, keeping a clip\'s volume over time, and a second look says it is done', { timeout: 120_000 }, async (t) => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-apply-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#123"><script>window.film = { duration: 2, width: 320, height: 180, frame(t) { document.body.style.opacity = String(0.5 + t / 4); } };</script>');
+  /* ffmpeg's sine is at -18 dBFS: about -21 LUFS, a few dB under the target */
+  encode(join(dir, 'assets', 'vo.wav'), 'sine=frequency=220:duration=2');
+  encode(join(dir, 'assets', 'bed.wav'), 'sine=frequency=330:duration=2', '-af', 'volume=-4dB');
+  /* a video with no sound track: not heard, so its volume is left alone (an agent then took it off by hand, 12-06) */
+  clip(join(dir, 'assets', 'v.mp4'), 'color=c=blue:s=320x180:r=30:d=2[v]');
+  const points = [[0, 1], [1, 0.5]];
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'page.html' }] },
+    { clips: [{ id: 'vo', src: 'assets/vo.wav' }] }, { clips: [{ id: 'bed', src: 'assets/bed.wav', volume: 0.5, overrides: [{ volume: points }] }] },
+    { clips: [{ id: 'v', src: 'assets/v.mp4' }] }] }));
+  await assert.rejects(() => look([dir], { count: 2, apply: true }), /--apply sets the volumes --loudness says/);
+  const r = await look([dir], { count: 2, loudness: -14, apply: true });
+  const applied = r.lines.find((l) => l.startsWith('♪ applied'));
+  assert.match(applied ?? '', /^♪ applied {2}every sound's volume ×[\d.]+ in film\.html: vo 1 → [\d.]+, bed 0\.5 → [\d.]+; that brings the mix to -1[45]\.\d LUFS · true peak -?[\d.]+ dBTP$/, r.lines.join('\n'));
+  const film = readFileSync(join(dir, 'film.html'), 'utf8');
+  const k = Number(/×([\d.]+)/.exec(applied)[1]);
+  const volumeOf = (id) => Number(new RegExp(`id="${id}"[^>]*volume="([\\d.]+)"`).exec(film)?.[1]);
+  assert.ok(Math.abs(volumeOf('vo') - k) < 0.01 && Math.abs(volumeOf('bed') - 0.5 * k) < 0.01, film);
+  assert.ok(Number.isNaN(volumeOf('v')), `the silent video has no volume set: ${film}`);
+  assert.ok(film.includes('[[0,1],[1,0.5]]'), 'its volume over time as it was: it is of its volume');
+  /* the mix where it was said to land: nothing more to set */
+  const again = await look([dir], { count: 2, loudness: -14, apply: true });
+  assert.ok(again.lines.some((l) => /^♪ target {2}(on -14 LUFS|.*leave the volumes)/.test(l)), again.lines.join('\n'));
+  assert.ok(again.lines.includes('♪ applied  nothing: the volumes stay as they are'), again.lines.join('\n'));
+  /* a stretch: its own loudness said as its own (an agent took a fade's last second and a half for the film's, 12-06),
+     and --loudness of the whole film all the same, which is where it is */
+  const part = await look([dir, '1-2'], { count: 2, loudness: -14 });
+  assert.ok(part.lines.some((l) => /^♪ mix {5}1s–2s only: -?[\d.]+ LUFS integrated/.test(l)), part.lines.join('\n'));
+  assert.ok(part.lines.some((l) => /^♪ film {4}-1[45]\.\d LUFS integrated · true peak -?[\d.]+ dBTP \(the whole film\)$/.test(l)), part.lines.join('\n'));
+  assert.ok(part.lines.some((l) => /^♪ target {2}(on -14 LUFS|.*leave the volumes)/.test(l)), part.lines.join('\n'));
+});
+
+test('the loudness target says the one change to every volume that gets as close as volume can, then that it is done', () => {
+  /* volume alone gets there, the peaks staying under -1 dBTP */
+  assert.equal(towards({ lufs: -20, peak: -9 }, -14), "6.0 LU below -14 LUFS: every sound's volume ×2.00 (+6.0 dB) brings it to -14 LUFS");
+  /* each sound heard is named with its new volume */
+  assert.equal(towards({ lufs: -20, peak: -9 }, -14, [{ name: '#music', volume: 0.45 }, { name: 'vo.wav', volume: 1 }]),
+    "6.0 LU below -14 LUFS: every sound's volume ×2.00 (+6.0 dB) brings it to -14 LUFS (#music 0.45 → 0.9, vo.wav 1 → 2)");
+  /* too loud, a peak over: down by the loudness takes the peak under too */
+  assert.equal(towards({ lufs: -11, peak: 0 }, -14), "3.0 LU above -14 LUFS, true peak 1.0 dB over -1 dBTP: every sound's volume ×0.71 (−3.0 dB) brings it to -14 LUFS");
+  /* the peaks stop it short: as far as they let it go, and that is all volume can do */
+  assert.equal(towards({ lufs: -25.2, peak: -10.8 }, -14, [{ name: '#music', volume: 0.45 }]),
+    "11.2 LU below -14 LUFS: every sound's volume ×3.09 (+9.8 dB) brings it to -15.4 LUFS, as loud as its true peak lets it be (#music 0.45 → 1.39)");
+  /* there: a second look says to leave it, and only far below names the render's limiter */
+  assert.equal(towards({ lufs: -15.4, peak: -1 }, -14), '1.4 LU below -14 LUFS: as loud as its true peak lets volume make it; leave the volumes');
+  assert.equal(towards({ lufs: -17.8, peak: -1.1 }, -14), '3.8 LU below -14 LUFS: as loud as its true peak lets volume make it; leave the volumes, and render --loudness=-14 gets there by limiting the peaks, when the person asks for a delivery loudness');
+  /* on the loudness with the peak over: down by the peak, a little under the loudness, and then done */
+  assert.equal(towards({ lufs: -14, peak: 0 }, -14), "on -14 LUFS, true peak 1.0 dB over -1 dBTP: every sound's volume ×0.89 (−1.0 dB) brings it to -15.0 LUFS, as loud as its true peak lets it be");
+  /* a few tenths over the ceiling, or the loudness a few tenths off: close enough */
+  assert.equal(towards({ lufs: -15, peak: -0.8 }, -14), '1.0 LU below -14 LUFS: as loud as its true peak lets volume make it; leave the volumes');
+  assert.equal(towards({ lufs: -14.2, peak: -2 }, -14), 'on -14 LUFS');
+  assert.equal(towards({ lufs: -14.2, peak: -0.7 }, -14), 'on -14 LUFS');
 });
 
 test('several moments of a video are one sheet, in one look: a time is a frame, a range three across it', { timeout: 60_000 }, async (t) => {
@@ -387,7 +476,7 @@ test("a long video with sound and no transcript beside it is pointed at its word
   const file = join(dir, 'talk.mp4');
   const facts = { video: true, audio: true, dur: WORDS_AFTER_S + 1 };
   const [line] = wordsLine(file, facts);
-  assert.match(line, /openfilm get asr --src \S*talk\.mp4`/);
+  assert.match(line, /openfilm media get asr --src \S*talk\.mp4`/);
   assert.match(line, /talk\.vtt/);
   assert.deepEqual(wordsLine(file, { ...facts, audio: false }), [], 'no sound, no words');
   assert.deepEqual(wordsLine(file, { ...facts, dur: WORDS_AFTER_S - 1 }), [], 'a short clip is looked at');

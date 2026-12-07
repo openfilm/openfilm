@@ -1,0 +1,52 @@
+/* An article's cover framed (library/ArticleCoverCrop): the dialogs' look (globals.css --dialog-*), the shapes it may be
+   framed to, the picture on a dark stage under a frame of the shape chosen, what is left out dimmed round it, then how
+   far in and the answers. */
+
+.back { position: fixed; inset: 0; z-index: 10070; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); animation: fade .14s ease-out; }
+@keyframes fade { from { opacity: 0; } }
+.box { display: flex; flex-direction: column; width: 760px; max-width: 100%; max-height: calc(100vh - 48px); overflow: hidden; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 2px 22px; }
+.head h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; }
+.close { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text-muted); }
+.close:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.note { margin: 0; padding: 0 22px 12px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+/* the shapes, each a small frame of it and its name */
+.shapes { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 22px 14px; }
+.shapes button { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border: 1px solid var(--dialog-line); border-radius: 999px; color: var(--text-muted); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.shapes button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.shapes button[aria-pressed='true'] { border-color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.shapes button:disabled { opacity: .5; }
+.shapes i { flex: none; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 2px; }
+
+.stage { position: relative; flex: none; height: min(440px, calc(100vh - 300px)); min-height: 240px; display: grid; place-items: center; overflow: hidden; background: #0c0c0c; cursor: grab; touch-action: none; user-select: none; }
+.stage[data-moving] { cursor: grabbing; }
+.picture { position: absolute; max-width: none; pointer-events: none; }
+.frame { position: absolute; left: 50%; top: 50%; translate: -50% -50%; box-shadow: 0 0 0 9999px rgb(0 0 0 / .6); outline: 1.5px solid rgb(255 255 255 / .92); pointer-events: none; }
+/* the thirds, while it is moved */
+.frame i { position: absolute; background: rgb(255 255 255 / .38); opacity: 0; transition: opacity .15s ease; }
+.stage[data-moving] .frame i { opacity: 1; }
+.frame i:nth-child(1) { left: 33.333%; top: 0; bottom: 0; width: 1px; }
+.frame i:nth-child(2) { left: 66.667%; top: 0; bottom: 0; width: 1px; }
+.frame i:nth-child(3) { top: 33.333%; left: 0; right: 0; height: 1px; }
+.frame i:nth-child(4) { top: 66.667%; left: 0; right: 0; height: 1px; }
+.failed { position: relative; z-index: 1; margin: 0; color: #fff; font-size: 13px; }
+
+.foot { display: flex; align-items: center; gap: 8px; padding: 14px 18px 16px 22px; }
+.zoom { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.zoom > button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--text-muted); }
+.zoom > button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.zoom > button:disabled { opacity: .4; }
+.zoom input { flex: 1; min-width: 60px; max-width: 240px; accent-color: var(--text); }
+.zoom .reset { display: inline-flex; width: auto; gap: 5px; margin-left: 6px; padding: 0 10px; font-size: 13px; }
+.cancel, .apply { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.cancel { border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); }
+.cancel:hover:not(:disabled) { background: var(--bg-hover); }
+.apply { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.apply:disabled, .cancel:disabled { opacity: .5; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .back { animation: none; }
+  .frame i { transition: none; }
+}

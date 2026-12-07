@@ -19,7 +19,7 @@ ${[
 
   Run with no arguments for how to work here and the skills that say how; \`openfilm <command> --help\` for one command's options;
   --version for the version.
-  A plugin's actions work on the project around the current folder; \`openfilm <action> --help\` says what one takes.
+  A plugin's actions work on the project around the current folder; \`openfilm <plugin> <action> --help\` says what one takes.
   Exit status: 0 done, 1 the film or the command failed (the output says why), 2 not a project or a wrong command.`;
 
 /* one command's help: what it does, what it takes, where its output goes */
@@ -41,15 +41,15 @@ const COMMAND_HELP = {
   page connects within 15 s, Studio opens the person's browser (OPENFILM_NO_BROWSER=1: never).`,
   skills: `openfilm skills
 
-  The skills the project around the current folder can be made with: ways of making a kind of film, each a folder with
-  a SKILL.md (its name, what it is for, how to work) and the files it brings. Looked for in the project's skills/,
-  then yours (Skills/ beside the projects, ~/Movies/OpenFilm/Skills on macOS), then the official ones; the first
-  holding a name wins.`,
-  skill: `openfilm skill <name>
+  The skills given here, as agents are told them: those OpenFilm's plugins on bring, then the project's own (its
+  skills/), yours (Skills/ beside the projects, ~/Movies/OpenFilm/Skills on macOS) and those installed, each by its
+  full name (owner/name), so two of a name are both there. Each a folder with a SKILL.md (its name, what it is for,
+  how to work) and the files it brings. One turned off is not among them.`,
+  skill: `openfilm skill <name>…
 openfilm skill add <GitHub address | folder>
 openfilm skill remove <name>
 
-  <name>   print the skill: where its files are, and its SKILL.md whole
+  <name>   print the skill, or several at once: where its files are, and its SKILL.md whole
   add      add a skill (or a folder of skills) to yours: a folder on this computer, or a repository or a folder in one
            on github.com or gitlab.com, fetched without its git history. One of the same name goes to the trash.
   remove   move one of yours to the trash, where you can take it back
@@ -69,7 +69,7 @@ openfilm skill remove <name>
   report says what.`,
 };
 
-/* `openfilm` alone: the system prompt (src/system-prompt.mjs) and OpenFilm's own skills, each in a line. `get` takes any options its verb has,
+/* `openfilm` alone: the system prompt (src/system-prompt.mjs) and the skills given here, each in a line (src/skills.mjs promptSkills). `get` takes any options its verb has,
    so it goes to Studio (studio/client.mjs) before the fixed options below are parsed. */
 const RAW = process.argv.slice(2);
 /* the command as the agent can type it here: the one that ran it when it says so (OPENFILM_RUN: the development
@@ -88,8 +88,12 @@ if (RAW.length === 0) {
   await updateNotice(true);
   const { asRun, promptSkills } = await import('../src/skills.mjs');
   const { systemPrompt } = await import('../src/system-prompt.mjs');
+  const { projectAround } = await import('../src/project-folder.mjs');
   const where = IN_APP ? 'app' : 'terminal';
-  console.log(asRun(`${systemPrompt(where)}\n${promptSkills()}`, RUN).trimEnd());
+  /* and the connectors this session has, each a command (src/connector-cli.mjs) */
+  const connectors = (await import('../src/connector-cli.mjs')).connectorsLine('openfilm');
+  /* the skills given here, as the desktop app tells its agents them: the project around's own too */
+  console.log(asRun(`${systemPrompt(where)}\n${promptSkills({ project: projectAround(process.cwd()) })}${connectors ? `\n${connectors}\n` : ''}`, RUN).trimEnd());
   process.exit(0);
 }
 if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
@@ -100,11 +104,12 @@ if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
 /* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it */
 if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN) await updateNotice(RAW[0] === 'open');
 /* the words that are OpenFilm's own; any other is a plugin's: one of its actions (src/action-cli.mjs: the film's look and
-   render, the media's get, Cut's add…), else a command a plugin someone made brings (src/plugin-commands.mjs), every
-   word after its name its own */
+   render, the media's get, Cut's add…), else a connector of this session (src/connector-cli.mjs), else a command a
+   plugin someone made brings (src/plugin-commands.mjs), every word after its name its own */
 const OWN = ['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'actions'];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
-  ? await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ?? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN)
+  ? await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ?? await (await import('../src/connector-cli.mjs')).runConnectorCommand(RAW, RUN)
+    ?? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN)
   : null;
 /* the help with the actions there are now that have a word of their own (src/action-cli.mjs actionUsage) */
 const usageNow = async () => USAGE.replace('{actions}', (await (await import('../src/action-cli.mjs')).actionUsage('openfilm').catch(() => [])).join('\n'));
@@ -144,7 +149,7 @@ if (ofPlugin != null) {
   const commands = {
     open: () => open(args[0] ?? null),
     update: () => import('../studio/client.mjs').then((m) => m.updateOpenfilm((line) => console.error(line))),
-    skills: () => import('../src/skills-cli.mjs').then((m) => m.skillsCommand(RUN)),
+    skills: () => import('../src/skills-cli.mjs').then((m) => m.skillsCommand(RUN, { words: args })),
     skill: () => import('../src/skills-cli.mjs').then((m) => m.skillCommand(args, RUN)),
     doctor: () => import('../src/doctor.mjs').then(async (m) => {
       const report = await m.doctor({ run: RUN });

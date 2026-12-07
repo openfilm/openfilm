@@ -1,6 +1,6 @@
 /**
  * Words spoken in a voice of the library (VoicesPane's "Generate"): typed here, made by the voice's service and put on
- * the film at the playhead (ProjectView, as `openfilm get tts` makes an agent's: its words timed beside it, so its
+ * the film at the playhead (ProjectView, as `openfilm media get tts` makes an agent's: its words timed beside it, so its
  * captions come by themselves). The "?" shows how that service reads marks in the words (a pause, a tone, a laugh), as
  * its own documentation says; a mark clicked goes in where the cursor is. A pair of voices (`voice.pair`) speaks a
  * dialogue: written a turn a line, each with whose it is (a click on the name changes it, Enter starts the other's).
@@ -141,8 +141,8 @@ export function SpeakDialog({ voice, service, onSpeak, onClose }: {
     finally { setMaking(false); }
   };
   return createPortal(
-    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" data-speak-backdrop="">
-      <div role="dialog" aria-modal="true" aria-label={t('voiceSpeak.title').replace('{voice}', voice.name)} data-speak-dialog="" className="w-full max-w-[460px]">
+    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4" data-speak-backdrop="">
+      <div role="dialog" aria-modal="true" aria-label={t('voiceSpeak.title').replace('{voice}', voice.name)} data-speak-dialog="" className="w-full max-w-[460px] rounded-[12px] shadow-[var(--dialog-shadow)]">
         <Card title={t('voiceSpeak.title').replace('{voice}', voice.name)} body={`${service}${voice.language ? ` · ${voice.language}` : ''}`} onClose={making ? undefined : onClose}>
           {pair ? <DialogueEditor names={pair} turns={turns} disabled={making} onChange={(next) => { setTurns(next); setResult(null); }} onSubmit={() => void (result ? add() : go())} /> : <div className="relative mt-3">
             <textarea ref={field} value={text} disabled={making} onChange={(e) => { setText(e.target.value); setResult(null); }} rows={6} maxLength={5000}

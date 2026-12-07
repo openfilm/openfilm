@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLinks, linkFromArgv, parseLink } from './deep-links.mjs';
+import { createLinks, linkFromArgv, parseLink, schemeOf } from './deep-links.mjs';
 
 test('only openfilm://community/<owner>/<name> is taken, strictly', () => {
   assert.deepEqual(parseLink('openfilm://community/openfilm/replicate'), { kind: 'community', uid: 'openfilm/replicate' });
@@ -25,4 +25,23 @@ test('a link is found among a process\'s arguments, kept until the page takes it
   links.came('openfilm://community/c/d');
   assert.deepEqual(sent, [{ kind: 'community', uid: 'c/d' }]);
   assert.equal(links.take(), null);
+});
+
+test('openfilm:// is the installed OpenFilm\'s alone; every other app takes a scheme of its own, the bench none', () => {
+  assert.equal(schemeOf('release', 'dev.openfilm.desktop'), 'openfilm');
+  assert.equal(schemeOf('dev', 'dev.openfilm.desktop.dev'), 'openfilm-dev');
+  assert.equal(schemeOf('dev', 'dev.openfilm.desktop.dev.sound'), 'openfilm-dev-sound');
+  assert.equal(schemeOf('preview', 'dev.openfilm.desktop.preview'), 'openfilm-preview');
+  assert.equal(schemeOf('bench', 'dev.openfilm.desktop.bench'), null);
+  /* OpenFilm Dev takes its own links, never openfilm.dev's */
+  assert.deepEqual(parseLink('openfilm-dev://community/a/b', 'openfilm-dev'), { kind: 'community', uid: 'a/b' });
+  assert.equal(parseLink('openfilm://community/a/b', 'openfilm-dev'), null);
+  assert.equal(parseLink('openfilm://community/a/b', null), null);
+  assert.equal(linkFromArgv(['/app', 'openfilm://community/a/b'], 'openfilm-dev'), null);
+  assert.equal(linkFromArgv(['/app', 'openfilm-dev://community/a/b'], 'openfilm-dev'), 'openfilm-dev://community/a/b');
+  const sent = [];
+  const links = createLinks({ send: (link) => (sent.push(link), true) }, 'openfilm-dev');
+  links.came('openfilm://community/a/b');
+  links.came('openfilm-dev://community/c/d');
+  assert.deepEqual(sent, [{ kind: 'community', uid: 'c/d' }]);
 });

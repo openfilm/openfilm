@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Pictures of web pages: a page's frame at a moment, small (the timeline's thumbnails of a page clip, and a page's
- * poster in the media pane). A video's frames come from ffmpeg (derived.mjs); a page has no file to cut from, so it is
+ * poster in the media pane), or as wide as a 1080p film (the Export window's picture, sharp at its size). A video's frames come from ffmpeg (derived.mjs); a page has no file to cut from, so it is
  * drawn the way an export draws it: in the headless browser, one frame. One browser for Studio, started on the first
  * request and closed after a minute without any; a few pages kept open (opening one is the slow part); a few pages
  * drawn at a time (PICTURE_LANES), one frame of each, so thumbnails never compete with the person's own preview for
@@ -41,6 +41,8 @@ const FIRST_AT = [0, 0.5, 1, 2];
 const BLACK_BYTES = 5_000;
 /** A page without a duration has no end: its poster is looked for in its first seconds, as long as a dropped still. */
 const NO_END_SPAN = 4;
+/** The widest a frame is drawn: a 1080p film's own width (the Export window's picture; thumbnails ask far less). */
+const MAX_W = 1920;
 /** The width a poster is drawn at: a page asked about is opened at it too, so the two share one open page. */
 const POSTER_W = 480;
 const IDLE_MS = 60_000;
@@ -133,7 +135,7 @@ export const FILM_PAGE = FILM_FILE;
  */
 export async function pageFrame(root, base, rel, ms, width, overrides = null, size = null, clear = false) {
   clear &&= rel !== FILM_PAGE;
-  const w = Math.max(32, Math.min(960, Math.round(width / 2) * 2 || 160));
+  const w = Math.max(32, Math.min(MAX_W, Math.round(width / 2) * 2 || 160));
   /* `rel` is the request's: a page of the project only, never one reached by `../` or a link out of the folder */
   const page = inProject(root, rel);
   const info = page ? await stat(page).catch(() => null) : null;

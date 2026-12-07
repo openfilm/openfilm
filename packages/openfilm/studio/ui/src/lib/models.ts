@@ -4,7 +4,7 @@
  * service that needs no key), and what each kind of media is made with now (`defaults`).
  *
  * Every place that makes media shows the same model tag and menu (components/models/ModelMenu): the model, and how it
- * is paid. A pick is who runs it and its id there (`via`, `model`, as `openfilm get` names them); a place that names
+ * is paid. A pick is who runs it and its id there (`via`, `model`, as `openfilm media get` names them); a place that names
  * none follows what the kind is made with now.
  */
 import { providerOrder, type OwnProvider, type ProviderVerb, type ProvidersState } from './providers.ts';

@@ -92,6 +92,7 @@ export { useMediaImages } from '@/lib/media-queue';
 export { useFrame, usePublishWiring, useSteady } from '@/shell/frame';
 /** Whether a project's page is the one in front, of those kept in the window (lib/page-front): one behind tells and takes nothing. */
 export { usePageInFront } from '@/lib/page-front';
+export { usePartTabs } from '@/lib/part-tabs';
 /** The library's index and what the person added (`useLibraryIndex`, `useLibraryAdded`); a recording made (`useRecorder`); the sound of the library playing now (`useAssetPlaybackKey`). */
 export { useLibraryAdded, useLibraryIndex } from '@/lib/library';
 export { useRecorder } from '@/components/RecordPane';

@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { readVtt } from './captions.mjs';
 import { clipFade, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
+import { guessedColors } from 'openfilm/kernel/seekable';
 import { ffmpegRate } from './rate.mjs';
 import { ffmpeg, fileOf } from './shared.mjs';
 
@@ -67,18 +68,23 @@ function probed(file) {
 /**
  * A file's picture when ffmpeg carries it over as the browser shows it, else null: 8-bit 4:2:0 without alpha, square
  * pixels, whole frames, its colors BT.709's or BT.601's (said, or left unsaid: a browser takes a file of 720 lines or
- * more for BT.709, a smaller one for BT.601), its transfer theirs or sRGB's (a screen recording). HDR, ten bits and
- * interlaced footage are drawn in the browser, which has its own way with each.
- * @param {Record<string, any> | null} s @returns {Footage | null}
+ * more for BT.709, a smaller one for BT.601; a Mac's, the guess of the decoder it gives the file to, which for an
+ * H.264 of 854×480 is BT.709's and for an AV1 or a VP9 is BT.709's at any size: seekable.mjs guessedColors), its
+ * transfer theirs or sRGB's (a screen recording). HDR, ten bits and interlaced footage are drawn in the browser, which
+ * has its own way with each.
+ * @param {Record<string, any> | null} s @param {string} [platform] @returns {Footage | null}
  */
-export function footageOf(s) {
+export function footageOf(s, platform = process.platform) {
   if (!s || !(s.width > 0 && s.height > 0)) return null;
   if (s.pix_fmt !== 'yuv420p' && s.pix_fmt !== 'yuvj420p') return null;
   if (s.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(s.sample_aspect_ratio)) return null;
   if (s.field_order && !['progressive', 'unknown'].includes(s.field_order)) return null;
   const said = (/** @type {unknown} */ v) => (typeof v === 'string' && v !== 'unknown' ? v : null);
   const SD = ['smpte170m', 'bt470bg'];
-  const matrix = said(s.color_space) ?? (s.height < 720 ? 'smpte170m' : 'bt709');
+  /* one that says some of its colors is read by those and its height, as before: a frame of it drawn both ways tells
+     whether the browser shows it so (render's check) */
+  const none = !said(s.color_space) && !said(s.color_primaries) && !said(s.color_transfer);
+  const matrix = said(s.color_space) ?? (none ? guessedColors(s, platform).matrix : s.height < 720 ? 'smpte170m' : 'bt709');
   if (matrix !== 'bt709' && !SD.includes(matrix)) return null;
   if (said(s.color_primaries) && s.color_primaries !== 'bt709' && !SD.includes(s.color_primaries)) return null;
   if (said(s.color_transfer) && !['bt709', 'smpte170m', 'iec61966-2-1'].includes(s.color_transfer)) return null;
@@ -279,8 +285,9 @@ const SRGB = (/** @type {string} */ light) => `255*if(lte(${light},0.0031308),12
  * any file decoded on the processor), or read as light and written again as the screen's sRGB, which lifts the middle
  * tones by a twentieth. `screen`: read by a gamma of 1.961, as the Mac's own video path reads BT.709 (footage decoded
  * on its chip). `video`: read by BT.709's own curve. Which one a file gets is told by a frame of it drawn both ways
- * (render's check): the frames a browser draws carry it, and Studio's preview shows it, so the frames read straight
- * are given the same, red, green and blue each through a table of 256.
+ * (render's check): the frames a browser draws carry it, so the frames read straight are given the same, red, green
+ * and blue each through a table of 256. A render's browser is given most footage that its page shows lifted as a copy
+ * it shows as it is (seekable.mjs asIsCopies): that footage is read as it is (asShown).
  */
 const TONES = /** @type {Record<Tone, string | null>} */ ({
   none: null,
@@ -289,6 +296,24 @@ const TONES = /** @type {Record<Tone, string | null>} */ ({
 });
 /** The tones a file may be shown in here, the likeliest first. @param {Footage} footage @returns {Tone[]} */
 export const tonesFor = (footage) => (footage.srgb ? ['none', 'screen', 'video'] : process.platform === 'darwin' ? ['screen', 'none', 'video'] : ['none', 'video', 'screen']);
+
+/**
+ * The footage a render's browser is given as a copy it shows as it is (`asIs`, seekable.mjs playedAsIs), read straight
+ * as it is: its tone was told on the file as the film's page plays it (`screen` on a Mac, settle), and the frames the
+ * browser draws show it from its copy, as it is. The files it does so for, each with the tone it was told.
+ * @param {Layers} film @param {(file: string) => Promise<{ primaries: string, matrix: string } | null>} asIs the colors
+ *   a copy of a file shown as it is says, or null when there is none @returns {Promise<Map<string, Tone>>}
+ */
+export async function asShown(film, asIs) {
+  /** @type {Map<string, Tone>} */
+  const told = new Map();
+  for (const l of film.layers) {
+    if (!l.footage || l.footage.tone === 'none' || !l.file || !(await asIs(l.file))) continue;
+    told.set(l.file, l.footage.tone);
+    l.footage.tone = 'none';
+  }
+  return told;
+}
 
 /**
  * Frames [f0, f1) of the film as runs, each read straight (`straight`) or drawn: where the film's footage is its

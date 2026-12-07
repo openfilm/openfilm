@@ -48,8 +48,8 @@
 @media (max-width: 760px) { .faq dl > div { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 
 /* a kind's guide over a publish form */
-.back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
-.sheet { position: relative; width: min(760px, 100%); max-height: min(86vh, 820px); overflow-y: auto; padding: 8px 28px 28px; border: 1px solid var(--border-strong, var(--border)); border-radius: 16px; background: var(--bg-raised); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
+.back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); }
+.sheet { position: relative; width: min(760px, 100%); max-height: min(86vh, 820px); overflow-y: auto; padding: 8px 28px 28px; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
 .close { position: absolute; top: 14px; right: 14px; display: grid; width: 32px; height: 32px; place-items: center; border-radius: 50%; color: var(--text-muted); }
 .close:hover { background: var(--bg-hover); color: var(--text); }
 

@@ -104,6 +104,7 @@ for (const model of MODELS.video) {
   const c = FROM_CLIP[model.id];
   const s = FROM_SPEECH[model.id];
   const spec = v ? { ratios: v.ratios, seconds: v.seconds, refs: v.reference ? 9 : 0, frames: true,
+    ...(v.resolution ? { sizes: [v.resolution] } : {}),
     ...(v.reference ? { clip: true, voice: true, voiceNeedsVisual: true } : {}) }
     : c ? { seconds: c.clip, refs: c.way === 'modify' ? 0 : 4, needs: 'clip' }
     : s ? { seconds: s.seconds, refs: s.from === 'picture' ? 1 : 0, needs: 'audio' } : null;

@@ -9,7 +9,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -150,10 +150,22 @@ export function probedBefore(root, rel, size, mtimeMs) {
  * film-doc soundOnly) listed as the sound it is, `kind: 'audio'`: the media pane shows it with its waveform, and it is
  * placed as a sound. As far as probes made before tell (probedBefore); the editor probes every file it lists, and
  * tells a file it has just probed itself.
+ *
+ * Each video and sound probed before carries what was found (`facts`: length, size, frame rate, whether it has a
+ * sound and how many): a clip of it dropped on the timeline shows its sound at once. Asked for apart, the editor's
+ * probes waited behind every thumbnail in its few lanes, and a video stood without its sound for seconds.
  * @template {{ files: { path: string, kind: string, size: number, mtime: number }[] }} L @param {string} root @param {L} listing @returns {L}
  */
 export function soundsOfVideoFiles(root, listing) {
-  return { ...listing, files: listing.files.map((f) => (f.kind === 'video' && soundOnly(f.path, probedBefore(root, f.path, f.size, f.mtime)) ? { ...f, kind: 'audio' } : f)) };
+  return { ...listing, files: listing.files.map((f) => {
+    if (f.kind !== 'video' && f.kind !== 'audio') return f;
+    const found = probedBefore(root, f.path, f.size, f.mtime);
+    if (!found) return f;
+    const { duration, width, height, fps, audio, sounds } = /** @type {{ duration?: number, width?: number, height?: number, fps?: number, audio?: boolean, sounds?: number }} */ (found);
+    const facts = { ...(duration ? { duration } : {}), ...(width ? { width } : {}), ...(height ? { height } : {}), ...(fps ? { fps } : {}),
+      audio: Boolean(audio), ...(sounds && sounds > 1 ? { sounds } : {}) };
+    return { ...f, ...(f.kind === 'video' && soundOnly(f.path, found) ? { kind: 'audio' } : {}), facts };
+  }) };
 }
 
 /**
@@ -429,17 +441,63 @@ const RATE = 8000;
  * a second. `stream`: which of the file's sounds, from 1 (film.html's #track=).
  * @param {string} root @param {string} rel @param {number} [stream]
  */
-export async function waveform(root, rel, stream = 1) {
+export async function waveform(root, rel, stream = 1, { soon = false } = {}) {
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
-  const bytes = await cached(root, 'waves', `${key}${index ? `.a${index}` : ''}.json`, async () => {
-    if (index && index >= ((await probe(root, rel)).sounds ?? 1)) throw new MediaError(`${rel} has no sound ${stream}`, 404);
-    /* read as ffmpeg writes it: a two-hour recording is never held in memory whole. The file's first sound (or its
-       numbered one), as the film plays it: ffmpeg would otherwise take the one of most channels */
-    const wave = await streamedPeaks(['-v', 'error', '-nostdin', '-i', abs, '-map', `0:a:${index}`, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-']);
-    return Buffer.from(JSON.stringify(wave));
-  });
-  return JSON.parse(bytes.toString());
+  const name = `${key}${index ? `.a${index}` : ''}.json`;
+  const id = join(root, TOOL_DIR, 'cache', 'waves', name);
+  /* asked for now: one to be made ahead and still waiting its turn (soundAhead) is made now instead */
+  if (!soon) ahead.waiting = ahead.waiting.filter((w) => w.id !== id);
+  let making = makingWaves.get(id);
+  if (!making) {
+    making = cached(root, 'waves', name, async () => {
+      if (index && index >= ((await probe(root, rel)).sounds ?? 1)) throw new MediaError(`${rel} has no sound ${stream}`, 404);
+      /* read as ffmpeg writes it: a two-hour recording is never held in memory whole. The file's first sound (or its
+         numbered one), as the film plays it: ffmpeg would otherwise take the one of most channels */
+      const wave = await streamedPeaks(['-v', 'error', '-nostdin', '-i', abs, '-map', `0:a:${index}`, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
+        soon ? SOON_SLOTS : SLOTS, soon);
+      return Buffer.from(JSON.stringify(wave));
+    }).finally(() => makingWaves.delete(id));
+    makingWaves.set(id, making);
+  }
+  return JSON.parse((await making).toString());
+}
+
+/** Waveforms being made, by their cache file: one asked for twice (the timeline, and ahead by soundAhead) is made once. @type {Map<string, Promise<Buffer>>} */
+const makingWaves = new Map();
+/** The lane of the waveforms made ahead: one at a time, behind the editor's own work and the person's other apps. @type {Slots} */
+const SOON_SLOTS = { size: 1, busy: 0, waiting: [] };
+/** The files whose sound is made ready ahead, in order, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string }[], busy: boolean }} */
+const ahead = { waiting: [], busy: false };
+
+/**
+ * Make what the editor wants of the sound in `rel` (its first) ahead, before anyone asks: its waveform, and the copy
+ * the preview plays (soundOf). For a file just imported: a clip of it put on the timeline shows its sound at once, and
+ * is heard as soon as it plays. One file at a time, its waveform at a low priority; one whose waveform is asked for
+ * meanwhile is made at once instead (waveform).
+ * @param {string} root @param {string} rel
+ */
+export function soundAhead(root, rel) {
+  let info;
+  try { info = statSync(readable(root, rel)); } catch { return; }
+  if (!info.isFile()) return;
+  const id = join(root, TOOL_DIR, 'cache', 'waves', `${keyOf(rel, info.size, info.mtimeMs)}.json`);
+  if (existsSync(id) || makingWaves.has(id) || ahead.waiting.some((w) => w.id === id)) return;
+  ahead.waiting.push({ root, rel, id });
+  void nextAhead();
+}
+
+async function nextAhead() {
+  if (ahead.busy) return;
+  const next = ahead.waiting.shift();
+  if (!next) return;
+  ahead.busy = true;
+  try {
+    await waveform(next.root, next.rel, 1, { soon: true });
+    await soundOf(next.root, next.rel);
+  } catch { /* made when it is asked for, or said then */ }
+  ahead.busy = false;
+  void nextAhead();
 }
 
 /** Sounds of a mix are named from the project's top (a page there names them so). */
@@ -522,16 +580,18 @@ export async function mixLoudness(root, sounds, duration) {
 
 /**
  * ffmpeg's mono 16-bit samples at RATE, made into `{ duration (s), peaks }` as they come out of it (peakCounter), in
- * one of `slots`: any length of sound in the memory of one window of samples.
- * @param {string[]} args @param {Slots} [slots]
+ * one of `slots`: any length of sound in the memory of one window of samples. `low`: work nobody waits on yet, behind
+ * the editor and the person's other apps.
+ * @param {string[]} args @param {Slots} [slots] @param {boolean} [low]
  * @returns {Promise<{ duration: number, peaks: number[] }>}
  */
-async function streamedPeaks(args, slots = SLOTS) {
+async function streamedPeaks(args, slots = SLOTS, low = false) {
   if (slots.busy >= slots.size) await new Promise((r) => slots.waiting.push(() => r(undefined)));
   slots.busy++;
   try {
     return await new Promise((resolve, reject) => {
       const child = spawn('ffmpeg', ['-hide_banner', ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      if (low) try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
       const counter = peakCounter();
       let err = '';
       child.stdout.on('data', counter.add);

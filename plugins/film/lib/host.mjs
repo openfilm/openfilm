@@ -14,7 +14,7 @@ import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
 import { serveVision } from 'openfilm/kernel/vision-assets';
 
-export { closeBrowsers, launch, presentsVideo, SOFTWARE_GL, videoNotShown, vulkanFirst } from 'openfilm/browser';
+export { closeBrowsers, drawingOf, drawsTiles, firstWay, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, WINDOWS_WAYS } from 'openfilm/browser';
 export { listenLocal } from 'openfilm/kernel/listen-local';
 
 // Media seeks that land inside the frame they name. A plain `video.currentTime = t` at a frame boundary otherwise

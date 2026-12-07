@@ -14,7 +14,8 @@ const WORDS = {
     refused: 'OpenFilm doesn’t open this address', refusedHint: 'Web pages over http and https open here. Files, the app’s own pages and other apps’ links do not.',
     cert: 'The connection to {host} isn’t private', certHint: 'The site’s certificate doesn’t check, so the page was not opened. There is no way round this here.',
     unreachable: 'Can’t reach {host}', blocked: 'This page was not allowed to load', crashed: 'This page stopped', again: 'Try Again',
-    done: 'Downloaded', failed: 'Not downloaded', showFile: 'Show', desktop: 'The browser comes with the OpenFilm desktop app.' },
+    done: 'Downloaded', failed: 'Not downloaded', showFile: 'Show', desktop: 'The browser comes with the OpenFilm desktop app.',
+    bookmark: 'Bookmark this page', unbookmark: 'Remove bookmark', noMarks: 'Pages you bookmark show here: the ☆ at the end of the address field bookmarks one.', remove: 'Remove' },
   'zh-CN': { driving: '{agent} 正在使用这个标签页', takeOver: '接管', held: '你接管了这个标签页：智能体不会再操作它', handBack: '交还',
     field: '搜索或输入网址', back: '后退', forward: '前进', reload: '重新加载', stop: '停止', newTab: '新标签页', close: '关闭标签页', untitled: '新标签页',
     secure: '连接是私密的', insecure: '不安全：同一网络上的人能看到这个页面', local: '这台电脑或它所在的网络',
@@ -22,7 +23,8 @@ const WORDS = {
     refused: 'OpenFilm 不打开这个地址', refusedHint: '这里打开 http 和 https 的网页。文件、应用自己的页面和其他应用的链接不行。',
     cert: '与 {host} 的连接不是私密的', certHint: '网站的证书没有通过检查，所以没有打开这个页面。这里没有办法绕过。',
     unreachable: '无法访问 {host}', blocked: '这个页面不被允许加载', crashed: '这个页面停止了', again: '重试',
-    done: '已下载', failed: '未下载', showFile: '显示', desktop: '浏览器随 OpenFilm 桌面应用提供。' },
+    done: '已下载', failed: '未下载', showFile: '显示', desktop: '浏览器随 OpenFilm 桌面应用提供。',
+    bookmark: '收藏此网页', unbookmark: '取消收藏', noMarks: '收藏的网页会显示在这里：点地址栏末尾的 ☆ 收藏。', remove: '移除' },
   ja: { driving: '{agent} がこのタブを使っています', takeOver: '引き継ぐ', held: 'このタブを引き継ぎました：エージェントは操作しません', handBack: '返す',
     field: '検索またはアドレスを入力', back: '戻る', forward: '進む', reload: '再読み込み', stop: '中止', newTab: '新しいタブ', close: 'タブを閉じる', untitled: '新しいタブ',
     secure: '接続は保護されています', insecure: '保護されていません：同じネットワークの人がこのページを読めます', local: 'このコンピュータまたはそのネットワーク',
@@ -30,7 +32,8 @@ const WORDS = {
     refused: 'OpenFilm はこのアドレスを開きません', refusedHint: 'ここでは http と https のページを開きます。ファイル、アプリ自身のページ、ほかのアプリのリンクは開きません。',
     cert: '{host} への接続は保護されていません', certHint: 'サイトの証明書を確認できないため、ページを開きませんでした。ここでは回避できません。',
     unreachable: '{host} に接続できません', blocked: 'このページは読み込めませんでした', crashed: 'このページは停止しました', again: '再試行',
-    done: 'ダウンロード済み', failed: 'ダウンロードできませんでした', showFile: '表示', desktop: 'ブラウザは OpenFilm デスクトップアプリに付属します。' },
+    done: 'ダウンロード済み', failed: 'ダウンロードできませんでした', showFile: '表示', desktop: 'ブラウザは OpenFilm デスクトップアプリに付属します。',
+    bookmark: 'このページをブックマーク', unbookmark: 'ブックマークを削除', noMarks: 'ブックマークしたページがここに表示されます。アドレス欄の末尾の ☆ でブックマークできます。', remove: '削除' },
   ko: { driving: '{agent}이(가) 이 탭을 사용하고 있습니다', takeOver: '넘겨받기', held: '이 탭을 넘겨받았습니다: 에이전트는 손대지 않습니다', handBack: '돌려주기',
     field: '검색하거나 주소 입력', back: '뒤로', forward: '앞으로', reload: '새로 고침', stop: '중지', newTab: '새 탭', close: '탭 닫기', untitled: '새 탭',
     secure: '연결이 비공개입니다', insecure: '안전하지 않음: 같은 네트워크의 다른 사람이 이 페이지를 읽을 수 있습니다', local: '이 컴퓨터 또는 그 네트워크',
@@ -38,7 +41,8 @@ const WORDS = {
     refused: 'OpenFilm은 이 주소를 열지 않습니다', refusedHint: '여기서는 http와 https 페이지를 엽니다. 파일, 앱 자체의 페이지, 다른 앱의 링크는 열지 않습니다.',
     cert: '{host}에 대한 연결이 비공개가 아닙니다', certHint: '사이트의 인증서가 확인되지 않아 페이지를 열지 않았습니다. 여기서는 우회할 수 없습니다.',
     unreachable: '{host}에 연결할 수 없습니다', blocked: '이 페이지는 불러올 수 없습니다', crashed: '이 페이지가 멈췄습니다', again: '다시 시도',
-    done: '다운로드됨', failed: '다운로드되지 않음', showFile: '보기', desktop: '브라우저는 OpenFilm 데스크톱 앱에 포함되어 있습니다.' },
+    done: '다운로드됨', failed: '다운로드되지 않음', showFile: '보기', desktop: '브라우저는 OpenFilm 데스크톱 앱에 포함되어 있습니다.',
+    bookmark: '이 페이지 북마크', unbookmark: '북마크 삭제', noMarks: '북마크한 페이지가 여기에 표시됩니다. 주소창 끝의 ☆로 북마크하세요.', remove: '삭제' },
   es: { driving: '{agent} está usando esta pestaña', takeOver: 'Tomar el control', held: 'Tomaste el control de esta pestaña: los agentes la dejan para ti', handBack: 'Devolver',
     field: 'Busca o escribe una dirección', back: 'Atrás', forward: 'Adelante', reload: 'Recargar', stop: 'Detener', newTab: 'Pestaña nueva', close: 'Cerrar pestaña', untitled: 'Pestaña nueva',
     secure: 'La conexión es privada', insecure: 'No es segura: otros en la red pueden leer esta página', local: 'En este ordenador o su red',
@@ -46,7 +50,8 @@ const WORDS = {
     refused: 'OpenFilm no abre esta dirección', refusedHint: 'Aquí se abren páginas web por http y https. Los archivos, las páginas de la app y los enlaces de otras apps, no.',
     cert: 'La conexión con {host} no es privada', certHint: 'El certificado del sitio no es válido, así que la página no se abrió. Aquí no hay forma de saltárselo.',
     unreachable: 'No se puede acceder a {host}', blocked: 'No se permitió cargar esta página', crashed: 'Esta página se detuvo', again: 'Reintentar',
-    done: 'Descargado', failed: 'No descargado', showFile: 'Mostrar', desktop: 'El navegador viene con la app de escritorio de OpenFilm.' },
+    done: 'Descargado', failed: 'No descargado', showFile: 'Mostrar', desktop: 'El navegador viene con la app de escritorio de OpenFilm.',
+    bookmark: 'Añadir a marcadores', unbookmark: 'Quitar de marcadores', noMarks: 'Las páginas que marques aparecen aquí: la ☆ al final de la barra de direcciones marca una.', remove: 'Quitar' },
 };
 
 const ICONS = {
@@ -59,26 +64,48 @@ const ICONS = {
   insecure: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   local: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/>',
   none: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  star: '<path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.6l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
+  apart: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
 };
 const icon = (name, size = 15) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const STYLE = `
 /* Studio lays the element out itself (a block that takes the room there is): what it holds fills it */
-:host { position: relative; background: var(--bg-panel, #1e1e1e); color: var(--text, #eee); font: 12px/1.4 var(--font-sans, system-ui, sans-serif); }
+:host { position: relative; background: var(--bg-panel, #1e1e1e); color: var(--text, #eee); font: 12px/1.4 var(--font-sans, system-ui, sans-serif);
+  /* the tab in front and the bar under it, one piece, plainly lighter than the strip of the others (River, 2026-12-07:
+     the tab in front hardly stood out from the others): the app's raised surface, as a browser's toolbar is */
+  --front: var(--bg-overlay, #252525); }
 .frame { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
 button { all: unset; display: grid; place-items: center; box-sizing: border-box; cursor: default; color: var(--text-dim, #aaa); border-radius: 5px; }
 button:hover:not(:disabled) { background: var(--bg-hover, rgba(128,128,128,.18)); color: var(--text, #eee); }
 button:disabled { opacity: .35; }
 button:focus-visible { outline: 1.5px solid var(--accent, #0a84ff); }
-.tabs { display: flex; align-items: stretch; gap: 2px; padding: 5px 6px 0; min-height: 0; overflow: hidden; }
-.tabs:empty { display: none; }
-.tab { display: flex; align-items: center; gap: 6px; min-width: 60px; max-width: 200px; flex: 0 1 200px; height: 26px; padding: 0 4px 0 9px; border-radius: 6px 6px 0 0; color: var(--text-dim, #aaa); }
-.tab[aria-selected='true'] { background: var(--bg-field, rgba(128,128,128,.16)); color: var(--text, #eee); }
-.tab span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tab .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #0a84ff); animation: pulse 1s ease-in-out infinite; }
-.tab button { flex: none; width: 18px; height: 18px; }
+/* the tabs as a browser's: each its site's icon, its title and its ×; the one in front one piece with the bar under
+   it, the strip behind them darker; a new tab's + right after the last one */
+.tabs { display: flex; align-items: flex-end; padding: 6px 10px 0; min-height: 0; overflow: hidden; background: var(--bg-app, #141414); }
+.tab { position: relative; display: flex; align-items: center; gap: 7px; min-width: 48px; max-width: 220px; flex: 0 1 220px; height: 30px; padding: 0 6px 0 10px; border-radius: 8px 8px 0 0; color: var(--text-faint, #888); }
+.tab:not([aria-selected='true']) .icon { opacity: .75; }
+.tab:hover:not([aria-selected='true']) { background: var(--bg-hover, rgba(128,128,128,.14)); color: var(--text-dim, #aaa); }
+.tab[aria-selected='true'] { z-index: 1; background: var(--front); color: var(--text, #eee); font-weight: 500; }
+/* its feet: the bar's color curving out into the strip at each side */
+.tab[aria-selected='true']::after { content: ''; position: absolute; left: -8px; right: -8px; bottom: 0; height: 8px; pointer-events: none;
+  background: radial-gradient(circle at 0 0, transparent 7.5px, var(--front) 8px) left bottom / 8px 8px no-repeat,
+    radial-gradient(circle at 100% 0, transparent 7.5px, var(--front) 8px) right bottom / 8px 8px no-repeat; }
+/* a line between two tabs, neither in front nor pointed at, and before the + */
+.tab::before, .tabs .new::before { content: ''; position: absolute; top: 8px; bottom: 8px; left: -1px; width: 1px; background: var(--border, rgba(128,128,128,.3)); opacity: 0; }
+.tabs .new::before { top: 6px; bottom: 6px; left: -5px; }
+.tab:not([aria-selected='true']):not(:hover) + .tab:not([aria-selected='true']):not(:hover)::before,
+.tab:not([aria-selected='true']):not(:hover) + .new::before { opacity: 1; }
+.tab .icon { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-faint, #888); }
+.tab .icon img { width: 16px; height: 16px; object-fit: contain; }
+.tab .spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent, #0a84ff) 25%, transparent); border-top-color: var(--accent, #0a84ff); animation: spin .8s linear infinite; }
+.tab .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tab button { flex: none; width: 18px; height: 18px; border-radius: 50%; }
+.tabs .new { position: relative; flex: none; align-self: center; width: 28px; height: 28px; margin: 0 0 1px 8px; border-radius: 50%; }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .25; } }
-.bar { display: flex; align-items: center; gap: 2px; padding: 6px; border-bottom: 1px solid var(--border, rgba(128,128,128,.25)); }
+.bar { display: flex; align-items: center; gap: 2px; padding: 6px; background: var(--front); border-bottom: 1px solid var(--border, rgba(128,128,128,.25)); }
 .bar > button { width: 26px; height: 26px; flex: none; }
 form { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 4px; padding: 0 9px; border-radius: 13px; background: var(--bg-field, rgba(128,128,128,.16)); box-shadow: inset 0 0 0 1px transparent; }
 form:focus-within { background: var(--bg-panel, #1e1e1e); box-shadow: inset 0 0 0 1.5px var(--accent, #0a84ff); }
@@ -97,14 +124,79 @@ input::placeholder { color: var(--text-faint, #888); }
 .agent span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .agent .glow { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #0a84ff); animation: pulse 1.2s ease-in-out infinite; }
 .agent button { flex: none; padding: 2px 10px; background: var(--bg-field, rgba(128,128,128,.16)); color: var(--text, #eee); }
+.star { flex: none; width: 22px; height: 22px; margin-right: -5px; border-radius: 50%; }
+.star[hidden] { display: none; }
+.star[aria-pressed='true'] { color: var(--accent, #0a84ff); }
+/* a new tab's page: where to go, that sites are kept apart, and the pages bookmarked, each a tile with its site's own
+   icon and its name */
+.home { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: max(56px, 15vh) 24px 48px; text-align: center;
+  background: radial-gradient(900px 360px at 50% -140px, color-mix(in srgb, var(--text, #eee) 5%, transparent), transparent 70%); }
+.home h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--text, #eee); overflow-wrap: anywhere; }
+.home .apart { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 0; font-size: 12.5px; color: var(--text-faint, #888); }
+.home .apart svg { flex: none; }
+.marks { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; width: min(100%, 720px); margin-top: 44px; }
+.mark { position: relative; display: grid; justify-items: center; align-content: start; gap: 10px; width: 104px; padding: 16px 6px 12px; box-sizing: border-box; border-radius: 14px; cursor: default; transition: background-color .15s; }
+.mark:hover, .mark:focus-visible { background: var(--bg-hover, rgba(128,128,128,.14)); outline: none; }
+/* every site's icon one rounded square, of one size (River, 2026-12-07: one rounded square for all, else some are large and some small): an icon
+   that is a whole square itself (a touch icon, as a phone's home screen shows) fills it; a mark on nothing (a favicon:
+   Google's G, YouTube's, GitHub's dark cat) sits in the middle of a white one, as on a phone, so a dark mark shows on
+   a dark page too; a site with no icon, the globe on a quiet one */
+.mark .logo { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; overflow: hidden; background: #fff; color: var(--text-faint, #888); }
+.mark .logo::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text, #eee) 9%, transparent); pointer-events: none; }
+.mark .logo img { width: 32px; height: 32px; object-fit: contain; }
+.mark .logo img[data-look] { opacity: 0; }
+.mark .logo[data-fill] img { width: 100%; height: 100%; object-fit: cover; }
+.mark .logo[data-none] { background: var(--bg-field, rgba(128,128,128,.16)); }
+.mark .name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--text-dim, #aaa); }
+.mark:hover .name, .mark:focus-visible .name { color: var(--text, #eee); }
+.mark button { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; opacity: 0; }
+.mark button:hover { background: var(--bg-field, rgba(128,128,128,.16)); }
+.mark:hover button, .mark:focus-within button { opacity: 1; }
+.home .none { display: grid; justify-items: center; gap: 10px; max-width: 340px; margin-top: 44px; padding: 20px 24px; border-radius: 14px; border: 1px dashed var(--border, rgba(128,128,128,.3)); color: var(--text-faint, #888); }
+.home .none p { margin: 0; line-height: 1.5; }
 .downloads { display: flex; gap: 14px; padding: 5px 10px; border-top: 1px solid var(--border, rgba(128,128,128,.25)); color: var(--text-dim, #aaa); overflow: hidden; white-space: nowrap; }
 .downloads:empty { display: none; }
 .downloads button { display: inline; padding: 0 5px; color: var(--accent, #0a84ff); }
 `;
 
+/**
+ * Whether an icon is a whole square itself, as a phone's home screen icon is (a coloured square, its corners maybe
+ * rounded), rather than a mark on nothing: solid near each corner and at each side's middle. Read once per icon.
+ * @param {HTMLImageElement} img
+ */
+const fillsSquare = (img) => {
+  try {
+    const n = 40;
+    const canvas = document.createElement('canvas');
+    canvas.width = n; canvas.height = n;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, n, n);
+    const { data } = ctx.getImageData(0, 0, n, n);
+    /* 10% in from each corner (inside a phone icon's rounding, outside a circle's) and 4% in from each side's middle */
+    const near = Math.round(n * 0.1), side = Math.round(n * 0.04), mid = n / 2, far = (v) => n - 1 - v;
+    const points = [[near, near], [far(near), near], [near, far(near)], [far(near), far(near)], [mid, side], [mid, far(side)], [side, mid], [far(side), mid]];
+    return points.every(([x, y]) => data[(y * n + x) * 4 + 3] >= 230);
+  } catch { return false; }
+};
+/** each icon (its data: address) and whether it fills its square: read once, as the page is drawn again often */
+const fills = new Map();
+
+/** A bookmark's name on its tile: its title's first part (the site's name, before " | ", " - " or ": "), else its host. */
+const shortName = (mark) => {
+  const first = String(mark.title ?? '').split(/\s+[|\-–—·]\s+|:\s+/)[0].trim();
+  if (first) return first;
+  try { return new URL(mark.url).hostname.replace(/^www\./, ''); } catch { return String(mark.url); }
+};
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 /** Chromium's certificate errors (net::ERR_CERT_*) */
 const certError = (code) => typeof code === 'number' && code <= -200 && code >= -219;
+/** The place this page last told the app, and the element that told it (`place`). */
+let placing = { by: null, as: '' };
+/**
+ * How far in from the room's edges what lies over it is looked for: the layout's own handles lie over its sides by a
+ * few pixels (the chat's divider, 9 wide, half over the room), and something opened over the page is larger.
+ */
+const EDGE = 12;
 
 export default class OpenFilmBrowser extends HTMLElement {
   constructor() {
@@ -126,18 +218,21 @@ export default class OpenFilmBrowser extends HTMLElement {
       <button data-do="back" title="${escape(w.back)}" aria-label="${escape(w.back)}">${icon('back', 17)}</button>
       <button data-do="forward" title="${escape(w.forward)}" aria-label="${escape(w.forward)}">${icon('forward', 17)}</button>
       <button data-do="reload"></button>
-      <form><span class="state"></span><input type="text" inputmode="url" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${escape(w.field)}" aria-label="${escape(w.field)}"></form>
-      <button data-do="new" title="${escape(w.newTab)}" aria-label="${escape(w.newTab)}">${icon('plus', 16)}</button>`;
+      <form><span class="state"></span><input type="text" inputmode="url" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${escape(w.field)}" aria-label="${escape(w.field)}"><button type="button" class="star" data-do="bookmark" hidden></button></form>`;
     this.field = root.querySelector('input');
     root.addEventListener('click', this.onClick);
+    /* a bookmark's tile goes there with Enter too */
+    root.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target?.dataset?.do === 'visit') event.target.click(); });
     root.querySelector('form').addEventListener('submit', this.onSubmit);
     this.field.addEventListener('keydown', this.onFieldKey);
     this.field.addEventListener('focus', () => this.field.select());
     this.field.addEventListener('blur', () => this.drawAddress());
     /* Studio's own keys (Space plays, Delete removes) stay out of what is typed here */
     this.addEventListener('keydown', this.keepKeys);
+    /* the app tells a page only of its own project's tabs (src/main.mjs `tell`): a timeline's page, kept in the
+       project's (lib/page-front) with an id of its own, shows the project's tabs as they change too */
     this.stops = [
-      this.native.onState((next) => { if (next.projectId === this.getAttribute('project-id')) this.take(next); }),
+      this.native.onState((next) => this.take(next)),
       this.native.onFocusAddress(() => { this.field.focus(); this.field.select(); }),
     ];
     void this.native.state().then((next) => this.take(next), () => {});
@@ -165,6 +260,9 @@ export default class OpenFilmBrowser extends HTMLElement {
     else if (act === 'select') void this.native.select(id);
     else if (act === 'close') { event.stopPropagation(); void this.native.close(id); }
     else if (act === 'reload') void (this.tab?.loading ? this.native.stop(id) : this.native.reload(id));
+    else if (act === 'bookmark') void this.native.bookmark?.(id, !this.tab?.bookmarked);
+    else if (act === 'visit') { void this.native.go(this.shown.active, button.dataset.url); this.field.blur(); }
+    else if (act === 'unmark') { event.stopPropagation(); void this.native.unbookmark?.(button.dataset.url); }
     else if (act === 'reveal') void globalThis.openfilmNative?.revealPath?.(button.dataset.path);
     else if (act === 'take-over' || act === 'hand-back') void this.native.takeOver?.(id, act === 'take-over');
     else if (act === 'back' || act === 'forward') void this.native[act](id);
@@ -189,8 +287,12 @@ export default class OpenFilmBrowser extends HTMLElement {
   /** The tabs as the app tells them. */
   take(next) {
     if (!next || !Array.isArray(next.tabs)) return;
+    const was = this.shown.active;
     this.shown = next;
     this.draw();
+    /* a new tab in front, one shown here: the keyboard to its address field, as a browser's new tab has it */
+    const tab = this.tab;
+    if (tab && tab.id !== was && tab.address.state === 'none' && !tab.loading && !tab.failed && this.checkVisibility?.({ visibilityProperty: true }) !== false) this.field.focus();
   }
 
   drawAddress() {
@@ -207,11 +309,14 @@ export default class OpenFilmBrowser extends HTMLElement {
     const root = this.shadowRoot;
     const w = this.words;
     const tab = this.tab;
-    root.querySelector('.tabs').innerHTML = this.shown.tabs.length < 2 ? '' : this.shown.tabs.map((t) => `
+    /* the tabs, one alone too: each closes there (a page an agent opened is the person's to close, 2026-12-04); the
+       last one closed leaves the room's start, where an address typed opens another */
+    root.querySelector('.tabs').innerHTML = this.shown.tabs.map((t) => `
       <div class="tab" role="tab" data-do="select" data-tab="${escape(t.id)}" aria-selected="${t.id === this.shown.active}" title="${escape(t.address.text)}">
-        ${t.loading ? '<i class="dot"></i>' : ''}<span>${escape(t.title || t.address.host || w.untitled)}</span>
+        <span class="icon">${t.loading ? '<i class="spin"></i>' : typeof t.icon === 'string' && t.icon.startsWith('data:image/') ? `<img src="${escape(t.icon)}" alt="">` : icon('globe', 14)}</span>
+        <span class="title">${escape(t.title || t.address.host || w.untitled)}</span>
         <button data-do="close" data-tab="${escape(t.id)}" title="${escape(w.close)}" aria-label="${escape(w.close)}">${icon('stop', 11)}</button>
-      </div>`).join('');
+      </div>`).join('') + `<button class="new" data-do="new" title="${escape(w.newTab)}" aria-label="${escape(w.newTab)}">${icon('plus', 16)}</button>`;
     const [back, forward, reload] = root.querySelectorAll('.bar > button');
     back.disabled = !tab?.back;
     forward.disabled = !tab?.forward;
@@ -219,6 +324,13 @@ export default class OpenFilmBrowser extends HTMLElement {
     reload.title = tab?.loading ? w.stop : w.reload;
     reload.setAttribute('aria-label', reload.title);
     reload.innerHTML = icon(tab?.loading ? 'stop' : 'reload', 15);
+    /* ☆ bookmarks the page shown, ★ takes it out */
+    const star = root.querySelector('.star');
+    star.hidden = !tab?.bookmarkable;
+    star.setAttribute('aria-pressed', String(Boolean(tab?.bookmarked)));
+    star.title = tab?.bookmarked ? w.unbookmark : w.bookmark;
+    star.setAttribute('aria-label', star.title);
+    star.innerHTML = tab?.bookmarked ? icon('star', 15).replace('fill="none"', 'fill="currentColor"') : icon('star', 15);
     this.drawAddress();
     /* an agent drives the tab (src/browser-door.mjs), or the person took it over from one */
     root.querySelector('.agent').innerHTML = tab?.held ? `<span>${escape(w.held)}</span><button data-do="hand-back">${escape(w.handBack)}</button>`
@@ -226,14 +338,31 @@ export default class OpenFilmBrowser extends HTMLElement {
 
     /* what the room says while it holds no page: nothing opened yet, a page that did not open, one that stopped */
     const host = escape(tab?.failed ? (() => { try { return new URL(tab.failed.address).hostname; } catch { return tab.failed.address; } })() : '');
-    const note = !tab || (tab.address.state === 'none' && !tab.failed && !tab.loading) ? `<h2>${escape(w.start)}</h2><p>${escape(w.startHint)}</p>`
+    const marks = Array.isArray(this.shown.bookmarks) ? this.shown.bookmarks : [];
+    const home = !tab || (tab.address.state === 'none' && !tab.failed && !tab.loading);
+    /* a new tab's page */
+    const start = `<h1>${escape(w.start)}</h1><p class="apart">${icon('apart', 14)}${escape(w.startHint)}</p>${marks.length ? `<div class="marks">${marks.map((b) => `
+        <div class="mark" role="link" tabindex="0" data-do="visit" data-url="${escape(b.url)}" title="${escape(b.title ? `${b.title}\n${b.url}` : b.url)}">
+          ${typeof b.icon === 'string' && b.icon.startsWith('data:image/')
+            ? `<span class="logo"${fills.get(b.icon) ? ' data-fill' : ''}><img src="${escape(b.icon)}" alt=""${fills.has(b.icon) ? '' : ' data-look'}></span>`
+            : `<span class="logo" data-none>${icon('globe', 26)}</span>`}
+          <span class="name">${escape(shortName(b))}</span>
+          <button data-do="unmark" data-url="${escape(b.url)}" title="${escape(w.remove)}" aria-label="${escape(w.remove)}">${icon('stop', 11)}</button>
+        </div>`).join('')}</div>` : `<div class="none">${icon('star', 18)}<p>${escape(w.noMarks)}</p></div>`}`;
+    const note = home ? ''
       : tab.crashed ? `<h2>${escape(w.crashed)}</h2><button data-do="reload">${escape(w.again)}</button>`
         : !tab.failed ? ''
           : tab.failed.code === 'refused' ? `<h2>${escape(w.refused)}</h2><p>${escape(w.refusedHint)}</p>`
             : certError(tab.failed.code) ? `<h2>${escape(w.cert).replace('{host}', host)}</h2><p>${escape(w.certHint)}</p><code>${escape(tab.failed.text)}</code>`
               : tab.failed.code === -20 ? `<h2>${escape(w.blocked)}</h2><code>${escape(tab.failed.text)}</code>`
                 : `<h2>${escape(w.unreachable).replace('{host}', host)}</h2><code>${escape(tab.failed.text)}</code><button data-do="reload">${escape(w.again)}</button>`;
-    root.querySelector('.room').innerHTML = note ? `<div class="note">${note}</div>` : '';
+    const room = root.querySelector('.room');
+    room.innerHTML = home ? `<div class="home">${start}</div>` : note ? `<div class="note">${note}</div>` : '';
+    /* an icon not seen yet: whether it fills its square, once it is loaded (till then it is not drawn) */
+    for (const img of room.querySelectorAll('.mark img[data-look]')) {
+      const look = () => { const src = img.getAttribute('src'); if (!fills.has(src)) fills.set(src, fillsSquare(img)); img.parentElement.toggleAttribute('data-fill', fills.get(src)); img.removeAttribute('data-look'); };
+      if (img.complete) look(); else { img.addEventListener('load', look, { once: true }); img.addEventListener('error', look, { once: true }); }
+    }
     root.querySelector('.downloads').innerHTML = this.shown.downloads.slice(-3).map((d) => {
       const said = d.state === 'completed' ? `${escape(w.done)}${d.path ? `<button data-do="reveal" data-path="${escape(d.path)}">${escape(w.showFile)}</button>` : ''}`
         : d.state === 'progressing' ? (d.total > 0 ? `${Math.round((100 * d.received) / d.total)}%` : '…') : escape(w.failed);
@@ -241,11 +370,17 @@ export default class OpenFilmBrowser extends HTMLElement {
     }).join('');
   }
 
-  /** Where the web page goes: this room, in the window (null: nowhere). Told only when it changes. */
+  /**
+   * Where the web page goes: this room, in the window (null: nowhere). Told only when it changes. The app keeps one
+   * place for a page (src/main.mjs), and a project's page holds its timelines' pages too (lib/page-front), each with
+   * an element of its own: the one shown says where, and one hidden says "nowhere" only while the place is its own,
+   * so it never takes the page away from the one shown.
+   */
   place(bounds) {
     const as = bounds ? `${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : '';
-    if (as === this.placedAs) return;
     this.placedAs = as;
+    if (bounds ? placing.by === this && placing.as === as : placing.by !== this || placing.as === '') return;
+    placing = { by: this, as };
     void this.native?.place(bounds);
   }
 
@@ -264,17 +399,25 @@ export default class OpenFilmBrowser extends HTMLElement {
   /**
    * Whether something else of the page is in front of the room anywhere. Something large is found on a grid of the
    * room's points; something small (a menu, a list) by looking at what floats over the page: the layers put beside the
-   * page's own tree, and menus, dialogs and lists wherever they are. Each is checked where it meets the room, so one
-   * that lies under the room, or beside it, does not count.
+   * page's own tree, and menus, dialogs and lists wherever they are. Each is checked where it meets the room, and
+   * counts only where it is itself what is in front, and can be seen: one that lies under the room, beside it, or out
+   * of sight (a place the page keeps hidden, as Studio's blocks wait in: studio/blocks.ts) does not count. A strip
+   * along the room's edges (`EDGE`) is not looked at: what lies there is the layout's own (the chat's divider), and
+   * taken for something over the page it kept the page from ever showing (2026-12-04: a user with the chat on the
+   * right saw every site blank).
    */
   covered(r) {
-    const over = (x, y) => {
-      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
-      const top = document.elementFromPoint(x, y);
-      return Boolean(top && top !== this && !this.contains(top));
+    const left = r.left + EDGE, top = r.top + EDGE, right = r.right - EDGE, bottom = r.bottom - EDGE;
+    if (right - left < 2 || bottom - top < 2) return false;
+    /* what is in front at a point, when it is something else of the page that can be seen there */
+    const other = (x, y) => {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+      const front = document.elementFromPoint(x, y);
+      if (!front || front === this || this.contains(front)) return null;
+      return front.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false ? null : front;
     };
     for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
-      if (over(r.left + 4 + ((r.width - 8) * i) / 5, r.top + 4 + ((r.height - 8) * j) / 5)) return true;
+      if (other(left + ((right - left) * i) / 5, top + ((bottom - top) * j) / 5)) return true;
     }
     const floating = [...document.querySelectorAll('[role="menu"], [role="dialog"], [role="listbox"], [role="tooltip"], [popover]')];
     for (const layer of document.body.children) {
@@ -286,9 +429,10 @@ export default class OpenFilmBrowser extends HTMLElement {
     }
     for (const el of floating) {
       const b = el.getBoundingClientRect();
-      const left = Math.max(b.left, r.left), right = Math.min(b.right, r.right), top = Math.max(b.top, r.top), bottom = Math.min(b.bottom, r.bottom);
-      if (right - left < 2 || bottom - top < 2) continue;
-      if (over((left + right) / 2, (top + bottom) / 2) || over(left + 1, top + 1) || over(right - 1, bottom - 1)) return true;
+      const l = Math.max(b.left, left), rt = Math.min(b.right, right), t = Math.max(b.top, top), bt = Math.min(b.bottom, bottom);
+      if (rt - l < 2 || bt - t < 2) continue;
+      const itself = (x, y) => { const front = other(x, y); return Boolean(front && el.contains(front)); };
+      if (itself((l + rt) / 2, (t + bt) / 2) || itself(l + 1, t + 1) || itself(rt - 1, bt - 1)) return true;
     }
     return false;
   }

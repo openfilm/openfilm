@@ -5,8 +5,9 @@
  * (Defender, the search indexer, OneDrive, an editor) fails for a moment with EPERM, EBUSY or EACCES: it is tried
  * again a few times, as graceful-fs does.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
@@ -25,8 +26,69 @@ async function whenFree(/** @type {() => Promise<void>} */ operation) {
   }
 }
 
-/** Rename `from` over `to`, trying again while Windows says the file is busy. */
-export const replaceFile = (/** @type {string} */ from, /** @type {string} */ to) => whenFree(() => rename(from, to));
+/**
+ * Who is told of Studio's own writes (turn-journal.mjs, while an agent's turns run in a project): each file about to
+ * be put in place, with its bytes, so the change the folder's watch then sees is known as Studio's, the person's, and
+ * never taken for an agent's. `follows`: the write finishes someone else's (the film library's merge of an agent's
+ * write with the person's edits), so it is theirs. `session`: the write is made for an agent's request, the
+ * conversation of the app's it is in (`writingFor`), so it is that conversation's turn's. `placed`, once it is in place
+ * (a file no watch follows, a plugin's state in Studio's folder, is looked at then). Every write of Studio's to a
+ * project's files comes through here, and every write of a plugin's server code made with this module (`writeAtomic`
+ * of `openfilm/plugin-server`): in the plugin host (plugin-host-main.mjs) it tells Studio of it before it is put in
+ * place (`wrote` there answers once Studio has it), as Studio's own are (toldWrite, toldPlaced).
+ * @typedef {{ wants: (path: string) => boolean, wrote: (path: string, bytes: Buffer | null, o: { follows: boolean, session?: string }) => void | Promise<void>, placed?: (path: string) => void | Promise<void> }} WritesTold
+ */
+/** @type {WritesTold | null} */
+let writes = null;
+/** @param {WritesTold | null} next */
+export function tellWrites(next) { writes = next; }
+/**
+ * A write a plugin's program is about to put in place, told as Studio's own are (program-studio.mjs `wrote`): whether
+ * it was wanted (a turn runs in its project). @param {string} path @param {Buffer | null} bytes
+ * @param {{ follows: boolean, session?: string }} o
+ */
+export async function toldWrite(path, bytes, o) {
+  if (!writes?.wants(path)) return false;
+  await writes.wrote(path, bytes, o);
+  return true;
+}
+/** A program's write in place (program-studio.mjs `placed`), as Studio's own. @param {string} path */
+export async function toldPlaced(path) { if (writes?.wants(path)) await writes.placed?.(path); }
+
+/**
+ * Whom the writes made while a request is answered are for: an agent's conversation, when the request says it came
+ * from one (server.mjs, `x-openfilm-session`, which `openfilm` sends when an agent of the app's runs it). Carried
+ * through everything the request awaits, so a write deep in a plugin's route is known as that conversation's.
+ * @type {AsyncLocalStorage<{ session: string }>}
+ */
+const writer = new AsyncLocalStorage();
+/** @template T @param {string | null | undefined} session @param {() => T} run @returns {T} */
+export const writingFor = (session, run) => (session ? writer.run({ session }, run) : run());
+/** The conversation the request being answered came from (writingFor), if any. */
+export const writingSession = () => writer.getStore()?.session;
+
+/** @type {Set<(path: string) => void>} */
+const watchers = new Set();
+/**
+ * Each file written through here from now on, by its path, as it is put in place: how `openfilm` tells Studio which
+ * files an action of an agent's wrote (src/actions.mjs), in a process that is not Studio. Returns the stop.
+ * @param {(path: string) => void} each
+ */
+export function noteWrites(each) { watchers.add(each); return () => { watchers.delete(each); }; }
+
+/**
+ * Rename `from` over `to`, trying again while Windows says the file is busy. `follows`: this write finishes someone
+ * else's (see `writes`).
+ * @param {string} from @param {string} to @param {{ follows?: boolean }} [o]
+ */
+export async function replaceFile(from, to, { follows = false } = {}) {
+  const told = writes?.wants(to) ? writes : null;
+  const session = writer.getStore()?.session;
+  if (told) await told.wrote(to, await readFile(from).catch(() => null), { follows, ...(session ? { session } : {}) });
+  await whenFree(() => rename(from, to));
+  for (const each of watchers) each(to);
+  await told?.placed?.(to);
+}
 
 /** Remove a staging file or folder with the same bounded wait as publishing it. */
 export const removeFile = (/** @type {string} */ path, /** @type {import('node:fs').RmOptions} */ options) => whenFree(() => rm(path, options));

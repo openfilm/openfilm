@@ -58,21 +58,93 @@
           "image": [
             {
               "id": "gemini-3.1-flash-image",
-              "name": "Gemini 3.1 Flash Image"
+              "name": "Gemini 3.1 Flash Image",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 14,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ]
+              }
             },
             {
               "id": "gemini-3-pro-image",
-              "name": "Nano Banana Pro"
+              "name": "Nano Banana Pro",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 14,
+                "sizes": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ]
+              }
             },
             {
               "id": "gemini-3.1-flash-lite-image",
-              "name": "Gemini 3.1 Flash-Lite Image"
+              "name": "Gemini 3.1 Flash-Lite Image",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "3:2",
+                  "2:3",
+                  "21:9"
+                ],
+                "refs": 1,
+                "sizes": [
+                  "1k"
+                ]
+              }
             }
           ],
           "video": [
             {
               "id": "gemini-omni-1.2-flash",
-              "name": "Gemini Omni 1.2 Flash"
+              "name": "Gemini Omni 1.2 Flash",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16"
+                ],
+                "seconds": [
+                  3,
+                  15
+                ],
+                "refs": 6,
+                "frames": true,
+                "framedMaxSeconds": 10,
+                "clip": true,
+                "sizes": [
+                  "360p",
+                  "720p",
+                  "1080p",
+                  "4K"
+                ]
+              }
             }
           ],
           "translate": [

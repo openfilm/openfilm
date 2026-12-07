@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
-import { launch, serve } from '../../plugins/film/lib/host.mjs';
+import { FilmPage, launch, serve } from '../../plugins/film/lib/host.mjs';
 import { render } from '../../plugins/film/lib/render.mjs';
 import { signature } from '../../plugins/film/lib/render-resume.mjs';
-import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, hasAlpha, madeCopy, partsOf, seekableCopies, slowSeeking, sweepSeek } from '../../packages/openfilm/src/seekable.mjs';
+import { asIsColors, asIsCopies, copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, guessedColors, hasAlpha, madeCopy, partialCopy, partsOf, playedAsIs, seekableCopies, shownAsIs, slowSeeking, sweepSeek } from '../../packages/openfilm/src/seekable.mjs';
 import { hash } from '../../plugins/film/lib/shared.mjs';
 import { look } from '../../plugins/film/lib/look.mjs';
 
@@ -33,6 +33,8 @@ const clip = (file, gop) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', '
 const soundStreams = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file]).toString().trim();
 /** What a seek folder holds but the notes of its copies' use and of its last sweep (cache-sweep.mjs). */
 const kept = (seek) => readdirSync(seek).filter((f) => !f.endsWith('.used') && f !== '.swept');
+/** A copy a render's browser is given on a Mac to show footage as it is (asIsCopies), beside the copies it is of. */
+const asIsCopy = (/** @type {string} */ name) => /-srgb\.mp4$/.test(name);
 /** A video's frame times, as its packets give them. */
 const times = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]).toString().trim().split('\n').map(Number).sort((a, b) => a - b);
 
@@ -113,7 +115,10 @@ test('a render serves the film\'s slow-seeking videos as their copies', ffmpeg, 
        and needs no copy (direct.mjs) */
     const done = await render([dir], { out: join(dir, 'out.mp4'), workers: 2, silent: true, straight: false, onProgress() {} });
     assert.ok(existsSync(done.out));
-    assert.equal(readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part')).length, 1);
+    const made = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part'));
+    assert.equal(made.filter((f) => !asIsCopy(f)).length, 1);
+    /* on a Mac its browser is given that copy as one it shows as it is */
+    assert.equal(made.filter(asIsCopy).length, process.platform === 'darwin' ? 1 : 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -299,7 +304,7 @@ test('a render shows ProRes footage, which no browser decodes, through its copy'
     const started = Date.now();
     const done = await render([dir, '0-0.5'], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
     assert.ok(Date.now() - started < 60_000, 'no frame waits on a video that never shows');
-    const [made] = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part'));
+    const [made] = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part') && !asIsCopy(f));
     assert.ok(made, 'the footage is drawn through its copy');
     assert.equal(soundStreams(join(dir, '.openfilm/cache/seek', made)), '', 'the copy is the picture only');
     const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.2', '-i', done.out, '-frames:v', '1', '-vf', 'crop=4:4:90:40,format=rgb24', '-f', 'rawvideo', '-']);
@@ -316,7 +321,7 @@ test('footage too big for H.264 that the browser does not decode gets a copy sca
     assert.deepEqual(await copyNeed(join(dir, 'a.mov'), { plays: async () => false }), { why: 'unplayable', fps: 10, w: 4096, h: 2234, alpha: false, scaled: true });
     writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mov', at: 0, time: [0, 1] }] }] }));
     const done = await render([dir, '0-0.5'], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
-    const copy = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4'));
+    const copy = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !asIsCopy(f));
     assert.equal(copy.length, 1);
     const size = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, '.openfilm/cache/seek', copy[0])]).toString().trim();
     assert.equal(size, '4096,2234');
@@ -678,10 +683,12 @@ test('a video clip without --of-lut gets the same copy as ever, named as ever, a
     const file = join(dir, 'slow.mp4');
     clip(file, 120);
     writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'slow.mp4', at: 0, time: [0, 3], style: 'opacity: 0.9' }] }] }));
-    await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
+    /* drawn in the browser: footage read straight from its file or composed by ffmpeg (as this clip's opacity is,
+       compose.mjs) needs no copy */
+    await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, straight: false, onProgress() {} });
     const stat = statSync(file);
     const named = `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}`))}.mp4`;
-    assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')).filter((f) => !f.includes('.part')), [named]);
+    assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')).filter((f) => !f.includes('.part') && !asIsCopy(f)), [named]);
     assert.equal(madeCopy(file, dir), join(dir, '.openfilm/cache/seek', named));
     /* the render said the copy it played is used, and of what; then it swept the folder, where nothing was old */
     assert.deepEqual(JSON.parse(readFileSync(join(dir, '.openfilm/cache/seek', `${named}.used`), 'utf8')), { v: 4, file, size: stat.size, mtimeMs: stat.mtimeMs });
@@ -758,6 +765,397 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
     /* a month after anything here was last used, all of it goes */
     assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 32 * DAY })).files, 3);
     assert.deepEqual(kept(seek), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ── footage shown as it is (a Mac's browser lifts BT.709's middle tones) ── */
+
+/** 1 s at 30 fps, `size` (640×360), in High as footage is (see above), of eight grey steps (Y 16 to 233) side by side,
+    or (`colors`) those over its top two thirds and an orange and a blue (Y 120) under them; its colors said by `tones`
+    (ffmpeg's setparams: its own headers and its container say them) or not at all. As large as footage the Mac's
+    decoder is given: Chromium decodes a smaller video (480×270) on the processor, and shows it as it is. */
+const steps = (/** @type {string} */ file, /** @type {string} */ tones, /** @type {[number, number]} */ [w, h] = [640, 360], colors = false) => {
+  const grey = 'lt(Y,H*2/3)';
+  const chroma = colors ? `cb='if(${grey},128,if(lt(X,W/2),100,170))':cr='if(${grey},128,if(lt(X,W/2),175,100))'` : 'cb=128:cr=128';
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `nullsrc=size=${w}x${h}:rate=30`, '-t', '1',
+    '-vf', `format=yuv420p,geq=lum='if(${colors ? grey : 1},16+31*floor(X*8/W),120)':${chroma}${tones ? `,setparams=${tones}:range=tv` : ''}`,
+    '-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-g', '15', '-bf', '0', file]);
+  return file;
+};
+/** What footage says of its colors: BT.709's, BT.601's (the same curve), nothing (read as BT.709's), sRGB's. */
+const TONES = {
+  bt709: 'color_primaries=bt709:color_trc=bt709:colorspace=bt709',
+  bt601: 'color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m',
+  untagged: '',
+  srgb: 'color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709',
+};
+
+test('on a Mac a render\'s browser is given footage it reads as BT.709 as a copy it shows as it is, which says the colors the file is shown in; footage said to be sRGB, footage whose colors no copy is known to say, VP9, footage with an alpha, and all footage elsewhere it shows as they are', () => {
+  const video = (/** @type {Record<string, any>} */ more) => ({ codec_name: 'h264', pix_fmt: 'yuv420p', width: 1920, height: 1080, color_primaries: 'bt709', color_space: 'bt709', ...more });
+  for (const color_transfer of ['bt709', 'smpte170m', 'bt2020-10', 'bt2020-12']) {
+    assert.equal(shownAsIs(video({ color_transfer }), 'darwin'), true, `read as BT.709: ${color_transfer}`);
+  }
+  for (const color_transfer of ['iec61966-2-1', 'gamma22', 'gamma28', 'linear', 'arib-std-b67', 'smpte2084']) {
+    assert.equal(shownAsIs(video({ color_transfer }), 'darwin'), false, `not: ${color_transfer}`);
+  }
+  /* a video that says all its colors: its copy says its own, which the browser follows at any size */
+  assert.deepEqual(asIsColors(video({ color_primaries: 'bt470bg', color_transfer: 'smpte170m', color_space: 'smpte170m', width: 854, height: 480 })),
+    { primaries: 'bt470bg', matrix: 'smpte170m' });
+  /* one that says none: those the decoder the Mac's browser gives it to takes it to have, which a copy that said a
+     transfer alone would not be shown in (BT.601's below 720 high) */
+  const none = (/** @type {number} */ width, /** @type {number} */ height, /** @type {Record<string, any>} */ more = {}) =>
+    video({ width, height, color_primaries: undefined, color_transfer: 'unknown', color_space: undefined, ...more });
+  const SD = { primaries: 'smpte170m', matrix: 'smpte170m' }, HD = { primaries: 'bt709', matrix: 'bt709' };
+  /* H.264 on the chip: BT.601's up to 704×576, PAL's primaries at 704×576 itself, BT.709's past it at any height */
+  for (const [w, h] of [[1280, 720], [1920, 1080], [3840, 2160], [1080, 1920], [540, 960], [720, 480], [854, 480], [960, 540], [1024, 576],
+    [720, 576], [1280, 536], [1280, 360], [360, 640], [404, 718], [718, 718], [640, 578]]) {
+    assert.deepEqual(asIsColors(none(w, h)), HD, `${w}×${h}`);
+    assert.equal(shownAsIs(none(w, h), 'darwin'), true, `${w}×${h}`);
+  }
+  for (const [w, h] of [[640, 360], [704, 432], [640, 480], [704, 480], [640, 576], [352, 576], [702, 576], [320, 180]]) {
+    assert.deepEqual(asIsColors(none(w, h)), SD, `${w}×${h}`);
+  }
+  assert.deepEqual(asIsColors(none(704, 576)), { primaries: 'bt470bg', matrix: 'smpte170m' });
+  /* H.264 on the processor (below 360 high, interlaced, more than 8 bits 4:2:0), HEVC, VP8: Chromium's, by its height */
+  assert.deepEqual(guessedColors(none(1280, 352), 'darwin'), SD, 'below 360 high');
+  for (const more of [{ field_order: 'tt' }, { pix_fmt: 'yuv420p10le' }, { pix_fmt: 'yuv422p' }, { codec_name: 'hevc' }, { codec_name: 'vp8' }]) {
+    assert.deepEqual(guessedColors(none(854, 480, more), 'darwin'), SD, JSON.stringify(more));
+    assert.deepEqual(guessedColors(none(1280, 720, more), 'darwin'), HD, JSON.stringify(more));
+  }
+  /* AV1 and VP9: BT.709's at any size */
+  for (const codec_name of ['av1', 'vp9']) for (const [w, h] of [[320, 180], [640, 360], [854, 480]]) assert.deepEqual(guessedColors(none(w, h, { codec_name }), 'darwin'), HD);
+  /* elsewhere, Chromium's */
+  assert.deepEqual(guessedColors(none(854, 480), 'linux'), SD);
+  assert.deepEqual(guessedColors(none(640, 360, { codec_name: 'av1' }), 'win32'), SD);
+  /* one that says some (a matrix alone, as ffmpeg's scale filter writes it): shown by its size, its copy otherwise again */
+  for (const some of [{ color_primaries: undefined, color_transfer: undefined }, { color_transfer: undefined }, { color_primaries: undefined, color_space: undefined, color_transfer: 'bt709' }]) {
+    assert.equal(shownAsIs(video(some), 'darwin'), false, JSON.stringify(some));
+  }
+  assert.equal(shownAsIs(video({ codec_name: 'hevc', pix_fmt: 'yuv420p10le', color_transfer: 'bt709' }), 'darwin'), true);
+  assert.equal(shownAsIs(video({ codec_name: 'prores', pix_fmt: 'yuv422p10le', color_transfer: 'bt709' }), 'darwin'), true, 'shown through its copy, which it reads so');
+  assert.equal(shownAsIs(video({ codec_name: 'vp9', color_transfer: 'bt709' }), 'darwin'), false, 'a VP9 says its tones in its container alone: no copy can say others');
+  assert.equal(shownAsIs(video({ codec_name: 'prores', pix_fmt: 'yuva444p10le', color_transfer: 'bt709' }), 'darwin'), false, 'an alpha: its copy is a VP9');
+  assert.equal(shownAsIs(video({ codec_name: 'hevc', view_ids_available: '0,1', color_transfer: 'bt709' }), 'darwin'), false, 'Apple\'s HEVC with an alpha');
+  for (const platform of ['linux', 'win32']) assert.equal(shownAsIs(video({ color_transfer: 'bt709' }), platform), false, platform);
+  assert.equal(shownAsIs(null, 'darwin'), false, 'no picture');
+});
+
+test('a copy shown as it is has its file\'s packets at their times, says sRGB\'s transfer and the colors its file is shown in, in its stream\'s own headers and its container, and is found again; footage said to be sRGB needs none, and footage whose colors no copy is known to say gets none', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-as-is-'));
+  try {
+    const bt709 = steps(join(dir, 'bt709.mp4'), TONES.bt709), srgb = steps(join(dir, 'srgb.mp4'), TONES.srgb);
+    const untagged = steps(join(dir, 'untagged.mp4'), TONES.untagged), between = steps(join(dir, 'between.mp4'), TONES.untagged, [854, 480]);
+    const pal = steps(join(dir, 'pal.mp4'), TONES.untagged, [704, 576]), some = steps(join(dir, 'some.mp4'), 'colorspace=bt709', [854, 480]);
+    if (process.platform !== 'darwin') {
+      assert.equal((await asIsCopies([bt709, srgb, untagged], dir)).size, 0, 'elsewhere a browser shows footage as it is');
+      return;
+    }
+    assert.deepEqual(await playedAsIs(bt709), { primaries: 'bt709', matrix: 'bt709' });
+    assert.deepEqual(await playedAsIs(untagged), { primaries: 'smpte170m', matrix: 'smpte170m' }, 'nothing said, 640×360: BT.601\'s, as the Mac takes it');
+    assert.equal(await playedAsIs(srgb), null, 'shown as it is already');
+    assert.deepEqual(await playedAsIs(between), { primaries: 'bt709', matrix: 'bt709' }, 'nothing said, 854×480: BT.709\'s, as the Mac\'s decoder takes it');
+    assert.deepEqual(await playedAsIs(pal), { primaries: 'bt470bg', matrix: 'smpte170m' }, 'nothing said, 704×576: BT.601\'s in PAL\'s primaries');
+    assert.equal(await playedAsIs(some), null, 'a matrix said alone: no copy is known to be shown in its colors');
+    const copies = await asIsCopies([bt709, srgb, untagged, between, pal, some], dir);
+    assert.deepEqual([...copies.keys()].sort(), [bt709, untagged, between, pal].sort());
+    const pictures = (/** @type {string} */ file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v:0', '-f', 'framemd5', '-']).toString()
+      .split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(',').pop()?.trim());
+    /** A video's colors as its container says them: its pixel format, matrix, transfer and primaries. */
+    const colorsOf = (/** @type {string} */ file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_space,color_transfer,color_primaries', '-of', 'csv=p=0', file]).toString().trim();
+    for (const [file, primaries, matrix, codes] of /** @type {[string, string, string, [number, number]][]} */ ([[bt709, 'bt709', 'bt709', [1, 1]],
+      [untagged, 'smpte170m', 'smpte170m', [6, 6]], [between, 'bt709', 'bt709', [1, 1]], [pal, 'bt470bg', 'smpte170m', [5, 6]]])) {
+      const copy = /** @type {string} */ (copies.get(file));
+      assert.match(copy, /[\\/]\.openfilm[\\/]cache[\\/]seek[\\/][0-9a-f]{12}-srgb\.mp4$/);
+      /* in the stream's own headers, which the Mac's decoder reads, and in its container */
+      const headers = spawnSync('ffmpeg', ['-hide_banner', '-i', copy, '-map', '0:v:0', '-c', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+      for (const [key, want] of /** @type {[string, number][]} */ ([['transfer_characteristics', 13], ['colour_primaries', codes[0]], ['matrix_coefficients', codes[1]]])) {
+        const said = [...headers.matchAll(new RegExp(`${key}\\s+[01]+ = (\\d+)`, 'g'))].map((m) => Number(m[1]));
+        assert.ok(said.length > 0 && said.every((v) => v === want), `${file}: ${key} ${want} in its headers: ${said}`);
+      }
+      assert.equal(colorsOf(copy), `yuv420p,${matrix},iec61966-2-1,${primaries}`);
+      /* the same packets at the same times: the same pictures */
+      assert.deepEqual(times(copy), times(file));
+      assert.deepEqual(pictures(copy), pictures(file));
+    }
+    const copy = /** @type {string} */ (copies.get(bt709));
+    /* found again, not made again; said to be used and what it is a copy of, as the copies are (cache-sweep.mjs) */
+    const made = statSync(copy).mtimeMs;
+    assert.equal((await asIsCopies([bt709], dir)).get(bt709), copy);
+    assert.equal(statSync(copy).mtimeMs, made);
+    const stat = statSync(bt709);
+    assert.deepEqual(JSON.parse(readFileSync(`${copy}.used`, 'utf8')), { v: 4, file: bt709, size: stat.size, mtimeMs: stat.mtimeMs, asIs: 2 });
+    /* a video the browser is given as its copy (one that seeks fast): that copy is what is shown as it is */
+    const slow = join(dir, 'slow.mp4');
+    clip(slow, 120);
+    const seekCopy = /** @type {string} */ ((await seekableCopies([slow], dir)).get(slow));
+    const ofCopy = await asIsCopies([slow], dir, { copies: new Map([[slow, seekCopy]]) });
+    assert.deepEqual([...ofCopy.keys()], [seekCopy]);
+    assert.deepEqual(times(/** @type {string} */ (ofCopy.get(seekCopy))), times(seekCopy));
+    /* in the colors the file is shown in, not those its copy would be guessed to have: the copy of an HEVC that says no
+       colors is an H.264 that says none either, which a Mac's decoder takes for BT.709's at 854×480, the HEVC for BT.601's */
+    const hevc = join(dir, 'hevc.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=854x480:rate=30', '-t', '4', '-c:v', 'libx265', '-x265-params',
+      'keyint=120:min-keyint=120:scenecut=0:log-level=error', '-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', hevc]);
+    const hevcCopy = /** @type {string} */ ((await seekableCopies([hevc], dir)).get(hevc));
+    assert.equal(colorsOf(hevcCopy), 'yuv420p,unknown,unknown,unknown', 'its copy says no colors either');
+    const ofHevc = /** @type {string} */ ((await asIsCopies([hevc], dir, { copies: new Map([[hevc, hevcCopy]]) })).get(hevcCopy));
+    assert.equal(colorsOf(ofHevc), 'yuv420p,smpte170m,iec61966-2-1,smpte170m');
+    /* each kept while in use, swept a month after its last use */
+    assert.deepEqual(await sweepSeek(dir, { force: true }), { files: 0, bytes: 0 });
+    assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 32 * DAY })).files, 8);
+    assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('footage renders with its file\'s tones and colors, drawn by the browser, composed by ffmpeg or read straight, and the render looks as Studio\'s preview shows the footage', {
+  ...ffmpeg, timeout: 300_000, skip: ffmpeg.skip || (process.platform !== 'darwin' && 'a Mac\'s browser alone lifts footage\'s middle tones'),
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-as-is-render-'));
+  /** each one's name, what it says of its colors, and its size: one that says nothing as it is in SD, between SD and
+      HD and in HD, which the Mac's decoder takes to be BT.601, BT.709 and BT.709 (seekable.mjs guessedColors) */
+  const clips = /** @type {[string, string, [number, number]][]} */ ([['bt709', TONES.bt709, [640, 360]], ['bt601', TONES.bt601, [640, 360]],
+    ['untagged', TONES.untagged, [640, 360]], ['untagged-hd', TONES.untagged, [1280, 720]], ['untagged-854', TONES.untagged, [854, 480]],
+    ['srgb', TONES.srgb, [640, 360]]]);
+  /** those the browser shows in BT.709's primaries: ffmpeg reads them straight in color too */
+  const inBt709 = clips.filter(([name]) => name !== 'bt601' && name !== 'untagged');
+  /* near lossless, in High and said to be BT.709 as a render's MP4 is: a browser plays it */
+  const quiet = { workers: 1, silent: true, fps: 30, onProgress() {}, format: {
+    video: ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
+    pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' } };
+  /** A film of the clips (`list`) one after another, each the whole picture: in grey, or with colors under the grey. */
+  const film = (/** @type {string} */ name, /** @type {boolean} */ colors, list = clips) => {
+    const folder = join(dir, name);
+    mkdirSync(folder);
+    for (const [clip, tones, size] of list) steps(join(folder, `${clip}.mp4`), tones, size, colors);
+    writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: list.map(([clip], i) => ({ id: clip, src: `${clip}.mp4`, at: i * 0.5, time: [0, 0.5] })) }] }));
+    return folder;
+  };
+  try {
+    const grey = film('grey', false), colored = film('colored', true), colored709 = film('colored-709', true, inBt709);
+    const drawn = await render([grey], { ...quiet, straight: false, out: join(grey, 'drawn.mp4') });
+    assert.equal(kept(join(grey, '.openfilm/cache/seek')).filter(asIsCopy).length, clips.length - 1, 'a copy shown as it is of each file but the one said to be sRGB');
+    const composed = await render([grey], { ...quiet, out: join(grey, 'composed.mp4') });
+    const read = await render([grey], { ...quiet, compose: false, out: join(grey, 'read.mp4') });
+    const frames = clips.length * 15;
+    assert.ok(composed.composed === frames && read.straight === frames, `composed: ${composed.composed}, read straight: ${read.straight}`);
+    /* in color, drawn and composed; read straight, those the browser shows in BT.709's primaries alone (ffmpeg reads
+       straight none of a file the browser shows in SMPTE C's, which it does not turn) */
+    const drawnColors = await render([colored], { ...quiet, straight: false, out: join(colored, 'drawn.mp4') });
+    const composedColors = await render([colored], { ...quiet, out: join(colored, 'composed.mp4') });
+    assert.equal(composedColors.composed, frames, `composed in color: ${composedColors.composed}`);
+    const readColors = await render([colored709], { ...quiet, compose: false, out: join(colored709, 'read.mp4') });
+    assert.equal(readColors.straight, inBt709.length * 15, `read straight in color: ${readColors.straight}`);
+    /* the tones (Y, as coded) at the steps' middles of a frame at `t` of a w×h video. The tones alone: a frame the
+       browser draws is taken as a JPEG (render.mjs), which moves a grey's color a code or two (its red, two or three) */
+    const tonesAt = (/** @type {string} */ file, /** @type {number} */ t, /** @type {[number, number]} */ [w, h]) => {
+      const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { maxBuffer: 1 << 26 });
+      return Array.from({ length: 8 }, (_, s) => raw[Math.floor(h / 3) * w + Math.floor((s + 0.5) * w / 8)]);
+    };
+    const apart = (/** @type {number[]} */ a, /** @type {number[]} */ b) => Math.max(...a.map((v, s) => Math.abs(v - b[s])));
+    for (const [list, renders] of /** @type {const} */ ([[clips, [['drawn', drawn.out], ['composed', composed.out], ['read straight', read.out], ['drawn in color', drawnColors.out], ['composed in color', composedColors.out]]],
+      [inBt709, [['read straight in color', readColors.out]]]])) {
+      for (const [i, [name, , size]] of list.entries()) {
+        const own = tonesAt(join(grey, `${name}.mp4`), 0.25, size);
+        for (const [how, out] of renders) {
+          const got = tonesAt(out, i * 0.5 + 0.25, [640, 360]);
+          assert.ok(apart(got, own) <= 1, `${name}, ${how}: ${got}, where its file has ${own}`);
+        }
+      }
+    }
+    /* each as a page in the render's browser shows it, as Studio's preview does: the footage the browser lifts, and the
+       render (said to be BT.709) lifted alike. Footage said to be sRGB it shows as it is, and the render lifted, as
+       it shows the film's own pictures */
+    const browser = await launch();
+    let pages = 0;
+    try {
+      const shown = async (/** @type {string} */ folder, /** @type {string} */ file, /** @type {number[]} */ at) => {
+        const site = await serve(folder);
+        const entry = `shown-${++pages}.html`;
+        writeFileSync(join(folder, entry), `<!doctype html><body style="margin:0;background:#000"><video id="v" src="${file}" muted preload="auto" style="display:block;width:640px;height:360px"></video><script>`
+          + 'const v = document.getElementById("v"); window.film = { duration: 3, width: 640, height: 360, ready: new Promise((r) => (v.readyState >= 2 ? r() : v.addEventListener("loadeddata", r, { once: true }))),'
+          + ' frame(t) { v.currentTime = t; } };</script>');
+        const page = await FilmPage.open(browser, site.url, entry, { scale: 1 });
+        try {
+          const all = [];
+          for (const t of at) {
+            await page.seek(t);
+            const raw = execFileSync('ffmpeg', ['-v', 'error', '-f', 'png_pipe', '-i', 'pipe:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { input: await page.capture({ format: 'png' }) });
+            const rgb = (/** @type {number} */ x, /** @type {number} */ y) => [...raw.subarray((y * 640 + x) * 3, (y * 640 + x) * 3 + 3)];
+            all.push({
+              /* the tone as shown (its luma, BT.709's weights) at the grey steps' middles */
+              tones: Array.from({ length: 8 }, (_, s) => { const [r, g, b] = rgb(40 + 80 * s, 120); return Math.round((0.2126 * r + 0.7152 * g + 0.0722 * b) * 10) / 10; }),
+              /* the orange and the blue, red, green and blue */
+              colors: [...rgb(160, 300), ...rgb(480, 300)],
+            });
+          }
+          return all;
+        } finally {
+          await page.close();
+          await site.close();
+        }
+      };
+      for (const [folder, list, renders] of /** @type {const} */ ([[grey, clips, [['drawn', drawn.out], ['composed', composed.out], ['read straight', read.out]]],
+        [colored, clips, [['drawn', drawnColors.out], ['composed', composedColors.out]]], [colored709, inBt709, [['read straight', readColors.out]]]])) {
+        /* the footage the browser lifts, each in its place in the film (the one said to be sRGB is its last) */
+        const lifted = list.map(([name]) => name).filter((name) => name !== 'srgb');
+        const at = lifted.map((_, k) => k * 0.5 + 0.25);
+        const own = [];
+        for (const name of lifted) own.push((await shown(folder, `${name}.mp4`, [0.25]))[0]);
+        for (const [how, out] of renders) {
+          const inRender = await shown(folder, relative(folder, out), at);
+          for (const [k, name] of lifted.entries()) {
+            /* within two: the code the JPEG took off a drawn frame's tones is about one and a half once lifted (the
+               lift itself was eleven) */
+            assert.ok(apart(inRender[k].tones, own[k].tones) <= 2, `${name}, ${how}, as shown: ${inRender[k].tones}, where its file is shown ${own[k].tones}`);
+            /* the colors as the file is shown, in its primaries and by its matrix: BT.601's for BT.709's would move
+               the orange's red by about ten */
+            if (folder !== grey) {
+              assert.ok(apart(inRender[k].colors, own[k].colors) <= 3, `${name}, ${how}, in color: ${inRender[k].colors}, where its file is shown ${own[k].colors}`);
+            }
+          }
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a long video the film plays parts of is shown as it is from a copy of those parts alone: the file\'s packets at their times, as big as the file and next to nothing on disk, the film\'s alone; one copied whole before is used; one with a copy of some parts to seek in gets none of its own; one that would leave its disk nearly full is not made, and why is said', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-as-is-long-'));
+  try {
+    const file = join(dir, 'long.mp4');
+    /* eleven minutes (too long to copy whole) with its sound, B-frames among its pictures, a key frame every 5 s */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64x36:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '660',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-bf', '2', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
+    const played = new Map([[file, /** @type {[number, number][]} */ ([[100, 102], [400.05, 401.5]])]]);
+    if (process.platform !== 'darwin') {
+      assert.equal((await asIsCopies([file], dir, { played })).size, 0, 'elsewhere a browser shows footage as it is');
+      return;
+    }
+    const copy = /** @type {string} */ ((await asIsCopies([file], dir, { played })).get(file));
+    assert.match(copy, /[\\/]\.openfilm[\\/]cache[\\/]seek[\\/][0-9a-f]{12}-p[0-9a-f]{8}-srgb\.mp4$/);
+    assert.ok(partialCopy(copy), 'given to the film alone');
+    /* the file's packets at their times, in their order: all of the parts', and the file's first and last moments */
+    const packets = (/** @type {string} */ f) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0', f])
+      .toString().trim().split('\n').map((line) => line.split(',').map((t) => Math.round(Number(t) * 1e4)).join(','));
+    const all = new Set(packets(file));
+    const its = packets(copy);
+    assert.ok(its.every((p) => all.has(p)), 'each packet one of the file\'s, at its times');
+    const inParts = (/** @type {number[]} */ ts) => ts.filter((t) => (t >= 99 && t < 103) || (t >= 399.05 && t < 402.5));
+    assert.deepEqual(inParts(times(copy)), inParts(times(file)), 'the parts\' frames where they are in the file');
+    assert.equal(times(copy)[0], times(file)[0], 'its first frame the file\'s');
+    assert.equal(times(copy).at(-1), times(file).at(-1), 'its last frame the file\'s: as long as the file');
+    assert.ok(its.length < all.size / 10, `its parts alone: ${its.length} of ${all.size} frames`);
+    assert.equal(soundStreams(copy), '', 'its picture alone');
+    const headers = spawnSync('ffmpeg', ['-hide_banner', '-i', copy, '-map', '0:v:0', '-c', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+    const transfers = [...headers.matchAll(/transfer_characteristics\s+[01]+ = (\d+)/g)].map((m) => Number(m[1]));
+    assert.ok(transfers.length > 0 && transfers.every((v) => v === 13), `sRGB's transfer in its headers: ${transfers}`);
+    /* as big as the file (a browser reads a video ahead by its size over its length), and next to nothing on disk */
+    assert.equal(statSync(copy).size, statSync(file).size);
+    assert.ok(statSync(copy).blocks * 512 < statSync(file).size / 4, `${statSync(copy).blocks * 512} bytes on disk, of ${statSync(file).size}`);
+    /* found again, not made again; said to be of some parts: swept a day after its last use */
+    const made = statSync(copy).mtimeMs;
+    assert.equal((await asIsCopies([file], dir, { played })).get(file), copy);
+    assert.equal(statSync(copy).mtimeMs, made);
+    const stat = statSync(file);
+    assert.deepEqual(JSON.parse(readFileSync(`${copy}.used`, 'utf8')), { v: 4, file, size: stat.size, mtimeMs: stat.mtimeMs, asIs: 2, partial: true });
+    /* the file seeks slowly: given its copy of those parts to seek in, the film is shown that copy as it is, and the
+       file, which the film's other pages alone are given, gets no copy */
+    const seekCopy = /** @type {string} */ ((await seekableCopies([file], dir, { played })).get(file));
+    assert.ok(partialCopy(seekCopy));
+    assert.deepEqual([...(await asIsCopies([file], dir, { copies: new Map([[file, seekCopy]]), played })).keys()], [seekCopy]);
+    /* one that would leave its disk nearly full: not made, and why is said */
+    /** @type {[string, string | undefined][]} */
+    const failed = [];
+    const other = new Map([[file, /** @type {[number, number][]} */ ([[200, 201]])]]);
+    assert.equal((await asIsCopies([file], dir, { played: other, room: () => 0, failed: (f, why) => failed.push([f, why]) })).size, 0);
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0][0], file);
+    assert.match(String(failed[0][1]), /^it would take \d+ MB of the 0 MB free on the disk the project is on$/);
+    /* without the parts the film plays (no film, or a clip that plays all of it): a copy of all of it, used from then
+       on, by every page */
+    const whole = /** @type {string} */ ((await asIsCopies([file], dir)).get(file));
+    assert.match(whole, /[\\/][0-9a-f]{12}-srgb\.mp4$/);
+    assert.equal((await asIsCopies([file], dir, { played: other })).get(file), whole);
+    /* a day on, the copy of some parts is gone; the whole one is kept a month */
+    await sweepSeek(dir, { force: true, now: Date.now() + 2 * DAY });
+    const left = kept(join(dir, '.openfilm/cache/seek'));
+    assert.ok(!left.includes(basename(copy)) && left.includes(basename(whole)), left.join(', '));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a render of a film that plays parts of a long video shows them as they are from a copy of those parts, as from a copy of all of it; a page in the film that plays the video is given the file, lifted, and that is said', {
+  ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || (process.platform !== 'darwin' && 'a Mac\'s browser alone lifts footage\'s middle tones'),
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-as-is-long-render-'));
+  try {
+    /* in High with B-frames and its sound, as footage is; 640×360, which a Mac's browser decodes on its chip, and lifts;
+       its top third a middle grey, which it lifts most */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=1000/33', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '620',
+      '-vf', 'drawbox=x=0:y=0:w=iw:h=ih/3:color=0x808080:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'high', '-bf', '2', '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-pix_fmt', 'yuv420p',
+      '-video_track_timescale', '30000', '-c:a', 'aac', join(dir, 'long.mp4')]);
+    /* a page in the film that plays the same file at its own times, none of them in the film's parts */
+    writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#000"><video id="v" src="long.mp4" muted preload="auto" style="display:block;width:160px;height:90px"></video><script>'
+      + 'const v = document.getElementById("v"); window.film = { duration: 4, width: 160, height: 90, ready: new Promise((r) => (v.readyState >= 2 ? r() : v.addEventListener("loadeddata", r, { once: true }))),'
+      + ' frame(t) { v.currentTime = 200 + t; } };</script>');
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'p', src: 'page.html', at: 0, time: [0, 3.4], box: { x: 160, y: 90, w: 160, h: 90 } }] },
+      { clips: [{ id: 'a', src: 'long.mp4', at: 0, time: [300.2, 302.2] }, { id: 'b', src: 'long.mp4', at: 2, time: [500.5, 502.5], speed: 1.4 }] },
+    ] }));
+    const frames = (/** @type {string} */ out) => execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 28 });
+    /* drawn by the browser alone, lossless: the copies are what is compared */
+    const quiet = { workers: 1, silent: true, straight: false, compose: false, seekable: false, fps: 30, onProgress() {},
+      format: { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'format=yuv420p' } };
+    /** @type {string[]} */
+    const said = [];
+    const error = console.error;
+    console.error = (/** @type {unknown[]} */ ...words) => { said.push(words.join(' ')); };
+    let parts;
+    try {
+      parts = frames((await render([dir], { ...quiet, out: join(dir, 'parts.mp4') })).out);
+    } finally {
+      console.error = error;
+    }
+    const seek = join(dir, '.openfilm/cache/seek');
+    assert.deepEqual(kept(seek).filter(asIsCopy).map((f) => /^[0-9a-f]{12}-p[0-9a-f]{8}-srgb\.mp4$/.test(f)), [true], 'a copy of the parts the film plays, none of all of it');
+    assert.equal(said.filter((line) => line.includes('a page in the film plays it with its middle tones lifted')).length, 1, said.join('\n'));
+    /* a copy of all of it, made before: the film and its page are given it */
+    await asIsCopies([join(dir, 'long.mp4')], dir);
+    const whole = frames((await render([dir], { ...quiet, out: join(dir, 'whole.mp4') })).out);
+    const size = 320 * 180, count = parts.length / size;
+    assert.equal(whole.length, parts.length);
+    /** How far apart frame `f` of the first and `g` of the second are, on average, where `where` is true. */
+    const apart = (/** @type {Buffer} */ a, /** @type {Buffer} */ b, /** @type {number} */ f, /** @type {number} */ g, /** @type {(x: number, y: number) => boolean} */ where, signed = false) => {
+      let sum = 0, n = 0;
+      for (let i = 0; i < size; i++) {
+        if (!where(i % 320, Math.floor(i / 320))) continue;
+        const d = a[f * size + i] - b[g * size + i];
+        sum += signed ? d : Math.abs(d);
+        n++;
+      }
+      return sum / n;
+    };
+    /* the film's clips, outside the page's box: the same frames in the same tones */
+    const film = (/** @type {number} */ x, /** @type {number} */ y) => x < 158 || y < 88;
+    for (let f = 0; f < count; f++) {
+      const own = apart(parts, whole, f, f, film);
+      assert.ok(own < 2, `frame ${f}: ${own.toFixed(2)} levels apart`);
+      for (const g of [f - 1, f + 1]) if (g >= 0 && g < count && apart(parts, whole, f, g, film) > 0) assert.ok(apart(parts, whole, f, g, film) > own, `frame ${f} is nearer frame ${g}`);
+    }
+    /* the page's box, its grey (inside its edges): the file lifted, lighter than the copy shown as it is */
+    const page = (/** @type {number} */ x, /** @type {number} */ y) => x >= 162 && y >= 92 && x < 318 && y < 118;
+    let lift = 0;
+    for (let f = 0; f < count; f++) lift += apart(parts, whole, f, f, page, true) / count;
+    assert.ok(lift > 5, `the page's video lifted by ${lift.toFixed(1)} levels`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

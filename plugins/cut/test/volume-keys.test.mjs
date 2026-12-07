@@ -11,7 +11,7 @@ import { startStudio } from 'openfilm/server';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-test('a sound\'s volume over its time on the timeline: ⌘-click on its line adds a point, a point dragged down lowers it, ⌫ takes a picked one away, Undo brings it back; the inspector\'s stopwatch takes them all and keeps the level at the playhead', { timeout: 120_000, skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+test('a sound\'s volume over its time on the timeline: ⌘-click on its line adds a point, a point dragged down lowers it, ⌫ takes a picked one away, Undo brings it back; its menu gives the stretch after it a curve and copies it; in the inspector ◆ on a point takes it away, and the last one\'s level stays the clip\'s own', { timeout: 120_000, skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-volume-keys-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -58,12 +58,18 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     assert.equal(v1, 0.5, 'at the level the line had');
     assert.equal((await clipOf()).volume, undefined, 'its volume back to as is: the point has it');
 
-    /* the line through its points, always drawn; another point with ⌘ further on */
+    /* the line through its points, drawn on the hovered clip (or while a point is picked: the new one is) alone;
+       another point with ⌘ further on */
     await until(async () => (await sound.locator('[data-volume-keys]').count()) === 1, 'the points are drawn');
+    await page.keyboard.press('Escape');
+    await until(async () => (await sound.locator('[data-volume-key-picked]').count()) === 0, 'Esc lets the new point go');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height + 60);
+    await until(async () => (await sound.locator('[data-volume-keys]').count()) === 0, 'the pointer off the clip, nothing picked: its points are not drawn');
     await hover();
+    await until(async () => (await sound.locator('[data-volume-keys]').count()) === 1, 'hovered again: drawn');
     const keysLine = sound.locator('path[data-volume-line]');
     await until(async () => (await keysLine.count()) === 1, 'its line takes the hand');
-    const y = (await sound.locator('[data-volume-key="0"] circle').first().boundingBox());
+    const y = (await sound.locator('[data-volume-key="0"] circle').boundingBox());
     const pointY = y.y + y.height / 2;
     await page.keyboard.down('Meta');
     await page.mouse.click(xAt(0.75), pointY);
@@ -74,7 +80,7 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
 
     /* the second dragged down: quieter, at the same time */
     await hover();
-    const second = sound.locator('[data-volume-key="1"] circle').nth(1);
+    const second = sound.locator('[data-volume-key="1"] circle');
     const at = await second.boundingBox();
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await page.mouse.down();
@@ -90,7 +96,7 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
 
     /* the first picked; ⌫ takes it away, not the clip */
     await hover();
-    const first = sound.locator('[data-volume-key="0"] circle').nth(1);
+    const first = sound.locator('[data-volume-key="0"] circle');
     await first.click();
     await until(async () => (await sound.locator('[data-volume-key-picked]').count()) === 1, 'the point is picked');
     await page.keyboard.press('Backspace');
@@ -99,15 +105,72 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     await page.locator('button[aria-label^="Undo"]').click();
     await until(async () => (await keysOf())?.length === 2, 'Undo brings it back');
 
-    /* the inspector: Volume at the playhead with its stopwatch lit; clicked off, no points, the level heard there kept */
+    /* a point's menu, as a keyframe's: the curve after it (Ease in, Ease out, Ease in and out, Linear, the one it has
+       ticked), then Copy and Delete */
+    const menu = () => page.evaluate(() => {
+      const el = document.querySelector('[role="menu"]');
+      return el ? [...el.children].map((row) => (row.getAttribute('role') === 'menuitem' ? `${row.id.replace(/^ctxmenu-/, '')}|${row.querySelector('svg.lucide-check') ? '✓' : ''}${row.textContent}` : '-')) : null;
+    });
+    const openMenu = async (i) => {
+      await hover();
+      await sound.locator(`[data-volume-key="${i}"] circle`).click({ button: 'right' });
+      await until(async () => (await menu()) != null, 'the point\'s menu opens');
+      return menu();
+    };
+    const rows = await openMenu(0);
+    assert.deepEqual(rows.map((r) => r.replace(/[⌘⌫⌦⇧⌃⌥]|Ctrl\+?|Del(ete)?$|Backspace$/g, '').replace(/C$/, '')), [
+      'volume-key-ease-ease-in|Ease in', 'volume-key-ease-ease-out|Ease out', 'volume-key-ease-ease-in-out|Ease in and out',
+      'volume-key-ease-linear|✓Linear', '-', 'volume-key-copy|Copy', 'volume-key-remove|Delete',
+    ], JSON.stringify(rows));
+    await page.getByRole('menuitem', { name: /^Ease in$/ }).click();
+    await until(async () => (await keysOf())?.[0]?.[2] === 'ease-in', 'Ease in: the point\'s curve in film.html');
+    const eased = await keysOf();
+    assert.deepEqual(eased.map((k) => k.length), [3, 2], `the curve on the first point alone: ${JSON.stringify(eased)}`);
+    assert.equal(eased[0][1], lowered[0][1], 'its level as it was');
+    /* drawn as a curve between the two, not a straight line */
+    await until(async () => /C/.test((await sound.locator('svg[data-volume-keys] > path:not([data-volume-line])').getAttribute('d')) ?? ''), 'the stretch is drawn curved');
+    assert.ok((await openMenu(0)).includes('volume-key-ease-ease-in|✓Ease in'), 'its menu ticks Ease in now');
+    /* the last point has no stretch after it: Linear */
+    await page.keyboard.press('Escape');
+    assert.ok((await openMenu(1)).some((r) => r.startsWith('volume-key-ease-linear|✓')), 'the last point: Linear');
+    await page.keyboard.press('Escape');
+
+    /* copied from its menu, pasted with ⌘V at the playhead on the clip in hand: its level and its curve */
+    await openMenu(0);
+    await page.getByRole('menuitem', { name: /^Copy/ }).click();
+    await until(async () => (await menu()) == null, 'the menu closes');
+    await hover();
+    await sound.locator('[data-volume-key="1"] circle').click();
+    await page.keyboard.press('Meta+V');
+    await until(async () => (await keysOf())?.length === 3, 'the point is pasted');
+    const pasted = (await keysOf()).find(([x]) => x !== eased[0][0] && x !== eased[1][0]);
+    assert.deepEqual(pasted.slice(1), [eased[0][1], 'ease-in'], `as loud, its curve with it: ${JSON.stringify(await keysOf())}`);
+    await page.locator('button[aria-label^="Undo"]').click();
+    await until(async () => (await keysOf())?.length === 2, 'Undo takes the pasted point back');
+    assert.deepEqual(await keysOf(), eased, 'the curve stays');
+
+    /* the inspector: Volume's ‹ ◇ › at the end of its row; › takes the playhead to a point, where ◆ takes it away;
+       the last taken away, its level stays as the clip's own */
     await sound.click({ position: { x: 10, y: 8 } });
     await page.locator('[role="tab"][id$="-sound"]').click();
-    const field = page.locator('[data-volume-keys-field="2"]');
-    await until(async () => (await field.count()) === 1, 'the inspector shows its points');
-    await field.getByRole('button', { name: /Stop animating volume/ }).click();
-    await until(async () => (await keysOf()) == null, 'the stopwatch takes the points away');
+    await until(async () => (await page.locator('[data-volume-keys-field="2"]').count()) === 1, 'the inspector shows its points');
+    const row = page.locator('[data-volume-keys-field] [data-key-row="volume"]');
+    const takeOne = async () => {
+      const remove = row.getByRole('button', { name: 'Remove this keyframe' });
+      if (!(await remove.count())) {
+        const next = row.getByRole('button', { name: 'Next keyframe' });
+        await (await next.isEnabled() ? next : row.getByRole('button', { name: 'Previous keyframe' })).click();
+        await until(async () => (await remove.count()) === 1, 'the playhead on a point: its ◆');
+      }
+      await remove.click();
+    };
+    await takeOne();
+    await until(async () => (await keysOf())?.length === 1, '◆ takes the point there away');
+    const [[, last]] = await keysOf();
+    await takeOne();
+    await until(async () => (await keysOf()) == null, 'the last one taken away: no points');
     const after = await clipOf();
-    assert.ok(after.volume > 0 && after.volume <= 0.5, `the level heard at the playhead kept: ${after.volume}`);
+    assert.ok(Math.abs((after.volume ?? 1) - last) < 1e-6, `the last point's level (${last}) kept as the clip's own: ${after.volume}`);
   } finally {
     await browser?.close();
     await studio?.close();

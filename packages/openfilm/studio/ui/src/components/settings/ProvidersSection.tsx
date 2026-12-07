@@ -1,5 +1,5 @@
 /**
- * The services at the top of Settings → Services (ServicesBar): what `openfilm get` gets voices, music, sound
+ * The services at the top of Settings → Services (ServicesBar): what `openfilm media get` gets voices, music, sound
  * effects, transcripts, images, video and web searches from, each a chip, the connected ones first, then the
  * recommended ones (lib/providers RECOMMENDED_PROVIDERS), the rest and adding one behind "N more".
  *
@@ -100,9 +100,9 @@ export function Card({ label, onClose, children }: { label: string; onClose: () 
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
   return createPortal(
-    <div className="fixed inset-0 z-[10070] grid place-items-center bg-black/45 p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[10070] grid place-items-center bg-[var(--dialog-shade)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={label}
-        className="relative flex max-h-[86dvh] w-[640px] max-w-full flex-col overflow-y-auto rounded-[16px] border border-[var(--border)] bg-[var(--bg-raised)] p-7 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.5)]">
+        className="relative flex max-h-[86dvh] w-[640px] max-w-full flex-col overflow-y-auto rounded-[16px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] p-7 shadow-[var(--dialog-shadow)]">
         <DialogClose label={t('settings.done')} onClose={onClose} />
         {children}
       </div>

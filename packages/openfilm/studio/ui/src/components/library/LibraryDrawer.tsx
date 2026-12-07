@@ -311,7 +311,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   };
   /* a category asked for from elsewhere (the Community's page of a thing in it): shown, as the drawer opens or after */
   const showRef = React.useRef<(asked: Revealed) => void>(() => {});
-  showRef.current = (asked: Revealed) => { show(asked.category); if (asked.group) { SHOWN.group[asked.category] = asked.group; setGroup(asked.group); } };
+  showRef.current = (asked: Revealed) => {
+    /* a line of its side bar (the text's 个人预设, a pack of one's own): shown as it would be picked there */
+    if (asked.line) SHOWN.line[asked.category as Category] = asked.line;
+    show(asked.category);
+    if (asked.group) { SHOWN.group[asked.category] = asked.group; setGroup(asked.group); }
+  };
   React.useEffect(() => {
     /* the Library page's is not the film's: asked for nothing */
     if (browse) return undefined;
@@ -403,6 +408,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const sources = React.useMemo(() => sourcesIn([...shown.map(sourceOf), ...(starredFiles.length ? ['mine' as const] : [])]), [shown, starredFiles]);
   const items = React.useMemo(() => source && sources.includes(source) ? shown.filter((item) => sourceOf(item) === source) : shown, [source, sources, shown]);
   const mineItems = source && sources.includes(source) && source !== 'mine' ? [] : starredFiles;
+  /* clips saved as a preset of text (the editor's "Add to my presets"): the bundles of the text's presets pack */
+  const presetPack = useOwnPacks('text').find((p) => p.presets) ?? null;
+  const presetListing = useSavedListing(cat === 'text' && group === PRESETS && isShown && Boolean(presetPack), true, { at: presetPack ? presetPack.path.slice(SAVED.length + 1) : '' });
+  const presetClips = React.useMemo(() => (presetPack ? [...presetListing.pages, ...presetListing.files].filter((f) => f.bundle) : []), [presetPack, presetListing]);
   const presetItems = React.useMemo(() => presets.map((p, i): LibraryItem => ({
     id: `presets/${p.id}`, cat: 'text', group: PRESETS, kind: 'textstyle',
     name: { en: t('assetDrawer.textPreset').replace('{n}', String(i + 1)) }, vars: p.vars,
@@ -561,7 +570,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the person's own packs (资源库 › 我的), the media's for now */
   /* the person's own packs of this kind (lib/own-packs): each a line, its parts (its folders) lines under it; the media
      pane shows what one holds (shell/library's `library:ownpack:<pack>[/<part>]`) */
-  const ownOfKind = useOwnPacks(cat);
+  const ownAll = useOwnPacks(cat);
+  /* the pack the text's presets of clips are kept in (lib/own-packs presetsPack) is shown in 个人预设, no line of its own */
+  const ownOfKind = React.useMemo(() => (cat === 'text' ? ownAll.filter((p) => !p.presets) : ownAll), [cat, ownAll]);
   const minePacks: Line[] = ownOfKind.map((pack): Line => ({ key: `${OWN_LINE}${pack.id}`, kind: 'view', name: packTitle(pack, lang), icon: Package }));
   const partLines: Line[] = ownOfKind.flatMap((pack) => pack.parts.map((part): Line => ({ key: `${OWN_LINE}${pack.id}/${part}`, kind: 'view', name: part })));
   /* the media's other projects (lib/other-projects), each a line: its files looked at, one added copied in first */
@@ -837,8 +848,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     return createPortal(
       <div role="dialog" aria-modal="true" aria-label={details.shown} data-pack-details={details.id}
         onMouseDown={(e) => { if (e.target === e.currentTarget) setDetails(null); }}
-        className="fixed inset-0 z-[400] grid place-items-center bg-black/50 p-6">
-        <div className="w-[min(380px,100%)] rounded-[14px] border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.5)]">
+        className="fixed inset-0 z-[400] grid place-items-center bg-[var(--dialog-shade)] p-6">
+        <div className="w-[min(380px,100%)] rounded-[14px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] p-5 shadow-[var(--dialog-shadow)]">
           <div className="flex items-start gap-2">
             <h3 className="m-0 min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--text)]">{details.shown}</h3>
             <button type="button" aria-label={t('switcher.close')} onClick={() => setDetails(null)} className="-mr-1.5 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
@@ -1107,7 +1118,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       {/* a plugin's tab: its surface, the whole of the drawer under the categories */}
       {tab ? (
         <div className="flex min-h-0 flex-1" data-library-tab={tab.id}>
-          {projectId ? <PluginSurface id={tab.id} page={tab.page} files={tab.files} program={tab.program} runs={tab.runs} inApp={tab.inApp} element={tab.element} projectId={projectId} folder={folder} keep /> : null}
+          {projectId ? <PluginSurface id={tab.id} page={tab.page} files={tab.files} inApp={tab.inApp} element={tab.element} projectId={projectId} folder={folder} keep /> : null}
         </div>
       ) : (
       <div className="flex min-h-0 flex-1">
@@ -1214,10 +1225,26 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 onContextMenu={onListMenu}
               >
                 {cat === 'text' && group === PRESETS && !q ? (
-                  presets.length ? (
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-x-2.5 gap-y-3">
-                      {presetItems.map((item) => <PresetCard key={item.id} item={item} lang={lang} picked={picked === item.id}
-                        onPick={() => pick(item)} onAdd={() => addWhenHere(item)} onDrop={() => dropPreset(item.id.slice('presets/'.length))} />)}
+                  presets.length || presetClips.length ? (
+                    <div className="flex flex-col gap-2" data-text-presets="">
+                      {/* its looks (a "T" each), then the clips saved as one (a picture each) */}
+                      {presets.length ? <>
+                        {presetClips.length ? <h3 className="pt-1 text-[11.5px] font-medium text-[var(--text-muted)]">{t('assetDrawer.textPresetLooks')}</h3> : null}
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-x-2.5 gap-y-3">
+                          {presetItems.map((item) => <PresetCard key={item.id} item={item} lang={lang} picked={picked === item.id}
+                            onPick={() => pick(item)} onAdd={() => addWhenHere(item)} onDrop={() => dropPreset(item.id.slice('presets/'.length))} />)}
+                        </div>
+                      </> : null}
+                      {presetClips.length ? <>
+                        <h3 className={`${presets.length ? 'pt-3' : 'pt-1'} text-[11.5px] font-medium text-[var(--text-muted)]`}>{t('assetDrawer.textPresetClips')}</h3>
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-2.5 gap-y-3">
+                          {presetClips.map((file) => (
+                            <PresetClipCard key={file.path} file={file} picked={picked === `saved:${file.path}`}
+                              onPick={() => { setPicked(`saved:${file.path}`); onPickSaved?.(file); }} onAdd={onAddSaved ? () => onAddSaved(file) : undefined}
+                              onDrop={() => { void savedActions.remove(file.path).catch((e: unknown) => setNotice(e instanceof Error ? e.message : String(e))); }} />
+                          ))}
+                        </div>
+                      </> : null}
                     </div>
                   ) : <Empty icon="star" text={t('assetDrawer.textNoPresets')} />
                 ) : !items.length && !mineItems.length ? (
@@ -1466,6 +1493,39 @@ function TemplateBadge({ item }: { item: LibraryItem }) {
     <span className="pointer-events-none absolute bottom-1 left-1 rounded-[4px] bg-black/55 px-1.5 py-[1px] text-[10px] font-medium tabular-nums text-white">
       {item.slots ? `${t('assetDrawer.slots').replace('{n}', String(item.slots))} · ` : ''}{secs}s
     </span>
+  );
+}
+
+/**
+ * Clips the person saved as one preset (the editor's "Add to my presets"), among the text's 个人预设: its picture, its
+ * name, how many clips and how long; "+" puts it in the film, × takes it away (to the computer's bin, as the library's
+ * files go); dragged as a thing of Saved is, it goes in as one compound clip.
+ */
+function PresetClipCard({ file, picked, onPick, onAdd, onDrop }: { file: WorkspaceResource; picked: boolean; onPick: () => void; onAdd?: () => void; onDrop: () => void }) {
+  const t = useT();
+  const picture = savedSources.poster?.(file) ?? savedSources.pagePoster?.(file);
+  const count = file.bundle?.count ?? 1;
+  const secs = file.durationMs ? `${(file.durationMs / 1000).toFixed(1)}` : null;
+  return (
+    <div data-saved-card={file.path} data-preset-clip="" className="group relative min-w-0 cursor-default select-none" draggable aria-label={file.name}
+      onDragStart={(e) => { setResourceDragData(e.dataTransfer, { ...file, saved: file.path }); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; }}
+      onDragEnd={() => clearResourceDrag()} onClick={(e) => { if (e.detail < 2) onPick(); }}>
+      <div className={`relative aspect-video overflow-hidden rounded-md bg-[var(--bg-field)] ${picked ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-transparent group-hover:ring-[var(--text-faint)]'}`}>
+        {picture ? <img src={picture} alt="" draggable={false} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : null}
+        <span className="absolute bottom-1 right-1 flex items-center gap-1">
+          <button type="button" aria-label={t('assetDrawer.textDropPreset')} onClick={(e) => { e.stopPropagation(); onDrop(); }}
+            className={`${ROUND} hidden bg-black/55 text-white group-hover:grid`}><X size={11} strokeWidth={2.6} /></button>
+          {onAdd ? (
+            <button type="button" aria-label={t('assetDrawer.addPlayhead')} onClick={(e) => { e.stopPropagation(); onAdd(); }}
+              className={`${ROUND} ${ADD_COLOR} ${picked ? 'grid' : 'hidden group-hover:grid'}`}><Plus size={12} strokeWidth={2.6} /></button>
+          ) : null}
+        </span>
+      </div>
+      <div className={`mt-1.5 truncate px-0.5 text-[11.5px] ${picked ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text)]'}`}>{file.name}</div>
+      <div className="truncate px-0.5 text-[10.5px] text-[var(--text-faint)]">
+        {(secs ? t('assetDrawer.presetFacts').replace('{s}', secs) : t('assetDrawer.presetCount')).replace('{n}', String(count))}
+      </div>
+    </div>
   );
 }
 

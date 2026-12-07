@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "buffer",
+  "description": "Post with Buffer: the agent writes the posts for your video and schedules them on your channels.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/buffer",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 41,
+      "icon": "plug",
+      "title": {
+        "en": "Buffer",
+        "zh-CN": "Buffer",
+        "ja": "Buffer",
+        "ko": "Buffer",
+        "es": "Buffer"
+      },
+      "summary": {
+        "en": "Post with Buffer: the agent writes the posts for your video and schedules them on your channels.",
+        "zh-CN": "用 Buffer 发帖：智能体为你的视频写好帖子，排到各个平台上。",
+        "ja": "Buffer で投稿：映像の投稿文を書き、各チャンネルに予約します。",
+        "ko": "Buffer로 게시: 영상 게시물을 쓰고 채널마다 예약합니다.",
+        "es": "Publica con Buffer: el agente escribe las publicaciones de tu vídeo y las programa en tus canales."
+      },
+      "details": {
+        "en": "When to use it: you publish on social media through Buffer.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule a post about this video on Instagram and TikTok for Friday at 6 pm\". The agent asks you before it changes anything in Buffer.",
+        "zh-CN": "什么时候用：你通过 Buffer 在社交平台发内容。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条视频的帖子排到周五晚 6 点，发 Instagram 和 TikTok」。智能体改动 Buffer 里的东西前会先问你。",
+        "ja": "使うとき：SNS に Buffer で投稿しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像の投稿を金曜 18 時に Instagram と TikTok へ予約して」。Buffer の中を変える前には確認されます。",
+        "ko": "언제: Buffer로 소셜 미디어에 게시할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 게시물을 금요일 오후 6시에 Instagram과 TikTok에 예약해 줘\". Buffer의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: publicas en redes sociales con Buffer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa una publicación de este vídeo en Instagram y TikTok para el viernes a las 18:00». El agente te pregunta antes de cambiar algo en Buffer."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条视频的帖子排到周五晚 6 点，发 Instagram 和 TikTok",
+            "does": "为每个平台写好文案，排进周五晚 6 点的队列。"
+          },
+          {
+            "say": "写三条推广这部片子的帖子，下周发，加进我的 Buffer 队列",
+            "does": "写三条帖子，时间分散在下周，加进队列。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Schedule a post about this video on Instagram and TikTok for Friday at 6 pm",
+            "does": "Writes the words for each channel and queues the posts for Friday at 6 pm."
+          },
+          {
+            "say": "Write three posts to promote this film next week and add them to my Buffer queue",
+            "does": "Writes three posts with times spread over the week and adds them to the queue."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像の投稿を金曜 18 時に Instagram と TikTok へ予約して",
+            "does": "チャンネルごとに文を書き、金曜 18 時のキューに入れます。"
+          },
+          {
+            "say": "この映像を宣伝する投稿を 3 つ書いて、来週分として Buffer のキューに入れて",
+            "does": "来週に散らした時刻で 3 つの投稿をキューに入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상 게시물을 금요일 오후 6시에 Instagram과 TikTok에 예약해 줘",
+            "does": "채널마다 문구를 쓰고 금요일 오후 6시 대기열에 넣습니다."
+          },
+          {
+            "say": "이 영상을 홍보할 게시물 세 개를 써서 다음 주 Buffer 대기열에 넣어 줘",
+            "does": "다음 주에 시간을 나눠 게시물 세 개를 대기열에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Programa una publicación de este vídeo en Instagram y TikTok para el viernes a las 18:00",
+            "does": "Escribe el texto de cada canal y pone las publicaciones en cola para el viernes a las 18:00."
+          },
+          {
+            "say": "Escribe tres publicaciones para promocionar esta película la semana que viene y añádelas a mi cola de Buffer",
+            "does": "Escribe tres publicaciones repartidas en la semana y las añade a la cola."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "排期",
+              "text": "把帖子排进各个平台。"
+            },
+            {
+              "icon": "pen",
+              "title": "各写各的",
+              "text": "每个平台写各自的文案。"
+            },
+            {
+              "icon": "list",
+              "title": "你的队列",
+              "text": "读已经排好的内容。"
+            },
+            {
+              "icon": "share",
+              "title": "所有平台",
+              "text": "一条视频，发到你发的每个地方。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Schedule",
+              "text": "Queues posts on your channels."
+            },
+            {
+              "icon": "pen",
+              "title": "Words for each",
+              "text": "Writes the caption for each place."
+            },
+            {
+              "icon": "list",
+              "title": "Your queue",
+              "text": "Reads what is already planned."
+            },
+            {
+              "icon": "share",
+              "title": "Every channel",
+              "text": "One video, posts wherever you publish."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "予約",
+              "text": "チャンネルに投稿を予約。"
+            },
+            {
+              "icon": "pen",
+              "title": "それぞれの文",
+              "text": "場所ごとに投稿文を。"
+            },
+            {
+              "icon": "list",
+              "title": "キュー",
+              "text": "予定済みの投稿を読みます。"
+            },
+            {
+              "icon": "share",
+              "title": "全チャンネル",
+              "text": "1 本の映像を、投稿するすべての場所へ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "예약",
+              "text": "채널마다 게시물을 예약합니다."
+            },
+            {
+              "icon": "pen",
+              "title": "채널별 문구",
+              "text": "곳마다 맞는 문구를 씁니다."
+            },
+            {
+              "icon": "list",
+              "title": "대기열",
+              "text": "이미 잡힌 게시물을 읽습니다."
+            },
+            {
+              "icon": "share",
+              "title": "모든 채널",
+              "text": "영상 하나로 게시하는 모든 곳에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Programa",
+              "text": "Pone publicaciones en cola en tus canales."
+            },
+            {
+              "icon": "pen",
+              "title": "Texto para cada uno",
+              "text": "Escribe el texto de cada sitio."
+            },
+            {
+              "icon": "list",
+              "title": "Tu cola",
+              "text": "Lee lo que ya está planificado."
+            },
+            {
+              "icon": "share",
+              "title": "Todos los canales",
+              "text": "Un vídeo, publicado donde publicas."
+            }
+          ]
+        }
+      },
+      "about": "reads and schedules posts on the person's Buffer channels (Buffer's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who post through Buffer",
+        "zh-CN": "用 Buffer 发内容的创作者",
+        "ja": "Buffer で投稿するクリエイター",
+        "ko": "Buffer로 게시하는 크리에이터",
+        "es": "Creadores que publican con Buffer"
+      },
+      "on": false
+    }
+  }
+}

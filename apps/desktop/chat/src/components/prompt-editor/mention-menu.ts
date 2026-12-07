@@ -30,6 +30,10 @@ export interface MentionItem {
   disabledHint?: string;
   /** The detail is a description (a skill's): the label keeps its width, the detail is cut. */
   describes?: boolean;
+  /** A short word after the label: where it comes from (this project's, the agent's own). */
+  badge?: string;
+  /** Something to do rather than to name (Manage skills): picked, the typed `/…` goes and `select` does it. */
+  action?: boolean;
   /**
    * Picks it: records what it needs and returns how it appears in the sentence, possibly
    * several references (the current selection is every selected thing). Null or empty
@@ -54,6 +58,12 @@ export interface MentionProvider {
   /** The character typed to open it: `@` (the default) or `/`. */
   trigger?: MentionTriggerChar;
   items: MentionItem[];
+  /** What the menu says at its top in place of the group's title, while the query is empty: that typing finds one. */
+  search?: string;
+  /** Its rows are a name over a line about it (a skill's): the name and its badge, then the detail under them. */
+  detailed?: boolean;
+  /** A last row of the group, after what matches, shown while something matches: a thing to do (Manage skills). */
+  footer?: { id: string; label: string; run: () => void };
 }
 
 export type MentionTriggerChar = '@' | '/';
@@ -64,6 +74,10 @@ export interface MentionEntry {
   providerId: string;
   groupLabel: string;
   firstOfGroup: boolean;
+  /** The group's rows are a name over a line (MentionProvider `detailed`). */
+  detailed?: boolean;
+  /** The group's last row, a thing to do (MentionProvider `footer`): drawn at the menu's foot. */
+  footer?: boolean;
 }
 
 /** The longest query after `@`; anything longer is an ordinary @ in the text. */
@@ -179,6 +193,7 @@ export const MENTION_MENU_LIMIT = 20;
 export function buildMentionMenu(providers: MentionProvider[], query: string, char: MentionTriggerChar = '@'): MentionEntry[] {
   const entries: MentionEntry[] = [];
   for (const provider of providers.filter((p) => (p.trigger ?? '@') === char)) {
+    const before = entries.length;
     provider.items
       .map((item, order) => ({ item, order, score: scoreMentionItem(item, query) }))
       .filter((row): row is { item: MentionItem; order: number; score: number } => row.score != null)
@@ -197,8 +212,17 @@ export function buildMentionMenu(providers: MentionProvider[], query: string, ch
           providerId: provider.id,
           groupLabel: provider.groupLabel,
           firstOfGroup: index === 0,
+          ...(provider.detailed ? { detailed: true } : {}),
         });
       });
+    /* its action, after what matched; with nothing matched, no menu (an open one takes the arrow keys) */
+    const { footer } = provider;
+    if (footer && entries.length > before) {
+      entries.push({
+        item: { id: footer.id, kind: 'skill', label: footer.label, action: true, select: () => { footer.run(); return null; } },
+        providerId: provider.id, groupLabel: provider.groupLabel, firstOfGroup: false, footer: true,
+      });
+    }
   }
   return entries;
 }

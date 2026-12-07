@@ -7,15 +7,20 @@ export const OPEN_SETTINGS_EVENT = 'openfilm:open-settings';
 
 /**
  * Both editor and launcher follow the native Settings command; each page has its own dialog. A page with no project
- * (the home, its Community) opens it on `OPEN_SETTINGS_EVENT` too, on the section asked for.
+ * (the home, its Community) opens it on `OPEN_SETTINGS_EVENT` too, on the section asked for. `front`: of the pages
+ * kept in the window (a project's timelines, lib/page-front), only the one in front opens it, so it opens once.
  */
-export function useSettings() {
+export function useSettings(front = true) {
   const [section, setSection] = React.useState<SettingsSection | null>(null);
-  React.useEffect(() => studioHost?.settings?.onOpen(() => setSection('general')), []);
+  const frontRef = React.useRef(front);
+  frontRef.current = front;
+  React.useEffect(() => studioHost?.settings?.onOpen(() => { if (frontRef.current) setSection('general'); }), []);
   React.useEffect(() => {
-    const open = (e: Event) => setSection(((e as CustomEvent<SettingsSection | undefined>).detail) ?? 'general');
+    const open = (e: Event) => { if (frontRef.current) setSection(((e as CustomEvent<SettingsSection | undefined>).detail) ?? 'general'); };
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
   }, []);
+  /* gone behind: what it had open is closed, not shown again when it comes back */
+  React.useEffect(() => { if (!front) setSection(null); }, [front]);
   return [section, setSection] as const;
 }

@@ -14,6 +14,7 @@
  * in the page or none.
  */
 import { onRevealInLibrary } from '@/lib/library-reveal';
+import { FrontContext } from '@/lib/page-front';
 import * as React from 'react';
 import { api, type MediaMade } from '@/api';
 import { useLanguage, useT } from '@/i18n';
@@ -182,6 +183,8 @@ export function useLibraryShown(projectId: string, of: {
  */
 export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
   const t = useT();
+  /* of a project's timelines kept in the window (lib/page-front), whether this one is in front */
+  const front = React.useContext(FrontContext);
   const library = useWiring('library')?.library;
   const {
     projectId, loaded, failure, mediaSources,
@@ -365,9 +368,10 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
             onAddSaved={filesTo ? (file) => { void requestFiles(filesTo, file.path, true); } : library ? (file) => library.add(file, true) : undefined} />
       </WorkspaceLibraryPane>
       {viewing ? <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)} /> : null}
-      {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
-      <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
-        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} /></CommunityBoundary>
+      {/* the plugins, in a window of their own (lib/plugins-window opens it): the window's one, drawn by the page in
+          front only (lib/page-front; each kept page drew it, the Community twice, one under the other) */}
+      {front ? <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
+        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} /></CommunityBoundary> : null}
     </>
   );
 }

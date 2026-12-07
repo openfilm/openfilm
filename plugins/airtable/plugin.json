@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "airtable",
+  "description": "Content calendars and trackers in Airtable: the agent reads your records and updates them as videos are made.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/airtable",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 31,
+      "icon": "plug",
+      "title": {
+        "en": "Airtable",
+        "zh-CN": "Airtable",
+        "ja": "Airtable",
+        "ko": "Airtable",
+        "es": "Airtable"
+      },
+      "summary": {
+        "en": "Content calendars and trackers in Airtable: the agent reads your records and updates them as videos are made.",
+        "zh-CN": "用 Airtable 里的内容日历和进度表：智能体读你的记录，做完片子再更新回去。",
+        "ja": "Airtable のコンテンツカレンダーや進行表：レコードを読み、映像ができたら更新します。",
+        "ko": "Airtable의 콘텐츠 캘린더와 진행표: 레코드를 읽고 영상을 만들면 업데이트합니다.",
+        "es": "Calendarios de contenido y seguimientos en Airtable: el agente lee tus registros y los actualiza al hacer los vídeos."
+      },
+      "details": {
+        "en": "When to use it: your content calendar, shot list or asset tracker is an Airtable base.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make this week's videos from the \"Content calendar\" base in Airtable\". The agent asks you before it changes anything in Airtable.",
+        "zh-CN": "什么时候用：内容日历、分镜表或素材进度表是一个 Airtable 表格。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Airtable「内容日历」表里本周的选题做视频」。智能体改动 Airtable 里的东西前会先问你。",
+        "ja": "使うとき：コンテンツカレンダーやカット表、素材の進行表が Airtable のベースにあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Airtable の「コンテンツカレンダー」から今週の映像を作って」。Airtable の中を変える前には確認されます。",
+        "ko": "언제: 콘텐츠 캘린더, 샷 리스트, 소재 진행표가 Airtable 베이스에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Airtable 「콘텐츠 캘린더」의 이번 주 영상을 만들어 줘\". Airtable의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu calendario de contenido, lista de planos o seguimiento de material es una base de Airtable.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz los vídeos de esta semana de la base «Calendario de contenido» de Airtable». El agente te pregunta antes de cambiar algo en Airtable."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按 Airtable「内容日历」表里本周的选题做视频",
+            "does": "读每条记录的选题、脚本和时长，各做一个初剪。"
+          },
+          {
+            "say": "在 Airtable 里把「春季促销」标成已完成，填上时长",
+            "does": "找到那条记录，更新状态和时长。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make this week's videos from the \"Content calendar\" base in Airtable",
+            "does": "Reads each record's topic, script and length and makes a first cut of each."
+          },
+          {
+            "say": "Mark the \"Spring sale\" video done in Airtable and add its length",
+            "does": "Finds that record and updates its status and length."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Airtable の「コンテンツカレンダー」から今週の映像を作って",
+            "does": "各レコードのテーマ・台本・長さを読み、それぞれ初稿を作ります。"
+          },
+          {
+            "say": "Airtable で「春のセール」を完了にして長さを入れて",
+            "does": "そのレコードを見つけ、状態と長さを更新します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Airtable 「콘텐츠 캘린더」의 이번 주 영상을 만들어 줘",
+            "does": "레코드마다 주제·대본·길이를 읽고 각각 초안을 만듭니다."
+          },
+          {
+            "say": "Airtable에서 「봄 세일」 영상을 완료로 바꾸고 길이를 적어 줘",
+            "does": "그 레코드를 찾아 상태와 길이를 업데이트합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz los vídeos de esta semana de la base «Calendario de contenido» de Airtable",
+            "does": "Lee el tema, guion y duración de cada registro y hace un primer montaje de cada uno."
+          },
+          {
+            "say": "Marca el vídeo «Rebajas de primavera» como hecho en Airtable y añade su duración",
+            "does": "Encuentra ese registro y actualiza su estado y duración."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "从内容日历开始",
+              "text": "读记录里的选题、日期和脚本。"
+            },
+            {
+              "icon": "pen",
+              "title": "写回去",
+              "text": "做完更新状态、链接和备注。"
+            },
+            {
+              "icon": "layers",
+              "title": "任何表都行",
+              "text": "用你自己的表和字段。"
+            },
+            {
+              "icon": "search",
+              "title": "找记录",
+              "text": "帮你搜索和筛选记录。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "From your calendar",
+              "text": "Reads topics, dates and scripts from records."
+            },
+            {
+              "icon": "pen",
+              "title": "Write back",
+              "text": "Updates status, links and notes as work is done."
+            },
+            {
+              "icon": "layers",
+              "title": "Any base",
+              "text": "Works with your own tables and fields."
+            },
+            {
+              "icon": "search",
+              "title": "Find records",
+              "text": "Searches and filters records for you."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "カレンダーから",
+              "text": "テーマ・日付・台本をレコードから。"
+            },
+            {
+              "icon": "pen",
+              "title": "書き戻す",
+              "text": "状態・リンク・メモを更新。"
+            },
+            {
+              "icon": "layers",
+              "title": "どのベースでも",
+              "text": "自分のテーブルとフィールドのまま。"
+            },
+            {
+              "icon": "search",
+              "title": "レコードを探す",
+              "text": "検索と絞り込みを代わりに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "캘린더에서",
+              "text": "레코드의 주제·날짜·대본을 읽습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "다시 쓰기",
+              "text": "상태·링크·메모를 업데이트합니다."
+            },
+            {
+              "icon": "layers",
+              "title": "어떤 베이스든",
+              "text": "내 테이블과 필드 그대로."
+            },
+            {
+              "icon": "search",
+              "title": "레코드 찾기",
+              "text": "검색과 필터를 대신합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Desde tu calendario",
+              "text": "Lee temas, fechas y guiones de los registros."
+            },
+            {
+              "icon": "pen",
+              "title": "Escribe de vuelta",
+              "text": "Actualiza estado, enlaces y notas."
+            },
+            {
+              "icon": "layers",
+              "title": "Cualquier base",
+              "text": "Con tus propias tablas y campos."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra registros",
+              "text": "Busca y filtra por ti."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's Airtable bases: content calendars, trackers (Airtable's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who plan content in Airtable",
+        "zh-CN": "在 Airtable 里排内容的团队",
+        "ja": "Airtable でコンテンツを計画するチーム",
+        "ko": "Airtable에서 콘텐츠를 기획하는 팀",
+        "es": "Equipos que planifican contenido en Airtable"
+      },
+      "on": false
+    }
+  }
+}

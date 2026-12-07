@@ -6,7 +6,8 @@
  * on at the right.
  */
 import React from 'react';
-import { ChevronDown, ChevronRight, Flag, MessageSquareReply, Trash2, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, Flag, Trash2 } from 'lucide-react';
+import { ReplyIcon, type IconComponent } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
 import { showPluginsLine } from '@/lib/plugins-window';
 import type { Work } from '@/lib/community-share';
@@ -36,7 +37,7 @@ export function Card({ title, count, all, children, data }: { title: string; cou
 }
 
 /** Nothing here yet: its mark and a line. */
-export function Quiet({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
+export function Quiet({ icon: Icon, text }: { icon: IconComponent; text: string }) {
   return <p className={styles.quietBox}><Icon size={18} strokeWidth={1.6} aria-hidden /><span>{text}</span></p>;
 }
 
@@ -134,7 +135,7 @@ function Thread({ item, me, look, showWork, onChanged, onProblem }: { item: Said
         </p>
         <p className={styles.threadText}>{comment.body}</p>
         <div className={styles.threadActions}>
-          {me ? <button type="button" onClick={() => setReplying(!replying)} data-thread-reply=""><MessageSquareReply size={14} aria-hidden />{t('social.reply')}</button> : null}
+          {me ? <button type="button" onClick={() => setReplying(!replying)} data-thread-reply=""><ReplyIcon size={14} aria-hidden />{t('social.reply')}</button> : null}
           {replies.length ? (
             <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={styles.threadToggle}>
               <ChevronDown size={14} aria-hidden style={{ transform: open ? 'rotate(180deg)' : undefined }} />{t(open ? 'studio.hideReplies' : 'studio.replies').replace('{n}', String(replies.length))}

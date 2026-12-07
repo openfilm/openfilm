@@ -74,9 +74,13 @@ const exampleWords = (e: PluginExample) => (typeof e === 'string' ? { say: e, do
  * What to say to the agent: one list, a request on each line as the person would write it, what the agent then does
  * under it; a click on the line puts the request in the chat (where there is one).
  */
-export function DocAgent({ examples, put }: { examples: readonly PluginExample[]; put: string }) {
+export function DocAgent({ examples, put, sayable = true }: {
+  examples: readonly PluginExample[]; put: string;
+  /** whether a request may be put in the chat (a skill not here or turned off: its agent would not have it), where there is one */
+  sayable?: boolean;
+}) {
   const say = (text: string) => { studioHost?.ask?.({ text, refs: [] }); closePlugins(); };
-  const canSay = Boolean(studioHost?.ask);
+  const canSay = sayable && Boolean(studioHost?.ask);
   return (
     <ul className="overflow-hidden rounded-[12px] border border-[var(--border)]" data-doc-agent="">
       {examples.map(exampleWords).map(({ say: text, does }) => {

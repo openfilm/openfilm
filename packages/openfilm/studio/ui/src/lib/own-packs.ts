@@ -25,6 +25,8 @@ export interface OwnPack {
   cover: string | null;
   /** its folders: the parts it names */
   parts: string[];
+  /** the pack the person's presets of its kind are kept in (`presetsPack`) */
+  presets?: boolean;
 }
 
 let packs: OwnPack[] | null = null;
@@ -75,3 +77,14 @@ export const ownPacks = {
   },
   rename: async (id: string, name: string) => { await send({ op: 'rename', id, name }); refreshSaved(); },
 };
+
+/**
+ * The pack the person's presets of a kind are kept in (clips saved to use again, the editor's "Add to my presets"):
+ * found however it was renamed, made the first time (named `name`); answered with its folder.
+ */
+export async function presetsPack(kind: 'text' | 'template', name: string): Promise<{ id: string; path: string }> {
+  const made = await send({ op: 'presets', kind, name });
+  if (!made.id || !made.path) throw new Error('No pack for presets.');
+  refreshSaved();
+  return { id: made.id, path: made.path };
+}

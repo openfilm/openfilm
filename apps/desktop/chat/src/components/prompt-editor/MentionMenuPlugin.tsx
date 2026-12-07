@@ -29,7 +29,7 @@ import {
   type LexicalEditor,
   type TextNode,
 } from 'lexical';
-import { FileText, Image as ImageIcon, Music, Video } from 'lucide-react';
+import { FileText, Image as ImageIcon, Music, Search, Settings2, Video } from 'lucide-react';
 import { PILL_ICON } from './PromptPill';
 import { $createPromptReferenceNode } from './PromptReferenceNode';
 import {
@@ -107,6 +107,12 @@ export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfi
   const onSelectOption = React.useCallback(
     (option: MentionMenuOption, nodeToReplace: TextNode | null, closeMenu: () => void) => {
       const { item } = option.entry;
+      /* a thing to do (Manage skills): the typed `/…` goes, then it is done */
+      if (item.action) {
+        editor.update(() => { nodeToReplace?.remove(); closeMenu(); });
+        item.select();
+        return;
+      }
       const picked = item.disabled ? null : item.select();
       const references = picked ? [picked].flat() : [];
       /* A disabled item yields nothing, but the menu still closes: an open menu takes
@@ -150,6 +156,8 @@ export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfi
             <MentionMenu
               label={label}
               options={options}
+              query={query}
+              search={providers.find((p) => p.id === options[0]?.entry.providerId && options.every((o) => o.entry.providerId === p.id))?.search}
               selectedIndex={selectedIndex}
               onPick={selectOptionAndCleanUp}
               onHighlight={setHighlightedIndex}
@@ -212,6 +220,8 @@ function fileIcon(label: string): React.ComponentType<{ size?: number; className
 function MentionMenu({
   label,
   options,
+  query,
+  search,
   selectedIndex,
   onPick,
   onHighlight,
@@ -221,6 +231,10 @@ function MentionMenu({
 }: {
   label: string;
   options: MentionMenuOption[];
+  /** what is typed after the trigger: the menu's search, said at its top when the group has one (`search`) */
+  query: string;
+  /** the group's search line, while nothing is typed (MentionProvider `search`); none: its title as usual */
+  search?: string;
   selectedIndex: number | null;
   onPick: (option: MentionMenuOption) => void;
   onHighlight: (index: number) => void;
@@ -236,7 +250,8 @@ function MentionMenu({
     if (!shell) return undefined;
     const place = () => {
       const r = shell.getBoundingClientRect();
-      const width = Math.min(360, Math.max(260, r.width));
+      /* a menu of names over lines about them (the skills) reads them whole at 400 */
+      const width = Math.min(search != null ? 400 : 360, Math.max(260, r.width));
       const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
       const gap = 8;
       const roomAbove = r.top - gap - 8;
@@ -257,7 +272,7 @@ function MentionMenu({
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [shell]);
+  }, [shell, search]);
 
   /* Capture phase: some elements stop pointerdown before it bubbles to window. A click
      into an iframe sends no event but blurs the window, which also counts as outside. */
@@ -293,6 +308,75 @@ function MentionMenu({
   }, [selectedIndex, options]);
 
   if (!style) return null;
+  /* the group's action (Manage skills) at the foot, under the list that scrolls */
+  const footerAt = options.findIndex((option) => option.entry.footer);
+  const row = (option: MentionMenuOption, index: number) => {
+    const { item } = option.entry;
+    const selected = index === selectedIndex;
+    const common = {
+      role: 'option' as const,
+      /* Lexical points aria-activedescendant at this id (its own renderer uses the same scheme), so screen readers
+         follow the keyboard selection. */
+      id: `typeahead-item-${index}`,
+      'aria-selected': selected,
+      'aria-disabled': item.disabled ? true : undefined,
+      ref: option.setRefElement,
+      onMouseEnter: () => onHighlight(index),
+      /* Keep focus in the editor on mouse down, so typing continues after the pick. */
+      onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
+      onClick: () => onPick(option),
+      'data-active': selected && !item.disabled ? '' : undefined,
+    };
+    if (option.entry.footer) {
+      return (
+        <div {...common} className="of-menu-item cursor-pointer text-[var(--menu-muted)]">
+          <span className="of-menu-icon"><Settings2 aria-hidden /></span>
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        </div>
+      );
+    }
+    const Icon = item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
+    if (option.entry.detailed) {
+      /* a name over a line about it: the skill's tile, its name and where it comes from, then what it does */
+      return (
+        <div {...common} data-two-line="" className={`of-menu-item !items-start ${item.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+          <span className={`mt-[2px] flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--menu-line)] ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
+            <Icon size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium">{item.label}</span>
+              {item.badge ? <span className="shrink-0 rounded-[5px] border border-[var(--menu-line)] px-1.5 text-[11px] leading-[16px] text-[var(--menu-muted)]">{item.badge}</span> : null}
+            </span>
+            {item.disabled && item.disabledHint ? <span className="of-menu-sub truncate" title={item.disabledHint}>{item.disabledHint}</span>
+              : item.detail ? <span className="of-menu-sub truncate" title={item.detail}>{item.detail}</span> : null}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div {...common} className={`of-menu-item ${item.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+        {/* a line of the menu, its 24 px tile in place of the icon's box */}
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
+          <Icon size={13} />
+        </span>
+        {/* A disabled item keeps its full name and the hint shrinks instead. */}
+        <span className={`truncate ${item.disabled || item.describes ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1'}`}>{item.label}</span>
+        {/* Disabled: why. Otherwise: the file size or timecode. */}
+        {item.disabled && item.disabledHint ? (
+          <span className="of-menu-hint min-w-0 flex-1 truncate text-right" title={item.disabledHint}>
+            {item.disabledHint}
+          </span>
+        ) : item.detail && item.describes ? (
+          <span className="of-menu-hint min-w-0 flex-1 truncate" title={item.detail}>{item.detail}</span>
+        ) : item.detail ? (
+          <span className="of-menu-hint tabular-nums">
+            {item.detail}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
   return (
     <div
       ref={ref}
@@ -304,57 +388,34 @@ function MentionMenu({
       /* the popup menu (Studio's globals.css .of-menu): the list pads itself, the key hints run under it edge to edge */
       className="of-menu z-[10000] flex flex-col overflow-hidden p-0"
     >
+      {/* the group's search: what is typed after `/` finds one (the composer is where it is typed) */}
+      {search != null ? (
+        <div aria-hidden className="flex shrink-0 items-center gap-2 border-b !border-[var(--menu-line)] px-[calc(var(--menu-pad)+var(--menu-row-px))] py-2 text-[var(--menu-muted)]">
+          <Search size={14} className="shrink-0" />
+          <span className={`min-w-0 flex-1 truncate ${query ? 'text-[var(--menu-text)]' : ''}`}>{query || search}</span>
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-[var(--menu-pad)]">
         {options.map((option, index) => {
-          const { item, groupLabel, firstOfGroup } = option.entry;
-          const Icon = item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
-          const selected = index === selectedIndex;
+          if (option.entry.footer) return null;
+          const { groupLabel, firstOfGroup } = option.entry;
           return (
             <React.Fragment key={option.key}>
               {firstOfGroup && index > 0 ? <div role="presentation" className="of-menu-sep" /> : null}
-              {firstOfGroup ? (
+              {/* the group's title; a group with its search line has it said there */}
+              {firstOfGroup && search == null ? (
                 <div role="presentation" className="of-menu-header">
                   {groupLabel}
                 </div>
               ) : null}
-              <div
-                role="option"
-                /* Lexical points aria-activedescendant at this id (its own renderer uses
-                   the same scheme), so screen readers follow the keyboard selection. */
-                id={`typeahead-item-${index}`}
-                aria-selected={selected}
-                aria-disabled={item.disabled ? true : undefined}
-                ref={option.setRefElement}
-                onMouseEnter={() => onHighlight(index)}
-                /* Keep focus in the editor on mouse down, so typing continues after the pick. */
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onPick(option)}
-                /* a line of the menu, its 24 px tile in place of the icon's box */
-                data-active={selected && !item.disabled ? '' : undefined}
-                className={`of-menu-item ${item.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-              >
-                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
-                  <Icon size={13} />
-                </span>
-                {/* A disabled item keeps its full name and the hint shrinks instead. */}
-                <span className={`truncate ${item.disabled || item.describes ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1'}`}>{item.label}</span>
-                {/* Disabled: why. Otherwise: the file size or timecode. */}
-                {item.disabled && item.disabledHint ? (
-                  <span className="of-menu-hint min-w-0 flex-1 truncate text-right" title={item.disabledHint}>
-                    {item.disabledHint}
-                  </span>
-                ) : item.detail && item.describes ? (
-                  <span className="of-menu-hint min-w-0 flex-1 truncate" title={item.detail}>{item.detail}</span>
-                ) : item.detail ? (
-                  <span className="of-menu-hint tabular-nums">
-                    {item.detail}
-                  </span>
-                ) : null}
-              </div>
+              {row(option, index)}
             </React.Fragment>
           );
         })}
       </div>
+      {footerAt >= 0 ? (
+        <div className="shrink-0 border-t !border-[var(--menu-line)] p-[var(--menu-pad)]">{row(options[footerAt]!, footerAt)}</div>
+      ) : null}
       {/* Key hints: the menu is keyboard-first */}
       <div aria-hidden className="flex shrink-0 items-center gap-3 border-t !border-[var(--menu-line)] px-[calc(var(--menu-pad)+var(--menu-row-px))] py-1.5 text-[11px] text-[var(--menu-muted)]">
         <span><Kbd>↑</Kbd><Kbd>↓</Kbd></span>

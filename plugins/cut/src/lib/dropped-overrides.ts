@@ -8,6 +8,10 @@
  *
  * A clip is the same clip when its name matches: its `id`, or, without one, the name the format gives it (its file's
  * name, see clipIdFor). So an agent that leaves out an id Studio wrote still means the same clip.
+ *
+ * Agents write overrides too (a clip's fades: the film skill says so), so only the overrides of clips the person
+ * changed them on in Studio are theirs (`mine`, see overridesSetBy): an agent taking back a fade of its own undid
+ * nothing of the person's, and was said to ("Edits undone: 1", bench 2026-12-07).
  */
 import { clipIdFor, filmDocLoc, type FilmClip, type FilmDoc, type FilmOverride } from '@openfilm/film/page';
 
@@ -37,18 +41,37 @@ function clipKeys(doc: FilmDoc): Map<string, { clip: FilmClip; loc: string }> {
   return keys;
 }
 
-export function droppedOverrides(before: FilmDoc | null | undefined, after: FilmDoc | null | undefined): DroppedEdits[] {
+export function droppedOverrides(before: FilmDoc | null | undefined, after: FilmDoc | null | undefined, mine?: ReadonlySet<string>): DroppedEdits[] {
   if (!before?.tracks || !after?.tracks) return [];
   const now = clipKeys(after);
   const out: DroppedEdits[] = [];
   for (const [key, { clip: was }] of clipKeys(before)) {
-    if (!was.overrides?.length) continue;
+    if (!was.overrides?.length || (mine && !mine.has(key))) continue;
     const still = now.get(key);
     if (!still || still.clip.src !== was.src) continue; /* the clip itself went: removing it was the point */
     const kept = new Set((still.clip.overrides ?? []).map(overrideTarget));
     const dropped = was.overrides.filter((o) => !kept.has(overrideTarget(o)));
     if (!dropped.length) continue;
     out.push({ loc: still.loc, src: still.clip.src, dropped, restored: [...(still.clip.overrides ?? []), ...dropped] });
+  }
+  return out;
+}
+
+/** The props of an edit that write a clip's overrides: them whole, its fades and its volume over time (its own entry), its motion. */
+const OVERRIDE_PROPS = new Set(['overrides', 'fade', 'volumeKeys', 'motion']);
+
+/**
+ * The clips, by name, whose overrides the person changed in Studio: those the edits of `steps` (the person's, as the
+ * editor keeps them to undo) wrote them on.
+ */
+export function overridesSetBy(steps: readonly { redo: readonly unknown[] }[]): Set<string> {
+  const out = new Set<string>();
+  for (const step of steps) {
+    for (const raw of step.redo) {
+      const op = raw as { op?: string; clip?: string; field?: string; fields?: Record<string, unknown>; edits?: { clip?: string; prop?: string }[] };
+      if (op.op === 'props') for (const e of op.edits ?? []) { if (e.clip && e.prop && OVERRIDE_PROPS.has(e.prop)) out.add(e.clip); }
+      else if (op.clip && ((op.op === 'set' && op.field === 'overrides') || (op.op === 'fields' && op.fields && 'overrides' in op.fields))) out.add(op.clip);
+    }
   }
   return out;
 }

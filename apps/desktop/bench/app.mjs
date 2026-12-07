@@ -4,7 +4,8 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
@@ -49,8 +50,30 @@ export function makeProject(dir) {
     '-filter_complex', '[0][1]amix=inputs=2:duration=first', '-c:a', 'aac', '-b:a', '96k', join(dir, 'assets/bed.m4a')]);
 }
 
+/**
+ * A fresh folder for one launch, `openfilm-<name>-…` in the system's temporary folder, outside any repository. Its
+ * real path: on macOS that folder is under /var, a link to /private/var, and Studio names its projects by the real one.
+ */
+export function benchDir(name) {
+  return realpathSync(mkdtempSync(join(tmpdir(), `openfilm-${name}-`)));
+}
+
+/**
+ * The repository `dir` is in, if any. An agent run in a project there reads every AGENTS.md from that repository's
+ * root down: in this checkout that told a real Codex turn to start the person's Dev itself, and it quit theirs
+ * (2026-12-04). So a bench app's folder is never inside one.
+ */
+function repositoryOf(dir) {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    if (existsSync(join(at, '.git'))) return at;
+    if (dirname(at) === at) return '';
+  }
+}
+
 /** A fresh folder for one launch: the app's data (with the window's size), its Studio home and its projects. */
 export function prepare(dir) {
+  const repository = repositoryOf(dir);
+  if (repository) throw new Error(`A bench app's folder must be outside a repository (${dir} is in ${repository}): an agent working there reads its AGENTS.md. Use benchDir().`);
   for (const sub of ['data', 'home', 'projects']) mkdirSync(join(dir, sub), { recursive: true });
   writeFileSync(join(dir, 'data/window.json'), JSON.stringify({ bounds: { x: 60, y: 40, width: WINDOW.width, height: WINDOW.height }, chatWidth: WINDOW.chatWidth, chatOpen: true }));
 }

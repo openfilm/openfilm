@@ -1,7 +1,7 @@
 import { test as it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FilmDoc } from '@openfilm/film/page';
-import { droppedOverrides, undoneFields } from './dropped-overrides.ts';
+import { droppedOverrides, overridesSetBy, undoneFields } from './dropped-overrides.ts';
 
 const doc = (tracks: unknown): FilmDoc => ({ stage: { w: 1920, h: 1080 }, tracks } as unknown as FilmDoc);
 const title = { at: '#title', text: 'Hello' };
@@ -101,4 +101,22 @@ it('only the person\'s own values still in the film are watched: undone, changed
   assert.deepEqual(undoneFields(one(bed({ volume: 0.3 })), one(bed({ volume: 0.45 })), [first, again]).undone, [again]);
   /* put back or left out once: not said again */
   assert.deepEqual(undoneFields(one(bed({ volume: 0.3 })), one(bed({ volume: 0.8 })), [first, again], new Set([again])).undone, []);
+});
+
+it('counts only the overrides the person set in Studio: an agent taking back a fade of its own undid nothing of theirs', () => {
+  /* bench 2026-12-07: the agent wrote shot1's fades, later took them out, and Studio said "Edits undone: 1" */
+  const before = doc([{ clips: [{ id: 'shot1', src: 'assets/trip.mp4', overrides: [{ fade: [0.4, 0.6] }] }, { id: 'title', src: 'title.html', overrides: [title] }] }]);
+  const after = doc([{ clips: [{ id: 'shot1', src: 'assets/trip.mp4' }, { id: 'title', src: 'title.html' }] }]);
+  assert.deepEqual(droppedOverrides(before, after, new Set()), []);
+  assert.deepEqual(droppedOverrides(before, after, new Set(['title'])).map((d) => [d.loc, d.dropped]), [['film.html#0.1', [title]]]);
+  assert.equal(droppedOverrides(before, after).length, 2, 'without the person\'s steps, every clip as before');
+});
+
+it('knows the clips whose overrides the person changed from their steps: overrides, fades, volume over time, motion', () => {
+  const mine = overridesSetBy([
+    { redo: [{ op: 'props', edits: [{ clip: 'a', prop: 'fade', value: [0, 1] }, { clip: 'b', prop: 'at', value: 2 }] }] },
+    { redo: [{ op: 'props', edits: [{ clip: 'c', prop: 'overrides', value: [] }, { clip: 'd', prop: 'volumeKeys', value: [] }, { clip: 'e', prop: 'motion', value: {} }] }] },
+    { redo: [{ op: 'set', clip: 'f', field: 'overrides', value: [] }, { op: 'set', clip: 'g', field: 'at', value: 1 }, { op: 'fields', clip: 'h', fields: { overrides: null } }, { op: 'remove', clip: 'i' }] },
+  ]);
+  assert.deepEqual([...mine].sort(), ['a', 'c', 'd', 'e', 'f', 'h']);
 });

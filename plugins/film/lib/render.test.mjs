@@ -9,7 +9,7 @@ import { BrowserPool } from './browser-pool.mjs';
 import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
 import { launch } from './host.mjs';
-import { defaultWorkers, machine, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
+import { AS_DRAWN, defaultWorkers, machine, moreWorkers, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
 import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -48,12 +48,12 @@ test('the render command accepts decimal frame rates and still rejects invalid r
   try {
     const cli = fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json')));
     for (const fps of ['1', '23.976', '29.97', '59.94', String(30000 / 1001), '240']) {
-      const result = spawnSync(process.execPath, [cli, 'render', `--fps=${fps}`], { cwd: dir, encoding: 'utf8' });
+      const result = spawnSync(process.execPath, [cli, 'film', 'render', `--fps=${fps}`], { cwd: dir, encoding: 'utf8' });
       assert.equal(result.status, 2, result.stderr);
       assert.match(result.stderr, /is not in a project/, `--fps ${fps} passes option validation`);
     }
     for (const fps of ['0', '-1', '0.99', '240.1', 'NaN', 'Infinity']) {
-      const result = spawnSync(process.execPath, [cli, 'render', `--fps=${fps}`], { cwd: dir, encoding: 'utf8' });
+      const result = spawnSync(process.execPath, [cli, 'film', 'render', `--fps=${fps}`], { cwd: dir, encoding: 'utf8' });
       assert.equal(result.status, 2, result.stderr);
       assert.match(result.stderr, /--fps is a number from 1 to 240/, `--fps ${fps} is rejected`);
     }
@@ -72,7 +72,7 @@ test('the render command renders 29.97 as exactly 30000/1001, and keeps another 
     const cli = fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json')));
     for (const [fps, rate, workers, samples] of [[29.97, '30000/1001', 1, 1], [30000 / 1001, '30000/1001', 2, 2], [12.5, '25/2', 1, 1]]) {
       const out = join(dir, `${fps}.mp4`);
-      execFileSync(process.execPath, [cli, 'render', '--fps', String(fps), '--workers', String(workers), '--samples', String(samples), '--out', out], { cwd: dir, timeout: 60_000, stdio: 'pipe' });
+      execFileSync(process.execPath, [cli, 'film', 'render', '--fps', String(fps), '--workers', String(workers), '--samples', String(samples), '--out', out], { cwd: dir, timeout: 60_000, stdio: 'pipe' });
       const { streams: [video] } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate,avg_frame_rate,nb_read_frames', '-of', 'json', out], { encoding: 'utf8' }));
       assert.equal(video.r_frame_rate, rate);
       assert.equal(video.avg_frame_rate, rate);
@@ -379,7 +379,7 @@ test('a render runs below the person\'s own apps, with every process it starts',
     writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'p.html', at: 0, time: [0, 3] }] }] }));
     mkdirSync(join(dir, '.openfilm'));
     writeFileSync(join(dir, '.openfilm', 'opened'), '');
-    const child = spawn(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', '0-3', '--workers', '1', '--out', join(dir, 'out.mp4')], { cwd: dir, stdio: 'ignore' });
+    const child = spawn(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'film', 'render', '0-3', '--workers', '1', '--out', join(dir, 'out.mp4')], { cwd: dir, stdio: 'ignore' });
     const ended = new Promise((done) => child.on('exit', done));
     /* read until it is lowered: the process may start at another nice value (a CI runner's is not 0) */
     let priority = null;
@@ -451,6 +451,56 @@ test('static picture holds retain all frame pixels and the clock across chunk bo
     assert.equal(pixels(held.out), pixels(plain.out));
     assert.equal(held.heldFrames, 50);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('frames as the browser drew them are its PNGs as they came; a stretch its documents say stands still is drawn once at its end, the frames the same as drawn whole; a page moved by its style sheet\'s rules or its own requestAnimationFrame loop is drawn frame by frame', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-as-drawn-'));
+  try {
+    /* a card that comes in over 0.8 s and then stands; at 2.2 s its body's data changes, and nothing shows it */
+    writeFileSync(join(dir, 'card.html'), `<!doctype html><style>html,body{margin:0;width:320px;height:180px;background:transparent}
+.c{position:absolute;left:40px;top:60px;width:160px;height:50px;border-radius:14px;background:rgba(240,240,255,.85);box-shadow:0 4px 14px rgba(0,0,0,.5);animation:in .8s ease-out both}
+@keyframes in{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}</style><div class="c"></div>
+<script>window.film={duration:3,width:320,height:180,frame(t){document.body.dataset.s=t<2.2?'a':'b'}}</script>`);
+    /* a box the page moves by its style sheet's rule: its document's markup never changes */
+    writeFileSync(join(dir, 'rule.html'), `<!doctype html><style>html,body{margin:0;width:320px;height:180px;background:transparent}
+.box{position:absolute;left:0;top:50px;width:40px;height:40px;background:#fa0}</style><div class="box"></div>
+<script>window.film={duration:3,width:320,height:180,frame(t){document.styleSheets[0].cssRules[1].style.left=Math.round(t*80)+'px'}}</script>`);
+    /* a box its own requestAnimationFrame loop moves (frame() does nothing), back where it was every 29 frames: the
+       last frame of each second's part is its first's */
+    writeFileSync(join(dir, 'loop.html'), `<!doctype html><style>html,body{margin:0;width:320px;height:180px;background:transparent}
+.box{position:absolute;left:0;top:50px;width:40px;height:40px;background:#0af}</style><div class="box"></div>
+<script>const box=document.querySelector('.box');(function loop(){box.style.transform='translateX('+(Math.round(performance.now()/1000*30)%29)*8+'px)';requestAnimationFrame(loop)})();
+window.film={duration:3,width:320,height:180,frame(t){}}</script>`);
+    const sums = (file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'format=rgba', '-f', 'framemd5', '-']).toString().split('\n').filter((l) => l && !l.startsWith('#'));
+    const options = { alpha: true, silent: true, fps: 30, workers: 1, onProgress() {}, format: AS_DRAWN };
+    const held = {};
+    for (const name of ['card', 'rule', 'loop']) {
+      writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: name, src: `${name}.html` }] }] }));
+      const whole = await render([dir], { ...options, out: join(dir, `${name}-whole.mov`) });
+      const still = await render([dir], { ...options, out: join(dir, `${name}-held.mov`), holdStill: true });
+      assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,nb_frames', '-of', 'csv=p=0', still.out]).toString().trim(), 'png,90');
+      assert.deepEqual(sums(still.out), sums(whole.out), `${name}: every frame as drawn whole`);
+      held[name] = still.heldFrames ?? 0;
+      /* what drawing took, for an export's log: every frame sought and captured once, with each part's two first;
+         a frame held is neither */
+      assert.ok(whole.drawing.seeks === whole.drawing.captures && whole.drawing.captures >= 90 && whole.drawing.captureMs > 0, JSON.stringify(whole.drawing));
+      assert.equal(still.drawing.captures, whole.drawing.captures - held[name], `${name}: ${JSON.stringify(still.drawing)}`);
+      assert.ok(whole.gpu.renderer && whole.gpu.switches.some((s) => /gpu-rasterization$/.test(s)), JSON.stringify(whole.gpu));
+    }
+    /* the card stands from 0.8 s: all but the frame each part starts with and the one that checks its stretch (58 in
+       three parts of a second) */
+    assert.ok(held.card > 40, `${held.card} frames held`);
+    assert.deepEqual([held.rule, held.loop], [0, 0], 'drawn frame by frame');
+    await assert.rejects(render([dir], { ...options, samples: 2, out: join(dir, 'blur.mov') }), /one PNG a frame/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('more browsers join a render as memory frees, never past its most nor into what the machine keeps', () => {
+  const gb = 2 ** 30;
+  assert.equal(moreWorkers(2, 6, 1.5 * gb, { available: 8 * gb }), 4, 'four fit in the 6 GB over what is kept');
+  assert.equal(moreWorkers(2, 3, 1.5 * gb, { available: 8 * gb }), 1, 'no more than its most');
+  assert.equal(moreWorkers(2, 6, 1.5 * gb, { available: 3 * gb }), 0, 'none into what the machine keeps');
+  assert.equal(moreWorkers(6, 6, 1.5 * gb, { available: 64 * gb }), 0);
 });
 
 test('a render is written once: its chunks straight into the file with the sound, and one chunk with nothing to add moved there', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 }, async () => {

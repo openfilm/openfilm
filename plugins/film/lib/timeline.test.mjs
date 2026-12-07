@@ -88,6 +88,56 @@ test('a film in a film: its picture is a page\'s, and its sound is heard where t
   }
 });
 
+test('a film in a film at a speed: its sounds that much faster, placed, faded and leveled in this film\'s seconds', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-nested-speed-'));
+  writeFileSync(join(dir, 'title.html'), page('title', 4));
+  writeFileSync(join(dir, 'hum.wav'), silence(4));
+  mkdirSync(join(dir, 'parts', 'intro'), { recursive: true });
+  writeFileSync(join(dir, 'parts', 'intro', 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'title', src: '../../title.html' }] },
+    { clips: [{ id: 'hum', src: '../../hum.wav', at: 1, time: [0, 3], volume: 0.5, overrides: [{ fade: [0.5, 0.5], volume: [[1, 1], [2, 0.5]] }] }] },
+  ] }));
+  /* all 4 s of it in 2 here, from 2 on this film */
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'intro', src: 'parts/intro/film.html', at: 2, speed: 2 }] },
+  ] }));
+  const s = await open(dir);
+  try {
+    assert.equal(s.film.meta.duration, 4);
+    const sounds = await s.film.page.evaluate(() => window.__filmSounds());
+    assert.deepEqual(sounds.map(({ clip, at, from, to, speed, fade, levels }) => ({ clip, at, from, to, speed, fade, levels })), [
+      /* its 1 to 4 there: 2.5 to 4 here, the file's 0 to 3 twice as fast, its fades and volume line half as long */
+      { clip: 'intro/hum', at: 2.5, from: 0, to: 3, speed: 2, fade: [0.25, 0.25], levels: [[0.5, 1], [1, 0.5]] },
+    ]);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a page at a speed is asked for its seconds that much faster, from its in point', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-page-speed-'));
+  writeFileSync(join(dir, 'title.html'), page('title', 4));
+  writeFileSync(join(dir, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 't', src: 'title.html', time: [0.5, 4], at: 1, speed: 2, overrides: [{ at: 'p', style: { animation: 't--e1--translate 2s linear both' } }] }] }],
+    keyframes: { 't--e1--translate': '0% { translate: 0px 0px } 100% { translate: 100px 0px }' },
+  }));
+  const s = await open(dir);
+  const moved = () => s.film.page.evaluate(() => getComputedStyle(document.querySelector('#t').contentDocument.querySelector('p')).translate);
+  try {
+    assert.equal(s.film.meta.duration, 2.75, '3.5 s of it in 1.75');
+    /* 1.25 s into the film is 0.5 + 0.25 × 2 = 1 s into the page: half way */
+    await s.film.seek(1.25);
+    assert.equal(await moved(), '50px');
+    await s.film.seek(1.5);
+    assert.equal(await moved(), '75px');
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('an element of a page moves by the film\'s keyframes an override\'s animation names, on the page\'s time', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-element-motion-'));
   writeFileSync(join(dir, 'title.html'), page('title', 4));
@@ -716,6 +766,66 @@ test('a browser that never shows a film\'s video frames: after a few, the film i
   } finally {
     await browser.close();
     await site.close();
+  }
+});
+
+/**
+ * A folder with a video whose frames do not all last alike, as a phone's screen recording has them: 30 a second, but
+ * the one at 0.5 s held a second (a still screen), so they last 44 ms on average, as ffprobe says.
+ */
+function heldFootage(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=4', '-vf', 'select=lt(n\\,16)+gte(n\\,45)',
+    '-fps_mode', 'passthrough', '-pix_fmt', 'yuv420p', '-g', '30', join(dir, 'held.mp4')]);
+  return dir;
+}
+
+test('a video whose frames do not all last alike (a phone\'s screen recording): a frame held a second is the one shown there at once, not five seconds a frame and counted never shown', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
+  const dir = heldFootage('of-held-frame-');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'held.mp4', time: [0, 4] }] }] }));
+  const s = await open(dir);
+  /* the frame last presented on screen, as the frame callback says it */
+  const onScreen = () => s.film.page.evaluate(() => window.__presented);
+  try {
+    await s.film.seek(0.25);
+    await s.film.page.evaluate(() => {
+      const v = document.querySelector('video');
+      const watch = () => v.requestVideoFrameCallback((_now, meta) => { window.__presented = meta.mediaTime; watch(); });
+      watch();
+    });
+    await s.film.seek(0.5);
+    assert.equal(await onScreen(), 0.5);
+    const ms = [];
+    let picture = null;
+    for (const t of [0.9, 1, 1.1, 1.2, 1.3]) {
+      const t0 = Date.now();
+      await s.film.seek(t);
+      ms.push(Date.now() - t0);
+      assert.equal(await onScreen(), 0.5, `at ${t}: the frame from 0.5 s`);
+      const now = await s.film.capture({ format: 'png' });
+      assert.ok(!picture || now.equals(picture), `at ${t}: the same picture`);
+      picture = now;
+    }
+    assert.deepEqual(await s.film.page.evaluate(() => window.__filmVideos()), { shown: 7, unshown: 0 });
+    assert.ok(Math.max(...ms) < 900, `${ms} ms`);
+    /* past the held frame, the next one: still told from the frame before */
+    await s.film.seek(1.55);
+    assert.ok(Math.abs(await onScreen() - 1.5333) < 0.001, `at 1.55: the frame from 1.533 s, not ${await onScreen()}`);
+    /* watched: a moment in the held frame is not sought again and again for a frame already on screen */
+    const seeks = await s.film.page.evaluate(async () => {
+      const v = document.querySelector('video');
+      await window.__filmEditor.watch(0.6);
+      await new Promise((r) => setTimeout(r, 500));
+      const sought = [];
+      v.addEventListener('seeking', () => sought.push(v.currentTime));
+      await window.__filmEditor.watch(1.25);
+      await new Promise((r) => setTimeout(r, 2500));
+      return sought;
+    });
+    assert.equal(seeks.length, 1, `sought once: ${seeks}`);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

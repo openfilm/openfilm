@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { downloadName, isLocalHost, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, request, riskyDownload, shownAddress, siteOf, typedAddress } from './browser-policy.mjs';
+import { BOOKMARKS_KEPT, bookmarkable, iconSize, manifestIcons, pageIcons, withBookmarkIcon, downloadName, isLocalHost, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
 
 const hostOf = (address) => new URL(address).hostname;
 
@@ -133,4 +133,83 @@ test('sites are told Chrome, not the app or Electron', () => {
   const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) OpenFilm/0.4.1 Chrome/152.0.0.0 Electron/44.9.3 Safari/537.36';
   assert.equal(plainUserAgent(ua), 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36');
   assert.equal(plainUserAgent(ua.replace('OpenFilm/0.4.1', 'OpenFilmDev/0.4.1-beta.2')), plainUserAgent(ua));
+});
+
+test('bookmarks are read as kept: web pages only, each address once, an icon only when it is an image', () => {
+  const icon = 'data:image/png;base64,iVBORw0KGgo=';
+  const read = readBookmarks([
+    { url: 'https://example.com/', title: 'Example', icon },
+    { url: 'https://example.com/', title: 'Again' },
+    { url: 'file:///etc/passwd', title: 'A file' },
+    { url: 'javascript:alert(1)', title: 'Code' },
+    { url: 'http://localhost:3000/', title: 'Here', icon: 'data:text/html;base64,PGgxPg==' },
+    { url: 'https://a.example/', title: 'x'.repeat(400), icon: `data:image/png;base64,${'A'.repeat(70_000)}` },
+    'not one',
+  ]);
+  assert.deepEqual(read.map((b) => b.url), ['https://example.com/', 'http://localhost:3000/', 'https://a.example/']);
+  assert.equal(read[0].icon, icon);
+  assert.equal(read[1].icon, null);
+  assert.equal(read[2].icon, null);
+  assert.equal(read[2].title.length, 300);
+  assert.deepEqual(readBookmarks({ url: 'https://example.com/' }), []);
+  assert.equal(readBookmarks(Array.from({ length: BOOKMARKS_KEPT + 5 }, (_, i) => ({ url: `https://e.example/${i}` }))).length, BOOKMARKS_KEPT);
+});
+
+test('a page bookmarked goes first, once; taken out, it is gone; a page that is not the web is never kept', () => {
+  let list = withBookmark([], { url: 'https://a.example/', title: 'A' }, true);
+  list = withBookmark(list, { url: 'https://b.example/', title: 'B', icon: null }, true);
+  list = withBookmark(list, { url: 'https://a.example/', title: 'A again' }, true);
+  assert.deepEqual(list.map((b) => [b.url, b.title]), [['https://a.example/', 'A again'], ['https://b.example/', 'B']]);
+  assert.deepEqual(withBookmark(list, { url: 'https://a.example/' }, false).map((b) => b.url), ['https://b.example/']);
+  assert.deepEqual(withBookmark(list, { url: 'about:blank', title: 'Blank' }, true).map((b) => b.url), list.map((b) => b.url));
+  assert.equal(bookmarkable('https://example.com/'), true);
+  assert.equal(bookmarkable('chrome://settings'), false);
+});
+
+test('a bookmark gets its site\'s icon once it is found: only an image, and only where it changes', () => {
+  const list = [{ url: 'https://a.example/', title: 'A', icon: null }, { url: 'https://b.example/', title: 'B', icon: null }];
+  const icon = 'data:image/png;base64,iVBORw0KGgo=';
+  const next = withBookmarkIcon(list, 'https://a.example/', icon);
+  assert.deepEqual(next.map((b) => b.icon), [icon, null]);
+  assert.equal(withBookmarkIcon(next, 'https://a.example/', icon), next, 'the same: nothing changed');
+  assert.equal(withBookmarkIcon(list, 'https://a.example/', 'data:text/html;base64,PGgxPg=='), list, 'not an image');
+  assert.equal(withBookmarkIcon(list, 'https://c.example/', icon), list, 'no such bookmark');
+});
+
+test('an icon\'s size is read from the file: PNG, ICO (its largest), GIF, JPEG, WebP, SVG', () => {
+  const png = new Uint8Array(24); png.set([0x89, 0x50, 0x4e, 0x47], 0); png.set([0, 0, 0, 180], 16); png.set([0, 0, 0, 180], 20);
+  assert.equal(iconSize(png), 180);
+  const ico = new Uint8Array(6 + 16 * 3); ico.set([0, 0, 1, 0, 3, 0], 0); ico[6] = 16; ico[7] = 16; ico[22] = 32; ico[23] = 32; ico[38] = 0; ico[39] = 0;
+  assert.equal(iconSize(ico), 256, '0 is 256');
+  const gif = new Uint8Array(10); gif.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 48, 0, 48, 0], 0);
+  assert.equal(iconSize(gif), 48);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 64, 0, 120, 3, 0, 0, 0]);
+  assert.equal(iconSize(jpeg), 120);
+  const webp = new Uint8Array(30); webp.set([0x52, 0x49, 0x46, 0x46], 0); webp.set([0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58], 8); webp.set([191, 0, 0, 191, 0, 0], 24);
+  assert.equal(iconSize(webp), 192);
+  assert.equal(iconSize(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')), Infinity);
+  assert.equal(iconSize(new TextEncoder().encode('<html>')), 0);
+});
+
+
+test('the icons a page names, best first for a tile: one just larger than the tile, an SVG, then the largest smaller', () => {
+  /* as YouTube's, Figma's and OpenAI's pages name theirs */
+  const html = `<html><head><link rel="shortcut icon" href="https://www.youtube.com/img/favicon.ico" type="image/x-icon">
+    <link rel="icon" href="/img/favicon_32x32.png" sizes="32x32"><link rel=icon href='/img/favicon_144x144.png' sizes=144x144>
+    <link rel="icon" href="/img/favicon_96x96.png?a=1&amp;b=2" sizes="96x96"><link rel="mask-icon" href="/mask.svg">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/touch.png">
+    <link rel="manifest" href="/manifest.json?v=1"><link rel="icon" href="javascript:alert(1)">
+    <meta content="/images/logo_128dp.png" itemprop="image"></head><body><link rel="icon" href="/late.png"></body></html>`;
+  const { icons, manifest } = pageIcons(html, 'https://www.youtube.com/');
+  assert.deepEqual(icons.map((i) => [i.url.replace('https://www.youtube.com', ''), i.size]), [
+    ['/img/favicon_144x144.png', 144], ['/touch.png', 180], ['/favicon.svg', Infinity], ['/img/favicon_96x96.png?a=1&b=2', 96],
+    ['/img/favicon_32x32.png', 32], ['/img/favicon.ico', 0], ['/images/logo_128dp.png', 0],
+  ], 'no mask icon, nothing but the web, nothing after the head; the home page\'s own picture last');
+  assert.equal(icons.at(-1).square, true);
+  assert.equal(manifest, 'https://www.youtube.com/manifest.json?v=1');
+  assert.deepEqual(pageIcons(html, 'https://www.youtube.com/watch?v=x').icons.filter((i) => i.square), [], 'a page not the home page: its picture is no icon');
+  assert.deepEqual(pageIcons('<p>no head', 'not an address'), { icons: [], manifest: null });
+  assert.deepEqual(manifestIcons({ icons: [{ src: 'icon-512.png', sizes: '512x512' }, { src: 'mask.png', sizes: '192x192', purpose: 'maskable' }, { src: 'mono.png', sizes: '192x192', purpose: 'monochrome' }, { src: 'any.png', sizes: '192x192', purpose: 'any maskable' }, { src: 'data:x' }, null] }, 'https://www.figma.com/manifest.json')
+    .map((i) => [i.url, i.size]), [['https://www.figma.com/any.png', 192], ['https://www.figma.com/icon-512.png', 512]]);
+  assert.deepEqual(manifestIcons('nope', 'https://a.example/'), []);
 });

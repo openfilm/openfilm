@@ -102,10 +102,11 @@ test('a connector is signed in once in the browser, kept sealed, and reached by 
   const opened = [];
   const asked = [];
   let answer = 'no';
+  let defs = [{ id: 'files', title: 'Files', url: svc.url }];
   const connectors = createConnectors({
     confirm: async (ask) => { asked.push(`${ask.title}: ${ask.toolTitle} ${JSON.stringify(ask.input)}`); return answer; },
     dataDir, seal: (s) => Buffer.from(`sealed:${Buffer.from(s).toString('base64')}`), unseal: (b) => Buffer.from(b.toString().slice(7), 'base64').toString(),
-    openExternal: (url) => { opened.push(url); void browser(url); }, defs: () => [{ id: 'files', title: 'Files', url: svc.url }],
+    openExternal: (url) => { opened.push(url); void browser(url); }, defs: () => defs,
     /* the service listens on 127.0.0.1 only: its loopback address is what it registers */
   });
   t.after(async () => { await connectors.close(); await svc.close(); rmSync(dataDir, { recursive: true, force: true }); });
@@ -163,6 +164,18 @@ test('a connector is signed in once in the browser, kept sealed, and reached by 
   const base = given.url.replace(/\/files$/, '');
   assert.equal((await fetch(`${base.replace(/\/[\w-]+$/, '/wrong')}/files`, { method: 'POST' })).status, 404);
   assert.equal((await fetch(`${base}/nope`, { method: 'POST' })).status, 404);
+
+  /* its id now at another address (its server moved, or another connector came to have the id): the sign-in, got for
+     the first, is never sent there; signed in to again, it is */
+  defs = [{ id: 'files', title: 'Files', url: `${svc.url}/elsewhere` }];
+  assert.equal((await connectors.states())[0].connected, false);
+  assert.deepEqual(await connectors.forSession([{ name: 'files', plugin: 'files', type: 'http' }]), []);
+  const sentBefore = svc.seen.calls.length;
+  const moved = await fetch(given.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(moved.status, 401);
+  assert.equal(svc.seen.calls.length, sentBefore);
+  defs = [{ id: 'files', title: 'Files', url: svc.url }];
+  assert.equal((await connectors.states())[0].connected, true);
 
   /* signed out: let go on disk, nothing more given, the door says to sign in */
   connectors.disconnect('files');
@@ -232,14 +245,131 @@ test('the page reaches the connectors only from the window\'s own page, by a con
   const calls = [];
   const fake = { states: async () => [{ id: 'notion', connected: false }], connect: async (id) => { calls.push(['connect', id]); return { ok: true }; },
     cancel: (id) => calls.push(['cancel', id]), disconnect: (id) => calls.push(['disconnect', id]) };
-  registerConnectorsIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, fake, { trusted: (event) => event === 'page' });
+  const added = [];
+  registerConnectorsIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, fake, { trusted: (event) => event === 'page',
+    add: (given) => { added.push(given); return { id: 'local--linear' }; } });
   const call = (channel, opts, event = 'page') => handlers.get(channel)(event, opts);
-  assert.deepEqual([...handlers.keys()], ['desktop:connectors:list', 'desktop:connectors:connect', 'desktop:connectors:cancel', 'desktop:connectors:disconnect']);
+  assert.deepEqual([...handlers.keys()], ['desktop:connectors:list', 'desktop:connectors:connect', 'desktop:connectors:cancel', 'desktop:connectors:disconnect', 'desktop:connectors:add']);
   assert.deepEqual(await call('desktop:connectors:list'), [{ id: 'notion', connected: false }]);
   await assert.rejects(call('desktop:connectors:list', {}, 'another page'), /not the window's page/);
   await assert.rejects(call('desktop:connectors:connect', { id: '../x' }), /no such connector/);
   assert.deepEqual(await call('desktop:connectors:connect', { id: 'notion' }), { ok: true });
   await call('desktop:connectors:cancel', { id: 'notion' });
   await call('desktop:connectors:disconnect', { id: 'notion' });
-  assert.deepEqual(calls, [['connect', 'notion'], ['cancel', 'notion'], ['disconnect', 'notion']]);
+  /* one from the Community or the person's own, by its owner and name */
+  assert.deepEqual(await call('desktop:connectors:connect', { id: 'local--linear' }), { ok: true });
+  assert.deepEqual(calls, [['connect', 'notion'], ['cancel', 'notion'], ['disconnect', 'notion'], ['connect', 'local--linear']]);
+  /* one of the person's own, by its address */
+  assert.deepEqual(await call('desktop:connectors:add', { url: 'https://mcp.linear.app/mcp', title: 'Linear' }), { id: 'local--linear' });
+  await assert.rejects(call('desktop:connectors:add', { title: 'x' }), /address/);
+  await assert.rejects(call('desktop:connectors:add', { url: 'https://x' }, 'another page'), /not the window's page/);
+  assert.deepEqual(added, [{ url: 'https://mcp.linear.app/mcp', title: 'Linear' }]);
+});
+
+/** A service whose MCP server takes a key the person got from it (`Authorization: Bearer <key>`), with no sign-in. */
+async function keyService() {
+  const seen = { keys: [], calls: [] };
+  const state = { valid: 'good-key' };
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const json = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
+    if (new URL(req.url ?? '/', 'http://x').pathname !== '/mcp') { res.writeHead(404).end(); return; }
+    const key = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    seen.keys.push(key ?? null);
+    if (key !== state.valid) { json(401, { error: 'invalid_token' }); return; }
+    if (req.method !== 'POST') { res.writeHead(405).end(); return; }
+    const message = JSON.parse(Buffer.concat(chunks).toString());
+    if (!('id' in message)) { res.writeHead(202).end(); return; }
+    seen.calls.push({ method: message.method, team: req.headers['x-team'] ?? null });
+    const result = message.method === 'initialize'
+      ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'tracks', title: 'Tracks', version: '1' } }
+      : message.method === 'tools/list'
+        ? { tools: [{ name: 'search', title: 'Search tracks', description: 'Finds music.', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }] }
+        : message.method === 'tools/call' ? { content: [{ type: 'text', text: 'calm piano' }] } : {};
+    json(200, { jsonrpc: '2.0', id: message.id, result });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${server.address().port}/mcp`, seen, state, close: () => new Promise((done) => { server.closeAllConnections(); server.close(done); }) };
+}
+
+test('a connector that takes a key: asked for, checked with its service, kept sealed, sent by the door to that service alone, and asked again once refused', async (t) => {
+  const svc = await keyService();
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  const asks = { key: { title: { en: 'MCP key', 'zh-CN': 'MCP 密钥' }, url: 'https://tracks.example/keys', sensitive: true, required: true },
+    team: { title: { en: 'Team' }, sensitive: false, required: false } };
+  let def = { id: 'tracks', title: 'Tracks', url: svc.url, headers: { Authorization: 'Bearer ${user_config.key}', 'X-Team': '${user_config.team}' }, asks };
+  /* sealed as the keychain would: what is on disk never holds the key as written */
+  const connectors = createConnectors({ dataDir, seal: (s) => Buffer.from(Buffer.from(s).toString('base64')), unseal: (b) => Buffer.from(b.toString(), 'base64').toString(),
+    openExternal: () => { throw new Error('no browser for a key'); }, defs: () => [def] });
+  t.after(async () => { await connectors.close(); await svc.close(); rmSync(dataDir, { recursive: true, force: true }); });
+
+  /* what it asks for, on its page */
+  const [first] = await connectors.states();
+  assert.equal(first.connected, false);
+  assert.equal(first.key, true);
+  assert.deepEqual(first.asks?.map((a) => [a.name, a.title.en, a.required]), [['key', 'MCP key', true], ['team', 'Team', false]]);
+  /* Connect with nothing given says what it needs, for the page to ask */
+  const needs = await connectors.connect('tracks');
+  assert.equal(needs.ok, false);
+  assert.equal(needs.needsKey, true);
+  assert.deepEqual(needs.asks?.map((a) => a.name), ['key', 'team']);
+  assert.match((await connectors.connect('tracks', { values: {} })).error ?? '', /Put in MCP key first/);
+  assert.deepEqual(svc.seen.keys, [], 'nothing sent before a key is given');
+
+  /* a key its service refuses is said so, and nothing kept */
+  const wrong = await connectors.connect('tracks', { values: { key: 'bad-key' } });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.error ?? '', /Tracks did not take this key/);
+  assert.equal(wrong.refused, true, 'said as refused, for the page to say in the person\'s language');
+  assert.equal((await connectors.states())[0].connected, false);
+  assert.equal(existsSync(join(dataDir, 'connectors', 'tracks.json')), false);
+
+  /* the right one: checked by reading what the server offers, then kept sealed */
+  assert.deepEqual(await connectors.connect('tracks', { values: { key: ' good-key ', team: 'film' } }), { ok: true });
+  const kept = readFileSync(join(dataDir, 'connectors', 'tracks.json'), 'utf8');
+  assert.equal(kept.includes('good-key'), false, 'the key is never on disk as written');
+  const [on] = await connectors.states();
+  assert.deepEqual([on.connected, on.expired, on.server, on.tools.map((tool) => tool.name), on.error], [true, false, 'Tracks', ['search'], undefined]);
+
+  /* an agent at the door: the key and the team go with each request, the agent holding neither */
+  const [door] = await connectors.forSession([{ name: 'tracks', plugin: 'tracks', type: 'http' }]);
+  assert.match(door.url, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]+\/tracks$/);
+  const client = new McpClient({ name: 'agent', version: '1' });
+  await client.connect(new StreamableHttpTransport({ url: door.url, openGetStream: false }));
+  assert.deepEqual((await client.listTools()).map((tool) => tool.name), ['search']);
+  const called = await client.callTool('search', { mood: 'calm' });
+  assert.equal(called.content[0].text, 'calm piano');
+  await client.close();
+  assert.ok(svc.seen.keys.slice(-2).every((key) => key === 'good-key'));
+  assert.ok(svc.seen.calls.filter((c) => c.method === 'tools/call').every((c) => c.team === 'film'));
+
+  /* the service stops taking it: the agent is told, its page asks for a new one, nothing is tried again */
+  svc.state.valid = 'new-key';
+  const before = svc.seen.keys.length;
+  const refused = await fetch(door.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }) });
+  assert.equal(refused.status, 401);
+  assert.match((await refused.json()).error, /Tracks refused its key: put a new one in OpenFilm/);
+  assert.equal(svc.seen.keys.length, before + 1, 'tried once');
+  const [expired] = await connectors.states();
+  assert.deepEqual([expired.connected, expired.expired], [false, true]);
+  assert.deepEqual(await connectors.forSession([{ name: 'tracks', plugin: 'tracks', type: 'http' }]), [], 'a refused key is no connector for a session');
+  assert.deepEqual(await connectors.connect('tracks', { values: { key: 'new-key' } }), { ok: true });
+  assert.equal((await connectors.states())[0].connected, true);
+
+  /* its address changed (an update, another connector of its id): the key is not sent there, it is asked for again */
+  def = { ...def, url: svc.url.replace('/mcp', '/other/mcp') };
+  assert.equal((await connectors.states())[0].connected, false);
+  const sent = svc.seen.keys.length;
+  const moved = await fetch(door.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/list' }) });
+  assert.equal(moved.status, 401);
+  assert.match((await moved.json()).error, /Connect Tracks in OpenFilm first: it needs its key/);
+  assert.equal(svc.seen.keys.length, sent, 'nothing sent to the new address');
+
+  /* signed out: let go */
+  def = { ...def, url: svc.url };
+  connectors.disconnect('tracks');
+  assert.equal(existsSync(join(dataDir, 'connectors', 'tracks.json')), false);
+  assert.equal((await connectors.states())[0].connected, false);
 });

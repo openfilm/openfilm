@@ -44,6 +44,9 @@ const DOT = 1.6;
  */
 export function Dots() {
   const zoom = useStore((s) => s.transform[2]);
+  const board = useStore((s) => s.domNode);
+  /* the zoom, for what is drawn the same size on the screen however far the board is zoomed (cv-title, globals.css) */
+  React.useLayoutEffect(() => { board?.style.setProperty('--cv-zoom', String(zoom)); }, [board, zoom]);
   return <Background variant={BackgroundVariant.Dots} gap={dotGap(zoom)} size={DOT / zoom} />;
 }
 

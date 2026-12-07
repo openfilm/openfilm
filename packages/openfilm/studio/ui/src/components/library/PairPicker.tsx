@@ -33,8 +33,8 @@ export function PairPicker({ voices, languageName, onPick, onClose }: {
   const a = voices.find((v) => v.id === first);
   const b = voices.find((v) => v.id === second);
   return createPortal(
-    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={t('assetDrawer.pairChoose')} data-pair-picker="" className="w-full max-w-[420px]" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={t('assetDrawer.pairChoose')} data-pair-picker="" className="w-full max-w-[420px] rounded-[12px] shadow-[var(--dialog-shadow)]" onClick={(e) => e.stopPropagation()}>
         <Card title={t('assetDrawer.pairChoose')} body={t('assetDrawer.pairChooseNote')} onClose={onClose}>
           <div className="mt-3 flex flex-col gap-3">
             {([[t('assetDrawer.pairFirst'), first, setFirst], [t('assetDrawer.pairSecond'), second, setSecond]] as const).map(([label, value, set]) => (

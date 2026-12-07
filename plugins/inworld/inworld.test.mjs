@@ -90,6 +90,15 @@ test('voices: the prompt searches names, descriptions and tags; language and gen
   assert.match(none.receipt.notes[0], /no voice matched "pirate"/);
 });
 
+test('voices: a recording\'s clone (someone\'s voice on a workspace that speaks for many) is never listed', async () => {
+  reply = () => [200, { voices: [
+    { voiceId: 'ws__clone1', displayName: 'openfilm-25664c6b6f51b45ed33bc3118297e821', description: 'OpenFilm voice sample', source: 'IVC' },
+    { voiceId: 'Ashley', displayName: 'Ashley', languageCode: 'en-US', gender: 'female', description: 'A warm, natural voice', tags: [] },
+  ] }];
+  assert.deepEqual((await inworld.run('voice', {}, ctx())).receipt.voices.map((v) => v.voiceId), ['Ashley']);
+  assert.deepEqual((await inworld.run('voice', { prompt: 'openfilm' }, ctx())).receipt.voices.map((v) => v.voiceId), ['Ashley']);
+});
+
 test('an account out of credit says so, as every provider does', async () => {
   reply = () => [402, { code: 9, message: 'Insufficient credits' }];
   await assert.rejects(inworld.run('tts', { out: 'x', text: 'Hi.', voice: 'Ashley' }, ctx()), (e) => e.code === 'balance');

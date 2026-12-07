@@ -1,0 +1,161 @@
+/* The parts of the publish page that have a life of their own: its cover (FilmCoverPicker), its chapters in 更多 and
+   in their window (FilmChapters), its 说明 and the article it goes with (FilmReadmeEditor, PostLinkCard).
+   Fields are drawn as the page's own (--bg-app, a faint line, the accent when written in); choices as the app's menus. */
+
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.warn { margin: 8px 0 0; color: var(--warn, #ff8a4c); font-size: 12.5px; line-height: 1.5; }
+.lineNote { margin: 0; color: var(--text-faint); font-size: 12.5px; line-height: 1.55; }
+
+/* ---- buttons the windows share */
+.primary { height: 34px; padding: 0 18px; border-radius: 999px; background: var(--text); color: var(--dialog-bg, var(--bg-panel)); font-size: 13.5px; font-weight: 650; transition: opacity .12s ease; }
+.primary:hover:not(:disabled) { opacity: .88; }
+.primary:disabled { opacity: .4; }
+.secondary { flex: none; height: 36px; padding: 0 14px; border-radius: 8px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font-size: 13px; font-weight: 600; transition: background .12s ease; }
+.secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.secondary:disabled { opacity: .4; }
+.quiet { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; margin-left: -12px; border-radius: 999px; color: var(--text-muted); font-size: 13px; transition: background .12s ease, color .12s ease; }
+.quiet:hover { background: var(--bg-hover); color: var(--text); }
+.footNote { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: 12.5px; }
+.footSpace { flex: 1; }
+
+/* ---- its cover: the project's, as its card shows it; a picture of one's own put in its place beside it */
+.cover { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; }
+.coverBig { position: relative; flex: none; width: min(100%, 320px); margin: 0; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px var(--border); }
+.coverBig img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.coverNone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; background: var(--bg-field); color: var(--text-faint); font-size: 12.5px; }
+.coverBusy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .38); color: #fff; }
+.coverSide { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 200px; }
+.coverHint { margin: 0; color: var(--text-faint); font-size: 12px; line-height: 1.55; }
+.coverUpload { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; font-weight: 500; transition: border-color .12s ease; }
+.coverUpload:hover:not(:disabled) { border-color: var(--text-faint); }
+.coverUpload:disabled { opacity: .5; }
+
+/* ---- its chapters in the row of 更多 named 章节: how many and 编辑, the film's length in them, the first few */
+.chaptersLine { display: flex; flex-direction: column; gap: 8px; padding-top: 7px; }
+.lineHead { display: flex; align-items: baseline; gap: 12px; font-size: 13px; }
+.lineHead > b { min-width: 0; color: var(--text); font-weight: 550; }
+.lineEdit { flex: none; color: var(--accent); font-size: 12.5px; font-weight: 550; }
+.lineEdit:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.lineEdit:disabled { color: var(--text-faint); cursor: default; }
+.bar { display: flex; gap: 2px; height: 4px; }
+.bar > i, .bar > button { min-width: 2px; height: 100%; padding: 0; border: 0; border-radius: 2px; background: color-mix(in srgb, var(--text) 24%, transparent); transition: background .12s ease; }
+.bar > [data-on] { background: var(--accent); }
+.bar > button { cursor: pointer; }
+.bar > button:hover:not([data-on]) { background: color-mix(in srgb, var(--text) 45%, transparent); }
+.bar[data-empty] > i { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.lineList { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.lineList li { display: flex; gap: 10px; min-width: 0; font-size: 12.5px; line-height: 1.5; }
+.lineList time { flex: none; width: 38px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.lineList span { min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.lineList .lineMore { padding-left: 48px; color: var(--text-faint); }
+
+/* ---- its chapters in their window: the film and its chapters along a bar at the left, the list at the right */
+.chaptersEdit { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 28px; align-items: start; }
+.chaptersFilm { position: sticky; top: 0; display: flex; flex-direction: column; min-width: 0; }
+.chaptersPlayer { overflow: hidden; border-radius: 12px; background: #000; }
+.chaptersPlayer > div { border-radius: 0; }
+.track { position: relative; display: flex; align-items: center; height: 30px; margin-top: 12px; cursor: pointer; touch-action: none; }
+.track .bar { flex: 1; height: 10px; gap: 3px; }
+.track .bar > i, .track .bar > button { border-radius: 3px; }
+.track[data-dragging] { cursor: col-resize; }
+.trackLine { position: absolute; top: 0; bottom: 0; z-index: 1; display: grid; width: 16px; margin-left: -8px; place-items: center; cursor: col-resize; touch-action: none; }
+.trackLine i { width: 4px; height: 20px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--dialog-bg, var(--bg-panel)); transition: transform .12s ease, background .12s ease; }
+.trackLine:hover i, .trackLine[data-on] i { background: var(--accent); transform: scaleY(1.15); }
+.trackHead { position: absolute; top: 2px; bottom: 2px; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.trackHead::before { content: ''; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.trackFoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.trackTime { color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.addHere { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 11px; border-radius: 999px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 13px; font-weight: 600; transition: background .12s ease; }
+.addHere:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.addHere:disabled { opacity: .4; }
+.trackHint { margin: 10px 0 0; color: var(--text-faint); font-size: 12px; line-height: 1.55; }
+.chaptersList ol { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.chaptersList li { position: relative; display: grid; grid-template-columns: 96px minmax(0, 1fr) 28px; gap: 12px; align-items: center; padding: 8px; border-radius: 10px; transition: background .12s ease; }
+.chaptersList li:hover { background: var(--bg-hover); }
+.chaptersList li[data-on] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.chaptersList li[data-on]::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: var(--accent); }
+.chapterFrame { display: block; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--bg-field); }
+.chapterFrame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chapterWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chapterTime { display: inline-flex; align-self: flex-start; align-items: baseline; gap: 4px; padding: 0 6px; margin-left: -6px; border-radius: 5px; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.chapterTime:hover { color: var(--accent); }
+.chapterTime em { color: var(--text-faint); font-size: 11.5px; font-style: normal; }
+.chapterWords input { width: 100%; min-width: 0; height: 30px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 6px; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 550; transition: background .12s ease, box-shadow .12s ease; }
+.chapterWords input:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.chapterWords input:focus { background: var(--bg-field); box-shadow: 0 0 0 1.5px var(--accent); }
+.chapterRemove { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 50%; color: var(--text-faint); opacity: 0; transition: opacity .12s ease, background .12s ease, color .12s ease; }
+.chaptersList li:hover .chapterRemove, .chaptersList li:focus-within .chapterRemove { opacity: 1; }
+.chapterRemove:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.chaptersEmpty { display: flex; flex-direction: column; gap: 6px; padding: 28px 20px; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); border-radius: 12px; color: var(--text-muted); font-size: 13px; line-height: 1.6; text-align: center; }
+.chaptersEmpty b { color: var(--text); font-size: 14px; font-weight: 650; }
+@media (max-width: 900px) { .chaptersEdit { grid-template-columns: minmax(0, 1fr); } .chaptersFilm { position: static; } }
+
+/* ---- its 说明 in the page's field: shown as it reads when it has pictures, headings, lists */
+.readmeShown { position: relative; display: block; width: 100%; max-height: 300px; margin-top: 6px; overflow: hidden; padding: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; }
+.readmeShown:focus-visible { outline: none; }
+.readmeShown::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: linear-gradient(to bottom, transparent, var(--bg-app)); pointer-events: none; }
+.readmeShownBody { display: block; pointer-events: none; }
+.readmeShownBody [data-article-body] > :first-child { margin-top: 0; }
+.readmeShownEdit { position: absolute; right: 0; bottom: 4px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--text); color: var(--bg-panel); font-size: 12.5px; font-weight: 600; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+/* the article it goes with, in a row of the page's 更多: the way to pick one */
+.articleAdd { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); border-radius: 10px; color: var(--text-muted); text-align: left; transition: border-color .12s ease, background .12s ease; }
+.articleAdd:hover:not(:disabled) { border-color: var(--text-faint); background: color-mix(in srgb, var(--text) 3%, transparent); }
+.articleAdd:disabled { opacity: .5; }
+.articleAdd svg { flex: none; }
+.articleAdd span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.articleAdd b { color: var(--text); font-size: 13.5px; font-weight: 600; }
+.articleAdd small { color: var(--text-faint); font-size: 12px; line-height: 1.45; }
+
+/* the 说明's large window: how it is written, a page as wide as one reads */
+.modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.modes button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; font-weight: 550; transition: background .12s ease, color .12s ease; }
+.modes button:hover:not(:disabled) { color: var(--text); }
+.modes button[aria-checked='true'] { background: var(--dialog-bg, var(--bg-panel)); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .18); }
+.modes button:disabled { opacity: .4; }
+/* the whole of the window below its head is where one writes: a press beside or under the words writes at their end */
+.write { display: flex; flex-direction: column; min-height: 100%; cursor: text; }
+.page { flex: 1; width: 100%; max-width: 780px; margin: 0 auto; padding: 8px 52px 48px; box-sizing: border-box; }
+/* as Markdown, the box fills the window down to its foot */
+.page:has(> .markdown) { display: flex; flex-direction: column; padding-bottom: 4px; }
+.markdown { display: block; flex: 1; width: 100%; min-height: 320px; padding: 14px 16px; border: 0; border-radius: 10px; outline: 0; resize: none; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); color: var(--text); font: 13px/21px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.markdown:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* picking the article: the person's own, then any by its link */
+.pickList { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
+.pickList button { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: center; width: 100%; padding: 8px; border-radius: 10px; text-align: left; transition: background .12s ease; }
+.pickList button:hover, .pickList button:focus-visible { outline: none; background: var(--bg-hover); }
+.pickCover { display: block; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--bg-field); }
+.pickCover:has(img) { aspect-ratio: auto; background: none; }
+.pickCover img { display: block; width: 100%; height: auto; max-height: 72px; border-radius: 6px; object-fit: cover; }
+.pickWords { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pickWords b { display: -webkit-box; overflow: hidden; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.4; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pickWords small { color: var(--text-faint); font-size: 12px; }
+.pickEmpty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 12px; color: var(--text-muted); font-size: 13px; line-height: 1.55; text-align: center; }
+.pickEmpty svg { color: var(--text-faint); }
+.pickEmpty b { color: var(--text); font-size: 14px; font-weight: 650; }
+.pickLink { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.pickLink label { color: var(--text); font-size: 13px; font-weight: 600; }
+.pickLink > span { display: flex; gap: 8px; }
+.pickLink input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; transition: border-color .12s ease; }
+.pickLink input:hover { border-color: var(--text-faint); }
+.pickLink input:focus { border-color: var(--accent); }
+.pickLink input::placeholder { color: var(--text-faint); }
+.pickLink .warn { margin: 0; }
+
+/* ---- the article a film goes with, as a card (PostLinkCard) */
+.postLink { display: flex; align-items: stretch; overflow: hidden; border-radius: 12px; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); }
+.postLinkOpen { display: grid; flex: 1; grid-template-columns: 128px minmax(0, 1fr) 18px; gap: 14px; align-items: center; min-width: 0; padding: 10px 14px 10px 10px; text-align: left; transition: background .12s ease; }
+.postLinkOpen:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.postLinkOpen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.postLinkCover { display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--bg-field); color: var(--text-faint); }
+/* a cover keeps its own shape (an article's is often wider than 16:9), so its words are not cut */
+.postLinkCover:has(img) { aspect-ratio: auto; background: none; }
+.postLinkCover img { display: block; width: 100%; height: auto; max-height: 96px; border-radius: 8px; object-fit: cover; }
+.postLinkWords { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.postLinkWords em { display: inline-flex; align-items: center; gap: 4px; color: var(--text-faint); font-size: 11.5px; font-style: normal; font-weight: 600; }
+.postLinkWords b { display: -webkit-box; overflow: hidden; color: var(--text); font-size: 14.5px; font-weight: 650; line-height: 1.4; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.postLinkWords small { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.postLinkGo { color: var(--text-faint); }
+.postLinkRemove { display: grid; flex: none; width: 44px; place-items: center; border-left: 1px solid var(--border); color: var(--text-faint); transition: background .12s ease, color .12s ease; }
+.postLinkRemove:hover { background: var(--bg-hover); color: var(--text); }

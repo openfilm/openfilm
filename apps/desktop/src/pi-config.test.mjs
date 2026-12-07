@@ -47,8 +47,8 @@ test("the chat's menu reads the person's models by their names, each picked by i
 });
 
 test('what Pi does reads in the chat as Codex\'s did: a command\'s kind and title, a file\'s path, the result\'s text and pictures', () => {
-  assert.deepEqual(toolCall('bash', { command: 'openfilm look' }), { kind: 'execute', title: 'openfilm look', rawInput: { command: 'openfilm look' } });
-  assert.deepEqual(toolCall('powershell', { command: 'openfilm look' }), { kind: 'execute', title: 'openfilm look', rawInput: { command: 'openfilm look' } });
+  assert.deepEqual(toolCall('bash', { command: 'openfilm film look' }), { kind: 'execute', title: 'openfilm film look', rawInput: { command: 'openfilm film look' } });
+  assert.deepEqual(toolCall('powershell', { command: 'openfilm film look' }), { kind: 'execute', title: 'openfilm film look', rawInput: { command: 'openfilm film look' } });
   assert.deepEqual(toolCall('read', { path: 'film.html' }), { kind: 'read', title: 'Read film.html', rawInput: { path: 'film.html' } });
   assert.equal(toolCall('write', { path: 'a.html' }).kind, 'edit');
   assert.deepEqual(toolContent({ content: [{ type: 'text', text: 'ok' }, { type: 'image', data: 'AA', mimeType: 'image/png' }] }), [
@@ -129,9 +129,11 @@ test('a model service tried again, as a notice: one that sent nothing in time in
   });
 });
 
-test("each of the person's models reads pictures as Pi does (2000 px, 4.5 MB at most), and a request carries 32 MB of them", () => {
-  const [model] = modelsJson([own('a')]).providers[providerOf('a')].models;
-  assert.equal(model.inputLimits, undefined, 'Pi\'s own picture limits');
+test("each model has Pi encode its pictures once at 1568 px and 512 KB at most (Pi's values for a model that sees), and a request carries 32 MB of them", () => {
+  const json = modelsJson([own('a', modelEffort(['auto', 'high'], 'high'))]);
+  for (const provider of [providerOf('a'), THINKING(providerOf('a'))]) {
+    assert.deepEqual(json.providers[provider].models[0].inputLimits, { images: { resize: { maxWidth: 1568, maxHeight: 1568, maxBytes: 512 * 1024, jpegQuality: 75 } } }, provider);
+  }
   assert.equal(IMAGE_BUDGET, 32 * 1024 * 1024);
 });
 

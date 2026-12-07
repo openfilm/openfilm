@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/davinci-resolve/skills/davinci-resolve",
+  "order": 7,
+  "icon": "palette",
+  "title": {
+    "en": "DaVinci Resolve",
+    "zh-CN": "达芬奇",
+    "ja": "DaVinci Resolve",
+    "ko": "DaVinci Resolve",
+    "es": "DaVinci Resolve"
+  },
+  "summary": {
+    "en": "How the agent works in DaVinci Resolve for the film: timelines in, colour and LUTs, renders back into the project.",
+    "zh-CN": "智能体怎么为片子用达芬奇：把时间线送进去，调色和 LUT，渲染回项目。",
+    "ja": "エージェントが映像のために DaVinci Resolve で作業する方法：タイムラインの受け渡し、カラーと LUT、プロジェクトへのレンダリング。",
+    "ko": "에이전트가 영상을 위해 DaVinci Resolve에서 작업하는 법: 타임라인 넘기기, 색과 LUT, 프로젝트로 렌더링.",
+    "es": "Cómo trabaja el agente en DaVinci Resolve para la película: líneas de tiempo, color y LUT, renders de vuelta al proyecto."
+  },
+  "details": {
+    "en": "When it is used: before the agent takes the film into Resolve, grades or makes LUTs there, renders from it, or reads its projects.\nWhat it teaches: checking Resolve is reachable; importing the cut as a timeline; LUTs on clips; renders into the project, then onto the timeline.\nTurned off: the agent does not use Resolve.",
+    "zh-CN": "什么时候用：智能体把片子送进达芬奇、在里面调色或做 LUT、从达芬奇渲染、或读它的项目之前会读它。\n它教什么：先确认达芬奇能连上；把剪辑作为时间线导入；给片段加 LUT；渲染进项目，再放上时间线。\n关掉后：智能体不用达芬奇。",
+    "ja": "使う場面：エージェントが映像を Resolve に持っていく・そこでグレーディングや LUT 作り・Resolve からのレンダリング・プロジェクトの読み取りをする前に読みます。\n教えること：Resolve に接続できるかの確認、カットのタイムラインとしての読み込み、クリップへの LUT、プロジェクトへのレンダリングとタイムラインへの配置。\nオフにすると：エージェントは Resolve を使いません。",
+    "ko": "언제 쓰나요: 에이전트가 영상을 Resolve로 넘기거나, 거기서 색보정이나 LUT를 만들거나, Resolve에서 렌더링하거나, 프로젝트를 읽기 전에 읽습니다.\n무엇을 알려 주나요: Resolve 연결 확인, 컷을 타임라인으로 가져오기, 클립에 LUT 적용, 프로젝트로 렌더링한 뒤 타임라인에 넣기.\n끄면: 에이전트가 Resolve를 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente lleve la película a Resolve, etalone o cree LUT allí, renderice desde él o lea sus proyectos.\nQué enseña: comprobar que Resolve responde; importar el montaje como línea de tiempo; LUT en los clips; renders en el proyecto y luego a la línea de tiempo.\nSi se desactiva: el agente no usa Resolve."
+  }
+}

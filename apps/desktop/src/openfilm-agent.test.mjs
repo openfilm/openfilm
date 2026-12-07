@@ -226,6 +226,25 @@ test('until the cloud answers it is checking, and while it cannot be reached it 
   assert.equal(fresh.state().status, 'ready');
 });
 
+test('a message to it while OpenFilm could not be reached asks again before it is turned away', async () => {
+  const s = setup();
+  s.account.key = 'ofk-account';
+  /* Studio keeps its last check a while (studio/server/account.mjs connection): only a fresh read asks the service */
+  let back = false;
+  const agent = createOpenFilmAgent({ dataDir: s.dataDir,
+    readAccount: async ({ fresh = false } = {}) => ({ ...s.account, connection: fresh && back
+      ? { status: 200, catalog, error: null }
+      : { status: 0, catalog: null, error: 'OpenFilm could not be reached. Try connecting again.' } }),
+    signIn() {}, cancelSignIn() {}, signOut() {}, closeSessions() {}, onChange() {} });
+  await agent.refresh();
+  assert.equal(agent.state().status, 'offline');
+  await assert.rejects(agent.harness(), /could not be reached/, 'still not reached: turned away, saying why');
+  back = true;
+  const harness = await agent.harness();
+  assert.equal(harness.model, deepseek, 'reached on the ask the message made: it goes on');
+  assert.equal(agent.state().status, 'ready');
+});
+
 test('an account that cannot be read for a moment keeps the account, its catalog and its sessions', async () => {
   let failing = false;
   let closed = 0;

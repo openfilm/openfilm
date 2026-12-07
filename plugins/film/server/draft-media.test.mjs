@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { compactDraftPng, cropDraftPng, draftAlpha, draftCache, draftPartPath, premultiplyDraftPng, splitDraftPng, draftRgbProfile, draftRleProfile, draftVideoCodec } from './draft-media.mjs';
+import { compactDraftPng, draftAlpha, draftCache, draftCodec, draftCrop, draftPartPath, finishDraftPicture, splitDraftPng, draftRgbProfile, draftRleProfile, versionAtLeast } from './draft-media.mjs';
 import { signature } from '../lib/render-resume.mjs';
 import { keepChanges } from './exports.mjs';
 
+const codecOf = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file]).toString().trim();
+const clockOf = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]).toString();
 const frames = (file, filter = 'format=rgba') => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v:0', '-vf', filter, '-r', '30', '-f', 'framemd5', '-']).toString().split('\n').filter((s) => s && !s.startsWith('#'));
 test('transparent RLE compaction retains every RGBA pixel, VFR hold, final sample and source audio', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-rle-'));
@@ -22,7 +24,7 @@ test('transparent RLE compaction retains every RGBA pixel, VFR hold, final sampl
     const result = await compactDraftPng(file, { fps: 25, signal: new AbortController().signal });
     assert.equal(result?.codec, 'qtrle');
     assert.ok(result.after < result.before * 0.9);
-    assert.equal(await draftVideoCodec(file, new AbortController().signal), 'qtrle');
+    assert.equal(codecOf(file), 'qtrle');
     assert.deepEqual(frames(file), before);
     assert.deepEqual(timing(file), clock);
     assert.equal(audio(file), sound);
@@ -75,29 +77,65 @@ test('alpha analysis keeps a one-level shadow, all frames and the exact opaque r
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a sparse PNG crop restores every pixel and PTS, including alpha=1 and fractional edges', async () => {
+test('a sparse page is cut to the box its frames draw, grown to even edges, in one pass: every pixel and time kept, alpha=1 included, in either codec', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-crop-'));
   try {
-    const file = join(dir, 'sparse.mov');
+    const file = join(dir, 'sparse.mov'), out = join(dir, 'out.mov');
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=320x180:r=30:d=1,format=rgba,drawbox=x=63:y=35:w=41:h=33:color=0xff000001:t=fill:replace=1', '-c:v', 'png', file]);
     const before = frames(file);
-    const result = await cropDraftPng(file, { w: 320, h: 180 }, new AbortController().signal);
-    assert.deepEqual(result.crop, { x: 62, y: 34, w: 42, h: 34 });
-    assert.deepEqual(frames(file, 'pad=320:180:62:34:color=black@0,format=rgba'), before);
+    const crop = draftCrop((await draftAlpha(file, new AbortController().signal)).crop, { w: 320, h: 180 });
+    assert.deepEqual(crop, { x: 62, y: 34, w: 42, h: 34 });
+    for (const codec of ['png', 'qtrle']) {
+      await finishDraftPicture(file, out, { fps: 30, crop, premultiply: false, codec, signal: new AbortController().signal });
+      assert.equal(codecOf(out), codec);
+      assert.deepEqual(frames(out, 'format=rgba,pad=320:180:62:34:color=black@0'), before, codec);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('an interframe source is cropped only after the new PNG frames have been deduplicated', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'of-draft-rle-crop-'));
+test('a page that stands still is kept once a picture and then cut: two pictures for three seconds, every frame and time as drawn, the drawn file left alone', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-keep-crop-'));
   try {
-    const file = join(dir, 'badge.mov');
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=320x180:r=30:d=3,format=rgba,drawbox=x=60:y=40:w=120:h=60:color=0xff000001:t=fill:replace=1', '-c:v', 'qtrle', '-pix_fmt', 'argb', '-g', '30', file]);
-    const before = frames(file);
-    const result = await cropDraftPng(file, { w: 320, h: 180, frames: 90 }, new AbortController().signal, keepChanges);
-    assert.deepEqual(result.crop, { x: 60, y: 40, w: 120, h: 60 });
-    assert.deepEqual(frames(file, 'format=rgba,pad=320:180:60:40:color=black@0'), before);
-    const count = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', file]).toString().trim();
-    assert.equal(count, '2');
+    const file = join(dir, 'badge.mov'), kept = join(dir, 'kept.mov'), out = join(dir, 'out.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=320x180:r=30:d=3,format=rgba,drawbox=x=60:y=40:w=120:h=60:color=0xff000001:t=fill:replace=1', '-c:v', 'png', file]);
+    const before = frames(file), drawn = readFileSync(file);
+    assert.deepEqual(await keepChanges(file, new AbortController().signal, 'png', kept), { frames: 90, kept: 2, file: kept });
+    assert.deepEqual(readFileSync(file), drawn);
+    const crop = draftCrop((await draftAlpha(kept, new AbortController().signal)).crop, { w: 320, h: 180 });
+    assert.deepEqual(crop, { x: 60, y: 40, w: 120, h: 60 });
+    await finishDraftPicture(kept, out, { fps: 30, crop, premultiply: false, codec: 'png', signal: new AbortController().signal });
+    assert.deepEqual(frames(out, 'format=rgba,pad=320:180:60:40:color=black@0'), before);
+    assert.equal(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', out]).toString().trim(), '2');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the box a draft is cut to grows to even edges within the picture, and none when it keeps most of it; 剪映 versions compare by number', () => {
+  const size = { w: 320, h: 180 };
+  assert.equal(draftCrop(null, size), null);
+  assert.deepEqual(draftCrop({ x: 63, y: 35, w: 41, h: 33 }, size), { x: 62, y: 34, w: 42, h: 34 });
+  assert.deepEqual(draftCrop({ x: 301, y: 171, w: 19, h: 9 }, size), { x: 300, y: 170, w: 20, h: 10 }, 'not past the picture');
+  assert.equal(draftCrop({ x: 0, y: 0, w: 250, h: 180 }, size), null, 'more than 60% of it: not cut');
+  assert.equal(versionAtLeast('11.9.3', '11.8.0'), true);
+  assert.equal(versionAtLeast('11.10.0', '11.8.0'), true, 'by number, not by letter');
+  assert.equal(versionAtLeast('11.8', '11.8.0'), true);
+  assert.equal(versionAtLeast('12.0.0', '11.8.0'), true);
+  assert.equal(versionAtLeast('11.7.9', '11.8.0'), false);
+  assert.equal(versionAtLeast('beta', '11.8.0'), false);
+});
+
+test('a draft\'s transparent picture is QuickTime Animation where most of it stands still, PNG where it moves everywhere, PNG for a few pictures', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-codec-'));
+  try {
+    const still = join(dir, 'still.mov'), moving = join(dir, 'moving.mov');
+    /* a card whose corner blinks: Animation writes only the lines that change (10 KB to PNG's 106) */
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=320x180:r=30:d=2,format=rgba,drawbox=x=40:y=40:w=200:h=100:color=0x3060c0c0:t=fill:replace=1,drawbox=x=40:y=40:w=8:h=8:color=white:t=fill:enable=gt(mod(n\\,2)\\,0)', '-c:v', 'png', still]);
+    /* a see-through gradient moving in every pixel: PNG's filters keep it in an eighth of Animation's bytes */
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'gradients=s=320x180:r=30:d=2:speed=0.08,format=rgba,colorchannelmixer=aa=0.6', '-c:v', 'png', moving]);
+    const how = { fps: 30, crop: null, premultiply: true, signal: new AbortController().signal };
+    assert.equal(await draftCodec(still, 60, how), 'qtrle');
+    assert.equal(await draftCodec(moving, 60, how), 'png');
+    assert.equal(await draftCodec(still, 11, how), 'png', 'fewer than 12 pictures');
+    assert.deepEqual(readdirSync(dir).sort(), ['moving.mov', 'still.mov'], 'its samples gone');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -119,19 +157,22 @@ test('successful clip cache invalidates timestamp-preserving dependency replacem
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('cropping a deduplicated 25 fps still keeps its final packet one frame long', async () => {
+test('a draft\'s picture kept once a picture at 25 fps keeps its clock: each picture until the next, the last one frame long', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-sparse-clock-'));
   try {
-    const file = join(dir, 'still.mov');
+    const file = join(dir, 'still.mov'), out = join(dir, 'out.mov');
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=320x180:r=25:d=1,format=rgba,drawbox=x=20:y=20:w=40:h=40:color=red:t=fill:replace=1',
       '-vf', 'select=eq(n\\,0)+eq(n\\,24)', '-fps_mode', 'passthrough', '-c:v', 'png', file]);
     const before = frames(file);
-    const result = await cropDraftPng(file, { w: 320, h: 180, frames: 2, fps: 25 }, new AbortController().signal);
-    assert.deepEqual(result.crop, { x: 20, y: 20, w: 40, h: 40 });
-    assert.deepEqual(frames(file, 'pad=320:180:20:20:color=black@0,format=rgba'), before);
-    const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time,duration_time:format=duration', '-of', 'json', file]));
-    assert.equal(Number(probe.format.duration), 1);
-    assert.deepEqual(probe.packets.map((p) => [Number(p.pts_time), Number(p.duration_time)]), [[0, 0.96], [0.96, 0.04]]);
+    const crop = draftCrop((await draftAlpha(file, new AbortController().signal, 25)).crop, { w: 320, h: 180 });
+    assert.deepEqual(crop, { x: 20, y: 20, w: 40, h: 40 });
+    for (const codec of ['png', 'qtrle']) {
+      await finishDraftPicture(file, out, { fps: 25, crop, premultiply: true, codec, signal: new AbortController().signal });
+      assert.deepEqual(frames(out, 'format=rgba,pad=320:180:20:20:color=black@0'), before, codec);
+      const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time,duration_time:format=duration', '-of', 'json', out]));
+      assert.equal(Number(probe.format.duration), 1);
+      assert.deepEqual(probe.packets.map((p) => [Number(p.pts_time), Number(p.duration_time)]), [[0, 0.96], [0.96, 0.04]], codec);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -204,20 +245,22 @@ test('an edit made during export cannot label old pixels as the new source, and 
 });
 
 
-test('a draft\'s transparent picture is written premultiplied: a half-clear shadow\'s color times its alpha, opaque and clear pixels as they were, every frame kept', async () => {
+test('a draft\'s transparent picture is written premultiplied: a half-clear shadow\'s color times its alpha, opaque and clear pixels as they were, every frame kept, in either codec', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-premultiply-'));
   try {
-    const file = join(dir, 'shadow.mov');
+    const file = join(dir, 'shadow.mov'), out = join(dir, 'out.mov');
     /* a straight-alpha red shadow at alpha 0x3a (as the browser gives a soft shadow), an opaque blue card, clear around */
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=64x32:r=30:d=1,format=rgba,drawbox=x=0:y=0:w=32:h=32:color=0xd739303a:t=fill:replace=1,drawbox=x=40:y=8:w=16:h=16:color=0x2f6bdfff:t=fill:replace=1', '-c:v', 'png', file]);
-    const clock = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]).toString();
-    await premultiplyDraftPng(file, { fps: 30, signal: new AbortController().signal });
-    const pixel = (x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', file, '-frames:v', '1', '-vf', `crop=1:1:${x}:${y},format=rgba`, '-f', 'rawvideo', '-'])];
-    /* 0xd7 × 0x3a / 255 = 48.9: what 剪映 adds onto what is under it, so the shadow darkens it as it does in Studio */
-    assert.deepEqual(pixel(10, 10), [49, 13, 11, 0x3a]);
-    assert.deepEqual(pixel(48, 16), [0x2f, 0x6b, 0xdf, 255], 'an opaque pixel keeps its color exactly');
-    assert.deepEqual(pixel(60, 2), [0, 0, 0, 0]);
-    assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]).toString(), clock);
-    assert.deepEqual(execFileSync('ls', [dir]).toString().trim().split('\n'), ['shadow.mov'], 'no file of its own left');
+    for (const codec of ['png', 'qtrle']) {
+      await finishDraftPicture(file, out, { fps: 30, crop: null, premultiply: true, codec, signal: new AbortController().signal });
+      assert.equal(codecOf(out), codec);
+      const pixel = (x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', out, '-frames:v', '1', '-vf', `crop=1:1:${x}:${y},format=rgba`, '-f', 'rawvideo', '-'])];
+      /* 0xd7 × 0x3a / 255 = 48.9: what 剪映 adds onto what is under it, so the shadow darkens it as it does in Studio */
+      assert.deepEqual(pixel(10, 10), [49, 13, 11, 0x3a], codec);
+      assert.deepEqual(pixel(48, 16), [0x2f, 0x6b, 0xdf, 255], `${codec}: an opaque pixel keeps its color exactly`);
+      assert.deepEqual(pixel(60, 2), [0, 0, 0, 0], codec);
+      assert.equal(clockOf(out), clockOf(file), codec);
+    }
+    assert.deepEqual(readdirSync(dir).sort(), ['out.mov', 'shadow.mov'], 'no file of its own left');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * The canvas's server code (studio/server/plugin-servers.mjs, plugin-hooks.mjs), answered under `/api/plugins/canvas/`
- * while the plugin is on:
+ * The canvas's server code, run in the plugin host as every plugin's is but the libraries', anyone's alike
+ * (studio/server/plugin-host.mjs; internal/plugin-spec.md §17.6). Answered under `/api/plugins/canvas/` while the
+ * plugin is on, each request naming its project:
  *
  *   projects/<p>/boards[/<id>]           a project's boards: listed, made, read, written, renamed, deleted (boards.mjs)
  *   projects/<p>/made[/file | /bring]    what its nodes made, here or in every project; one's file; one brought here
@@ -12,11 +13,12 @@
  *   projects/<p>/templates[/<id>]        one kept from a project's board, one laid down on it
  *   projects/<p>/examples/<example>      an example's board laid on the project's: its files copied into
  *                                        assets/examples/<example>/, the board naming them
- *   agent                                an agent's steps on the board shown (`openfilm canvas`, canvas.mjs), told to
- *                                        the board at once (`{ changed: true }`)
+ *   agent                                an agent's steps on its conversation's board (`openfilm canvas`, canvas.mjs),
+ *                                        told to the page at once (`{ changed: true, board }`)
  *
  * Beside them, how its boards merge three ways, for the kernel's history (an agent's turn undone, board-merge.mjs),
- * and what its nodes made, for how Studio tells a file came to be (`made`, media-made.mjs).
+ * and what its nodes made, for how Studio tells a file came to be (`made`, media-made.mjs): the kernel asks them of it in
+ * the plugin host (its manifest's `hooks`).
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,6 +74,6 @@ export default (studio) => {
       return copyBoardInto(await root(params.project), folder, await readCanvas(folder), `assets/examples/${params.example}`);
     },
 
-    'POST /agent': ({ req, res }) => agentCanvasRoute(req, res, (at) => studio.emit(at, { changed: true })),
+    'POST /agent': ({ req, res }) => agentCanvasRoute(req, res, (at, board) => studio.emit(at, { changed: true, board })),
   };
 };

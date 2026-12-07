@@ -5,7 +5,7 @@
  * a project, and what Studio saves from a film, each as a folder of its own holding what it needs (a bundle):
  *
  *   <bundle>/saved.json   { version, savedAt, kind: 'clip' | 'group' | 'page', clip | clips | path, durationMs?, w?,
- *                           h?, keyframes? }   a clip as the film has it (its place, its look, the changes made in its page, the
+ *                           h?, keyframes?, whole? }   a clip as the film has it (its place, its look, the changes made in its page, the
  *                           properties it offers; no time, no id), clips saved together (each one's track from the top
  *                           one they had and `at` seconds from the first), or a page of a project with what it loads;
  *                           `keyframes`: the film's @keyframes they play, by name, so they still move where they are put
@@ -277,7 +277,8 @@ export const bundleSizes = (/** @type {{ durationMs?: number, w?: number, h?: nu
 );
 
 /**
- * @typedef {{ name?: string, into?: string, durationMs?: number, w?: number, h?: number,
+ * `whole`: clips saved together to go in as one where they are taken (a preset), said in the bundle as `whole: true`.
+ * @typedef {{ name?: string, into?: string, durationMs?: number, w?: number, h?: number, whole?: boolean,
  *   poster?: (clip: Record<string, unknown> & { src: string }) => Promise<Buffer | null> }} SaveOptions
  */
 
@@ -412,8 +413,10 @@ async function takeOnce(root, path, options) {
   const lib = builtIn ? builtInRoot() : await libraryRoot();
   const rel = builtIn ? /** @type {string} */ (path).slice(BUILT_IN.length + 1) : libraryRel(path);
   if (!rel) throw new SavedError('a thing in Saved, please', 400);
-  /* a filter (a look, no page of its own): the filter layer's page, under the filter's name */
-  const filter = builtIn && rel !== FILTER_LAYER && /^filters\/[\w-]+$/.test(rel) && !existsSync(inside(lib, rel));
+  /* a filter (a look, no page of its own): the filter layer's page, under the filter's name. OpenFilm's own were
+     `filters/<name>`; the Community's are any place the library lists as a look (#582: every filter is one now) */
+  const filter = builtIn && rel !== FILTER_LAYER && !existsSync(inside(lib, rel)) && (/^filters\/[\w-]+$/.test(rel)
+    || /** @type {{ items: { id: string, kind: string }[] }} */ (libraryIndex()).items.some((it) => it.id === rel && it.kind === 'look'));
   /* OpenFilm's own: in the package, or a published part fetched now (library.mjs) */
   const at = filter ? inside(lib, FILTER_LAYER) : (builtIn ? await fetchLibrary(rel) : null) ?? readable(lib, rel);
   const info = await stat(at).catch(() => null);
@@ -449,6 +452,7 @@ async function takeOnce(root, path, options) {
   /* what they play beside them (the film's @keyframes) is the plugins' to fit into the project (plugin-hooks.mjs
      `taken`), under names free there */
   const keyframes = item.keyframes && typeof item.keyframes === 'object' ? { keyframes: item.keyframes } : {};
-  if (item.kind === 'group') return takenByPlugins(root, { clips: item.clips.map((/** @type {any} */ c) => ({ track: c.track, at: c.at, clip: { ...c.clip, src: `${base}/${c.clip.src}` } })), ...keyframes });
+  /* `whole`: clips saved to go in as one (a preset), which the plugin that plays them puts in so */
+  if (item.kind === 'group') return takenByPlugins(root, { clips: item.clips.map((/** @type {any} */ c) => ({ track: c.track, at: c.at, clip: { ...c.clip, src: `${base}/${c.clip.src}` } })), ...keyframes, ...(item.whole === true ? { whole: true } : {}) });
   return takenByPlugins(root, { clip: { ...item.clip, src: `${base}/${item.clip.src}` }, ...keyframes });
 }

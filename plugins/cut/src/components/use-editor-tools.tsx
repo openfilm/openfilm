@@ -14,7 +14,8 @@ import { freezeSourceMs, planFreeze } from '../lib/freeze-frame';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '../lib/loudness';
 import { canChangeVoice } from '../lib/voice-change';
 import {
-  addMarker, changeMarker, markerClip, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker, type PlacedMarker,
+  addMarker, changeMarker, markerClip, mergeMarkers, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker,
+  type PlacedMarker,
 } from '../lib/markers';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { retimeMarkers } from '../lib/clip-retime';
@@ -85,31 +86,55 @@ export function useEditorTools({
   const filmRef = React.useRef(film);
   filmRef.current = film;
 
-  /* ── markers: read once per project and again when a version is restored, written whole on each change (one at a
-     time, in order), each change a step of the history (⌘Z puts the list back as it was) ── */
+  /* ── markers: read once per project and again when a version is restored, and taken as kept whenever any page
+     writes them (another workbench, a plugin's page). A change is written as what it did (the list it was made from,
+     and the list made), one at a time, in order, so markers written elsewhere meanwhile stay; each is a step of the
+     history, whose ⌘Z undoes that change alone ── */
   const [markers, setMarkers] = React.useState<Marker[]>([]);
   const markersRef = React.useRef(markers);
   markersRef.current = markers;
   const writes = React.useRef<Promise<unknown>>(Promise.resolve());
+  /* this project's writes not answered yet, and whether the markers were told meanwhile (read again once they are) */
+  const unanswered = React.useRef<{ count: number; missed: boolean }>({ count: 0, missed: false });
+  const readAgain = React.useRef(() => {});
+  const showMarkers = React.useCallback((next: Marker[]) => { markersRef.current = next; setMarkers(next); }, []);
   React.useEffect(() => {
     let live = true;
-    setMarkers([]);
-    const load = () => { void filmApi.markers(projectId).then((raw) => { if (live) setMarkers(parseMarkers(raw)); }, () => {}); };
+    const waiting: { count: number; missed: boolean } = { count: 0, missed: false };
+    unanswered.current = waiting;
+    showMarkers([]);
+    /* told while a write of ours is on its way, the list may be older or newer than it: read once it is answered */
+    const take = (raw: unknown) => { if (!live) return; if (waiting.count) waiting.missed = true; else showMarkers(parseMarkers(raw)); };
+    const load = () => { void filmApi.markers(projectId).then(take, () => {}); };
+    readAgain.current = load;
     load();
-    const stop = projectEvents(projectId, (event) => { if (historyMoved(event)) load(); });
-    return () => { live = false; stop(); };
-  }, [projectId]);
-  const writeMarkers = React.useCallback((next: Marker[]): Promise<string | null> => {
-    setMarkers(next);
-    markersRef.current = next;
-    const done = writes.current.then(() => filmApi.putMarkers(projectId, next)).then(() => null, (e: Error) => e.message);
+    const stopHistory = projectEvents(projectId, (event) => { if (historyMoved(event)) load(); });
+    const stopChanges = filmApi.markerChanges(projectId, take);
+    return () => { live = false; stopHistory(); stopChanges(); };
+  }, [projectId, showMarkers]);
+  /** `base` made into `next`: shown at once on the markers as they are, written, then shown as the server kept them. */
+  const writeMarkers = React.useCallback((next: Marker[], base: Marker[]): Promise<string | null> => {
+    showMarkers(mergeMarkers(base, next, markersRef.current));
+    const waiting = unanswered.current;
+    waiting.count++;
+    const answered = (kept: unknown, failed: boolean) => {
+      waiting.count--;
+      if (waiting !== unanswered.current) return;
+      if (failed) waiting.missed = true;
+      if (waiting.count) return;
+      if (waiting.missed) { waiting.missed = false; readAgain.current(); } else showMarkers(parseMarkers(kept));
+    };
+    const done = writes.current.then(() => filmApi.putMarkers(projectId, next, base)).then(
+      (kept) => { answered(kept, false); return null; },
+      (e: Error) => { answered(null, true); return e.message; },
+    );
     writes.current = done;
     return done;
-  }, [projectId]);
+  }, [projectId, showMarkers]);
   const saveMarkers = React.useCallback((next: Marker[]) => {
     const was = markersRef.current;
-    void writeMarkers(next).then((err) => { if (err) toast.showError(err); });
-    record('plugin.cut.history.stepMarker', { undo: () => writeMarkers(was), redo: () => writeMarkers(next) });
+    void writeMarkers(next, was).then((err) => { if (err) toast.showError(err); });
+    record('plugin.cut.history.stepMarker', { undo: () => writeMarkers(was, next), redo: () => writeMarkers(next, was) });
   }, [writeMarkers, record, toast]);
   /**
    * The film's markers when the whole film is sped up `factor` times (lib/clip-retime): a step to make with that edit,
@@ -119,7 +144,7 @@ export function useEditorTools({
     const was = markersRef.current;
     if (!was.some((m) => !m.clip)) return null;
     const next = retimeMarkers(was, factor);
-    return { undo: () => writeMarkers(was), redo: () => writeMarkers(next) };
+    return { undo: () => writeMarkers(was, next), redo: () => writeMarkers(next, was) };
   }, [writeMarkers]);
   const placed = React.useMemo(() => placeMarkers(markers, tracks), [markers, tracks]);
   const [naming, setNaming] = React.useState<string | null>(null);

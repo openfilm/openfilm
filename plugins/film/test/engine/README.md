@@ -1,6 +1,6 @@
 # The engine suite
 
-Films are web pages drawn frame by frame by Chromium: the desktop app previews them in Electron's, and `openfilm render`,
+Films are web pages drawn frame by frame by Chromium: the desktop app previews them in Electron's, and `openfilm film render`,
 `look` and thumbnails draw them in Playwright's headless shell. Both are the same Chromium version, started with the
 same switches (`src/engine.mjs`). This suite checks what that engine can do, and that each technique a film may use
 draws the same picture for the same t in it, with how long each takes.

@@ -1,6 +1,6 @@
 /**
  * A Community page made for someone the moment they need one (signed in through the sign-in window, about to like,
- * comment or publish): an @name of OpenFilm's picking (`user-…`, nothing of the person in it: not their email, not
+ * comment or publish): an @name of OpenFilm's picking (`user_…`, nothing of the person in it: not their email, not
  * their name; theirs to change on their page), their account's name shown, their account's picture. As the profile
  * and the creator studio make one (library/PluginsPane useOwnProfile).
  */
@@ -8,7 +8,7 @@ import { shareApi } from './community-share';
 import { profilesSeen, refreshOwnProfile } from './community-profiles';
 import { SourceError } from './project-sources';
 
-export const randomHandle = (): string => `user-${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;
+export const randomHandle = (): string => `user_${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;
 
 /* the account's picture, when it is the sign-in's own (Clerk's): the Community takes that one */
 const accountPicture = (url: string | null | undefined): string | undefined => (url && /^https:\/\/img\.clerk\.com\//.test(url) ? url : undefined);

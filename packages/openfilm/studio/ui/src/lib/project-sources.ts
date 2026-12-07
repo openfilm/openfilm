@@ -11,9 +11,10 @@
  *   GET  /api/skills?project=<id>   → { skills } (the project's, the person's own, the official ones)
  *   POST /api/projects/:id/locate { path } → { project }
  */
-import { refreshPlugins, type PluginTab, type Profile } from './plugins.ts';
+import { refreshPlugins, type PluginExample, type PluginTab, type Profile } from './plugins.ts';
 import type { Featured } from './community-featured.ts';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
+import { heardTotals, withExtra } from './community-feed.ts';
 
 /** A file a plugin keeps of an example (its board…): the plugin, its workbench, its path in the example, what it holds. */
 export interface ExampleKept { plugin: string; workbench: string; path: string; content: unknown }
@@ -80,6 +81,11 @@ export type SkillEntry = {
   profile?: Profile;
   /** addresses of its cover picture and preview video, when it has them */
   cover?: string; preview?: string;
+  /** its page as a plugin's (openfilm.json `examples`, `showcase`): what to say to use it, its highlights by language, and
+   *  the addresses of a recording of it at work and of that recording's first picture */
+  examples?: Record<string, PluginExample[]>;
+  highlights?: Record<string, Array<{ icon: string; title: string; text: string }>>;
+  video?: { src: string; poster?: string };
   /** the address of its app icon (components/AppIcon), when its folder brings one */
   appIcon?: string;
   /** it has a surface (a page of its own), which makes it a plugin (lib/project-plugins): the page's address; listed
@@ -89,7 +95,7 @@ export type SkillEntry = {
   page?: true;
   /** the commands it brings (`openfilm <its name> <command>`), which make it a plugin too */
   commands?: string[];
-  /** it brings a program that serves its surface (started by `startPlugin`); `runs`: the person lets it run */
+  /** it brings code of its own that runs on this computer (its server.mjs, in the plugin host); `runs`: the person lets it run */
   program?: true; runs?: true;
   /** it brings an element put in the editor's own page (`inApp`); `element`: where its module is, once the person lets it run */
   inApp?: true; element?: string;
@@ -101,8 +107,14 @@ export type SkillEntry = {
   blocks?: string | readonly (BlockDecl | string)[];
   /** where the page has its workbench (src/plugins.mjs placingOf; lib/work-modes): the one a project opens on, a view of another's, one kept in a box of its own, one Studio in a browser offers too */
   start?: true; view?: string; kept?: true; web?: true; fixedLayout?: true; history?: true; extends?: readonly string[];
-  /** it brings a service its program runs (Settings › Services lists it): its program is no surface of its own then */
+  /** it brings a service its server code runs (Settings › Services lists it) */
   service?: true;
+  /**
+   * it is a connector (openfilm/src/connector-list.mjs): its id at the app's door, where the person signs in to it, and
+   * its server; listed with the connectors, not as a workbench
+   */
+  connector?: string;
+  mcpServers?: Record<string, { type: 'http'; url: string }>;
   /** where its source can be read (a repository's address) */
   repository?: string;
   /** what it needs beyond OpenFilm, by language; the computers it runs on (none: every one), and whether this one is not among them */
@@ -115,6 +127,11 @@ export type SkillEntry = {
   update?: { version: string; commit: string; adds?: { scripts?: number; network?: string[]; page?: true; program?: true; element?: true };
     /** what changed, as its maker says; the OpenFilm it needs, when this one is older (it cannot go in until then) */
     notes?: string; needsOpenFilm?: string }; retired?: true;
+  /** retired, and the Community says this listed one takes its place: what moving to it takes (each of these waits for
+   *  the person: it brings more, is not signed, needs a newer OpenFilm, is another maker's, or this one was withdrawn),
+   *  and whether the person has it already */
+  replacedBy?: { uid: string; version: string; installed?: true; adds?: { scripts?: number; network?: string[]; page?: true; program?: true; element?: true };
+    unsigned?: true; needsOpenFilm?: string; otherAuthor?: true; revoked?: true };
   /** turned off: offered to no agent until it is turned on again */
   off?: true;
   /** the hosts its page may reach (openfilm.json `permissions.network`), and why; none: it reaches none */
@@ -141,6 +158,8 @@ export type Example = {
   owner?: string;
   /** someone shared it from OpenFilm: `owner` is their name in the Community, not a GitHub login */
   shared?: true;
+  /** An older film included for direct homepage placement, outside the banner's usual selection. */
+  homeOnly?: true;
   /** its title and description in every language, as the Community translated them (lib/community-words) */
   words?: import('./community-words').Words;
 };
@@ -172,15 +191,42 @@ async function call<T>(path: string, method = 'GET', json?: unknown, timeout?: n
   return body as T;
 }
 
+/*
+ * What the Community's first page is made of (its films, its shelves, the plugins and skills, how many use each), kept
+ * on this computer too: a new start shows the page as it was left, every card in its place, and what changed is put in
+ * place as each is read again, rather than the cards coming in one read at a time and moving as the next comes.
+ */
+const HOME_KEPT = 'openfilm.community.home';
+interface HomeKept { examples?: Example[]; featured?: Featured; skills?: SkillEntry[]; catalog?: string; stats?: Record<string, { installs: number }> }
+const homeKept: HomeKept = (() => {
+  try { return typeof localStorage === 'undefined' ? {} : (JSON.parse(localStorage.getItem(HOME_KEPT) ?? 'null') as HomeKept | null) ?? {}; } catch { return {}; }
+})();
+let keeping = 0;
+function keepHome(part: HomeKept): void {
+  Object.assign(homeKept, part);
+  if (keeping || typeof window === 'undefined') return;
+  keeping = window.setTimeout(() => {
+    keeping = 0;
+    try { localStorage.setItem(HOME_KEPT, JSON.stringify(homeKept)); } catch { /* full: kept for this run */ }
+  }, 1000);
+}
+
 /* what the galleries read last: shown at once when one opens, and asked for again behind it */
-const seen: { examples: Example[] | null; featured: Featured | null; skills: Map<string, SkillEntry[]>; catalog: string | null } = { examples: null, featured: null, skills: new Map(), catalog: null };
+const seen: { examples: Example[] | null; featured: Featured | null; skills: Map<string, SkillEntry[]>; catalog: string | null; replaced: Record<string, string>; stats: Record<string, { installs: number }> | null } = {
+  examples: homeKept.examples ?? null, featured: homeKept.featured ?? null, skills: new Map(homeKept.skills ? [['', homeKept.skills]] : []),
+  catalog: homeKept.catalog ?? null, replaced: {}, stats: homeKept.stats ?? null,
+};
 const skillReads = new Map<string, number>();
 /* the read of each list started last: one overtaken by a later read answers with that one's, never with what was seen before */
 const skillReading = new Map<string, Promise<SkillEntry[]>>();
 /** The examples read last, or null. */
 export const seenExamples = (): Example[] | null => seen.examples;
+/** What took the place of a retired skill, by its uid, as the skills read last say (none: nothing). */
+export const replacedWith = (uid: string): string | null => seen.replaced[uid] ?? seen.replaced[uid.toLowerCase()] ?? null;
 /** The Community's shelves read last, or null. */
 export const seenFeatured = (): Featured | null => seen.featured;
+/** How many use each community item, as read last (null: never). */
+export const seenStats = (): Record<string, { installs: number }> | null => seen.stats;
 /** When Discover's index was last read (ISO time), as the skills read last say; null: never. */
 export const seenCatalog = (): string | null => seen.catalog;
 /** The skills read last for a project (else for no project: the official ones and the person's own), or null. */
@@ -213,8 +259,8 @@ export interface SkillVersions {
   pinned: string | null;
   versions: Array<{ version: string; at: string; notes?: string; minOpenFilm?: string; here: boolean; meets: boolean }>;
 }
-/** One that updated by itself: to which version, what changed, when. */
-export interface SelfUpdate { uid: string; version: string; notes?: string; at: string }
+/** One that updated by itself: to which version, what changed, when; `replaced`: it took the place of this one, retired. */
+export interface SelfUpdate { uid: string; version: string; notes?: string; at: string; replaced?: { uid: string; version: string | null } }
 
 export const sourcesApi = {
   browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
@@ -224,9 +270,10 @@ export const sourcesApi = {
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
   news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
-  examples: () => call<{ examples: Example[] }>('examples').then((r) => (seen.examples = r.examples), () => seen.examples ?? []),
+  /** the films the Community lists, with those read past what its index carries (lib/community-feed) */
+  examples: () => call<{ examples: Example[]; more?: { films?: number; head?: number } }>('examples').then((r) => { heardTotals('films', r.more); seen.examples = withExtra('films', r.examples); keepHome({ examples: r.examples }); return seen.examples; }, () => seen.examples ?? []),
   /** the shelves the Community opens on and the makers it puts forward (studio/server/examples.mjs listFeatured) */
-  featured: () => call<{ featured: Featured }>('community/featured').then((r) => (seen.featured = r.featured), () => seen.featured ?? { shelves: [], makers: [] }),
+  featured: () => call<{ featured: Featured }>('community/featured').then((r) => { keepHome({ featured: r.featured }); return (seen.featured = r.featured); }, () => seen.featured ?? { shelves: [], makers: [] }),
   /** an example's folder on this computer, fetched when needed (for an agent to read how it is made) */
   exampleFolder: (id: string) => call<{ folder: string }>(`examples/${encodeURIComponent(id)}/folder`, 'POST').then((r) => r.folder),
   /** an example's canvas, the steps it was made with (null: it has none), fetched with its folder */
@@ -246,11 +293,13 @@ export const sourcesApi = {
   skills: (projectId?: string | null) => {
     const key = projectId ?? '', revision = (skillReads.get(key) ?? 0) + 1;
     skillReads.set(key, revision);
-    const read: Promise<SkillEntry[]> = call<{ skills: SkillEntry[]; catalog?: { read: string } | null }>(`skills${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'GET', undefined, 10_000)
+    const read: Promise<SkillEntry[]> = call<{ skills: SkillEntry[]; catalog?: { read: string } | null; replaced?: Record<string, string> }>(`skills${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'GET', undefined, 10_000)
       .then((r) => {
+        seen.replaced = r.replaced ?? {};
         if (r.catalog?.read && Number.isFinite(Date.parse(r.catalog.read)) && (!seen.catalog || Date.parse(r.catalog.read) >= Date.parse(seen.catalog))) seen.catalog = r.catalog.read;
         if (revision !== skillReads.get(key)) return skillReading.get(key) ?? r.skills;
         seen.skills.set(key, r.skills);
+        if (!key) keepHome({ skills: r.skills, ...(seen.catalog ? { catalog: seen.catalog } : {}) });
         return r.skills;
       }, () => seenSkills(projectId) ?? []);
     skillReading.set(key, read);
@@ -276,6 +325,12 @@ export const sourcesApi = {
   setAutoUpdate: async (uid: string, on: boolean): Promise<void> => { await call<object>(`skills/${encodeURIComponent(uid)}/auto-update`, 'PUT', { on }); },
   /** the plugins and skills that updated by themselves, the newest first */
   selfUpdates: async (): Promise<SelfUpdate[]> => (await call<{ updates: SelfUpdate[] }>('skills/updated')).updates,
+  /** a retired one moved to the one that takes its place (installed, the old one to the trash); whoever lists skills reads them again */
+  replaceSkill: async (uid: string): Promise<{ uid: string; version: string }> => {
+    const done = await call<{ uid: string; version: string }>(`skills/${encodeURIComponent(uid)}/replace`, 'POST');
+    window.dispatchEvent(new Event(SKILLS_CHANGED));
+    return done;
+  },
   /** an installed skill updated to the version Discover has; whoever lists skills reads them again */
   updateSkill: async (uid: string): Promise<void> => {
     await call<object>(`skills/${encodeURIComponent(uid)}/update`, 'POST');
@@ -304,23 +359,29 @@ export const sourcesApi = {
     await call<{ writes: boolean }>(`skills/${encodeURIComponent(uid)}/writes${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'PUT', { on });
     window.dispatchEvent(new Event(SKILLS_CHANGED));
   },
-  /** a plugin with a program let run it on this computer, or no longer (kept as `writes` is); whoever lists skills reads them again */
+  /** a plugin with code of its own let run it on this computer, or no longer (kept as `writes` is); whoever lists skills reads them again */
   setPluginRuns: async (uid: string, on: boolean, projectId?: string | null): Promise<void> => {
     await call<{ runs: boolean }>(`skills/${encodeURIComponent(uid)}/runs${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'PUT', { on });
     window.dispatchEvent(new Event(SKILLS_CHANGED));
   },
-  /** a plugin's program for a project, started when it is not running: the address its surface shows. A SourceError with status 403 until the person lets it run. */
-  startPlugin: async (uid: string, projectId: string): Promise<string> =>
-    (await call<{ url: string }>(`skills/${encodeURIComponent(uid)}/start?project=${encodeURIComponent(projectId)}`, 'POST')).url,
   /** one of Discover's installed (downloaded, at the version it shows) or uninstalled; whoever lists skills reads them again */
   /** the other community indexes the person added, read after OpenFilm's own (Discover is read again after a change) */
   communitySources: () => call<{ sources: string[] }>('community/sources').then((r) => r.sources),
   setCommunitySources: (sources: string[]) => call<{ sources: string[] }>('community/sources', 'PUT', { sources }).then((r) => r.sources),
   /** how many use each community item, by uid (none when unknown) */
-  communityStats: () => call<{ stats: Record<string, { installs: number }> }>('community/stats').then((r) => r.stats, () => ({} as Record<string, { installs: number }>)),
+  communityStats: () => call<{ stats: Record<string, { installs: number }> }>('community/stats').then((r) => { seen.stats = r.stats; keepHome({ stats: r.stats }); return r.stats; }, () => seen.stats ?? ({} as Record<string, { installs: number }>)),
   /** one of the person's own read as the community's review will */
   publishCheck: (uid: string) => call<PublishCheck>(`skills/${encodeURIComponent(uid)}/publish`, 'POST', {}),
   /** it read in their repository, compared with theirs here, and its listing made */
+  /** a skill's long description, the README.md at the top of its folder (null: it has none), in `language` when it was
+   *  written in it too (README.zh-CN.md), else its own; which languages it was written in */
+  skillReadmeIn: (uid: string, language: string | null, projectId?: string | null) => {
+    const asked = new URLSearchParams({ ...(language ? { lang: language } : {}), ...(projectId ? { project: projectId } : {}) }).toString();
+    return call<{ readme: { path: string; text: string; language?: string } | null; languages?: string[] }>(`skills/${encodeURIComponent(uid)}/readme${asked ? `?${asked}` : ''}`);
+  },
+  /** where a picture or recording a skill's README shows is fetched from here (a path in its folder) */
+  skillFileUrl: (uid: string, path: string, projectId?: string | null) =>
+    `/api/skills/${encodeURIComponent(uid)}/files/${path.split('/').map(encodeURIComponent).join('/')}${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`,
   /** a skill as a person reviews it before letting it in: its SKILL.md whole and its files */
   skillText: (uid: string, projectId?: string | null) =>
     call<{ text: string; files: Array<{ path: string; size: number }>; more: number }>(`skills/${encodeURIComponent(uid)}/text${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`),

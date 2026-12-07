@@ -2,7 +2,7 @@
 /**
  * A plugin's actions: what it does for others, declared once in its manifest (`actions`, openfilm.schema.json), which
  * OpenFilm makes into each way to ask for it: a tool an agent calls (`openfilm mcp`, src/mcp-server.mjs), a command
- * (`openfilm <plugin> <action> …`, or the word of its own it says, `command`), and a call from a page or from another
+ * (`openfilm <plugin> <action> …`), and a call from a page or from another
  * plugin (Studio's `/api/actions`). Each way checks the same input by the same schema, runs the same code and gives the
  * same answer, as the code editors and agents' tool protocols do: one declaration, every entry generated from it.
  *
@@ -18,9 +18,10 @@
  *   }
  *
  * - `effects`: what asking for it does. `read`, nothing; `write`, it changes the project (the version history takes it
- *   back); `spend`, it costs money; `send`, it sends something out of the computer. One that spends or sends is asked
- *   of the person first: its caller says it was (`confirmed`), else it is refused; an agent's host asks before a tool
- *   that may (MCP's annotations say so).
+ *   back); `spend`, it costs money; `send`, it sends something out of the computer. One that spends or sends runs once
+ *   its caller says yes was said (`confirmed`), else it is refused. A yes to spending is the person's own: an agent asks
+ *   them, and Studio refuses one an agent says (server.mjs); a yes to sending, an agent working beside them may say. An
+ *   agent's host asks before a tool that may (MCP's annotations say so).
  * - `input`: a JSON Schema of an object, checked before it runs (src/json-schema.mjs).
  * - `args`: as a command, its words, in order, are these fields of the input (the last an array takes the rest); any
  *   field is `--field value` too, and `--json '{…}'` the input whole.
@@ -29,8 +30,6 @@
  *   none; its own folder; where it was asked from; how `openfilm` is typed; a line said meanwhile, on stderr). The
  *   answer: `{ ok, lines, data? }`: lines for a person or an agent, data for a caller that reads it; `usage: true`
  *   when what was asked is wrong (a command's status 2).
- * - `command`: a word `openfilm <word>` runs it by too, while its plugin is on (the film's `look`). A word of OpenFilm's
- *   own (open, skills, publish…) is never one; of two plugins on that say the same, the first in their order has it.
  * - `default`: `openfilm <plugin>` with no action named runs it.
  *
  * OpenFilm's own plugins' actions run in this process; one someone made runs apart (src/action-run.mjs), only while it
@@ -46,17 +45,15 @@ import { isName } from './plugin-rules.mjs';
 
 /** What asking for an action does. */
 export const EFFECTS = /** @type {const} */ (['read', 'write', 'spend', 'send']);
-/** The words that are OpenFilm's own, never an action's `command`. */
-export const KERNEL_WORDS = Object.freeze(['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'help', 'plugins', 'actions']);
 
 /**
  * @typedef {{
  *   id: string, plugin: string, name: string, title: Record<string, string>, description: string,
  *   effects: 'read' | 'write' | 'spend' | 'send', input: Record<string, any>, args: string[],
- *   run: { file: string, export: string }, command?: string, default?: true, folder: string, own: boolean,
+ *   run: { file: string, export: string }, default?: true, folder: string, own: boolean,
  * }} Action
  *   `id`: `<plugin>.<name>`; `folder`: its plugin's; `own`: one of OpenFilm's own plugins' (run in this process)
- * @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean }} Answer
+ * @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean, written?: string[] }} Answer
  */
 
 const byLanguage = (/** @type {unknown} */ v) => (typeof v === 'string' && v.trim() ? { en: v.trim().slice(0, 200) }
@@ -80,7 +77,6 @@ export function actionsOf(raw, plugin, folder, { own = false } = {}) {
     const args = Array.isArray(a.args) ? a.args.filter((/** @type {unknown} */ f) => typeof f === 'string' && f in (input.properties ?? {})).slice(0, 8) : [];
     /** @type {Action} */
     const action = { id: `${plugin}.${name}`, plugin, name, title, description, effects: a.effects, input, args, run: { file: join(folder, file), export: exported }, folder, own };
-    if (typeof a.command === 'string' && isName(a.command) && !KERNEL_WORDS.includes(a.command)) action.command = a.command;
     if (a.default === true) action.default = true;
     return [action];
   });
@@ -97,7 +93,8 @@ export async function actionTable({ home, project = null } = {}) {
   const own = pluginStates(home).filter((p) => p.on && p.actions?.length).flatMap((p) => /** @type {Action[]} */ (p.actions));
   const { keeps, listSkills, projectSkillAllowed, revocationOf, skillsOff } = await import('./skills.mjs');
   const off = new Set(skillsOff(home));
-  const others = listSkills({ project: project ?? undefined }).flatMap((s) => {
+  /* a plugin's only: a skill brings none (src/plugin-check.mjs) */
+  const others = listSkills({ project: project ?? undefined }).filter((s) => s.manifest).flatMap((s) => {
     const actions = /** @type {{ actions?: Action[] }} */ (s).actions;
     if (!actions?.length || keeps(off, s) || revocationOf(s)) return [];
     if (s.source === 'project' && !projectSkillAllowed(s, project, home)) return [];
@@ -107,16 +104,14 @@ export async function actionTable({ home, project = null } = {}) {
 }
 
 /**
- * The action `words` name, as a command: `<plugin> <action>`, `<plugin>` (its default), or a word of an action's own
- * (`command`). The rest of the words are its own. Null: they name none.
+ * The action `words` name, as a command: `<plugin> <action>`, or `<plugin>` (its default). The rest of the words are
+ * its own. Null: they name none.
  * @param {readonly Action[]} table @param {readonly string[]} words
  * @returns {{ action: Action, rest: string[] } | { plugin: string, actions: Action[] } | null}
  */
 export function actionNamed(table, words) {
   const [first, second, ...more] = words;
   if (!first) return null;
-  const byWord = table.find((a) => a.command === first);
-  if (byWord) return { action: byWord, rest: words.slice(1) };
   const of = table.filter((a) => a.plugin === first);
   if (!of.length) return null;
   const named = second && !second.startsWith('-') ? of.find((a) => a.name === second) : undefined;
@@ -213,7 +208,7 @@ export async function runAction(action, input, { project = null, cwd = process.c
   const problems = inputProblems(action, input ?? {});
   if (problems.length) return { ok: false, usage: true, lines: problems.map((p) => `${action.id}: ${p}`) };
   if ((action.effects === 'spend' || action.effects === 'send') && !confirmed) {
-    return { ok: false, usage: true, lines: [`${action.id} ${action.effects === 'spend' ? 'costs money' : 'sends something out'}: it runs once the person says so (confirmed).`] };
+    return { ok: false, usage: true, lines: [`${action.id} ${action.effects === 'spend' ? 'costs money: it runs once the person says so (confirmed).' : 'sends something out: it runs once that is said to be meant (confirmed).'}`] };
   }
   if (!existsSync(action.run.file)) return { ok: false, lines: [`${action.id}: its code is not there (${action.run.file})`] };
   const context = { project, folder: action.folder, cwd, run, say };
@@ -221,7 +216,15 @@ export async function runAction(action, input, { project = null, cwd = process.c
   const module = await import(pathToFileURL(action.run.file).href);
   const fn = module[action.run.export];
   if (typeof fn !== 'function') return { ok: false, lines: [`${action.id}: ${action.run.file} exports no function ${action.run.export}`] };
-  return answerOf(await fn(input ?? {}, context), action);
+  /* the files it writes (through the kernel's atomic writes, as the film library writes film.html): told to Studio by
+     the caller as its conversation's (`written`), so two conversations at once are each given their own */
+  /** @type {Set<string>} */
+  const written = new Set();
+  const stop = (await import('../studio/server/atomic.mjs')).noteWrites((path) => written.add(path));
+  try {
+    const answer = answerOf(await fn(input ?? {}, context), action);
+    return written.size ? { ...answer, written: [...written] } : answer;
+  } finally { stop(); }
 }
 
 /** An answer as an action gives it, kept to its shape. @param {unknown} raw @param {Action} action @returns {Answer} */
@@ -230,6 +233,26 @@ function answerOf(raw, action) {
   const a = /** @type {Record<string, unknown>} */ (raw);
   const lines = Array.isArray(a.lines) ? a.lines.map(String) : [];
   return { ok: a.ok !== false, lines, ...(a.data !== undefined ? { data: a.data } : {}), ...(a.usage === true ? { usage: true } : {}) };
+}
+
+/**
+ * The files an action wrote (an answer's `written`), told to the Studio running as the conversation's of the agent
+ * that ran it (OPENFILM_AGENT, `app:<conversation>`): its turn wrote them (studio turn-journal.mjs). Nothing when no
+ * agent of the app's ran it, or no Studio runs. Never in the way: a Studio that does not answer is let be.
+ * @param {Answer} answer @param {string | null} project
+ */
+export async function tellWritten(answer, project) {
+  if (!answer.written?.length || !project) return;
+  const { agentHeaders, running } = await import('../studio/client.mjs');
+  const headers = agentHeaders();
+  if (!headers['x-openfilm-session']) return;
+  const run = await running().catch(() => null);
+  if (!run) return;
+  await fetch(`${run.origin}/api/touched`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key, ...headers },
+    body: JSON.stringify({ folder: resolve(project), session: headers['x-openfilm-session'], paths: answer.written }),
+    signal: AbortSignal.timeout(3000),
+  }).catch(() => {});
 }
 
 /**
@@ -252,7 +275,13 @@ function runApart(action, input, context) {
     child.stderr.on('data', (d) => { for (const line of String(d).split('\n')) if (line.trim()) context.say(line); });
     child.on('error', (e) => done({ ok: false, lines: [`${action.id}: it could not be run: ${e.message}`] }));
     child.on('exit', () => {
-      try { done(answerOf(JSON.parse(out.trim().split('\n').pop() ?? ''), action)); } catch { done({ ok: false, lines: [`${action.id}: it answered no JSON`] }); }
+      try {
+        const raw = JSON.parse(out.trim().split('\n').pop() ?? '');
+        const answer = answerOf(raw, action);
+        /* the files it wrote through the kernel's atomic writes (action-run.mjs) */
+        const written = Array.isArray(raw?.written) ? raw.written.filter((/** @type {unknown} */ p) => typeof p === 'string').slice(0, 200) : [];
+        done(written.length ? { ...answer, written } : answer);
+      } catch { done({ ok: false, lines: [`${action.id}: it answered no JSON`] }); }
     });
     child.stdin.end(JSON.stringify({ input, context: { project: context.project, folder: context.folder, cwd: context.cwd, run: context.run } }));
   });
@@ -266,9 +295,22 @@ export function actionHelp(action, run = 'openfilm') {
   const props = /** @type {Record<string, Record<string, any>>} */ (action.input.properties ?? {});
   const required = new Set(/** @type {string[]} */ (action.input.required ?? []));
   const words = action.args.map((f) => (required.has(f) ? `<${f}${[props[f]?.type].flat().includes('array') ? '…' : ''}>` : `[${f}]`)).join(' ');
-  const said = action.command ? `${run} ${action.command}` : `${run} ${action.plugin} ${action.name}`;
-  const options = Object.entries(props).filter(([f]) => !action.args.includes(f)).map(([f, p]) => `  --${f.padEnd(14)} ${String(p.description ?? p.type ?? '').replace(/\s+/g, ' ').slice(0, 100)}`);
-  const effects = { read: '', write: '  It changes the project: the version history takes it back.', spend: '  It costs money: the person is asked first.', send: '  It sends something out: the person is asked first.' }[action.effects];
+  const said = `${run} ${action.plugin} ${action.name}`;
+  /* each field's whole description, wrapped beside its name: `--help` is where an agent reads what one takes */
+  const field = (/** @type {string} */ name, /** @type {Record<string, any>} */ p) => {
+    const lines = [''];
+    for (const word of String(p.description ?? p.type ?? '').replace(/\s+/g, ' ').trim().split(' ')) {
+      const last = lines[lines.length - 1];
+      if (last && last.length + word.length >= 96) lines.push(word);
+      else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+    }
+    return lines.map((line, i) => `  ${(i ? '' : name).padEnd(16)} ${line}`.trimEnd()).join('\n');
+  };
+  const options = [
+    ...action.args.filter((f) => props[f]?.description).map((f) => field(`<${f}>`, props[f])),
+    ...Object.entries(props).filter(([f]) => !action.args.includes(f)).map(([f, p]) => field(`--${f}`, p)),
+  ];
+  const effects = { read: '', write: '  It changes the project: the version history takes it back.', spend: '  It costs money: the person is asked first.', send: '  It sends something out: it is asked first whether that is meant.' }[action.effects];
   return [`${said}${words ? ` ${words}` : ''}`, '', `  ${action.description}`, ...(effects ? ['', effects] : []), ...(options.length ? ['', ...options] : []),
-    '', `  --json '{…}'       the input whole, as JSON (${action.id})`].join('\n');
+    '', `  ${"--json '{…}'".padEnd(16)} the input whole, as JSON (${action.id})`].join('\n');
 }

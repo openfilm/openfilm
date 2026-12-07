@@ -107,6 +107,8 @@
         ]
       },
       "showcase": {
+        "video": { "src": "recording.mp4", "poster": "recording.jpg" },
+        "pictures": ["screen.jpg"],
         "highlights": {
           "zh-CN": [
             {
@@ -434,9 +436,10 @@
           {
             "id": "split-all",
             "tab": "timeline",
-            "keys": ["mod+shift+b", "mod+k"],
+            "keys": ["mod+shift+b"],
             "premiere": ["mod+shift+k"],
             "fcp": ["mod+shift+b"],
+            "formerly": [["mod+shift+b", "mod+k"]],
             "title": {
               "en": "Split all tracks",
               "zh-CN": "分割所有轨道",
@@ -607,6 +610,7 @@
             "id": "toggle-linkage",
             "tab": "timeline",
             "keys": ["shift+`"],
+            "formerly": [["`", "shift+`"]],
             "title": {
               "en": "Linkage on / off",
               "zh-CN": "联动开关",
@@ -1248,7 +1252,7 @@
           {
             "id": "copy-attrs",
             "tab": "basic",
-            "keys": ["mod+shift+c"],
+            "keys": ["mod+shift+c", "mod+alt+c"],
             "title": {
               "en": "Copy attributes",
               "zh-CN": "复制属性",
@@ -1260,7 +1264,7 @@
           {
             "id": "paste-attrs",
             "tab": "basic",
-            "keys": ["mod+shift+v"],
+            "keys": ["mod+shift+v", "mod+alt+v"],
             "premiere": ["mod+alt+v"],
             "fcp": ["mod+shift+v"],
             "title": {

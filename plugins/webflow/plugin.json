@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "webflow",
+  "description": "Your Webflow site: the agent puts videos and their words on your pages and in your CMS.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/webflow",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 43,
+      "icon": "plug",
+      "title": {
+        "en": "Webflow",
+        "zh-CN": "Webflow",
+        "ja": "Webflow",
+        "ko": "Webflow",
+        "es": "Webflow"
+      },
+      "summary": {
+        "en": "Your Webflow site: the agent puts videos and their words on your pages and in your CMS.",
+        "zh-CN": "用你的 Webflow 网站：智能体把视频和文案放到你的页面和 CMS 里。",
+        "ja": "Webflow のサイト：映像とその文章をページや CMS に載せます。",
+        "ko": "Webflow 사이트: 영상과 문구를 페이지와 CMS에 올립니다.",
+        "es": "Tu web en Webflow: el agente pone vídeos y sus textos en tus páginas y en tu CMS."
+      },
+      "details": {
+        "en": "When to use it: your website is built in Webflow.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add this film to the \"Case studies\" collection on our Webflow site\". The agent asks you before it changes anything in Webflow.",
+        "zh-CN": "什么时候用：你的网站是用 Webflow 做的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子加到我们 Webflow 网站的「案例」合集里」。智能体改动 Webflow 里的东西前会先问你。",
+        "ja": "使うとき：Web サイトを Webflow で作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を Webflow サイトの「導入事例」コレクションに追加して」。Webflow の中を変える前には確認されます。",
+        "ko": "언제: 웹사이트를 Webflow로 만들었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 우리 Webflow 사이트의 「사례」 컬렉션에 추가해 줘\". Webflow의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu web está hecha con Webflow.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade esta película a la colección «Casos de éxito» de nuestra web en Webflow». El agente te pregunta antes de cambiar algo en Webflow."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这部片子加到我们 Webflow 网站的「案例」合集里",
+            "does": "在 CMS 里建一条，填标题、文字和视频链接，存为草稿等你发布。"
+          },
+          {
+            "say": "把首页的大标题改得跟新片子对上",
+            "does": "在 Webflow 里改那个页面上的文字。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Add this film to the \"Case studies\" collection on our Webflow site",
+            "does": "Creates a CMS item with the title, text and video link, as a draft for you to publish."
+          },
+          {
+            "say": "Update the home page's headline to match the new film",
+            "does": "Changes that text on the page in Webflow."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像を Webflow サイトの「導入事例」コレクションに追加して",
+            "does": "タイトル・本文・動画リンクで CMS アイテムを作り、公開待ちの下書きにします。"
+          },
+          {
+            "say": "トップページの見出しを新しい映像に合わせて変えて",
+            "does": "Webflow でそのページの文字を変えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 우리 Webflow 사이트의 「사례」 컬렉션에 추가해 줘",
+            "does": "제목·본문·영상 링크로 CMS 항목을 만들어 게시 대기 초안으로 둡니다."
+          },
+          {
+            "say": "홈페이지 헤드라인을 새 영상에 맞게 바꿔 줘",
+            "does": "Webflow에서 그 페이지의 문구를 바꿉니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Añade esta película a la colección «Casos de éxito» de nuestra web en Webflow",
+            "does": "Crea un elemento del CMS con título, texto y enlace al vídeo, como borrador para que lo publiques."
+          },
+          {
+            "say": "Cambia el titular de la página de inicio para que encaje con la nueva película",
+            "does": "Cambia ese texto de la página en Webflow."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "open",
+              "title": "你的页面",
+              "text": "读、改网站的页面。"
+            },
+            {
+              "icon": "layers",
+              "title": "CMS",
+              "text": "把视频和文章加进合集。"
+            },
+            {
+              "icon": "pen",
+              "title": "文案",
+              "text": "写标题、正文和描述。"
+            },
+            {
+              "icon": "send",
+              "title": "先存草稿",
+              "text": "改动留给你来发布。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "open",
+              "title": "Your pages",
+              "text": "Reads and edits your site's pages."
+            },
+            {
+              "icon": "layers",
+              "title": "CMS",
+              "text": "Adds videos and posts to collections."
+            },
+            {
+              "icon": "pen",
+              "title": "Words",
+              "text": "Writes titles, text and descriptions."
+            },
+            {
+              "icon": "send",
+              "title": "Drafts first",
+              "text": "Leaves changes for you to publish."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "open",
+              "title": "ページ",
+              "text": "サイトのページを読み、編集します。"
+            },
+            {
+              "icon": "layers",
+              "title": "CMS",
+              "text": "動画や記事をコレクションに追加。"
+            },
+            {
+              "icon": "pen",
+              "title": "文章",
+              "text": "タイトル・本文・説明を書きます。"
+            },
+            {
+              "icon": "send",
+              "title": "まず下書き",
+              "text": "公開はあなたの手で。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "open",
+              "title": "페이지",
+              "text": "사이트 페이지를 읽고 고칩니다."
+            },
+            {
+              "icon": "layers",
+              "title": "CMS",
+              "text": "영상과 글을 컬렉션에 추가합니다."
+            },
+            {
+              "icon": "pen",
+              "title": "문구",
+              "text": "제목·본문·설명을 씁니다."
+            },
+            {
+              "icon": "send",
+              "title": "초안 먼저",
+              "text": "게시는 직접 하세요."
+            }
+          ],
+          "es": [
+            {
+              "icon": "open",
+              "title": "Tus páginas",
+              "text": "Lee y edita las páginas de tu web."
+            },
+            {
+              "icon": "layers",
+              "title": "CMS",
+              "text": "Añade vídeos y entradas a colecciones."
+            },
+            {
+              "icon": "pen",
+              "title": "Textos",
+              "text": "Escribe títulos, textos y descripciones."
+            },
+            {
+              "icon": "send",
+              "title": "Primero borradores",
+              "text": "Tú decides cuándo publicar."
+            }
+          ]
+        }
+      },
+      "about": "reads and edits the person's Webflow sites, pages and CMS collections (Webflow's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams whose site is built in Webflow",
+        "zh-CN": "网站用 Webflow 做的团队",
+        "ja": "サイトを Webflow で作るチーム",
+        "ko": "사이트를 Webflow로 만든 팀",
+        "es": "Equipos con su web en Webflow"
+      },
+      "on": false
+    }
+  }
+}

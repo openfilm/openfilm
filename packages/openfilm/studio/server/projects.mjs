@@ -68,8 +68,9 @@ export function studioKey() {
 
 /**
  * The key an agent the app runs reaches Studio with (`openfilm` sends it when OPENFILM_AGENT says an agent ran it),
- * made from Studio's own: it opens all Studio's key does but the person's own say (their services and keys, Settings,
- * plugins and skills turned on or let write), which only the person changes, in Studio.
+ * made from Studio's own: it opens all Studio's key does but the person's own say, their security and their money
+ * (server.mjs personsSay: their services' keys and accounts, the code let run here, where their work is kept, a
+ * question about spending), which only the person answers, in Studio.
  * @param {string} key
  */
 export const agentKeyOf = (key) => createHmac('sha256', key).update('openfilm-agent').digest('hex').slice(0, 48);

@@ -7,8 +7,8 @@
  *                           own skills with whether each is let in (`filtered` false: it has them all, as in its own
  *                           terminal). OpenFilm's own skill for terminal agents is never among them (agent-skills isOurs).
  *   desktop:skills:texts    { project, agent, names } → [{ name, text }]   skills named in a message, as the agent reads
- *                           each (its folder and its SKILL.md whole): any of OpenFilm's but those turned off, an official one
- *                           installed or not (Try now, a skill to start from)
+ *                           each (its folder and its SKILL.md whole): those of OpenFilm's given here (Try now, a skill
+ *                           to start from); one turned off or not installed is none
  *   desktop:skills:preview  { url } | { folder } → { ok, id, skills: [{ name, description, scripts, size, replaces }] }
  *                           | { ok: false, error } | { ok: false, cancelled }   a GitHub or GitLab address fetched beside
  *                           the person's skills, or a folder on this computer (one dropped, or `folder` null: picked
@@ -97,8 +97,8 @@ export function registerSkillsIpc(ipcMain, { trusted, projects, dataDir, mine, p
     const cwd = await project(path);
     const { asRun, readSkill, skillText } = await lib();
     const wanted = Array.isArray(names) ? names.filter((n) => typeof n === 'string') : [];
-    /* named in the message: any of OpenFilm's but those turned off, an official one installed or not (Try now), by
-       the name the agent knows it by */
+    /* named in the message: those of OpenFilm's given here (Try now), by the name the agent knows it by; one off or not
+       installed no agent sees */
     const openfilm = new Map((await offered(cwd)).named.map((s) => [s.as, s]));
     const own = new Map((await agentOwn(agent, cwd)).map((s) => [s.name, s]));
     return wanted.flatMap((name) => {

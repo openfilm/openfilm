@@ -36,7 +36,7 @@ export interface ExportTrayHandle {
 /**
  * `onError`: a finished export that could not be opened or shown (its file moved or deleted since), in a sentence.
  */
-export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void }>(function ExportTray({ projectId, onError }, ref) {
+export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; follows?: readonly string[] }>(function ExportTray({ projectId, onError, follows }, ref) {
   const t = useT();
   const fileAction = (run: Promise<void>) => { void run.catch(() => onError?.(t('plugin.cut.exportTray.fileGone'))); };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
@@ -50,7 +50,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const cancelling = (job: ExportJob) => jobIsActive(job) && (job.cancelling || cancelAsked.has(job.id));
   const cancel = (job: ExportJob) => {
     setCancelAsked((s) => new Set(s).add(job.id));
-    void cancelExport(projectId, job.id).catch(() => setCancelAsked((s) => { const next = new Set(s); next.delete(job.id); return next; }));
+    void cancelExport(job.project || projectId, job.id).catch(() => setCancelAsked((s) => { const next = new Set(s); next.delete(job.id); return next; }));
   };
 
   /* in an app with tabs: this project's tab shows how far its exports have got (none running: nothing) */
@@ -111,6 +111,19 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     });
     return () => { live = false; stop(); };
   }, [projectId, merge]);
+  /* the project's other timelines, whose exports were queued from here (Export's timelines): followed too */
+  const followed = (follows ?? []).join('\n');
+  React.useEffect(() => {
+    if (!followed) return undefined;
+    const stops = followed.split('\n').map((id) => projectEvents(id, (event) => {
+      if (event.type !== 'plugin' || event.plugin !== 'film') return;
+      const said = event.data as { type?: string; job?: ExportJob } | null;
+      if (said?.type !== 'export' || !said.job || said.job.project !== id) return;
+      /* only one this tray shows already (queued from here): another page's exports are its own */
+      setJobs((prev) => (prev.some((j) => j.id === said.job!.id) ? prev.map((j) => (j.id === said.job!.id ? said.job! : j)) : prev));
+    }));
+    return () => { for (const stop of stops) stop(); };
+  }, [followed]);
 
   /* Studio back after it was away: what it says now, and an export it no longer knows (it stopped while that ran, and
      its exports went with it) ended, said so, instead of "preparing" for ever */
@@ -124,7 +137,8 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
       void listExports(projectId).then((r) => {
         const there = new Map(r.exports.map((j) => [j.id, j]));
         setJobs((prev) => prev.map((j) => {
-          if (!jobIsActive(j)) return j;
+          /* another timeline's (queued from here) is in that one's list, not this one's */
+          if (!jobIsActive(j) || (j.project && j.project !== projectId)) return j;
           const known = there.get(j.id);
           if (known) return known;
           return { ...j, status: 'failed', phase: null, etaMs: null, cancelling: false, error: t('plugin.cut.exportTray.studioStopped'), finishedAt: Date.now() };
@@ -197,7 +211,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                   <span className="flex shrink-0 items-center gap-0.5">
                     <button
                       type="button"
-                      onClick={() => fileAction(openExport(projectId, job.id))}
+                      onClick={() => fileAction(openExport(job.project || projectId, job.id))}
                       title={t('plugin.cut.exportTray.open')}
                       aria-label={t('plugin.cut.exportTray.open')}
                       className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
@@ -206,7 +220,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                     </button>
                     <button
                       type="button"
-                      onClick={() => fileAction(revealExport(projectId, job.id))}
+                      onClick={() => fileAction(revealExport(job.project || projectId, job.id))}
                       title={t('exportTray.reveal')}
                       aria-label={t('exportTray.reveal')}
                       className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"

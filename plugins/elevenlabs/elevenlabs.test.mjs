@@ -83,6 +83,18 @@ test('voices: the prompt searches, then language and gender narrow; nothing foun
   assert.match(others.receipt.notes[0], /no voice matched "nobody"/);
 });
 
+test('voices: a recording\'s clone (someone\'s voice on an account that speaks for many) is never listed', async () => {
+  const clone = { voice_id: 'k1', name: 'openfilm-25664c6b6f51b45ed33bc3118297e821', description: 'OpenFilm voice sample, made 2026-12-01T00:00:00.000Z', category: 'cloned' };
+  const ada = { voice_id: 'a', name: 'Ada', labels: { gender: 'female' } };
+  reply = (call) => [200, { voices: call.url.searchParams.get('search') === 'sample' ? [clone] : [clone, ada] }];
+  const all = await elevenlabs.run('voice', {}, ctx());
+  assert.deepEqual(all.receipt.voices.map((v) => v.voiceId), ['a']);
+  /* a prompt that finds only clones has found nothing: the others are shown, as for any prompt that finds none */
+  const sample = await elevenlabs.run('voice', { prompt: 'sample' }, ctx());
+  assert.deepEqual(sample.receipt.voices.map((v) => v.voiceId), ['a']);
+  assert.match(sample.receipt.notes[0], /no voice matched "sample"/);
+});
+
 test('sound effects and music: the length asked, within what the service takes', async () => {
   reply = () => [200, Buffer.alloc(32000)];
   const sfx = await elevenlabs.run('sfx', { out: 'ding', prompt: 'a glass chime', sec: 40 }, ctx());

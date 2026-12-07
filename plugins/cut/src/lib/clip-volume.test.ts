@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipKeys, hasVolume, keyLevelAt, keyMs, keySec, movedKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withKeyAt, withLevels, withoutKey } from './clip-volume.ts';
+import type { VolumeEase } from '@openfilm/film/page';
+import { clipKeys, copiedVolumeKey, curveAfter, hasVolume, keyLevelAt, keyMs, keySec, movedKey, pastedVolumeKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withCurve, withKeyAt, withLevels, withoutKey } from './clip-volume.ts';
 
 test('the volume line: the loudest at the top, silence at the bottom, as is a little above the middle', () => {
   assert.equal(volumeLineY(5, 30), 0);
@@ -112,4 +113,55 @@ test('the edits of points: the first takes the clip\'s volume into it, the last 
   /* a clip without a sound, or not in film.html: nothing */
   assert.deepEqual(volumeKeysEdits({ kind: 'video', loc: 'film.html#0.0' }, null, [[1, 1]]), []);
   assert.deepEqual(volumeKeysEdits({ kind: 'music', loc: 'scene.html#t' }, null, [[1, 1]]), []);
+});
+
+test('a point\'s curve: the stretch after it along the clip, set and read as its menu does; a reversed clip keeps it on its file\'s point before, turned', () => {
+  const keys: [number, number, VolumeEase?][] = [[3, 1], [4, 0.25], [5, 1]];
+  /* forward: the curve sits on the point itself, its file's stretch to the next */
+  const eased = withCurve(keys, bed, 0, 'ease-in');
+  assert.deepEqual(eased, [[3, 1, 'ease-in'], [4, 0.25], [5, 1]]);
+  assert.equal(curveAfter(eased, bed, 0), 'ease-in');
+  assert.equal(curveAfter(eased, bed, 1), 'linear');
+  assert.deepEqual(withCurve(eased, bed, 0, 'linear'), keys, 'Linear: no curve written');
+  /* the last point has nothing after it: as it was, and Linear */
+  assert.deepEqual(withCurve(keys, bed, 2, 'ease-out'), keys);
+  assert.equal(curveAfter(keys, bed, 2), 'linear');
+  /* reversed: the stretch after the file's 4 s along the clip is its file's 3 s → 4 s, played backwards */
+  const back = { ...bed, reverse: true };
+  const turned = withCurve(keys, back, 1, 'ease-in');
+  assert.deepEqual(turned, [[3, 1, 'ease-out'], [4, 0.25], [5, 1]]);
+  assert.equal(curveAfter(turned, back, 1), 'ease-in');
+  assert.equal(curveAfter(turned, back, 0), 'linear', 'the file\'s first point is the clip\'s last');
+  assert.deepEqual(withCurve(keys, back, 0, 'ease-in'), keys);
+  /* as the clip shows them: each point with the curve after it along the clip */
+  assert.deepEqual(clipKeys(turned, back).map((k) => k.ease), [undefined, 'ease-in', undefined]);
+  assert.deepEqual(clipKeys(eased, bed).map((k) => k.ease), ['ease-in', undefined, undefined]);
+  /* heard along the clip as the film hears it (film-doc clipLevels) */
+  assert.ok(keyLevelAt(clipKeys(eased, bed), 1500) > keyLevelAt(clipKeys(keys, bed), 1500), 'ease-in: slow to fall, louder half way');
+  assert.ok(keyLevelAt(clipKeys(turned, back), 2500) < keyLevelAt(clipKeys(keys, back), 2500), 'reversed, ease-in after its point: slow to rise, quieter half way');
+});
+
+test('a point\'s curve stays with it: moved, its level changed, others added or taken away, its clip\'s volume folded in', () => {
+  const keys: [number, number, VolumeEase?][] = [[3, 1, 'ease-out'], [5, 0.25, 'ease-in-out'], [6, 1]];
+  assert.deepEqual(movedKey(keys, bed, 0, 1500, 0.5), [[3.5, 0.5, 'ease-out'], [5, 0.25, 'ease-in-out'], [6, 1]]);
+  assert.deepEqual(withLevels(keys, new Map([[1, 0.5]])), [[3, 1, 'ease-out'], [5, 0.5, 'ease-in-out'], [6, 1]]);
+  assert.deepEqual(withoutKey(keys, 2), [[3, 1, 'ease-out'], [5, 0.25, 'ease-in-out']]);
+  /* added between: Linear after it; added on a point: that point's level changed, its curve kept */
+  assert.deepEqual(withKeyAt(keys, bed, 1000 + 500, 0.75, 40), [[3, 1, 'ease-out'], [3.5, 0.75], [5, 0.25, 'ease-in-out'], [6, 1]]);
+  assert.deepEqual(withKeyAt(keys, bed, 3010, 0.5, 40), [[3, 1, 'ease-out'], [5.01, 0.5, 'ease-in-out'], [6, 1]]);
+  assert.deepEqual(volumeKeysEdits({ ...bed, volume: 0.5 }, null, keys)[0]!.value, [[3, 0.5, 'ease-out'], [5, 0.125, 'ease-in-out'], [6, 0.5]]);
+});
+
+test('a point copied and pasted: as loud as it was heard, its curve after it with it, one there already replaced', () => {
+  const keys: [number, number, VolumeEase?][] = [[3, 0.5, 'ease-in'], [5, 1]];
+  const copied = copiedVolumeKey(keys, { ...bed, volume: 0.8 }, 0);
+  assert.deepEqual(copied, { heard: 0.4, curve: 'ease-in' });
+  /* onto a clip at half volume with points: its level there is what makes 0.4 heard */
+  const half = { ...bed, volume: 0.5 };
+  assert.deepEqual(pastedVolumeKey([[3, 1], [6, 1]], half, 2000, copied!, 40), { keys: [[3, 1], [4, 0.8, 'ease-in'], [6, 1]], i: 1 });
+  /* onto a point there already: it is replaced */
+  assert.deepEqual(pastedVolumeKey([[3, 1], [6, 1]], half, 1010, copied!, 40), { keys: [[3.01, 0.8, 'ease-in'], [6, 1]], i: 0 });
+  /* onto one without: Linear after it, nothing to curve to */
+  assert.deepEqual(pastedVolumeKey(null, half, 2000, copied!, 40), { keys: [[4, 0.8]], i: 0 });
+  assert.equal(copiedVolumeKey(keys, bed, 7), null);
 });

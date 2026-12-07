@@ -12,17 +12,19 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
 import {
-  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, ImagePlus, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
+  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Film, Flag, Folder, GitBranch, Github, Globe, ImagePlus, Layers, Monitor, Music, PenLine, PictureInPicture2, Presentation, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
 } from 'lucide-react';
+import { SKILL_ICON } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
 import { isPlugin } from '@/lib/project-plugins';
-import { communityOf, makerOf, ownerOf, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
+import { communityOf, makerOf, ownerOf, seenSkills, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
 import { categoryOfSkill } from '@/lib/plugin-profile';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Toast, useToast } from './Toast';
 import { ProfileStrip } from './library/PluginProfile';
-import { DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
+import { DocAgent, DocHighlights, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
+import { ReadmeSection } from './library/Readme';
 import { SettingsSwitch } from './settings/ui';
 import { PageButton, WorkTabs } from './library/Store';
 import { CommentsSection } from './library/WorkComments';
@@ -65,7 +67,7 @@ export function useSkillWords() {
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
-export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, related }: {
+export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, onSkill, opensReplaced, related }: {
   skill: SkillEntry;
   /** the list it is in: each change shown there at once, then read again */
   setSkills: React.Dispatch<React.SetStateAction<SkillEntry[]>>;
@@ -79,13 +81,18 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   onOn?: () => void;
   /** a plugin's Open: its workbench shown in the project (none: no project here) */
   onShow?: (() => void) | undefined;
+  /** another one's page opened here (the one that takes this one's place) */
+  onSkill?: (uid: string) => void;
+  /** opened as the one that took the place of a retired one asked for: said at its top */
+  opensReplaced?: boolean;
   /** related plugins or skills, at its side's end */
   related?: React.ReactNode;
 }) {
   const t = useT();
   const lang = useLanguage();
   const plugins = usePlugins();
-  const words = useSkillWords()(skill);
+  const wordsOf = useSkillWords();
+  const words = wordsOf(skill);
   const details = inLanguage(skill.shown?.details, lang);
   const needs = inLanguage(skill.needs, lang);
   const installed = installedOf(skill);
@@ -96,9 +103,14 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const [removing, setRemoving] = React.useState(false);
   /* one made by someone else that brings scripts: asked before it is installed */
   const consent = useScriptsConsent();
-  /* a newer version that brings more (scripts, hosts, a page, a program): asked before it is taken */
+  /* a newer version that brings more (scripts, hosts, a page, a program): asked before it is taken; the one that takes
+     a retired one's place, the same before moving to it */
   const [growing, setGrowing] = React.useState(false);
-  const adds = skill.update?.adds;
+  const [moving, setMoving] = React.useState(false);
+  const successor = installedOf(skill) ? skill.replacedBy : undefined;
+  const successorEntry = successor ? seenSkills(projectId)?.find((k) => k.uid === successor.uid) : undefined;
+  const successorName = successorEntry ? wordsOf(successorEntry).title : successor?.uid ?? '';
+  const adds = skill.update?.adds ?? (successor && !successor.installed ? successor.adds : undefined);
   const addsText = adds ? [
     adds.scripts ? t('gallery.addsScripts').replace('{n}', String(adds.scripts)) : null,
     adds.network?.length ? t('gallery.addsNetwork').replace('{hosts}', adds.network.join(', ')) : null,
@@ -116,7 +128,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   };
   const plugin = isPlugin(skill);
   /* installing downloads it (a few seconds): said while it does, and why when it cannot */
-  const [working, setWorking] = React.useState<'installing' | 'updating' | null>(null);
+  const [working, setWorking] = React.useState<'installing' | 'updating' | 'replacing' | null>(null);
   const install = (on: boolean) => {
     if (!on) {
       patch((k) => { const { off: _was, ...rest } = k; return { ...rest, installed: false }; });
@@ -140,6 +152,18 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     setError(null);
     void sourcesApi.updateSkill(skill.uid).then(reload, (e) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))))
       .finally(() => setWorking(null));
+  };
+  /* to the one that takes its place: installed, this one to the trash; the page then shows that one */
+  const replace = () => {
+    setWorking('replacing');
+    setError(null);
+    void sourcesApi.replaceSkill(skill.uid).then(reload, (e) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))))
+      .finally(() => setWorking(null));
+  };
+  /* what it takes more said first; another maker's that runs code, asked as installing it would */
+  const askReplace = () => {
+    if (successor && !successor.installed && successor.adds) { setMoving(true); return; }
+    if (successorEntry && !successor?.installed) consent.ask(successorEntry, replace); else replace();
   };
   /* an official one is only uninstalled (it stays in Discover); the person's own or a project's goes to the trash */
   const remove = () => {
@@ -196,6 +220,11 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   }, [skill.uid, projectId]);
   const versionsShown = installed && !skill.core && (skill.source === 'official' || communityOf(skill));
 
+  /* retired, with one in its place: moving to it first, Try now after it */
+  const replacing = successor ? (successor.needsOpenFilm && !successor.installed
+    ? <WorkButton disabled>{t('gallery.verNeeds').replace('{version}', successor.needsOpenFilm)}</WorkButton>
+    : <WorkButton busy={working === 'replacing'} onClick={askReplace} disabled={working !== null}>
+      <RefreshCw size={14} strokeWidth={1.9} aria-hidden />{working === 'replacing' ? t('gallery.replacing') : t('gallery.replace')}</WorkButton>) : null;
   /* what to do: Get when it is not here; once here, Try now (a conversation with it named), and its update */
   const main = skill.core ? null : !installed ? (
     <WorkButton busy={working === 'installing'} onClick={() => consent.ask(skill, () => install(true))} disabled={working !== null || skill.elsewhere === true}>
@@ -204,7 +233,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   ) : plugin && onShow && !skill.off ? (
     <WorkButton onClick={onShow}>{t('assetDrawer.workbenchOpen')}</WorkButton>
   ) : onTry ? (
-    <WorkButton onClick={() => consent.ask(skill, () => onTry(skill))} disabled={tryOff} title={skill.off ? t('gallery.tryOff') : undefined}>
+    <WorkButton kind={replacing ? 'secondary' : 'primary'} onClick={() => consent.ask(skill, () => onTry(skill))} disabled={tryOff} title={skill.off ? t('gallery.tryOff') : undefined}>
       <MessageSquarePlus size={15} strokeWidth={1.9} aria-hidden />{t('gallery.tryNow')}
     </WorkButton>
   ) : !skill.waits && !skill.revoked ? (
@@ -229,9 +258,10 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   ];
   const actions = (
     <>
+      {replacing}
       {main}
       {updating}
-      {entry && !own ? <WorkSocial entry={entry} /> : null}
+      {entry ? <WorkSocial entry={entry} /> : null}
       <WorkMore items={moreItems} />
     </>
   );
@@ -241,7 +271,15 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const notice = (
     <>
       {skill.off ? <p className="text-[13.5px] text-[var(--text-muted)]">{skill.plugin ? t('gallery.skillOffPlugin').replace('{plugin}', inLanguage(plugins.find((p) => p.id === skill.plugin)?.title, lang) ?? skill.plugin) : t('gallery.skillOff')}</p> : null}
-      {skill.retired ? <p className="mt-2 text-[13.5px] text-[var(--text-muted)]">{t('gallery.retired')}</p> : null}
+      {/* opened for a retired one asked for: this is the one that took its place */}
+      {opensReplaced ? <p role="note" data-opens-replaced="" className="text-[13.5px] text-[var(--text-muted)]">{t('gallery.replacedOpened')}</p> : null}
+      {skill.retired && successor ? (
+        <div data-replaced-by={successor.uid} className="mt-2 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
+          <p className="font-medium text-[var(--text)]">{t('gallery.replacedTitle').replace('{name}', successorName).replace('{version}', successor.version)}</p>
+          <p className="mt-1">{t('gallery.replacedNote')}</p>
+          {onSkill ? <button type="button" onClick={() => onSkill(successor.uid)} className="mt-1 text-[13.5px] text-[var(--text)] underline underline-offset-2">{t('gallery.replacedView')}</button> : null}
+        </div>
+      ) : skill.retired ? <p className="mt-2 text-[13.5px] text-[var(--text-muted)]">{t('gallery.retired')}</p> : null}
       {/* a newer version: what changed, in its maker's words */}
       {skill.update?.notes ? <p className="mt-2 text-[13.5px] text-[var(--text-muted)]">{t('gallery.verNotes').replace('{version}', skill.update.version).replace('{notes}', skill.update.notes)}</p> : null}
       {skill.elsewhere && skill.platforms ? <p role="note" className="mt-2 text-[13.5px] text-[var(--warn)]">{t('gallery.onlyOn').replace('{where}', skill.platforms.map((p) => t(`gallery.platform_${p}`)).join(' / '))}</p> : null}
@@ -260,7 +298,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       {skill.waits && projectId ? <ProjectSkillReview skill={skill} projectId={projectId} onAllowed={reload} /> : null}
     </>
   );
-  const hasNotice = Boolean(skill.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
+  const hasNotice = Boolean(opensReplaced || skill.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
   /* a plugin that teaches an agent nothing (no SKILL.md, read): no instructions to show, its mark instead */
   const bare = plugin && instructions !== null && !instructions.text;
   /* it large: its preview playing, or its cover; with neither, its instructions as a page (a bare plugin: its mark) */
@@ -268,6 +306,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     <MediaGallery items={[
       ...(skill.preview ? [{ key: 'preview', kind: 'video' as const, src: skill.preview, poster: skill.cover, fit: 'contain' as const }] : []),
       ...(skill.cover && !skill.preview ? [{ key: `cover:${skill.cover.slice(-24)}`, kind: 'image' as const, src: skill.cover }] : []),
+      /* a recording of it at work (openfilm.json `showcase.video`), after its preview or cover */
+      ...(skill.video ? [{ key: 'video', kind: 'video' as const, src: skill.video.src, ...(skill.video.poster ? { poster: skill.video.poster } : {}), fit: 'contain' as const }] : []),
     ]} fallback={bare ? <PluginPoster mark={<AppIcon src={skill.appIcon} kind="plugin" size={128} />} glow={<AppIcon src={skill.appIcon} kind="plugin" size={128} />} points={[]} />
       : <InstructionsPaper title={words.title} text={instructions?.text ?? null} />} />
   );
@@ -278,24 +318,41 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
         {...(onAuthor && communityOf(skill) ? { onOpen: () => onAuthor(ownerOf(skill)) } : {})} after={<TrustMark skill={skill} />} />
     : <span className="text-[14px] text-[var(--text-muted)]">{t(group)}</span>;
   const sorted = sortDetails(details ?? undefined);
+  /* its page as a plugin's: highlights beside what it does, and what to say to the agent (the lines its words have on
+     working with the agent said by those instead) */
+  const listIn = <T,>(by: Record<string, T[]> | undefined) => (by ? by[lang] ?? by[lang.split('-')[0]!] ?? by.en ?? [] : []);
+  const highlights = listIn(skill.highlights);
+  const examples = listIn(skill.examples);
+  const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
+  const sayable = installed && !skill.off && !skill.waits && !skill.revoked;
   const steps = [...(installed ? [t(!plugin ? 'assetDrawer.howSkill' : skill.tab ? 'assetDrawer.howTab' : 'assetDrawer.howWorkbench')] : []), ...sorted.how];
   const hosts = skill.network?.domains ?? [];
+  /* a skill with a README.md is told by it whole, as its repository's page is (River, 2026-12-03: "介绍要和github readme
+     一样"); what its openfilm.json says is its page when it has none. A plugin's README follows what it does. */
+  const readmeId = `${skill.uid}\n${projectId ?? ''}`;
+  const [told, setTold] = React.useState<{ id: string; shown: boolean } | null>(null);
+  const byReadme = plugin ? false : told?.id === readmeId ? told.shown : null;
+  const readme = (lead: boolean) => (
+    <ReadmeSection id={readmeId} title={words.title} {...(lead ? {} : { heading: t('assetDrawer.docReadme') })}
+      read={(language) => sourcesApi.skillReadmeIn(skill.uid, language, projectId)} file={(path) => sourcesApi.skillFileUrl(skill.uid, path, projectId)}
+      onShown={(shown, id) => setTold({ id, shown })} />
+  );
 
   return (
     <WorkPage data={{ 'data-skill-page': skill.uid }} scrollKey={skill.uid}
       head={{
         name: words.title,
-        mark: plugin ? <AppIcon src={skill.appIcon} kind="plugin" size={64} /> : <SkillTile size={64} />,
+        mark: plugin ? <AppIcon src={skill.appIcon} kind="plugin" size={64} /> : <SkillMark skill={skill} size={64} own />,
         title: words.title,
         facts: [
-          { key: 'kind', icon: plugin ? Blocks : ScrollText, text: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
+          { key: 'kind', icon: plugin ? Blocks : SKILL_ICON, text: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
           entry && likes ? { key: 'likes', text: <WorkCount kind="likes" value={likes} /> } : null,
           installs ? { key: 'users', text: <WorkCount kind="installs" value={installs} /> } : null,
         ],
         maker, actions, status, notice: hasNotice ? notice : undefined,
       }}
       media={media}
-      bar={<>{main}{entry && !own ? <WorkSocial entry={entry} compact /> : null}</>}
+      bar={<>{main}{entry ? <WorkSocial entry={entry} compact /> : null}</>}
       tabs={<WorkTabs tabs={[
         { id: 'about' as const, label: t('work.aboutTab') },
         ...(bare ? [] : [{ id: 'instructions' as const, label: t('work.instructions') }]),
@@ -340,17 +397,28 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : tab === 'versions' && versionsShown ? <VersionsSection skill={skill} onChanged={reload} />
         : tab === 'instructions' ? <InstructionsView read={instructions} />
         : (
-          <div className="flex max-w-[760px] flex-col" data-skill-about="">
-            {words.summary ? <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{words.summary}</p> : null}
-            {/* laid out as every editor's and connector's page: how it measures up, what it does, how to use it */}
-            {skill.profile ? <div className="mb-8"><ProfileStrip profile={skill.profile} /></div> : null}
-            {sorted.about.length || skill.origin ? (
-              <DocSection title={t('assetDrawer.docAbout')}>
-                <Origin skill={skill} />
-                <DocLines lines={sorted.about} />
-              </DocSection>
+          <div className="flex max-w-[760px] flex-col" data-skill-about={byReadme ? 'readme' : ''}>
+            {plugin ? null : readme(true)}
+            {byReadme === false ? (
+              <>
+                {words.summary ? <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{words.summary}</p> : null}
+                {/* laid out as every editor's and connector's page: how it measures up, what it does, how to use it */}
+                {skill.profile ? <div className="mb-8"><ProfileStrip profile={skill.profile} /></div> : null}
+                {about.length || highlights.length || skill.origin ? (
+                  <DocSection title={t('assetDrawer.docAbout')}>
+                    <Origin skill={skill} />
+                    {about.length ? <DocLines lines={about} /> : null}
+                    {highlights.length ? <div className={about.length || skill.origin ? 'mt-6' : ''}><DocHighlights items={highlights} /></div> : null}
+                  </DocSection>
+                ) : null}
+                {examples.length ? (
+                  <DocSection title={t('assetDrawer.docAgent')} note={t(sayable ? 'assetDrawer.docAgentNote' : 'assetDrawer.docAgentNoteGet')}>
+                    <DocAgent examples={examples} put={t('assetDrawer.docPut')} sayable={sayable} />
+                  </DocSection>
+                ) : null}
+                {steps.length ? <DocSection title={t('assetDrawer.connectorHow')}><DocSteps steps={steps} /></DocSection> : null}
+              </>
             ) : null}
-            {steps.length ? <DocSection title={t('assetDrawer.connectorHow')}><DocSteps steps={steps} /></DocSection> : null}
             {(skill.surface || skill.program || skill.inApp) && installed ? (
               <DocSection title={t('assetDrawer.pluginMay')}>
                 {/* a plugin someone made (a skill with a surface): its page reads the project; whether it may change it is the person's to say */}
@@ -377,7 +445,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
                 ) : null}
               </DocSection>
             ) : null}
-            {sorted.off ? <DocOff text={sorted.off} /> : null}
+            {/* a plugin's README.md: the long story, as its repository tells it (what it makes, how, how well) */}
+            {plugin ? readme(false) : null}
+            {sorted.off && byReadme === false ? <DocOff text={sorted.off} /> : null}
           </div>
         )}
       <input ref={coverInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label={t(skill.cover ? 'gallery.changeCover' : 'gallery.chooseCover')} disabled={busy} hidden
@@ -387,6 +457,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       <ConfirmDialog open={growing} title={t('gallery.addsTitle').replace('{version}', skill.update?.version ?? '')}
         description={`${addsText} ${t('gallery.addsNote')}`} confirmLabel={t('gallery.addsGo')}
         onCancel={() => setGrowing(false)} onConfirm={() => { setGrowing(false); update(); }} />
+      <ConfirmDialog open={moving} title={t('gallery.addsTitle').replace('{version}', successor?.version ?? '')}
+        description={`${addsText} ${t('gallery.addsNote')}`} confirmLabel={t('gallery.replace')}
+        onCancel={() => setMoving(false)} onConfirm={() => { setMoving(false); if (successorEntry) consent.ask(successorEntry, replace); else replace(); }} />
       <ConfirmDialog open={removing} danger
         title={t('gallery.removeTitle').replace('{name}', words.title)}
         description={t('gallery.removeHint')} confirmLabel={t('gallery.remove')}
@@ -452,8 +525,20 @@ const CATEGORY_MARKS: Record<string, LucideIcon> = { tool: Wrench, recipe: Clapp
  * A skill's mark at the start of its line in a list: one for every skill (as Figma's skills share one), a tile with a
  * scroll of instructions; what tells skills apart is their names and words, not pictures. `skill` is kept for callers.
  */
-export function SkillMark({ size = 36 }: { skill?: Pick<SkillEntry, 'appIcon'>; size?: number }) {
-  return <SkillTile size={size} />;
+/** The marks a listed skill may name (openfilm.schema.json `icon`). */
+const SKILL_MARKS: Record<string, LucideIcon> = {
+  copy: Copy, scissors: Scissors, monitor: Monitor, shapes: Shapes, pip: PictureInPicture2, pen: PenLine, film: Film, music: Music, presentation: Presentation, layers: Layers,
+};
+
+/**
+ * A skill's mark: in a list, the one every skill has (as Figma's skills share one), since what tells skills apart there
+ * is their names and words. `own` is for its own page, where it is drawn as itself: the app icon its folder brings;
+ * else a piece of its cover; else the mark its openfilm.json names.
+ */
+export function SkillMark({ skill, size = 36, own = false }: { skill?: Pick<SkillEntry, 'appIcon' | 'cover' | 'icon'> | undefined; size?: number; own?: boolean }) {
+  if (!own) return <SkillTile size={size} />;
+  if (skill?.appIcon) return <AppIcon src={skill.appIcon} kind="skill" size={size} />;
+  return <SkillTile size={size} picture={skill?.cover} mark={skill?.icon ? SKILL_MARKS[skill.icon] : undefined} />;
 }
 
 /** Where one of the person's skills came from, as a short line: GitHub · owner/repo, a folder's name, or made here. */

@@ -107,6 +107,8 @@
         ]
       },
       "showcase": {
+        "video": { "src": "recording.mp4", "poster": "recording.jpg" },
+        "pictures": ["screen.jpg"],
         "highlights": {
           "zh-CN": [
             {
@@ -261,6 +263,30 @@
         ".openfilm/canvas.json",
         ".openfilm/canvases/*.json"
       ],
+      "hooks": {
+        "merge": [
+          ".openfilm/canvas.json",
+          ".openfilm/canvases/*.json"
+        ],
+        "made": [".openfilm/canvas-made.json"]
+      },
+      "permissions": {
+        "files": {
+          "patterns": [
+            ".openfilm/canvas.json",
+            ".openfilm/canvases/*.json",
+            ".openfilm/canvas-made.json",
+            "assets/**"
+          ],
+          "why": {
+            "en": "Its boards, what was made on them, and the pictures, video and sound it brings into the project.",
+            "zh-CN": "它的画布、画布上生成过的记录，以及它放进项目的图片、视频和声音。",
+            "ja": "ボード、そこで作ったものの記録、プロジェクトに取り込む画像・動画・音。",
+            "ko": "보드, 보드에서 만든 기록, 프로젝트로 가져오는 이미지·영상·소리.",
+            "es": "Sus tableros, lo hecho en ellos y las imágenes, vídeo y sonido que trae al proyecto."
+          }
+        }
+      },
       "shares": [
         ".openfilm/canvas.json",
         ".openfilm/canvases/*.json"
@@ -279,7 +305,14 @@
           "default": true,
           "input": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "board": {
+                "description": "Which of the project's canvases, by its id or name. Without it: the one this conversation worked on, else the one the person has open, which the conversation keeps.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
             "additionalProperties": false
           },
           "run": "actions.mjs#read"
@@ -292,7 +325,7 @@
             "ko": "캔버스 바꾸기",
             "es": "Cambiar el lienzo"
           },
-          "description": "Steps on the canvas, all taken or none, which the person sees on the board at once: {op:add, kind: note|file|image|video|sfx|music|tts|cut|group, id, text | path | prompt, via, model, preset, opts: {ratio, sec, mode, quality, size, count, voice}, name, color, x, y, w, h, group, inputs: [ids], around: [ids]} adds a node (its id names it for later steps; without x, y it goes right of its inputs, wired into it in that order, else below the rest; a group made around nodes holds them); {op:set, id, …}; {op:remove, id}; {op:wire, from, to}; {op:unwire, from, to}; {op:version, id, path} puts a file made with get as a making node's newest version. The person presses Make, or you make it with get and add the file as a version.",
+          "description": "Steps on the canvas, all taken or none, which the person sees on the board at once: {op:add, kind: note|file|image|video|sfx|music|tts|cut|group, id, text | path | prompt, via, model, preset, opts: {ratio, sec, mode, quality, size, count, voice}, name, color, x, y, w, h, group, inputs: [ids], around: [ids]} adds a node (its id names it for later steps; without x, y it goes right of its inputs, wired into it in that order, else below the rest; a group made around nodes holds them); {op:set, id, …}; {op:remove, id}; {op:wire, from, to}; {op:unwire, from, to}; {op:version, id, path} puts a file made with `openfilm media get` as a making node's newest version. The person presses Make, or you make it with `openfilm media get` and add the file as a version.",
           "effects": "write",
           "args": [
             "steps"
@@ -308,6 +341,12 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "board": {
+                "description": "Which of the project's canvases, by its id or name. Without it: the one this conversation worked on, else the one the person has open, which the conversation keeps.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
               }
             },
             "required": [
@@ -325,7 +364,7 @@
             "ko": "캔버스에 놓기",
             "es": "Poner en el lienzo"
           },
-          "description": "Files of the project put on the board the person has open, in a row below what is there, in the order named.",
+          "description": "Files of the project put on this conversation's canvas, in a row below what is there, in the order named.",
           "effects": "write",
           "args": [
             "files"
@@ -343,6 +382,12 @@
                   "minLength": 1,
                   "maxLength": 400
                 }
+              },
+              "board": {
+                "description": "Which of the project's canvases, by its id or name. Without it: the one this conversation worked on, else the one the person has open, which the conversation keeps.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
               }
             },
             "required": [

@@ -8,7 +8,7 @@
  * length of the parts before them. The language is the text's own (Inworld finds it).
  */
 import { randomUUID } from 'node:crypto';
-import { billedBy, call, clamp, download, landing, list, modelOf, mp3Seconds, mp4Facts, needed, notes, number, round, sampleVoice, service, serviceUrl, sleep, text, wavFirst, wordsFromTokens } from 'openfilm/service';
+import { billedBy, call, clamp, download, isSampleVoice, landing, list, modelOf, mp3Seconds, mp4Facts, needed, notes, number, round, sampleVoice, service, serviceUrl, sleep, text, wavFirst, wordsFromTokens } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
@@ -161,7 +161,9 @@ const definition = {
 
 /**
  * The workspace's voices (Inworld's own and the person's clones), searched by the prompt, then narrowed by language
- * and gender. Each as `openfilm get voice` gives it: { voiceId, name, language, gender, description }.
+ * and gender. Each as `openfilm media get voice` gives it: { voiceId, name, language, gender, description }. The
+ * clones made from a recording a run brought (`isSampleVoice`) are left out: they are spoken by sending the recording
+ * again, and on a workspace that speaks for many people they are other people's voices.
  * @param {Record<string, unknown>} args @param {(path: string) => Promise<any>} send
  */
 async function voices(args, send) {
@@ -180,7 +182,7 @@ async function voices(args, send) {
       description: text(v.description) || null,
       tags: (Array.isArray(v.tags) ? v.tags : []).map(text).join(' '),
     };
-  }).filter((/** @type {any} */ v) => v.voiceId
+  }).filter((/** @type {any} */ v) => v.voiceId && !isSampleVoice(v.name)
     && (!language || !v.language || v.language.toLowerCase().startsWith(language))
     && (!gender || v.gender === gender));
   const said = [];

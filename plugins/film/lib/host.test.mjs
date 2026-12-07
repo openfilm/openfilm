@@ -8,7 +8,7 @@ import { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FilmPage, launch, listenLocal, presentsVideo, serve, vulkanFirst } from './host.mjs';
+import { drawingOf, drawsTiles, FilmPage, firstWay, launch, LINUX_WAYS, listenLocal, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
 import { locate } from './shared.mjs';
 
 test('analysis fingerprints distinguish replaced media even when its name, size and modified date match', async () => {
@@ -170,90 +170,112 @@ test('look and render serve the film\'s project, never the folders around it', (
   }
 });
 
-test('Windows: Vulkan when its renderer is a GPU, read once; otherwise Direct3D when that is one, else the default, for every later browser too', async () => {
-  /** A launcher that records what each browser was opened with; `fails` makes a Vulkan launch throw. */
-  const launcher = (fails = false) => {
-    const opened = /** @type {string[][]} */ ([]), closed = /** @type {string[][]} */ ([]);
-    const open = async (/** @type {string[]} */ angle) => {
-      opened.push(angle);
-      if (fails && angle.length) throw new Error('no Vulkan driver');
-      return /** @type {any} */ ({ angle, close: async () => { closed.push(angle); } });
-    };
-    return { open, opened, closed };
-  };
-  const reads = (/** @type {() => Promise<string>} */ said) => {
-    let count = 0;
-    return { renderer: async () => { count++; return said(); }, get count() { return count; } };
-  };
+test('Windows: Direct3D on the stronger chip when it reaches a GPU, shows videos and draws tiles right, found once for every later browser; else Vulkan, else the default', async () => {
+  const d3d11 = ['--use-angle=d3d11', '--force_high_performance_gpu'];
+  const d3d11Decoded = [...d3d11, '--disable-accelerated-video-decode'];
   const vulkan = ['--use-angle=vulkan'];
-  const d3d11 = ['--use-angle=d3d11'];
-
-  const gpu = reads(async () => 'ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA GeForce RTX 5070 Laptop GPU (0x00002D58)), NVIDIA)');
-  const always = async () => true;
-  let l = launcher(), pick = vulkanFirst(gpu.renderer, always);
-  const browsers = await Promise.all([pick(l.open), pick(l.open), pick(l.open)]);
-  assert.deepEqual(browsers.map((b) => b.angle), [vulkan, vulkan, vulkan]);
-  assert.equal(gpu.count, 1);
-  assert.deepEqual(l.closed, []);
-
-  /* WARP is Microsoft's own software rasteriser: a machine with no GPU driver, or a remote session, reads it. */
-  for (const said of [
-    async () => 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
-    async () => 'ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)',
-    async () => 'none',
-    async () => { throw new Error('page crashed'); },
-  ]) {
-    const software = reads(said);
-    l = launcher(); pick = vulkanFirst(software.renderer, always);
-    const [first, second] = await Promise.all([pick(l.open), pick(l.open)]);
-    assert.deepEqual([first.angle, second.angle], [[], []]);
-    /* Direct3D is asked once, and is software here too */
-    assert.deepEqual(l.opened, [vulkan, d3d11, [], []]);
-    assert.deepEqual(l.closed, [vulkan, d3d11]);
-    assert.equal(software.count, 2);
-  }
-
-  const never = reads(async () => 'unused');
-  l = launcher(true); pick = vulkanFirst(never.renderer, always);
-  assert.deepEqual((await pick(l.open)).angle, []);
-  assert.deepEqual((await pick(l.open)).angle, []);
-  assert.deepEqual(l.opened, [vulkan, d3d11, [], []]);
-  assert.equal(never.count, 0);
-
-  /* a GPU whose driver has no Vulkan (the launch fails, or reads software): Direct3D reaches it, and is kept */
-  const intel = 'ANGLE (Intel, Intel(R) HD Graphics 4600 (0x00000412) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  const vulkanDecoded = [...vulkan, '--disable-accelerated-video-decode'];
+  const nvidiaD3d = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  const nvidiaVk = 'ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1)), NVIDIA)';
+  /* WARP is Microsoft's own software Direct3D: a machine with no GPU driver, a virtual one or a CI runner reads it */
+  const warp = 'ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)';
   const swiftShader = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)';
-  const byAngle = async (/** @type {any} */ b) => (b.angle.join() === d3d11.join() ? intel : swiftShader);
-  for (const fails of [false, true]) {
-    const opened = /** @type {string[][]} */ ([]), closed = /** @type {string[][]} */ ([]);
+  /**
+   * A computer: what each backend's renderer reads, the ways that show a video's frames and draw tiles right (every
+   * way when null), and the backends whose launch fails.
+   * @param {{ d3d?: string | (() => Promise<string>), vk?: string, showing?: string[][] | null, tiling?: string[][] | null, fails?: string[] }} [machine]
+   */
+  const computer = ({ d3d = nvidiaD3d, vk = nvidiaVk, showing = null, tiling = null, fails = [] } = {}) => {
+    const opened = /** @type {string[][]} */ ([]), closed = /** @type {string[][]} */ ([]), reads = { n: 0 };
     const open = async (/** @type {string[]} */ angle) => {
       opened.push(angle);
-      if (fails && angle.join() === vulkan.join()) throw new Error('no Vulkan driver');
+      if (fails.includes(angle[0])) throw new Error('no driver for it');
       return /** @type {any} */ ({ angle, close: async () => { closed.push(angle); } });
     };
-    pick = vulkanFirst(byAngle, always);
-    assert.deepEqual((await pick(open)).angle, d3d11);
-    assert.deepEqual((await pick(open)).angle, d3d11);
-    assert.deepEqual(opened, [vulkan, d3d11, d3d11]);
-    assert.deepEqual(closed, fails ? [] : [vulkan]);
+    const renderer = async (/** @type {any} */ b) => {
+      reads.n++;
+      if (b.angle[0] === '--use-angle=d3d11') return typeof d3d === 'function' ? d3d() : d3d;
+      return b.angle[0] === '--use-angle=vulkan' ? vk : swiftShader;
+    };
+    const has = (/** @type {string[][] | null} */ list, /** @type {any} */ b) => list == null || list.some((a) => a.join() === b.angle.join());
+    const presents = async (/** @type {any} */ b) => has(showing, b);
+    const tiles = async (/** @type {any} */ b) => has(tiling, b);
+    return { pick: firstWay(WINDOWS_WAYS, { renderer, presents, tiles }), open, opened, closed, reads };
+  };
+
+  /* a GPU: Direct3D on it, read once, every browser opened at the same time waiting for the answer */
+  let m = computer();
+  const browsers = await Promise.all([m.pick(m.open), m.pick(m.open), m.pick(m.open)]);
+  assert.deepEqual(browsers.map((b) => b.angle), [d3d11, d3d11, d3d11]);
+  assert.deepEqual([m.opened, m.closed, m.reads.n], [[d3d11, d3d11, d3d11], [], 1]);
+
+  /* no GPU either way (WARP, SwiftShader, no WebGL, a page that crashed): the default, each backend asked once */
+  for (const d3d of [warp, 'none', async () => { throw new Error('page crashed'); }]) {
+    m = computer({ d3d, vk: d3d === warp ? swiftShader : 'none' });
+    const [first, second] = await Promise.all([m.pick(m.open), m.pick(m.open)]);
+    assert.deepEqual([first.angle, second.angle], [[], []]);
+    assert.deepEqual([m.opened, m.closed, m.reads.n], [[d3d11, vulkan, [], []], [d3d11, vulkan], 2]);
   }
-  /* Direct3D on a GPU that never shows a video's frames is not taken: the default */
+
+  /* Direct3D that will not start, or reaches no GPU where Vulkan does (a driver with Vulkan alone): Vulkan */
+  m = computer({ fails: ['--use-angle=d3d11'] });
+  assert.deepEqual((await m.pick(m.open)).angle, vulkan);
+  assert.deepEqual([m.opened, m.closed], [[d3d11, vulkan], []]);
+  m = computer({ d3d: warp });
+  assert.deepEqual((await m.pick(m.open)).angle, vulkan);
+  assert.deepEqual([m.opened, m.closed], [[d3d11, vulkan], [d3d11]]);
+
+  /* Direct3D's pages drawn wrong (tiles copied, as Vulkan's were): not with its videos decoded on the CPU either, but Vulkan */
+  m = computer({ tiling: [] });
+  assert.deepEqual((await m.pick(m.open)).angle, vulkan);
+  assert.deepEqual([m.opened, m.closed], [[d3d11, vulkan], [d3d11]]);
+
+  /* Direct3D never showing a video's frames: the same with videos decoded on the CPU, its pages still on the GPU */
+  m = computer({ showing: [d3d11Decoded, vulkan] });
+  assert.deepEqual((await m.pick(m.open)).angle, d3d11Decoded);
+  assert.deepEqual((await m.pick(m.open)).angle, d3d11Decoded);
+  assert.deepEqual([m.opened, m.closed], [[d3d11, d3d11Decoded, d3d11Decoded], [d3d11]]);
+  /* neither: Vulkan, then Vulkan decoding on the CPU, then the default */
+  m = computer({ showing: [vulkan] });
+  assert.deepEqual((await m.pick(m.open)).angle, vulkan);
+  assert.deepEqual(m.opened, [d3d11, d3d11Decoded, vulkan]);
+  m = computer({ showing: [vulkanDecoded] });
+  assert.deepEqual((await m.pick(m.open)).angle, vulkanDecoded);
+  m = computer({ showing: [] });
+  assert.deepEqual((await m.pick(m.open)).angle, []);
+  assert.deepEqual([m.opened, m.closed], [[d3d11, d3d11Decoded, vulkan, vulkanDecoded, []], [d3d11, d3d11Decoded, vulkan, vulkanDecoded]]);
+});
+
+test('Windows: a film whose video was never seen, though its check passed, moves every later browser to the same backend decoding videos on the CPU, once', async () => {
+  const d3d11 = ['--use-angle=d3d11', '--force_high_performance_gpu'];
+  const d3d11Decoded = [...d3d11, '--disable-accelerated-video-decode'];
   const opened = /** @type {string[][]} */ ([]);
-  pick = vulkanFirst(byAngle, async () => false);
-  assert.deepEqual((await pick(async (angle) => { opened.push(angle); return /** @type {any} */ ({ angle, close: async () => {} }); })).angle, []);
-  assert.deepEqual(opened, [vulkan, d3d11, []]);
+  const open = async (/** @type {string[]} */ angle) => { opened.push(angle); return /** @type {any} */ ({ angle, close: async () => {} }); };
+  const renderer = async () => 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  const pick = firstWay(WINDOWS_WAYS, { renderer, presents: async () => true, tiles: async () => true });
+  assert.equal(await pick.videoNotShown(), false, 'nothing chosen yet');
+  assert.deepEqual((await pick(open)).angle, d3d11);
+  assert.equal(await pick.videoNotShown(), true);
+  assert.deepEqual((await pick(open)).angle, d3d11Decoded);
+  assert.deepEqual((await pick(open)).angle, d3d11Decoded);
+  assert.deepEqual(opened, [d3d11, d3d11Decoded, d3d11Decoded]);
+  assert.equal(await pick.videoNotShown(), false, 'its videos are decoded on the CPU already');
+
+  /* the default, drawn without a GPU, has nowhere further to go */
+  const none = firstWay(WINDOWS_WAYS, { renderer: async () => 'none', presents: async () => true, tiles: async () => true });
+  assert.deepEqual((await none(open)).angle, []);
+  assert.equal(await none.videoNotShown(), false);
 });
 
 test('Linux: Vulkan when its renderer is a GPU and shows videos, read once; else Vulkan decoding on the CPU; else the default, never Direct3D (#458)', async () => {
   const vulkan = ['--use-angle=vulkan'];
   const decoded = [...vulkan, '--disable-accelerated-video-decode'];
-  const linux = { direct: false };
   /** A launcher that records what each browser was opened with; `fails` makes a Vulkan launch throw. */
   const launcher = (fails = false) => {
     const opened = /** @type {string[][]} */ ([]), closed = /** @type {string[][]} */ ([]);
     const open = async (/** @type {string[]} */ angle) => {
       opened.push(angle);
-      if (fails && angle.join() === vulkan.join()) throw new Error('no Vulkan device');
+      if (fails && angle[0] === vulkan[0]) throw new Error('no Vulkan device');
       return /** @type {any} */ ({ angle, close: async () => { closed.push(angle); } });
     };
     return { open, opened, closed };
@@ -263,9 +285,11 @@ test('Linux: Vulkan when its renderer is a GPU and shows videos, read once; else
     return { renderer: async () => { count++; return said(); }, get count() { return count; } };
   };
   const always = async () => true;
+  /* no tile check on Linux: one that fails would be asked of no way */
+  const tiles = async () => false;
 
   const gpu = reads(async () => 'ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 2070 (0x00001F07)), NVIDIA)');
-  let l = launcher(), pick = vulkanFirst(gpu.renderer, always, linux);
+  let l = launcher(), pick = firstWay(LINUX_WAYS, { renderer: gpu.renderer, presents: always, tiles });
   const browsers = await Promise.all([pick(l.open), pick(l.open), pick(l.open)]);
   assert.deepEqual(browsers.map((b) => b.angle), [vulkan, vulkan, vulkan]);
   assert.equal(gpu.count, 1);
@@ -280,7 +304,7 @@ test('Linux: Vulkan when its renderer is a GPU and shows videos, read once; else
     async () => { throw new Error('page crashed'); },
   ]) {
     const software = reads(said);
-    l = launcher(); pick = vulkanFirst(software.renderer, always, linux);
+    l = launcher(); pick = firstWay(LINUX_WAYS, { renderer: software.renderer, presents: always, tiles });
     const [first, second] = await Promise.all([pick(l.open), pick(l.open)]);
     assert.deepEqual([first.angle, second.angle], [[], []]);
     assert.deepEqual(l.opened, [vulkan, [], []]);
@@ -290,7 +314,7 @@ test('Linux: Vulkan when its renderer is a GPU and shows videos, read once; else
 
   /* no Vulkan device at all (a sandbox with no GPU device nodes): the launch itself fails */
   const never = reads(async () => 'unused');
-  l = launcher(true); pick = vulkanFirst(never.renderer, always, linux);
+  l = launcher(true); pick = firstWay(LINUX_WAYS, { renderer: never.renderer, presents: always, tiles });
   assert.deepEqual((await pick(l.open)).angle, []);
   assert.deepEqual((await pick(l.open)).angle, []);
   assert.deepEqual(l.opened, [vulkan, [], []]);
@@ -299,77 +323,50 @@ test('Linux: Vulkan when its renderer is a GPU and shows videos, read once; else
   /* Vulkan on a GPU that never shows a video's frames: decoding on the CPU when that shows them, else the default */
   for (const [shown, way] of /** @type {[string[] | null, string[]][]} */ ([[decoded, decoded], [null, []]])) {
     l = launcher();
-    pick = vulkanFirst(gpu.renderer, async (/** @type {any} */ b) => shown != null && b.angle.join() === shown.join(), linux);
+    pick = firstWay(LINUX_WAYS, { renderer: gpu.renderer, presents: async (/** @type {any} */ b) => shown != null && b.angle.join() === shown.join(), tiles });
     assert.deepEqual((await pick(l.open)).angle, way);
     assert.deepEqual(l.opened, shown ? [vulkan, decoded] : [vulkan, decoded, []]);
   }
-});
 
-test('Windows: when Vulkan never shows a video frame, Direct3D on the same GPU, else Vulkan decoding on the CPU, else Direct3D on the other GPU, else the default', async () => {
-  const vulkan = ['--use-angle=vulkan'];
-  const d3d11 = ['--use-angle=d3d11'];
-  const cpu = [...vulkan, '--disable-accelerated-video-decode'];
-  const nvidia = 'ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1)), NVIDIA)';
-  const nvidiaD3d = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)';
-  const intelD3d = 'ANGLE (Intel, Intel(R) UHD Graphics (0x0000A7A8) Direct3D11 vs_5_0 ps_5_0, D3D11)';
-  const swiftShader = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)';
-  /** Browsers by what they are opened with: Direct3D's renderer, and which ones show a video's frames. */
-  const machine = (/** @type {string} */ direct, /** @type {string[][]} */ showing) => {
-    const opened = /** @type {string[][]} */ ([]), closed = /** @type {string[][]} */ ([]);
-    const open = async (/** @type {string[]} */ angle) => {
-      opened.push(angle);
-      return /** @type {any} */ ({ angle, close: async () => { closed.push(angle); } });
-    };
-    const renderer = async (/** @type {any} */ b) => (b.angle[0] === '--use-angle=vulkan' ? nvidia : b.angle.length ? direct : swiftShader);
-    const presents = async (/** @type {any} */ b) => showing.some((a) => a.join() === b.angle.join());
-    return { pick: vulkanFirst(renderer, presents), open, opened, closed };
-  };
-
-  /* one GPU: Direct3D reaches it and shows the frames */
-  let m = machine(nvidiaD3d, [d3d11]);
-  assert.deepEqual((await m.pick(m.open)).angle, d3d11);
-  assert.deepEqual((await m.pick(m.open)).angle, d3d11);
-  assert.deepEqual(m.opened, [vulkan, d3d11, d3d11]);
-  assert.deepEqual(m.closed, [vulkan]);
-
-  /* two GPUs (#64): Direct3D takes the integrated one, so Vulkan stays, its videos decoded on the CPU */
-  m = machine(intelD3d, [d3d11, cpu]);
-  assert.deepEqual((await m.pick(m.open)).angle, cpu);
-  assert.deepEqual((await m.pick(m.open)).angle, cpu);
-  assert.deepEqual(m.opened, [vulkan, d3d11, cpu, cpu]);
-  assert.deepEqual(m.closed, [vulkan, d3d11]);
-
-  /* only Direct3D on the integrated GPU shows them: that, rather than the CPU */
-  m = machine(intelD3d, [d3d11]);
-  assert.deepEqual((await m.pick(m.open)).angle, d3d11);
-  assert.deepEqual(m.opened, [vulkan, d3d11, cpu]);
-  assert.deepEqual(m.closed, [vulkan, cpu]);
-
-  /* nothing shows them: the default */
-  m = machine(intelD3d, []);
-  assert.deepEqual((await m.pick(m.open)).angle, []);
-  assert.deepEqual(m.opened, [vulkan, d3d11, cpu, []]);
-  assert.deepEqual(m.closed, [vulkan, cpu, d3d11]);
-});
-
-test('Windows: a film whose video Vulkan never showed, though its check passed, moves every later browser to the next way, once', async () => {
-  const vulkan = ['--use-angle=vulkan'];
-  const opened = /** @type {string[][]} */ ([]);
-  const open = async (/** @type {string[]} */ angle) => { opened.push(angle); return /** @type {any} */ ({ angle, close: async () => {} }); };
-  const renderer = async (/** @type {any} */ b) => (b.angle.length
-    ? 'ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1)), NVIDIA)'
-    : 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)');
-  const pick = vulkanFirst(renderer, async () => true);
-  assert.deepEqual((await pick(open)).angle, vulkan);
+  /* a film whose video Vulkan never showed: Vulkan decoding on the CPU from then on */
+  l = launcher();
+  pick = firstWay(LINUX_WAYS, { renderer: gpu.renderer, presents: always, tiles });
+  assert.deepEqual((await pick(l.open)).angle, vulkan);
   assert.equal(await pick.videoNotShown(), true);
-  /* Direct3D on the same GPU, its check not asked of Vulkan again */
-  assert.deepEqual((await pick(open)).angle, ['--use-angle=d3d11']);
-  assert.deepEqual((await pick(open)).angle, ['--use-angle=d3d11']);
-  assert.deepEqual(opened, [vulkan, vulkan, ['--use-angle=d3d11'], ['--use-angle=d3d11']]);
-  assert.equal(await pick.videoNotShown(), false, 'no other way left to move to');
+  assert.deepEqual((await pick(l.open)).angle, decoded);
+  assert.equal(await pick.videoNotShown(), false);
 });
 
-for (const angle of ['vulkan', 'swiftshader']) {
+test('a browser that draws a page whose layers change frame after frame where they are passes the tile check; one that copies a tile into the one below fails it', { timeout: 60_000 }, async () => {
+  const browser = await launch();
+  try {
+    assert.equal(await drawsTiles(browser), true);
+    /* the red mark's drawing again in the tile below, as Vulkan drew it */
+    const copied = `<!doctype html><style>html,body{margin:0;width:1920px;height:1080px;background:#04112a}
+      i{position:absolute;left:528px;width:120px;height:75px;background:#f00022}</style>
+      <i style="top:508px"></i><i style="top:764px"></i><script>window.drawAt = () => {};</script>`;
+    assert.equal(await drawsTiles(browser, copied), false);
+    /* nothing where the mark should be */
+    assert.equal(await drawsTiles(browser, '<!doctype html><body style="margin:0;background:#04112a"><script>window.drawAt = () => {};</script>'), false);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a browser launch opened says how it draws: its backend, chip, raster and video decoding', { timeout: 60_000 }, async () => {
+  const browser = await launch();
+  try {
+    const switches = drawingOf(browser);
+    assert.ok(switches.includes('--enable-gpu-rasterization') || switches.includes('--disable-gpu-rasterization'), switches.join(' '));
+    if (process.platform === 'darwin') assert.ok(switches.includes('--use-angle=metal') && switches.includes('--force_high_performance_gpu'), switches.join(' '));
+    assert.ok(switches.every((s) => !s.startsWith('--openfilm-browser=')), 'not its marker');
+    assert.deepEqual(drawingOf(/** @type {any} */ ({})), [], 'none for a browser it did not open');
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const angle of ['d3d11', 'vulkan', 'swiftshader']) {
   test(`Windows 无界面渲染不会把图形复制到下一块（${angle}）`, { skip: process.platform !== 'win32', timeout: 60_000 }, async (t) => {
     const site = await serve(join(import.meta.dirname, '..', 'test', 'gpu-raster-tiles'));
     t.after(() => site.close());

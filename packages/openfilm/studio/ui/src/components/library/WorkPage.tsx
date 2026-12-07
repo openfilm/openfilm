@@ -8,6 +8,7 @@
  */
 import * as React from 'react';
 import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Play, ScrollText, UserRound, type LucideIcon } from 'lucide-react';
+import { SKILL_ICON } from '../feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
@@ -268,13 +269,14 @@ export function QuietLink({ children, ...props }: React.ButtonHTMLAttributes<HTM
   return <button type="button" {...props} className={styles.quiet}>{children}</button>;
 }
 
-/** What a gallery shows: a picture, or a film that plays by itself, quiet and over again. */
+/** What a gallery shows: a picture, or a film that plays by itself, quiet (over again when it is all there is). */
 export interface MediaItem { key: string; kind: 'image' | 'video'; src: string; poster?: string | undefined; fit?: 'cover' | 'contain' }
 
 /**
  * It shown large, as a store's page shows its pictures: one at a time on a stage, the way to the one before and after
- * at its sides while pointed at (and the arrow keys), the others under it as small pictures to pick. With none,
- * `fallback` stands on the stage.
+ * at its sides while pointed at (and the arrow keys), the others under it as small pictures to pick. Its recordings
+ * come first (River, 2026-12-07: a plugin's page can show pictures and videos, the videos first): one plays at once, quiet, with its
+ * controls, and when it ends the next is shown. With none, `fallback` stands on the stage.
  */
 export function MediaGallery({ items, fallback, ratio = '16 / 10' }: { items: readonly MediaItem[]; fallback?: React.ReactNode; ratio?: string }) {
   const t = useT();
@@ -287,7 +289,8 @@ export function MediaGallery({ items, fallback, ratio = '16 / 10' }: { items: re
       <div className={styles.stage} tabIndex={items.length > 1 ? 0 : -1}
         onKeyDown={(e) => { if (items.length < 2) return; if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } }}>
         {shown ? (shown.kind === 'video'
-          ? <video key={shown.key} src={shown.src} poster={shown.poster} autoPlay muted loop playsInline data-fit={shown.fit} />
+          ? <video key={shown.key} src={shown.src} poster={shown.poster} autoPlay muted playsInline controls controlsList="nodownload noremoteplayback" disablePictureInPicture
+            loop={items.length < 2} onEnded={items.length > 1 ? () => step(1) : undefined} data-fit={shown.fit} />
           : <img key={shown.key} src={shown.src} alt="" draggable={false} data-fit={shown.fit} />) : fallback}
         {items.length > 1 ? (
           <>
@@ -302,7 +305,7 @@ export function MediaGallery({ items, fallback, ratio = '16 / 10' }: { items: re
           {items.map((item, i) => (
             <button key={item.key} type="button" role="tab" className={styles.thumb} aria-current={i === at} aria-selected={i === at} onClick={() => setAt(i)}>
               {item.kind === 'video' ? (item.poster ? <img src={item.poster} alt="" /> : <video src={item.src} muted preload="metadata" />) : <img src={item.src} alt="" loading="lazy" />}
-              {item.kind === 'video' ? <Play size={12} fill="currentColor" aria-hidden /> : null}
+              {item.kind === 'video' ? <span className={styles.thumbPlay} aria-hidden><Play size={13} fill="currentColor" /></span> : null}
             </button>
           ))}
         </div>
@@ -316,12 +319,19 @@ export function MediaStage({ children, ratio = '16 / 10' }: { children: React.Re
   return <div className={styles.stage} style={{ '--ratio': ratio } as React.CSSProperties}>{children}</div>;
 }
 
-/** Every skill's mark, one for all (Figma's skills share one): a rounded tile with a scroll of instructions in it. */
-export function SkillTile({ size = 48 }: { size?: number }) {
+/**
+ * A skill's mark in a rounded tile: a piece of its cover filling it (`picture`), else the mark it names (`mark`, its
+ * openfilm.json `icon`), else the one every skill has, a book of instructions.
+ */
+export function SkillTile({ size = 48, picture, mark: Mark = SKILL_ICON }: { size?: number; picture?: string | undefined; mark?: LucideIcon | undefined }) {
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => { setFailed(false); }, [picture]);
+  const shown = picture && !failed;
   return (
-    <span aria-hidden data-skill-tile="" className="relative inline-grid shrink-0 place-items-center text-[var(--text)]"
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.27), border: `${size >= 64 ? 1.5 : 1}px solid color-mix(in srgb, var(--text) 20%, transparent)`, background: 'color-mix(in srgb, var(--text) 3%, var(--bg-panel, var(--bg-raised)))' }}>
-      <ScrollText size={Math.round(size * 0.42)} strokeWidth={size >= 64 ? 1.6 : 1.8} />
+    <span aria-hidden data-skill-tile={shown ? 'picture' : ''} className="relative inline-grid shrink-0 place-items-center overflow-hidden text-[var(--text)]"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.27), border: `${size >= 64 ? 1.5 : 1}px solid color-mix(in srgb, var(--text) ${shown ? 12 : 20}%, transparent)`, background: 'color-mix(in srgb, var(--text) 3%, var(--bg-panel, var(--bg-raised)))' }}>
+      {shown ? <img src={picture} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
+        : <Mark size={Math.round(size * 0.42)} strokeWidth={size >= 64 ? 1.6 : 1.8} />}
     </span>
   );
 }

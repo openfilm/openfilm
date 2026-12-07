@@ -10,6 +10,7 @@ import { providerKey, changeSettings } from '../../../packages/openfilm/studio/s
 import { chooseProvider } from '../../../packages/openfilm/studio/server/providers/index.mjs';
 import { runGet } from '../../../packages/openfilm/studio/server/get.mjs';
 import { readTranscript } from '../../../packages/openfilm/studio/server/transcripts.mjs';
+import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
 
 /* OpenFilm's service is asked what it offers: nowhere here (a port that refuses at once) */
 process.env.OPENFILM_API_URL ??= 'http://127.0.0.1:9';
@@ -20,6 +21,8 @@ const fixture = () => ({ audio_info: { duration: 2000 }, result: { text: '你好
   { text: 'native', start_time: 1100, end_time: 1800 },
 ] }] } });
 let server;
+/** @type {Awaited<ReturnType<typeof startStudio>> | undefined} the Studio whose plugin host runs Doubao's code, as in the app */
+let studio;
 let reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json', 'X-Api-Status-Code': '20000000' }).end(JSON.stringify(fixture()));
 const seen = [];
 const oldUrl = process.env.OPENFILM_DOUBAO_URL;
@@ -32,8 +35,14 @@ before(async () => {
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   process.env.OPENFILM_DOUBAO_URL = `http://127.0.0.1:${server.address().port}/recognize/flash`;
+  /* a Studio of the test's own: never the person's home, library or skills */
+  const scratch = mkdtempSync(join(tmpdir(), 'openfilm-doubao-studio-'));
+  for (const [name, dir] of Object.entries({ OPENFILM_HOME: 'home', OPENFILM_SHARED_HOME: 'shared', OPENFILM_LIBRARY: 'library', OPENFILM_SKILLS: 'Skills' })) process.env[name] = join(scratch, dir);
+  process.env.OPENFILM_NO_UPDATE_CHECK = '1';
+  studio = await startStudio({ port: 0, openBrowser: () => {} });
 });
 after(async () => {
+  await studio?.close();
   await new Promise(done => server.close(done));
   if (oldUrl === undefined) delete process.env.OPENFILM_DOUBAO_URL;
   else process.env.OPENFILM_DOUBAO_URL = oldUrl;

@@ -23,6 +23,7 @@ import { compareVersions } from '@/lib/whats-new';
 import { SkillMark, useSkillWords } from '../SkillPage';
 import { AppIcon } from '../AppIcon';
 import { useSaid, useSharing, useWho } from './CommunityShare';
+import { LockedRows, PublishGo, PublishSteps, lockedWhile } from './PublishProgress';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
 import page from './ArticleWritePage.module.css';
@@ -53,7 +54,7 @@ export function CodePublishPage({ uid }: { uid: string }) {
   const wordsOf = useSkillWords();
   const said = useSaid();
   const you = useWho();
-  const sharing = useSharing(said);
+  const sharing = useSharing(said, { line: `code-publish:${uid}` });
   const me = you.who?.profile?.name ?? null;
   const profile = usePublicMaker(me ?? '');
 
@@ -102,6 +103,8 @@ export function CodePublishPage({ uid }: { uid: string }) {
   }, [d, uid, sharing.done]);
 
   const [panel, setPanel] = React.useState(true);
+  /* its share on its way or failed (found again as the page opened): the settings show its steps */
+  React.useEffect(() => { if (sharing.busy || sharing.failed) setPanel(true); }, [sharing.busy, sharing.failed]);
   const [agreed, setAgreed] = React.useState(false);
 
   /* its cover: a picture in its folder (its manifest's `cover`), shown on its page; chosen, changed or taken away here */
@@ -151,12 +154,15 @@ export function CodePublishPage({ uid }: { uid: string }) {
   const ready = checks.every((c) => c.ok);
   const signIn = () => askSignIn('publish', { then: () => { you.read(); setPanel(true); } });
   const publish = () => {
+    /* on its way: the button shows how far, the settings the steps */
+    if (sharing.busy) { setPanel(true); return; }
     if (you.who && !signedIn) { signIn(); return; }
     if (!ready || !agreed || !found) { setPanel(true); return; }
+    setPanel(true);
     sharing.start(shareApi.shareSkill(uid, {
       language, agreed: true, kind: found.kind, title: d.title.trim(), about: d.about.trim(), from: { kind: 'upload' },
       ...(d.notes.trim() ? { notes: d.notes.trim() } : {}),
-    }), () => clearDraft(uid));
+    }), () => clearDraft(uid), () => showPluginsLine('publish'));
   };
 
   /* sent: what happens next, and the ways on */
@@ -186,7 +192,6 @@ export function CodePublishPage({ uid }: { uid: string }) {
     ...(hosts.length ? [{ key: 'network', warn: true, icon: <Globe size={15} aria-hidden />, text: t('work.networkSome').replace('{n}', String(hosts.length)), more: hosts.join(', ') }] : []),
     ...(found.kind !== 'workbench' && !found.scripts && !found.program && !found.element && !hosts.length ? [{ key: 'plain', warn: false, icon: <ShieldCheck size={15} aria-hidden />, text: t('assetDrawer.factScriptsNone') }] : []),
   ] : [];
-  const job = sharing.job;
   const sending = sharing.busy;
   const shownName = profile?.displayName || (me ? makerName(me) : t('articleEditor.you'));
   const lines = text ? text.replace(/\r\n/g, '\n').split('\n') : [];
@@ -198,15 +203,15 @@ export function CodePublishPage({ uid }: { uid: string }) {
     <div className={page.page} data-community-scroll="" data-code-publish={uid}>
       <div className={page.bar}>
         <span className={page.state}>
-          {sending ? <><Loader2 size={13} className={page.spin} aria-hidden />{job?.state === 'uploading' && job.total ? t('articleEditor.sending').replace('{n}', String(Math.round((job.sent / job.total) * 100))) : t('articleEditor.publishing')}</>
+          {sending ? null
             : savedAt ? <><Check size={13} aria-hidden />{t('articleEditor.saved')}</> : null}
         </span>
         <button type="button" className={`${page.tool} ${page.line}`} aria-pressed={panel} onClick={() => setPanel((p) => !p)}><Settings2 size={15} aria-hidden />{t('articleEditor.settings')}</button>
-        <button type="button" className={page.go} onClick={publish} disabled={sending} data-code-publish-go="">{sending ? <Loader2 size={15} className={page.spin} aria-hidden /> : <Upload size={15} aria-hidden />}{t('articleEditor.publish')}</button>
+        <PublishGo sharing={sharing} className={page.go} onClick={publish} data={{ 'data-code-publish-go': '' }} />
       </div>
 
       <div className={`${page.sheet} ${panel ? page.withPanel : ''}`}>
-        <div className={styles.column}>
+        <div className={styles.column} {...lockedWhile(sending)}>
           {skill === null ? <p role="alert" className={styles.warn}>{t('codePublish.none')}</p> : null}
 
           {/* its mark, its name and the line about it, whose it is: its page's head */}
@@ -301,6 +306,8 @@ export function CodePublishPage({ uid }: { uid: string }) {
         {panel ? (
           <aside className={page.panel} aria-label={t('articleEditor.settings')}>
             <div className={page.panelHead}><h2>{t('articleEditor.settings')}</h2><button type="button" onClick={() => setPanel(false)} aria-label={t('articleEditor.close')}><X size={16} aria-hidden /></button></div>
+            <PublishSteps sharing={sharing} onAgain={publish} />
+            <LockedRows busy={sending}>
             <div className={page.field}><span>{t('codePublish.kind')}</span>
               <p className={styles.fact}>{t(plugin ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill')}{found?.version ? <em>v{found.version}</em> : null}</p>
               <small className={styles.factNote}>{t('codePublish.kindNote')}</small></div>
@@ -313,8 +320,9 @@ export function CodePublishPage({ uid }: { uid: string }) {
             {you.who && !signedIn ? <button type="button" className={page.signIn} onClick={signIn}>{t('articleEditor.signIn')}</button> : null}
             <label className={page.agree}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
               <span>{t('assetDrawer.codeShareAgree')} <a href="https://opensource.org/license/mit" target="_blank" rel="noreferrer">MIT</a></span></label>
-            {sharing.error ? <p role="alert" className={page.error}>{sharing.error}</p> : null}
-            <button type="button" className={page.go} onClick={publish} disabled={!ready || !agreed || sending}>{sending ? <Loader2 size={15} className={page.spin} aria-hidden /> : <Upload size={15} aria-hidden />}{t('articleEditor.publish')}</button>
+            {sharing.error && !sharing.failed ? <p role="alert" className={page.error}>{sharing.error}</p> : null}
+            {!sending && !sharing.failed ? <button type="button" className={page.go} onClick={publish} disabled={!ready || !agreed}><Upload size={15} aria-hidden />{t('articleEditor.publish')}</button> : null}
+            </LockedRows>
           </aside>
         ) : null}
       </div>

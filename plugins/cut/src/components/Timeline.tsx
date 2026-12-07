@@ -100,7 +100,7 @@ import { clipAtPoint, clipDropZone, markReplaceTarget, trackDropBand, trackDropE
 import { useBlockDrag, type GestureTip } from './useBlockDrag';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '../lib/clip-fade';
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
-import { canDetachAudio, clipKeys, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withKeyAt, withLevels, withoutKey, type VolumeKeys } from '../lib/clip-volume';
+import { canDetachAudio, clipKeys, copiedVolumeKey, curveAfter, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, pastedVolumeKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withCurve, withKeyAt, withLevels, withoutKey, type CopiedVolumeKey, type VolumeCurve, type VolumeKeys } from '../lib/clip-volume';
 import { VolumeKeysLine } from './VolumeKeysLine';
 
 /** Track head column: kind badge + lock + hide + original sound. */
@@ -238,7 +238,7 @@ function LaneMark({ track }: { track: TimelineTrack }) {
 }
 
 /** The entries of a clip's menu a caption's cues keep. */
-const CUE_MENU = new Set(['split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end']);
+const CUE_MENU = new Set(['split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
 
 /** A caption track's row, and a row of the library's text: narrow, each cue or clip a line of words. */
 const CAPTION_ROW_H = 24;
@@ -756,6 +756,12 @@ export interface TimelineProps {
    */
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   /**
+   * A clip's keyframes on its bar (Cut's own: position, size, rotation, opacity; each mark a moment with any of them),
+   * at `block.keysMs`. On the one clip in hand a mark pressed takes the playhead there and is picked (⌫ takes it away);
+   * dragged, every keyframe at that moment moves with it; its menu sets how the clip moves through it.
+   */
+  motionKeys?: MotionKeysHost;
+  /**
    * Rows under the picked clip's track that others draw (the cut's plug-in point for them, extend/lanes): their heads
    * under the track's head, their bodies along the clip; the track is that much taller.
    */
@@ -786,6 +792,21 @@ export interface TimelineProps {
   /** The transition picked (its key), shared with the inspector. */
   pickedTransition?: string | null;
   onPickTransition?: (key: string | null) => void;
+}
+
+/** How a clip moves from a moment of its keyframes to the next (lib/motion-keys KeyCurve). */
+export type MotionKeyEase = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+/** What the marks of a clip's keyframes on its bar do (TimelineProps.motionKeys), by ms into the clip. */
+export interface MotionKeysHost {
+  move: (block: TimelineBlock, fromMs: number, toMs: number) => void;
+  remove: (block: TimelineBlock, ms: number) => void;
+  ease: (block: TimelineBlock, ms: number, ease: MotionKeyEase) => void;
+  /** How it moves from that moment to the next now (null: mixed, or held). */
+  easeAt: (block: TimelineBlock, ms: number) => MotionKeyEase | null;
+  /** Every keyframe at that moment copied (⌘C), to be pasted at the playhead (⌘V). */
+  copy: (block: TimelineBlock, ms: number) => void;
+  /** Keyframes copied pasted on a clip, the earliest at `ms` into it; whether there were any. */
+  paste: (block: TimelineBlock, ms: number) => boolean;
 }
 
 /** What keys bound outside the timeline can ask it to do (see TimelineProps.commandsRef). */
@@ -826,6 +847,8 @@ export interface TimelineCommands {
   zoom: (action: 'zoom-in' | 'zoom-out' | 'zoom-reset') => void;
   /** The targeted track (film.html index): the one last pressed; null when none is. */
   target: () => number | null;
+  /** A clip's name typed in on its bar (a clip's menu's Rename): its own name, or its file's again when emptied. */
+  rename: (blockId: string) => void;
 }
 
 /** The selection frame: thin top and bottom, wide sides inside the clip. The hit area is wider still. */
@@ -1077,6 +1100,7 @@ export const Timeline = React.memo(function Timeline({
   onReplaceDrop,
   fades,
   volumeKeys,
+  motionKeys,
   clipLanes,
   layers = null,
   transitions,
@@ -1167,6 +1191,8 @@ export const Timeline = React.memo(function Timeline({
   const [dropError, setDropError] = React.useState<string | null>(null);
   /* what an edit that was made could not do all of (a ripple that left a gap): said beside it, as a warning */
   const [notice, setNotice] = React.useState<string | null>(null);
+  /* the clip whose name is typed in on its bar (TimelineCommands rename) */
+  const [renaming, setRenaming] = React.useState<string | null>(null);
   /* the tracks as an edit sees them (lib/timeline-edit): every gesture plans on it */
   const model = React.useMemo(() => editModelOf(tracks, links), [tracks, links]);
   const modelRef = React.useRef(model);
@@ -2510,6 +2536,15 @@ export const Timeline = React.memo(function Timeline({
         return;
       }
       if (action === 'remove' || action === 'ripple-delete') {
+        /* a moment of a clip's keyframes picked: taken away, not its clip */
+        const mk = pickedMotionKeyRef.current;
+        const mkBlock = mk ? tracks.flatMap((tr) => tr.blocks).find((b) => b.id === mk.block) : null;
+        if (mk && mkBlock && motionKeysRef.current) {
+          e.preventDefault();
+          motionKeysRef.current.remove(mkBlock, mk.ms);
+          setPickedMotionKey(null);
+          return;
+        }
         /* a volume point picked: taken away, not its clip (as an editor's selected keyframe) */
         const key = pickedKeyRef.current;
         const keyed = key ? tracks.flatMap((tr) => tr.blocks).find((b) => b.id === key.block) : null;
@@ -2546,12 +2581,41 @@ export const Timeline = React.memo(function Timeline({
         return;
       }
       if (action === 'copy') {
+        /* a moment of a clip's keyframes picked: its keyframes, not its clip */
+        const mk = pickedMotionKeyRef.current;
+        const mkBlock = mk ? tracks.flatMap((tr) => tr.blocks).find((b) => b.id === mk.block) : null;
+        if (mk && mkBlock && motionKeysRef.current) {
+          e.preventDefault();
+          motionKeysRef.current.copy(mkBlock, mk.ms);
+          keysCopiedRef.current = 'motion';
+          return;
+        }
+        /* a volume point picked: the point, not its clip */
+        const key = pickedKeyRef.current;
+        const keyed = key ? tracks.flatMap((tr) => tr.blocks).find((b) => b.id === key.block) : null;
+        if (key && keyed) {
+          e.preventDefault();
+          copyKeyRef.current(keyed, key.i);
+          return;
+        }
         if (!onCopy || !picked.length) return;
         e.preventDefault();
+        keysCopiedRef.current = null;
         onCopy(picked);
         return;
       }
       if (action === 'paste') {
+        /* keyframes copied last: on the one clip in hand, the earliest at the playhead (it on the clip) */
+        const one = picked.length === 1 ? picked[0]! : null;
+        const into = one ? timeMsRef.current - one.startMs : -1;
+        if (keysCopiedRef.current === 'motion' && one && motionKeysRef.current && into >= 0 && into <= one.endMs - one.startMs) {
+          e.preventDefault();
+          if (motionKeysRef.current.paste(one, into)) return;
+        }
+        if (keysCopiedRef.current === 'volume' && one && into >= 0 && into <= one.endMs - one.startMs && !tracks.find((tr) => tr.blocks.includes(one))?.locked) {
+          e.preventDefault();
+          if (pasteKeyRef.current(one, into)) return;
+        }
         if (!onPaste || !hasClipboard) return;
         /* the row under the pointer; just left, still that row while the timeline is where the last press was */
         const pointer = pointerRowRef.current;
@@ -3431,10 +3495,12 @@ export const Timeline = React.memo(function Timeline({
   const keysOfBlock = React.useCallback((b: TimelineBlock): VolumeKeys | null => (
     keysDrag?.block === b.id ? keysDrag.keys : (b.clipId ? volumeKeys?.get(b.clipId) ?? null : null)
   ), [volumeKeys, keysDrag]);
-  /** A clip's points written (null: none), in one step; `heard` its volume when the last goes. */
+  /** A clip's points written (null: none), in one step; `heard` its volume when the last goes. Whether it had any to write. */
   const writeKeys = React.useCallback((block: TimelineBlock, had: VolumeKeys | null, keys: VolumeKeys | null, heard?: number) => {
     const edits = volumeKeysEdits(block, had, keys, heard);
-    if (edits.length && onEditBlocks) void onEditBlocks(edits).then((err) => { if (err) setDropError(err); });
+    if (!edits.length || !onEditBlocks) return false;
+    void onEditBlocks(edits).then((err) => { if (err) setDropError(err); });
+    return true;
   }, [onEditBlocks]);
   /** Where along a clip a pointer is: ms into it on the film, on the film's frames. */
   const keyMsAt = React.useCallback((clientX: number, el: Element, block: TimelineBlock) => {
@@ -3557,10 +3623,119 @@ export const Timeline = React.memo(function Timeline({
   }, [writeKeys]);
   const removeKeyRef = React.useRef(removeKey);
   removeKeyRef.current = removeKey;
+  /** The stretch after a point along its clip given a curve (its menu: Ease In, Ease Out, Ease, Linear), as a keyframe's is. */
+  const curveKey = React.useCallback((block: TimelineBlock, i: number, curve: VolumeCurve) => {
+    const had = block.clipId ? volumeKeysRef.current?.get(block.clipId) : null;
+    if (!had?.[i]) return;
+    writeKeys(block, had, withCurve(had, block, i, curve));
+  }, [writeKeys]);
+  /** A point copied (⌘C, or its menu): its level as heard and its curve, to be pasted at the playhead (⌘V). */
+  const copiedVolumeRef = React.useRef<CopiedVolumeKey | null>(null);
+  const copyKey = React.useCallback((block: TimelineBlock, i: number) => {
+    const had = block.clipId ? volumeKeysRef.current?.get(block.clipId) : null;
+    const copied = had ? copiedVolumeKey(had, block, i) : null;
+    if (!copied) return;
+    copiedVolumeRef.current = copied;
+    keysCopiedRef.current = 'volume';
+  }, []);
+  /** The point copied pasted on a clip `ms` into it, picked; whether it could take it. */
+  const pasteKey = React.useCallback((block: TimelineBlock, ms: number) => {
+    const copied = copiedVolumeRef.current;
+    if (!copied || !block.clipId) return false;
+    const had = volumeKeysRef.current?.get(block.clipId) ?? null;
+    const { keys, i } = pastedVolumeKey(had, block, ms, copied, frameMs(1, fps));
+    if (!writeKeys(block, had, keys)) return false;
+    setPickedKey({ block: block.id, i });
+    return true;
+  }, [writeKeys, fps]);
+  const copyKeyRef = React.useRef(copyKey);
+  copyKeyRef.current = copyKey;
+  const pasteKeyRef = React.useRef(pasteKey);
+  pasteKeyRef.current = pasteKey;
   /* a point picked lets go when its clip is no longer selected */
   React.useEffect(() => {
     if (pickedKey && !selected.includes(pickedKey.block)) setPickedKey(null);
   }, [selected, pickedKey]);
+
+  /* ── a clip's keyframes on its bar (motionKeys): the moment picked, the one in hand, its menu ── */
+  const motionKeysRef = React.useRef(motionKeys);
+  motionKeysRef.current = motionKeys;
+  const [pickedMotionKey, setPickedMotionKey] = React.useState<{ block: string; ms: number } | null>(null);
+  const pickedMotionKeyRef = React.useRef(pickedMotionKey);
+  /* the last ⌘C copied keyframes (a moment of a clip's, or a point of its volume), not clips: ⌘V pastes them at the
+     playhead on the clip in hand */
+  const keysCopiedRef = React.useRef<'motion' | 'volume' | null>(null);
+  pickedMotionKeyRef.current = pickedMotionKey;
+  const [motionKeyDrag, setMotionKeyDrag] = React.useState<{ block: string; fromMs: number; toMs: number } | null>(null);
+  const [motionKeyMenu, setMotionKeyMenu] = React.useState<{ x: number; y: number; block: TimelineBlock; ms: number } | null>(null);
+  /* the moment picked lets go when its clip is no longer the one in hand, or anything else is pressed */
+  React.useEffect(() => {
+    if (pickedMotionKey && (selected.length !== 1 || selected[0] !== pickedMotionKey.block)) setPickedMotionKey(null);
+  }, [selected, pickedMotionKey]);
+  React.useEffect(() => {
+    if (!pickedMotionKey) return undefined;
+    const press = (e: PointerEvent) => {
+      const at = e.target as Element | null;
+      if (at?.closest?.('[data-keyframe^="motion@"], [role="menu"]')) return;
+      setPickedMotionKey(null);
+    };
+    window.addEventListener('pointerdown', press, true);
+    return () => window.removeEventListener('pointerdown', press, true);
+  }, [pickedMotionKey]);
+  /**
+   * A mark pressed: picked; let go where it was, the playhead goes there; dragged, every keyframe at that moment
+   * follows the hand along the clip, on the film's frames, written on release in one step.
+   */
+  const startMotionKey = React.useCallback((e: React.PointerEvent, block: TimelineBlock, ms: number) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !motionKeysRef.current) return;
+    e.preventDefault();
+    setPickedKey(null);
+    setPickedMotionKey({ block: block.id, ms });
+    const startX = e.clientX;
+    const frame = frameMs(1, fps);
+    const lenMs = block.endMs - block.startMs;
+    let to = ms;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - startX) < 3) return;
+      moved = true;
+      const at = block.startMs + ms + (ev.clientX - startX) / pxPerMs;
+      const snapped = frame > 0 ? Math.round(at / frame) * frame : at;
+      to = Math.max(0, Math.min(lenMs, snapped - block.startMs));
+      setMotionKeyDrag({ block: block.id, fromMs: ms, toMs: to });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setMotionKeyDrag(null);
+      if (!moved) { onSeek(block.startMs + ms); return; }
+      if (Math.abs(to - ms) < frame / 2) return;
+      motionKeysRef.current?.move(block, ms, to);
+      setPickedMotionKey({ block: block.id, ms: Math.round(to) });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }, [fps, pxPerMs, onSeek]);
+  const motionKeyMenuItems = React.useMemo((): ContextMenuEntry[] => {
+    const at = motionKeyMenu;
+    const host = motionKeys;
+    if (!at || !host) return [];
+    const now = host.easeAt(at.block, at.ms);
+    /* the curve from this moment to the next, by name (Ease In, Ease Out, Ease, Linear), the one it has ticked */
+    const ease = (id: MotionKeyEase, label: string): ContextMenuItem => ({ id: `ease-${id}`, label: t(label), checked: now === id, onSelect: () => host.ease(at.block, at.ms, id) });
+    return [
+      ease('ease-in', 'plugin.cut.timeline.keyEaseIn'),
+      ease('ease-out', 'plugin.cut.timeline.keyEaseOut'),
+      ease('ease-in-out', 'plugin.cut.timeline.keyEaseEasy'),
+      ease('linear', 'plugin.cut.timeline.keyEaseLinear'),
+      { id: 'sep', separator: true },
+      { id: 'copy', label: t('plugin.cut.timeline.keyCopy'), shortcut: keyHint('copy'), onSelect: () => { host.copy(at.block, at.ms); keysCopiedRef.current = 'motion'; } },
+      { id: 'remove', label: t('plugin.cut.timeline.keyRemove'), shortcut: keyHint('remove'), onSelect: () => { host.remove(at.block, at.ms); setPickedMotionKey(null); } },
+    ];
+  }, [motionKeyMenu, motionKeys, t, keyHint]);
 
   /* the clip whose fade handles and volume line show: none while a box is drawn, clips are moved or trimmed, or a
      handle or line is in hand (its clip keeps its own until let go) */
@@ -3611,6 +3786,16 @@ export const Timeline = React.memo(function Timeline({
   const movingClips = drag.preview?.mode === 'move' && !drag.preview.landed;
   const floatingScrollLeft = movingClips ? scrollLeft : 0;
   const floatingScrollTop = movingClips ? scrollTopRef.current : 0;
+  /* the keyframe of the clip in hand that the playhead is on, lit on its bar as an editor lights it: a string that
+     changes only as the playhead lands on one or leaves it, so the bars are not drawn again as it plays */
+  const headKey = React.useMemo(() => {
+    if (selected.length !== 1) return null;
+    const b = allBlocks.find((x) => x.id === selected[0]);
+    if (!b?.keysMs?.length) return null;
+    const half = frameMs(1, fps) / 2;
+    const ms = b.keysMs.find((k) => Math.abs(timeMs - (b.startMs + k)) < half);
+    return ms == null ? null : `${b.id}@${ms}`;
+  }, [selected, allBlocks, timeMs, fps]);
   const { rows, floatingClips } = React.useMemo(() => {
     const floatingClips: React.ReactNode[] = [];
     /* Keep the original clip element mounted for pointer capture. Draw its contents above the track heads when it
@@ -3711,6 +3896,11 @@ export const Timeline = React.memo(function Timeline({
             const keysTip = keysDrag?.block === block.id ? keysDrag : null;
             const keys = hasVolume(block) ? keysOfBlock(block) : null;
             const keyPicked = pickedKey?.block === block.id ? pickedKey.i : null;
+            /* its keyframes' marks: on the clip under the pointer and the one in hand; pressed, dragged and given a menu
+               on the one clip in hand */
+            const motionTip = motionKeyDrag?.block === block.id ? motionKeyDrag : null;
+            const motionPicked = pickedMotionKey?.block === block.id ? pickedMotionKey.ms : null;
+            const marksLive = picked && selected.length === 1 && Boolean(motionKeys && block.loc) && !track.locked && mode === 'select';
             /* Speed on: its edges change its speed instead of trimming it */
             const speeding = speedOn && picked && !track.locked && canChangeSpeed(block);
             /* its fade handles and volume line: on the clip under the pointer, and on the one whose handle or line is
@@ -3719,7 +3909,7 @@ export const Timeline = React.memo(function Timeline({
             /* New captions open: whether the captions are made of it, and whether it is ticked */
             const captionMark = captionPick && block.clipId
               ? `${captionPick.lit.has(block.clipId) ? 'l' : ''}${captionPick.choosable.has(block.clipId) ? 'c' : ''}${captionPick.picked.has(block.clipId) ? 'p' : ''}` : '';
-            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}`;
+            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}:${marksLive}:${motionPicked ?? ''}:${motionTip ? motionTip.toMs : ''}:${headKey?.startsWith(`${block.id}@`) ? headKey : ''}`;
             /* on whole pixels: a fractional left and width blur the edges, and a cut between two clips is the key
                information. 1 px narrower: clips end to end must read as two; the gap is on the right so the start
                still lines up with the ruler */
@@ -3783,8 +3973,9 @@ export const Timeline = React.memo(function Timeline({
             /* the volume line: on the clip under the pointer, including silence, with nothing else on its edges */
             const volumeLine = pointed && !floating && !speeding && mode === 'select' && !track.locked && width > 18
               && Boolean(onEditBlocks && block.loc) && hasVolume(block) && (!visual || bandAudio) && !keys?.length;
-            /* a clip with points: its line through them, always drawn (faint); in hand on the clip under the pointer */
-            const keyLine = Boolean(keys?.length) && !floating && width > 18 && (!visual || bandAudio);
+            /* a clip with points: its line through them on the clip under the pointer (and while one of them is picked,
+               so ⌫ shows what it takes away); not drawn on the others, as its volume line is not */
+            const keyLine = Boolean(keys?.length) && (pointed || keyPicked != null) && !floating && width > 18 && (!visual || bandAudio);
             const keyLive = keyLine && pointed && !speeding && mode === 'select' && !track.locked && Boolean(onEditBlocks && block.loc);
             /* At silence/full scale the hit area must stay inside the clipped block, so the line can be grabbed. */
             const lineY = Math.max(soundTop + 4, Math.min(clipHeight - 4, soundTop + volumeLineY(volume, clipHeight - soundTop)));
@@ -3793,7 +3984,7 @@ export const Timeline = React.memo(function Timeline({
             const fadeTipUp = fadeY > clipHeight / 2;
             /* too narrow to show more than its color (COMPACT_W), and nothing on it to mark: one element */
             const compact = width <= COMPACT_W && !picked && !lifting && !live && !chatLit && !trouble && !chatNumbers.length
-              && !captionMark && !block.keysMs?.length;
+              && !captionMark && !((pointed || picked) && block.keysMs?.length);
             const node = (
               <div
                 key={block.id}
@@ -3908,14 +4099,29 @@ export const Timeline = React.memo(function Timeline({
                           : undefined,
                   }}
                 >
-                {/* a layer's keyframes, marked along its bar under its name */}
-                {block.keysMs?.length ? (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-[3px]" style={{ top: INFO_H }} data-block-keys={block.keysMs.length}>
-                    {block.keysMs.map((ms) => (
-                      <svg key={ms} width="7" height="7" viewBox="0 0 12 12" className="absolute top-1/2" style={{ left: Math.round((ms - (startMs - block.startMs)) * pxPerMs) - 3.5, marginTop: -3.5 }} aria-hidden>
-                        <path d="M6 1 11 6 6 11 1 6Z" fill="rgb(255 255 255 / 0.9)" stroke="rgb(0 0 0 / 0.4)" strokeWidth="1" />
-                      </svg>
-                    ))}
+                {/* its keyframes, marked along its bar under its name, on the clip in hand (an editor's way: the others'
+                    are not shown); on the one clip in hand they are pressed (the playhead goes there), dragged and given
+                    a menu */}
+                {(picked || motionTip) && block.keysMs?.length ? (
+                  <div className="pointer-events-none absolute inset-x-0 z-[3]" style={{ top: INFO_H, height: Math.max(8, previewH) }} data-block-keys={block.keysMs.length}>
+                    {block.keysMs.map((ms) => {
+                      const at = motionTip && motionTip.fromMs === ms ? motionTip.toMs : ms;
+                      /* lit: picked, in hand, or the one the playhead is on (as an editor lights it) */
+                      const lit = motionPicked === ms || (motionTip?.fromMs === ms) || (!motionTip && headKey === `${block.id}@${ms}`);
+                      return (
+                        <span key={ms} data-keyframe={`motion@${ms}`} title={marksLive ? t('plugin.cut.timeline.keyHint') : undefined}
+                          className={`absolute top-1/2 grid h-[18px] w-[18px] -translate-y-1/2 place-items-center ${marksLive ? 'pointer-events-auto cursor-pointer' : ''}`}
+                          style={{ left: Math.round((at - (startMs - block.startMs)) * pxPerMs) - 9 }}
+                          {...(marksLive ? {
+                            onPointerDown: (e: React.PointerEvent) => startMotionKey(e, block, ms),
+                            onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setPickedMotionKey({ block: block.id, ms }); setMotionKeyMenu({ x: e.clientX, y: e.clientY, block, ms }); },
+                          } : {})}>
+                          <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden data-keyframe-lit={lit ? '' : undefined}>
+                            <path d="M6 1 11 6 6 11 1 6Z" fill={lit ? 'var(--accent)' : 'rgb(255 255 255 / 0.95)'} stroke={lit ? 'rgb(255 255 255 / 0.95)' : 'rgb(0 0 0 / 0.55)'} strokeWidth="1" strokeLinejoin="round" />
+                          </svg>
+                        </span>
+                      );
+                    })}
                   </div>
                 ) : null}
                 {/* info strip: name and length side by side (one statement), not at opposite ends of a wide clip; none on
@@ -3954,9 +4160,31 @@ export const Timeline = React.memo(function Timeline({
                         {width > 96 ? t('plugin.cut.timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
                       </span>
                     ) : null}
-                    <span className={`min-w-0 truncate font-medium leading-none text-white/90 ${textRow ? 'text-[11px]' : 'text-[10px]'}`}>
-                      {textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title}
-                    </span>
+                    {renaming === block.id && block.clipId ? (() => {
+                      /* its name typed in: Enter or leaving keeps it, Esc leaves it as it was; emptied, it is called by its file again */
+                      const shown = block.named ? block.title : textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title;
+                      const clip = block.clipId;
+                      const done = (value: string | null) => {
+                        setRenaming(null);
+                        const name = value?.trim() ?? null;
+                        if (name == null || name === shown) return;
+                        void onEditOps?.([{ op: 'props', edits: [{ clip, prop: 'name', value: name || null }] }] as never, 'plugin.cut.history.stepRename')
+                          .then((why) => { if (why) setNotice(why); });
+                      };
+                      return (
+                        <input autoFocus defaultValue={shown} data-clip-rename="" aria-label={t('plugin.cut.timeline.menuRename')} spellCheck={false}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+                          onContextMenu={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') done(e.currentTarget.value); else if (e.key === 'Escape') done(null); }}
+                          onBlur={(e) => done(e.currentTarget.value)}
+                          className={`pointer-events-auto h-[14px] w-[140px] min-w-0 rounded-[3px] bg-black/55 px-1 font-medium leading-none text-white outline-none ring-1 ring-white/70 ${textRow ? 'text-[11px]' : 'text-[10px]'}`} />
+                      );
+                    })() : (
+                      <span className={`min-w-0 truncate font-medium leading-none text-white/90 ${textRow ? 'text-[11px]' : 'text-[10px]'}`}>
+                        {block.named ? block.title : textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title}
+                      </span>
+                    )}
                     {width > 64 && !textRow ? (
                       <span className="shrink-0 text-[10px] leading-none tabular-nums text-[var(--tl-clip-detail)]">
                         {block.noLength ? t('plugin.cut.timeline.noLength') : `${((endMs - startMs) / 1000).toFixed(endMs - startMs < 1000 ? 2 : 1)}s`}
@@ -4128,7 +4356,7 @@ export const Timeline = React.memo(function Timeline({
                 ) : null}
                 {keyLine && keys ? (
                   <VolumeKeysLine keys={clipKeys(keys, block)} volume={volume} offsetMs={startMs - block.startMs} pxPerMs={pxPerMs} width={width}
-                    top={soundTop} height={clipHeight - soundTop} edge={trimHit(width)} live={keyLive} picked={keyPicked} held={Boolean(keysTip)}
+                    top={soundTop} height={clipHeight - soundTop} edge={trimHit(width)} live={keyLive} picked={keyPicked} held={Boolean(keysTip)} selected={picked}
                     label={t('plugin.cut.timeline.volumeKeys')} hint={t('plugin.cut.timeline.volumeKeyHint')}
                     onKeyDown={(e, i) => startKey(e, block, i, clipHeight - soundTop)}
                     onLineDown={(e) => startKeyLine(e, block, clipHeight - soundTop)}
@@ -4265,7 +4493,7 @@ export const Timeline = React.memo(function Timeline({
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, keysOfBlock, keysDrag, pickedKey, startKey, startKeyLine, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
     nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, nestedWord, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
-    movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop,
+    movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop, pickedMotionKey, motionKeyDrag, startMotionKey, motionKeys, headKey,
   ]);
 
   const tickMarks = React.useMemo(() => ticks.map(({ ms, label }) => {
@@ -4479,6 +4707,7 @@ export const Timeline = React.memo(function Timeline({
       cut: () => {
         const clips = picked().filter((b) => b.loc);
         if (!clips.length) return;
+        keysCopiedRef.current = null;
         onCopy?.(clips);
         void magnetRemove(clips);
       },
@@ -4500,9 +4729,10 @@ export const Timeline = React.memo(function Timeline({
       zoomFit: () => zoomToStable(ZOOM_DEFAULT, { scroll: 0 }),
       zoom: (action) => { zoomKeyRef.current(action); },
       target: () => tracks.find((tr) => tr.lane === targetLaneRef.current)?.docIndex ?? null,
+      rename: (blockId) => { if (onEditOps) setRenaming(blockId); },
     };
     return () => { commandsRef.current = null; };
-  }, [commandsRef, tracks, rippleTrimToPlayhead, closeGap, linkBlocks, unlinkBlocks, togglePref, toggleSkimming, takeSkim, withLinked, runSplit, onCopy, magnetRemove, runPlan, zoomToStable, t]);
+  }, [commandsRef, tracks, rippleTrimToPlayhead, closeGap, linkBlocks, unlinkBlocks, togglePref, toggleSkimming, takeSkim, withLinked, runSplit, onCopy, magnetRemove, runPlan, zoomToStable, onEditOps, t]);
 
   /** A fade's entry for a clip's edge: put there at its default length, in one step. */
   const transitionEntries = React.useCallback((cut: CutRef, kinds: readonly TransitionKind[]): ContextMenuEntry[] => kinds.map((kind) => ({
@@ -4524,14 +4754,21 @@ export const Timeline = React.memo(function Timeline({
       return track ? trackControls(track) : [];
     }
     if (menu.head) return headEntries(menu.head);
-    /* a point of a clip's volume over its time: taking it away, or all of them */
+    /* a point of a clip's volume over its time: as a keyframe's (motionKeyMenuItems), the curve after it by name (Ease
+       In, Ease Out, Ease, Linear), the one it has ticked; copying it, taking it away */
     if (menu.volumeKey) {
       const { block, i } = menu.volumeKey;
+      const had = block.clipId ? volumeKeysRef.current?.get(block.clipId) : null;
+      const now = had?.[i] ? curveAfter(had, block, i) : null;
+      const ease = (id: VolumeCurve, label: string): ContextMenuItem => ({ id: `volume-key-ease-${id}`, label: t(label), checked: now === id, onSelect: () => curveKey(block, i, id) });
       return [
-        { id: 'volume-key-remove', label: t('plugin.cut.timeline.volumeKeyRemove'), icon: <Trash2 size={14} />, shortcut: keyHint('remove'),
-          onSelect: () => removeKey(block, i) },
+        ease('ease-in', 'plugin.cut.timeline.keyEaseIn'),
+        ease('ease-out', 'plugin.cut.timeline.keyEaseOut'),
+        ease('ease-in-out', 'plugin.cut.timeline.keyEaseEasy'),
+        ease('linear', 'plugin.cut.timeline.keyEaseLinear'),
         { id: 'volume-key-sep', separator: true },
-        { id: 'volume-keys-clear', label: t('plugin.cut.timeline.volumeKeysClear'), onSelect: () => clearKeys(block) },
+        { id: 'volume-key-copy', label: t('plugin.cut.timeline.keyCopy'), shortcut: keyHint('copy'), onSelect: () => copyKey(block, i) },
+        { id: 'volume-key-remove', label: t('plugin.cut.timeline.keyRemove'), shortcut: keyHint('remove'), onSelect: () => removeKey(block, i) },
       ];
     }
     /* a transition's mark (one the film has; none is put on from a menu: an agent writes transitions): taking it away */
@@ -4790,7 +5027,7 @@ export const Timeline = React.memo(function Timeline({
         shortcut: keyHint('copy'),
         disabled: !picked.some((b) => b.loc),
         hint: t('plugin.cut.timeline.menuCopyNone'),
-        onSelect: () => onCopy(picked.filter((b) => b.loc)),
+        onSelect: () => { keysCopiedRef.current = null; onCopy(picked.filter((b) => b.loc)); },
       });
     }
     if (onPaste) {
@@ -4855,7 +5092,7 @@ export const Timeline = React.memo(function Timeline({
     return out;
   }, [
     menu, t, keyHint, onSplit, onDetachAudio, onAddStreams, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, mediaTrouble, relinkCandidates,
-    onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked, removeKey, clearKeys,
+    onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked, removeKey, clearKeys, curveKey, copyKey,
     runPlan, closeGapOn, rippleTrimToPlayhead, linkBlocks, unlinkBlocks, transitions, onTransition, onPickTransition, transitionEntries,
     speedOn, selectedKey, onEditBlocks, onDuplicate, onCompound, onUncompound, withTrackOrganizer, withSkimming, trackControls, timeRangeItem, emptyMenuItem, filmMenuItem,
   ]);
@@ -5496,6 +5733,9 @@ export const Timeline = React.memo(function Timeline({
       ) : null}
       {rulerMenuAt ? (
         <ContextMenu x={rulerMenuAt.x} y={rulerMenuAt.y} items={rulerMenuAt.items} onClose={() => setRulerMenuAt(null)} />
+      ) : null}
+      {motionKeyMenu && motionKeyMenuItems.length ? (
+        <ContextMenu x={motionKeyMenu.x} y={motionKeyMenu.y} items={motionKeyMenuItems} onClose={() => setMotionKeyMenu(null)} />
       ) : null}
       {replaceRequest ? (
         <ConfirmDialog

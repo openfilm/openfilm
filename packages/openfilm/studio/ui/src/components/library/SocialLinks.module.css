@@ -5,8 +5,8 @@
 .icon:hover { background: var(--bg-hover); color: var(--text); }
 .icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.back { position: fixed; inset: 0; z-index: 10060; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
-.leave { display: flex; flex-direction: column; gap: 14px; width: 460px; max-width: 100%; padding: 18px 22px 18px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--menu-bg); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
+.back { position: fixed; inset: 0; z-index: 10060; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); }
+.leave { display: flex; flex-direction: column; gap: 14px; width: 460px; max-width: 100%; padding: 18px 22px 18px; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
 .leave header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .leave h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; }
 .leave header button { display: grid; place-items: center; width: 30px; height: 30px; margin-right: -6px; border-radius: 50%; color: var(--text-muted); }

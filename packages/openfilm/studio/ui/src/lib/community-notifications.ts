@@ -8,9 +8,11 @@
  *   · updates: OpenFilm's own. Its news (the Community's, as the home page's banner has it) and a new version of the app
  *     downloaded and waiting for a restart.
  *
- * No messages, nothing live: the lists are read as a page starts, how many are unread is asked every two minutes and
- * when the window comes back to the front (the lists read again when that changed), and the lists again when they are
- * opened. What was read of the Community's is kept there; of the rest, on this computer.
+ * No messages. The lists are read as a page starts and again when they are opened; what changes is heard as it
+ * changes while Studio hears the Community (lib/community-live: a notification, one read on another device, a review's
+ * outcome), and otherwise how many are unread is asked every two minutes and when the window comes back to the front
+ * (the lists read again when that changed). What was read of the Community's is kept there; of the rest, on this
+ * computer.
  *
  * What was last told is kept on this computer too, so a page (each of the app's tabs is one) has it at once: opened,
  * the panel shows it while the latest is read behind it; marked read in one page, it is read in the others.
@@ -23,6 +25,7 @@ import { shareApi, type Submission } from './community-share';
 import { currentAccount, onAccountChange } from './community-profiles';
 import { studioHost, type HostUpdate } from './host';
 import { sourcesApi, type News } from './project-sources';
+import { communityLive, onCommunityChange, onCommunityLive } from './community-live';
 
 export interface CommunityNotification {
   id: string;
@@ -207,14 +210,27 @@ export async function markNotificationsRead(ids?: string[]): Promise<void> {
   try { const r = await call<{ unread: number }>('notifications/read', 'POST', community ? { ids: community } : {}); store.unread = r.unread; changed(); } catch { /* shown read here; told again next time if not */ }
 }
 
-/* read as the page starts, asked every two minutes while Studio is open, and as its window comes to the front; the
-   app's update as it says */
+/* read as the page starts; then told as it changes while Studio hears the Community, else asked every two minutes
+   while Studio is open and as its window comes to the front; the app's update as it says */
 function poll() {
   if (polling || typeof window === 'undefined') return;
   polling = true;
   void loadNotifications();
-  window.setInterval(() => { if (document.visibilityState === 'visible') void checkNotifications(); }, EVERY_MS);
-  window.addEventListener('focus', () => { void checkNotifications(); });
+  window.setInterval(() => { if (document.visibilityState === 'visible' && !communityLive()) void checkNotifications(); }, EVERY_MS);
+  window.addEventListener('focus', () => { if (!communityLive()) void checkNotifications(); });
+  onCommunityChange((c) => {
+    /* one more, or some read on another device (not what this page read itself, nor the same on connecting again): the
+       lists read again, so they are there when opened */
+    if (c.change === 'notifications' && c.unread !== store.unread) {
+      store.unread = c.unread;
+      changed();
+      void loadNotifications();
+    }
+    /* one of the person's submissions reviewed or taken down: its outcome told */
+    if (c.change === 'submissions') void readReviews();
+  });
+  /* no longer heard (offline, Studio cut off): what changed meanwhile asked for once, and every two minutes after */
+  onCommunityLive((on) => { if (!on) void checkNotifications(); });
   window.addEventListener('storage', (e) => { if (e.key === LAST_KEY) fromAnotherPage(e.newValue); });
   studioHost?.update?.onChange((update) => {
     store.update = update ? { id: 'update', kind: 'update', createdAt: new Date().toISOString(), read: kept<string>(UPDATE_KEY) === update.version, update } : null;

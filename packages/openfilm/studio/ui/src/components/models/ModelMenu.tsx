@@ -20,7 +20,7 @@ import type { ProvidersState } from '@/lib/providers';
 import { menuGroupsOf, shownPickOf, type MenuModel, type Pick } from '@/lib/models';
 
 export interface ModelMenuProps {
-  /** the kind of media (`openfilm get`'s verb) */
+  /** the kind of media (`openfilm media get`'s verb) */
   verb: string;
   state: ProvidersState | null;
   /** what the place picked; null: it follows what the kind is made with now */

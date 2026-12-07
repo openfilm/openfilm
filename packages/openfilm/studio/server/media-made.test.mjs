@@ -151,26 +151,6 @@ test('the same file in another project is known by what the first knows of it', 
   assert.deepEqual([...await wordsByFingerprint()], [[fp, 'a fox in snow']]);
 });
 
-test('what a canvas made before there was a record says its words and who made it, and is not asked again', async () => {
-  const { path: root } = await createProject('Canvas');
-  media(root, 'assets/image/a.png', 1);
-  media(root, 'assets/image/b.png', 2);
-  mkdirSync(join(root, '.openfilm'), { recursive: true });
-  writeFileSync(join(root, '.openfilm/canvas-made.json'), JSON.stringify({ made: [
-    { path: 'assets/image/a.png', make: 'image', prompt: 'a red door', via: 'fal', model: 'flux-2', at: 1000 },
-    { path: 'assets/image/b.png', make: 'image', prompt: 'a red door', via: 'fal', model: 'flux-2', at: 2000 },
-    { path: 'assets/image/gone.png', make: 'image', prompt: 'a blue door', at: 3000 },
-  ] }));
-  const view = await madeView(root);
-  assert.deepEqual(Object.keys(view).sort(), ['assets/image/a.png', 'assets/image/b.png']);
-  assert.deepEqual(view['assets/image/b.png'], { verb: 'image', found: false, words: 'a red door', by: 'fal.ai', model: 'flux-2', at: 2000, args: {}, refs: [],
-    versions: ['assets/image/a.png', 'assets/image/b.png'] });
-  /* made again with a record of its own: that is what is said of it */
-  await picture(root, 'a', 1, { prompt: 'a red door, open' }, 5000);
-  assert.equal((await madeView(root))['assets/image/a.png'].words, 'a red door, open');
-  assert.deepEqual([...(await wordsByFingerprint()).values()].sort(), ['a red door', 'a red door, open']);
-});
-
 test('a file brought in from another project keeps how it was made, under where it landed', async () => {
   const from = await createProject('From');
   const into = await createProject('Into');

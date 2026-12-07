@@ -6,11 +6,15 @@ import {
   speedPosition, speedRoomMs,
 } from './clip-speed.ts';
 
-test('videos and sounds playing a part of their source have a speed; stills and pages do not', () => {
+test('videos and sounds playing a part of their source have a speed, and pages; stills do not', () => {
   assert.equal(canChangeSpeed({ kind: 'video', src: 'a.mp4', anchor: { trimFrom: 0 } }), true);
   assert.equal(canChangeSpeed({ kind: 'music', src: 'a.wav', anchor: { trimFrom: 2 } }), true);
   assert.equal(canChangeSpeed({ kind: 'video', src: 'a.png', anchor: { trimFrom: 0 } }), false);
   assert.equal(canChangeSpeed({ kind: 'video', src: 'a.mp4', anchor: { trimFrom: 0, still: true } }), false);
+  /* a page, an MG of the library's (held as a still on the timeline), a compound clip: their seconds faster or slower */
+  assert.equal(canChangeSpeed({ kind: 'mg', src: 'title.html', anchor: { trimFrom: 0 } }), true);
+  assert.equal(canChangeSpeed({ kind: 'mg', src: 'saved/openfilm/rise.html', anchor: { trimFrom: 0, still: true } }), true);
+  assert.equal(canChangeSpeed({ kind: 'mg', src: 'parts/compound-1/film.html', anchor: { trimFrom: 1.5 } }), true);
   assert.equal(canChangeSpeed({ kind: 'mg', src: 'title.html', anchor: {} }), false);
   assert.equal(canChangeSpeed({ kind: 'video', src: 'a.mp4' }), false);
 });

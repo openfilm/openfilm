@@ -1,9 +1,12 @@
 /**
- * A post as it is read, OpenFilm's own and everyone's on one page, set as a Reddit post is: back to the Posts, then who,
- * when and its board, its title and its line, what it shows first under them (the film it goes with, else its cover,
- * none for a post of words only), its words, its tags, what people do with it as pills (like, comments, save, share,
- * ⋯; Manage on one's own), and what people said. Beside it, as Reddit's community box: its board with Create post in
- * it, its author, and its sections on wide windows.
+ * A post as it is read, OpenFilm's own and everyone's on one page, in one of two forms as X shows a post and an article.
+ * A long one (an article's length) is read as X's article: one column with a line each side under a top bar (back,
+ * 文章, read it alone), who wrote it (Follow, translate, ⋯), its film or cover, its title (精选 when it is a pick), its
+ * line, reply, like, views, save and share, its words and tags, when and how many saw it, the bar again, what people
+ * said; beside it, held in view as it is read, its author and its sections. A short one is X's post: one column with a line each side, who, its
+ * title and words, its picture, when and where, reply, like, save and share, and the replies under it; beside it its
+ * author and their other posts. Its author does there what anyone does (likes, saves and shares their own, as X's),
+ * managing it from ⋯.
  *
  * Read from the Community in the app's language when its author wrote that one too. Its Markdown is the shared
  * Article's (nothing in it runs), with blocks of an article's own: a ```prompt fence is 对 AI 说 (copied, or put in the
@@ -12,31 +15,35 @@
  * A link to another article opens it here.
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Heart, Info, Languages, LayoutGrid, Lightbulb, Link2, Loader2, MessageCircle, MessageSquareText, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChartNoAxesColumn, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Heart, Info, Languages, LayoutGrid, Lightbulb, Link2, Loader2, Maximize2, MessageSquareText, Minimize2, TriangleAlert } from 'lucide-react';
+import { PostAct, PostShare } from './PostActs';
+import { ReplyIcon } from '../ReplyIcon';
 import { openSettings } from '@/studio';
 import type { Token } from 'marked';
 import { useLanguage, useT } from '@/i18n';
 import { languageName, sameLanguage, useTranslateTo } from '@/lib/translate-to';
+import { useAlwaysTranslate, usePageTranslated, usePostTranslation } from '@/lib/community-translate';
 import { studioHost } from '@/lib/host';
 import { byOpenFilm, makerName } from '@/lib/library';
-import { shareApi } from '@/lib/community-share';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
-import { useCurrentAccount, useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { useSeen } from '@/lib/community-views';
+import { useFollow, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { closePlugins, openExample, showPluginsLine } from '@/lib/plugins-window';
 import { openProject } from '@/lib/navigate';
 import { sourcesApi, type Example } from '@/lib/project-sources';
-import { articleAbout, articleEntry, articleFromLink, articleMinutes, articleSub, articleTitle, hasPicture, postForm, postsInOrder, translateLines, translatablePieces, TranslateError, tutorialsApi, useArticles, type ArticleType, type CommunityTutorialRead } from '@/lib/community-tutorials';
+import { ArticleReadError, articleAbout, articleEntry, articleFromLink, articleSub, articleTitle, hasPicture, isArticleLength, postKind, postsInOrder, TranslateError, tutorialsApi, useArticles, type ArticleType, type CommunityTutorialRead } from '@/lib/community-tutorials';
 import { workUrl } from '@/lib/work-links';
-import { ArticleBody, parseDoc, readingMinutes } from './Article';
-import { ago, OwnWorkActions, useSocialSaid } from './CommunitySocial';
+import { ArticleBody, parseDoc } from './Article';
+import { useSocialSaid } from './CommunitySocial';
 import { PostComments } from './PostComments';
-import { BoardFlair, PostsAboutCard } from './ArticlesPage';
+import { PickMark, usePicked } from './ArticlesPage';
 import { MakerMark } from './CommunityHome';
-import { MakerPicture } from './WorkPage';
+import { compactCount, MakerPicture } from './WorkPage';
 import { ReportDialog } from './ReportDialog';
 import { CardPicture } from './CardPicture';
-import { ShareButton } from '../ShareButton';
+import { useCoverShape } from '@/lib/cover-shape';
+import type { PictureLook } from '@/lib/film-pages';
 import { ContextMenu } from '../ContextMenu';
 import { GitHubDialog } from '../ProjectSources';
 import { Toast, useToast } from '../Toast';
@@ -173,37 +180,143 @@ function Body({ parts, steps, picture, documentLink }: {
 /* a section's heading: the Markdown's by its id, the editor's block by its own */
 const headingOf = (id: string): HTMLElement | null => document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
 
-/** The article's sections in the right margin, the one being read marked, each taking the reader to it. */
+/**
+ * 目录: the article's sections beside it, the one being read marked as it scrolls (a bar on the list's line sliding to
+ * it), each taking the reader to it. Its headings are looked up as each scroll is read, not once: an article written in
+ * the editor draws them a moment after the page opens (River, 2026-12-05: the contents looked poor and never marked
+ * the section being read).
+ * At the page's end the last one is marked, however short it is.
+ *
+ * A section chosen here is marked at once and stays marked while the page glides to it, as documentation sites' and
+ * Notion's contents do: the marking by scroll waits until the glide has ended (and until the reader scrolls after it),
+ * so the bar does not run through the sections passed on the way (River, 2026-12-05: a chosen entry shook in place until
+ * the page reached it).
+ */
 function Contents({ contents }: { contents: ReturnType<typeof readArticle>['contents'] }) {
   const t = useT();
   const [on, setOn] = React.useState<string | null>(contents[0]?.id ?? null);
   const nav = React.useRef<HTMLElement>(null);
+  const list = React.useRef<HTMLOListElement>(null);
+  const [bar, setBar] = React.useState<{ top: number; height: number } | null>(null);
+  /* the section chosen here while the page glides to it (settled: the glide is over, so the next scroll is the
+     reader's; quiet: the wait for the glide's scrolling to stop, when no scrollend comes) */
+  const pinned = React.useRef<{ id: string; settled: boolean; quiet: number } | null>(null);
   React.useEffect(() => {
     const root = nav.current?.closest('[data-community-scroll]');
     if (!(root instanceof HTMLElement)) return undefined;
-    const els = contents.map((h) => headingOf(h.id)).filter((e): e is HTMLElement => Boolean(e));
+    let frame = 0;
     const update = () => {
-      const top = root.getBoundingClientRect().top + 120;
-      setOn((els.filter((el) => el.getBoundingClientRect().top <= top).at(-1) ?? els[0])?.id ?? null);
+      frame = 0;
+      if (pinned.current) return;
+      /* by the section's own id: an editor block's heading is found by its block's, and has none itself */
+      const els = contents.flatMap((h) => { const el = headingOf(h.id); return el ? [{ id: h.id, el }] : []; });
+      if (!els.length) return;
+      const end = root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
+      const line = root.getBoundingClientRect().top + 96;
+      setOn((end ? els.at(-1) : els.filter(({ el }) => el.getBoundingClientRect().top <= line).at(-1) ?? els[0])?.id ?? null);
     };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(update); };
     update();
-    root.addEventListener('scroll', update, { passive: true });
-    return () => root.removeEventListener('scroll', update);
+    /* the editor's headings come a moment later, and pictures above them move them: read again as the page grows */
+    const grown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(soon);
+    const article = root.querySelector('article');
+    if (grown && article) grown.observe(article);
+    /* a scroll after the glide, or the reader's wheel or finger during it, lets the marking follow the page again */
+    const scrolled = () => {
+      const pin = pinned.current;
+      if (pin && !pin.settled) {
+        window.clearTimeout(pin.quiet);
+        pin.quiet = window.setTimeout(() => { pin.settled = true; }, 250);
+        return;
+      }
+      pinned.current = null;
+      soon();
+    };
+    const settled = () => { if (pinned.current) pinned.current.settled = true; };
+    const taken = () => { if (pinned.current) { pinned.current = null; soon(); } };
+    root.addEventListener('scroll', scrolled, { passive: true });
+    root.addEventListener('scrollend', settled);
+    root.addEventListener('wheel', taken, { passive: true });
+    root.addEventListener('touchmove', taken, { passive: true });
+    return () => {
+      root.removeEventListener('scroll', scrolled);
+      root.removeEventListener('scrollend', settled);
+      root.removeEventListener('wheel', taken);
+      root.removeEventListener('touchmove', taken);
+      grown?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [contents]);
+  const go = (id: string) => {
+    const el = headingOf(id);
+    if (!el) return;
+    if (pinned.current) window.clearTimeout(pinned.current.quiet);
+    /* no glide at all (already there): settled once nothing has moved for a moment */
+    const pin = { id, settled: false, quiet: window.setTimeout(() => { pin.settled = true; }, 250) };
+    pinned.current = pin;
+    setOn(id);
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  };
+  /* the bar beside the one marked, and that one kept in sight when the list is longer than its card */
+  React.useLayoutEffect(() => {
+    const at = on ? list.current?.querySelector<HTMLElement>(`[data-contents-item="${CSS.escape(on)}"]`) : null;
+    setBar(at ? { top: at.offsetTop, height: at.offsetHeight } : null);
+    const box = list.current?.parentElement;
+    if (at && box && box.scrollHeight > box.clientHeight) {
+      const top = at.offsetTop - box.clientHeight / 3;
+      box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+  }, [on, contents]);
   if (contents.length < 2) return null;
+  const at = contents.findIndex((h) => h.id === on);
   return (
     <nav ref={nav} className={styles.contents} aria-label={t('articles.onThisPage')} data-article-contents="">
-      <p>{t('articles.onThisPage')}</p>
-      <ol>
-        {contents.map((h) => (
-          <li key={h.id} className={h.id === on ? styles.on : undefined}>
-            <button type="button" onClick={() => headingOf(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-              <i>{h.step ?? ''}</i><span>{h.text}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
+      <div className={styles.contentsHead}>
+        <h2>{t('articles.onThisPage')}</h2>
+        <span aria-hidden>{at + 1}/{contents.length}</span>
+      </div>
+      <div className={styles.contentsBox}>
+        <ol ref={list}>
+          {bar ? <span className={styles.contentsBar} style={{ transform: `translateY(${bar.top}px)`, height: bar.height }} aria-hidden /> : null}
+          {contents.map((h) => (
+            <li key={h.id} data-contents-item={h.id} data-on={h.id === on || undefined}>
+              <button type="button" aria-current={h.id === on ? 'location' : undefined} onClick={() => go(h.id)}>
+                {h.step ? <i>{h.step}</i> : null}<span>{h.text}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
     </nav>
+  );
+}
+
+/**
+ * Who wrote it, the first card beside it as X's article page has it (River, 2026-12-05: the author's card first):
+ * their picture, name and handle with Follow, their words, how many posts and followers.
+ */
+function AuthorCard({ owner, shownName, avatar, bio, posts, followers, say }: {
+  owner: string; shownName: string; avatar: (size: number) => React.ReactNode; bio: string; posts: number; followers: number | null | undefined; say: (text: string) => void;
+}) {
+  const t = useT();
+  const language = useLanguage();
+  const toAuthor = () => showPluginsLine(`author:${owner}`);
+  return (
+    <section className={styles.authorCard} data-article-about-author="">
+      <div className={styles.author}>
+        <button type="button" className={styles.authorPicture} onClick={toAuthor} aria-label={shownName} tabIndex={-1}>{avatar(48)}</button>
+        <button type="button" className={styles.authorWords} onClick={toAuthor}>
+          <b>{shownName}</b>
+          <small>@{owner}</small>
+        </button>
+        <FollowButton name={owner} say={say} solid />
+      </div>
+      {bio ? <p className={styles.authorBio}>{bio}</p> : null}
+      <p className={styles.authorCounts}>
+        <span><b>{posts.toLocaleString(language)}</b> {t(posts === 1 ? 'articles.authorPostsOne' : 'articles.authorPosts')}</span>
+        {followers != null ? <span><b>{compactCount(followers, language)}</b> {t(followers === 1 ? 'articles.authorFollowersOne' : 'articles.authorFollowers')}</span> : null}
+      </p>
+    </section>
   );
 }
 
@@ -211,28 +324,24 @@ function Contents({ contents }: { contents: ReturnType<typeof readArticle>['cont
  * Follow the author, from their article: whether the person does, read as it opens (and again under another account);
  * nothing on one's own. No one signed in: the sign-in window asks, and they follow once they are.
  */
-function FollowButton({ name, say, solid = false }: { name: string; say: (text: string) => void; solid?: boolean }) {
+export function FollowButton({ name, say, solid = false }: { name: string; say: (text: string) => void; solid?: boolean }) {
   const t = useT();
   const me = useMyName();
-  const account = useCurrentAccount();
   const shown = usePublicMaker(name)?.displayName || makerName(name);
-  const [following, setFollowing] = React.useState<boolean | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => {
-    let live = true;
-    void shareApi.follow(name).then((r) => { if (live) setFollowing(Boolean(r.following)); }, () => {});
-    return () => { live = false; };
-  }, [name, account]);
+  /* as last seen on any page at once, read again under it; a change shows at once (lib/community-profiles useFollow) */
+  const { following, change: follow } = useFollow(name);
+  const busy = React.useRef(false);
   if (me && me.toLowerCase() === name.toLowerCase()) return null;
   const change = (on: boolean) => {
-    setBusy(true);
-    void shareApi.follow(name, on).then((r) => setFollowing(r.following ?? on), (e: unknown) => {
+    if (busy.current) return;
+    busy.current = true;
+    void follow(on).catch((e: unknown) => {
       if (!askedToSignIn(e, 'follow', () => change(on), { name: shown })) say(e instanceof Error ? e.message : String(e));
-    }).finally(() => setBusy(false));
+    }).finally(() => { busy.current = false; });
   };
   const toggle = () => { if (requireAccount('follow', () => change(true), { name: shown })) change(!following); };
   return (
-    <button type="button" className={following ? styles.following : solid ? styles.followSolid : styles.follow} disabled={busy} onClick={toggle} data-article-follow={following ? 'on' : 'off'}>
+    <button type="button" className={following ? styles.following : solid ? styles.followSolid : styles.follow} onClick={toggle} data-article-follow={following ? 'on' : 'off'}>
       {following ? t('communityHome.following') : t('communityHome.follow')}
     </button>
   );
@@ -241,6 +350,26 @@ function FollowButton({ name, say, solid = false }: { name: string; say: (text: 
 const lengthOf = (seconds: number | null | undefined) => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : null);
 
 /* ------------------------------------------------------------------------------------------- the page */
+
+/* an article read alone, wider, nothing beside it (its top bar's expand, as X's): kept from one article to the next */
+let focusRead = false;
+
+/**
+ * A post's cover at the top of its page, in its own shape as the feed's card shows it (lib/cover-shape: 4:5 to 5:2,
+ * River, 2026-12-05), the whole of it over itself blurred where it is past them or taller than the page lets it be, so
+ * no words on a cover are cut.
+ */
+function PostPageCover({ src, look }: { src: string; look?: PictureLook }) {
+  const shape = useCoverShape(src, look?.shape);
+  return (
+    <figure className={styles.cover} data-article-cover="">
+      <div className={styles.coverFrame} data-whole="" style={{ aspectRatio: String(shape) }}>
+        <span className={styles.coverFill} aria-hidden><CardPicture src={src} look={look} lazy={false} /></span>
+        <span className={styles.coverWhole}><CardPicture src={src} look={look} lazy={false} /></span>
+      </div>
+    </figure>
+  );
+}
 
 /** An article of the Community, by its owner and name. */
 export function ArticlePage({ owner, name }: { owner: string; name: string }) {
@@ -254,10 +383,14 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const { articles } = useArticles();
   const listed = articles?.find((a) => a.owner.toLowerCase() === owner.toLowerCase() && a.name === name) ?? null;
   const [read, setRead] = React.useState<CommunityTutorialRead | 'failed' | null>(null);
+  /* as last read here at once (opened before, or read ahead), then as it is now; one no longer listed says so */
   React.useEffect(() => {
     let live = true;
-    setRead(null);
-    void tutorialsApi.read(owner, name, language).then((r) => { if (live) setRead(r); }, () => { if (live) setRead('failed'); });
+    const had = tutorialsApi.kept(owner, name, language);
+    setRead(had);
+    void tutorialsApi.read(owner, name, language).then((r) => { if (live) setRead(r); }, (e: unknown) => {
+      if (live && (!had || (e instanceof ArticleReadError && e.status === 404))) setRead('failed');
+    });
     return () => { live = false; };
   }, [owner, name, language]);
   const got = read && read !== 'failed' ? read : null;
@@ -297,36 +430,25 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   /* its line, unless it is only its first words (a post with no line of its own is listed by them): not said twice */
   const letters = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
   const lede = about && got && !letters(got.body).slice(0, 600).includes(letters(about.replace(/…$/, '')).slice(0, 40)) ? about : '';
-  const minutes = got ? readingMinutes(got.body) : listed ? articleMinutes(listed.length, listed.language) : null;
   const when = got?.at ?? listed?.at ?? null;
   const writtenIn = got && got.language !== language ? new Intl.DisplayNames([language], { type: 'language' }).of(got.language) ?? got.language : null;
-  /* put in the person's own language on asking (Settings › Services › Translate to: the system's unless they chose one),
-     by their own agent (Settings › Services › Translate): its title, its line, its words piece by piece (code and
-     pictures as they are), each from its author's own words; shown until they ask for the original again */
+  /* put in the person's own language (Settings › Services › Translate to: the system's unless they chose one) by their
+     own agent (Settings › Services › Translate): its title, its line, its words piece by piece (code and pictures as
+     they are), each from its author's own words, the top first. The page stays translated (its comments too, as they
+     come on screen) as the reader last chose for it, or is by itself in a language they always translate; kept on
+     this computer, it opens translated again at once (lib/community-translate) */
   const { target } = useTranslateTo();
   const foreign = Boolean(got && !sameLanguage(got.language, target));
-  const [translated, setTranslated] = React.useState<{ title: string; about: string; body: string } | null>(null);
-  const [showOriginal, setShowOriginal] = React.useState(false);
-  const [translating, setTranslating] = React.useState<{ done: number; all: number } | null>(null);
-  const [translateError, setTranslateError] = React.useState<{ text: string; settings: boolean } | null>(null);
-  React.useEffect(() => { setTranslated(null); setShowOriginal(false); setTranslateError(null); }, [owner, name, language, target]);
-  const translate = () => {
-    if (!got) return;
-    if (translated) { setShowOriginal(false); return; }
-    const pieces = translatablePieces(got.body);
-    /* its title and line as its author wrote them, not the Community's translation of them */
-    const head = [got.title || title, got.about || about];
-    const asked = [...head, ...pieces.filter((p) => p.translate).map((p) => p.text)];
-    setTranslating({ done: 0, all: asked.length });
-    setTranslateError(null);
-    void translateLines(asked, target, (done, all) => setTranslating({ done, all })).then((lines) => {
-      let i = 2;
-      const body = pieces.map((p) => (p.translate ? lines[i++] ?? p.text : p.text)).join('\n');
-      setTranslated({ title: lines[0] ?? title, about: lines[1] ?? about, body });
-      setShowOriginal(false);
-    }, (e: unknown) => setTranslateError({ text: e instanceof TranslateError && e.code === 'no-translator' ? t('articles.translateNoAgent') : t('articles.translateFailed'), settings: e instanceof TranslateError && e.code === 'no-translator' })).finally(() => setTranslating(null));
-  };
-  const showTranslated = Boolean(translated && !showOriginal);
+  const page = usePageTranslated(entry, got?.language);
+  const always = useAlwaysTranslate();
+  const alwaysOn = always.has(got?.language);
+  const post = React.useMemo(() => (got ? { title: got.title || title, about: got.about || about, body: got.body } : null), [got, title, about]);
+  const { translated, progress: translating, failed: translateFailed, retry: translateAgain } = usePostTranslation(post, target, page.on && foreign);
+  const noTranslator = translateFailed instanceof TranslateError && translateFailed.code === 'no-translator';
+  const translateError = translateFailed ? { text: t(noTranslator ? 'articles.translateNoAgent' : 'articles.translateFailed'), settings: noTranslator } : null;
+  const translate = () => { translateAgain(); page.set(true); };
+  const translatedOn = foreign && page.on && !translateFailed;
+  const showTranslated = Boolean(translated);
   const translatedDoc = React.useMemo(() => (translated ? readArticle(translated.body) : null), [translated]);
   const targetName = React.useMemo(() => languageName(target, language), [target, language]);
   const tags = got?.tags ?? listed?.tags ?? [];
@@ -340,13 +462,13 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   }, [articles, owner, name, type, social.counts]);
   /* how many the author has posted */
   const theirCount = (articles ?? []).filter((a) => a.owner.toLowerCase() === owner.toLowerCase()).length;
-  /* what sort of post it is (lib/community-tutorials postForm): a text post is its words alone */
-  const form = listed ? postForm(listed) : (got?.body.length ?? 0) >= 600 ? 'article' : 'text';
-  /* its picture under its title, as a Reddit post's: a film's, a picture's or an article's own (lib/community-tutorials
-     postForm); never for a text post, nor one of OpenFilm's drawn covers */
-  const withCover = listed ? hasPicture(listed) && postForm(listed) !== 'text' : Boolean(got?.cover) && (got?.body.length ?? 0) >= 600;
+  /* its picture under its title, as a Reddit post's: a film's, a picture's or an article's own, whatever its board
+     (lib/community-tutorials postMedia); never one of OpenFilm's drawn covers */
+  const withCover = listed ? hasPicture(listed) : Boolean(got?.cover) && isArticleLength(got?.body.length ?? 0, got?.language ?? language);
 
-  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = React.useState<{ x: number; y: number; top: number } | null>(null);
+  const [focus, setFocusNow] = React.useState(focusRead);
+  const setFocus = (on: boolean) => { focusRead = on; setFocusNow(on); };
   const [reporting, setReporting] = React.useState(false);
   const [getting, setGetting] = React.useState(false);
   const liked = social.liked.has(entry);
@@ -364,6 +486,26 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
     return other ? { href, onOpen: () => showPluginsLine('tutorials', articleSub(other)) } : undefined;
   }, []);
   const stepWord = t('articles.step').split('{n}');
+  /* an article (lib/community-tutorials postKind) is read as one, what is done with it and what people said beside it;
+     a post as X's, its replies under it */
+  const long = listed ? postKind(listed) === 'article' : got ? isArticleLength(got.body.length, got.language) : true;
+  const picks = usePicked();
+  const picked = Boolean(picks?.some((a) => articleEntry(a) === entry));
+  /* the author's other posts, newest first (beside a short one) */
+  const theirs = React.useMemo(() => postsInOrder((articles ?? []).filter((a) => a.owner.toLowerCase() === owner.toLowerCase() && a.name !== name), 'new', social.counts).slice(0, 5),
+    [articles, owner, name, social.counts]);
+  /* the page's height, so what is held beside a long one as it scrolls is never taller than it (--page-h) */
+  const pageRef = React.useRef<HTMLDivElement | null>(null);
+  /* seen as X counts a view (lib/community-views): its page open, a second, again each time it is opened */
+  const seen = useSeen(read === 'failed' && !listed ? null : entry);
+  const pageEl = React.useCallback((el: HTMLDivElement | null) => { pageRef.current = el; seen(el); }, [seen]);
+  React.useLayoutEffect(() => {
+    const el = pageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(() => el.style.setProperty('--page-h', `${el.clientHeight}px`));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [read === 'failed' && !listed]);
 
   if (read === 'failed' && !listed) {
     return (
@@ -373,148 +515,217 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
     );
   }
 
-  return (
-    <div className={styles.page} data-community-scroll="" data-community-article={`${owner}/${name}`}>
-      <div className={styles.frame}>
-        <main className={styles.main}>
-          <header className={styles.head}>
-            {/* who and when, as a Reddit post's credit row: back to the Posts first, ⋯ at the right */}
-            <div className={styles.byline}>
-              <button type="button" className={styles.back} onClick={() => showPluginsLine('tutorials')} aria-label={t('articles.back')} title={t('articles.back')} data-article-back=""><ArrowLeft size={18} aria-hidden /></button>
-              <button type="button" className={styles.who} onClick={toAuthor} data-article-author={owner}>
-                {avatar(32)}
-                <span className={styles.whoWords}>
-                  <span className={styles.whoLine}>
-                    <span className={styles.whoName}>{shownName}</span>
-                    {when ? <><span aria-hidden className={styles.dot}>•</span><time dateTime={when} title={new Date(when).toLocaleString(language)}>{ago(when, language)}</time></> : null}
-                  </span>
-                  <span className={styles.whoMeta}>
-                    @{owner}
-                    {minutes && minutes > 1 ? <> · {t('articles.minutes').replace('{n}', String(minutes))}</> : null}
-                    {writtenIn ? <> · {t('articles.writtenIn').replace('{lang}', writtenIn)}</> : null}
-                  </span>
-                </span>
-              </button>
-              <button type="button" className={styles.topMore} aria-label={t('communityHome.more')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-article-more=""
-                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.right - 200, y: r.bottom + 6 }); }}>
-                <Ellipsis size={18} aria-hidden />
-              </button>
-            </div>
-            <h1 className={styles.title}>{(showTranslated ? translated?.title : title) || ' '}</h1>
-            <p className={styles.kicker}>
-              <BoardFlair type={type} />
-              {/* in another language than the person's own: translate it, by their own agent; translated, back to the original */}
-              {foreign || translated ? (
-                translating ? <span className={styles.translate} data-article-translating=""><Loader2 size={13} className={styles.spin} aria-hidden />{t('articles.translating').replace('{n}', String(Math.round((translating.done / Math.max(1, translating.all)) * 100)))}</span>
-                  : showTranslated ? <span className={styles.translated}><Languages size={13} aria-hidden />{t('articles.translatedBy')}<button type="button" onClick={() => setShowOriginal(true)} data-article-original="">{t('articles.showOriginal')}</button></span>
-                    : <button type="button" className={styles.translate} onClick={translate} data-article-translate=""><Languages size={13} aria-hidden />{t('articles.translateTo').replace('{lang}', targetName)}</button>
-              ) : null}
-            </p>
-            {translateError ? (
-              <p className={styles.translateError} role="status">{translateError.text}{translateError.settings ? <> <button type="button" onClick={() => openSettings('models')}>{t('articles.translateSettings')}</button></> : null}</p>
-            ) : null}
-            {lede && form === 'article' ? <p className={styles.lede}>{showTranslated ? translated?.about : lede}</p> : null}
-          </header>
-
-          {/* what it shows first, under its title as a Reddit post's picture is: the film it goes with, else its cover */}
-          {film ? (
-            <figure className={styles.cover} data-article-film={film.id}>
-              <div className={styles.coverFrame}>
-                {film.video ? <video src={film.video} poster={film.poster ?? undefined} controls playsInline preload="metadata" />
-                  : <img src={film.poster ?? tutorialsApi.cover({ owner, name })} alt="" />}
-              </div>
-              <figcaption className={styles.caption}>
-                <button type="button" className={styles.filmLink} onClick={() => openExample(film.id)}>
-                  <Film size={14} aria-hidden />{t('articles.filmCaption').replace('{title}', film.title)}{lengthOf(film.duration) ? ` · ${lengthOf(film.duration)}` : ''}
-                </button>
-                {openFilmProject ? <button type="button" className={styles.project} onClick={openFilmProject} data-article-project=""><FolderOpen size={14} aria-hidden />{t('articles.openProject')}</button> : null}
-              </figcaption>
-            </figure>
-          ) : withCover ? (
-            <figure className={styles.cover} data-article-cover="">
-              <div className={styles.coverFrame}><CardPicture src={tutorialsApi.cover({ owner, name, version: listed?.version })} look={listed?.look} lazy={false} /></div>
-            </figure>
-          ) : null}
-
-          <article className={styles.article} lang={got?.language} data-article-steps={doc?.steps || undefined}
-            style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>
-            {read === 'failed' ? <p role="alert" className={styles.status}>{t('tutorial.readFailed')}</p>
-              : showTranslated && translatedDoc ? <Body parts={translatedDoc.parts} steps={translatedDoc.contents} picture={picture} documentLink={documentLink} />
-              : blocks ? (blocks.length ? <div className={styles.blocks}><React.Suspense fallback={<BodySkeleton />}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></React.Suspense></div> : null)
-              : doc ? (doc.parts.length ? <Body parts={doc.parts} steps={doc.contents} picture={picture} documentLink={documentLink} /> : null)
-                : <BodySkeleton />}
-          </article>
-
-          {tags.length ? <div className={styles.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null}
-          {/* what people do with it, as Reddit's pills under a post */}
-          <div className={styles.acts}>
-            {own ? <OwnWorkActions entry={entry} /> : (
-              <>
-                <button type="button" className={`${styles.act} ${liked ? styles.liked : ''}`} aria-pressed={liked} onClick={() => act(() => setLiked(entry, !liked))}
-                  title={t(liked ? 'social.liked' : 'social.like')} aria-label={t(liked ? 'social.liked' : 'social.like')} data-article-like={liked ? 'on' : 'off'}>
-                  <Heart size={16} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{(counts?.likes ?? 0).toLocaleString(language)}
-                </button>
-                <button type="button" className={styles.act} onClick={toComments} title={t('social.comments')} aria-label={t('social.comments')}>
-                  <MessageCircle size={16} aria-hidden />{(counts?.comments ?? 0).toLocaleString(language)}
-                </button>
-                <button type="button" className={`${styles.act} ${saved ? styles.saved : ''}`} aria-pressed={saved} onClick={() => act(() => setSaved(entry, !saved))}
-                  title={t(saved ? 'social.saved' : 'social.save')} aria-label={t(saved ? 'social.saved' : 'social.save')} data-article-save={saved ? 'on' : 'off'}>
-                  <Bookmark size={16} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} aria-hidden />{t(saved ? 'social.saved' : 'social.save')}
-                </button>
-              </>
-            )}
-            <ShareButton url={link} title={title} data="article" />
-          </div>
-          {license && form === 'article' ? <p className={styles.license}>{t('articles.license').replace('{license}', license === 'CC-BY-4.0' ? 'CC BY 4.0' : license === 'CC0-1.0' ? 'CC0' : license)}</p> : null}
-          <div className={styles.comments}><PostComments key={entry} entry={entry} op={owner} /></div>
-        </main>
-
-        {/* beside it, as a Reddit post's page keeps its community's: what the Posts are (Create post in its board), its author, more posts, its sections */}
-        <aside className={styles.side}>
-          <PostsAboutCard write={type} />
-          <section className={styles.sideCard} data-article-about-author="">
-            <h2>{t('articles.authorTitle')}</h2>
-            <div className={styles.author}>
-              <button type="button" className={styles.authorPicture} onClick={toAuthor} aria-label={shownName}>{avatar(44)}</button>
-              <div className={styles.authorWords}>
-                <button type="button" onClick={toAuthor} className={styles.authorName}>{shownName}</button>
-                <small>
-                  {t(theirCount > 1 ? 'articles.authorCount' : 'articles.authorCountOne').replace('{n}', String(Math.max(1, theirCount)))}
-                  {profile?.followers != null ? ` · ${t(profile.followers === 1 ? 'communityHome.followersOne' : 'communityHome.followersMany').replace('{n}', profile.followers.toLocaleString(language))}` : ''}
-                </small>
-              </div>
-            </div>
-            <p>{profile?.bio || (official ? t('communityHome.officialBio') : `@${owner}`)}</p>
-            <FollowButton name={owner} say={toast.show} solid />
-          </section>
-          {more.length ? (
-            <section className={styles.sideCard} data-article-more-posts="">
-              <h2>{t('articles.morePosts')}</h2>
-              <ul className={styles.morePosts}>
-                {more.map((a) => (
-                  <li key={articleSub(a)}>
-                    <button type="button" onClick={() => showPluginsLine('tutorials', articleSub(a))} data-article-more-post={articleSub(a)}>
-                      <span className={styles.morePostWords}>
-                        <b>{articleTitle(a, language)}</b>
-                        <span><BoardFlair type={a.type} /><span className={styles.moreCounts}>
-                          <Heart size={12} aria-hidden />{(social.counts[articleEntry(a)]?.likes ?? 0).toLocaleString(language)}
-                          <MessageCircle size={12} aria-hidden />{(social.counts[articleEntry(a)]?.comments ?? 0).toLocaleString(language)}
-                        </span></span>
-                      </span>
-                      {hasPicture(a) && postForm(a) !== 'text' ? <span className={styles.morePicture}><CardPicture src={tutorialsApi.cover(a)} look={a.look} /></span> : null}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {/* its sections last, held in view as the page scrolls */}
-          {doc ? <Contents contents={doc.contents} /> : blockContents ? <Contents contents={blockContents} /> : null}
-        </aside>
+  /* what is said the same in either form */
+  const translateControls = foreign ? (
+    page.on && !translateFailed ? (
+      <span className={styles.translated} data-article-translated={translating ? 'partly' : ''}>
+        {translating ? <Loader2 size={13} className={styles.spin} aria-hidden /> : <Languages size={13} aria-hidden />}
+        {translating ? t('articles.translating').replace('{n}', String(Math.round((translating.done / Math.max(1, translating.all)) * 100))) : t('articles.translatedBy')}
+        <button type="button" onClick={() => page.set(false)} data-article-original="">{t('articles.showOriginal')}</button>
+        {got ? (
+          <button type="button" onClick={() => always.set(got.language, !alwaysOn)} data-article-always={alwaysOn ? 'on' : 'off'}>
+            {t(alwaysOn ? 'articles.stopAlways' : 'articles.alwaysTranslate').replace('{lang}', languageName(got.language, language))}
+          </button>
+        ) : null}
+      </span>
+    ) : <button type="button" className={styles.translate} onClick={translate} data-article-translate=""><Languages size={13} aria-hidden />{t('articles.translateTo').replace('{lang}', targetName)}</button>
+  ) : null;
+  const translateErrorLine = translateError ? (
+    <p className={styles.translateError} role="status">{translateError.text}{translateError.settings ? <> <button type="button" onClick={() => openSettings('models')}>{t('articles.translateSettings')}</button></> : null}</p>
+  ) : null;
+  const shownTitle = (showTranslated ? translated?.title : title) || ' ';
+  const moreButton = (
+    <button type="button" className={styles.topMore} aria-label={t('communityHome.more')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-article-more=""
+      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.right, y: r.bottom + 6, top: r.top }); }}>
+      <Ellipsis size={18} aria-hidden />
+    </button>
+  );
+  const back = <button type="button" className={styles.back} onClick={() => showPluginsLine('tutorials')} aria-label={t('articles.back')} title={t('articles.back')} data-article-back=""><ArrowLeft size={18} aria-hidden /></button>;
+  /* what it shows first: the film it goes with, else its cover */
+  const figure = film ? (
+    <figure className={styles.cover} data-article-film={film.id}>
+      <div className={styles.coverFrame}>
+        {film.video ? <video src={film.video} poster={film.poster ?? undefined} controls playsInline preload="metadata" />
+          : <img src={film.poster ?? tutorialsApi.cover({ owner, name })} alt="" />}
       </div>
+      <figcaption className={styles.caption}>
+        <button type="button" className={styles.filmLink} onClick={() => openExample(film.id)}>
+          <Film size={14} aria-hidden />{t('articles.filmCaption').replace('{title}', film.title)}{lengthOf(film.duration) ? ` · ${lengthOf(film.duration)}` : ''}
+        </button>
+        {openFilmProject ? <button type="button" className={styles.project} onClick={openFilmProject} data-article-project=""><FolderOpen size={14} aria-hidden />{t('articles.openProject')}</button> : null}
+      </figcaption>
+    </figure>
+  ) : withCover ? <PostPageCover src={tutorialsApi.cover({ owner, name, version: listed?.version })} look={listed?.look} /> : null;
+  const words = (
+    <article className={styles.article} lang={got?.language} data-article-steps={doc?.steps || undefined}
+      style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>
+      {read === 'failed' ? <p role="alert" className={styles.status}>{t('tutorial.readFailed')}</p>
+        : showTranslated && translatedDoc ? <Body parts={translatedDoc.parts} steps={translatedDoc.contents} picture={picture} documentLink={documentLink} />
+        : blocks ? (blocks.length ? <div className={styles.blocks}><React.Suspense fallback={<BodySkeleton />}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></React.Suspense></div> : null)
+        : doc ? (doc.parts.length ? <Body parts={doc.parts} steps={doc.contents} picture={picture} documentLink={documentLink} /> : null)
+          : <BodySkeleton />}
+    </article>
+  );
+  const tagsLine = tags.length ? <div className={styles.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null;
+  /* reply, like, how many saw it, save and share, each a mark of a post's (PostActs) as X draws them */
+  const reply = <PostAct tone="reply" size="lg" label={t('social.reply')} icon={<ReplyIcon size={19} />} count={counts?.comments ? compactCount(counts.comments, language) : null} onClick={toComments} />;
+  const like = (
+    <PostAct tone="like" size="lg" label={t(liked ? 'social.liked' : 'social.like')} pressed={liked} onClick={() => act(() => setLiked(entry, !liked))}
+      icon={<Heart size={19} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} />} count={counts?.likes ? compactCount(counts.likes, language) : null}
+      data={{ 'data-article-like': liked ? 'on' : 'off' }} />
+  );
+  const save = (
+    <PostAct tone="save" size="lg" label={t(saved ? 'social.saved' : 'social.save')} pressed={saved} onClick={() => act(() => setSaved(entry, !saved))}
+      icon={<Bookmark size={19} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} />} data={{ 'data-article-save': saved ? 'on' : 'off' }} />
+  );
+  const shareMark = <PostShare size="lg" url={link} title={title} data="article" />;
+  const comments = <PostComments key={entry} entry={entry} op={owner} language={got?.language} />;
+  const sections = doc?.contents ?? blockContents ?? [];
+  /* a short one's, under its when (where how many saw it is said), spread along the row as X's */
+  const acts = (at: 'post') => (
+    <div className={styles.xActs} data-article-acts={at}>{reply}{like}{save}{shareMark}</div>
+  );
+  /* an article's, under its title and at its end, as X's: reply, like and how many saw it, then save and share at the
+     right */
+  const articleActs = (at: 'top' | 'end') => (
+    <div className={`${styles.xActs} ${styles.articleActs}`} data-article-acts={at}>
+      {reply}{like}
+      <PostAct tone="views" size="lg" label={t('articles.viewCount').replace('{n}', (counts?.views ?? 0).toLocaleString(language))} icon={<ChartNoAxesColumn size={19} />}
+        count={counts?.views ? compactCount(counts.views, language) : null} />
+      <span className={styles.actsEnd}>{save}{shareMark}</span>
+    </div>
+  );
+  const authorCard = (
+    <AuthorCard owner={owner} shownName={shownName} avatar={avatar} bio={profile?.bio || (official ? t('communityHome.officialBio') : '')}
+      posts={Math.max(1, theirCount)} followers={profile?.followers} say={toast.show} />
+  );
+  /* the author's other posts, newest first (else more posts, hot first): each its title and counts, its picture small */
+  const listed5 = theirs.length ? theirs : more;
+  const morePosts = (mine: boolean) => ((mine ? theirs : listed5).length ? (
+    <section className={styles.sideCard} data-article-more-posts="">
+      <h2>{theirs.length ? t('articles.moreBy').replace('{name}', shownName) : t('articles.morePosts')}</h2>
+      <ul className={styles.morePosts}>
+        {(mine ? theirs : listed5).map((a) => (
+          <li key={articleSub(a)}>
+            <button type="button" onClick={() => showPluginsLine('tutorials', articleSub(a))} data-article-more-post={articleSub(a)}>
+              <span className={styles.morePostWords}>
+                <b>{articleTitle(a, language)}</b>
+                <span className={styles.moreCounts}>
+                  <Heart size={12} aria-hidden />{(social.counts[articleEntry(a)]?.likes ?? 0).toLocaleString(language)}
+                  <ReplyIcon size={12} aria-hidden />{(social.counts[articleEntry(a)]?.comments ?? 0).toLocaleString(language)}
+                </span>
+              </span>
+              {hasPicture(a) ? <span className={styles.morePicture}><CardPicture src={tutorialsApi.cover(a)} look={a.look} /></span> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null);
+
+  return (
+    <div ref={pageEl} className={styles.page} data-community-scroll="" data-community-article={`${owner}/${name}`} data-layout={long ? 'long' : 'short'}>
+      {long ? (
+        /* a long one, read as X's article (River, 2026-12-05, with X's article page: "版式样式完全和X article对标一致"):
+           one column with a line each side, its top bar held over it (back, 文章, read it alone); who wrote it, its
+           cover, its title, reply, like, views, save and share, its words; at its end when and how many saw it, the same
+           bar again, then what people said, written and read there. Beside it, held in view as it is read, who wrote it,
+           then its sections (or their other posts) */
+        <div className={`${styles.frame} ${styles.xFrame}`} data-focus={focus || undefined}>
+          <main className={styles.xColumn}>
+            <div className={styles.xTop}>
+              {back}<span>{t('articles.longPost')}</span>
+              <button type="button" className={styles.xTopTool} aria-pressed={focus} onClick={() => setFocus(!focus)} data-article-focus=""
+                title={t(focus ? 'articles.focusLeave' : 'articles.focusRead')} aria-label={t(focus ? 'articles.focusLeave' : 'articles.focusRead')}>
+                {focus ? <Minimize2 size={18} aria-hidden /> : <Maximize2 size={18} aria-hidden />}
+              </button>
+            </div>
+            <article className={`${styles.xPost} ${styles.xArticle}`}>
+              <div className={styles.xAuthor}>
+                <button type="button" className={styles.who} onClick={toAuthor} data-article-author={owner}>
+                  {avatar(40)}
+                  <span className={styles.whoWords}><span className={styles.whoName}>{shownName}</span><span className={styles.whoMeta}>@{owner}</span></span>
+                </button>
+                <span className={styles.bylineFollow}><FollowButton name={owner} say={toast.show} solid /></span>
+                {/* put in the reader's language by their own agent, where X has its own AI's mark */}
+                {foreign ? (
+                  <button type="button" className={styles.topMore} aria-pressed={translatedOn} data-article-translate=""
+                    onClick={() => (translatedOn ? page.set(false) : translate())}
+                    title={translatedOn ? t('articles.showOriginal') : t('articles.translateTo').replace('{lang}', targetName)}
+                    aria-label={translatedOn ? t('articles.showOriginal') : t('articles.translateTo').replace('{lang}', targetName)}>
+                    {translating ? <Loader2 size={18} className={styles.spin} aria-hidden /> : <Languages size={18} aria-hidden />}
+                  </button>
+                ) : null}
+                {moreButton}
+              </div>
+              {/* its cover (or film) at the top, under who wrote it and over its title, as X's articles */}
+              {figure}
+              <h1 className={styles.title}>{shownTitle}</h1>
+              {picked || translatedOn ? <p className={styles.kicker}>{picked ? <PickMark /> : null}{translatedOn ? translateControls : null}</p> : null}
+              {translateErrorLine}
+              {lede ? <p className={styles.lede}>{showTranslated ? translated?.about : lede}</p> : null}
+              {articleActs('top')}
+              {words}
+              {tagsLine}
+              {license ? <p className={styles.license}>{t('articles.license').replace('{license}', license === 'CC-BY-4.0' ? 'CC BY 4.0' : license === 'CC0-1.0' ? 'CC0' : license)}</p> : null}
+              {/* when, and how many saw it, at its end, as X says it */}
+              <p className={`${styles.xWhen} ${styles.articleWhen}`} data-article-when="">
+                {when ? <time dateTime={when}>{new Date(when).toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' })} · {new Date(when).toLocaleDateString(language, { year: 'numeric', month: 'short', day: 'numeric' })}</time> : null}
+                {counts?.views ? <span className={styles.xViews} data-post-views="">{when ? '· ' : ''}{t('articles.viewCount').replace('{n}', compactCount(counts.views, language))}</span> : null}
+                {writtenIn ? <span>· {t('articles.writtenIn').replace('{lang}', writtenIn)}</span> : null}
+              </p>
+              {articleActs('end')}
+            </article>
+            <div className={styles.xComments} data-article-comments="">{comments}</div>
+          </main>
+
+          <aside className={styles.rail} aria-label={shownName}>
+            {authorCard}
+            {sections.length >= 2 ? <Contents contents={sections} /> : morePosts(true)}
+          </aside>
+        </div>
+      ) : (
+        /* a short one, as X's post: one column with a line each side, who, its words and picture, when and where, reply,
+           like, save and share, then the replies under it; beside it its author and their other posts */
+        <div className={`${styles.frame} ${styles.xFrame}`}>
+          <main className={styles.xColumn}>
+            <div className={styles.xTop}>{back}<span>{t('articles.post')}</span></div>
+            <article className={styles.xPost}>
+              <div className={styles.xAuthor}>
+                <button type="button" className={styles.who} onClick={toAuthor} data-article-author={owner}>
+                  {avatar(44)}
+                  <span className={styles.whoWords}><span className={styles.whoName}>{shownName}</span><span className={styles.whoMeta}>@{owner}</span></span>
+                </button>
+                <span className={styles.bylineFollow}><FollowButton name={owner} say={toast.show} solid /></span>
+                {moreButton}
+              </div>
+              <h1 className={styles.xTitle}>{shownTitle}</h1>
+              <div className={styles.xWords}>{words}</div>
+              {figure}
+              {tagsLine}
+              <p className={styles.xWhen}>
+                {when ? <time dateTime={when}>{new Date(when).toLocaleString(language, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time> : null}
+                {/* how many times it was seen, after when, as X says it under a post */}
+                {counts?.views ? <span className={styles.xViews} data-post-views="">{t('articles.viewCount').replace('{n}', counts.views.toLocaleString(language))}</span> : null}
+                {picked ? <PickMark /> : null}
+                {writtenIn ? <span>{t('articles.writtenIn').replace('{lang}', writtenIn)}</span> : null}
+                {translateControls}
+              </p>
+              {translateErrorLine}
+              {acts('post')}
+            </article>
+            <div className={styles.xComments}>{comments}</div>
+          </main>
+
+          <aside className={styles.side}>
+            {authorCard}
+            {morePosts(false)}
+          </aside>
+        </div>
+      )}
 
       {menu ? (
-        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
+        <ContextMenu x={menu.x} y={menu.y} align="end" flipTo={menu.top} onClose={() => setMenu(null)} items={[
           { id: 'copy', label: t('articles.copyLink'), icon: <Link2 size={16} aria-hidden />, onSelect: share },
           own ? { id: 'manage', label: t('ownWork.manage'), icon: <LayoutGrid size={16} aria-hidden />, onSelect: () => showPluginsLine('publish', entry) }
             : { id: 'report', label: t('communityHome.reportMaker'), icon: <Flag size={16} aria-hidden />, onSelect: () => setReporting(true) },

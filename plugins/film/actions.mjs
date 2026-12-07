@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The film library's actions (its plugin.json `actions`, src/actions.mjs in openfilm): `look` and `render`, which an
- * agent calls as tools and a person or a script runs as `openfilm look` and `openfilm render`. Each runs the film's own
+ * agent, a person or a script runs as `openfilm film look` and `openfilm film render`. Each runs the film's own
  * look or render as its command does (`openfilm/plugin-command` runFilmCommand): the project shown in Studio first,
  * ffmpeg needed, the browser fetched once.
  */
@@ -15,7 +15,7 @@ const optionsOf = (input, names) => Object.fromEntries(names.filter((n) => input
 const wordsOf = (input) => (Array.isArray(input.target) ? input.target.map(String) : []);
 
 /** @param {Record<string, unknown>} input @param {Context} context */
-export const look = (input, { run, say, cwd }) => runFilmCommand('look', wordsOf(input), optionsOf(input, ['count', 'full', 'loudness']), { run, say, cwd });
+export const look = (input, { run, say, cwd }) => runFilmCommand('look', wordsOf(input), optionsOf(input, ['count', 'full', 'loudness', 'apply']), { run, say, cwd });
 
 /** @param {Record<string, unknown>} input @param {Context} context */
 export const render = (input, { run, say, cwd }) => runFilmCommand('render', wordsOf(input),

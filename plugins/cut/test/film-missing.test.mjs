@@ -199,11 +199,10 @@ test('the viewer shows the transport and film duration while its first frame loa
   } finally { release.resolve(); }
 });
 
-test('the timeline keeps its displayed revision until the new preview draws', { timeout: 30_000 }, async (t) => {
+test('a film written on disk is on the timeline within a second, its picture following once drawn', { timeout: 30_000 }, async (t) => {
   const { root, page, api } = await open(t, 'Match the timeline and picture');
   const before = shown(page).getByRole('heading', { name: 'Before' });
   await before.waitFor();
-  const { rev } = await (await api('')).json();
   const arrived = Promise.withResolvers();
   const release = Promise.withResolvers();
   const releaseSettings = Promise.withResolvers();
@@ -222,11 +221,13 @@ test('the timeline keeps its displayed revision until the new preview draws', { 
     await writeFile(join(root, 'card2.html'), card('Ready together'));
     const waiting = page.waitForRequest((req) => req.resourceType() === 'document' && new URL(req.url()).pathname.endsWith('/card2.html'), { timeout: 6000 });
     await writeFile(join(root, 'film.html'), film('card2.html'));
+    const { rev } = await (await api('')).json();
     await waiting;
     await arrived.promise;
+    /* the picture still drawing (its page held back): the timeline shows the film as it is, the picture the one before */
+    await page.locator('[data-block-title="card2"]').waitFor({ timeout: 4000 });
+    assert.equal(await page.locator('[data-block-title="card"]').count(), 0);
     assert.ok(await before.isVisible());
-    assert.ok(await page.locator('[data-block-title="card"]').isVisible());
-    assert.equal(await page.locator('[data-block-title="card2"]').count(), 0);
     const settings = page.waitForRequest((req) => isExportApi(new URL(req.url())) && new URL(req.url()).searchParams.get('view') === 'settings');
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     await settings;
@@ -234,11 +235,48 @@ test('the timeline keeps its displayed revision until the new preview draws', { 
     await page.getByRole('dialog', { name: 'Export' }).getByRole('button', { name: 'Export', exact: true }).click({ timeout: 6000 });
     const exportResponse = await queued;
     assert.equal(exportResponse.status(), 200, 'the displayed timeline can queue without waiting for settings or the next preview');
-    assert.equal(exportResponse.request().postDataJSON().filmRev, rev);
+    assert.equal(exportResponse.request().postDataJSON().filmRev, rev, 'the film on the timeline is the one exported');
   } finally { release.resolve(); releaseSettings.resolve(); }
   await shown(page, 'card2.html').getByRole('heading', { name: 'Ready together' }).waitFor({ timeout: 6000 });
   assert.ok(await page.locator('[data-block-title="card2"]').isVisible());
   assert.equal(await page.locator('[data-block-title="card"]').count(), 0);
+});
+
+test('an edit made on the timeline while the picture of a film written on disk is still drawing is in the picture that follows', { timeout: 30_000 }, async (t) => {
+  const { root, page } = await open(t, 'Edit while the picture draws');
+  await shown(page).getByRole('heading', { name: 'Before' }).waitFor();
+  const release = Promise.withResolvers();
+  await page.route((url) => url.pathname.endsWith('/card2.html'), async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    await release.promise;
+    await route.continue().catch(() => {});
+  });
+  const filmFrame = page.frameLocator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
+  try {
+    await writeFile(join(root, 'card2.html'), card('Ready together'));
+    await writeFile(join(root, 'card3.html'), card('Over it').replace('top:200px', 'top:600px'));
+    /* card3 over card2 (the main track is the last: a clip deleted there takes what rides on it with it) */
+    await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [
+      { clips: [{ id: 'card3', src: 'card3.html', time: [0, 4] }] },
+      { clips: [{ id: 'card2', src: 'card2.html', time: [0, 4] }] },
+    ] }));
+    /* on the timeline within a second, its picture held back: the person removes the clip over the other one */
+    const over = page.locator('[data-block-title="card3"]');
+    await over.waitFor({ timeout: 4000 });
+    await over.click();
+    const written = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/edit'), { timeout: 6000 });
+    await page.keyboard.press('Backspace');
+    assert.equal((await written).status(), 200);
+    await page.locator('[data-block-title="card3"]').waitFor({ state: 'detached', timeout: 4000 });
+    const left = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value.tracks.flatMap((track) => track.clips.map((c) => c.id));
+    assert.deepEqual(left, ['card2'], 'the clip over the other one removed, and only it');
+  } finally { release.resolve(); }
+  /* the picture that takes the place of the one before is the film as edited, not the one drawn before the edit */
+  await shown(page, 'card2.html').getByRole('heading', { name: 'Ready together' }).waitFor({ timeout: 8000 });
+  assert.equal(await filmFrame.locator('iframe[src*="/card3.html"]').count(), 0, 'the removed clip is not in the picture');
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await filmFrame.locator('iframe[src*="/card3.html"]').count(), 0, 'nor comes back into it');
+  await shown(page, 'card2.html').getByRole('heading', { name: 'Ready together' }).waitFor({ timeout: 2000 });
 });
 
 test('the export tray shows the whole export on one bar while muxing, the step on hover and the time so far, and says it is still working when the bar stands still', { timeout: 30_000 }, async (t) => {

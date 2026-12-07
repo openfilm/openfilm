@@ -64,7 +64,7 @@ test('in Studio: the person edits while the agent writes film.html whole from an
   await new Promise((r) => { shown.onopen = r; });
   await pause(300);
 
-  /* the agent's `openfilm look`, before it writes, as `pid:42` */
+  /* the agent's `openfilm film look`, before it writes, as `pid:42` */
   const kept = async () => (await api(`/api/kept?folder=${encodeURIComponent(made.path)}&agent=pid:42`)).json();
   assert.equal((await kept()).line, null);
   const now = await (await api(`/api/projects/${made.id}`)).json();
@@ -189,11 +189,106 @@ test('E: a value the agent writes from the latest copy stands; from an older one
   write(root, F([page('title', { at: 7 }), page('u', { at: 5 })]));
   await settleProjectFilm(root);
   assert.equal(clip(read(root), 'title').at, 4);
-  assert.match(tell(root), /stand over what you wrote.*a change you make then is yours/);
+  assert.match(tell(root), /stand over what you wrote.*take them as the current state rather than undoing them/);
   /* from the latest */
   write(root, F([page('title', { at: 7 }), page('u', { at: 6 })]));
   await settleProjectFilm(root);
   assert.equal(clip(read(root), 'title').at, 7);
+});
+test('the person\'s edits since the agent last looked are told once, as the current state, with no write of the agent\'s; an agent new to the project reads it as it is', async () => {
+  const root = await project(F([page('title', { at: 1 })], [{ id: 'music', src: 'music.mp3', at: 0 }]));
+  assert.equal(tell(root), null);
+  await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'title', prop: 'at', value: 4 }, { clip: 'music', prop: 'volumeKeys', value: [[0, 1], [6.3, 5]] }] }]);
+  const line = tell(root);
+  assert.match(line, /The person changed these in Studio since you last looked: (?=.*clip title at)(?=.*clip music (fades and )?volume over time)/);
+  assert.match(line, /take them as the current state rather than undoing them/);
+  assert.doesNotMatch(line, /stand over what you wrote/);
+  assert.equal(tell(root), null);
+  /* one that never asked: it reads the project as it is now */
+  assert.equal(tell(root, 'pid:7'), null);
+});
+test('the note says what each of the person\'s edits is now: a clip removed and where it was, a clip\'s start as it is now (bench, 2026-12-07: told only "clip shot2; clip shot3 at", Codex ended its turn on a look from before and left 6 s of black before its end card)', async () => {
+  const shot = (id, at) => ({ id, src: `${id}.mp4`, time: [0, 6], at });
+  const root = await project(F([page('intro', { time: [0, 3] }), page('end', { time: [0, 2], at: 21 })], [shot('shot1', 3), shot('shot2', 9), shot('shot3', 15)]));
+  assert.equal(tell(root), null);
+  /* the person deletes the middle shot; the main track closes up */
+  await editProjectFilm(root, null, [{ op: 'remove', clip: 'shot2' }, { op: 'set', clip: 'shot3', field: 'at', value: 9 }]);
+  const line = tell(root);
+  assert.match(line, /since you last looked: (?=.*clip shot2 removed \(it was shot2\.mp4, 9s–15s, track 2\))(?=.*clip shot3 at: now 9)/);
+  /* one added: its file and where it plays */
+  await editProjectFilm(root, null, [{ op: 'insert', track: 1, clip: shot('shot4', 15) }]);
+  assert.match(tell(root), /clip shot4 added \(shot4\.mp4, 15s–21s, track 2\)/);
+});
+test('told of the person\'s edits since it last looked, the agent\'s change to them from the latest copy is taken as meant, not put right (bench person, 2026-12-06)', async () => {
+  const music = (extra = {}) => ({ id: 'music', src: 'music.mp3', at: 0, ...extra });
+  const root = await project(F([page('title', { at: 1 })], [music()]));
+  assert.equal(tell(root), null);
+  /* the person draws the music's volume over time and fades it in: its own entry, new */
+  await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'music', prop: 'volumeKeys', value: [[0, 1], [6.5, 0.5]] }, { clip: 'music', prop: 'fade', value: [1, 0] }] }]);
+  assert.match(tell(root), /since you last looked: clip music fades and volume over time/);
+  /* the agent reads the film again and adds the fade out it was asked for: as near to the version before the person's
+     edit as to theirs, which without the note would go to the person */
+  write(root, F([page('title', { at: 1 })], [music({ overrides: [{ fade: [1, 2], volume: [[0, 1], [6.5, 0.5]] }] })]));
+  await settleProjectFilm(root);
+  assert.deepEqual(clip(read(root), 'music').overrides, [{ fade: [1, 2], volume: [[0, 1], [6.5, 0.5]] }]);
+  assert.equal(tell(root), null);
+});
+test('told that the person deleted a shot, the agent puts its dissolve back and fits the music to the new length: all of it is taken, not put right (bench, 2026-12-07)', async () => {
+  const video = (id, src, time, at, link, fade) => ({ id, src, time, at, ...(link ? { attrs: { 'data-link': link } } : {}), ...(fade ? { overrides: [{ fade }] } : {}) });
+  const card = (id, at, time, link, fade) => ({ ...video(id, `${id.split('-')[0]}.html`, time, at, link, fade), box: { x: 0, y: 0, w: 1920, h: 1080 } });
+  const bgm = (end, fade) => ({ id: 'bgm', src: 'bgm.m4a', time: [0, end], at: 0, volume: 0.6, overrides: [{ fade }] });
+  /* the agent's cut: three shots with a dissolve into the second and the third, an end card dissolving in, music */
+  const root = await project(F(
+    [card('title', 0, [0, 3], null, [0.5, 0.5]), video('shot2-in', 'broll.mp4', [0, 0.5], 8.5, 'shot2', [0.5, 0]), video('shot3-in', 'trip.mp4', [6, 6.5], 14, 'shot3', [0.5, 0]), card('end-in', 19.5, [0, 0.5], 'end', [0.5, 0])],
+    [video('shot1', 'trip.mp4', [0, 6], 3), video('shot2-2', 'broll.mp4', [0.5, 6], 9, 'shot2'), video('shot3-2', 'trip.mp4', [6.5, 12], 14.5, 'shot3'), card('end-2', 20, [0.5, 2], 'end')],
+    [bgm(22, [1, 2.5])],
+  ));
+  assert.equal(tell(root, 'app:c1'), null);
+  /* the person deletes the second shot as the timeline does: its dissolve with it, the third whole again where it was,
+     the rest closed up */
+  await editProjectFilm(root, null, [
+    { op: 'remove', clip: 'shot2-in' }, { op: 'remove', clip: 'shot2-2' }, { op: 'remove', clip: 'shot3-in' },
+    { op: 'set', clip: 'shot3-2', field: 'time', value: [6, 12] }, { op: 'set', clip: 'shot3-2', field: 'at', value: 9 },
+    { op: 'props', edits: [{ clip: 'shot3-2', prop: 'link', value: null }] },
+    { op: 'set', clip: 'end-in', field: 'at', value: 14.5 }, { op: 'set', clip: 'end-2', field: 'at', value: 15 },
+  ]);
+  assert.match(tell(root, 'app:c1'), /since you last looked: (?=.*clip shot2-2 removed)(?=.*clip shot3-2 at: now 9)/);
+  /* it reads the film again and edits it: a dissolve at the cut that is left, the end card at the new end, the music
+     as long as the film now. Nearer the version before the delete than the person's (the dissolve is as it was
+     there), and changing the music, which the note did not name: its own change, from the latest */
+  write(root, F(
+    [card('title', 0, [0, 3], null, [0.5, 0.5]), video('shot3-in', 'trip.mp4', [6, 6.5], 8.5, 'shot3', [0.5, 0]), card('end-in', 14, [0, 0.5], 'end', [0.5, 0])],
+    [video('shot1', 'trip.mp4', [0, 6], 3), video('shot3-2', 'trip.mp4', [6.5, 12], 9, 'shot3'), card('end-2', 14.5, [0.5, 2], 'end')],
+    [bgm(16, [1, 2])],
+  ));
+  await settleProjectFilm(root);
+  const now = read(root);
+  assert.deepEqual(ids(now), [['title', 'shot3-in', 'end-in'], ['shot1', 'shot3-2', 'end-2'], ['bgm']]);
+  assert.deepEqual([clip(now, 'shot3-in').at, clip(now, 'shot3-2').time, clip(now, 'shot3-2').attrs?.['data-link'], clip(now, 'end-in').at, clip(now, 'end-2').at, clip(now, 'bgm').time],
+    [8.5, [6.5, 12], 'shot3', 14, 14.5, [0, 16]]);
+  assert.equal(tell(root, 'app:c1'), null);
+});
+test('told of the person\'s edits, a write that also has an older value where the note named nothing is still read as an older copy: the person\'s value stands', async () => {
+  const root = await project(F([page('t', { at: 1 }), page('u', { at: 5, class: 'a' })]));
+  assert.equal(tell(root, 'app:c1'), null);
+  /* the agent's own change, then the person's */
+  write(root, F([page('t', { at: 1 }), page('u', { at: 5, class: 'b' })]));
+  await settleProjectFilm(root);
+  await editProjectFilm(root, null, [{ op: 'set', clip: 't', field: 'at', value: 4 }]);
+  assert.match(tell(root, 'app:c1'), /clip t at: now 4/);
+  /* t changed, which the note named; u's class as it was before the agent's own change, which it did not */
+  write(root, F([page('t', { at: 9 }), page('u', { at: 5, class: 'a' })]));
+  await settleProjectFilm(root);
+  assert.equal(clip(read(root), 't').at, 4);
+});
+test('a note of the person\'s edits given out but never passed on is given again, with what they changed since', async () => {
+  const root = await project(F([page('title', { at: 1 }), page('u', { at: 5 })]));
+  assert.equal(tell(root), null);
+  await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'title', prop: 'at', value: 4 }] }]);
+  assert.match(personEdits.noteFor(root, 'pid:1')?.line ?? '', /clip title at/);
+  await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'u', prop: 'at', value: 6 }] }]);
+  assert.match(tell(root), /since you last looked: (?=.*clip title at)(?=.*clip u at)/);
+  assert.equal(tell(root), null);
 });
 test('E1, readd.mjs: told, the agent\'s return to the values from before the person\'s edit is taken as meant; untold, it is put right', async () => {
   const root = await project(F([page('t', { at: 1 }), page('b', { at: 5 })]));

@@ -14,6 +14,9 @@
  * beside it (skills-previous/), and any version the Community keeps can be put back (rollbackSkill). One the index no longer has
  * stays installed and works, said to be retired (`retired`); one not installed is gone from Discover. One the index
  * withdraws (its `revoked`: malware, impersonation, rights…) stops, wherever a copy of it is (src/skills.mjs revocationOf).
+ * One retired that the index says another took the place of (its `replaced`) is moved to that one: by itself when it
+ * would update by itself (its author's, nothing more taken, signed, this OpenFilm enough), else when the person says
+ * (`replacedBy`, replaceSkill); the old one to the trash, once (a copy put back stays).
  *
  *   ~/.openfilm/skill-catalog/index.json                       what the index said, and when it was read
  *   ~/.openfilm/skill-catalog/<owner>/<name>@<commit>/         a skill at the commit it named
@@ -29,12 +32,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setSharedPref, setSharedPrefs, sharedHome, sharedPref } from '../../src/locations.mjs';
-import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn, trustedUids } from '../../src/skills.mjs';
-import { communityService, fetchCommunityIndex } from './community-index.mjs';
+import { REVOKED_FILE, SKILL_NAME, SKILL_UID, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, hostedRepo, keeps, officialSkillsDir, readSkill, revocationOf, revocations, setSkillOn, skillSource, skillUid, skillsIn, skillsOff, trustedUids } from '../../src/skills.mjs';
+import { communityService, fetchCommunityIndex, deletedHere } from './community-index.mjs';
 import { approvedByOpenFilm, trustedSigned } from '../../src/trust.mjs';
 import { downloadFiles, listFiles } from './fetch-github.mjs';
 import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
+import { countInstall } from './community-stats.mjs';
+import { serviceFetch } from './service-fetch.mjs';
+import { PLUGINS } from '../../src/plugins.mjs';
 
 /**
  * OpenFilm's own index, the one Discover reads, from OpenFilm's service (community-index.mjs). This word names it where
@@ -53,7 +59,8 @@ export const REFRESH_TIMEOUT_MS = 15_000;
  *  `from`: the address of the other community index it came from (none: OpenFilm's own). `via`: shared
  *  from OpenFilm, its files OpenFilm's service serves; `owner` its account in the Community, `repo` that account's page,
  *  `commit` the digest of its files (hostedCommit) */
-/** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[] }} Catalog usable entries, the current index, and failed downloads */
+/** @typedef {{ uid: string, successor: string, date?: string }} Replaced a skill no longer listed, and the listed one OpenFilm's Community says takes its place */
+/** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[], replaced?: Replaced[] }} Catalog usable entries, the current index, failed downloads, and what took the place of what */
 
 export const catalogDir = discoverDir;
 
@@ -216,14 +223,32 @@ export function entrySources(catalog = readCatalog()) {
   return new Map((catalog?.listed ?? catalog?.entries ?? []).flatMap((e) => (e.from ? [[uidOf(e), e.from]] : [])));
 }
 
+/* one the person deleted from here a moment ago (community-index.mjs forgetEntries): no longer offered, even while
+   what was read before still names it */
+const stillListed = (/** @type {IndexEntry} */ e) => !deletedHere(entryIdOf(e));
+
+/**
+ * The well-formed entries of an index's `replaced`, each old skill once (the first said); the rest are left out.
+ * @param {unknown} list @returns {Replaced[]}
+ */
+export function replacements(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).flatMap((r) => {
+    if (!r || typeof r !== 'object' || typeof r.uid !== 'string' || typeof r.successor !== 'string' || !SKILL_UID.test(r.uid) || !SKILL_UID.test(r.successor) || r.uid === r.successor || seen.has(r.uid)) return [];
+    seen.add(r.uid);
+    return [{ uid: r.uid, successor: r.successor, ...(typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? { date: r.date } : {}) }];
+  });
+}
+
 /** What the index said when last read, or null when it never was. @returns {Catalog | null} */
 export function readCatalog() {
   try {
     const raw = JSON.parse(readFileSync(indexFile(), 'utf8'));
     return typeof raw?.read === 'string' && Number.isFinite(Date.parse(raw.read)) && Array.isArray(raw.entries) ? {
-      read: raw.read, entries: indexEntries({ version: 1, skills: raw.entries }),
-      ...(Array.isArray(raw.listed) ? { listed: indexEntries({ version: 1, skills: raw.listed }) } : {}),
+      read: raw.read, entries: indexEntries({ version: 1, skills: raw.entries }).filter(stillListed),
+      ...(Array.isArray(raw.listed) ? { listed: indexEntries({ version: 1, skills: raw.listed }).filter(stillListed) } : {}),
       ...(Array.isArray(raw.incomplete) ? { incomplete: raw.incomplete.filter((/** @type {unknown} */ v) => typeof v === 'string') } : {}),
+      ...(Array.isArray(raw.replaced) ? { replaced: replacements(raw.replaced) } : {}),
     } : null;
   } catch { return null; }
 }
@@ -234,7 +259,7 @@ export function readCatalog() {
  * @param {{ signal?: AbortSignal, timeoutMs?: number, hosts?: import('./fetch-github.mjs').GitHubHosts, fetch?: typeof fetch }} [options]
  * @returns {Promise<Catalog>}
  */
-export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEOUT_MS, hosts, fetch: get = fetch } = {}) {
+export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEOUT_MS, hosts, fetch: get = serviceFetch } = {}) {
   const control = new AbortController();
   const abort = () => control.abort(caller?.reason);
   caller?.addEventListener('abort', abort, { once: true });
@@ -321,7 +346,9 @@ async function refresh({ signal, hosts, get }) {
     if (owner === 'index.json' || !existsSync(dir)) continue;
     for (const one of safeList(dir)) if (!kept.has(join(dir, one))) await rm(join(dir, one), { recursive: true, force: true });
   }
-  const catalog = { read: new Date().toISOString(), entries, listed, incomplete };
+  /* what took the place of what, as OpenFilm's own index says (another index never moves anyone) */
+  const replaced = replacements(/** @type {any} */ (index).replaced);
+  const catalog = { read: new Date().toISOString(), entries, listed, incomplete, ...(replaced.length ? { replaced } : {}) };
   await mkdir(catalogDir(), { recursive: true });
   /* what OpenFilm withdrew, kept as the index said it, so it holds offline (src/skills.mjs revocationOf) */
   const withdrawn = `${join(catalogDir(), REVOKED_FILE)}.${randomUUID()}.tmp`;
@@ -363,10 +390,12 @@ let reading = null;
 
 /**
  * Discover read again, unless it was read less than `fresh` ms ago (then what it said then), one reading at a time
- * however many ask: Studio as it starts, Discover as it opens, an empty conversation's first cards.
- * @param {{ fresh?: number }} [options] @returns {Promise<Catalog>}
+ * however many ask: Studio as it starts, Discover as it opens, an empty conversation's first cards. `again`: what the
+ * index says from now on (a work was just deleted), so a reading begun before is waited for, then it is read once more.
+ * @param {{ fresh?: number, again?: boolean }} [options] @returns {Promise<Catalog>}
  */
-export async function readDiscover({ fresh = 0 } = {}) {
+export async function readDiscover({ fresh = 0, again = false } = {}) {
+  if (again && reading) await reading.catch(() => {});
   const now = readCatalog();
   if (now && !now.incomplete?.length && Date.now() - Date.parse(now.read) < fresh) return Promise.resolve(now);
   reading ??= refreshCatalog().finally(() => { reading = null; });
@@ -413,29 +442,58 @@ export function updateAdds(now, next) {
  * more: updateAdds), or none at all (`retired`). Nothing is said before the index was ever read. @param {Catalog | null} [catalog]
  * `notes`: what changed, as its author said; `needsOpenFilm`: the newer OpenFilm it needs, which this one is not.
  * `unsigned`: it runs outside a page's sandbox and OpenFilm did not sign its approval, so it waits for the person.
- * @returns {Map<string, { update?: { version: string, commit: string, adds?: ReturnType<typeof updateAdds>, unsigned?: true, notes?: string, needsOpenFilm?: string }, retired?: true }>}
+ * `replacedBy`: retired, and OpenFilm's Community says this listed one takes its place (Replacement).
+ * @returns {Map<string, { update?: { version: string, commit: string, adds?: ReturnType<typeof updateAdds>, unsigned?: true, notes?: string, needsOpenFilm?: string }, retired?: true, replacedBy?: Replacement }>}
  */
 export function installedStanding(catalog = readCatalog()) {
   const out = new Map();
   if (!catalog) return out;
   const offered = new Map((catalog.listed ?? catalog.entries).map((entry) => [uidOf(entry), entry]));
-  for (const skill of skillsIn(officialSkillsDir(), 'official')) {
+  const installed = skillsIn(officialSkillsDir(), 'official');
+  for (const skill of installed) {
     const source = skillSource(skill.folder);
     if (!source) continue;
     const entry = offered.get(skill.uid);
-    if (!entry) out.set(skill.uid, { retired: true });
-    else if (entry.commit !== source.commit) {
+    if (!entry) {
+      const by = replacementOf(skill, catalog, installed);
+      out.set(skill.uid, { retired: true, ...(by ? { replacedBy: by } : {}) });
+    } else if (entry.commit !== source.commit) {
       const next = readSkill(catalogFolder(entry), 'official');
       const adds = updateAdds(skill, next);
-      /* a version that runs outside a page's sandbox (a program, an element in the editor, scripts an agent runs)
-         updates by itself only when OpenFilm signed its approval (src/trust.mjs); one not signed waits for the person */
-      const outside = Boolean(next && (next.program || next.element || next.scripts.length));
-      const unsigned = outside && !approvedByOpenFilm(skill.uid, entry.version, entry.commit, entry.approval);
-      out.set(skill.uid, { update: { version: entry.version, commit: entry.commit, ...(adds ? { adds } : {}), ...(unsigned ? { unsigned: /** @type {const} */ (true) } : {}), ...(entry.notes ? { notes: entry.notes } : {}),
+      out.set(skill.uid, { update: { version: entry.version, commit: entry.commit, ...(adds ? { adds } : {}), ...(unsignedOutside(skill.uid, entry, next) ? { unsigned: /** @type {const} */ (true) } : {}), ...(entry.notes ? { notes: entry.notes } : {}),
         ...(openFilmMeets(entry.minOpenFilm) ? {} : { needsOpenFilm: /** @type {string} */ (entry.minOpenFilm) }) } });
     }
   }
   return out;
+}
+
+/* a version that runs outside a page's sandbox (a program, an element in the editor, scripts an agent runs) is put in
+   by itself only when OpenFilm signed its approval (src/trust.mjs); one not signed waits for the person */
+const unsignedOutside = (/** @type {string} */ uid, /** @type {IndexEntry} */ entry, /** @type {import('../../src/skills.mjs').Skill | null} */ next) =>
+  Boolean(next && (next.program || next.element || next.scripts.length)) && !approvedByOpenFilm(uid, entry.version, entry.commit, entry.approval);
+
+/**
+ * The listed skill OpenFilm's Community says takes a retired one's place, and what moving to it takes: the person's
+ * say (`adds`, `unsigned`, `needsOpenFilm`, `otherAuthor`, `revoked`: then it waits for them), or nothing more.
+ * `installed`: the person has it already (moving is only the old one going).
+ * @typedef {{ uid: string, version: string, installed?: true, adds?: ReturnType<typeof updateAdds>, unsigned?: true, needsOpenFilm?: string, otherAuthor?: true, revoked?: true }} Replacement
+ */
+/** @param {import('../../src/skills.mjs').Skill} skill @param {Catalog} catalog @param {import('../../src/skills.mjs').Skill[]} installed @returns {Replacement | null} */
+function replacementOf(skill, catalog, installed) {
+  const said = catalog.replaced?.find((r) => r.uid === skill.uid);
+  if (!said) return null;
+  /* OpenFilm's own index's, fetched whole here (catalogSkills) */
+  const next = catalogSkills(catalog).find((k) => k.uid === said.successor && !k.entry.from);
+  if (!next) return null;
+  const has = installed.some((k) => k.uid === next.uid);
+  const adds = has ? undefined : updateAdds(skill, next);
+  return {
+    uid: next.uid, version: next.entry.version, ...(has ? { installed: /** @type {const} */ (true) } : {}), ...(adds ? { adds } : {}),
+    ...(!has && unsignedOutside(next.uid, next.entry, next) ? { unsigned: /** @type {const} */ (true) } : {}),
+    ...(!has && !openFilmMeets(next.entry.minOpenFilm) ? { needsOpenFilm: /** @type {string} */ (next.entry.minOpenFilm) } : {}),
+    ...(next.uid.split('/')[0] !== skill.uid.split('/')[0] ? { otherAuthor: /** @type {const} */ (true) } : {}),
+    ...(revocationOf(skill) ? { revoked: /** @type {const} */ (true) } : {}),
+  };
 }
 
 /** An installed skill by uid, or null. @param {string} uid */
@@ -504,7 +562,7 @@ const entryIdOf = (/** @type {IndexEntry} */ e) => `skill:${e.via === 'openfilm'
  * @param {string} uid @param {{ get?: typeof fetch }} [options]
  * @returns {Promise<{ installed: string | null, auto: boolean, pinned: string | null, versions: Array<{ version: string, at: string, notes?: string, minOpenFilm?: string, commit?: string, here: boolean, meets: boolean }> }>}
  */
-export async function skillVersions(uid, { get = fetch } = {}) {
+export async function skillVersions(uid, { get = serviceFetch } = {}) {
   const there = installedOne(uid);
   const installed = there ? skillSource(there.folder)?.version ?? null : null;
   const pinned = /** @type {Record<string, string>} */ (sharedPref('skillPinned') ?? {})[uid] ?? null;
@@ -540,7 +598,7 @@ export function setAutoUpdate(uid, on) {
  * again. → the skill as it is now. @param {string} uid @param {string} version
  * @param {{ get?: typeof fetch, hosts?: import('./fetch-github.mjs').GitHubHosts }} [options]
  */
-export async function rollbackSkill(uid, version, { get = fetch, hosts } = {}) {
+export async function rollbackSkill(uid, version, { get = serviceFetch, hosts } = {}) {
   if (!SEMVER.test(version)) throw Object.assign(new Error('version: as the skill gives it, 1.2.0'), { status: 400 });
   const there = installedOne(uid);
   if (!there) throw Object.assign(new Error('That skill is not installed.'), { status: 404 });
@@ -601,8 +659,8 @@ export async function rollbackSkill(uid, version, { get = fetch, hosts } = {}) {
  * kept for the person to see (`skillUpdatedByItself`, the newest twenty). → what was updated.
  * @param {Catalog | null} [catalog]
  */
-export async function autoUpdateSkills(catalog = readCatalog()) {
-  /** @type {Array<{ uid: string, version: string, notes?: string, at: string }>} */
+export async function autoUpdateSkills(catalog = readCatalog(), { counted = countInstall } = {}) {
+  /** @type {Array<{ uid: string, version: string, notes?: string, at: string, replaced?: { uid: string, version: string | null } }>} */
   const done = [];
   const others = entrySources(catalog);
   for (const [uid, standing] of installedStanding(catalog)) {
@@ -613,9 +671,85 @@ export async function autoUpdateSkills(catalog = readCatalog()) {
       done.push({ uid, version: made.version ?? next.version, ...(next.notes ? { notes: next.notes } : {}), at: new Date().toISOString() });
     } catch { /* tried again the next time the index is read */ }
   }
+  /* one retired that another takes the place of: moved to it as it would update, once (a copy put back stays) */
+  const moved = /** @type {Record<string, string>} */ (sharedPref('skillsReplaced') ?? {});
+  for (const [uid, standing] of installedStanding(catalog)) {
+    const to = standing.replacedBy;
+    if (!to || moved[uid] || to.otherAuthor || to.revoked || !autoUpdates(uid)) continue;
+    if (!to.installed && (to.adds || to.unsigned || to.needsOpenFilm)) continue;
+    try {
+      const made = await replaceSkill(uid, { catalog, counted });
+      done.push({ uid: made.uid, version: made.version, at: new Date().toISOString(), replaced: made.replaced });
+    } catch { /* tried again the next time the index is read */ }
+  }
+  done.push(...await installMoved(catalog, { counted }));
   if (done.length) setSharedPref('skillUpdatedByItself', [...done, .../** @type {any[]} */ (sharedPref('skillUpdatedByItself') ?? [])].slice(0, 20));
   return done;
 }
+
+/**
+ * A plugin OpenFilm shipped with the app and moved to its Community since (a connector, internal/plugin-spec.md §16),
+ * which the person had on: installed from OpenFilm's entry of its name there (`openfilm/<id>`), so an update takes
+ * nothing from them. Its id at the connectors' door is the same (src/connector-list.mjs connectorId), so its sign-in
+ * stays. Once: the person's word for the shipped one is let go after, so one they remove later is not put back.
+ * @param {Catalog | null} catalog @param {{ counted?: (uid: string) => void }} [options]
+ */
+async function installMoved(catalog, { counted = countInstall } = {}) {
+  const chosen = /** @type {Record<string, unknown>} */ (sharedPref('plugins') ?? {});
+  const shipped = new Set(PLUGINS.map((p) => p.id));
+  const offered = new Set((catalog?.entries ?? []).map(uidOf));
+  /** @type {Array<{ uid: string, version: string, at: string }>} */
+  const done = [];
+  const settled = /** @type {string[]} */ ([]);
+  for (const [id, on] of Object.entries(chosen)) {
+    if (shipped.has(id) || !SKILL_NAME.test(id)) continue;
+    const uid = `openfilm/${id}`;
+    if (on !== true) continue;
+    if (installedOne(uid)) { settled.push(id); continue; }
+    if (!offered.has(uid)) continue;
+    try {
+      const made = await installSkill(uid);
+      counted(uid);
+      done.push({ uid, version: made.version ?? '', at: new Date().toISOString() });
+      settled.push(id);
+    } catch { /* tried again the next time the index is read */ }
+  }
+  if (settled.length) {
+    const now = { .../** @type {Record<string, unknown>} */ (sharedPref('plugins') ?? {}) };
+    for (const id of settled) delete now[id];
+    setSharedPref('plugins', now);
+  }
+  return done;
+}
+
+/**
+ * Move from a retired skill to the one OpenFilm's Community says takes its place (installedStanding `replacedBy`): that
+ * one installed (counted once: `counted`), on or off as the old one was, and the old one, with the versions kept
+ * before it, to the trash; said done for the old one, so it is never moved again (a copy put back stays).
+ * → the skill now, and the one it replaced. @param {string} uid the old one's
+ * @param {{ catalog?: Catalog | null, counted?: (uid: string) => void }} [options]
+ */
+export async function replaceSkill(uid, { catalog = readCatalog(), counted = countInstall } = {}) {
+  const to = installedStanding(catalog).get(uid)?.replacedBy;
+  if (!to) throw Object.assign(new Error('Nothing in Discover takes the place of that skill.'), { status: 404 });
+  const old = installedOne(uid);
+  if (!old) throw Object.assign(new Error('That skill is not installed.'), { status: 404 });
+  const version = skillSource(old.folder)?.version ?? old.version ?? null;
+  if (!to.installed) {
+    await installSkill(to.uid);
+    if (!entrySources(catalog).has(to.uid)) counted(to.uid);
+  }
+  /* turned off, the one in its place is off too */
+  if (keeps(new Set(skillsOff()), old)) setSkillOn(to.uid, false);
+  await recycle(old.folder, 'skill');
+  if (existsSync(previousDir(uid))) await moveToTrash(previousDir(uid));
+  setSharedPref('skillsReplaced', { .../** @type {Record<string, string>} */ (sharedPref('skillsReplaced') ?? {}), [uid]: to.uid });
+  const made = installedOne(to.uid);
+  return { uid: to.uid, version: (made && skillSource(made.folder)?.version) ?? made?.version ?? to.version, replaced: { uid, version } };
+}
+
+/** What each skill the person had was moved to (replaceSkill), by the old one's uid. @returns {Record<string, string>} */
+export const skillsReplaced = () => ({ .../** @type {Record<string, string>} */ (sharedPref('skillsReplaced') ?? {}) });
 
 /** Uninstall a skill: its folder to the recycle bin. → whether it was installed. @param {string} uid */
 export async function uninstallSkill(uid) {

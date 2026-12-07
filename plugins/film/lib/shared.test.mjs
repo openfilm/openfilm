@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { COMMAND_ROOM, UsageError, audioChannels, audioClips, checkSound, fadeFilter, ffmpeg, fileOf, mix, mixGraph, parseTarget } from './shared.mjs';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { defineProcessor } from 'openfilm/kernel/sound-engine';
+import { levelOf } from 'openfilm/kernel/media-tools';
+import { levelAt as filmLevelAt } from './film-doc.mjs';
 
 test('an ffmpeg that does not end is stopped, and says what did not finish', { timeout: 20_000 }, async () => {
   /* an endless silent source, written nowhere: it never ends by itself */
@@ -109,6 +111,50 @@ test('a sound\'s volume over its time in the mix: each point\'s level, its cube 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a volume point\'s curve in the mix: its stretch heard as the film hears it, by ffmpeg and through a chain alike', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-curves-'));
+  try {
+    const tone = join(dir, 'tone.wav');
+    spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=7:sample_rate=48000', tone]);
+    const out = join(dir, 'mix.wav');
+    /* down by ease-in from 1 s to 3 s, up by ease-out from 4 s to 6 s */
+    const levels = [[1, 1, 'ease-in'], [3, 0.125], [4, 0.125, 'ease-out'], [6, 1]];
+    const sound = { file: tone, at: 0, from: 0, to: 7, volume: 1, speed: 1 };
+    for (const chain of [false, true]) {
+      await mix([{ ...sound, fade: { in: 0, out: 0, length: 7, skip: 0, levels }, ...(chain ? { chain: [{ name: 'test-pass' }] } : {}) }], 7, out, ['-c:a', 'pcm_s16le']);
+      const full = levelAt(out, 0.5);
+      for (const t of [1.5, 2, 2.5, 4.5, 5, 5.5]) {
+        const got = levelAt(out, t, 10) / full, want = filmLevelAt(levels, t);
+        assert.ok(Math.abs(got - want) < 0.006, `${chain ? 'through a chain' : 'mixed by ffmpeg'} at ${t} s: ${got}, not ${want}`);
+      }
+      /* not the straight line: ease-in keeps it louder half way down, ease-out louder half way up */
+      assert.ok(levelAt(out, 2, 10) / full > 27 / 64 + 0.05 && levelAt(out, 5, 10) / full > 27 / 64 + 0.05);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a volume over time\'s curves as the mixer says them: straight steps on the curve, within a tenth of a dB of it', () => {
+  for (const ease of ['ease-in', 'ease-out', 'ease-in-out']) {
+    const levels = [[1, 1, ease], [2, 0.125]];
+    for (let u = 1; u <= 2; u += 0.01) {
+      const heard = filmLevelAt(levels, u), said = levelOf(levels, u);
+      assert.ok(Math.abs(20 * Math.log10(said / heard)) < 0.1, `${ease} at ${u}: ${said} for ${heard}`);
+    }
+    assert.equal(levelOf(levels, 0.5), 1);
+    assert.equal(levelOf(levels, 2.5), 0.125);
+    /* a sum of clamped ramps still, one for each step of the curve */
+    assert.equal((fadeFilter({ in: 0, out: 0, length: 3, skip: 0, levels }).match(/clip\(/g) ?? []).length, 16);
+  }
+  /* linear, as before */
+  assert.equal(fadeFilter({ in: 0, out: 0, length: 3, skip: 0, levels: [[1, 1, 'linear'], [2, 0.125]] }), "aeval='val(ch)*pow(1-0.5*clip((t-1)/1,0,1),3)':c=same");
+  const sound = { clip: 'bed', src: 'assets/a.mp3', at: 0, from: 0, to: 6, volume: 1, speed: 1 };
+  assert.equal(checkSound({ ...sound, levels: [[1, 1, 'ease-in'], [2, 0.5]] }).levels.length, 2);
+  assert.throws(() => checkSound({ ...sound, levels: [[1, 1, 'hold'], [2, 0.5]] }), /levels must be/);
+  assert.throws(() => checkSound({ ...sound, levels: [[1, 1, "ease-in'),amovie=x"], [2, 0.5]] }), /levels must be/);
 });
 
 test('a mono sound is mixed on both sides at its own level, as a browser plays it; a stereo one as it is', { timeout: 30_000 }, async () => {

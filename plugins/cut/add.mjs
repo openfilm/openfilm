@@ -3,7 +3,7 @@
  * Cut's `add` action (its plugin.json `actions`; src/actions.mjs in openfilm): files of the project put in the film,
  * each as a clip at the end of the track its kind goes on, one after the other. It is how Cut takes what others hand it
  * (a canvas's shots, what another plugin made, a file an agent fetched): the sender names the files, and where they go
- * is Cut's to say. An agent calls it as a tool (`cut_add`), a person or a script runs `openfilm cut add <file…>`.
+ * is Cut's to say. An agent, a person or a script runs it as `openfilm cut add <file…>`.
  *
  * A video or a picture goes on the last track that shows pictures, a sound on the last track of sounds, a new track
  * when there is none; a picture stays STILL_SECONDS. A video file that is a sound alone (a song kept as an .mp4,

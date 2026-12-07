@@ -15,8 +15,10 @@
  *
  * What each is given is the same (`CutState`): the clips in hand, the film as it reads (read only), the playhead; and
  * `cut.edit(…)` changes clips as Cut does, one step of its undo (named for the clips changed) and of the project's
- * version history, as the person's own changes are. A plugin changes the film only so, in the film's own terms (a clip's style, its keyframes), so the
- * film plays and renders the same once the plugin is off or gone.
+ * version history, as the person's own changes are, with the files beside film.html the change writes (a grade's
+ * `.ctf`) in the same step; `cut.preview(…)` shows a clip's colour as such a change would, before it is written. A
+ * plugin changes the film only so, in the film's own terms (a clip's style, its keyframes, the files its style names),
+ * so the film plays and renders the same once the plugin is off or gone.
  *
  * Each thing added names its plugin (its id, or the uid of one someone made), and Cut draws it only while that plugin
  * is on; adding one with the same plugin and id again replaces it. `add` returns the way to take it away.
@@ -46,10 +48,37 @@ export interface CutState {
   film: FilmValue | null;
   /** The playhead, ms. */
   timeMs: number;
+  /** The film's frame rate: a keyframe moved or set lands on its frames. */
+  fps: number;
 }
 
 /** A clip's property changed: the film's own (`style`, `motion`, `volume`…), or taken away (`null`). */
 export interface CutChange { clip: string; prop: string; value: unknown }
+
+/** A text file beside film.html a change writes whole (a grade's `looks/shot-a.ctf`): its path from there, its text. */
+export interface CutFile { path: string; text: string }
+
+/** What a change shows of a clip before it is written: its style, the files that style names read as `files` say. */
+export interface CutDraft { style: string; files?: readonly CutFile[] }
+
+/**
+ * Why `files` cannot be written with a change, or null: each a text of a path inside the film's folder (no `..`, no
+ * hidden file or folder, no address), each path once.
+ */
+export function filesWrong(files: readonly CutFile[] | undefined): string | null {
+  if (files === undefined) return null;
+  if (!Array.isArray(files)) return 'its files are not a list';
+  const seen = new Set<string>();
+  for (const f of files) {
+    const path = f && typeof f === 'object' ? f.path : undefined;
+    if (typeof path !== 'string' || !path || path.length > 300 || /^[\\/]|^[a-z][a-z0-9+.-]*:|\\/.test(path)
+      || path.split('/').some((part) => !part || part === '..' || part.startsWith('.'))) return `"${String(path)}" is no path inside the film's folder`;
+    if (typeof f.text !== 'string') return `${path} has no text`;
+    if (seen.has(path)) return `${path} is written twice`;
+    seen.add(path);
+  }
+  return null;
+}
 
 /** Words for people: one string, or by language (`en`, `zh-CN`…), as a plugin's manifest says them. */
 export type CutWords = string | Readonly<Record<string, string>>;
@@ -66,8 +95,8 @@ export interface InspectorSection extends Added {
 
 /** Rows a plugin adds under the track of the one clip in hand. */
 export interface ClipLane extends Added {
-  /** Its rows' height in all, px (8–400). */
-  height: number;
+  /** Its rows' height in all, px (8–400): one number, or worked out for the clip in hand (as many rows as it has). */
+  height: number | ((clip: CutClip, cut: CutState) => number);
   /** Whether it is for this clip (without: any). */
   when?: (clip: CutClip) => boolean;
   /** Under the track's head: the rows' names. */
@@ -119,8 +148,9 @@ const component = (v: unknown) => typeof v === 'function' || (typeof v === 'obje
 
 let current: CutState | null = null;
 const changed = listeners();
-let editing: ((changes: readonly CutChange[]) => Promise<string | null>) | null = null;
+let editing: ((changes: readonly CutChange[], files?: readonly CutFile[]) => Promise<string | null>) | null = null;
 let seeking: ((ms: number) => void) | null = null;
+let previewing: ((clip: string, draft: CutDraft | null) => void) | null = null;
 
 /** Cut, as other plugins reach it (`import { cut } from 'openfilm/workbench/cut'`). */
 export const cut = {
@@ -132,14 +162,29 @@ export const cut = {
   subscribe: (listener: () => void): (() => void) => changed.add(listener),
   /**
    * Change clips' properties, as Cut does: one step of its undo, in the project's version history; a clip on a locked
-   * track, or one not in the film, is refused. Resolves to what went wrong, said for the person, or null.
+   * track, or one not in the film, is refused. `files`: text files beside film.html written in the same step (the undo
+   * puts back what each was, and takes away one there was none of); one someone changed since Cut read it is refused,
+   * and nothing is written. Resolves to what went wrong, said for the person, or null.
    */
-  edit: (changes: readonly CutChange[]): Promise<string | null> => (editing ? editing(changes) : Promise.resolve('Cut is not open.')),
+  edit: (changes: readonly CutChange[], files?: readonly CutFile[]): Promise<string | null> => {
+    const wrong = filesWrong(files);
+    if (wrong) return Promise.resolve(`Cut: ${wrong}.`);
+    return editing ? editing(changes, files?.length ? files : undefined) : Promise.resolve('Cut is not open.');
+  },
+  /**
+   * Show clip `clip`'s colour on the picture as `draft` would grade it (its style's `--of-lut`, the files it names read
+   * as `draft.files` say, the rest as they are), nothing written: a slider being dragged. Null: as written again. A
+   * change written by `edit` is shown once it is drawn, the draft kept until then.
+   */
+  preview: (clip: string, draft: CutDraft | null): void => {
+    if (typeof clip !== 'string' || (draft !== null && (typeof draft?.style !== 'string' || filesWrong(draft.files)))) return;
+    previewing?.(clip, draft);
+  },
   /** Move the playhead, ms. */
   seek: (ms: number): void => { seeking?.(ms); },
   inspector: registry<InspectorSection>((s) => (!component(s.Section) ? 'its Section is no component' : !s.title ? 'it has no title' : null)),
   lanes: registry<ClipLane>((l) => (!component(l.Head) || !component(l.Body) ? 'its Head or Body is no component'
-    : !(Number.isFinite(l.height) && l.height >= 8 && l.height <= 400) ? 'its height is not 8–400 px' : null)),
+    : !(typeof l.height === 'function' || (Number.isFinite(l.height) && l.height >= 8 && l.height <= 400)) ? 'its height is not 8–400 px' : null)),
 };
 
 /** What Cut has now, followed (React). */
@@ -154,10 +199,15 @@ export function useAdded<T extends Added>(point: Registry<T>, on: readonly strin
 }
 
 /** Cut's own: what it has now, told to the plugins that read it; and how it edits and seeks for them. */
-export function publishCut(state: CutState | null, does: { edit: (changes: readonly CutChange[]) => Promise<string | null>; seek: (ms: number) => void } | null): void {
+export function publishCut(state: CutState | null, does: {
+  edit: (changes: readonly CutChange[], files?: readonly CutFile[]) => Promise<string | null>;
+  seek: (ms: number) => void;
+  preview?: (clip: string, draft: CutDraft | null) => void;
+} | null): void {
   editing = does?.edit ?? null;
   seeking = does?.seek ?? null;
-  const same = state && current && state.projectId === current.projectId && state.film === current.film && state.timeMs === current.timeMs
+  previewing = does?.preview ?? null;
+  const same = state && current && state.projectId === current.projectId && state.film === current.film && state.timeMs === current.timeMs && state.fps === current.fps
     && state.clips.length === current.clips.length && state.clips.every((c, i) => {
       const was = current!.clips[i]!;
       return c.id === was.id && c.kind === was.kind && c.src === was.src && c.startMs === was.startMs && c.endMs === was.endMs;
@@ -165,6 +215,13 @@ export function publishCut(state: CutState | null, does: { edit: (changes: reado
   if (same || state === current) return;
   current = state;
   changed.tell();
+}
+
+/** A lane's height for the clip in hand, px: its own number, or what it works out (8–400; 8 if it throws). */
+export function laneHeight(lane: ClipLane, clip: CutClip, state: CutState): number {
+  let h = 8;
+  try { h = typeof lane.height === 'function' ? lane.height(clip, state) : lane.height; } catch { /* its least */ }
+  return Number.isFinite(h) ? Math.min(400, Math.max(8, Math.round(h))) : 8;
 }
 
 /** Words for people in the language shown: its own, else English, else the first said. */

@@ -16,10 +16,18 @@ const STREAM = { codec_name: 'h264', pix_fmt: 'yuv420p', width: 1920, height: 10
 
 test('footage read straight is 8-bit 4:2:0 in BT.709 or BT.601, whole frames, square pixels; HDR, ten bits and fields are the browser\'s', () => {
   assert.deepEqual(footageOf(STREAM), { codec: 'h264', pix: 'yuv420p', w: 1920, h: 1080, range: 'tv', matrix: 'bt709', srgb: false, tone: 'none' });
-  /* nothing said: a browser takes 720 lines and more for BT.709, fewer for BT.601 */
+  /* nothing said: a browser takes 720 lines and more for BT.709, fewer for BT.601; a Mac's, as the decoder it gives
+     the file to: an H.264 between SD and HD on the chip for BT.709, an AV1 for BT.709 at any size */
   const unsaid = { ...STREAM, color_space: 'unknown', color_transfer: 'unknown', color_primaries: 'unknown', color_range: 'unknown' };
-  assert.equal(footageOf(unsaid)?.matrix, 'bt709');
-  assert.equal(footageOf({ ...unsaid, width: 640, height: 480 })?.matrix, 'bt601');
+  for (const platform of ['darwin', 'linux']) {
+    assert.equal(footageOf(unsaid, platform)?.matrix, 'bt709', platform);
+    assert.equal(footageOf({ ...unsaid, width: 640, height: 480 }, platform)?.matrix, 'bt601', platform);
+  }
+  assert.equal(footageOf({ ...unsaid, width: 854, height: 480 }, 'darwin')?.matrix, 'bt709');
+  assert.equal(footageOf({ ...unsaid, width: 854, height: 480 }, 'linux')?.matrix, 'bt601');
+  assert.equal(footageOf({ ...unsaid, width: 854, height: 480, codec_name: 'hevc' }, 'darwin')?.matrix, 'bt601');
+  assert.equal(footageOf({ ...unsaid, width: 640, height: 360, codec_name: 'av1' }, 'darwin')?.matrix, 'bt709');
+  assert.equal(footageOf({ ...unsaid, width: 854, height: 480, color_transfer: 'bt709' }, 'darwin')?.matrix, 'bt601', 'some said: by its height, as before');
   assert.equal(footageOf({ ...STREAM, color_space: 'bt470bg' })?.matrix, 'bt601');
   /* a screen recording: sRGB's transfer; a phone's full range */
   assert.equal(footageOf({ ...STREAM, color_transfer: 'iec61966-2-1' })?.srgb, true);

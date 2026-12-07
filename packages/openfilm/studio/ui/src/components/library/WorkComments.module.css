@@ -12,6 +12,12 @@
 .count { margin: 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 28px; font-variant-numeric: tabular-nums; }
 .sort { display: inline-flex; align-items: center; gap: 8px; height: 36px; margin: 0 -10px; padding: 0 10px; border-radius: 18px; color: var(--text); font-size: 14px; font-weight: 500; transition: background .12s ease; }
 .sort:hover, .sort[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+/* its comments put in the reader's language (some are in another): a quiet pill at the right; translated, said so with the way back */
+.translateAll { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-left: auto; padding: 0 12px; border-radius: 16px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-muted); font-size: 13px; font-weight: 500; }
+button.translateAll:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+span.translateAll { padding: 0; background: none; color: var(--accent); }
+.translateAll button { margin-left: 4px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+.translateAll button:hover { color: var(--text); }
 
 /* ---- the box: the person's picture and one line, until pressed; then library/CommentBox in YouTube's form */
 .add { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; margin-bottom: 32px; text-align: left; }

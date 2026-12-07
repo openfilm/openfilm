@@ -86,7 +86,7 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     const selection = dialog.getByRole('button', { name: 'Timeline selection', exact: true });
     const submit = dialog.getByRole('button', { name: 'Export', exact: true });
-    await dialog.getByText('00:00:01:00 – 00:00:03:00', { exact: true }).waitFor();
+    await dialog.getByText('0:01 – 0:03', { exact: true }).waitFor();
     assert.equal(await selection.getAttribute('aria-pressed'), 'true');
     assert.equal(await dialog.getByRole('button', { name: /^Video file/ }).getAttribute('aria-pressed'), 'true');
     await dialog.getByRole('button', { name: /^Images\b/ }).click();

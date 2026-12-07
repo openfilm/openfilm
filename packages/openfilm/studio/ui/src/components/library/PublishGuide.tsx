@@ -7,7 +7,8 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, BookOpen, Blocks, Boxes, Clapperboard, Newspaper, Scale, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BookOpen, Scale, X } from 'lucide-react';
+import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { useT } from '@/i18n';
 import { askPublishKind, type PublishKind } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -16,9 +17,9 @@ import styles from './PublishGuide.module.css';
 export type GuideKind = 'film' | 'plugin' | 'skill' | 'assets' | 'article';
 /** A page of the guide: a kind's, or the Community's rules. */
 export type GuidePage = GuideKind | 'rules';
-/* in the order the Community lists them everywhere, articles last */
-export const GUIDE_KINDS: readonly GuideKind[] = ['film', 'plugin', 'skill', 'assets', 'article'];
-const MARK: Record<GuidePage, LucideIcon> = { film: Clapperboard, plugin: Blocks, skill: Sparkles, assets: Boxes, article: Newspaper, rules: Scale };
+/* in the order the Community lists them everywhere (River, 2026-12-05: 影片，文章，插件，技能，素材), each its mark there */
+export const GUIDE_KINDS: readonly GuideKind[] = ['film', 'article', 'plugin', 'skill', 'assets'];
+const MARK: Record<GuidePage, React.ComponentType<{ size?: number; strokeWidth?: number }>> = { film: FILM_ICON, article: ARTICLE_ICON, plugin: PLUGIN_ICON, skill: SKILL_ICON, assets: AssetsIcon, rules: Scale };
 /* each one's colour, its mark's on its card */
 const TINT: Record<GuidePage, string> = { film: '#f2b36b', plugin: '#9db7ff', skill: '#c9a7ff', assets: '#8fd6a8', article: '#7fd1d6', rules: '#c8c8cf' };
 /* what Publish opens for each (as the Community's Publish menu does) */

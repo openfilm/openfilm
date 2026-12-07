@@ -22,7 +22,7 @@ const WORDS = [
   { token: 'Four', startSec: 1.5, endSec: 1.8 }, { token: 'five', startSec: 1.8, endSec: 2.1 }, { token: 'six.', startSec: 2.1, endSec: 2.5 },
 ];
 const noProbe = { duration: async () => undefined };
-/** The transcript `openfilm get tts` writes for TEXT: its lines, timed word by word. */
+/** The transcript `openfilm media get tts` writes for TEXT: its lines, timed word by word. */
 const VTT = vttOf(spokenLines(TEXT, WORDS, 3000));
 
 /** A project folder: film.html from `tracks`, and `files` (path → text). */

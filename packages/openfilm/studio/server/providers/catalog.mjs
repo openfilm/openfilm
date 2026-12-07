@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The models a person picks from: one entry per model, whoever runs it, with the ways it can be run (Settings → Services,
- * the model tag on every place that makes media, and `openfilm get` alike).
+ * the model tag on every place that makes media, and `openfilm media get` alike).
  *
  * A model is named by its key, `<maker>/<its id at the maker>`: `elevenlabs/eleven_v4`, `fal/fal-ai/flux-2-pro`,
  * `local/whisper-small`. OpenFilm's service names the models it runs the same way (`openrouter/bytedance/seedance-2.0`),
@@ -111,8 +111,7 @@ export function wayOf(entry, via = null) {
 }
 
 /**
- * What a kind of media is made with now (see the top). `{ off: true }`: the person turned generating it off (music and
- * sound effects). null: nothing can make it.
+ * What a kind of media is made with now (see the top). `{ off: true }`: the person turned it off (None, any kind). null: nothing can make it.
  * @param {readonly Provider[]} providers @param {ProviderSettings} settings @param {string} verb
  * @param {CatalogModel[]} [catalog] the kind's catalog, when the caller has it
  * @returns {Choice | { off: true } | null}

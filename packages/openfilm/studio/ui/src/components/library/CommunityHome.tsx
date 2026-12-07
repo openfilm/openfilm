@@ -1,14 +1,16 @@
 /** The Community home, tutorials and creator profiles. */
 import * as React from 'react';
-import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Newspaper, Paintbrush, Pause, Play, Plus, Puzzle, Shapes, Sparkles, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, Play, Plus, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
-import { postsFeatured, useArticles, usePins, type CommunityTutorial } from '@/lib/community-tutorials';
+import { articleEntry, postsFeatured, postsForHome, useArticles, usePins, type CommunityTutorial } from '@/lib/community-tutorials';
+import { homeFirst, orderedHomeSections } from '@/lib/community-featured';
 import { ArticlePage } from './ArticlePage';
 import { ShareButton } from '../ShareButton';
-import { ArticleCard, ArticleRow, ArticlesPage } from './ArticlesPage';
+import { ArticleCard, ArticlesPage, ArticleTile, PostColumn } from './ArticlesPage';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
@@ -24,11 +26,13 @@ import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
 import { SidePageMenuButton, useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { Shelf, ShelfCards } from './CommunityShelf';
+import { Shelf, ShelfCards, ShelfSkeleton, SHELF_MOST } from './CommunityShelf';
 import { MakerPicture, WorkCount } from './WorkPage';
 import { BenchmarkPanel } from './ModelBenchmark';
 import { ReportButton, ReportDialog } from './ReportDialog';
 import { FilmCard as CommunityFilmCard } from './FilmCard';
+import { CollectionGrid } from './FilmCollections';
+import { useCollections } from '@/lib/film-collections';
 import type { FilmExample } from '@/lib/film-pages';
 import styles from './CommunityHome.module.css';
 
@@ -73,10 +77,16 @@ const HERO_COPY = [
   { slide: 'guides', title: 'communityHome.heroGuidesTitle', text: 'communityHome.heroGuidesText' },
 ] as const;
 
+/* whether the banner was drawn before in this run: drawn again (back from a page), it is there at once, not faded in */
+let heroDrawn = false;
+
 /** The home banner: a slide turns once it has played its time, the progress ring drawing that time (lib/slide-clock). */
 function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
   const t = useT();
   const [at, setAt] = React.useState(0);
+  /* back on the home: its first slide as it was left, with no fade (River, 2026-12-05: going back greyed it a moment) */
+  const [still, setStill] = React.useState(() => heroDrawn);
+  React.useEffect(() => { heroDrawn = true; }, []);
   const [paused, setPaused] = React.useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [hidden, setHidden] = React.useState(() => document.hidden);
   React.useEffect(() => {
@@ -93,7 +103,7 @@ function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
   const guides = postsFeatured(articles ?? [], social.counts, pins, 3);
   const slides: readonly ('discover' | 'film' | 'guides')[] = ['discover', ...(film ? ['film' as const] : []), ...(guides.length ? ['guides' as const] : [])];
   const slide = slides[at % slides.length]!;
-  const step = (by: number) => setAt(i => (i + by + slides.length) % slides.length);
+  const step = (by: number) => { setStill(false); setAt(i => (i + by + slides.length) % slides.length); };
   /* the slide turns once it has played its time (lib/slide-clock), the ring drawing that time: each slide shown starts a
      clock of its own, which stands while the banner is paused or the window put away */
   const clock = React.useRef(slideClock());
@@ -112,7 +122,7 @@ function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
     </button>
   );
   return (
-    <section className={styles.hero} aria-label={t('communityHome.heroEyebrow')} data-community-hero={slide}>
+    <section className={styles.hero} aria-label={t('communityHome.heroEyebrow')} data-community-hero={slide} data-still={still || undefined}>
       <div className={styles.heroText}>
         <div className={styles.heroCopies} aria-live={paused ? 'polite' : 'off'}>
           {HERO_COPY.map(copy => (
@@ -207,59 +217,82 @@ function PublishBand({ onPublish }: { onPublish: () => void }) {
   );
 }
 
-export function CommunityHome({ status, heroTiles, films, plugins, skills, assets, makers }: {
+export function CommunityHome({ status, waiting = false, heroTiles, films, plugins, skills, assets, makers, homeOrder, homePosts }: {
   status: React.ReactNode; heroTiles: readonly HeroTile[]; films: readonly React.ReactNode[];
+  /** what orders the shelves is still read (the first time ever, a moment at most): their places, not cards that would move */
+  waiting?: boolean;
   plugins: readonly React.ReactNode[]; skills: readonly React.ReactNode[];
   /** packs, as every place lists them (library/CommunityAssets PackCard) */
   assets: readonly React.ReactNode[];
   makers: ReadonlyArray<{ name: string; count: number }>;
+  homeOrder?: readonly string[] | undefined;
+  homePosts?: readonly string[] | undefined;
 }) {
   const t = useT();
   const lead = useSidePageLead();
+  if (waiting) {
+    return (
+      <div className={styles.page} data-community-scroll="" data-community-home="">
+        {/* the banner's place kept, so nothing moves down as it comes (River, 2026-12-05: on each start the page jumped) */}
+        <div className={styles.column}><Hero tiles={[]} />{lead}{status}<ShelfSkeleton /></div>
+      </div>
+    );
+  }
+  const sections: Record<string, React.ReactNode> = {
+    hero: <Hero tiles={heroTiles} />,
+    films: <Shelf title={t('communityHome.films')} all={() => showPluginsLine('examples')}>
+      <ShelfCards grid={styles.gridFilms} cards={films} scroll />
+    </Shelf>,
+    posts: <HomeArticles order={homePosts} />,
+    plugins: <Shelf title={t('assetDrawer.tab_plugins')} all={() => showPluginsLine('plugins')}>
+      <ShelfCards grid={styles.gridRows} cards={plugins} scroll />
+    </Shelf>,
+    skills: <Shelf title={t('assetDrawer.tab_skills')} all={() => showPluginsLine('skills')}>
+      <ShelfCards grid={styles.gridRows} cards={skills} scroll />
+    </Shelf>,
+    assets: <Shelf title={t('communityHome.assets')} all={() => showPluginsLine('assets')}>
+      <ShelfCards grid={styles.gridFilms} cards={assets} scroll />
+    </Shelf>,
+    creators: <Shelf title={t('communityHome.creators')} all={() => showPluginsLine('creators')}>
+      <ShelfCards grid={styles.gridCreators} cards={makers.slice(0, SHELF_MOST).map(m => <FeaturedCreatorCard key={m.name} {...m} />)} scroll />
+    </Shelf>,
+    benchmark: <BenchmarkPanel top={6} onAll={() => showPluginsLine('benchmark')} />,
+  };
+  const order = orderedHomeSections(Object.keys(sections), homeOrder);
+  const heroFirst = order[0] === 'hero';
   return (
     <div className={styles.page} data-community-scroll="" data-community-home="">
       <div className={styles.column}>
-        <Hero tiles={heroTiles} />
+        {heroFirst ? sections.hero : null}
         {lead}
         {status}
-        <HomeArticles />
-        <Shelf title={t('communityHome.films')} all={() => showPluginsLine('examples')}>
-          <ShelfCards grid={styles.gridFilms} cards={films} />
-        </Shelf>
-        <Shelf title={t('assetDrawer.tab_plugins')} all={() => showPluginsLine('plugins')}>
-          <ShelfCards grid={styles.gridRows} cards={plugins} />
-        </Shelf>
-        <Shelf title={t('assetDrawer.tab_skills')} all={() => showPluginsLine('skills')}>
-          <ShelfCards grid={styles.gridRows} cards={skills} />
-        </Shelf>
-        <Shelf title={t('communityHome.assets')} all={() => showPluginsLine('assets')}>
-          <ShelfCards grid={styles.gridFilms} cards={assets} />
-        </Shelf>
-        <Shelf title={t('communityHome.creators')} all={() => showPluginsLine('creators')}>
-          <ShelfCards grid={styles.gridCreators} cards={makers.slice(0, 6).map(m => <FeaturedCreatorCard key={m.name} {...m} />)} />
-        </Shelf>
-        <BenchmarkPanel top={6} onAll={() => showPluginsLine('benchmark')} />
+        {order.slice(heroFirst ? 1 : 0).map((id) => <React.Fragment key={id}>{sections[id]}</React.Fragment>)}
         <PublishBand onPublish={() => showPluginsLine('publish')} />
       </div>
     </div>
   );
 }
 
+/* how many posts the first page's row holds: four across, as the films, the rest past its edge */
+const HOME_POSTS = 8;
+
 /**
- * The home's first row, featured posts, four across (library/ArticlesPage's cards): the pinned, else the posts with a
- * picture people took to most (lib/community-tutorials postsFeatured), as the Posts page's highlights. Never whoever
- * posted last; with none to feature, no row.
+ * The home's featured posts, each one card with its cover over it, as Medium's and Substack's article cards (library/ArticlesPage
+ * ArticleTile), in a row that scrolls sideways as the shelves do: the pinned first, in the order they were pinned (as the
+ * Posts page's strip), then the posts with a picture people took to most (lib/community-tutorials postsForHome). Never
+ * whoever posted last; with none to show, no row.
  */
-function HomeArticles() {
+function HomeArticles({ order }: { order?: readonly string[] | undefined }) {
   const t = useT();
   const social = useSocial();
   const pins = usePins();
   const { articles } = useArticles();
-  const shown = postsFeatured(articles ?? [], social.counts, pins, 4);
+  const list = articles ?? [];
+  const shown = homeFirst(postsForHome(list, social.counts, pins, HOME_POSTS), articleEntry, order, list).slice(0, HOME_POSTS);
   if (!shown.length) return null;
   return (
     <Shelf title={t('communityHome.featuredPosts')} all={() => showPluginsLine('tutorials')}>
-      <div className={styles.gridTutorialsRow}>{shown.map((a) => <ArticleCard key={`${a.owner}/${a.name}`} article={a} />)}</div>
+      <ShelfCards grid={styles.gridPosts} cards={shown.map((a) => <ArticleTile key={`${a.owner}/${a.name}`} article={a} />)} scroll />
     </Shelf>
   );
 }
@@ -306,7 +339,7 @@ export interface CreatorResource {
   entry?: string | null;
   /** a plugin's or a skill's mark, its row's (they are rows, as Figma lists plugins), and what it does in a line */
   icon?: React.ReactNode;
-  /** an article: drawn as its row (library/ArticlesPage ArticleRow) */
+  /** a post: drawn as its card in All (library/ArticlesPage ArticleTile), as the timeline shows it in its tab */
   article?: CommunityTutorial;
   /** a film: drawn as every place lists one (library/FilmCard) */
   film?: FilmExample;
@@ -387,7 +420,8 @@ export function VerifiedTick({ size = 16, className }: { size?: number; classNam
 }
 
 /* each sort's mark, at its card's foot (Figma's cards say their kind so) */
-const KIND_MARK: Record<CreatorKind, LucideIcon> = { films: Clapperboard, articles: Newspaper, plugins: Puzzle, skills: Sparkles, assets: Shapes };
+/* as Publish and the Community's chips mark them (feature-kinds) */
+const KIND_MARK: Record<CreatorKind, React.ComponentType<{ size?: number; strokeWidth?: number }>> = { films: FILM_ICON, articles: ARTICLE_ICON, plugins: PLUGIN_ICON, skills: SKILL_ICON, assets: AssetsIcon };
 
 /** A work's numbers in a line, each its mark and count, its word when pointed at: likes, how many got it, comments. */
 function WorkStats({ resource }: { resource: CreatorResource }) {
@@ -495,7 +529,11 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const viewing = own ? view : 'home';
   const resources = viewing === 'saved' ? saved : viewing === 'liked' ? liked : given;
   const kinds = CREATOR_KINDS.filter((k) => resources.some((r) => r.kind === k));
-  const [tab, setTab] = React.useState<CreatorKind | 'all'>('all');
+  /* their collections of their films (library/FilmCollections): a tab after their films, in their works' view */
+  const everyones = useCollections();
+  const collections = viewing === 'home' ? everyones.filter((c) => c.owner === name) : [];
+  const tabs: Array<CreatorKind | 'collections'> = kinds.flatMap((k) => (k === 'films' && collections.length ? [k, 'collections' as const] : [k]));
+  const [tab, setTab] = React.useState<CreatorKind | 'collections' | 'all'>('all');
   const [sort, setSort] = React.useState<'latest' | 'popular'>('latest');
   const [editing, setEditing] = React.useState<'profile' | 'background' | null>(null);
   const [about, setAbout] = React.useState(false);
@@ -514,7 +552,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const toast = useToast();
   const say = (text: string) => toast.show(text);
   const copy = async (text: string, done: string) => { try { await navigator.clipboard.writeText(text); say(done); } catch { /* not copied */ } };
-  const label = (k: CreatorKind) => t(`communityHome.creatorKind_${k}`);
+  const label = (k: CreatorKind | 'collections') => (k === 'collections' ? t('collection.many') : t(`communityHome.creatorKind_${k}`));
   const likesOf = (r: CreatorResource) => (r.entry ? social.counts[r.entry]?.likes ?? 0 : 0);
   const ordered = (list: CreatorResource[]) => (sort === 'popular' ? [...list].sort((a, b) => likesOf(b) + (b.users ?? 0) - (likesOf(a) + (a.users ?? 0))) : list);
   /* the likes their works got (whatever view is shown) */
@@ -533,14 +571,17 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const company = profile?.headline?.trim() ?? '';
   const background = backgroundOf(name, profile?.banner);
   /* the tab shown: one gone (its last work taken down) is All again */
-  const at: CreatorKind | 'all' = tab !== 'all' && kinds.includes(tab) ? tab : 'all';
+  const at: CreatorKind | 'collections' | 'all' = tab !== 'all' && tabs.includes(tab) ? tab : 'all';
   const shown = ordered(at === 'all' ? resources : resources.filter((r) => r.kind === at));
-  /* a sort's works in its own cards: plugins and skills rows, films and assets pictures */
-  const works = (list: CreatorResource[], k: CreatorKind) => (k === 'articles'
-    ? <div className={styles.articleRows} data-creator-grid={k}>{list.map((r) => (r.article ? <ArticleRow key={r.key} article={r.article} /> : null))}</div>
+  /* a sort's works in its own cards: plugins and skills rows, films and assets pictures; posts in All as the home's post
+     cards, in their own tab one under another as the timeline shows them (River, 2026-12-05: "个人主页的帖子样式不对") */
+  const works = (list: CreatorResource[], k: CreatorKind, all = false) => (k === 'articles'
+    ? all
+      ? <div className={styles.creatorPosts} data-creator-grid={k}>{list.map((r) => (r.article ? <ArticleTile key={r.key} article={r.article} /> : null))}</div>
+      : <div data-creator-grid={k}><PostColumn articles={list.flatMap((r) => (r.article ? [r.article] : []))} say={say} /></div>
     : k === 'plugins' || k === 'skills'
     ? <div className={styles.rows} data-creator-grid={k}>{list.map((r) => <RowCard key={r.key} resource={r} />)}</div>
-    : <div className={styles.resources} data-creator-grid={k}>{list.map((r) => (r.film ? <CommunityFilmCard key={r.key} film={r.film} /> : <VisualCard key={r.key} resource={r} />))}</div>);
+    : <div className={styles.resources} data-creator-grid={k}>{list.map((r) => (r.film ? <CommunityFilmCard key={r.key} film={r.film} own /> : <VisualCard key={r.key} resource={r} />))}</div>);
   const more = (
     <button type="button" className={styles.makerMore} aria-label={t('communityHome.more')} title={t('communityHome.more')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-creator-more
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.right, y: r.bottom + 6 }); }}>
@@ -632,12 +673,12 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
             <div role="tablist" aria-label={shownName} className={styles.profileTabList}>
               <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span data-label={t('communityHome.profileAll')}><b>{t('communityHome.profileAll')}</b></span></button>
               {/* its kinds, each a tab, even one alone (a maker with packs alone has 全部 and 素材) */}
-              {kinds.length ? kinds.map((k) => (
+              {tabs.length ? tabs.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span data-label={label(k)}><b>{label(k)}</b></span></button>
               )) : null}
             </div>
             {/* how many the tab shown has, beside the order */}
-            {shown.length ? <span className={styles.profileCount} data-creator-count={shown.length}>{(shown.length === 1 ? t('communityHome.searchWorksOne') : t('communityHome.searchWorks').replace('{n}', compact(shown.length, language)))}</span> : <span className={styles.profileCount} aria-hidden />}
+            {shown.length && at !== 'collections' ? <span className={styles.profileCount} data-creator-count={shown.length}>{(shown.length === 1 ? t('communityHome.searchWorksOne') : t('communityHome.searchWorks').replace('{n}', compact(shown.length, language)))}</span> : <span className={styles.profileCount} aria-hidden />}
             {/* the order: the Projects page's sort button (its mark, its menu the choices), left of the views */}
             {resources.length > 1 ? (
               <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
@@ -666,7 +707,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
                 <p>{t('works.firstNote')}</p>
                 <div className={styles.profileEmptyKinds}>
                   {/* a film's notes need a film of theirs the Community lists: not among the first things */}
-                  {([['pack', Boxes], ['film', Clapperboard], ['code', Puzzle]] as const).map(([k, Icon]) => (
+                  {([['film', FILM_ICON], ['code', PLUGIN_ICON], ['pack', AssetsIcon]] as const).map(([k, Icon]) => (
                     <button key={k} type="button" onClick={() => askPublishKind(k)} data-publish-choice={k}><Icon size={18} aria-hidden /><b>{t(`works.choose_${k}`)}</b><span>{t(`works.choose_${k}Note`)}</span></button>
                   ))}
                 </div>
@@ -680,16 +721,24 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
           ) : (
             /* All: each sort its own section, in the tabs' order, its first few in its own cards (Figma's Community home);
                a sort's tab, all of it */
-            at === 'all' && kinds.length > 1 ? kinds.map((k) => {
+            at === 'all' && tabs.length > 1 ? tabs.map((k) => {
+              if (k === 'collections') {
+                return (
+                  <section key={k} className={styles.kindSection} data-creator-section={k}>
+                    <h2><button type="button" onClick={() => setTab(k)}>{label(k)}<ChevronRight size={16} aria-hidden /></button></h2>
+                    <CollectionGrid collections={collections.slice(0, 4)} own className={styles.resources} />
+                  </section>
+                );
+              }
               const list = ordered(resources.filter((r) => r.kind === k));
               const rows = k === 'plugins' || k === 'skills';
               return (
                 <section key={k} className={styles.kindSection} data-creator-section={k}>
                   <h2><button type="button" onClick={() => setTab(k)}>{label(k)}<ChevronRight size={16} aria-hidden /></button></h2>
-                  {works(list.slice(0, k === 'articles' ? 3 : rows ? 6 : 8), k)}
+                  {works(list.slice(0, k === 'articles' ? 3 : rows ? 6 : 8), k, true)}
                 </section>
               );
-            }) : works(shown, at === 'all' ? kinds[0]! : at)
+            }) : at === 'collections' ? <CollectionGrid collections={collections} own className={styles.resources} /> : works(shown, at === 'all' ? kinds[0]! : at)
           )}
         </div>
       </div>

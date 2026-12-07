@@ -7,7 +7,8 @@
  * Rules: a project is in one tab at most; a tab is always a project's (a project is picked first, in the projects
  * window, and its tab opens); with none open, the window shows the projects; a tab closed can be opened again, last
  * closed first. A project gone (deleted, its folder gone) takes its tabs with it at once, all of them together, and
- * none of them can be opened again (`closeProjects`). A project is gone when Studio says so (`projectGone`).
+ * none of them can be opened again (`closeProjects`); the one in front among them, the window shows the projects, not
+ * another project. A project is gone when Studio says so (`projectGone`).
  */
 import { randomUUID } from 'node:crypto';
 
@@ -103,25 +104,21 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       return api.get(active ?? '');
     },
     /**
-     * Projects gone: their tabs close together, without being kept to open again (nor any closed before), and the
-     * front goes to the nearest tab that stays (right, else left); `toProjects` (deleted from the projects page): to
-     * none, so the projects stay in front (#570). → { closed: the tabs closed, front: the tab in front now (null: none) }
-     * @param {Iterable<string>} projectIds @param {{ toProjects?: boolean }} [opts]
+     * Projects gone: their tabs close together, without being kept to open again (nor any closed before). The one in
+     * front among them, none is in front after (the window shows the projects): the person was at that project, most
+     * often deleting it from its projects page, and another project's page, its chat, brought forward in its place was
+     * none of their doing (River, 2026-12-06: after a delete the window jumped to a chat, which felt strange). Not a tab closed by the
+     * person (`close`), whose neighbour comes forward. → { closed: the tabs closed, front: the tab in front now (null:
+     * none) }
+     * @param {Iterable<string>} projectIds
      */
-    closeProjects(projectIds, { toProjects = false } = {}) {
+    closeProjects(projectIds) {
       const gone = new Set(projectIds);
       for (let i = closed.length - 1; i >= 0; i--) if (gone.has(closed[i].projectId)) closed.splice(i, 1);
-      const order = tabs.map((t) => t.id);
       const leaving = new Set(tabs.filter((t) => gone.has(t.projectId)).map((t) => t.id));
       if (!leaving.size) return { closed: [], front: api.get(active ?? '') };
       tabs = tabs.filter((t) => !leaving.has(t.id));
-      if (!tabs.length || toProjects && active && leaving.has(active)) active = null;
-      else if (active && leaving.has(active)) {
-        const at = order.indexOf(active);
-        const next = order.slice(at + 1).find((id) => !leaving.has(id)) ?? order.slice(0, at).reverse().find((id) => !leaving.has(id));
-        active = null;
-        if (next) api.activate(next);
-      }
+      if (active && leaving.has(active)) active = null;
       return { closed: [...leaving], front: api.get(active ?? '') };
     },
     /** The tab closed last, open again where it was (its project in front if it is open already). → the tab, or null */

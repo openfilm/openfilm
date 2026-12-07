@@ -1,21 +1,21 @@
 /**
- * A clip's Volume in the inspector, with its keyframes as the Transform's are (KeyframesSection): a stopwatch and,
- * once its volume changes over its time, the navigator (before, here, after). The number is the volume heard where
- * the playhead is (lib/clip-volume: its points' level times its `volume`), following it as it plays.
+ * A clip's Sound section in the inspector, its Volume with its keyframes as the Transform's are (KeyframesSection):
+ * ‹ ◇ › at the end of its row, and on the section's head. The number is the volume heard where the playhead is
+ * (lib/clip-volume: its points' level times its `volume`), following it as it plays.
  *
- * The stopwatch off, Volume is the clip's own, for all of it; clicked, the first point at the playhead at the volume it
- * has, and from then on a volume changed sets a point there (or changes the one there). Clicked off, every point goes
- * and the volume heard at the playhead stays, as its own. The playhead off the clip: the points are shown, not set.
+ * Before it changes, Volume is the clip's own, for all of it; ◇ sets the first point at the playhead at the volume it
+ * has, and from then on a volume changed sets a point there (or changes the one there). ◆ (on a point) takes it away
+ * (the last: its volume stays, as the clip's own). The playhead off the clip: the points are shown, not set.
  */
 import * as React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
 import type { TimelineBlock } from '@openfilm/film/page';
 import { clipKeys, keyLevelAt, volumeKeysEdits, volumeOf, volumeText, withKeyAt, withoutKey, type VolumeKeys } from '../lib/clip-volume';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { dbToVolume, volumeToDb } from '../lib/loudness';
 import { useSteppedPlaybackTime, type PlaybackClock } from './LiveTime';
-import { Stopwatch } from './KeyframesSection';
+import { KeyNav } from './KeyframesSection';
+import { Section } from './inspector-fields';
 
 type T = ReturnType<typeof useT>;
 /** A change of a number as the inspector's fields give it: from what it was (dB here) to what it is now. */
@@ -45,7 +45,7 @@ export interface VolumeKeysFieldProps {
   commit: (edits: ClipEdit[]) => void;
 }
 
-export function VolumeKeysField({ t, block, keys, playhead, fps, field, plain, commit }: VolumeKeysFieldProps) {
+export function VolumeKeysSection({ t, title, block, keys, playhead, fps, field, plain, commit, children }: VolumeKeysFieldProps & { title: string; children?: React.ReactNode }) {
   const paused = React.useSyncExternalStore(playhead.store.subscribe, playhead.store.get, playhead.store.get);
   const shown = React.useMemo(() => clipKeys(keys, block), [keys, block]);
   const frame = 1000 / (fps > 0 ? fps : 30);
@@ -66,7 +66,7 @@ export function VolumeKeysField({ t, block, keys, playhead, fps, field, plain, c
     const s = at(now);
     return `${s.on}:${s.here?.i ?? ''}:${s.prev?.i ?? ''}:${s.next?.i ?? ''}:${volumeText(s.heard)}`;
   });
-  const { on, local, here, prev, next, heard } = at(ms);
+  const { on, local, here, heard } = at(ms);
   const per = volume > 0 ? volume : 1;
   const write = (to: VolumeKeys | null, kept?: number) => commit(volumeKeysEdits(block, keys, to, kept));
 
@@ -90,39 +90,21 @@ export function VolumeKeysField({ t, block, keys, playhead, fps, field, plain, c
     write(withKeyAt(keys, block, local, keyLevelAt(shown, local), frame));
   };
 
-  return (
-    <div className="flex flex-col gap-1" data-volume-keys-field={shown.length}>
-      {field(keyed ? heard : volume, onField)}
-      <div className="grid items-center gap-2" style={{ gridTemplateColumns: '64px minmax(0,1fr)' }}>
-        <span aria-hidden />
-        <span className="flex items-center gap-0.5">
-          <Stopwatch on={keyed} label={t(keyed ? 'plugin.cut.inspector.volumeKeysOff' : 'plugin.cut.inspector.volumeKeysOn')} disabled={!keyed && !on} onClick={stopwatch} />
-          {keyed ? (
-            <>
-              <NavButton label={t('plugin.cut.inspector.keyPrev')} disabled={!prev} onClick={() => prev && playhead.onSeek(block.startMs + prev.ms)}><ChevronLeft size={11} /></NavButton>
-              <NavButton label={t(here ? 'plugin.cut.inspector.keyRemove' : 'plugin.cut.inspector.keyAdd')} disabled={!on} onClick={toggleHere}>
-                <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
-                  <path d="M6 1 11 6 6 11 1 6Z" fill={here ? 'var(--tl-accent)' : 'none'} stroke={here ? 'var(--tl-accent)' : 'currentColor'} strokeWidth="1.4" strokeLinejoin="round" />
-                </svg>
-              </NavButton>
-              <NavButton label={t('plugin.cut.inspector.keyNext')} disabled={!next} onClick={() => next && playhead.onSeek(block.startMs + next.ms)}><ChevronRight size={11} /></NavButton>
-            </>
-          ) : null}
-          <span className={`ml-1 truncate text-[10.5px] ${keyed ? 'text-[var(--text-muted)]' : 'text-[var(--text-faint)]'}`}>
-            {keyed ? t('plugin.cut.inspector.volumeKeysCount').replace('{n}', String(shown.length)) : t('plugin.cut.inspector.volumeKeys')}
-          </span>
-        </span>
-      </div>
-      {keyed && !on ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.keyOutside')}</p> : null}
-    </div>
+  /* ‹ ◇ ›: the same at the end of Volume's row and on the section's head (its one property) */
+  const nav = (
+    <KeyNav t={t} keys={shown.map((k) => ({ t: k.ms / 1000, v: k.level }))} on={on} at={local / 1000} frame={frame / 1000}
+      onDiamond={() => (keyed ? toggleHere() : stopwatch())} onSeek={(s) => playhead.onSeek(block.startMs + s * 1000)} />
   );
-}
-
-function NavButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
-      className="grid h-[18px] w-[15px] place-items-center rounded-[3px] text-[var(--text-muted)] hover:bg-[var(--fill-tsp)] hover:text-[var(--text)] disabled:opacity-35">
+    <Section id="sound" title={title} aside={nav}>
+      <div className="flex flex-col gap-1" data-volume-keys-field={shown.length}>
+        <div className="flex items-start gap-0.5" data-key-row="volume">
+          <div className="min-w-0 flex-1">{field(keyed ? heard : volume, onField)}</div>
+          <span className="flex h-6 items-center">{nav}</span>
+        </div>
+        {keyed && !on ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.keyOutside')}</p> : null}
+      </div>
       {children}
-    </button>
+    </Section>
   );
 }

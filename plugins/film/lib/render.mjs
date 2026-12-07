@@ -8,20 +8,26 @@ import { clipKind, FILM_FILE } from './film-doc.mjs';
 import { acquireNvencSlot, alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
 import { memoryError } from 'openfilm/kernel/browser-memory';
 import { encoderWait } from './encoder-wait.mjs';
-import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
+import { drawingOf, FilmPage, launch, SOFTWARE_GL } from './host.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
-import { browserCopies, gradedCopies, gradeKey, gradeRange, partialCopy, sweepSeek } from 'openfilm/kernel/seekable';
+import { asIsCopies, browserCopies, gradedCopies, gradeKey, gradeRange, partialCopy, playedAsIs, sweepSeek } from 'openfilm/kernel/seekable';
 import { filmGrades, filmVideoParts, filmVideos } from './film-videos.mjs';
 import { ffmpeg, filmSound, fmt, hash, kill, locate, mix, open, outDir, parseTarget, shown, UsageError, write } from './shared.mjs';
 import { burned } from './burn.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
-import { alike, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
-import { compose, composeFilm, composeFrames, composePlan } from './compose.mjs';
+import { alike, asShown, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
+import { compose, composeFilm, composeFrames, composePlan, pictureKeys } from './compose.mjs';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
+/**
+ * A render's format that keeps the frames as the browser drew them: its PNGs, one a frame, stored as they come
+ * (nothing decoded or encoded while the browsers draw), for a host that finishes them in one pass of its own (an
+ * editing project's pages, exports.mjs). One sample a frame, drawn with alpha (or `fine`).
+ */
+export const AS_DRAWN = Object.freeze({ video: ['-c:v', 'copy'], pix: 'copy', copy: true });
 const TAG_709 = ['-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
 
 /** Output formats: picture codec, pixel format, sound codec. Transparency needs .webm or .mov. */
@@ -93,7 +99,7 @@ export async function render(args, opts = {}) {
   const { film: target, at, range } = parseTarget(args);
   if (range && opts.ranges) throw new UsageError('choose a range or ranges, not both');
   if (opts.loudness != null && !isLoudness(opts.loudness)) throw new UsageError(`--loudness is a target from ${LOUDNESS_RANGE[0]} to ${LOUDNESS_RANGE[1]} LUFS, e.g. --loudness=-14 for online video`);
-  if (at != null) throw new UsageError(`render takes a range (for example ${at}-${at + 2}), not one time; for one frame use openfilm look ${at}`);
+  if (at != null) throw new UsageError(`it takes a range (for example ${at}-${at + 2}), not one time; for one frame use openfilm film look ${at}`);
   /* --subtitles: a project's subtitles from before caption tracks (its voices' transcripts in the style Studio kept),
      the project's film drawn around by a page that burns them in (the export's own, burn.mjs),
      rendered in its place, from the project's folder, named as the film's own render is. Studio burns only the
@@ -124,21 +130,37 @@ export async function render(args, opts = {}) {
   let copies = new Map();
   /** @type {Map<string, string>} the graded copies of the film's videos graded by LUTs, by their keys (seekable.mjs) */
   let graded = new Map();
+  /** @type {Map<string, string>} the copies the frames drawn here are given of footage, or of its copy, to show it as
+   * it is (seekable.mjs asIsCopies), by what they replace. Made once the footage is looked at: the film's page is given
+   * the files themselves until then */
+  let asIs = new Map();
+  /** @type {Set<string>} the files a page other than the film was given lifted, while the film's clips of them are
+   * shown as they are from a copy of their parts: said once each */
+  const liftedInPages = new Set();
   /** the film's page, as a request's referer names it (its path in the folder): set once the film is known */
   let filmPath = /** @type {string | null} */ (null);
   const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
     if (clipKind(file) === 'video') videos.add(file);
     if (!used.has(file)) used.set(file, signature(file));
     if (source !== file && !used.has(source)) used.set(source, signature(source));
-    const copy = copies.get(file);
-    /* a copy of the parts the film plays of a long video goes to the film alone: a page in it that plays the same
-       file may play another part, which the copy does not have (one that does not say who asked gets the file) */
-    if (copy && partialCopy(copy)) {
-      let asker = null;
-      try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
-      if (filmPath == null || asker !== filmPath) return graded.get(query?.get('of-grade') ?? '') ?? null;
+    const gradedCopy = graded.get(query?.get('of-grade') ?? '');
+    if (gradedCopy) return gradedCopy;
+    /* a copy of the parts the film plays of a long video (to seek in it, or to show it as it is) goes to the film
+       alone: a page in it that plays the same file may play another part, which the copy does not have (one that does
+       not say who asked gets the file) */
+    let asker = null;
+    try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
+    const byFilm = filmPath != null && asker === filmPath;
+    const given = (/** @type {string | undefined} */ c) => (c && partialCopy(c) && !byFilm ? undefined : c);
+    const copy = given(copies.get(file));
+    const asItIs = given(asIs.get(copy ?? file));
+    /* such a page given footage lifted that the film's clips show as they are (of a big file, only the parts they play
+       are copied for that): said once */
+    if (!asItIs && !byFilm && asIs.has(copies.get(file) ?? file) && !liftedInPages.has(file)) {
+      liftedInPages.add(file);
+      console.error(`openfilm film render: ${shown(file)}: a page in the film plays it with its middle tones lifted, as the browser shows it: only the parts the film's clips play of it are copied to be shown as they are`);
     }
-    return graded.get(query?.get('of-grade') ?? '') ?? copy ?? null;
+    return asItIs ?? copy ?? null;
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
@@ -207,7 +229,7 @@ export async function render(args, opts = {}) {
     try {
       graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, failed: ({ file, luts }) => {
         ungraded.push(file);
-        console.error(`openfilm render: ${shown(file)}: its copy graded by ${luts.map(shown).join(', ')} could not be made, so it is drawn as it is`);
+        console.error(`openfilm film render: ${shown(file)}: its copy graded by ${luts.map(shown).join(', ')} could not be made, so it is drawn as it is`);
       } });
     } catch (e) {
       await probe.close();
@@ -215,6 +237,9 @@ export async function render(args, opts = {}) {
       throw e;
     }
   }
+  /** @type {Map<string, import('./direct.mjs').Tone>} the files read straight as they are, which the frames drawn here
+   * show from their copies as they are (asShown), each with the tone it was told */
+  let straightAsIs = new Map();
   /* a film's footage that is its whole picture is read straight from its files, not drawn here (direct.mjs): which
      clips are plain footage is read from the film's page while it is open, and a frame of each file drawn both ways
      has to be the same picture. Not for a picture with alpha, frames mixed for motion blur, or a film in pieces */
@@ -251,6 +276,9 @@ export async function render(args, opts = {}) {
         film.captions.still = same;
         await closeCaptionPages();
       }
+      /* footage the frames drawn here show as it is (seekable.mjs asIsCopies): checked as the page plays the file
+         (above), read straight as it is */
+      straightAsIs = await asShown(film, playedAsIs);
       return film;
     })().catch(() => null)
     : null;
@@ -258,7 +286,7 @@ export async function render(args, opts = {}) {
 
   /* a page without a duration has no end: it is rendered by a range */
   const end = meta.duration ?? Infinity;
-  if (!range && !opts.ranges && meta.duration == null) { await probe.close(); await pool?.give(lent); throw new UsageError('this page has no duration, so it has no end: give a range to render, e.g. openfilm render 0-6'); }
+  if (!range && !opts.ranges && meta.duration == null) { await probe.close(); await pool?.give(lent); throw new UsageError('this page has no duration, so it has no end: give a range to render, e.g. openfilm film render 0-6'); }
   let selection = null;
   try { if (opts.ranges) selection = renderSelection(opts.ranges, fps, end); }
   catch (e) { await probe.close(); await pool?.give(lent); throw e; }
@@ -267,7 +295,7 @@ export async function render(args, opts = {}) {
   const f1 = Math.round(to * fps);
   const total = f1 - f0;
   if (total <= 0) { await probe.close(); await pool?.give(lent); throw new UsageError(`nothing to render between ${fmt(from)} and ${fmt(to)}${meta.duration != null ? `: the film is ${fmt(meta.duration)} long` : ''}`); }
-  if (range && range[1] > end) console.error(`openfilm render: ${fmt(range[0])}-${fmt(range[1])} runs past the film's end (${fmt(meta.duration)}): rendered to there`);
+  if (range && range[1] > end) console.error(`openfilm film render: ${fmt(range[0])}-${fmt(range[1])} runs past the film's end (${fmt(meta.duration)}): rendered to there`);
   const scale = opts.scale ?? (opts['4k'] ? 3840 / meta.width : 1);
   // A host that has proved static picture intervals (isolated caption cues) may reuse the captured PNG between
   // these source-frame boundaries. Encoding and the output clock still include every frame, including alpha reads.
@@ -276,6 +304,8 @@ export async function render(args, opts = {}) {
     await probe.close(); await pool?.give(lent); throw new UsageError('frameHolds requires an isolated, silent transparent render with frame-grid boundaries');
   }
   const frameHolds = opts.frameHolds == null ? null : new Set(opts.frameHolds);
+  /* `holdStill`: a frame whose picture its pages' documents say is the one before's is not drawn again (encode) */
+  const holdStill = !!opts.holdStill && !frameHolds && samples === 1;
   const alpha = !!opts.alpha;
   /* the whole film is the person's, beside film.html; a stretch rendered to check something stays in the tool's folder */
   const out = resolve(opts.out ?? (range
@@ -288,6 +318,10 @@ export async function render(args, opts = {}) {
   /* a host may encode the container its own way (Studio's export: another codec, a quality, a frame around the film),
      and gets exactly that; else the picture goes through the graphics chip when it can */
   const own = { ...container, ...opts.format };
+  /* frames as the browser drew them (AS_DRAWN): its PNGs, one each, kept as they come */
+  if (own.copy && (samples !== 1 || !(alpha || opts.fine) || opts.clear || opts.keepsChange)) {
+    await probe.close(); await pool?.give(lent); throw new UsageError('frames as drawn are one PNG a frame: one sample each, with alpha or fine, nothing to swap to');
+  }
   /* `clear` (with `alpha`): the format for a page that lets anything through. The page is drawn with `format` while
      every frame is opaque, each frame's alpha read as it is drawn; at the first pixel that shows through it is drawn
      again with `clear`, in the same tabs (an editing project's page: H.264 when it can, PNG with its alpha when not).
@@ -303,7 +337,7 @@ export async function render(args, opts = {}) {
   let onChip = !!chip;
   /* what each browser takes with its encoders, at this size: one that looks ahead (x264, x265) holds far more than the
      chip's, and a master on the chip may be swapped to one (see keepsChange) */
-  const each = workerMemory(size, !onChip || !!opts.keepsChange || /^lib(x26[45]|vpx|aom|svtav1)/.test(encoder));
+  const each = workerMemory(size, !own.copy && (!onChip || !!opts.keepsChange || /^lib(x26[45]|vpx|aom|svtav1)/.test(encoder)));
   /* the film in chunks (render-resume.mjs). A film with footage read straight is cut where that footage begins and
      ends being its whole picture, on whole seconds from its first frame as any chunk is: each stretch of it in chunks
      as long as they come (one ffmpeg reads them, one after another), each stretch drawn in chunks for the browsers
@@ -322,7 +356,9 @@ export async function render(args, opts = {}) {
         const key = gradeKey(file, luts, !!opts.fine, range);
         const copy = key ? graded.get(key) : null;
         return copy ? { file: copy, from: range?.from ?? 0 } : null;
-      } }).catch(() => null)
+      },
+      /* footage the frames drawn here show as it is (seekable.mjs asIsCopies): composed in those colors */
+      asIs: playedAsIs }).catch(() => null)
     : null;
   prepared(0.5);
   const inChunks = (/** @type {{ a: number, b: number }} */ run) => Array.from({ length: Math.ceil((run.b - run.a) / (CHUNK_SECONDS * second)) }, (_, i) => ({ a: run.a + i * CHUNK_SECONDS * second, b: Math.min(run.b, run.a + (i + 1) * CHUNK_SECONDS * second) }));
@@ -354,31 +390,51 @@ export async function render(args, opts = {}) {
      for a render of more than a moment those that seek slowly (seekable.mjs). A film's video clips load only when
      their time comes, so they are read from film.html (a page drawn around the project's film, as a burned-in
      subtitle export is, reads the project's); a page's own videos are the ones it asked for */
+  /* a video only ever graded plays its graded copy: it needs no other; a file whose every frame in this render is
+     read straight needs no copy: no browser plays it */
+  const read = composing?.film.layers ?? footage?.layers ?? [];
+  const drawnFiles = new Set(read.filter((l) => l.file && chunks.some((c) => !plans.has(c) && !composedPlans.has(c) && l.at < c.b / fps && l.end > c.a / fps)).map((l) => l.file));
+  const straightOnly = new Set(read.filter((l) => l.file && !drawnFiles.has(l.file)).map((l) => l.file));
+  /* a file played only graded needs no copy as it is, though the page may have opened it before its graded copy was
+     made (that copy is made first, above) */
+  const plain = new Set(film ? filmVideos(root, film, { ungraded: true, ...source }) : []);
+  const gradedOnly = new Set(grades.map((g) => g.file).filter((file) => !plain.has(file) && !ungraded.includes(file)));
+  const files = [...new Set([...[...videos].filter((file) => !gradedOnly.has(file)), ...plain, ...ungraded])].filter((file) => !straightOnly.has(file));
+  /* what the film plays of each file: a long one gets copies of those parts (seekable.mjs) */
+  const played = film ? filmVideoParts(root, film, source) : undefined;
   if (opts.seekable !== false) {
-    /* a video only ever graded plays its graded copy: it needs no other; a file whose every frame in this render is
-       read straight needs no copy: no browser plays it */
-    const read = composing?.film.layers ?? footage?.layers ?? [];
-    const drawn = new Set(read.filter((l) => l.file && chunks.some((c) => !plans.has(c) && !composedPlans.has(c) && l.at < c.b / fps && l.end > c.a / fps)).map((l) => l.file));
-    const straightOnly = new Set(read.filter((l) => l.file && !drawn.has(l.file)).map((l) => l.file));
-    /* a file played only graded needs no copy as it is, though the page may have opened it before its graded copy was
-       made (that copy is made first, above) */
-    const plain = new Set(film ? filmVideos(root, film, { ungraded: true, ...source }) : []);
-    const gradedOnly = new Set(grades.map((g) => g.file).filter((file) => !plain.has(file) && !ungraded.includes(file)));
-    const files = [...new Set([...[...videos].filter((file) => !gradedOnly.has(file)), ...plain, ...ungraded])].filter((file) => !straightOnly.has(file));
     /* one the browser does not decode then fails its first frame, by its clip (timeline.mjs): never drawn black */
     const failed = (/** @type {string} */ file) => {
       uncopied.push(file);
-      console.error(`openfilm render: ${shown(file)}: a copy this browser plays could not be made, so it is drawn as it is`);
+      console.error(`openfilm film render: ${shown(file)}: a copy this browser plays could not be made, so it is drawn as it is`);
     };
     try {
-      /* what the film plays of each file: a long one gets a copy of those parts (seekable.mjs) */
-      const played = film ? filmVideoParts(root, film, source) : undefined;
       copies = await browserCopies(browser, site.url, root, files, { signal: opts.signal, slow: total >= fps * 2, fine: !!opts.fine, failed, played });
     } catch (e) {
       await probe.close();
       await pool?.give(lent, { retire: true });
       throw e;
     }
+  }
+  /* on a Mac the browser lifts the middle tones of most footage: what it plays of each file is given as a copy it shows
+     as it is (seekable.mjs asIsCopies; of a long or big file, of the parts the film plays), as the footage is composed
+     and read straight (compose.mjs, asShown). One whose copy can't be made is shown as the browser shows it, wherever
+     it is: the film is one picture, however a frame of it is made */
+  /** @type {Map<string, string | undefined>} the files whose copy could not be made, and why when it is not ffmpeg's failing */
+  const unshown = new Map();
+  asIs = await asIsCopies(files, root, { copies, played, signal: opts.signal, failed: (file, why) => unshown.set(file, why) })
+    .catch(() => { for (const file of files) unshown.set(file, undefined); return new Map(); });
+  for (const [file, why] of unshown) {
+    asIs.delete(file);
+    asIs.delete(copies.get(file) ?? file);
+    for (const l of composing?.film.layers ?? []) if (l.file === file && l.played) { l.look = l.played; l.played = null; l.shown = null; }
+    const told = straightAsIs.get(file);
+    if (told && footage) {
+      straightAsIs.delete(file);
+      for (const l of footage.layers) if (l.file === file && l.footage) l.footage.tone = told;
+      for (const c of plans.keys()) plans.set(c, /** @type {import('./direct.mjs').Plan} */ (straightPlan(footage, c.a, c.b, fps, end)));
+    }
+    console.error(`openfilm film render: ${shown(file)}: a copy the browser shows as it is ${why ? `was not made (${why})` : 'could not be made'}, so its middle tones are drawn lifted, as the browser shows them`);
   }
   uncopied.push(...ungraded);
   prepared(0.6);
@@ -405,6 +461,8 @@ export async function render(args, opts = {}) {
   /** frames composed here (compose.mjs) */
   let composedFrames = 0;
   let heldFrames = 0;
+  /** what drawing the frames took, every browser's together: seeks, captures, the pages' documents read (holdStill) */
+  const clock = { seeks: 0, seekMs: 0, captures: 0, captureMs: 0, keysMs: 0 };
   opts.onEncoder?.(encoder);
   /* a terminal gets a live counter; an agent's shell (no TTY) a line every tenth, so a long render never looks hung */
   let t0 = Date.now();
@@ -545,7 +603,7 @@ export async function render(args, opts = {}) {
         try { writeFileSync(book, JSON.stringify(kept)); } catch { /* checked again next time */ }
         return check;
       }, (e) => {
-        console.error(`openfilm render: the check of the chip's encoder failed (${e instanceof Error ? e.message : e}): encoded on the processor`);
+        console.error(`openfilm film render: the check of the chip's encoder failed (${e instanceof Error ? e.message : e}): encoded on the processor`);
         return { kept: false, alike: null };
       });
       checking.catch(() => {});
@@ -607,8 +665,8 @@ export async function render(args, opts = {}) {
           /* the one behind failing stops this one at its next frame, with that one's error */
           const failed = behind?.then(() => new Promise(() => {}));
           failed?.catch(() => {});
-          const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
-            sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed })
+          const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, holdStill, encoderTimeoutMs: opts.encoderTimeoutMs,
+            sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed, clock })
             .then((held) => { heldFrames += held; return store.finished(chunk, used); });
           encoded.catch(() => {});
           encodes.push(encoded);
@@ -689,11 +747,15 @@ export async function render(args, opts = {}) {
         /* what could not be read straight: drawn now, from a copy the browser plays where it needs one */
         if (refused.length && !stop.signal.aborted) {
           for (const c of refused) { plans.delete(c); composedPlans.delete(c); }
+          const layers = composing?.film.layers ?? /** @type {import('./direct.mjs').Layers} */ (footage).layers;
+          const late = [...new Set(refused.flatMap((c) => layers.filter((l) => l.file && l.at < c.b / fps && l.end > c.a / fps).map((l) => /** @type {string} */ (l.file))))];
           if (opts.seekable !== false) {
-            const layers = composing?.film.layers ?? /** @type {import('./direct.mjs').Layers} */ (footage).layers;
-            const late = [...new Set(refused.flatMap((c) => layers.filter((l) => l.file && l.at < c.b / fps && l.end > c.a / fps).map((l) => /** @type {string} */ (l.file))))].filter((file) => !copies.has(file));
-            copies = new Map([...copies, ...await browserCopies(browser, site.url, root, late, { signal: opts.signal, slow: true, fine: !!opts.fine, failed: () => {} })]);
+            copies = new Map([...copies, ...await browserCopies(browser, site.url, root, late.filter((file) => !copies.has(file)), { signal: opts.signal, slow: true, fine: !!opts.fine, failed: () => {}, played })]);
           }
+          /* shown as it is, as the rest of it (one whose copy can't be made now is drawn lifted in these parts alone) */
+          asIs = new Map([...asIs, ...await asIsCopies(late, root, { copies, played, signal: opts.signal, failed: (file, why) => {
+            console.error(`openfilm film render: ${shown(file)}: a copy the browser shows as it is ${why ? `was not made (${why})` : 'could not be made'}, so its middle tones are drawn lifted where ffmpeg could not compose it`);
+          } }).catch(() => new Map())]);
           left.push(...refused);
           await unlessCancelled(Promise.all(pages.map((film) => draw(film)())));
         }
@@ -833,6 +895,9 @@ export async function render(args, opts = {}) {
     ...(straightFrames ? { straight: straightFrames } : {}),
     ...(composedFrames ? { composed: composedFrames } : {}),
     ...(heldFrames ? { heldFrames } : {}),
+    /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
+    gpu: { renderer, switches: drawingOf(browser) },
+    ...(clock.seeks ? { drawing: { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
@@ -880,6 +945,15 @@ export function workerMemory(size, lookahead = true) {
   const part = (/** @type {number} */ k) => 1.1 + 0.4 * (k - 1) + 2 * (lookahead ? 0.72 : 0.1) * k;
   return WORKER_MEMORY * (part(Math.max(1, (size.w * size.h) / (1920 * 1080))) / part(1));
 }
+/**
+ * What one browser drawing frames as drawn (AS_DRAWN) takes: the browser alone (a 1080p film's page measured 1.1 GB,
+ * grown with the pixels as workerMemory's), nothing encoding beside it.
+ * @param {{ w: number, h: number }} size
+ */
+export function drawingMemory(size) {
+  const k = Math.max(1, (size.w * size.h) / (1920 * 1080));
+  return 1.1 * 2 ** 30 * (1.1 + 0.4 * (k - 1)) / 1.1;
+}
 /** Memory left free for the person's own apps. */
 const RESERVE = 2 * 2 ** 30;
 /** Frames worth a browser of their own: for fewer, starting one costs more than it saves. */
@@ -920,10 +994,19 @@ export function defaultWorkers({ cores, available, efficiencyCores = 0 } = machi
 
 /** A manual Studio limit overrides Auto's hardware recommendation, while short pages still earn their browsers.
  * The export API validates 1–8; Auto retains the conservative memory/core budget above.
- * @param {number | undefined} requested @param {number} [frames] @param {{cores:number,available:number,efficiencyCores?:number}} [budget] */
-export function renderWorkerLimit(requested, frames = Infinity, budget = machine()) {
-  return requested == null ? defaultWorkers(budget, frames)
+ * @param {number | undefined} requested @param {number} [frames] @param {{cores:number,available:number,efficiencyCores?:number}} [budget] @param {number} [each] */
+export function renderWorkerLimit(requested, frames = Infinity, budget = machine(), each = WORKER_MEMORY) {
+  return requested == null ? defaultWorkers(budget, frames, each)
     : Math.max(1, Math.min(requested, Math.floor(frames / FRAMES_PER_WORKER)));
+}
+
+/**
+ * How many more browsers of `each` the memory free now takes, past the `have` already drawing (theirs is taken from
+ * what is free already), up to `most`: a host drawing page after page grows its browsers as memory allows.
+ * @param {number} have @param {number} most @param {number} each @param {{ available: number }} [budget]
+ */
+export function moreWorkers(have, most, each, budget = machine()) {
+  return Math.max(0, Math.min(most - have, Math.floor((budget.available - RESERVE) / each)));
 }
 
 /** What a part drawn opaque (render's `clear`) stops with: a pixel that shows through, or alpha that could not be read. @param {string} where */
@@ -960,7 +1043,7 @@ function alphaWatch() {
  * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
  * promise that rejects when the part before it fails, stops this one at its next frame with that error.
  */
-async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha, duration, first = a, format, onFrame, still, opaque, signal, frameHolds = null, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null }) {
+async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha, duration, first = a, format, onFrame, still, opaque, signal, frameHolds = null, holdStill = false, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null, clock = null }) {
   /* a 4:2:0 picture wants even dimensions. A --scale between two pixels (1920 x .667) makes the browser's surface
      1281 wide: the file was written, and every strict H.264 encoder after it said `width not divisible by 2`.
      Crop the odd last column or row on the way in: scaling 1281 to 1280 would resample the whole frame, a crop keeps
@@ -977,22 +1060,69 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
      only once it has written none for encoderTimeoutMs (see encoderWait) */
   const alive = { at: Date.now() };
   let written = 0;
+  const png = still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 };
+  const at = (/** @type {number} */ t) => Math.min(Math.max(0, t), duration - 1e-4);
+  /* each seek and capture timed, for the export's log (render's `drawing`) */
+  const seek = async (/** @type {number} */ t, /** @type {Parameters<FilmPage['seek']>[1]} */ how) => {
+    const began = performance.now();
+    try { return await film.seek(t, how); } finally { if (clock) { clock.seeks++; clock.seekMs += performance.now() - began; } }
+  };
+  const shot = async (/** @type {Parameters<FilmPage['capture']>[0]} */ how) => {
+    const began = performance.now();
+    try { return await film.capture(how); } finally { if (clock) { clock.captures++; clock.captureMs += performance.now() - began; } }
+  };
+  /* holdStill: which frames are the picture of the frame before, by the pages' documents at each (compose.mjs
+     pictureKeys): every frame read as frame() leaves it (a few milliseconds a frame), then those that look like the
+     frame before, with it, read again once painted (a page's own requestAnimationFrame loop run at its moment, a
+     frame's wait each); null when they can't tell. A frame is held when its painted number is the frame before's. A
+     stretch of such frames is drawn at its last frame and at each of its seconds: the picture of the frame before it
+     at each, it stands; else it is drawn frame by frame, and nothing more of this part is held (something moves that
+     the documents don't show) */
+  /** @type {(number | null)[] | null} */
+  let keys = null;
+  if (holdStill) {
+    const times = [];
+    for (let f = a; f < b; f++) times.push(at(sourceFrame(f) / fps));
+    const read = async (/** @type {number[]} */ list, /** @type {boolean} */ painted) => {
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      const began = performance.now();
+      return Promise.race([film.page.evaluate(pictureKeys, { times: list, painted }).catch(() => null),
+        new Promise((r) => { timer = setTimeout(() => r(null), 60_000); })]).finally(() => {
+        clearTimeout(timer);
+        if (clock) clock.keysMs += performance.now() - began;
+      });
+    };
+    const first = await read(times, false);
+    const alike = [];
+    if (first) for (let i = 1; i < first.length; i++) if (first[i] != null && first[i] === first[i - 1]) { if (alike.at(-1) !== i - 1) alike.push(i - 1); alike.push(i); }
+    const painted = alike.length ? await read(alike.map((i) => times[i]), true) : null;
+    /* a frame not read painted is its own picture (a number no other frame has) */
+    if (painted) {
+      keys = times.map((_, i) => -1 - i);
+      alike.forEach((i, j) => { keys[i] = painted[j]; });
+    }
+  }
   /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
      two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
      first part), so a frame is the same however many browsers share the render. They warm the tab, not the
      picture: each is drawn as a preview (SPEC §2), so a page that takes many samples of its own takes one. Drawn
      whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2.
-     They are taken before the encoder starts, so a tab waiting for an NVENC session (acquireNvencSlot) is warmed
-     meanwhile and never holds one while it warms */
+     They and holdStill's reads are done before the encoder starts, so a tab waiting for an NVENC session
+     (acquireNvencSlot) is warmed meanwhile and never holds one while it warms */
   for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
     if (signal?.aborted) throw new Error('cancelled');
-    await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
-    await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
+    await seek(at(sourceFrame(f) / fps), { preview: true });
+    await shot(png);
   }
   const releaseNvenc = await acquireNvencSlot(format.video, signal);
-  const enc = ffmpeg(['-f', 'image2pipe', '-framerate', ffmpegRate(rate, samples), '-c:v', still === 'png' ? 'png' : 'mjpeg',
-    ...(oneGraph ? ['-reinit_filter', '0'] : []), '-i', '-',
-    '-vf', (oneGraph ? 'scale,' : '') + even + (oneGraph ? `${alphaCompositeFilter(blur.slice(0, -1))},` : blur) + format.pix, '-r', ffmpegRate(rate), ...format.video, file],
+  /* frames as drawn (AS_DRAWN): the browser's PNGs stored as they come, one a frame, nothing decoded or encoded (the
+     host finishes them in one pass, its odd column or row cropped there) */
+  const enc = ffmpeg(format.copy
+    ? ['-f', 'image2pipe', '-framerate', ffmpegRate(rate), '-c:v', 'png', '-i', '-', '-c:v', 'copy', file]
+    : ['-f', 'image2pipe', '-framerate', ffmpegRate(rate, samples), '-c:v', still === 'png' ? 'png' : 'mjpeg',
+      ...(oneGraph ? ['-reinit_filter', '0'] : []), '-i', '-',
+      '-vf', (oneGraph ? 'scale,' : '') + even + (oneGraph ? `${alphaCompositeFilter(blur.slice(0, -1))},` : blur) + format.pix, '-r', ffmpegRate(rate), ...format.video, file],
   { input: true, onFrames: (n) => { if (n > written) { written = n; alive.at = Date.now(); } } });
   /* a page drawn opaque: its alpha read beside the encoder, every frame */
   const watch = opaque ? alphaWatch() : null;
@@ -1011,6 +1141,18 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   signal?.addEventListener('abort', stop, { once: true });
   let previous = null, held = 0;
   const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs, alive });
+  /** A frame's picture to the encoder, and to the watch reading its alpha. @param {Buffer} frame */
+  const put = async (frame) => {
+    await wait(Promise.race([write(enc.proc.stdin, frame), ended, ...(failed ? [failed] : [])]));
+    if (watch) await wait(Promise.race([write(watch.proc.stdin, frame), unwatched]));
+  };
+  /** Frames from f on held as the one before: up to (not including) the frame returned. @param {number} f */
+  const heldUntil = (f) => {
+    if (!keys || !previous || f <= a) return f;
+    let e = f;
+    while (e < b && keys[e - a] != null && keys[e - a] === keys[e - a - 1]) e++;
+    return e;
+  };
   try {
     for (let f = a; f < b; f++) {
       if (signal?.aborted) {
@@ -1021,18 +1163,34 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
         stop();
         throw showsThrough(`by ${fmt(sourceFrame(f) / fps)}`);
       }
+      const e = heldUntil(f);
+      if (e - f >= 2) {
+        const checks = [e - 1];
+        for (let g = f + Math.max(2, Math.round(fps)) - 1; g < e - 1; g += Math.max(2, Math.round(fps))) checks.push(g);
+        let stands = true;
+        for (const g of checks) {
+          await seek(at(sourceFrame(g) / fps));
+          if (!(await shot(png)).equals(previous)) { stands = false; break; }
+        }
+        if (stands) {
+          for (let g = f; g < e; g++) { await put(previous); onFrame(); }
+          held += e - f - checks.length;
+          f = e - 1;
+          continue;
+        }
+        keys = null;
+      }
       for (let k = 0; k < samples; k++) {
         const t = (sourceFrame(f) + (samples > 1 ? (k / samples - 0.5) * shutter : 0)) / fps;
         let frame = previous;
         if (!frame || !frameHolds || frameHolds.has(sourceFrame(f))) {
           /* the page is told which of the frame's pictures this is: one with noise of its own seeds it by the sample,
              so the pictures averaged differ even where they are at one t (`--shutter 0`) */
-          await film.seek(Math.min(Math.max(0, t), duration - 1e-4), { sample: k, samples });
-          frame = await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
+          await seek(at(t), { sample: k, samples });
+          frame = await shot(png);
           previous = frame;
         } else held++;
-        await wait(Promise.race([write(enc.proc.stdin, frame), ended, ...(failed ? [failed] : [])]));
-        if (watch) await wait(Promise.race([write(watch.proc.stdin, frame), unwatched]));
+        await put(frame);
       }
       onFrame();
     }

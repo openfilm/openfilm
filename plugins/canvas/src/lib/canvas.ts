@@ -169,6 +169,40 @@ export function canvasKey(doc: CanvasDoc): string {
   return JSON.stringify(doc);
 }
 
+/**
+ * A board changed here (`ours`) and elsewhere since (`theirs`: an agent's steps, another window), both from `base`,
+ * merged three ways as the history merges a board (board-merge.mjs mergeBoard): each node and wire by its id, as a
+ * whole. One only one side changed (added, moved, rewritten, removed) is that side's; one both changed differently is
+ * ours, the person's, so nothing they did in the meantime is undone. Nodes in our order, then those only theirs has; a
+ * node whose group is gone is in none, a wire whose node is gone goes.
+ */
+export function mergeCanvasDocs(base: CanvasDoc, ours: CanvasDoc, theirs: CanvasDoc): CanvasDoc {
+  /* compared as the board reads them, so a node written alike on both sides is alike */
+  const [b, o, t] = [base, ours, theirs].map((doc) => readCanvasDoc(JSON.parse(canvasKey(doc))));
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  const pick = <T,>(was: T | undefined, mine: T | undefined, other: T | undefined): T | undefined => {
+    if (same(mine, was)) return other;
+    if (same(other, was) || same(mine, other)) return mine;
+    return mine;
+  };
+  const merge = <T extends { id: string }>(was: readonly T[], mine: readonly T[], other: readonly T[]): T[] => {
+    const [B, O, T] = [was, mine, other].map((list) => new Map(list.map((item) => [item.id, item])));
+    const out: T[] = [];
+    for (const id of new Set([...O!.keys(), ...T!.keys(), ...B!.keys()])) {
+      const v = pick(B!.get(id), O!.get(id), T!.get(id));
+      if (v !== undefined) out.push(v);
+    }
+    return out;
+  };
+  const nodes = merge(b!.nodes, o!.nodes, t!.nodes);
+  const groups = new Set(nodes.filter((n) => 'group' in n).map((n) => n.id));
+  const ids = new Set(nodes.map((n) => n.id));
+  return {
+    nodes: nodes.map((n) => (n.parent && !groups.has(n.parent) ? (({ parent: _gone, ...rest }) => rest)(n) : n)),
+    edges: merge(b!.edges, o!.edges, t!.edges).filter((e) => ids.has(e.from) && ids.has(e.to)),
+  };
+}
+
 /** A new node's or edge's id. */
 export function canvasId(prefix: 'n' | 'e'): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -287,7 +321,7 @@ export function inputsChanged(node: CanvasNode, inputs: readonly MakeInput[]): b
 }
 
 /**
- * What `openfilm get` is asked for a node: the words wired in, then its own; a picture made from the pictures wired in
+ * What `openfilm media get` is asked for a node: the words wired in, then its own; a picture made from the pictures wired in
  * (`--ref`); a clip from them (its first and last frames, or references), or from a clip or a recording wired in when
  * its model makes it so; each within what the node's model makes (`spec`). `unused`: what is wired in that it cannot
  * use.
@@ -301,7 +335,7 @@ export function makeRequest(node: CanvasNode & { make: MakeKind }, inputs: reado
   const pictures = inputs.flatMap((i) => ('media' in i && i.media === 'image' ? [i.path] : []));
   const clips = inputs.flatMap((i) => ('media' in i && i.media === 'video' ? [i.path] : []));
   const sounds = inputs.flatMap((i) => ('media' in i && i.media === 'audio' ? [i.path] : []));
-  /* as `openfilm get` is given them: words, as on its command line */
+  /* as `openfilm media get` is given them: words, as on its command line */
   const opts = node.opts ?? {};
   /* a voice-over: its words spoken in its voice; nothing wired in but words is used */
   if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, voice: opts.voice ?? '' }, unused: pictures.length + clips.length + sounds.length };

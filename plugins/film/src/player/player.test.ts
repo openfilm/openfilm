@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, soundKey, soundsDue, stretchRate } from './player.ts';
-import { mediaPlays } from '../../lib/film-doc.mjs';
+import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
+import { levelAt, mediaPlays, type VolumeEase } from '../../lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
   /* 4 s long, 1 s in, 2 s out */
@@ -37,6 +37,19 @@ test('a sound\'s volume over its time as ramps: each point, steps between two (t
   assert.ok(Math.abs(faded[0]![1] - 0.75 ** 3) < 1e-12);
   assert.deepEqual(faded.find(([u]) => u === 3), [3, 0.125], 'the fade out starts at its level');
   assert.deepEqual(faded.at(-1), [4, 0]);
+});
+
+test('a volume point\'s curve as the preview hears it: steps on the curve, straight between them within a twentieth of a dB', () => {
+  for (const ease of ['ease-in', 'ease-out', 'ease-in-out'] as const) {
+    const levels: [number, number, VolumeEase?][] = [[1, 1, ease], [2, 0.125]];
+    const steps = fadeSteps(0, 4, undefined, levels);
+    for (const [u, g] of steps) assert.ok(Math.abs(g - levelAt(levels, u)) < 1e-12, `${ease} at ${u}`);
+    for (let i = 1; i < steps.length; i++) {
+      const [u0, g0] = steps[i - 1]!, [u1, g1] = steps[i]!;
+      const want = levelAt(levels, (u0 + u1) / 2);
+      assert.ok(Math.abs(20 * Math.log10((g0 + g1) / 2 / want)) < 0.05, `${ease} between ${u0} and ${u1}`);
+    }
+  }
 });
 
 test('the film plays on a line: held at its second until its moment comes, then on at its rate', () => {
@@ -129,4 +142,11 @@ test('each of a file\'s sounds is fetched and kept apart (film.html\'s #track=);
   assert.equal(soundKey({ src: '/assets/rec.mp4', stream: 1 }), '/assets/rec.mp4');
   assert.equal(soundKey({ src: '/assets/rec.mp4', stream: 2 }), '/assets/rec.mp4#track=2');
   assert.notEqual(soundKey({ src: '/assets/rec.mp4', stream: 2 }), soundKey({ src: '/assets/rec.mp4', stream: 3 }));
+});
+
+test('a sound\'s clock that stands still while the page\'s goes on has stopped (the film then plays on silent)', () => {
+  assert.equal(soundClockMoves(0.25, 250), true, 'with the page');
+  assert.equal(soundClockMoves(0.2, 250), true, 'a device handing out its time in blocks');
+  assert.equal(soundClockMoves(0, 250), false, 'stopped: the device gives it no time');
+  assert.equal(soundClockMoves(0.01, 250), false, 'a block now and then is still stopped');
 });

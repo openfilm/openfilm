@@ -1,0 +1,29 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/cut/skills/cut",
+  "order": 2,
+  "icon": "rows",
+  "requires": [
+    "film"
+  ],
+  "title": {
+    "en": "Cut",
+    "zh-CN": "剪辑",
+    "ja": "カット",
+    "ko": "컷",
+    "es": "Corte"
+  },
+  "summary": {
+    "en": "The timeline beside the chat: putting the project's files into the film as clips.",
+    "zh-CN": "聊天旁边的时间线：把项目里的文件作为片段放进片子。",
+    "ja": "チャットの隣のタイムライン：プロジェクトのファイルをクリップとして映像に入れます。",
+    "ko": "채팅 옆의 타임라인: 프로젝트의 파일을 클립으로 영상에 넣습니다.",
+    "es": "La línea de tiempo junto al chat: poner los archivos del proyecto en el vídeo como clips."
+  },
+  "details": {
+    "zh-CN": "什么时候用：智能体要把项目里的视频、图片或声音放进片子之前会读它。\n它教什么：剪辑就是你看到的时间线，片段就是 film.html 里的；用 openfilm cut add 把文件整段接在对应轨道的末尾，要摆位置、裁剪、叠放或对时间时直接写 film.html。\n关掉后：智能体拿不到它，也用不了 openfilm cut add。",
+    "en": "When it is used: before the agent puts the project's video, pictures or sound into the film.\nWhat it teaches: that Cut is the timeline you see, whose clips are film.html's; to append files whole at the end of their track with openfilm cut add, and to write film.html to place, trim, layer or time a clip.\nTurned off: the agent doesn't get it and can't run openfilm cut add.",
+    "ja": "使う場面：エージェントがプロジェクトの動画・画像・音を映像に入れる前に読みます。\n教えること：カットはあなたが見るタイムラインで、クリップは film.html のものであること。openfilm cut add でファイルをトラックの末尾にそのままつなぎ、位置・トリム・重ね・タイミングは film.html を書いて決めること。\nオフにすると：エージェントには渡されず、openfilm cut add も使えません。",
+    "ko": "언제 쓰나요: 에이전트가 프로젝트의 영상·이미지·소리를 영상에 넣기 전에 읽습니다.\n무엇을 알려 주나요: 컷은 당신이 보는 타임라인이고 클립은 film.html의 것이라는 것. openfilm cut add로 파일을 트랙 끝에 통째로 잇고, 위치·자르기·겹치기·타이밍은 film.html을 써서 정한다는 것.\n끄면: 에이전트가 받지 못하고 openfilm cut add도 쓸 수 없습니다.",
+    "es": "Cuándo se usa: antes de que el agente ponga vídeo, imágenes o sonido del proyecto en la película.\nQué enseña: que Corte es la línea de tiempo que ves, cuyos clips son los de film.html; a añadir archivos enteros al final de su pista con openfilm cut add, y a escribir film.html para colocar, recortar, superponer o sincronizar un clip.\nSi se desactiva: el agente no lo recibe y no puede usar openfilm cut add."
+  }
+}

@@ -92,7 +92,7 @@ export function factsOf(ref: StudioRef): string {
   switch (ref.kind) {
     case 'file': {
       const facts = [ref.fileKind, ref.w && ref.h ? `${ref.w}×${ref.h}` : null, ref.duration ? sec(ref.duration) : null].filter(Boolean);
-      /* one a service made: how, so the agent can ask for more like it (`openfilm get`) */
+      /* one a service made: how, so the agent can ask for more like it (`openfilm media get`) */
       const by = ref.made ? [ref.made.by, ref.made.model].filter(Boolean).join(' ') : '';
       return [
         `file ${ref.path}${facts.length ? ` (${facts.join(', ')})` : ''}`,
@@ -112,7 +112,7 @@ export function factsOf(ref: StudioRef): string {
     case 'voice': {
       const model = ref.models[0];
       const how = ref.via
-        ? `speak in it with \`openfilm get tts --via ${ref.via}${model ? ` --model ${model}` : ''} --voice ${ref.id}\`${ref.models.length > 1 ? ` (models: ${ref.models.join(', ')})` : ''}`
+        ? `speak in it with \`openfilm media get tts --via ${ref.via}${model ? ` --model ${model}` : ''} --voice ${ref.id}\`${ref.models.length > 1 ? ` (models: ${ref.models.join(', ')})` : ''}`
         : `not connected: the person connects ${ref.service} or OpenFilm in Studio's Settings › Services first`;
       /* a pair ("a+b") speaks a dialogue: the same command, a turn a line */
       const pair = ref.id.includes('+') ? 'two voices speaking a dialogue: each line of --text is one turn, taking turns from the first, or start a line with 1: or 2: for whose' : null;

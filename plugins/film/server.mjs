@@ -6,11 +6,13 @@
  *
  *   projects/<p>/film            POST → { rev }: the film started as it is, empty (the edit's "Start a film"),
  *                                film.html written in a project with no film yet, nothing done to one that has one
- *   projects/<p>/edit            POST { base, ops, undo? } → { text, rev, value, doc, rebased }: the film changed by
- *                                ops (film.mjs), from the revision the person saw (409 with the film as it is now when
- *                                that is out of date, 422 when the edit cannot be)
- *   projects/<p>/markers         its markers (markers.mjs): GET → { markers }, PUT { markers } → { markers }, the whole
- *                                list as kept
+ *   projects/<p>/edit            POST { base, ops, undo? } → { text, rev, view, value, doc, rebased }: the film changed
+ *                                by ops (film.mjs), from the revision the person saw (409 with the film as it is now
+ *                                when what the ops name changed since, 422 when the edit cannot be); `view`: the film
+ *                                they saw with the edit done
+ *   projects/<p>/markers         its markers (markers.mjs): GET → { markers }, PUT { markers, base? } → { markers }, the
+ *                                whole list as kept (with `base`, the list `markers` was made from, only what changed
+ *                                is done to it); the pages showing the project are told it (`{ type: 'markers' }`)
  *   projects/<p>/settings        the editor's settings of the film (frame rate, tracks' names and heights, motion
  *                                blur): GET → { settings }, PATCH → { settings } (null takes one away)
  *   projects/<p>/films           a compound clip's film: POST { name, film } → { folder }, written in a folder of its
@@ -49,7 +51,7 @@
  * (what it serves of the projects on their origin), and `history` and `watch` (history.mjs, watch.mjs).
  */
 import { existsSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
@@ -58,8 +60,8 @@ import {
 } from './lib/film-core.mjs';
 import {
   CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
-  compoundSound, createExports, draftApps, exportCapabilities, filmFirstFrame, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
+  noteCaptionsApart, pageFrame, prepareFilmPlayback, projectSizes, putRender, renderDefaults, renderLength, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -122,7 +124,7 @@ export const needs = (root, path) => clipFiles(root, { src: path });
 export const taken = fitTaken;
 
 /**
- * How a thing of the library taken into the project is used in the film (plugin-hooks.mjs `using`, `openfilm get
+ * How a thing of the library taken into the project is used in the film (plugin-hooks.mjs `using`, `openfilm media get
  * <verb> --take`): the clip to write in film.html, a sound on a sound track (`music`: a bed under a voice), anything else
  * on a track above what it goes over.
  * @param {string} _root @param {{ path: string } | { clip: Record<string, unknown> & { src: string } }} taken @param {{ music?: boolean }} o
@@ -207,6 +209,8 @@ export async function derive(root, { what, path: at, folder, folderOf, params, l
 let exportQueue = null;
 /** @type {Map<string, string>} each project's folder by its id, for the pages told of its exports */
 const exportRoots = new Map();
+/** The hidden folders of a project its render is kept aside in while the next is made (communityRender). */
+const RENDER_ASIDE = '.render-before-';
 
 /**
  * An export queued or running (plugin-hooks.mjs `busy`), in the project with id `id` or any: Studio is not stopped,
@@ -346,11 +350,85 @@ export default (studio) => {
       if (!(await answer(req, res, at, params['*'] ? `${first}/${params['*']}` : first, url))) throw new studio.HttpError(404, 'no such API');
     })]));
   const translate = (/** @type {string} */ at) => studio.translator(at);
-  const exports = exportQueue = createExports({ onChange: (job) => { const at = exportRoots.get(job.project); if (at) studio.emit(at, { type: 'export', job }); } });
+  /* Publish's renders made with their caption tracks apart, by export: each noted once made (noteCaptionsApart) */
+  /** @type {Map<string, string>} */
+  const captionsApart = new Map();
+  /* the render a project had, kept aside while its next is made (communityRender), by export: its folder and the
+     hidden folder of it holding the render under its own name */
+  /** @type {Map<string, { root: string, aside: string }>} */
+  const rendersAside = new Map();
+  const exports = exportQueue = createExports({ onChange: (job) => {
+    const at = exportRoots.get(job.project);
+    if (at) studio.emit(at, { type: 'export', job });
+    const kept = rendersAside.get(job.id);
+    if (kept && job.status !== 'waiting' && job.status !== 'running') {
+      rendersAside.delete(job.id);
+      void settleAside(kept.root, kept.aside, job.status === 'done');
+    }
+    const root = captionsApart.get(job.id);
+    if (!root || job.status === 'waiting' || job.status === 'running') return;
+    captionsApart.delete(job.id);
+    if (job.status === 'done' && job.outputs[0]) void noteCaptionsApart(root, job.outputs[0]).catch(() => {});
+  } });
   /** An export's refusal (exports.mjs ExportError) as the HTTP error it is. @param {() => unknown} run */
   const exporting = async (run) => {
     try { return await run(); } catch (e) {
       if (e instanceof ExportError) throw new studio.HttpError(e.status, e.message, e.code ? { code: e.code } : {});
+      throw e;
+    }
+  };
+  /**
+   * A render kept aside while the next was made (in `aside`, a hidden folder of the project at `root`), once that
+   * export ended: made, it goes to the trash under its own name; stopped or failed (what that export began is gone by
+   * then), it is put back where it was, unless something else is there now. The folder goes once it is empty.
+   * @param {string} root @param {string} aside @param {boolean} made
+   */
+  const settleAside = async (root, aside, made) => {
+    for (const file of await readdir(join(root, aside)).catch(() => /** @type {string[]} */ ([]))) {
+      if (!made && !existsSync(join(root, file))) await rename(join(root, aside, file), join(root, file)).catch(() => {});
+      else await trashFile(root, `${aside}/${file}`).catch(() => {});
+    }
+    await rmdir(join(root, aside)).catch(() => {});
+  };
+  /**
+   * The film's render made for the Community: a video export into the project's own folder under its folder's name, as
+   * `openfilm film render` writes it, which its page there plays. The render it had is kept aside meanwhile (an export
+   * never writes over a file, it would take another name): the new one made, it goes to the trash; the export stopped
+   * (Publish's Cancel, River, 2026-12-06: the export made to publish can be cancelled) or failed, it is put back, so a film is never left
+   * without the render it had. One kept aside by a Studio that stopped before its export ended is put back first. Its
+   * caption tracks are left out of its picture and noted so: its page draws them over it, and a viewer may turn them
+   * off (River, 2026-12-06: "做软字幕吧"). Answers the export.
+   * @param {{ id: string, path: string }} project
+   */
+  const communityRender = async (project) => {
+    const name = basename(project.path);
+    const kept = new Set([...rendersAside.values()].filter((k) => k.root === project.path).map((k) => k.aside));
+    for (const left of await readdir(project.path).catch(() => /** @type {string[]} */ ([]))) {
+      if (left.startsWith(RENDER_ASIDE) && !kept.has(left)) await settleAside(project.path, left, false);
+    }
+    const aside = `${RENDER_ASIDE}${Date.now()}`;
+    for (const ext of ['mp4', 'webm', 'mov', 'm4v']) {
+      if (!existsSync(join(project.path, `${name}.${ext}`))) continue;
+      await mkdir(join(project.path, aside), { recursive: true });
+      await rename(join(project.path, `${name}.${ext}`), join(project.path, aside, `${name}.${ext}`));
+    }
+    exportRoots.set(project.id, project.path);
+    const blur = (await readProjectSettings(project.path)).motionBlur;
+    const ask = { kind: 'video', name, captions: false, ...(blur?.enabled ? { samples: blur.samples, shutter: blur.shutter } : {}) };
+    try {
+      return await /** @type {Promise<{ id: string }>} */ (exporting(() => {
+        const job = exports.start(/** @type {any} */ (project), /** @type {any} */ (ask), { folder: project.path });
+        captionsApart.set(job.id, project.path);
+        if (existsSync(join(project.path, aside))) {
+          rendersAside.set(job.id, { root: project.path, aside });
+          /* one that ended as it was asked for: its end is not told again */
+          if (job.status !== 'waiting' && job.status !== 'running') { rendersAside.delete(job.id); void settleAside(project.path, aside, job.status === 'done'); }
+        }
+        return job;
+      }));
+    } catch (e) {
+      /* no export began: the render it had stays */
+      await settleAside(project.path, aside, false);
       throw e;
     }
   };
@@ -384,11 +462,18 @@ export default (studio) => {
       const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
       if (!existsSync(join(project.path, FILM_FILE)) && kinds.some((kind) => kind !== 'project')) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
       const withSampling = await withBlur(project.path);
+      /* an editing project of several timelines (an nle ask's `timelines`): the project's every one, each with the id
+         it is opened as, named as its tab is (the main one, never named, as the project), and the project's name */
+      const several = Array.isArray(body?.jobs) && body.jobs.some((/** @type {any} */ ask) => ask?.kind === 'nle' && Array.isArray(ask.timelines));
+      const outer = several ? timelineOuter(project.path) : null;
+      const outerName = outer ? (await outerOf(project.path))?.name ?? project.name : undefined;
+      const timelines = outer ? (await timelinesOf(outer)).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
+        name: t.name || /** @type {string} */ (outerName) })) : undefined;
       return exporting(() => {
         /* several at once: `{ jobs: [ask…], folder? }` → `{ exports }`; one: the ask itself → `{ export }` */
         if (body && typeof body === 'object' && 'jobs' in body) {
           const request = Array.isArray(body.jobs) ? { ...body, jobs: body.jobs.map(withSampling) } : body;
-          return { exports: exports.startAll(project, request) };
+          return { exports: exports.startAll(project, request, timelines ? { timelines, name: outerName } : {}) };
         }
         return { export: exports.start(project, withSampling(body)) };
       });
@@ -411,28 +496,67 @@ export default (studio) => {
     /* the project as a film to share with the Community (community-share.mjs): what each part of it holds and what
        stands in the way (GET `community`), and sharing it in the background (POST `community/share` → { job }, asked
        after as any share is: GET /api/community/share/<job>). Its poster is the cover the person chose, else the
-       film's own; drawing that is also how its length is learnt */
+       film's own; its length as Studio learnt it drawing the film, else as its render plays. `exported`: videos of it
+       exported before (this run of Studio's), any of which can be its render (`community/render/use`) */
     'GET /projects/:project/community': async ({ params }) => {
       const project = await projectById(params.project);
       await studio.project(params.project);
-      return { ...(await filmShareable(project.path, project.duration)), title: project.name, ...(project.duration != null ? { duration: project.duration } : {}) };
+      const shareable = await filmShareable(project.path, project.duration);
+      return { ...shareable, title: project.name, exported: await exportedVideos(project.path, exports.list(project.id)) };
     },
     /* the film's render made for the Community (Publish's Content step): a video export into the project's own folder
-       under its folder's name, as `openfilm render` writes it, which its page there plays; the render it had goes to
-       the trash first (an export never writes over a file, it would take another name). Answers with the export,
-       followed as any is (GET exports?view=queue) */
+       under its folder's name, as `openfilm film render` writes it, which its page there plays; the render it had goes to
+       the trash first (an export never writes over a file, it would take another name). Its caption tracks are left
+       out of its picture and noted so: its page draws them over it, and a viewer may turn them off (River, 2026-12-06:
+       "做软字幕吧"). Answers with the export, followed as any is (GET exports?view=queue) */
     'POST /projects/:project/community/render': async ({ params }) => {
       const project = await studio.project(params.project);
-      const name = basename(project.path);
-      for (const ext of ['mp4', 'webm', 'mov', 'm4v']) if (existsSync(join(project.path, `${name}.${ext}`))) await trashFile(project.path, `${name}.${ext}`);
-      exportRoots.set(project.id, project.path);
-      const blur = (await readProjectSettings(project.path)).motionBlur;
-      const ask = { kind: 'video', name, ...(blur?.enabled ? { samples: blur.samples, shutter: blur.shutter } : {}) };
-      return exporting(() => ({ export: exports.start(project, /** @type {any} */ (ask), { folder: project.path }) }));
+      return { export: await communityRender(project) };
     },
+    /* a video made before put in as its render: an export of it (`{ export: id }`), or one on this computer the person
+       picked (`{ path }`, the app knows a picked file's path); its render before goes to the trash */
+    'POST /projects/:project/community/render/use': async ({ req, params }) => {
+      const project = await studio.project(params.project);
+      const { export: id, path } = /** @type {{ export?: unknown, path?: unknown }} */ (await studio.readJson(req));
+      const job = typeof id === 'string' ? exports.list(project.id).find((j) => j.id === id && j.kind === 'video' && j.status === 'done') : undefined;
+      if (typeof id === 'string' && !job?.outputs[0]) throw new studio.HttpError(404, 'That export is not there any more.', { code: 'gone' });
+      if (!job && !(typeof path === 'string' && isAbsolute(path))) throw new studio.HttpError(400, 'export: an export of the film; or path: a video on this computer');
+      const from = job ? { file: job.outputs[0], madeAt: job.startedAt ?? job.at } : { file: /** @type {string} */ (path) };
+      return { render: await putRender(project.path, from, trashFile) };
+    },
+    /* a video of the person's own sent as its render (its bytes; `?name=` its file's name, for its kind) */
+    'PUT /projects/:project/community/render': async ({ req, params, url }) => {
+      const project = await studio.project(params.project);
+      return { render: await putRender(project.path, { body: req, name: url.searchParams.get('name') ?? '' }, trashFile) };
+    },
+    /* its playback for the Community begun as Publish opens on a made render (community-film.mjs prepareFilmPlayback):
+       sharing it then has nothing to cut */
+    'POST /projects/:project/community/playback': async ({ params }) => {
+      const project = await studio.project(params.project);
+      return await prepareFilmPlayback(project.path);
+    },
+    /* `makeRender: true`: its render made first, within the share, when it has none that is current (Publish pressed
+       before one was made: the person goes on with other things meanwhile) */
     'POST /projects/:project/community/share': async ({ req, params }) => {
       const project = await studio.project(params.project);
       const folder = studio.folderOf(project);
+      const { makeRender, ...asked } = /** @type {Record<string, unknown>} */ ((await studio.readJson(req)) ?? {});
+      /** @param {(share: number) => void} progress @param {AbortSignal} signal */
+      const render = async (progress, signal) => {
+        const job = await communityRender(project);
+        const stop = () => exports.cancel(job.id);
+        signal.addEventListener('abort', stop, { once: true });
+        try {
+          for (;;) {
+            const now = exports.list(project.id).find((j) => j.id === job.id);
+            if (!now || now.status === 'cancelled') throw new studio.HttpError(409, 'The film\'s render was stopped.', { code: signal.aborted ? 'cancelled' : 'render' });
+            if (now.status === 'failed') throw new studio.HttpError(422, `The film's render failed: ${now.error ?? 'unknown'}`, { code: 'render' });
+            if (now.status === 'done' && now.outputs[0]) { await noteCaptionsApart(project.path, now.outputs[0]).catch(() => {}); return; }
+            progress(Math.max(0, Math.min(1, now.progress ?? 0)));
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        } finally { signal.removeEventListener('abort', stop); }
+      };
       const picture = async () => {
         const cover = await readCover(project.path);
         if (cover) return { file: cover.path };
@@ -444,8 +568,19 @@ export default (studio) => {
         }
         return null;
       };
-      const duration = async () => { const seconds = (await projectById(project.id)).duration; return seconds != null ? seconds * 1000 : null; };
-      return await startFilmShare(project.path, await studio.readJson(req), { poster: picture, duration });
+      /* its length: as Studio learnt it drawing the film, else as its render (the film as it is now) plays, else the
+         film drawn now to learn it */
+      const duration = async () => {
+        const known = (await projectById(project.id)).duration;
+        if (known != null) return known * 1000;
+        const rendered = await currentRender(project.path);
+        const played = rendered ? await renderLength(rendered) : null;
+        if (played != null) return played * 1000;
+        await filmPoster(project.path, folder).catch(() => null);
+        const drawn = (await projectById(project.id)).duration;
+        return drawn != null ? drawn * 1000 : null;
+      };
+      return await startFilmShare(project.path, asked, { poster: picture, duration, ...(makeRender === true ? { render } : {}) });
     },
     /* the project's own cover made of the film at a moment (`ms`) */
     'POST /projects/:project/cover/frame': async ({ req, params }) => {
@@ -545,8 +680,12 @@ export default (studio) => {
     'GET /projects/:project/markers': async ({ params }) => ({ markers: await readMarkers(await root(params.project)) }),
     'PUT /projects/:project/markers': async ({ req, params }) => {
       const body = await studio.readJson(req);
-      if (!isRecord(body)) throw new studio.HttpError(400, 'which markers? { markers }');
-      return { markers: await writeMarkers(await root(params.project), body.markers) };
+      if (!isRecord(body)) throw new studio.HttpError(400, 'which markers? { markers, base? }');
+      const at = await root(params.project);
+      const markers = await writeMarkers(at, body.markers, { base: body.base });
+      /* every page showing the project takes them as they are now (the editor's timeline, another workbench) */
+      studio.emit(at, { type: 'markers', markers });
+      return { markers };
     },
     'GET /projects/:project/settings': async ({ params }) => ({ settings: await readProjectSettings(await root(params.project)) }),
     'PATCH /projects/:project/settings': async ({ req, params }) => {

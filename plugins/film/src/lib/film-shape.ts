@@ -167,6 +167,8 @@ export function filmShape(
         ...(size ? { size } : {}),
         ...(sourceDurMs != null && kind === 'mg' ? { sourceDurMs } : {}),
         ...(inMs ? { inMs } : {}),
+        /* a page's own speed (a video's is its footage's, below) */
+        ...(kind === 'mg' && speed !== 1 ? { speed } : {}),
       });
       if (kind === 'video') {
         /* the sounds of its file after its first with no clip linked to it (lib/clip-streams) */

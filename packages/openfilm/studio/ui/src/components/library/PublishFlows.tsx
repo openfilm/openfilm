@@ -35,9 +35,9 @@ function Shell({ title, steps, step, onStep, onClose, closable = true, aside, fo
     return () => window.removeEventListener('keydown', key, true);
   }, [closable, onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[rgba(0,0,0,0.55)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget && closable) onClose(); }} data-publish-window={kind}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[var(--dialog-shade)] p-6" data-publish-window={kind}>
       <div role="dialog" aria-modal="true" aria-label={title}
-        className="flex h-[min(780px,90vh)] w-[min(1080px,94vw)] flex-col overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--bg-raised)] shadow-[0_24px_64px_rgba(0,0,0,0.5)]">
+        className="flex h-[min(780px,90vh)] w-[min(1080px,94vw)] flex-col overflow-hidden rounded-[16px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] shadow-[var(--dialog-shadow)]">
         <header className="flex h-14 shrink-0 items-center gap-4 border-b border-[var(--border)] px-5">
           <h2 className="min-w-0 truncate text-[16px] font-semibold text-[var(--text)]">{title}</h2>
           <span className="flex-1" />
@@ -185,12 +185,17 @@ function NewPack({ sort, onMade, onBack }: { /** the sort asked for from Publish
   );
 }
 
-/** A project to publish as a film: each with its picture, as the projects page shows them. */
-function PickFilm({ onPicked, onClose }: { onPicked: (projectId: string) => void; onClose: () => void }) {
+/**
+ * A project to publish as a film: each with its picture, as the projects page shows them, the one open now (`open`)
+ * first and said so.
+ */
+function PickFilm({ open, onPicked, onClose }: { open?: string | undefined; onPicked: (projectId: string) => void; onClose: () => void }) {
   const t = useT();
   const language = useLanguage();
   const [projects, setProjects] = React.useState<Project[] | null>(null);
-  React.useEffect(() => { void api.projects().then((list) => setProjects(list.filter((p) => !p.missing).sort((a, b) => b.openedAt - a.openedAt)), () => setProjects([])); }, []);
+  React.useEffect(() => {
+    void api.projects().then((list) => setProjects(list.filter((p) => !p.missing).sort((a, b) => Number(b.id === open) - Number(a.id === open) || b.openedAt - a.openedAt)), () => setProjects([]));
+  }, [open]);
   return (
     <Shell kind="pick-film" title={t('publish.titleFilm')} onClose={onClose}>
       <section data-publish-pick="film">
@@ -203,7 +208,8 @@ function PickFilm({ onPicked, onClose }: { onPicked: (projectId: string) => void
                 <li key={p.id}>
                   <button type="button" onClick={() => onPicked(p.id)} className="group w-full text-left" data-publish-project={p.id}>
                     <span className="relative block aspect-video overflow-hidden rounded-[12px] bg-[var(--bg-field)] ring-[var(--text-muted)] transition group-hover:ring-1">
-                      <img src={`/api/projects/${encodeURIComponent(p.id)}/poster`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                      <img src={`/api/projects/${encodeURIComponent(p.id)}/poster`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                      {p.id === open ? <span className="absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[11.5px] font-medium text-white" data-publish-project-open="">{t('publish.pickFilmOpen')}</span> : null}
                     </span>
                     <span className="mt-2 block truncate text-[14px] font-medium text-[var(--text)]">{p.name}</span>
                     <span className="block text-[12.5px] text-[var(--text-faint)]">{new Date(p.openedAt).toLocaleDateString(language, { month: 'short', day: 'numeric' })}</span>
@@ -235,7 +241,7 @@ export function PublishWindow({ asked, onClose, onDone, renderTutorial }: {
     /* a pack is published on its own page (library/PackPublishPage), picked or made here first */
     if (now.pick === 'pack') return <PickPack sort={now.sort} onPicked={(paths) => { onClose(); askShare(paths); }} onClose={onClose} />;
     /* a film is published on its own page (library/FilmPublishPage) */
-    if (now.pick === 'film') return <PickFilm onPicked={(film) => { onClose(); askShareFilm(film); }} onClose={onClose} />;
+    if (now.pick === 'film') return <PickFilm open={now.sort} onPicked={(film) => { onClose(); askShareFilm(film); }} onClose={onClose} />;
     /* a plugin or a skill: its own page (askPublishKind opens it) */
     return null;
   }

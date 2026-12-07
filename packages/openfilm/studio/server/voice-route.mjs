@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The voice a voice-over asks for, matched to a model that has it, before anything is sent (`openfilm get tts`).
+ * The voice a voice-over asks for, matched to a model that has it, before anything is sent (`openfilm media get tts`).
  *
  * An agent may name one service's voice while the run goes to another service's model (a Doubao voice sent to
  * ElevenLabs). It may give a voice's name for its id, an id cut short, or a private voice in the form Studio showed it.
@@ -102,7 +102,7 @@ export function routeVoice({ voice, provider, model, named, offered, chosen, voi
   if (!whose) return { voice, model };
   if ('several' in whose) {
     const ids = whose.several.slice(0, 5).map((v) => `${v.id} (${v.name})`).join(', ');
-    return { refuse: `--voice takes a voice's id, not its name: ${name(service)} has ${whose.several.length} voices named ${voice}: ${ids}. \`openfilm get voice\` finds them. Nothing was sent.` };
+    return { refuse: `--voice takes a voice's id, not its name: ${name(service)} has ${whose.several.length} voices named ${voice}: ${ids}. \`openfilm media get voice\` finds them. Nothing was sent.` };
   }
   const called = `the ${name(whose.service)} voice ${whose.name ? `${whose.id} (${whose.name})` : whose.id}`;
   if (whose.service === service) {
@@ -115,5 +115,5 @@ export function routeVoice({ voice, provider, model, named, offered, chosen, voi
     return { voice: whose.id, model: to, note: `--voice ${voice} is ${called}, which ${runs} cannot speak: spoken by ${to}.` };
   }
   const how = fits.length ? `--model ${fits[0].id}` : `a model of ${name(whose.service)} (--via ${whose.service}${provider.id === 'openfilm' ? '' : ', or OpenFilm\'s service'})`;
-  return { service: whose.service, called, refuse: `--voice ${voice} is ${called}, and ${runs} speaks only ${name(service)} voices. Speak it with ${how}, or choose one of its own voices (\`openfilm get voice\`). Nothing was sent.` };
+  return { service: whose.service, called, refuse: `--voice ${voice} is ${called}, and ${runs} speaks only ${name(service)} voices. Speak it with ${how}, or choose one of its own voices (\`openfilm media get voice\`). Nothing was sent.` };
 }

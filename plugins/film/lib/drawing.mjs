@@ -6,7 +6,7 @@
  *   open(target, o)            a film or a page opened in the browser films are drawn in, to draw its frames (shared.mjs)
  *   serve(root, o)             a folder served as the film's host serves it, its pages given the film's clock (host.mjs)
  *   FilmPage, FrameError       a film's page as the host drives it, and what it throws when a frame cannot be drawn
- *   render(args, opts)         a film rendered to a video, as `openfilm render` renders one (render.mjs)
+ *   render(args, opts)         a film rendered to a video, as `openfilm film render` renders one (render.mjs)
  *   lookProject(words), lookArgs(args, o), runLook(look, o)   a plugin's look run as the convention says
  *                              (`openfilm <plugin> look …`, plugin-look.mjs): the project it works on, what was asked,
  *                              its findings printed

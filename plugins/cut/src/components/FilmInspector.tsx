@@ -35,9 +35,9 @@ import {
   ICON, MIXED, NumField, Row, RotateGlyph, Section, SectionAction, Segmented, SliderField, SubLabel,
   useTimeUnit, type FieldApply, type Mixed,
 } from './inspector-fields';
-import { SPEED_STOPS, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedPosition } from '../lib/clip-speed';
-import { KeyframesSection } from './KeyframesSection';
-import { VolumeKeysField, type PlayheadHost } from './VolumeKeysField';
+import { SPEED_STOPS, canChangeSpeed, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedPosition } from '../lib/clip-speed';
+import { GroupKeyNav, PropKeyNav, transformModel, withoutProps, type StaticTransform, type TransformKeys } from './KeyframesSection';
+import { VolumeKeysSection, type PlayheadHost } from './VolumeKeysField';
 import type { VolumeKeys } from '../lib/clip-volume';
 import { staticTransform, transformEdits } from '../lib/clip-transform';
 import {
@@ -156,8 +156,10 @@ function useCommitBeforeLeaving(): void {
   }, []);
 }
 
-/** A clip's keyframes by its id, the playhead (film ms), and going to a film moment. */
-export interface ClipMotionHost { of: (clipId: string) => Motion; playheadMs: number; onSeek: (ms: number) => void }
+const NO_STORE = { get: () => ({ ms: 0, playing: false }), subscribe: () => () => {} };
+
+/** A clip's keyframes by its id (the playhead, and going to a moment, are the inspector's `playhead`'s). */
+export interface ClipMotionHost { of: (clipId: string) => Motion }
 type MotionBlurControls = { value?: MotionBlur; onChange: (value: MotionBlur) => Promise<void> };
 
 export const FilmInspector = React.memo(function FilmInspector({
@@ -322,7 +324,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   /** Where the playhead is, and going to a moment: the Volume's keyframes follow it. */
   playhead?: PlayheadHost | null;
-  /** A clip's keyframes (plugins/film/lib/clip-motion.mjs) by its id, where the playhead is, and going to a moment: the Keyframes section's. */
+  /** A clip's keyframes (plugins/film/lib/clip-motion.mjs) by its id: the diamonds beside its Position & size and its Opacity. */
   motion?: ClipMotionHost | null;
   /** The transition picked on the timeline (no clip selected): its kind and length, made longer or taken away here. */
   transition?: TransitionPick | null;
@@ -1514,6 +1516,29 @@ function ClipPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [propsHostOf, block.clipId, block.kind, docLoc],
   );
+  /* the playhead while paused (it is not followed frame by frame as the film plays): where its keyframes' values are read */
+  const headMs = React.useSyncExternalStore(playhead?.store.subscribe ?? NO_STORE.subscribe, () => (playhead?.store.get() ?? NO_STORE.get()).ms, () => 0);
+  /* its keyframes (position, size, rotation, opacity), each a diamond beside its own field: they move it on top of
+     its own box, its own opacity */
+  const keys = ((): { k: TransformKeys; base: StaticTransform } | null => {
+    if (!picture || !motion || !playhead || !block.clipId || !docLoc || !own || !geo || !loc) return null;
+    /* its own transform under its keyframes: the box's top left, its scale of its own size, its turn, its opacity */
+    const placed = { kind: block.kind, own, box: block.box, stage, css: lookOf?.css ?? '' };
+    const { base } = staticTransform(placed, geo.box);
+    const m = motion.of(block.clipId);
+    const local = headMs >= block.startMs - 1 && headMs <= block.endMs + 1 ? (headMs - block.startMs) / 1000 : null;
+    const frame = 1 / fps;
+    const model = transformModel(m, base, local, (block.endMs - block.startMs) / 1000, frame);
+    return {
+      base,
+      k: {
+        model, motion: m, frame,
+        commit: (c) => { if (c) void commit(transformEdits(loc, placed, c.motion, c.base, geo.box)); },
+        edits: (c) => transformEdits(loc, placed, c.motion, c.base, geo.box),
+        onSeek: (s) => playhead?.onSeek(block.startMs + s * 1000),
+      },
+    };
+  })();
 
   return (
     /* a line of words of the library's text component remembers its own category, Text the first time */
@@ -1551,28 +1576,11 @@ function ClipPanel({
               geometry={geo}
               value={clipTransform(block, own, stage)}
               onCommit={commit}
+              keys={keys}
               {...(onPreviewClip ? { onPreview: (patch: Partial<MgTransform> | null) => onPreviewClip(loc!, patch) } : {})}
               {...(onAnimate && block.clipId ? { onAnimate: () => onAnimate(block.clipId!) } : {})}
             />
           ) : null}
-          {/* its keyframes right under its place: they move it on top of its box */}
-          {picture && motion && block.clipId && docLoc && own && geo ? (() => {
-            /* its own transform under its keyframes: the box's top left, its scale of its own size, its turn, its opacity */
-            const placed = { kind: block.kind, own, box: block.box, stage, css: lookOf?.css ?? '' };
-            const { base } = staticTransform(placed, geo.box);
-            return (
-              <KeyframesSection
-                t={t}
-                motion={motion.of(block.clipId)}
-                base={base}
-                local={motion.playheadMs >= block.startMs - 1 && motion.playheadMs <= block.endMs + 1 ? (motion.playheadMs - block.startMs) / 1000 : null}
-                length={(block.endMs - block.startMs) / 1000}
-                frame={1 / fps}
-                onCommit={(m, own2) => { void commit(transformEdits(loc!, placed, m, own2, geo.box)); }}
-                onSeek={(s) => motion.onSeek(block.startMs + s * 1000)}
-              />
-            );
-          })() : null}
           {/* the fades right under the place: used on most clips */}
           {docLoc && block.clipId ? <FadeSection t={t} blocks={[block]} fades={fades} commit={commit} /> : null}
           {/* how it comes in, goes out and moves while shown */}
@@ -1598,7 +1606,12 @@ function ClipPanel({
                 {...(maskAsk ? { ask: maskAsk } : {})}
                 {...(onMaskAsked ? { onAsked: onMaskAsked } : {})}
               />
-              <AppearanceSection look={look} t={t} radius />
+              <AppearanceSection look={look} t={t} radius {...(keys ? { aside: <PropKeyNav t={t} keys={keys.k} prop="opacity" />, opacityKey: {
+                value: keys.k.model.now('opacity') as number,
+                moving: Boolean(keys.k.motion.opacity?.length),
+                set: (n: number) => keys.k.commit(keys.k.model.set('opacity', n)),
+                nav: <PropKeyNav t={t} keys={keys.k} prop="opacity" />,
+              } } : {})} />
               {block.kind === 'video' && block.clipId ? <VideoEffectsSection look={look} clipId={block.clipId} readStatus={visionStatus} previewControl={visionPreview} /> : null}
               <StrokeSection look={look} t={t} />
               <EffectsSection look={look} t={t} />
@@ -1619,25 +1632,28 @@ function ClipPanel({
             </>
           ) : null}
           {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} {...(onReselect ? { onReselect } : {})} commit={commit} /> : null}
-          {blockHasVolume(block) ? (
-            <Section id="sound" title={t('plugin.cut.inspector.sound')}>
-              {/* its keyframes where its volume can change over its time: film.html's video or sound, the playhead known */}
-              {playhead && docLoc && block.clipId ? (
-                <VolumeKeysField t={t} block={block} keys={volumeKeys?.get(block.clipId) ?? null} playhead={playhead} fps={fps}
-                  field={(value, onCommit) => <VolumeField value={value} t={t} onCommit={onCommit} />}
-                  plain={(apply) => volumeEdits([block], apply)} commit={(edits) => { void commit(edits); }} />
-              ) : (
+          {blockHasVolume(block) ? (() => {
+            const voice = onChangeVoice && canChangeVoice(block) ? (
+              <button type="button" data-change-voice-open="" onClick={() => onChangeVoice(block)}
+                className="flex h-6 shrink-0 items-center gap-1 self-start rounded-[5px] px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-field)] hover:text-[var(--text)]">
+                <Speech size={12} />
+                {t('plugin.cut.voiceChange.inspector')}
+              </button>
+            ) : null;
+            /* its keyframes where its volume can change over its time: film.html's video or sound, the playhead known */
+            return playhead && docLoc && block.clipId ? (
+              <VolumeKeysSection t={t} title={t('plugin.cut.inspector.sound')} block={block} keys={volumeKeys?.get(block.clipId) ?? null} playhead={playhead} fps={fps}
+                field={(value, onCommit) => <VolumeField value={value} t={t} onCommit={onCommit} />}
+                plain={(apply) => volumeEdits([block], apply)} commit={(edits) => { void commit(edits); }}>
+                {voice}
+              </VolumeKeysSection>
+            ) : (
+              <Section id="sound" title={t('plugin.cut.inspector.sound')}>
                 <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
-              )}
-              {onChangeVoice && canChangeVoice(block) ? (
-                <button type="button" data-change-voice-open="" onClick={() => onChangeVoice(block)}
-                  className="flex h-6 shrink-0 items-center gap-1 self-start rounded-[5px] px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-field)] hover:text-[var(--text)]">
-                  <Speech size={12} />
-                  {t('plugin.cut.voiceChange.inspector')}
-                </button>
-              ) : null}
-            </Section>
-          ) : null}
+                {voice}
+              </Section>
+            );
+          })() : null}
           {block.kind === 'mg' && docLoc && pageChangesOf ? (
             <PageChangesSection
               read={readPageChanges}
@@ -1790,7 +1806,8 @@ function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
       }]
       : [{ loc, prop: 'end', value: round3(block.startMs / 1000 - parentSec + n), from: round3(block.endMs / 1000 - parentSec) }]);
   };
-  const canSpeed = (block.kind === 'video' || block.kind === 'voice' || block.kind === 'music' || block.kind === 'sfx') && !(block.src && filmSrcIsStill(block.src));
+  /* a video, a sound or a page (an MG, a title, a compound clip) */
+  const canSpeed = canChangeSpeed(block);
   const canReverse = block.kind === 'video' && canSpeed && !block.anchor?.still && parseFilmDocLoc(loc) != null;
   const changeReverse = async (next: boolean) => {
     setWritingReverse(true);
@@ -2553,9 +2570,14 @@ function TransitionPanel({ t, pick }: { t: T; pick: TransitionPick }) {
  * video or still gets a box of its own proportions (its CSS fits or crops the picture in it). A page always shows
  * whole, so its box keeps its proportions.
  */
+/** What Position & size's head keys at once: its place, size and turn (an editor's Position & size head). */
+const TRANSFORM_PROPS = ['translate', 'scale', 'rotate'] as const;
+
 function ClipPositionSection({
-  t, loc, page, own, placed, value, geometry, onCommit, onPreview, onAnimate,
+  t, loc, page, own, placed, value, geometry, onCommit, onPreview, onAnimate, keys,
 }: {
+  /** Its keyframes: a diamond beside each row (position, size, rotation), the numbers where the picture is at the playhead. */
+  keys?: { k: TransformKeys; base: StaticTransform } | null;
   /** Its place moved with keyframes: the timeline animating, the clip twirled open. */
   onAnimate?: () => void;
   t: T;
@@ -2605,39 +2627,86 @@ function ClipPositionSection({
     if ((part.x ?? value.x) === value.x && (part.y ?? value.y) === value.y) return;
     patch(part);
   };
+  /* a property that moves shows where it is at the playhead, and a value typed there is a keyframe there */
+  const k = keys?.k ?? null;
+  const moving = (p: 'translate' | 'scale' | 'rotate') => Boolean(k?.motion[p]?.length);
+  const pos = k && moving('translate') ? k.model.now('translate') as [number, number] : null;
+  /* its size at the playhead: its own size times what its scale keyframes make of it there */
+  const per = keys ? (keys.base.scale || 1) * 100 : 100;
+  const sized = k && moving('scale') ? (k.model.now('scale') as number) / per : null;
+  const turned = k && moving('rotate') ? k.model.now('rotate') as number : null;
+  const keyRow = (prop: 'translate' | 'scale' | 'rotate', row: React.ReactNode) => (k ? (
+    <div className="flex items-center gap-0.5" data-key-row={prop}>
+      <div className="min-w-0 flex-1">{row}</div>
+      <PropKeyNav t={t} keys={k} prop={prop} />
+    </div>
+  ) : row);
+  const anyMoving = moving('translate') || moving('scale') || moving('rotate');
+  const outside = Boolean(k && !k.model.on && anyMoving);
+  /* reset: where it lands by default, and its place's, size's and turn's keyframes taken away, in one step */
+  const reset = () => onCommit([
+    ...(k && anyMoving ? k.edits({ motion: withoutProps(k.motion, TRANSFORM_PROPS) }) : []),
+    ...(placed ? [{ loc, prop: 'box', value: home } as ClipEdit] : []),
+  ]);
   return (
     <Section
       id="position"
       title={t('plugin.cut.inspector.position')}
-      aside={placed || onAnimate ? (
+      aside={placed || onAnimate || k ? (
         <span className="flex items-center">
           {onAnimate ? (
             <SectionAction label={t('plugin.cut.inspector.animate')} onClick={onAnimate}>
               <Waypoints size={11} />
             </SectionAction>
           ) : null}
-          {placed ? (
-            <SectionAction label={t('plugin.cut.inspector.resetTransform')} onClick={() => onCommit([{ loc, prop: 'box', value: home }])}>
+          {placed || anyMoving ? (
+            <SectionAction label={t('plugin.cut.inspector.resetTransform')} onClick={reset}>
               <RotateCcw size={11} />
             </SectionAction>
           ) : null}
+          {k && keys ? <GroupKeyNav t={t} keys={k} base={keys.base} props={TRANSFORM_PROPS} label={t('plugin.cut.inspector.keyAll')} /> : null}
         </span>
       ) : null}
     >
       <AlignBar t={t} onAlign={alignTo} />
-      <Row>
-        <NumField label={t('plugin.cut.inspector.x')} prefix="X" value={geometry.x} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind(xPart)} />
-        <NumField label={t('plugin.cut.inspector.y')} prefix="Y" value={geometry.y} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind(yPart)} />
-      </Row>
-      <div className="grid grid-cols-[1fr_1fr_24px] items-center gap-1.5">
-        <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={geometry.w} min={1} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind((w) => sizePart('w', w))} />
-        <NumField label={t('plugin.cut.inspector.height')} prefix="H" value={geometry.h} min={1} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind((h) => sizePart('h', h))} />
-        <LockToggle t={t} locked={lockedNow} {...(page ? {} : { onChange: setLocked })} />
-      </div>
-      <Row>
-        <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={value.rotate} unit="°" {...bind((rotate) => ({ rotate: wrapDeg(rotate) }))} />
-        <span />
-      </Row>
+      {keyRow('translate', pos && k ? (
+        <Row>
+          <NumField label={t('plugin.cut.inspector.x')} prefix="X" value={Math.round(pos[0])} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageW }} onCommit={(n) => k.commit(k.model.set('translate', [n, pos[1]]))} />
+          <NumField label={t('plugin.cut.inspector.y')} prefix="Y" value={Math.round(pos[1])} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageH }} onCommit={(n) => k.commit(k.model.set('translate', [pos[0], n]))} />
+        </Row>
+      ) : (
+        <Row>
+          <NumField label={t('plugin.cut.inspector.x')} prefix="X" value={geometry.x} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind(xPart)} />
+          <NumField label={t('plugin.cut.inspector.y')} prefix="Y" value={geometry.y} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind(yPart)} />
+        </Row>
+      ))}
+      {keyRow('scale', sized != null && k ? (
+        <div className="grid grid-cols-[1fr_1fr_24px] items-center gap-1.5">
+          <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={Math.round(geometry.w * sized)} min={1} max={COORD_LIMIT} ctx={{ percent: stageW }}
+            onCommit={(n) => k.commit(k.model.set('scale', (n / (geometry.w || 1)) * per))} />
+          <NumField label={t('plugin.cut.inspector.height')} prefix="H" value={Math.round(geometry.h * sized)} min={1} max={COORD_LIMIT} ctx={{ percent: stageH }}
+            onCommit={(n) => k.commit(k.model.set('scale', (n / (geometry.h || 1)) * per))} />
+          <LockToggle t={t} locked />
+        </div>
+      ) : (
+        <div className="grid grid-cols-[1fr_1fr_24px] items-center gap-1.5">
+          <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={geometry.w} min={1} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind((w) => sizePart('w', w))} />
+          <NumField label={t('plugin.cut.inspector.height')} prefix="H" value={geometry.h} min={1} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind((h) => sizePart('h', h))} />
+          <LockToggle t={t} locked={lockedNow} {...(page ? {} : { onChange: setLocked })} />
+        </div>
+      ))}
+      {keyRow('rotate', turned != null && k ? (
+        <Row>
+          <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={Math.round(turned * 10) / 10} unit="°" onCommit={(n) => k.commit(k.model.set('rotate', n))} />
+          <span />
+        </Row>
+      ) : (
+        <Row>
+          <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={value.rotate} unit="°" {...bind((rotate) => ({ rotate: wrapDeg(rotate) }))} />
+          <span />
+        </Row>
+      ))}
+      {outside ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.keyOutside')}</p> : null}
     </Section>
   );
 }

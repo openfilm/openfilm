@@ -9,6 +9,7 @@ import { listProviders } from './providers/index.mjs';
 /** A service as Settings shows it, without what its plugin says of it (its name and what it is by language, its website, its icon). */
 const ownPart = ({ title: _title, summary: _summary, site: _site, group: _group, icon: _icon, ...p }) => p;
 import { agentKeyOf } from './projects.mjs';
+import { readPrefs } from './prefs.mjs';
 import { personsSay, startStudio } from './server.mjs';
 
 /* OpenFilm's service is asked what it offers: nowhere here (a port that refuses at once) */
@@ -151,12 +152,8 @@ test('a provider that checks its pasted key refuses one that cannot work, where 
   const placed = await api('/api/providers/azure/key', { method: 'PUT', body: { key: 'eastus:azure-test-0123456789abcdef' } });
   assert.equal(placed.status, 200);
   assert.equal((await placed.json()).providers.find((p) => p.id === 'azure').last4, 'cdef');
-  process.env.AZURE_SPEECH_REGION = 'westus2';
-  try {
-    assert.equal((await api('/api/providers/azure/key', { method: 'PUT', body: { key: 'azure-test-0123456789abcdef' } })).status, 200);
-  } finally {
-    delete process.env.AZURE_SPEECH_REGION;
-  }
+  /* AZURE_SPEECH_REGION is read by Azure's code in the plugin host, from the environment Studio started with
+     (plugins/azure/azure.test.mjs holds it to that) */
   await api('/api/providers/azure/key', { method: 'DELETE' });
 });
 
@@ -175,6 +172,24 @@ test('a key removed: the model chosen with it stays chosen, never swapped for an
   assert.equal(state.defaults.image.chosen, false);
   state = await (await api('/api/providers/google/key', { method: 'DELETE' })).json();
   assert.equal(state.use.image, null);
+});
+
+test('every kind can be turned off (None) and on again; translating too', async () => {
+  await api('/api/providers/openai/key', { method: 'PUT', body: { key: 'sk-test-OPENAI00002' } });
+  for (const verb of ['image', 'asr', 'web-search', 'tts']) {
+    const state = await (await api('/api/providers/use', { method: 'PUT', body: { verb, off: true } })).json();
+    assert.deepEqual(state.defaults[verb], { off: true }, verb);
+    assert.equal(state.use[verb], null, verb);
+  }
+  let state = await (await api('/api/providers/use', { method: 'PUT', body: { verb: 'image', provider: 'openai' } })).json();
+  assert.equal(state.use.image, 'openai', 'a model chosen turns it on again');
+  state = await (await api('/api/providers/translate-with', { method: 'PUT', body: { off: true } })).json();
+  assert.equal(state.translateOff, true);
+  state = await (await api('/api/providers/translate-with', { method: 'PUT', body: { model: { agent: 'codex', options: {} } } })).json();
+  assert.equal(state.translateOff, false, 'an agent chosen turns translating on again');
+  await api('/api/providers/translate-with', { method: 'PUT', body: { model: null } });
+  await changeSettings((s) => { delete s.use.asr; delete s.use['web-search']; delete s.use.tts; delete s.use.image; });
+  await api('/api/providers/openai/key', { method: 'DELETE' });
 });
 
 test('an own key comes with its model: the provider\'s first unless chosen, kept only when it is not; voices go with voice-over', async () => {
@@ -222,7 +237,7 @@ test('the library is searched by meaning at OpenFilm\'s service unless turned of
   assert.equal(state.librarySearch, 'openfilm');
 });
 
-test("an agent's key reads the services but does not change them, Settings, or what is on", async () => {
+test("an agent's key reads the services but does not change their keys, what runs here, where the work is, or a yes to spending; the rest is open", async () => {
   const as = (path, method = 'GET', body) => fetch(`${studio.origin}${path}`, {
     method, headers: { 'x-studio-key': agentKeyOf(studio.key), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
   });
@@ -230,23 +245,67 @@ test("an agent's key reads the services but does not change them, Settings, or w
   const refused = await as('/api/providers/openai/key', 'PUT', { key: 'sk-test-agent' });
   assert.equal(refused.status, 403);
   assert.match((await refused.json()).error, /only the person/);
-  assert.equal((await as('/api/prefs', 'PATCH', {})).status, 403);
+  assert.equal((await as('/api/providers/custom', 'POST', { name: 'Elsewhere', url: 'https://elsewhere.test' })).status, 403);
+  assert.equal((await as('/api/providers/openfilm/billing', 'POST', {})).status, 403);
+  assert.equal((await as('/api/get/asks/no-such-ask', 'POST', { allow: true })).status, 403);
+  assert.equal((await as('/api/skills/someone%2Fbeat/on', 'PUT', { on: true })).status, 403);
+  assert.equal((await as('/api/local-models/whisper/install', 'POST', {})).status, 403);
+  assert.equal((await as('/api/voices', 'POST', { name: 'Someone', consent: true })).status, 403);
+  /* where the projects are, wherever it is asked: the preferences' own key too */
+  assert.equal((await as('/api/locations/projects', 'PUT', { path: tmpdir() })).status, 403);
+  assert.equal((await as('/api/prefs', 'PATCH', { projectsFolder: tmpdir() })).status, 403);
+  assert.equal(readPrefs().projectsFolder, null);
+  /* which service makes what: which keys pay, and how much */
   assert.equal((await as('/api/providers/use', 'PUT', { verb: 'image', provider: null })).status, 403);
+  /* the rest is open: Studio's preferences, a voice named (none here: answered by the route itself); the person's
+     answer to spending only from them */
+  assert.equal((await as('/api/prefs', 'PATCH', {})).status, 200);
+  assert.equal((await as('/api/voices/no-such-voice', 'PATCH', { name: 'x' })).status, 404);
+  assert.equal((await api('/api/get/asks/no-such-ask', { method: 'POST', body: { allow: true } })).status, 200);
   /* a key it was not given is no key */
   const wrong = await fetch(`${studio.origin}/api/providers`, { headers: { 'x-studio-key': agentKeyOf('nope') } });
   assert.equal(wrong.status, 401);
 });
 
-test("what is the person's own say", () => {
+test("what is the person's own say: their security and their money", () => {
+  /* Settings → Services: credentials, and which keys pay for what */
   assert.equal(personsSay(['providers', 'openai', 'key'], 'PUT'), true);
+  assert.equal(personsSay(['providers', 'openfilm', 'sign-in'], 'POST'), true);
+  assert.equal(personsSay(['providers', 'openfilm', 'accounts', 'a1', 'use'], 'POST'), true);
+  assert.equal(personsSay(['providers', 'openfilm', 'accounts', 'a1'], 'DELETE'), true);
+  assert.equal(personsSay(['providers', 'custom', 'whisper'], 'PUT'), true);
+  assert.equal(personsSay(['providers', 'library-search'], 'PUT'), true);
+  assert.equal(personsSay(['providers', 'use'], 'PUT'), true);
+  assert.equal(personsSay(['providers', 'translate-with'], 'PUT'), true);
   assert.equal(personsSay(['providers'], 'GET'), false);
-  assert.equal(personsSay(['prefs'], 'PATCH'), true);
-  assert.equal(personsSay(['plugins', 'sound'], 'PUT'), true);
-  assert.equal(personsSay(['plugins', 'canvas', 'boards'], 'POST'), false);
-  assert.equal(personsSay(['skills', 'catalog'], 'POST'), false);
-  assert.equal(personsSay(['skills', 'x', 'writes'], 'PUT'), true);
+  /* money */
+  assert.equal(personsSay(['providers', 'openfilm', 'billing'], 'POST'), true);
+  assert.equal(personsSay(['get', 'asks', 'ask-1'], 'POST'), true);
   assert.equal(personsSay(['get'], 'POST'), false);
+  assert.equal(personsSay(['get', 'quote'], 'POST'), false);
+  /* the code and instructions that run here */
+  assert.equal(personsSay(['plugins', 'sound'], 'PUT'), true);
+  for (const what of ['installed', 'update', 'replace', 'rollback', 'auto-update', 'on', 'writes', 'runs', 'allow']) assert.equal(personsSay(['skills', 'x', what], what === 'update' || what === 'replace' || what === 'rollback' ? 'POST' : 'PUT'), true, what);
+  assert.equal(personsSay(['local-models', 'whisper', 'install'], 'POST'), true);
+  assert.equal(personsSay(['skills', 'catalog'], 'POST'), false);
+  assert.equal(personsSay(['skills', 'x'], 'DELETE'), false);
+  assert.equal(personsSay(['skills', 'x', 'share'], 'POST'), false);
+  assert.equal(personsSay(['skills', 'x', 'start'], 'POST'), false);
+  assert.equal(personsSay(['skills', 'x', 'cover'], 'PUT'), false);
+  /* where the work is kept */
+  assert.equal(personsSay(['locations', 'projects'], 'PUT'), true);
+  assert.equal(personsSay(['locations', 'saved'], 'POST'), false);
+  /* a voice made from a recording; the voices there are, named, heard or removed */
+  assert.equal(personsSay(['voices'], 'POST'), true);
+  assert.equal(personsSay(['voices', 'v1'], 'PATCH'), false);
+  assert.equal(personsSay(['voices', 'v1', 'preview'], 'POST'), false);
+  /* the rest: preferences, the Community, a plugin's own routes */
+  assert.equal(personsSay(['prefs'], 'PATCH'), false);
+  assert.equal(personsSay(['community', 'share'], 'POST'), false);
+  assert.equal(personsSay(['plugins', 'canvas', 'boards'], 'POST'), false);
   assert.equal(personsSay(['canvas'], 'POST'), false);
+  /* a plugin's route at the path of one of those is refused as Studio's own is */
+  assert.equal(personsSay(['plugins', 'canvas', 'providers', 'openai', 'key'], 'PUT'), true);
 });
 
 test('strict: a settings file that is there but cannot be read throws instead of reading as no keys; none yet is none', async () => {

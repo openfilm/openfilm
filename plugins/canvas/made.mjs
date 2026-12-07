@@ -47,7 +47,7 @@ export async function noteMade(root, canvas, { byFile = false } = {}) {
   const now = made.reduce((latest, m) => Math.max(latest, m.at + 1), Date.now());
   const unknown = given.filter(({ path }) => !known.has(path) && inProject(path));
   const when = byFile ? await Promise.all(unknown.map(({ path }) => stat(join(root, path)).then((s) => Math.round(s.mtimeMs), () => 0))) : [];
-  /* what really made a file, when `openfilm get` made it (an agent, from the chat): its words, service and model, not
+  /* what really made a file, when `openfilm media get` made it (an agent, from the chat): its words, service and model, not
      the node's (media-made.mjs) */
   /** @type {Map<string, { via?: string, model?: string, args?: Record<string, unknown> }>} */
   const got = new Map();

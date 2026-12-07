@@ -22,7 +22,9 @@ export interface RosterAgent {
   id: LocalAgentId;
   name: string;
   shown: boolean;
-  status: 'ready' | 'off' | 'sign-in' | 'waiting' | 'missing' | 'key' | 'checking';
+  /** 'offline', 'unavailable': the app's own (apps/desktop src/openfilm-agent.mjs), while OpenFilm's service cannot be
+   *  reached or turns it away; it is asked again */
+  status: 'ready' | 'off' | 'sign-in' | 'waiting' | 'missing' | 'key' | 'checking' | 'offline' | 'unavailable';
   install?: string | null;
   setupRequired?: string | null;
   configurationRevision?: number;
@@ -244,7 +246,8 @@ export interface DesktopBridge {
     /** The page has put this finished turn back: the shell forgets it. */
     ack?(key: string, turnId: string): Promise<{ ok: true }>;
     /** A message sent while a turn runs, into that turn; ok: false when it did not join it. Older shells lack it. */
-    steer?(key: string, text: string, images?: PromptImage[]): Promise<{ ok: boolean; outcome: string }>;
+    /** `turnId`: the message's own turn, which what the agent does from then on belongs to (Studio's journal of who wrote what). */
+    steer?(key: string, text: string, images?: PromptImage[], turnId?: string): Promise<{ ok: boolean; outcome: string }>;
     /** What the agent does with nobody having written is the turn `turnId` (null: no longer), in its log. */
     adopt?(key: string, turnId: string | null, meta?: LocalAgentTurnMeta): Promise<{ ok: boolean }>;
     cancel(key: string, turnId?: string): Promise<{ ok: true }>;

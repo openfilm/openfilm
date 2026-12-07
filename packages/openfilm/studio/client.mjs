@@ -255,7 +255,7 @@ export function post(run, path, payload) {
   const body = Buffer.from(JSON.stringify(payload));
   return new Promise((done, fail) => {
     const req = request(`${run.origin}${path}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'content-length': body.length, 'x-studio-key': run.key },
+      method: 'POST', headers: { 'content-type': 'application/json', 'content-length': body.length, 'x-studio-key': run.key, ...agentHeaders() },
     }, (res) => {
       let text = '';
       res.setEncoding('utf8');
@@ -290,12 +290,15 @@ export function agentName() {
 }
 
 /**
- * What the person changed in Studio while the agent worked that its writes would have undone, kept by Studio, in a
- * line for the agent, and `said`, to call once the line is printed (only then is the agent told). Null when nothing:
- * for the project around `from`, asked of a Studio already running only, and briefly, so a command never waits on it.
- * @param {string} [from] @returns {Promise<{ line: string, said: () => Promise<void> } | null>}
+ * What the person changed in Studio while the agent worked (and what Studio wrote by itself), in a line for the agent,
+ * and `said`, to call once the line is printed (only then is the agent told). Null when nothing: for the project around
+ * `from`, asked of a Studio already running only, and briefly, so a command never waits on it. Under an agent whose
+ * host passes Studio's notes on itself, in the result of each of its steps (the desktop app's own agent sets
+ * OPENFILM_HOST_NOTES), a command leaves the note to the host (`host`: the host asking).
+ * @param {string} [from] @param {{ host?: boolean }} [o] @returns {Promise<{ line: string, said: () => Promise<void> } | null>}
  */
-export async function keptNote(from = '.') {
+export async function keptNote(from = '.', { host = false } = {}) {
+  if (process.env.OPENFILM_HOST_NOTES && !host) return null;
   const folder = projectAround(from);
   const run = folder ? await running().catch(() => null) : null;
   if (!folder || !run) return null;
@@ -312,6 +315,17 @@ export async function keptNote(from = '.') {
 }
 
 /**
+ * What a request to Studio says of who sent it, when an agent of the app's runs `openfilm` (agentWho: its
+ * conversation): what Studio writes for it is that conversation's (server.mjs, the turn journal), so two conversations
+ * at once each have their own. Nothing for anyone else.
+ * @param {Record<string, string | undefined>} [env] @returns {Record<string, string>}
+ */
+export function agentHeaders(env = process.env) {
+  const session = agentWho(env)?.session;
+  return session && /^[\w:.-]{1,120}$/.test(session) ? { 'x-openfilm-session': session } : {};
+}
+
+/**
  * Who runs this command, when an agent does: the agent by its name (OPENFILM_AGENT_NAME, which the desktop app sets;
  * else OPENFILM_AGENT) and its conversation (OPENFILM_SESSION, else the app's `app:<conversation>`), as what it adds is
  * marked (a node `openfilm canvas` puts on the board). None outside an agent. @param {Record<string, string | undefined>} [env]
@@ -324,7 +338,7 @@ export function agentWho(env = process.env) {
 }
 
 /**
- * `openfilm get [verb] [--option value …] [--yes]`: media for the project around the current folder, made by Studio
+ * `openfilm media get [verb] [--option value …] [--yes]`: media for the project around the current folder, made by Studio
  * (started when needed), or found in OpenFilm's own library here (src/library-search.mjs LIBRARY_VERBS, offline and
  * free). Without a verb (or with --help): what can be got here now, the library first. `--via <provider>` and
  * `--model <id>` override the person's choices in Studio's Settings (Models) for one run; the listing leaves them
@@ -341,7 +355,7 @@ export async function getMedia(argv, say) {
     const a = argv[i];
     if (a === '-h') { flags.help = true; continue; }
     if (!a.startsWith('--')) {
-      if (verb !== null) return { code: 2, lines: [`openfilm get: unexpected ${a}: options are written --name value`] };
+      if (verb !== null) return { code: 2, lines: [`openfilm media get: unexpected ${a}: options are written --name value`] };
       verb = a;
       continue;
     }
@@ -352,8 +366,8 @@ export async function getMedia(argv, say) {
     flags[name] = had === undefined ? value : [...[had].flat(), value];
   }
   const { help, via, model, yes, ...args } = flags;
-  if (via !== undefined && typeof via !== 'string') return { code: 2, lines: ['openfilm get: --via names a provider, e.g. --via elevenlabs'] };
-  if (model !== undefined && typeof model !== 'string') return { code: 2, lines: ['openfilm get: --model names a model, e.g. --model eleven_v4'] };
+  if (via !== undefined && typeof via !== 'string') return { code: 2, lines: ['openfilm media get: --via names a provider, e.g. --via elevenlabs'] };
+  if (model !== undefined && typeof model !== 'string') return { code: 2, lines: ['openfilm media get: --model names a model, e.g. --model eleven_v4'] };
   /* OpenFilm's own library: searched here, offline and free, with no Studio (src/library-search.mjs) */
   const library = await import('../src/library-search.mjs');
   if (verb && verb in library.LIBRARY_VERBS && help === undefined) {
@@ -369,12 +383,12 @@ export async function getMedia(argv, say) {
   if (verb === MY_MEDIA && help === undefined) return myMediaGet(args, projectAround('.'));
   const listing = !verb || verb === 'help' || help !== undefined;
   const folder = projectAround('.');
-  if (!folder && !listing) return { code: 2, lines: [`openfilm get: ${resolve('.')} is not in a project; \`openfilm open\` makes one`] };
+  if (!folder && !listing) return { code: 2, lines: [`openfilm media get: ${resolve('.')} is not in a project; \`openfilm open\` makes one`] };
   /* the listing is read from a Studio already running, else here: asking what there is starts nothing */
   const run = listing ? await running() : await ensureStudio(say);
   if (!listing && run) {
     const answer = await post(run, '/api/get', { folder, verb, args, ...(via ? { via } : {}), ...(model ? { model } : {}), yes: yes === true });
-    if (typeof answer?.text !== 'string') return { code: 1, lines: [`openfilm get: ${answer?.error ?? 'Studio did not say how it went'}`] };
+    if (typeof answer?.text !== 'string') return { code: 1, lines: [`openfilm media get: ${answer?.error ?? 'Studio did not say how it went'}`] };
     return { code: answer.ok ? 0 : answer.code === 2 ? 2 : 1, lines: [answer.text] };
   }
   const one = verb && verb !== 'help' ? verb : null;
@@ -398,10 +412,10 @@ export async function getMedia(argv, say) {
     const query = new URLSearchParams({ ...(one ? { verb: one } : {}), ...(web ? { web: '1' } : {}) }).toString();
     const res = await fetch(`${run.origin}/api/get${query ? `?${query}` : ''}`, { headers: { 'x-studio-key': run.key } });
     listed = await res.json();
-    if (!res.ok) return { code: 2, lines: [`openfilm get: ${listed.error ?? `Studio answered ${res.status}`}`] };
+    if (!res.ok) return { code: 2, lines: [`openfilm media get: ${listed.error ?? `Studio answered ${res.status}`}`] };
   } else {
     const { catalog } = await import('./server/get.mjs');
-    try { listed = await catalog(one ?? undefined, { web }); } catch (e) { return { code: 2, lines: [`openfilm get: ${/** @type {Error} */ (e).message}`] }; }
+    try { listed = await catalog(one ?? undefined, { web }); } catch (e) { return { code: 2, lines: [`openfilm media get: ${/** @type {Error} */ (e).message}`] }; }
   }
   const { verbs, note, services } = listed;
   const where = one || !services ? [] : ['', services];
@@ -415,7 +429,7 @@ export async function getMedia(argv, say) {
   /* nothing connected: what to do instead, and which services there are */
   if (!verbs.length) return { code: 0, lines: [...first, ...(note ? [note] : []), ...where] };
   return { code: 0, lines: [
-    'openfilm get <what> [--option value …]   media for this project, saved under assets/',
+    'openfilm media get <what> [--option value …]   media for this project, saved under assets/',
     '  --yes              the person already agreed to what it spends',
     '',
     ...first,

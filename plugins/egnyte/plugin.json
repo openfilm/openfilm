@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "egnyte",
+  "description": "Files in Egnyte: the agent finds footage and documents in your company's folders and saves what it made.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/egnyte",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 40,
+      "icon": "plug",
+      "title": {
+        "en": "Egnyte",
+        "zh-CN": "Egnyte",
+        "ja": "Egnyte",
+        "ko": "Egnyte",
+        "es": "Egnyte"
+      },
+      "summary": {
+        "en": "Files in Egnyte: the agent finds footage and documents in your company's folders and saves what it made.",
+        "zh-CN": "用 Egnyte 里的文件：智能体在公司文件夹里找素材和文档，做好的再存回去。",
+        "ja": "Egnyte のファイル：会社のフォルダから素材や資料を探し、作ったものを保存します。",
+        "ko": "Egnyte의 파일: 회사 폴더에서 소스와 문서를 찾고 만든 결과를 저장합니다.",
+        "es": "Archivos en Egnyte: el agente encuentra material y documentos en las carpetas de tu empresa y guarda lo que hizo."
+      },
+      "details": {
+        "en": "When to use it: your company keeps footage, logos and documents in Egnyte.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Use the interview footage in the \"Customer stories\" folder in Egnyte\". The agent asks you before it changes anything in Egnyte.",
+        "zh-CN": "什么时候用：公司的素材、logo 和文档放在 Egnyte 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Egnyte「客户故事」文件夹里的采访素材」。智能体改动 Egnyte 里的东西前会先问你。",
+        "ja": "使うとき：会社の素材・ロゴ・資料を Egnyte に置いているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Egnyte の「お客様の声」フォルダのインタビュー素材を使って」。Egnyte の中を変える前には確認されます。",
+        "ko": "언제: 회사의 소스, 로고, 문서를 Egnyte에 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Egnyte 「고객 사례」 폴더의 인터뷰 영상을 써 줘\". Egnyte의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu empresa guarda material, logos y documentos en Egnyte.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Usa el material de entrevistas de la carpeta «Casos de clientes» de Egnyte». El agente te pregunta antes de cambiar algo en Egnyte."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用 Egnyte「客户故事」文件夹里的采访素材",
+            "does": "找到那里的文件，拿进项目里剪。"
+          },
+          {
+            "say": "把做好的片子存到 Egnyte 的「已通过」文件夹",
+            "does": "把导出的片子传到那个文件夹。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Use the interview footage in the \"Customer stories\" folder in Egnyte",
+            "does": "Finds the files there and brings them into the project to cut."
+          },
+          {
+            "say": "Save the finished film to our \"Approved\" folder in Egnyte",
+            "does": "Uploads the export to that folder."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Egnyte の「お客様の声」フォルダのインタビュー素材を使って",
+            "does": "そこのファイルを見つけ、プロジェクトに取り込みます。"
+          },
+          {
+            "say": "完成した映像を Egnyte の「承認済み」フォルダに保存して",
+            "does": "書き出した映像をそのフォルダに上げます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Egnyte 「고객 사례」 폴더의 인터뷰 영상을 써 줘",
+            "does": "그 폴더의 파일을 찾아 프로젝트로 가져옵니다."
+          },
+          {
+            "say": "완성된 영상을 Egnyte 「승인됨」 폴더에 저장해 줘",
+            "does": "내보낸 영상을 그 폴더에 올립니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Usa el material de entrevistas de la carpeta «Casos de clientes» de Egnyte",
+            "does": "Encuentra allí los archivos y los trae al proyecto para montar."
+          },
+          {
+            "say": "Guarda la película terminada en nuestra carpeta «Aprobados» de Egnyte",
+            "does": "Sube la exportación a esa carpeta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "folder",
+              "title": "公司文件",
+              "text": "读你能打开的文件夹。"
+            },
+            {
+              "icon": "search",
+              "title": "找文件",
+              "text": "按名字和内容搜。"
+            },
+            {
+              "icon": "upload",
+              "title": "存回去",
+              "text": "成片放到团队看的地方。"
+            },
+            {
+              "icon": "layers",
+              "title": "照你的权限",
+              "text": "只看你账号能看的。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "folder",
+              "title": "Company files",
+              "text": "Reads the folders you can open."
+            },
+            {
+              "icon": "search",
+              "title": "Find files",
+              "text": "Searches by name and content."
+            },
+            {
+              "icon": "upload",
+              "title": "Save back",
+              "text": "Puts finished films where your team looks."
+            },
+            {
+              "icon": "layers",
+              "title": "Your permissions",
+              "text": "Only what your account may see."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "folder",
+              "title": "会社のファイル",
+              "text": "開けるフォルダを読みます。"
+            },
+            {
+              "icon": "search",
+              "title": "ファイルを探す",
+              "text": "名前と中身で検索。"
+            },
+            {
+              "icon": "upload",
+              "title": "保存し戻す",
+              "text": "完成映像をチームが見る場所へ。"
+            },
+            {
+              "icon": "layers",
+              "title": "権限どおり",
+              "text": "アカウントで見られるものだけ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "folder",
+              "title": "회사 파일",
+              "text": "열 수 있는 폴더를 읽습니다."
+            },
+            {
+              "icon": "search",
+              "title": "파일 찾기",
+              "text": "이름과 내용으로 검색합니다."
+            },
+            {
+              "icon": "upload",
+              "title": "다시 저장",
+              "text": "완성본을 팀이 보는 곳에."
+            },
+            {
+              "icon": "layers",
+              "title": "권한대로",
+              "text": "내 계정이 볼 수 있는 것만."
+            }
+          ],
+          "es": [
+            {
+              "icon": "folder",
+              "title": "Archivos de la empresa",
+              "text": "Lee las carpetas que puedes abrir."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra archivos",
+              "text": "Busca por nombre y contenido."
+            },
+            {
+              "icon": "upload",
+              "title": "Guarda de vuelta",
+              "text": "Deja las películas donde mira tu equipo."
+            },
+            {
+              "icon": "layers",
+              "title": "Tus permisos",
+              "text": "Solo lo que tu cuenta puede ver."
+            }
+          ]
+        }
+      },
+      "about": "searches, reads and saves files in the person's Egnyte folders (Egnyte's own MCP server)",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Companies whose files are in Egnyte",
+        "zh-CN": "文件放在 Egnyte 的公司",
+        "ja": "ファイルが Egnyte にある会社",
+        "ko": "파일이 Egnyte에 있는 회사",
+        "es": "Empresas con sus archivos en Egnyte"
+      },
+      "on": false
+    }
+  }
+}

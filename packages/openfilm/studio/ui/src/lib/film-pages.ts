@@ -8,6 +8,7 @@ import * as React from 'react';
 import { useT } from '@/i18n';
 import { exampleEntry } from './community-social';
 import { seenExamples, sourcesApi, type Example } from './project-sources';
+import { useCommunityIndexEra } from './community-live';
 
 /** What a film shared from OpenFilm holds (studio/server/examples.mjs): its parts (`edit` always), files and bytes. */
 export interface FilmContents { parts: string[]; files: number | null; bytes: number | null }
@@ -21,11 +22,13 @@ export interface FilmPlayback { master: string; preview?: string; frames?: FilmF
  */
 export type FilmExample = Example & {
   contents?: FilmContents; playback?: FilmPlayback; at?: string; tags?: string[]; language?: string; spoken?: string;
+  /** its 说明's beginning as the index carries it (studio/server/examples.mjs readmeOf) */
+  readme?: import('./film-readme').ReadmePreview;
   /** where Studio keeps its poster (studio/server community-pictures.mjs), and its look once kept: shown at once while it comes */
   picture?: string; look?: PictureLook;
 };
-/** A picture's look as Studio keeps it: its colour, and itself 16 wide (a JPEG's data address), shown blurred. */
-export interface PictureLook { color: string; lqip: string }
+/** A picture's look as Studio keeps it: its colour, itself 16 wide (a JPEG's data address), shown blurred, and its shape (width over height). */
+export interface PictureLook { color: string; lqip: string; shape?: number }
 
 /** When it was first listed, as a day in the person's language (the year only when it is not this one); null when not known. */
 export function dayOf(at: string | undefined, language: string): string | null {
@@ -89,13 +92,44 @@ export const filmSort = (category: string | null | undefined): string => (catego
  */
 export function useFilms(given?: readonly Example[] | null): readonly FilmExample[] | null {
   const [read, setRead] = React.useState<readonly Example[] | null>(() => seenExamples());
+  /* read again when what the Community lists changes */
+  const era = useCommunityIndexEra();
   React.useEffect(() => {
     if (given !== undefined) return undefined;
     let live = true;
     void sourcesApi.examples().then((list) => { if (live) setRead(list); });
     return () => { live = false; };
-  }, [given]);
+  }, [given, era]);
   return (given !== undefined ? given : read) as readonly FilmExample[] | null;
+}
+
+/** A film's README as Studio reads it (studio/server examples/:id/readme): its text in the language asked for, and the languages it was written in. */
+export type FilmReadmeRead = { readme: { path: string; text: string; language?: string } | null; languages?: string[] };
+
+/* each film's README as read, by film and language, kept while the app runs: a page opened again, or one whose card
+   the pointer rested on first (library/FilmCard), shows it at once rather than once it is fetched; read again after a
+   few minutes, what was read shown meanwhile */
+const README_FRESH = 10 * 60 * 1000;
+const readmes = new Map<string, { at: number; read: Promise<FilmReadmeRead>; done?: FilmReadmeRead | undefined }>();
+const readmeKey = (id: string, language: string | null) => `${id}\n${language ?? ''}`;
+
+/** What was read of a film's README in `language`, if it was (undefined: not yet). */
+export function filmReadmeNow(id: string, language: string | null): FilmReadmeRead | undefined {
+  return readmes.get(readmeKey(id, language))?.done;
+}
+
+/** A film's README in `language`: as read in the last few minutes, else read (once at a time). */
+export function readFilmReadme(id: string, language: string | null): Promise<FilmReadmeRead> {
+  const key = readmeKey(id, language), kept = readmes.get(key);
+  if (kept && (!kept.done || Date.now() - kept.at < README_FRESH)) return kept.read;
+  const read = sourcesApi.exampleReadmeIn(id, language);
+  readmes.set(key, { at: Date.now(), read, done: kept?.done });
+  read.then((r) => { const k = readmes.get(key); if (k?.read === read) k.done = r; }, () => {
+    /* not read: what was read before stays, asked again next time */
+    if (readmes.get(key)?.read !== read) return;
+    if (kept?.done) readmes.set(key, { at: 0, read: Promise.resolve(kept.done), done: kept.done }); else readmes.delete(key);
+  });
+  return read;
 }
 
 /** A size in bytes as people read it: 186 MB, 4.2 MB, 940 KB. */

@@ -1,0 +1,58 @@
+/* the bar's Publish button on its way: dimmed, filled as its step goes; its words over the fill */
+.go[data-progress] { position: relative; overflow: hidden; min-width: 132px; justify-content: center; background: color-mix(in srgb, var(--primary, var(--text)) 42%, var(--bg-app)); font-variant-numeric: tabular-nums; }
+.go:disabled[data-progress] { opacity: 1; }
+.fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--primary, var(--text)); transition: width .4s ease; }
+.go[data-sweep] .fill, .bar[data-sweep] i { width: 36%; animation: publish-sweep 1.4s ease-in-out infinite; }
+.goWords { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.spin { animation: publish-spin 1s linear infinite; }
+
+/* the steps, at the top of the settings */
+.card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; }
+.card[data-publish-steps='failed'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 45%, transparent); }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.head b { color: var(--text); font-size: 14px; font-weight: 650; }
+.head small { color: var(--text-faint); font-size: 12px; }
+.steps { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.step { display: flex; align-items: flex-start; gap: 10px; }
+.mark { display: grid; flex: none; place-items: center; width: 20px; height: 20px; margin-top: -1px; border-radius: 50%; color: var(--text-faint); }
+.step[data-state='done'] .mark { background: color-mix(in srgb, #59d98e 18%, transparent); color: #59d98e; }
+.step[data-state='now'] .mark { color: var(--accent); }
+.step[data-state='failed'] .mark { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
+.what { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
+.name { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text); line-height: 18px; }
+.step[data-state='later'] .name { color: var(--text-faint); }
+.step[data-state='done'] .name { color: var(--text-muted); }
+.name em { color: var(--text); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.what small { color: var(--text-muted); font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.what .why { color: var(--err); }
+.bar { position: relative; display: block; height: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); transition: width .4s ease; }
+.foot { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-top: 10px; border-top: 1px solid var(--border); }
+.foot small { color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+/* cancelling a share on its way: a quiet button, then asked once more (PublishProgress CancelShare) */
+.cancel { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; height: 28px; padding: 0 10px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--border); }
+.cancel:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.cancel[data-small] { height: 24px; padding: 0 8px; font-size: 12px; }
+.asking { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.asking small { flex: 1 0 100%; color: var(--text); font-size: 12.5px; }
+.asking[data-small] small { font-size: 12px; }
+.stop, .keep { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600; }
+.stop { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
+.stop:hover { background: color-mix(in srgb, var(--err) 26%, transparent); }
+.keep { color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border); }
+.keep:hover { color: var(--text); }
+.again { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 8px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 13px; font-weight: 600; }
+
+/* what of the page is held while it goes: changes would not go with it */
+:global([data-publish-locked]) { opacity: .45; transition: opacity .2s ease; }
+.rows { display: contents; }
+.rows[data-publish-locked] { opacity: 1; }
+.rows[data-publish-locked] > * { opacity: .45; }
+
+@keyframes publish-sweep { from { transform: translateX(-100%); } to { transform: translateX(280%); } }
+@keyframes publish-spin { to { transform: rotate(360deg); } }
+
+/* no motion asked for: a band that cannot say how far stands still, faint and whole */
+@media (prefers-reduced-motion: reduce) {
+  .go[data-sweep] .fill, .bar[data-sweep] i { width: 100%; animation: none; opacity: .35; }
+}

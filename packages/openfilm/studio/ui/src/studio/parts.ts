@@ -17,8 +17,9 @@
  *   library.onPicture   a transition or a motion of the Library played on a picture
  *   project.create      what a new project is made with beside its name (Studio's `created` hooks read it)
  *   community.film      a project made a film of the Community (its kind `film`): what of it would go (`read`), its
- *                       render made (`render`, told how far), and it shared (`share`); the words of the parts it calls
- *                       its own (`label`: its edit, its other media; a plugin's part is called by the plugin's name);
+ *                       render made (`render`, told how far, stopped by its signal), what is played of it cut ahead
+ *                       (`prepare`), and it shared (`share`); the words of the parts it calls its own (`label`: its
+ *                       edit, its other media; a plugin's part is called by the plugin's name);
  *                       none, the Community offers no film
  *
  * The editor draws a place by its name alone (`usePart`), so what fills it may come and go with its plugin.
@@ -43,8 +44,17 @@ export interface Parts {
   'project.create': () => Record<string, unknown>;
   'community.film': {
     read: (projectId: string) => Promise<import('@/lib/community-share').FilmShareable>;
-    render: (projectId: string, onProgress: (progress: number) => void) => Promise<void>;
+    /** its render made, told how far; `signal` aborted, the export stops and its end is waited for (rejecting with code
+     *  `stopped`; the render it had is there again by then) */
+    render: (projectId: string, onProgress: (progress: number) => void, signal?: AbortSignal) => Promise<void>;
+    /**
+     * a video made before put in as its render: an export of it (`export`, one `read` lists as `exported`), or a video
+     * file the person picked (`file`; `onProgress` as it is sent, where it must be sent)
+     */
+    use?: (projectId: string, from: { export: string } | { file: File }, onProgress?: (progress: number) => void) => Promise<void>;
     share: (projectId: string, request: import('@/lib/community-share').FilmRequest) => Promise<{ job: string }>;
+    /** what the Community plays cut from its render ahead, while Publish is open (sharing it then has nothing to cut) */
+    prepare?: (projectId: string) => Promise<unknown>;
     label?: (part: string) => { title: string; note: string } | undefined;
   };
 }

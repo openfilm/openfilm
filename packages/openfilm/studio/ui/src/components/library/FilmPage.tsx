@@ -3,44 +3,50 @@
  * film first, as wide as the page's left column (library/FilmPlayer), a board it was made on a switch away at its top
  * left; its name; whose it is (their picture, name, followers, Follow) with what one does with it at the row's right:
  * 做同款 (the whole film copied into a new project of one's own, the one white button), 让 AI 参考 (it, or the chapter
- * playing, put in the chat; or how it was made asked; only with a chat), like, save, share, ⋯ (one's own: Manage and
- * its counts). Under it, a box of what it is: a line of its counts and facts, its words, its chapters (one pressed
- * plays from there), its 说明 (its project's README.md) folded to a few lines; what 做同款 gives; what people said. At
- * the right, what to watch next: all, the same maker's, the same sort. Once its row of buttons is scrolled away, a bar
- * comes down with its name, 做同款 and like.
+ * playing, put in the chat; or how it was made asked; only with a chat), like, save, share, ⋯ (one's own: Manage). Its
+ * maker does there what anyone does, liking and saving their own too, as X's (River, 2026-12-05). Under it, a box of
+ * what it is: a line of its counts and facts, its words, its 说明 (its project's README.md) folded to a few lines; how it
+ * was made, which is what 做同款 gives; what people said. At the right, its chapters once the player's chapter is
+ * pressed and the collection it is in, as YouTube has them beside its player, never in its words (River, 2026-12-06:
+ * "章节合集是和youtube那样放在右侧啊，而不是放在详情里面的"), then what to watch next: all, the same maker's, the same sort. Once its row of buttons is scrolled away, a bar comes down with its name, 做同款
+ * and like.
  *
  * What it does with the film (getting it, putting it in the chat) is its holder's (library/ExamplePage).
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, Flag, FolderOpen, Heart, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Workflow } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, Flag, Heart, LayoutGrid, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Workflow, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
-import { shareApi } from '@/lib/community-share';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
-import { useCurrentAccount, useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { useFilmPlays } from '@/lib/community-views';
+import { useFollow, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { tutorialsApi } from '@/lib/community-tutorials';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { usePlugins } from '@/lib/plugins';
 import { sourcesApi, type ExampleKept } from '@/lib/project-sources';
 import { workUrl } from '@/lib/work-links';
-import { dayOf, filmEntry, filmSort, lengthOf, sizeOf, spokenName, timeOf, useFilmKind, type FilmChapter, type FilmExample } from '@/lib/film-pages';
-import { usePart } from '@/studio/parts';
-import { inLanguage } from '../SkillPage';
+import { filmEntry, filmReadmeNow, filmSort, lengthOf, readFilmReadme, spokenName, timeOf, useFilmKind, type FilmChapter, type FilmExample, type FilmFrames, type FilmReadmeRead } from '@/lib/film-pages';
+import { collectionFor, entryOfFilm, nextIn, playCollection, useCollections, usePlaying } from '@/lib/film-collections';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { FilePreview, previewTag, previewerOf } from '../surfaces';
 import { Toast, useToast } from '../Toast';
-import { WorkbenchMark } from '../WorkbenchMark';
 import { ArticleBody, parseDoc } from './Article';
-import { OwnWorkActions, SaidIn, useSocialSaid } from './CommunitySocial';
+import { SaidIn, ago, useSocialSaid } from './CommunitySocial';
 import { CommentsSection } from './WorkComments';
 import { MakerMark } from './CommunityHome';
 import { FilmRow } from './FilmCard';
-import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
+import { CollectionPanel, UpNextCountdown } from './FilmCollections';
+import { FilmPlayer, frameStyle, type FilmPlayerHandle } from './FilmPlayer';
 import { ReportDialog } from './ReportDialog';
 import { MakerPicture, compactCount } from './WorkPage';
+import { PostLinkCard } from './PostLinkCard';
+import { readmeFromIndex, splitReadme, type ReadmePreview } from '@/lib/film-readme';
 import { ShareButton } from '../ShareButton';
 import styles from './FilmPage.module.css';
+
+/* how tall its 说明 is folded (FilmPage.module.css `.readme[data-folded]`) */
+const README_FOLDED = 240;
 
 /** A part of a film pointed at in the chat: none for the whole film. */
 export type FilmPart = { from: number; to: number; segment?: string } | null;
@@ -50,17 +56,32 @@ const inFolder = (path: string) => { let p = path.replace(/^<|>$/g, '').replace(
 
 /**
  * A film's 说明, the long part of its description: the README.md it was shared with, its pictures its own files; one
- * shared before that has its notes instead (the Community's document naming it as its film). Null while neither is
- * read, or when it has none. A first heading that only says its name is left out (the page says it).
+ * shared before that has its notes instead (the Community's document naming it as its film). `said` null while neither
+ * is read (`reading`), or when it has none. A first heading that only says its name is left out (the page says it).
+ * Read as lib/film-pages keeps it: a film opened again, or whose card was pointed at first, has it at once; else its
+ * beginning as the Community's index carries it (`index`), at once too, the rest read meanwhile (`more` while it is);
+ * read in another language, the one shown stays until that one is read, so the page does not jump.
  */
-function useFilmReadme(id: string, title: string, given?: { body: string; picture: (path: string) => string | null } | null, language: string | null = null) {
+function useFilmReadme(id: string, title: string, given?: { body: string; picture: (path: string) => string | null } | null, language: string | null = null, index?: ReadmePreview) {
+  type Said = { film: string; body: string; picture: (path: string) => string | null; language?: string | undefined; languages?: string[] };
   /* `language`: the one it is read in when it was written in it too (README.zh-CN.md); null, its own */
-  const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null; language?: string | undefined; languages?: string[] } | null>(given ?? null);
+  const fromRead = React.useCallback((read: FilmReadmeRead | undefined): Said | null => (read?.readme?.text.trim() ? {
+    film: id, body: read.readme.text, language: read.readme.language, languages: read.languages ?? [],
+    picture: (path) => (/^[a-z][\w+.-]*:/i.test(path) ? null : sourcesApi.exampleFileUrl(id, inFolder(path))),
+  } : null), [id]);
+  const seedText = index?.text, seedWhole = index?.whole, seedLanguages = index?.languages?.join('\n');
+  const fromIndex = React.useCallback((lang: string | null): (FilmReadmeRead & { whole: boolean }) | undefined => {
+    const seed = readmeFromIndex(seedText === undefined ? undefined : { text: seedText, whole: Boolean(seedWhole), ...(seedLanguages ? { languages: seedLanguages.split('\n') } : {}) }, lang);
+    return seed ? { readme: { path: 'README.md', text: seed.text }, languages: seed.languages ?? [], whole: seed.whole } : undefined;
+  }, [seedText, seedWhole, seedLanguages]);
+  const [said, setSaid] = React.useState<Said | null>(() => (given !== undefined ? (given ? { film: id, ...given } : null) : fromRead(filmReadmeNow(id, language) ?? fromIndex(language))));
+  const [reading, setReading] = React.useState(() => given === undefined && filmReadmeNow(id, language) === undefined);
+  /* what is shown is the index's beginning of it, the rest being read */
+  const [part, setPart] = React.useState(() => given === undefined && filmReadmeNow(id, language) === undefined && fromIndex(language)?.whole === false);
   React.useEffect(() => {
     let live = true;
     /* one not listed yet says its own (Publish's) */
-    if (given !== undefined) { setSaid(given); return () => { live = false; }; }
-    setSaid(null);
+    if (given !== undefined) { setSaid(given ? { film: id, ...given } : null); setReading(false); setPart(false); return () => { live = false; }; }
     const notes = async () => {
       /* from before README.md: the Community's document whose film is this one (`<owner>.<name>` here, `example:<owner>/<name>` there), its maker's only */
       const dot = id.indexOf('.');
@@ -70,26 +91,36 @@ function useFilmReadme(id: string, title: string, given?: { body: string; pictur
       if (!meta || !live) return;
       const read = await tutorialsApi.read(meta.owner, meta.name);
       const pictures = new Map(read.pictures.map((p) => [p.path.toLowerCase(), p.url]));
-      if (live) setSaid({ body: read.body, picture: (path) => pictures.get(path.toLowerCase()) ?? null });
+      if (live) setSaid({ film: id, body: read.body, picture: (path) => pictures.get(path.toLowerCase()) ?? null });
     };
-    void sourcesApi.exampleReadmeIn(id, language).then(({ readme, languages }) => {
+    const now = filmReadmeNow(id, language);
+    const seed = now === undefined ? fromIndex(language) : undefined;
+    if (now !== undefined) { setSaid(fromRead(now)); setReading(false); }
+    /* the index's beginning of it, at once; else another film: nothing of the last one's; the same one in another
+       language: its words until these are read */
+    else { setSaid((was) => (seed ? fromRead(seed) : was?.film === id ? was : null)); setReading(true); }
+    setPart(seed?.whole === false);
+    const settle = () => { if (live) { setReading(false); setPart(false); } };
+    void readFilmReadme(id, language).then((read) => {
       if (!live) return undefined;
-      if (readme?.text.trim()) {
-        setSaid({ body: readme.text, picture: (path) => (/^[a-z][\w+.-]*:/i.test(path) ? null : sourcesApi.exampleFileUrl(id, inFolder(path))), language: readme.language, languages: languages ?? [] });
-        return undefined;
-      }
+      const shown = fromRead(read);
+      if (shown) { setSaid(shown); return undefined; }
+      setSaid(null);
       return notes();
-    }).catch(() => notes().catch(() => {}));
+    }).catch(() => notes()).catch(() => {}).finally(settle);
     return () => { live = false; };
-  }, [id, given, language]);
-  return React.useMemo(() => {
+  }, [id, given, language, fromRead, fromIndex]);
+  const shown = React.useMemo(() => {
     if (!said) return null;
-    const { blocks } = parseDoc(said.body);
+    /* the article it goes with (lib/film-readme), shown as its card over the rest */
+    const { body, post } = splitReadme(said.body);
+    const { blocks } = parseDoc(body);
     const plain = (text: string) => text.replace(/[`*_~]/g, '').trim().toLowerCase();
     const first = blocks[0];
-    const shown = first?.t === 'h' && first.level === 1 && plain(first.text) === plain(title) ? blocks.slice(1) : blocks;
-    return shown.length ? { blocks: shown, picture: said.picture, language: said.language, languages: said.languages ?? [] } : null;
+    const kept = first?.t === 'h' && first.level === 1 && plain(first.text) === plain(title) ? blocks.slice(1) : blocks;
+    return kept.length || post ? { blocks: kept, post, picture: said.picture, language: said.language, languages: said.languages ?? [] } : null;
   }, [said, title]);
+  return { readme: shown, reading: reading && !shown, more: reading && part && Boolean(shown) };
 }
 
 /**
@@ -99,76 +130,23 @@ function useFilmReadme(id: string, title: string, given?: { body: string; pictur
 function FollowButton({ name, say }: { name: string; say: (text: string) => void }) {
   const t = useT();
   const me = useMyName();
-  const account = useCurrentAccount();
   const shown = usePublicMaker(name)?.displayName || makerName(name);
-  const [following, setFollowing] = React.useState<boolean | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => {
-    let live = true;
-    void shareApi.follow(name).then((r) => { if (live) setFollowing(Boolean(r.following)); }, () => {});
-    return () => { live = false; };
-  }, [name, account]);
+  /* as last seen on any page at once, read again under it; a change shows at once (lib/community-profiles useFollow) */
+  const { following, change: follow } = useFollow(name);
+  const busy = React.useRef(false);
   if (me && me.toLowerCase() === name.toLowerCase()) return null;
   const change = (on: boolean) => {
-    setBusy(true);
-    void shareApi.follow(name, on).then((r) => setFollowing(r.following ?? on), (e: unknown) => {
+    if (busy.current) return;
+    busy.current = true;
+    void follow(on).catch((e: unknown) => {
       if (!askedToSignIn(e, 'follow', () => change(on), { name: shown })) say(e instanceof Error ? e.message : String(e));
-    }).finally(() => setBusy(false));
+    }).finally(() => { busy.current = false; });
   };
   const toggle = () => { if (requireAccount('follow', () => change(true), { name: shown })) change(!following); };
   return (
-    <button type="button" className={following ? styles.following : styles.follow} disabled={busy} onClick={toggle} data-film-follow={following ? 'on' : 'off'}>
+    <button type="button" className={following ? styles.following : styles.follow} onClick={toggle} data-film-follow={following ? 'on' : 'off'}>
       {following ? t('communityHome.following') : t('communityHome.follow')}
     </button>
-  );
-}
-
-/** What 做同款 gives: the parts it was shared with (the edit always), how many files and how large. */
-function FilmGets({ film, onRemix }: { film: FilmExample; onRemix: () => void }) {
-  const t = useT();
-  const language = useLanguage();
-  const plugins = usePlugins();
-  const filmShare = usePart('community.film');
-  const contents = film.contents;
-  const mark = (id: string) => {
-    const plugin = plugins.find((p) => p.id === id || p.formerly?.includes(id));
-    if (plugin?.appIcon) return <WorkbenchMark plugin={plugin} size={34} />;
-    const Icon = id === 'edit' ? Scissors : id === 'media' ? FolderOpen : Workflow;
-    return <span className={styles.partIcon}><Icon size={17} aria-hidden /></span>;
-  };
-  const words = (id: string) => {
-    const own = filmShare?.label?.(id);
-    if (own) return own;
-    const plugin = plugins.find((p) => p.id === id);
-    const name = (plugin && inLanguage(plugin.title, language)) ?? id;
-    return { title: name, note: t('film.partPlugin').replace('{plugin}', name) };
-  };
-  const total = contents?.files != null && contents.bytes != null ? t('film.total').replace('{n}', contents.files.toLocaleString(language)).replace('{size}', sizeOf(contents.bytes, language))
-    : contents?.bytes != null ? sizeOf(contents.bytes, language) : null;
-  return (
-    <section className={styles.gets} data-film-gets="">
-      <header className={styles.getsHead}>
-        <h2>{t('film.gets')}</h2>
-        <span>{t('film.getsNote')}</span>
-        <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={onRemix} title={t('film.remixHow')}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
-      </header>
-      {contents?.parts.length ? (
-        <ul className={styles.parts}>
-          {contents.parts.map((id) => {
-            const said = words(id);
-            return <li key={id} data-film-part={id}>{mark(id)}<span><b>{said.title}</b><small>{said.note}</small></span></li>;
-          })}
-        </ul>
-      ) : (
-        <ul className={styles.parts}>
-          <li data-film-part="all">
-            <span className={styles.partIcon}><FolderOpen size={17} aria-hidden /></span>
-            <span><b>{t('film.whole')}</b><small>{t('film.wholeShared')}</small></span>
-          </li>
-        </ul>
-      )}
-      {total ? <p className={styles.total}>{total}</p> : null}
-    </section>
   );
 }
 
@@ -194,13 +172,60 @@ function UpNext({ film, films }: { film: FilmExample; films: readonly FilmExampl
   const list = pick === 'maker' ? sameMaker : pick === 'sort' ? sameSort : [...sameMaker, ...others.filter((f) => !mine(f))];
   return (
     <section className={styles.next} aria-label={t('film.upNext')} data-film-next="">
-      <h2 className={styles.nextHead}>{t('film.upNext')}</h2>
       {choices.length > 1 ? (
         <div className={styles.nextChoices} role="tablist" aria-label={t('film.upNext')}>
           {choices.map((c) => <button key={c.id} type="button" role="tab" aria-selected={pick === c.id} className={styles.nextChoice} onClick={() => setPick(c.id)}>{c.label}</button>)}
         </div>
       ) : null}
       <div className={styles.nextList}>{list.slice(0, 20).map((f) => <FilmRow key={f.id} film={f} />)}</div>
+    </section>
+  );
+}
+
+const PANEL_W = 88, PANEL_H = 49.5;
+/* the page's width from which the column beside the film is beside it, not under it (FilmPage.module.css .layout) */
+const BESIDE_MIN = 1000;
+/* how tall the chapters are under the film, when the page has no column beside it */
+const CHAPTERS_UNDER_H = 420;
+const chapterAt = (c: FilmChapter) => c.from + Math.min(1, Math.max(0, (c.to - c.from) / 2));
+const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * Its chapters in the column beside it, as YouTube's "In this video" opens beside its player (the chapter by the time
+ * pressed, or 查看全部): as tall as the film, each its frame, its name and when it starts; the one playing marked and
+ * kept in sight in the list; one pressed plays from there. Closed by its ×.
+ */
+function ChaptersPanel({ chapters, frames, playing, onPick, onClose, height, under = false }: {
+  chapters: readonly FilmChapter[]; frames?: FilmFrames | undefined; playing: FilmChapter | null; onPick: (at: number) => void; onClose: () => void; height: number | null;
+  /** under the film (no column beside it) rather than beside it */
+  under?: boolean;
+}) {
+  const t = useT();
+  const list = React.useRef<HTMLOListElement>(null);
+  const at = playing?.from;
+  React.useEffect(() => {
+    const el = list.current;
+    const row = at === undefined ? null : el?.querySelector<HTMLElement>(`[data-film-panel-chapter="${at}"]`);
+    if (!el || !row) return;
+    if (row.offsetTop < el.scrollTop || row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTo({ top: Math.max(0, row.offsetTop - 8), behavior: still() ? 'auto' : 'smooth' });
+  }, [at]);
+  const scale = frames ? Math.min(PANEL_W / frames.width, PANEL_H / frames.height) : 1;
+  return (
+    <section className={styles.panel} style={height ? { height } : undefined} aria-label={t('film.chapters')} data-film-chapters-panel="" data-under={under || undefined}>
+      <header className={styles.panelHead}>
+        <h2>{t('film.chapters')}<small>{chapters.length}</small></h2>
+        <button type="button" className={styles.panelClose} onClick={onClose} aria-label={t('works.close')} title={t('works.close')}><X size={20} aria-hidden /></button>
+      </header>
+      <ol ref={list} className={styles.panelList}>
+        {chapters.map((c, i) => (
+          <li key={`${c.from}-${c.title}`} data-film-panel-chapter={c.from}>
+            <button type="button" className={styles.panelRow} aria-current={playing && playing.from === c.from ? 'true' : undefined} onClick={() => onPick(c.from)}>
+              <span className={styles.panelPicture}>{frames ? <i style={frameStyle(frames, chapterAt(c), scale)} /> : <em>{String(i + 1).padStart(2, '0')}</em>}</span>
+              <span className={styles.panelWords}><b>{c.title}</b><time>{timeOf(c.from)}</time></span>
+            </button>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
@@ -231,6 +256,8 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const owner = film.owner ?? '';
   const profile = usePublicMaker(owner);
   const entry = filmEntry(film);
+  /* its plays counted as YouTube counts a view (lib/community-views) */
+  const plays = useFilmPlays(entry);
   const own = Boolean(me && owner && me.toLowerCase() === owner.toLowerCase());
   const official = byOpenFilm(owner);
   const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
@@ -239,7 +266,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const length = lengthOf(film.duration);
   /* its 说明 in the person's language when it was written in it too, else its own; the person may read either */
   const [readmeIn, setReadmeIn] = React.useState<string | null>(language);
-  const readme = useFilmReadme(film.id, film.title, pending ? pending.readme : undefined, readmeIn);
+  const { readme, reading, more: readmeMore } = useFilmReadme(film.id, film.title, pending ? pending.readme : undefined, readmeIn, film.readme);
 
   /* what plugins kept of it beside its pages (a board it was made on), each drawn by the plugin whose workbench opens that file */
   const plugins = usePlugins();
@@ -292,19 +319,65 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     return () => seen.disconnect();
   }, []);
 
+  /* its description folded to its first lines, faded, Show more under it while there is more (River, 2026-12-06: the new
+     Show more was worse than the old one, which held the text too): the box as it was before 6a095260f. Folded only when what is cut is
+     more than a couple of lines (one that nearly fits is shown whole), measured on its words as they are, not on the
+     cut box, so pictures that come in later fold it too (River, 2026-12-06: "还没展开说明等按钮"); while folded the
+     whole of it opens it, as YouTube's box does. */
   const [folded, setFolded] = React.useState(true);
   const [foldable, setFoldable] = React.useState(false);
-  const readmeBox = React.useRef<HTMLDivElement>(null);
+  const aboutBox = React.useRef<HTMLElement>(null);
+  const readmeWords = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { setFolded(true); }, [film.id]);
   React.useLayoutEffect(() => {
-    const box = readmeBox.current;
-    if (!box) { setFoldable(false); return undefined; }
-    const measure = () => setFoldable(box.scrollHeight > box.clientHeight + 24 || !folded);
+    const words = readmeWords.current;
+    if (!words) { setFoldable(false); return undefined; }
+    const measure = () => setFoldable(words.offsetHeight > README_FOLDED + 48);
     measure();
     const seen = new ResizeObserver(measure);
-    seen.observe(box);
+    seen.observe(words);
     return () => seen.disconnect();
-  }, [readme, folded]);
+  }, [readme]);
+  const shut = folded && foldable;
+  const fold = (next: boolean) => {
+    setFolded(next);
+    /* folded again from far down: back to where the box starts, not left below it */
+    const box = aboutBox.current, root = scroller.current;
+    if (next && box && root && box.getBoundingClientRect().top < root.getBoundingClientRect().top + 64) {
+      root.scrollTo({ top: root.scrollTop + box.getBoundingClientRect().top - root.getBoundingClientRect().top - 72 });
+    }
+  };
+  /* its chapters in the column beside it (ChaptersPanel), as tall as the film, while there is a column beside it */
+  const [panel, setPanel] = React.useState(false);
+  /* the collection beside it (one it is in: the one the person plays, else the one changed last), and the next film of
+     it over this one when it ends while the person plays that collection (library/FilmCollections) */
+  const collections = useCollections();
+  const playingNow = usePlaying();
+  const held = collectionFor(collections, film, playingNow);
+  const [ending, setEnding] = React.useState<FilmExample | null>(null);
+  React.useEffect(() => { setEnding(null); }, [film.id]);
+  const nextFilm = React.useMemo(() => {
+    if (!held || playingNow?.id !== held.collection.id || !playingNow.autoplay) return null;
+    const known = new Map(films.map((f) => [entryOfFilm(f), f]));
+    const next = nextIn(held.order.filter((e) => known.has(e)), entryOfFilm(film), playingNow.loop);
+    return next && next !== entryOfFilm(film) ? known.get(next) ?? null : null;
+  }, [held, playingNow, films, film]);
+  React.useEffect(() => { setPanel(false); }, [film.id]);
+  const stage = React.useRef<HTMLDivElement>(null);
+  const [stageHeight, setStageHeight] = React.useState<number | null>(null);
+  const [beside, setBeside] = React.useState(true);
+  React.useLayoutEffect(() => {
+    const el = stage.current, page = scroller.current;
+    if (!el || !page) return undefined;
+    const measure = () => { setStageHeight(Math.round(el.getBoundingClientRect().height)); setBeside(page.clientWidth >= BESIDE_MIN); };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    seen.observe(page);
+    return () => seen.disconnect();
+  }, []);
+  /* opened from the player's chapter: beside it, or under it when the page has no column beside */
+  const chaptersOpen = chapters.length > 1 ? () => setPanel(true) : undefined;
 
   const [menu, setMenu] = React.useState<{ kind: 'ask' | 'share' | 'more'; x: number; y: number; top: number } | null>(null);
   const [reporting, setReporting] = React.useState(false);
@@ -334,10 +407,11 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     ] : []),
     ...(onExplain ? [{ id: 'rule-ask', separator: true as const }, { id: 'explain', label: t('film.explain'), icon: <MessageCircleQuestion size={16} aria-hidden />, disabled: kept === undefined, onSelect: () => onExplain(film, kept ?? []) }] : []),
   ] : menu?.kind === 'more' ? [
+    ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <LayoutGrid size={16} aria-hidden />, onSelect: () => showPluginsLine('publish', entry) }] : []),
     ...(onUseKept ? views.map((v) => ({ id: `kept-${v.plugin}`, label: t('gallery.useKept').replace('{name}', v.title), icon: <Workflow size={16} aria-hidden />, onSelect: () => onUseKept(film, v) })) : []),
     ...(reportable ? [{ id: 'rule-more', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={16} aria-hidden />, onSelect: () => setReporting(true) }] : []),
   ] : [];
-  const hasMore = Boolean((onUseKept && views.length) || reportable);
+  const hasMore = Boolean((own && entry) || (onUseKept && views.length) || reportable);
   const canAsk = Boolean(onReference || onExplain);
 
   const switcher = views.length ? (
@@ -362,14 +436,16 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
       <Heart size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{counts?.likes ? compactCount(counts.likes, language) : null}
     </button>
   );
-  /* how many made it their own, liked it, said something; when it was first listed, what it is, how long, what is spoken */
-  const stats = [
+  /* its first line: how many times it was played, how long ago it was listed, how many made it their own; then what it
+     is, how long, what is spoken, its licence */
+  const played = counts?.views ?? 0;
+  const headline = [
+    played ? t('film.viewCount').replace('{n}', compactCount(played, language)) : null,
+    film.at ? ago(film.at, language) : null,
     counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
-    counts?.likes ? t('film.likes').replace('{n}', counts.likes.toLocaleString(language)) : null,
-    counts?.comments ? t('film.comments').replace('{n}', counts.comments.toLocaleString(language)) : null,
   ].filter(Boolean);
   const spoken = film.spoken === 'none' ? t('film.noDialogue') : spokenName(film.spoken, language);
-  const facts = [dayOf(film.at, language), kind, length, spoken ? (film.spoken === 'none' ? spoken : t('film.spoken').replace('{language}', spoken)) : null, 'CC BY 4.0'].filter(Boolean);
+  const facts = [kind, length, spoken ? (film.spoken === 'none' ? spoken : t('film.spoken').replace('{language}', spoken)) : null, 'CC BY 4.0'].filter(Boolean);
 
   return (
     <div ref={scroller} className={styles.page} data-community-scroll="" data-film-page={film.id} data-community-example-page={film.id}>
@@ -379,7 +455,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           <span className={styles.barWords}><b>{title}</b><span>{shownName}</span></span>
           <span className={styles.barActs}>
             <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
-            {entry && !own ? likeButton(true) : null}
+            {entry ? likeButton(true) : null}
           </span>
         </div>
       </div>
@@ -388,9 +464,11 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
         <main className={styles.main}>
           {pending ? pending.banner : null}
           {onBack ? <button type="button" className={styles.back} onClick={onBack}><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button> : null}
-          <div className={styles.stage}>
+          <div ref={stage} className={styles.stage}>
             <FilmPlayer ref={player} src={playable} poster={film.poster} duration={film.duration} chapters={chapters} label={title}
-              top={switcher} empty={empty} onChapter={setChapter} frames={film.playback?.frames} />
+              top={switcher} empty={empty} onChapter={setChapter} frames={film.playback?.frames} onStart={plays.start} onStop={plays.stop} onChapters={chaptersOpen}
+              onEnded={nextFilm ? () => setEnding(nextFilm) : undefined} />
+            {ending && held ? <UpNextCountdown key={ending.id} film={ending} onCancel={() => setEnding(null)} onPlay={() => { setEnding(null); playCollection(held.collection, entryOfFilm(ending)); }} /> : null}
             {shownKept ? (
               <div className={styles.board} data-film-board={shownKept.plugin}>
                 <FilePreview path={shownKept.path} content={shownKept.content} fileUrl={fileUrl} />
@@ -399,6 +477,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
           </div>
 
+          {panel && chaptersOpen && !beside ? <ChaptersPanel chapters={chapters} frames={film.playback?.frames} playing={chapter} onPick={seekTo} onClose={() => setPanel(false)} height={CHAPTERS_UNDER_H} under /> : null}
           <h1 className={styles.title}><SaidIn words={film.words} field="title" text={film.title} /></h1>
           <div className={styles.byline}>
             {owner ? (
@@ -412,15 +491,13 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
             {owner ? <FollowButton name={owner} say={toast.show} /> : null}
             <div ref={actions} className={styles.acts} data-film-actions="">
-              {own && entry ? <OwnWorkActions entry={entry} /> : (
-                <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
-              )}
+              <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
               {canAsk ? (
                 <button type="button" className={styles.pill} onClick={(e) => openMenu('ask', e)} aria-haspopup="menu" aria-expanded={menu?.kind === 'ask'} data-film-ask="">
                   <MessageSquareText size={16} aria-hidden />{t('film.askAi')}<ChevronDown size={14} aria-hidden />
                 </button>
               ) : null}
-              {entry && !own ? (
+              {entry ? (
                 <>
                   {likeButton()}
                   <button type="button" className={`${styles.pill} ${styles.square} ${saved ? styles.saved : ''}`} aria-pressed={saved} onClick={() => act(() => setSaved(entry, !saved))}
@@ -438,30 +515,19 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             </div>
           </div>
 
-          <section className={styles.about} data-film-about="">
-            {stats.length || facts.length ? (
+          <section ref={aboutBox} className={styles.about} data-film-about="" data-shut={shut || undefined}
+            onClick={shut ? (e) => { if (!(e.target as Element).closest('button, a, input, [role="button"]')) setFolded(false); } : undefined}>
+            {headline.length || facts.length ? (
               <p className={styles.stats}>
-                {stats.map((s) => <b key={s}>{s}</b>)}
+                {headline.map((w) => <b key={w}>{w}</b>)}
                 {facts.map((f) => <span key={f}>{f}</span>)}
               </p>
             ) : null}
             {film.description ? <p className={styles.description}><SaidIn words={film.words} field="description" text={film.description} /></p> : null}
-            {film.tags?.length ? <p className={styles.tags} data-film-tags="">{film.tags.map((tag) => <span key={tag}>#{tag}</span>)}</p> : null}
-            {chapters.length > 1 ? (
-              <div className={styles.chapters}>
-                <p className={styles.chaptersHead}>{t('film.chapters')}<small>{t('film.chaptersHint')}</small></p>
-                <ol>
-                  {chapters.map((c) => (
-                    <li key={`${c.from}-${c.title}`}>
-                      <button type="button" className={styles.chapter} aria-current={chapter && chapter.from === c.from ? 'true' : undefined} onClick={() => seekTo(c.from)}>
-                        <b>{timeOf(c.from)}</b><span>{c.title}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            ) : null}
-            {readme ? (
+            {film.tags?.length ? <p className={styles.tags} data-film-tags="">{film.tags.map((tag) => <span key={tag} data-film-tag="">#{tag}</span>)}</p> : null}
+            {/* the article it was written up in: in sight folded or not, the one way on from the box (lib/film-readme) */}
+            {readme?.post ? <div className={styles.readmeArticle}><PostLinkCard post={readme.post} /></div> : null}
+            {readme?.blocks.length ? (
               <>
                 {readme.languages.length ? (
                   <p className={styles.readmeLanguages} data-film-readme-languages="">
@@ -470,24 +536,29 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
                     ))}
                   </p>
                 ) : null}
-                <div ref={readmeBox} className={styles.readme} data-folded={folded || undefined} data-film-readme="">
-                  <ArticleBody blocks={readme.blocks} picture={readme.picture} />
+                <div className={styles.readme} data-folded={shut || undefined} data-film-readme="">
+                  <div ref={readmeWords}><ArticleBody blocks={readme.blocks} picture={readme.picture} /></div>
                 </div>
+                {/* opened out before the rest of it is read: the lines it will be in */}
+                {readmeMore && !shut ? <div className={styles.readmeReading} aria-hidden data-film-readme-reading=""><i /><i /><i /></div> : null}
                 {foldable ? (
-                  <button type="button" className={styles.more} onClick={() => setFolded(!folded)} aria-expanded={!folded} data-film-readme-toggle="">
+                  <button type="button" className={styles.toggle} onClick={() => fold(!folded)} aria-expanded={!folded} data-film-readme-toggle="">
                     {folded ? t('film.showMore') : t('film.showLess')}{folded ? <ChevronDown size={15} aria-hidden /> : <ChevronUp size={15} aria-hidden />}
                   </button>
                 ) : null}
               </>
+            ) : reading ? (
+              /* its 说明 being read (the first time it is opened): the lines it will be in, still */
+              <div className={styles.readmeReading} aria-hidden data-film-readme-reading=""><i /><i /><i /></div>
             ) : null}
           </section>
-
-          {!own && !pending ? <FilmGets film={film} onRemix={remix} /> : null}
 
           {entry && !pending ? <div className={styles.comments}><CommentsSection entry={entry} op={owner} /></div> : null}
         </main>
 
         <aside className={styles.rail}>
+          {panel && chaptersOpen && beside ? <ChaptersPanel chapters={chapters} frames={film.playback?.frames} playing={chapter} onPick={seekTo} onClose={() => setPanel(false)} height={stageHeight} /> : null}
+          {held ? <CollectionPanel collection={held.collection} order={held.order} film={film} films={films} now={playingNow} /> : null}
           <UpNext film={film} films={films} />
         </aside>
       </div>

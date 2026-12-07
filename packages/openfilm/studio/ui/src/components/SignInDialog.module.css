@@ -1,7 +1,7 @@
 /* Signing in for something done with the account (SignInDialog.tsx): the action's mark, what signing in is for, one
    button, Not now; how signing in goes under a rule. As the report window (library/ReportDialog) is drawn. */
-.back { position: fixed; inset: 0; z-index: 10080; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); animation: fade .14s ease-out; }
-.box { position: relative; display: flex; flex-direction: column; align-items: center; width: 400px; max-width: 100%; padding: 32px 28px 20px; border: 1px solid var(--border-strong, var(--border)); border-radius: 18px; background: var(--menu-bg, var(--bg-raised)); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); text-align: center; animation: rise .18s cubic-bezier(.2, .8, .2, 1); }
+.back { position: fixed; inset: 0; z-index: 10080; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); animation: fade .14s ease-out; }
+.box { position: relative; display: flex; flex-direction: column; align-items: center; width: 400px; max-width: 100%; padding: 32px 28px 20px; border: 1px solid var(--dialog-line); border-radius: 18px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); text-align: center; animation: rise .18s cubic-bezier(.2, .8, .2, 1); }
 .close { position: absolute; top: 12px; right: 12px; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: var(--text-muted); }
 .close:hover { background: var(--bg-hover); color: var(--text); }
 .mark { display: grid; width: 56px; height: 56px; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }

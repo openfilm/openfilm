@@ -193,6 +193,43 @@ export function splitCue(vtt: Vtt, id: string, at: number): { vtt: Vtt; id: stri
   return { vtt: { ...vtt, cues: cues.sort(byStart) }, id: nid };
 }
 
+/**
+ * A cue cut in two where its words are (Enter pressed in them): `words` as the person has them now (corrected,
+ * perhaps), cut at `at`, a place in them. What is before stays on the cue, what is after is a new cue with its
+ * settings and its own look. Where the cue's words are as they were and timed, the cut is at the time of the word it
+ * falls before, every word keeping its time; else the time is shared out as the characters are. Null id: nothing on
+ * one side of it, or a cue too short to be two.
+ */
+export function splitCueAtWords(vtt: Vtt, id: string, words: string, at: number): { vtt: Vtt; id: string | null } {
+  const cue = vtt.cues.find((c) => c.id === id);
+  const before = words.slice(0, at).trim(), after = words.slice(at).trim();
+  if (!cue || !before || !after) return { vtt, id: null };
+  let time = NaN, left = cueEscape(before), right = cueEscape(after);
+  if (words === cuePlain(cue.text)) {
+    for (const m of cue.text.matchAll(/<(\d[\d:.]*)>/g)) {
+      const s = timeOf(m[1]!);
+      if (!m.index || !Number.isFinite(s) || cuePlain(cue.text.slice(0, m.index)).trimEnd() !== words.slice(0, at).trimEnd()) continue;
+      time = s;
+      left = cue.text.slice(0, m.index).trimEnd();
+      right = cue.text.slice(m.index);
+      break;
+    }
+  }
+  if (!Number.isFinite(time)) {
+    const n = [...before].length;
+    time = cue.start + (cue.end - cue.start) * (n / (n + [...after].length));
+  }
+  time = round(Math.min(Math.max(time, cue.start + MIN_CUE_S), cue.end - MIN_CUE_S));
+  if (!canSplit(cue, time)) return { vtt, id: null };
+  const nid = freshId(vtt);
+  const cues = vtt.cues.flatMap((c) => (c.id === id
+    ? [{ ...c, end: time, text: left }, { ...c, id: nid, start: time, text: right }]
+    : [c]));
+  const own = cueRule(vtt, `::cue(#${id})`);
+  const out: Vtt = { ...vtt, cues: cues.sort(byStart) };
+  return { vtt: Object.keys(own).length ? setCueRule(out, `::cue(#${nid})`, own) : out, id: nid };
+}
+
 /** Two cues as one: from the first's start to the second's end, their words joined. */
 export function mergeCues(vtt: Vtt, a: string, b: string): Vtt {
   const one = vtt.cues.find((c) => c.id === a), two = vtt.cues.find((c) => c.id === b);

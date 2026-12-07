@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "zapier",
+  "description": "Thousands of apps through Zapier: the agent can use any app you have set up in Zapier, from Google Sheets to Slack.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/zapier",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 47,
+      "icon": "plug",
+      "title": {
+        "en": "Zapier",
+        "zh-CN": "Zapier",
+        "ja": "Zapier",
+        "ko": "Zapier",
+        "es": "Zapier"
+      },
+      "summary": {
+        "en": "Thousands of apps through Zapier: the agent can use any app you have set up in Zapier, from Google Sheets to Slack.",
+        "zh-CN": "经 Zapier 连上千个应用：你在 Zapier 里设好的应用，从 Google 表格到 Slack，智能体都能用。",
+        "ja": "Zapier で何千ものアプリへ：Google スプレッドシートから Slack まで、Zapier で設定したアプリを使えます。",
+        "ko": "Zapier로 수천 개 앱에: Google 스프레드시트부터 Slack까지, Zapier에 설정한 앱을 쓸 수 있습니다.",
+        "es": "Miles de apps con Zapier: el agente puede usar cualquier app que tengas en Zapier, de Google Sheets a Slack."
+      },
+      "details": {
+        "en": "When to use it: the app you need has no connector here but is in Zapier. Choose which actions the agent may use in Zapier's MCP settings.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the finished film's link to the #marketing channel in Slack\". The agent asks you before it changes anything in Zapier.",
+        "zh-CN": "什么时候用：你要的应用这里没有连接器，但 Zapier 里有。在 Zapier 的 MCP 设置里选好智能体能用哪些动作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把成片的链接发到 Slack 的 #marketing 频道」。智能体改动 Zapier 里的东西前会先问你。",
+        "ja": "使うとき：必要なアプリのコネクタがここになく、Zapier にはあるとき。エージェントが使えるアクションは Zapier の MCP 設定で選びます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「完成した映像のリンクを Slack の #marketing チャンネルに送って」。Zapier の中を変える前には確認されます。",
+        "ko": "언제: 필요한 앱의 커넥터가 여기엔 없지만 Zapier에는 있을 때. 에이전트가 쓸 동작은 Zapier의 MCP 설정에서 고릅니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"완성된 영상 링크를 Slack #marketing 채널에 보내 줘\". Zapier의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: la app que necesitas no tiene conector aquí pero está en Zapier. Elige qué acciones puede usar el agente en los ajustes MCP de Zapier.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Manda el enlace de la película terminada al canal #marketing de Slack». El agente te pregunta antes de cambiar algo en Zapier."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把成片的链接发到 Slack 的 #marketing 频道",
+            "does": "用你在 Zapier 里设好的 Slack 动作发这条消息。"
+          },
+          {
+            "say": "把这条视频的标题和链接加到我的「发布记录」Google 表格",
+            "does": "用 Zapier 的 Google 表格动作加一行。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Send the finished film's link to the #marketing channel in Slack",
+            "does": "Uses the Slack action you set up in Zapier to post the message."
+          },
+          {
+            "say": "Add this video's title and link to my Google Sheet of releases",
+            "does": "Adds a row with Zapier's Google Sheets action."
+          }
+        ],
+        "ja": [
+          {
+            "say": "完成した映像のリンクを Slack の #marketing チャンネルに送って",
+            "does": "Zapier で設定した Slack のアクションでメッセージを送ります。"
+          },
+          {
+            "say": "この映像のタイトルとリンクを「公開記録」の Google スプレッドシートに追加して",
+            "does": "Zapier の Google スプレッドシートのアクションで行を追加します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "완성된 영상 링크를 Slack #marketing 채널에 보내 줘",
+            "does": "Zapier에 설정한 Slack 동작으로 메시지를 보냅니다."
+          },
+          {
+            "say": "이 영상의 제목과 링크를 「공개 기록」 Google 스프레드시트에 추가해 줘",
+            "does": "Zapier의 Google 스프레드시트 동작으로 행을 추가합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Manda el enlace de la película terminada al canal #marketing de Slack",
+            "does": "Usa la acción de Slack que configuraste en Zapier para enviar el mensaje."
+          },
+          {
+            "say": "Añade el título y el enlace de este vídeo a mi hoja de Google de lanzamientos",
+            "does": "Añade una fila con la acción de Google Sheets de Zapier."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "workflow",
+              "title": "上千个应用",
+              "text": "Zapier 连得上的都能用。"
+            },
+            {
+              "icon": "list",
+              "title": "你选的动作",
+              "text": "只用你在 Zapier 里选的。"
+            },
+            {
+              "icon": "send",
+              "title": "往下传",
+              "text": "消息、表格、帖子送到该去的地方。"
+            },
+            {
+              "icon": "share",
+              "title": "登录一次",
+              "text": "登录一次，其余交给 Zapier。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "workflow",
+              "title": "Thousands of apps",
+              "text": "Any app Zapier connects to."
+            },
+            {
+              "icon": "list",
+              "title": "Your actions",
+              "text": "Only the actions you chose in Zapier."
+            },
+            {
+              "icon": "send",
+              "title": "Send it on",
+              "text": "Messages, rows and posts where you need them."
+            },
+            {
+              "icon": "share",
+              "title": "One sign-in",
+              "text": "Sign in once; Zapier holds the rest."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "workflow",
+              "title": "何千ものアプリ",
+              "text": "Zapier がつなぐアプリならどれでも。"
+            },
+            {
+              "icon": "list",
+              "title": "選んだアクション",
+              "text": "Zapier で選んだものだけ。"
+            },
+            {
+              "icon": "send",
+              "title": "次へ渡す",
+              "text": "メッセージ・行・投稿を必要な場所へ。"
+            },
+            {
+              "icon": "share",
+              "title": "サインインは一度",
+              "text": "あとは Zapier が預かります。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "workflow",
+              "title": "수천 개 앱",
+              "text": "Zapier가 잇는 앱이라면 무엇이든."
+            },
+            {
+              "icon": "list",
+              "title": "고른 동작",
+              "text": "Zapier에서 고른 것만."
+            },
+            {
+              "icon": "send",
+              "title": "다음으로",
+              "text": "메시지·행·게시물을 필요한 곳에."
+            },
+            {
+              "icon": "share",
+              "title": "한 번 로그인",
+              "text": "나머지는 Zapier가 맡습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "workflow",
+              "title": "Miles de apps",
+              "text": "Cualquier app que conecte Zapier."
+            },
+            {
+              "icon": "list",
+              "title": "Tus acciones",
+              "text": "Solo las que elegiste en Zapier."
+            },
+            {
+              "icon": "send",
+              "title": "Pásalo",
+              "text": "Mensajes, filas y publicaciones donde hagan falta."
+            },
+            {
+              "icon": "share",
+              "title": "Un inicio de sesión",
+              "text": "Inicia sesión una vez; Zapier guarda el resto."
+            }
+          ]
+        }
+      },
+      "about": "runs the actions the person chose in Zapier, across thousands of apps (Zapier's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who automates with Zapier",
+        "zh-CN": "用 Zapier 做自动化的人",
+        "ja": "Zapier で自動化する人",
+        "ko": "Zapier로 자동화하는 사람",
+        "es": "Quien automatiza con Zapier"
+      },
+      "on": false
+    }
+  }
+}

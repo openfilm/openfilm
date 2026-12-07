@@ -31,7 +31,7 @@ put('grade', { order: 3, workbench: 'grade', view: 'cutter', requires: ['reel'],
 put('mixer', { order: 4, soon: true, workbench: 'mixer', about: 'the mixer, not made yet' });
 process.env.OPENFILM_PLUGINS = catalog;
 
-const { PLUGINS, pluginStates, pluginsOffLine, removePlugin, setPluginOn, workbenchesOn } = await import('./plugins.mjs');
+const { PLUGINS, pluginStates, removePlugin, setPluginOn, workbenchesOn } = await import('./plugins.mjs');
 const { offeredSkills, promptSkills } = await import('./skills.mjs');
 
 const home = () => mkdtempSync(join(tmpdir(), 'of-plugins-catalog-home-'));
@@ -65,7 +65,7 @@ test('what is not made yet is never on, has no switch, and no agent hears of it'
   const mixer = pluginStates(h).find((p) => p.id === 'mixer');
   assert.deepEqual([mixer.workbench, mixer.soon, mixer.on], ['mixer', true, false]);
   assert.throws(() => setPluginOn('mixer', true, h), /not made yet/);
-  assert.doesNotMatch(String(pluginsOffLine(h)), /mixer/);
+  assert.doesNotMatch(promptSkills(where(h)), /mixer/);
   assert.equal(workbenchesOn(h).includes('mixer'), false);
 });
 
@@ -74,12 +74,11 @@ test('a plugin got brings its skill after those it builds on; the libraries go f
   const names = () => offeredSkills(where(h)).given.map((s) => s.name);
   const on = (id) => pluginStates(h).find((p) => p.id === id).on;
   assert.deepEqual(names(), ['reel', 'tape', 'board']);
-  /* one not got yet is named, with what it is for, so an agent can say what getting it would give */
-  assert.match(pluginsOffLine(h), /Community › Plugins\): grade \(the grade of the reel, a view of the cutter\)\. /);
+  /* one not got yet is not named: what is not there is not the agent's to use */
+  assert.doesNotMatch(promptSkills(where(h)), /grade/);
   setPluginOn('grade', true, h);
   assert.deepEqual(names(), ['reel', 'tape', 'board', 'grade']);
-  assert.match(promptSkills(h), /^- `grade` \(after `reel`\):/m);
-  assert.equal(pluginsOffLine(h), null);
+  assert.match(promptSkills(where(h)), /^- `[a-z]+\/grade` \(after `[a-z]+\/reel`\):/m);
   /* the cutter off, the reel is still needed by the grade; both off, it is not */
   setPluginOn('cutter', false, h);
   assert.deepEqual([on('reel'), on('tape')], [true, true]);

@@ -365,3 +365,25 @@ test('v2: a piece of music with its cover; a template plays the music it names, 
   assert.equal(template.slots, 4);
   assert.equal(template.music, music.id, 'its music, by its place, fetched and put in with it');
 });
+
+test('a filter of the Community goes into a film as the filter layer\'s page, under its own name (#582)', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const warm = thing('filter/warm', { durationMs: 0, grade: { sat: 1.1 } }, { 'sample.jpg': 's' });
+  const state = { pub: published([{ id: 'openfilm/filters', items: [warm] }], ['openfilm/filters']), files: { 'sample.jpg': 's' }, down: false };
+  const url = await serving(t, state);
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url, OPENFILM_LIBRARY_CACHE: join(home, 'cache'), OPENFILM_SHARED_HOME: join(home, 'shared'), OPENFILM_SAVED: join(home, 'saved') });
+  /* later than any other test's read, so the catalog is read again */
+  t.mock.method(Date, 'now', () => Date.UTC(2034, 0, 1));
+  const lib = await import('../../../packages/openfilm/studio/server/library.mjs');
+  await lib.refreshCommunity();
+  const place = /** @type {string} */ (lib.resolveLibraryId('filter/warm'));
+  assert.match(place, /^community\//);
+  const project = join(home, 'film');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'film.html'), '<!doctype html><title>x</title>');
+  const { takeSaved } = await import('../../../packages/openfilm/studio/server/saved.mjs');
+  const taken = /** @type {{ clip: { src: string } }} */ (await takeSaved(project, `openfilm/${place}`));
+  assert.match(taken.clip.src, /^saved\/openfilm\/community-v1-filter-warm-v1-[0-9a-f]+\/layer\.html$/);
+  assert.equal(readFileSync(join(project, taken.clip.src), 'utf8'), readFileSync(join(lib.builtInRoot(), 'filters/layer/files/layer.html'), 'utf8'));
+});

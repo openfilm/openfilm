@@ -148,6 +148,11 @@
 .meter { display: block; height: 4px; max-width: 112px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .meter i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--text) 34%, transparent); transition: background-color .12s ease; }
 .tRow:hover .meter i, .hRow:hover .meter i { background: color-mix(in srgb, var(--text) 55%, transparent); }
+/* an estimate's bar is hatched, as Arena draws one */
+.meter[data-estimate] i, .tRow:hover .meter[data-estimate] i {
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--text) 45%, transparent) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+}
 .num { color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .num[data-none], .num[data-faint] { color: var(--text-faint); font-size: 12px; }
 .num[title] { cursor: help; }

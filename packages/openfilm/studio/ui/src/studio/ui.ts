@@ -9,6 +9,8 @@ export { Tooltip } from '@/components/Tooltip';
 /** A surface that floats over the page, anchored to an element; a card with its actions and buttons, as Studio's. */
 export { Popover } from '@/components/Popover';
 export { Card, CardActions, CardButton, POPOVER_CHROME } from '@/components/Card';
+/** OpenFilm's own mark, in the text's color (an agent of the app's own, where others show theirs). */
+export { BrandLogo } from '@/components/BrandLogo';
 /** Menus: a right-click one, and a button that opens a list to pick from. */
 export { ContextMenu, type ContextMenuEntry, type ContextMenuItem, type ContextMenuSeparator } from '@/components/ContextMenu';
 export { MenuSelect, type MenuChoice, type MenuGroup } from '@/components/MenuSelect';

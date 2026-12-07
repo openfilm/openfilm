@@ -50,11 +50,55 @@ export async function readMarkers(root) {
   } catch { return []; }
 }
 
-/** @param {string} root @param {unknown} list @returns {Promise<Marker[]>} */
-export async function writeMarkers(root, list) {
-  if (!Array.isArray(list)) throw new HttpError(400, 'markers: a list of { id, t, clip?, name?, color }');
-  const kept = parseMarkers(list);
-  await mkdir(dirname(join(root, MARKERS_FILE)), { recursive: true });
-  await writeAtomic(join(root, MARKERS_FILE), `${JSON.stringify(kept, null, 2)}\n`);
-  return kept;
+const same = (/** @type {Marker} */ a, /** @type {Marker} */ b) =>
+  a.t === b.t && (a.clip ?? '') === (b.clip ?? '') && (a.name ?? '') === (b.name ?? '') && a.color === b.color;
+
+/**
+ * What a page changed, made to the markers kept now: `base` (the list the page had) became `list`, marker by marker
+ * (added, changed, taken away), and only that is done to `kept`, so a page whose list is out of date (another page or
+ * a plugin wrote since it read) drops or undoes nobody else's markers. One added under an id taken meanwhile by
+ * another marker takes an id of its own.
+ * @param {Marker[]} base @param {Marker[]} list @param {Marker[]} kept @returns {Marker[]}
+ */
+export function mergeMarkers(base, list, kept) {
+  const before = new Map(base.map((m) => [m.id, m]));
+  const now = new Set(list.map((m) => m.id));
+  const out = kept.filter((m) => !before.has(m.id) || now.has(m.id));
+  for (const m of list) {
+    const was = before.get(m.id);
+    if (was && same(was, m)) continue;
+    const at = out.findIndex((x) => x.id === m.id);
+    if (at < 0) out.push(m);
+    else if (was) out[at] = m;
+    else if (!same(out[at], m)) {
+      let n = out.length + 1;
+      while (out.some((x) => x.id === `m${n}`) || now.has(`m${n}`)) n++;
+      out.push({ ...m, id: `m${n}` });
+    }
+  }
+  return out.slice(0, MAX);
+}
+
+/** One write at a time per project, each reading what the one before it wrote. @type {Map<string, Promise<unknown>>} */
+const writing = new Map();
+
+/**
+ * The markers written: `list` whole, or with `base` (the list the page changed into `list`) only what it changed
+ * (mergeMarkers). Answers them as kept.
+ * @param {string} root @param {unknown} list @param {{ base?: unknown }} [opts] @returns {Promise<Marker[]>}
+ */
+export async function writeMarkers(root, list, { base } = {}) {
+  if (!Array.isArray(list) || (base !== undefined && base !== null && !Array.isArray(base))) {
+    throw new HttpError(400, 'markers: a list of { id, t, clip?, name?, color }, and the list it was made from as base');
+  }
+  const write = async () => {
+    const kept = Array.isArray(base) ? mergeMarkers(parseMarkers(base), parseMarkers(list), await readMarkers(root)) : parseMarkers(list);
+    await mkdir(dirname(join(root, MARKERS_FILE)), { recursive: true });
+    await writeAtomic(join(root, MARKERS_FILE), `${JSON.stringify(kept, null, 2)}\n`);
+    return kept;
+  };
+  const done = (writing.get(root) ?? Promise.resolve()).then(write, write);
+  writing.set(root, done);
+  done.finally(() => { if (writing.get(root) === done) writing.delete(root); }).catch(() => {});
+  return done;
 }

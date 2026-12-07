@@ -135,3 +135,12 @@ test('the update dialogs have every line in every language', async () => {
     ['Buscar actualizaciones', 'No se pudo buscar actualizaciones', `${UPDATE_DIALOG_WORDS.es.errors.offline} OpenFilm también lo volverá a intentar por sí solo.`, ['Aceptar']],
   ]);
 });
+
+test('Windows and Linux quit from File with Ctrl+Q, as a Mac does from the app menu', () => {
+  for (const platform of ['win32', 'linux']) {
+    const file = build('zh-CN', platform)[0];
+    const quit = file.submenu.at(-1);
+    assert.deepEqual([quit.role, quit.label, quit.accelerator], ['quit', '退出 OpenFilm', 'Ctrl+Q'], platform);
+  }
+  assert.ok(!build('en', 'darwin')[1].submenu.some((item) => item.role === 'quit'), 'a Mac quits from the app menu');
+});

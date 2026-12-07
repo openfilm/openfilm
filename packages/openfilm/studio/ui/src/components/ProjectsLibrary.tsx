@@ -136,6 +136,15 @@ function useProjectLibrary(open: boolean) {
     }, () => {});
   }, []);
 
+  /* projects deleted, in this page or another (main.mjs closeGoneTabs): left out at once, so the home shown in place of
+     the project deleted never shows it again for a moment; then read afresh (a folder deleted with them goes too) */
+  React.useEffect(() => studioHost?.tabs?.onGone?.((ids) => {
+    const gone = new Set(ids);
+    listRevision.current++;
+    setProjects((list) => (list.some((p) => gone.has(p.id)) ? list.filter((p) => !gone.has(p.id)) : list));
+    setTries((n) => n + 1);
+  }), []);
+
   /* the library moved (Settings): its projects, where they are now */
   React.useEffect(() => {
     if (!open) return undefined;
@@ -529,7 +538,7 @@ export function ProjectsPopover({
 
   const content = (
     <>
-      {!embedded && <div className="fixed inset-0 z-[10040] bg-black/60" onMouseDown={close} />}
+      {!embedded && <div className="fixed inset-0 z-[10040] bg-[var(--dialog-shade)]" onMouseDown={close} />}
       <div
         role={embedded ? 'region' : 'dialog'}
         aria-label={t('resourceCenter.title')}

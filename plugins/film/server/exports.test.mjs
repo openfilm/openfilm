@@ -1,13 +1,13 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createExports, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
+import { createExports, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
 import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, levelKeyframes, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -16,7 +16,7 @@ import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
 import { zipFiles } from 'openfilm/kernel/server/zip';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
-import { filmHtml } from '../lib/film-doc.mjs';
+import { filmHtml, levelAt } from '../lib/film-doc.mjs';
 import { readProjectFilm } from './film.mjs';
 import { JIANYING_DRAFT_PATH } from './jianying.mjs';
 import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
@@ -372,6 +372,8 @@ test('a cancelled export stops and leaves no file, and a bad ask is refused befo
   /* an .otio export is asked for, and its pages take the same alpha choices as Premiere's XML */
   assert.doesNotThrow(() => exports.start(project('OTIO ok'), { kind: 'nle', format: 'otio' }));
   assert.throws(() => exports.start(project(), { kind: 'nle', format: 'bogus' }), /format: xml, fcpxml, otio, jianying or capcut/);
+  /* an .otio holds one timeline: several are asked of the other formats only */
+  assert.throws(() => exports.start(project(), { kind: 'nle', format: 'otio', timelines: ['main', 'copy'] }), /an \.otio holds one timeline/);
 });
 
 test('render concurrency rejects malformed counts and non-render exports before queuing work', () => {
@@ -910,6 +912,27 @@ test('a sound\'s volume over its time in the editor\'s timeline: level keyframes
   assert.match(xmemlDocument(timeline), /<keyframe>\s*<when>50<\/when>\s*<value>0\.1<\/value>\s*<\/keyframe>/);
 });
 
+test('a volume point\'s curve in the editor\'s timeline: finer level keyframes along it, each on the curve as the film hears it', () => {
+  const rate = nleRate(25);
+  for (const ease of ['ease-in', 'ease-out', 'ease-in-out']) {
+    /* 4 s (100 frames) at 0.8: from full at 1 s down to 1/8 at 2 s, by the curve */
+    const levels = [[1, 1, ease], [2, 0.125]];
+    const keys = levelKeyframes(null, levels, 100, 0.8, rate);
+    const between = keys.filter((k) => k.when > 25 && k.when < 50);
+    assert.ok(between.length >= 12, `${ease}: ${between.length} keyframes between the points`);
+    for (const k of between) assert.ok(Math.abs(k.value - Math.round(0.8 * levelAt(levels, k.when / 25) * 1e6) / 1e6) < 1e-9, `${ease}, frame ${k.when}`);
+    /* straight between two keyframes, the editor's line stays within a tenth of a dB of the curve where it is loud */
+    const at = (f) => { const i = keys.findIndex((k) => k.when >= f); const a = keys[i - 1], b = keys[i]; return a.value + ((b.value - a.value) * (f - a.when)) / (b.when - a.when); };
+    for (let f = 26; f < 40; f += 0.5) {
+      const heard = 0.8 * levelAt(levels, f / 25);
+      assert.ok(Math.abs(20 * Math.log10(at(f) / heard)) < 0.1, `${ease}, frame ${f}: ${at(f)} for ${heard}`);
+    }
+  }
+  /* a curve heard as linear would be another line: ease-in keeps it louder half way */
+  const half = (ease) => levelKeyframes(null, [[1, 1, ease], [2, 0.125]], 100, 1, rate).find((k) => k.when === 38)?.value ?? 0;
+  assert.ok(half('ease-in') > half(undefined) && half('ease-out') < half(undefined));
+});
+
 test('an editing project\'s copied files get names of their own when two differ only in case or in how an accent is written', () => {
   const facts = { duration: 4, hasAudio: true, channels: 2, sampleRate: 48000 };
   const sound = (id, src, at) => ({ id, src, path: join(scratch, src), at, from: 0, to: 2, speed: 1, volume: 1, enabled: true, role: 'voice', facts });
@@ -1426,7 +1449,7 @@ document.body.style.background=${clearAt === null ? 'false' : `Math.abs(t-${clea
   const media = async (alpha) => {
     const done = await ended(exports, exports.start(project('Opaque', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false, ...(alpha ? { alpha } : {}) }));
     assert.equal(done.status, 'done', done.error);
-    /* `blink` is drawn opaque up to its clear frame, then again with its alpha: what was drawn stays counted */
+    /* each page is drawn once as the browser drew it, its alpha read after: what was drawn stays counted */
     const progress = seen.filter((j) => j.id === done.id && j.status === 'running').map((j) => j.progress);
     assert.deepEqual(progress.filter((v, i) => i && v < progress[i - 1]), [], 'progress never goes back');
     return (name) => join(dirname(done.out), 'media', name);
@@ -1438,7 +1461,8 @@ document.body.style.background=${clearAt === null ? 'false' : `Math.abs(t-${clea
   assert.equal(probe(auto('solid.mov'), 'stream=color_space,color_primaries,color_transfer,color_range'), 'tv,bt709,bt709,bt709', 'range, matrix, transfer, primaries');
   assert.ok(near(red(auto('solid.mov')), [173, 31, 31], 8), `H.264: ${red(auto('solid.mov'))}`);
   assert.equal(frameCount(auto('solid.mov')), 25);
-  assert.equal(probe(auto('blink.mov'), 'stream=codec_name,pix_fmt'), 'png,rgba', 'one clear frame: lossless, with its alpha');
+  /* QuickTime Animation where 剪映 11.8 or later is installed and it keeps the page in fewer bytes */
+  assert.match(probe(auto('blink.mov'), 'stream=codec_name,pix_fmt'), /^(?:png,rgba|qtrle,argb)$/, 'one clear frame: lossless, with its alpha');
   const clear = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.4', '-i', auto('blink.mov'), '-frames:v', '1', '-vf', 'crop=1:1:10:10,format=rgba', '-f', 'rawvideo', '-']);
   assert.equal(clear[3], 0, 'that frame clear, as Studio shows it');
   const prores = await media('prores');
@@ -1475,6 +1499,137 @@ test('剪映: footage drawn with a look of its own and nothing under it is opaqu
   assert.match(probe(media('over.mov'), 'stream=codec_name,pix_fmt'), /^(?:png,rgba|qtrle,argb)$/);
   const corner = execFileSync('ffmpeg', ['-v', 'error', '-i', media('over.mov'), '-vf', 'format=rgba,crop=1:1:2:2', '-frames:v', '1', '-f', 'rawvideo', '-']);
   assert.equal(corner[3], 0, 'the adaptive lossless material keeps its transparent corner');
+});
+
+test('剪映: a photo pushed in and faded, footage swaying in a box, at its speed or at twice, are the files moved by the app\'s own keyframes; footage cut by its box or keyed out is a layer of what shows, moved the same; a blur stays drawn', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = join(scratch, 'Moved');
+  mkdirSync(dir, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180', '-frames:v', '1', join(dir, 'photo.png')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')]);
+  /* someone before a green screen: a red figure, keyed out by its color */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x00ff00:size=160x288:rate=25:duration=2', '-vf', 'drawbox=x=40:y=80:w=80:h=160:color=red:t=fill',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'green.mp4')]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ src: 'green.mp4', id: 'keyed', time: [0, 2], style: 'left: 230px; top: 10px; width: 80px; height: 144px; --of-cutout: 1; --of-cutout-mode: 3; --of-cutout-color: #00ff00; animation: sway 1s ease-in-out infinite alternate' }] },
+    { clips: [{ src: 'photo.png', id: 'blurred', time: [0, 2], style: 'left: 200px; top: 110px; width: 96px; height: 54px; filter: blur(2px)' }] },
+    { clips: [{ src: 'clip.mp4', id: 'cut', time: [0, 2], style: 'left: 0px; top: 0px; width: 120px; height: 180px; object-fit: cover' }] },
+    { clips: [{ src: 'clip.mp4', id: 'sway', time: [0, 2], style: 'left: 80px; top: 45px; width: 160px; height: 90px; animation: sway 1s ease-in-out infinite alternate' }] },
+    { clips: [{ src: 'clip.mp4', id: 'fast', time: [0, 2], speed: 2, style: 'left: 80px; top: 45px; width: 160px; height: 90px; animation: sway 1s ease-in-out infinite alternate' }] },
+    { clips: [{ src: 'photo.png', id: 'push', time: [0, 2], style: 'animation: push 2s linear both', overrides: [{ fade: [0.4, 0] }] }] },
+  ] }).replace('</head>', '<style>@keyframes push { from { scale: 1; } to { scale: 1.25; } } @keyframes sway { from { rotate: -6deg; } to { rotate: 6deg; } } html, body { background: rgb(32, 64, 160); }</style></head>'));
+  const drafts = join(scratch, 'Moved drafts');
+  mkdirSync(drafts, { recursive: true });
+  const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
+  const done = await ended(exports, exports.start(project('Moved', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(done.draftPictures?.push, 'native', JSON.stringify(done.draftPictures));
+  assert.equal(done.draftPictures?.sway, 'native');
+  assert.equal(done.draftPictures?.cut, 'native');
+  assert.equal(done.draftPictures?.keyed, 'native');
+  assert.equal(done.draftPictures?.fast, 'native');
+  assert.match(done.draftPictures?.blurred ?? '', /filter/);
+  const folder = dirname(done.out);
+  assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['blurred.mov', 'clip.mp4', 'cut.mov', 'green.mp4', 'keyed.mov', 'photo.png'],
+    'the photo and the footage as themselves, the fast footage too; layers of what the cut and the keyed footage show, the green footage kept beside its layer');
+  /* the cut: the 120 × 180 middle of the footage, opaque, as large as it shows; the keyed figure with its alpha, cut to the figure */
+  assert.equal(probe(join(folder, 'media', 'cut.mov'), 'stream=codec_name,width,height'), 'h264,120,180');
+  const [codec, kw, kh] = probe(join(folder, 'media', 'keyed.mov'), 'stream=codec_name,width,height').split(',');
+  /* the figure drawn at the half it shows at, 40 × 80, and its soft edge where its color bled into the green */
+  assert.ok(['png', 'qtrle'].includes(codec) && Number(kw) >= 40 && Number(kw) <= 48 && Number(kh) >= 80 && Number(kh) <= 88, `${codec} ${kw} × ${kh}`);
+  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const segments = info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments);
+  const of = (name) => segments.filter((s) => info.materials.videos.find((m) => m.id === s.material_id)?.material_name === name);
+  const keysOf = (segment) => Object.fromEntries(segment.common_keyframes.map((k) => [k.property_type, k.keyframe_list.map((p) => [p.time_offset / 1e6, p.values[0]])]));
+  /* push: the whole picture, from its size to a quarter larger in a straight line over 2 s (two keyframes), in from clear over 0.4 s */
+  const [push] = of('photo.png');
+  const pushed = keysOf(push);
+  assert.deepEqual(Object.keys(pushed).sort(), ['KFTypeAlpha', 'KFTypeScaleX']);
+  assert.equal(pushed.KFTypeScaleX.length, 2);
+  assert.ok(Math.abs(pushed.KFTypeScaleX[0][1] - 1) < 0.002 && Math.abs(pushed.KFTypeScaleX[1][1] - (1 + 0.25 * 1.96 / 2)) < 0.002, JSON.stringify(pushed.KFTypeScaleX));
+  assert.deepEqual(pushed.KFTypeAlpha.map(([t, a]) => [Math.round(t * 100) / 100, Math.round(a * 100) / 100]), [[0, 0], [0.4, 1]]);
+  assert.deepEqual([push.clip.transform.x, push.clip.transform.y, push.clip.rotation], [0, 0, 0]);
+  /* sway: its box's middle at the picture's, half its size (the editor fits 320 × 180 to the whole picture first), turning between -6° and 6° */
+  const sway = of('clip.mp4').find((s) => s.speed === 1);
+  const swayed = keysOf(sway);
+  assert.deepEqual(Object.keys(swayed), ['KFTypeRotation']);
+  const turns = swayed.KFTypeRotation.map(([, r]) => r);
+  assert.ok(Math.abs(Math.min(...turns) + 6) < 0.05 && Math.abs(Math.max(...turns) - 6) < 0.05, `turns ${Math.min(...turns)} to ${Math.max(...turns)}`);
+  assert.ok(turns.length > 4 && turns.length < 50, `${turns.length} keyframes for an eased sway`);
+  assert.deepEqual([sway.clip.transform.x, sway.clip.transform.y, sway.clip.scale.x], [0, 0, 0.5]);
+  assert.equal(sway.volume, 0, 'no sound of its own in a silent file');
+  /* the cut's layer where its box is: 120 px wide at the left of the picture, the editor's fit of 120 × 180 the whole height */
+  const [cut] = of('cut.mov');
+  assert.deepEqual([cut.clip.scale.x, cut.clip.transform.x, cut.clip.transform.y, cut.common_keyframes.length], [1, -0.625, 0, 0]);
+  /* the keyed figure: its middle 8 px under its box's (160 of the file's 288 rows, at half), so as the box turns about
+     its own middle the figure's swings from side to side (8 sin 6° ≈ 0.8 px; up and down 8 (1 − cos 6°), under a tenth
+     of a px, is no keyframe), and turns */
+  const [keyed] = of('keyed.mov');
+  assert.deepEqual(Object.keys(keysOf(keyed)).sort(), ['KFTypePositionX', 'KFTypeRotation']);
+  assert.ok(keysOf(keyed).KFTypeRotation.every(([, deg]) => Math.abs(deg) <= 6.01));
+  /* the fast footage: its file at twice its speed, turned as the film turns it, where its box is; its keyframes on the
+     file's clock (its 1 s on the timeline is its file's first 2 s) */
+  const fast = of('clip.mp4').find((s) => s.speed === 2);
+  assert.ok(fast, 'the fast footage is its file');
+  assert.deepEqual([fast.source_timerange.start, fast.source_timerange.duration, fast.target_timerange.duration], [0, 2_000_000, 1_000_000]);
+  assert.deepEqual([fast.clip.scale.x, fast.clip.transform.x, fast.clip.transform.y], [0.5, 0, 0]);
+  assert.deepEqual(Object.keys(keysOf(fast)), ['KFTypeRotation']);
+  const fastTimes = keysOf(fast).KFTypeRotation.map(([t]) => t);
+  assert.ok(fastTimes[0] < 0.2 && fastTimes.at(-1) > 1.2 && fastTimes.at(-1) <= 2, `keyframes from ${fastTimes[0]} s to ${fastTimes.at(-1)} s of the file`);
+});
+
+test('剪映: a keyed take used again at other speeds is one layer of the part of its file they play, drawn at its own speed; each clip plays it from its own point at its own, rising in on its clock', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = join(scratch, 'Takes');
+  mkdirSync(dir, { recursive: true });
+  /* someone before a green screen walking to the right: a red figure 30 px a second, keyed out by its color */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x00ff00:size=160x288:rate=25:duration=3', '-f', 'lavfi', '-i', 'color=c=red:size=40x80:rate=25:duration=3',
+    '-filter_complex', "[0][1]overlay=x='20+30*t':y=100", '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'take.mp4')]);
+  const keyed = '--of-cutout: 1; --of-cutout-mode: 3; --of-cutout-color: #00ff00';
+  /* its first second at half speed, 0.5 s–2 s at its own (shown largest), 1 s–3 s at twice: its 3 s drawn once */
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { src: 'take.mp4', id: 'slow', at: 0, time: [0, 1], speed: 0.5, style: `left: 10px; top: 18px; width: 80px; height: 144px; ${keyed}; animation: rise 0.4s ease-out both` },
+    { src: 'take.mp4', id: 'level', at: 2, time: [0.5, 2], style: `left: 110px; top: 0px; width: 100px; height: 180px; ${keyed}; animation: rise 0.4s ease-out both` },
+    { src: 'take.mp4', id: 'quick', at: 3.5, time: [1, 3], speed: 2, style: `left: 230px; top: 18px; width: 80px; height: 144px; ${keyed}` },
+  ] }] }).replace('</head>', '<style>@keyframes rise { from { translate: 0 40px; opacity: 0; } to { translate: 0 0; opacity: 1; } } html, body { background: rgb(32, 64, 160); }</style></head>'));
+  const drafts = join(scratch, 'Takes drafts');
+  mkdirSync(drafts, { recursive: true });
+  const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
+  const done = await ended(exports, exports.start(project('Takes', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false }));
+  assert.equal(done.status, 'done', done.error);
+  assert.deepEqual([done.draftPictures?.slow, done.draftPictures?.level, done.draftPictures?.quick], ['native', 'native', 'native'], JSON.stringify(done.draftPictures));
+  const folder = dirname(done.out);
+  assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['slow.mov', 'take.mp4'], 'one layer for the three, the take kept beside it');
+  const layer = join(folder, 'media', 'slow.mov');
+  const [codec, lw, lh] = probe(layer, 'stream=codec_name,width,height').split(',');
+  assert.ok(['png', 'qtrle'].includes(codec), codec);
+  /* the figure's left edge in the layer at a second of the take: the layer is the take at its own speed, as large as
+     the largest shows it (100 / 160 of it), so the figure walks 30 × 0.625 px a second there */
+  const leftAt = (/** @type {number} */ t) => {
+    const rgba = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', layer, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
+    const w = Number(lw);
+    for (let x = 0; x < w; x++) for (let y = 0; y < Number(lh); y++) if (rgba[(y * w + x) * 4 + 3] > 200) return x;
+    return -1;
+  };
+  const walked = leftAt(2.4) - leftAt(0.4);
+  assert.ok(Math.abs(walked - 37.5) <= 2, `the figure walked ${walked} px in 2 s of the layer (37.5 at the take's own speed)`);
+  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const material = info.materials.videos.find((m) => m.material_name === 'slow.mov');
+  const segments = info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments).filter((s) => s.material_id === material.id);
+  const bySpeed = new Map(segments.map((s) => [s.speed, s]));
+  assert.deepEqual([...bySpeed.keys()].sort(), [0.5, 1, 2], 'three segments of the one layer');
+  /* each from where its part starts in the layer, as long as its part */
+  assert.deepEqual([0.5, 1, 2].map((v) => [bySpeed.get(v).source_timerange.start, bySpeed.get(v).source_timerange.duration]),
+    [[0, 1_000_000], [500_000, 1_500_000], [1_000_000, 2_000_000]]);
+  /* rising in over 0.4 s of the film, on the file's clock: from where each starts in the layer, at its speed; the one
+     at half speed fades in over 0.2 s of the take, the other over 0.4 s from 0.5 s, keyframe for keyframe */
+  const times = (/** @type {any} */ s, /** @type {string} */ type) => s.common_keyframes.find((k) => k.property_type === type).keyframe_list.map((p) => p.time_offset);
+  const [half, own] = [times(bySpeed.get(0.5), 'KFTypeAlpha'), times(bySpeed.get(1), 'KFTypeAlpha')];
+  assert.deepEqual([half[0], half.at(-1), own[0], own.at(-1)], [0, 200_000, 500_000, 900_000]);
+  assert.ok(half.length === own.length && half.every((t, i) => Math.abs(t * 2 - (own[i] - 500_000)) <= 2), `${half} at half speed, ${own} at its own`);
+  /* its rise as long, the last keyframe where the line through it stays within a third of a px of the picture */
+  const [halfY, ownY] = [times(bySpeed.get(0.5), 'KFTypePositionY'), times(bySpeed.get(1), 'KFTypePositionY')];
+  assert.ok(halfY[0] === 0 && halfY.at(-1) <= 250_000 && ownY[0] === 500_000 && ownY.at(-1) <= 1_000_000, `${halfY} at half speed, ${ownY} at its own`);
+  assert.ok(Math.abs(halfY.at(-1) * 2 - (ownY.at(-1) - 500_000)) <= 2, 'as long on the timeline');
+  assert.deepEqual(bySpeed.get(2).common_keyframes ?? [], [], 'the quick one does not move');
 });
 
 test('剪映: a page that fails stops the export, its error said, nothing left behind', { ...ffmpeg, timeout: 240_000 }, async () => {
@@ -1576,6 +1731,31 @@ test('an export is written under a name of its own until it is whole, then renam
   assert.deepEqual(readdirSync(exportsRoot()).filter((n) => n.includes('.partial-')), []);
 });
 
+test('each export leaves a line in the exports log beside Studio\'s other logs: how it was asked, each phase\'s time, its pages, the machine and how its browsers drew; the log keeps under 2 MB', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-exports-log-'));
+  try {
+    const file = join(dir, 'logs', 'exports.log');
+    const job = /** @type {any} */ ({ id: 'a', kind: 'nle', status: 'done', ask: { kind: 'nle', format: 'jianying', fps: 30, name: 'the film\'s own name' },
+      startedAt: 1_000, finishedAt: 61_000, framesTotal: 1800, encoder: 'h264_videotoolbox', bytes: 123, renderWorkers: 4, postWorkers: 2, mediaStats: [{ clip: 'title', seconds: 12.5 }] });
+    const drawn = { gpu: { renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      switches: ['--enable-gpu-rasterization', '--use-angle=d3d11', '--force_high_performance_gpu'] }, drawing: { seeks: 900, seekMs: 27_000, captures: 910, captureMs: 41_000, keysMs: 600 } };
+    exportLog(job, [{ phase: 'rendering', at: 1_000 }, { phase: 'encoding', at: 51_000 }], file, drawn);
+    const line = JSON.parse(readFileSync(file, 'utf8'));
+    assert.deepEqual([line.gpu, line.drawing], [drawn.gpu, drawn.drawing], 'how its browsers drew there, and what drawing took');
+    assert.equal(line.seconds, 60);
+    assert.deepEqual(line.phases, [{ phase: 'rendering', seconds: 50 }, { phase: 'encoding', seconds: 10 }]);
+    assert.deepEqual(line.ask, { format: 'jianying', fps: 30 }, 'how it was asked, nothing of the film\'s own');
+    assert.deepEqual([line.browsers, line.postWorkers, line.pages], [4, 2, job.mediaStats]);
+    assert.ok(line.machine.threads > 0 && line.machine.memoryGB > 0, JSON.stringify(line.machine));
+    /* a long run of exports: its older half goes past 2 MB, whole lines kept */
+    for (let i = 0; i < 30; i++) exportLog({ ...job, mediaStats: [{ clip: 'x'.repeat(100_000) }] }, [], file);
+    assert.ok(statSync(file).size <= 2 << 20, `${statSync(file).size} bytes`);
+    for (const l of readFileSync(file, 'utf8').trim().split('\n')) JSON.parse(l);
+    /* a log that can't be written is no export's failure */
+    assert.doesNotThrow(() => exportLog(job, [], join(file, 'no folder', 'exports.log')));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a PNG video keeps each picture once, for as long as it shows: a pixel apart is not a repeat', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-keep-'));
   try {
@@ -1642,7 +1822,7 @@ test('RLE thinning removes only no-op updates and preserves one-level shadows, k
     const audio = () => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a:0', '-f', 'hash', '-hash', 'sha256', '-']).toString();
     const before = hashes(), sound = audio();
     const result = await keepChanges(file, new AbortController().signal, 'qtrle');
-    assert.deepEqual(result, { frames: 75, kept: 5 });
+    assert.deepEqual(result, { frames: 75, kept: 5, file });
     assert.deepEqual(hashes(), before);
     assert.equal(audio(), sound);
     const pts = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'json', file])).packets;

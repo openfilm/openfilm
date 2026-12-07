@@ -222,8 +222,9 @@ export async function spread(browser, png) {
 
 /**
  * Text a viewer cannot read whole, in the page the function runs in: partly outside the page's frame (`edge`), or
- * partly cut off by a box that hides its overflow (`box`). Text entirely out of view is left alone (it is on its way
- * in or out). Runs inside the page (look evaluates it in every web page's frame).
+ * partly cut off by a box that hides its overflow (`box`), with where it and what cuts it are (`place`): text moving
+ * through its cut is on its way in or out. Text entirely out of view is left alone (it is on its way in or out). Runs
+ * inside the page (look evaluates it in every web page's frame).
  */
 export function cutText() {
   const W = innerWidth, H = innerHeight, out = [];
@@ -244,6 +245,8 @@ export function cutText() {
     const over = r.left < b.left - 2 || r.right > b.right + 2 || r.top < b.top - 2 || r.bottom > b.bottom + 2;
     return over && inside > 0;
   };
+  /* where the text and what cuts it are: the same in two frames, it stands there cut off */
+  const place = (r, b) => [r.left, r.top, b.left, b.top, b.right, b.bottom].map((n) => Math.round(n)).join(' ');
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const seen = new Set();
   for (let n = walker.nextNode(); n && out.length < 50; n = walker.nextNode()) {
@@ -253,11 +256,13 @@ export function cutText() {
     const range = document.createRange(); range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
     if (!(r.width > 1 && r.height > 1) || !shows(el)) continue;
-    if (partly(r, { left: 0, top: 0, right: W, bottom: H })) { out.push({ sel: name(el), why: 'edge', text: n.textContent.trim().slice(0, 40) }); continue; }
+    const frame = { left: 0, top: 0, right: W, bottom: H };
+    if (partly(r, frame)) { out.push({ sel: name(el), why: 'edge', text: n.textContent.trim().slice(0, 40), place: place(r, frame) }); continue; }
     for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
       const cs = getComputedStyle(a);
       if (!/hidden|clip/.test(cs.overflowX + cs.overflowY)) continue;
-      if (partly(r, a.getBoundingClientRect())) out.push({ sel: name(el), why: 'box', text: n.textContent.trim().slice(0, 40) });
+      const box = a.getBoundingClientRect();
+      if (partly(r, box)) out.push({ sel: name(el), why: 'box', text: n.textContent.trim().slice(0, 40), place: place(r, box) });
       break;
     }
   }

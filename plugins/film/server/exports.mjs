@@ -2,7 +2,7 @@
 /**
  * Exports: the film as a video (any codec this machine's ffmpeg encodes, any delivery frame), a GIF, its sound (the
  * mix and stems), a poster or scene stills, its subtitles as files, slides, or its timeline for an editing program.
- * One at a time, in the order asked, each cancellable. A video export is `openfilm render` itself and the sound is the
+ * One at a time, in the order asked, each cancellable. A video export is `openfilm film render` itself and the sound is the
  * same mix, so what Studio exports is what the agent checked with `look` and `render`.
  *
  * Files go to the exports folder (the Desktop, <OPENFILM_HOME>/exports when that is set, or OPENFILM_EXPORTS), or a
@@ -10,7 +10,7 @@
  *
  * What an export asks (POST exports, one ask or `{ jobs: [ask…], folder? }`):
  *
- *   { kind: 'video', codec?, frame?, fill?, shortEdge?, fps?, quality?, bitrate?, maxrate?, audio?, clip?, scale?, preset?, sidecar?, loudness? }
+ *   { kind: 'video', codec?, frame?, fill?, shortEdge?, fps?, quality?, bitrate?, maxrate?, audio?, clip?, scale?, preset?, sidecar?, loudness?, captions? }
  *       codec    h264 (default) | hevc | vp9 | prores422hq | prores4444 | hevc_alpha | png (a zipped PNG sequence);
  *                vp9, prores4444, hevc_alpha and png keep transparency
  *       frame    native (default), or a ratio W:H from 1:4 to 4:1 (16:9, 9:16, 4:5, 2.39:1…): a delivery frame around
@@ -23,6 +23,8 @@
  *                bitrate is asked with its peaks at it, so the file never comes out over
  *       preset   a platform's name, for the file name
  *       sidecar  'srt' | 'vtt': the subtitles as a file beside the video too
+ *       captions false: the film's caption tracks left out of the picture (drawn as hidden ones are, not at all), for
+ *                a player that draws them over it, as the Community's does (its render made in Publish)
  *       cover    a cover of the film (`covers/<name>`, covers.mjs) drawn as the video's first frame (h264 and hevc)
  *       loudness the sound brought to this many LUFS (-70 to -5), true peaks under -1 dBTP (render --loudness);
  *                none: as mixed
@@ -77,31 +79,35 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createHash, randomBytes } from 'node:crypto';
-import { constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { appendFileSync, constants as fsConstants, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
+import { availableParallelism, cpus, homedir, release, setPriority, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, launch } from '../lib/host.mjs';
 import { startRenderWorker } from './render-process.mjs';
 import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../lib/shared.mjs';
-import { defaultWorkers, machine, renderWorkerLimit } from '../lib/render.mjs';
+import { AS_DRAWN, defaultWorkers, drawingMemory, machine, moreWorkers, renderWorkerLimit } from '../lib/render.mjs';
+import { keepsChange, momentsOf } from '../lib/keeps-change.mjs';
+import { exactRate, ffmpegRate } from '../lib/rate.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../lib/loudness.mjs';
 import { selectionClips } from '../lib/render-ranges.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
-import { FILM_FILE, clipFade, clipLevels, filmHtml, fittedFade, kindOf, pictureRect, readFilmFile } from '../lib/film-doc.mjs';
+import { FILM_FILE, clipFade, clipLevels, filmHtml, fittedFade, kindOf, lutsOf, pictureLutsOf, pictureRect, readFilmFile } from '../lib/film-doc.mjs';
 import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { otioDocument } from './otio.mjs';
 import { readMarkers } from '../markers.mjs';
 import { markHevcStraightAlpha } from './hevc-alpha.mjs';
-import { frameSpan, NLE_FPS, nleFps, nleRate, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
+import { containMotion, frameSpan, NLE_FPS, nleFps, nleRate, nleShared, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
+import { draftLibrary, draftsRoot, jianyingClipLook, jianyingDraft, jianyingTimelines } from './jianying.mjs';
+import { TIMELINES_MAX, movedFilmText, nestedTimelines, timelineOfSrc, timelineOuter } from './timelines.mjs';
 import { placeMarkers } from './nle-markers.mjs';
-import { draftsRoot, jianyingClipLook, jianyingDraft } from './jianying.mjs';
 import { captionNeedsRendering, jianyingCaptionFonts } from './jianying-captions.mjs';
 import { freeName, isTextClipSrc, jianyingText, sampleTextPage } from './draft-texts.mjs';
+import { draftPictureMotion, editorMotion } from './draft-pictures.mjs';
 import { slidesPdf, writePptx } from './slides.mjs';
 import { subtitlesForExport } from './captions.mjs';
 import { coverAsFirstFrame } from './covers.mjs';
@@ -117,8 +123,8 @@ import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { PROJECT_PARTS, TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { filesOf, projectShares } from 'openfilm/kernel/project-folder';
 import { exportsRoot } from 'openfilm/kernel/locations';
-import { recordProblem } from 'openfilm/problems';
-import { compactDraftPng, cropDraftPng, draftCache, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, draftVideoCodec, premultiplyDraftPng, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
+import { problemsFile, recordProblem, redact } from 'openfilm/problems';
+import { compactDraftPng, draftAlpha, draftCache, draftCodec, draftCrop, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, finishDraftPicture, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
 import { staticCaptionFrames } from './draft-captions.mjs';
 import { postprocessingLimit, workGate } from './work-gate.mjs';
 
@@ -132,14 +138,20 @@ export { exportsRoot };
  * @typedef {{ frame?: FrameId, fill?: 'contain' | 'cover', burnSubtitles?: boolean }} Framing
  * @typedef {Framing & { kind: 'video', codec?: VideoCodec, shortEdge?: number, scale?: number,
  *   fps?: number, quality?: Quality, bitrate?: number, maxrate?: number, audio?: boolean, clip?: string, preset?: string, sidecar?: 'srt' | 'vtt', hardware?: boolean, loudness?: number,
- *   samples?: number, shutter?: number, cover?: string }} VideoAsk
+ *   samples?: number, shutter?: number, cover?: string, captions?: boolean }} VideoAsk
  * @typedef {Framing & { kind: 'gif', width?: number, fps?: number }} GifAsk
  * @typedef {{ kind: 'audio', format?: 'wav' | 'm4a' | 'mp3', mix?: boolean, stems?: boolean, loudness?: number }} AudioAsk
  * @typedef {Framing & { kind: 'stills', as?: 'files' | 'zip', format?: 'png' | 'jpg', shortEdge?: number, at?: number[] }} StillsAsk
  * @typedef {Framing & { kind: 'poster', format?: 'png' | 'jpg', shortEdge?: number, at?: number }} PosterAsk
  * @typedef {{ kind: 'subtitles', format?: 'srt' | 'vtt' | 'txt' }} SubtitlesAsk
  * @typedef {Framing & { kind: 'slides', format?: 'pptx' | 'pdf', shortEdge?: number, at?: number[] }} SlidesAsk
- * @typedef {{ kind: 'nle', format?: 'xml' | 'fcpxml' | 'otio' | 'jianying' | 'capcut', fps?: number, audio?: 'clips' | 'stems', media?: 'copy' | 'link', footage?: 'source' | 'render', alpha?: 'auto' | 'png' | 'prores' | 'prores4444' }} NleAsk
+ * @typedef {{ kind: 'nle', format?: 'xml' | 'fcpxml' | 'otio' | 'jianying' | 'capcut', fps?: number, audio?: 'clips' | 'stems', media?: 'copy' | 'link', footage?: 'source' | 'render', alpha?: 'auto' | 'png' | 'prores' | 'prores4444', timelines?: string[] }} NleAsk
+ *   `timelines`: the ids of several of the project's timelines (the projects they are opened as), all in one editing
+ *   project; else the one exported
+ * @typedef {{ root: string, folder: string, name: string, chosen: boolean, text?: string }} NleTimelineAsk
+ *   One of a project's timelines in an editing project of several: its folder (the project it is opened as), where that
+ *   is in the main one's ('' the main one), what it is called, whether it was asked for (else it is there only as a clip
+ *   of one that was), and its film as it was when asked
  * @typedef {{ kind: 'project', parts?: ProjectPart[], as?: 'zip' | 'folder' }} ProjectAsk
  * @typedef {typeof PROJECT_PARTS[number]} ProjectPart
  * @typedef {VideoAsk | GifAsk | AudioAsk | StillsAsk | PosterAsk | SubtitlesAsk | SlidesAsk | NleAsk | ProjectAsk} ExportSpec
@@ -154,8 +166,48 @@ export { exportsRoot };
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
  *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, diskFull?: boolean, software?: boolean,
- *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[] }} ExportJob
+ *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
+/** @typedef {{ gpu?: { renderer: string, switches: string[] }, drawing?: Record<string, number> }} ExportDrawing */
+
+/** The most the exports log (exportLog) keeps: past it, its older half goes. */
+const EXPORTS_LOG_MAX = 2 << 20;
+/** What of an ask the exports log says: how it was asked, nothing of the film's own. */
+const ASKED = ['format', 'codec', 'quality', 'fps', 'alpha', 'footage', 'audio', 'media', 'workers', 'hardware', 'samples', 'shortEdge', 'scale', 'frame', 'bitrate', 'as'];
+
+/**
+ * An export's line in the exports log (exports.log beside Studio's other logs, which the diagnostic file in Settings →
+ * Developer takes in): how it was asked, how it ended and how long each of its phases took, its frames, browsers and
+ * encoder, each page of an editing project's (exportNle's mediaStats: drawn, waited, finished, its codec and size), and
+ * the machine it ran on, and how its browsers drew there (`drawn`: their renderer and switches, its seeks' and
+ * captures' counts and milliseconds). An export that took an hour says where the hour went. Never throws.
+ * @param {ExportJob} job @param {{ phase: string, at: number }[]} phases @param {string} [file] @param {ExportDrawing} [drawn]
+ */
+export function exportLog(job, phases, file = join(dirname(problemsFile()), 'exports.log'), drawn = undefined) {
+  try {
+    const end = job.finishedAt ?? Date.now();
+    const asked = /** @type {Record<string, unknown>} */ (job.ask);
+    let budget = null;
+    try { budget = machine(); } catch { /* the machine unread */ }
+    const line = {
+      t: new Date(end).toISOString(), kind: job.kind, status: job.status, seconds: Math.round((end - (job.startedAt ?? end)) / 100) / 10,
+      ask: Object.fromEntries(ASKED.filter((k) => asked[k] != null).map((k) => [k, asked[k]])),
+      phases: phases.map((p, i) => ({ phase: p.phase, seconds: Math.round(((phases[i + 1]?.at ?? end) - p.at) / 100) / 10 })),
+      frames: job.framesTotal, encoder: job.encoder, bytes: job.bytes, ...(job.renderWorkers != null ? { browsers: job.renderWorkers, postWorkers: job.postWorkers } : {}),
+      ...(job.software ? { software: true } : {}), ...(job.error ? { error: redact(job.error).slice(0, 500) } : {}),
+      ...(job.mediaStats?.length ? { pages: job.mediaStats } : {}),
+      ...(drawn?.gpu ? { gpu: drawn.gpu } : {}), ...(drawn?.drawing ? { drawing: drawn.drawing } : {}),
+      machine: { platform: process.platform, arch: process.arch, release: release(), cpu: cpus()[0]?.model ?? null, threads: availableParallelism(),
+        ...(budget ? { cores: budget.cores, efficiencyCores: budget.efficiencyCores, freeGB: Math.round(budget.available / 2 ** 27) / 8 } : {}), memoryGB: Math.round(totalmem() / 2 ** 27) / 8 },
+    };
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${JSON.stringify(line)}\n`);
+    if (statSync(file).size > EXPORTS_LOG_MAX) {
+      const text = readFileSync(file, 'utf8');
+      writeFileSync(file, text.slice(text.indexOf('\n', text.length / 2) + 1));
+    }
+  } catch { /* a log that can't be written is no export's failure */ }
+}
 
 /** Whether an error is the disk being full, in ffmpeg's words or the system's (a Mac, Linux, Windows). @param {unknown} e */
 export const diskFull = (e) => /** @type {{ code?: unknown }} */ (e)?.code === 'ENOSPC'
@@ -181,6 +233,18 @@ function exportTimeline(/** @type {string} */ root, /** @type {string | undefine
     throw new ExportError('This preview version is no longer available. Refresh the preview to choose a version to export.', 409, 'export-preview-expired');
   }
   return text;
+}
+
+/**
+ * A film.html with its caption tracks hidden, as a render leaves a hidden one out of the picture (timeline.mjs): the
+ * picture of a video whose captions a player draws over it (`captions: false`). The file as it is when it has none
+ * shown, or cannot be read.
+ * @param {string} text
+ */
+export function captionsLeftOut(text) {
+  const { value, doc } = readFilmFile(text);
+  if (!doc || !value?.tracks?.some((track) => track.captions && !track.hidden)) return text;
+  return filmHtml({ ...value, tracks: value.tracks.map((track) => (track.captions ? { ...track, hidden: true } : track)) }, text);
 }
 
 /* ── what this machine can encode ───────────────────────────────────────── */
@@ -346,6 +410,34 @@ const BITRATE_RANGE = /** @type {const} */ ([100_000, 200_000_000]);
 const CODEC_EXT = /** @type {Record<VideoCodec, string>} */ ({ h264: '.mp4', hevc: '.mp4', vp9: '.webm', prores422hq: '.mov', prores4444: '.mov', hevc_alpha: '.mov', png: '.zip' });
 const SOUND_CODECS = /** @type {Record<string, string[]>} */ ({ wav: ['-c:a', 'pcm_s16le'], m4a: ['-c:a', 'aac', '-b:a', '256k'], mp3: ['-c:a', 'libmp3lame', '-b:a', '256k'] });
 
+/**
+ * The notes.txt beside an .otio: what an OTIO importer applies, what stays in `metadata.openfilm`, and where the
+ * markers went (`placed`, nle-markers.mjs placeMarkers).
+ * @param {string} title @param {unknown[]} markers @param {ReturnType<typeof placeMarkers>} placed
+ */
+function otioNotes(title, markers, placed) {
+  return [
+    'OpenTimelineIO project (.otio)', '',
+    'OpenTimelineIO is an open interchange format: Kdenlive (25.04 or newer) imports it natively (File > OpenTimelineIO import), as do',
+    'other NLEs and pipeline tools with the opentimelineio library.',
+    'The media are named by paths relative to this folder, so keep everything together; after moving the folder, relink them in your editor.',
+    'What an importer applies: the tracks and their order (picture tracks, then sound), the cuts and gaps, each clip pointing at its own',
+    'media file, and the markers \u2014 the film\u2019s own as timeline guides (the nearest Kdenlive guide colour to their own), a clip\u2019s',
+    'markers on that clip.',
+    'A clip at another speed keeps its length and place on the timeline, and says its speed as a LinearTimeWarp; Kdenlive does not',
+    'apply time effects yet, so it plays such a clip at normal speed: set its speed there (metadata.openfilm.speed has it too).',
+    'What stays in metadata.openfilm, which no OTIO reader applies yet: each clip\u2019s place in the picture (motion scale and centre),',
+    'its sound gain and volume keyframes, roles and source rows, the link groups, source timecodes, a track or clip being switched off,',
+    'and the stage size and fps \u2014 OTIO carries no render size, so Kdenlive takes the picture size from the first video clip.',
+    `Subtitles are the separate ${title}.srt: import it as captions.`,
+    'No transitions by design: a transition would fight the handles trimmed around the clips on each side of it.',
+    markers.length ? `Markers: ${placed.stack.length} on the timeline, ${placed.clips.length} on clips, ${placed.tracks.length} moved onto their track (their clip\u2019s handle was trimmed away).` : 'Markers: none in this project.',
+    placed.dropped ? `${placed.dropped} clip marker(s) were dropped: they name a clip this export does not have, and there is no honest sequence position to invent for them.` : '',
+    'Of the editing-project exports, only this .otio carries markers so far.',
+    '',
+  ].filter(Boolean).join('\n');
+}
+
 /** What a file of this ask is called, before its extension. @param {string} project @param {ExportAsk} ask */
 function baseName(project, ask) {
   /* a name typed at export time wins over the project's: a named file keeps the suffixes that tell the files of one
@@ -416,6 +508,8 @@ function checked(/** @type {ExportAsk} */ ask) {
       if (ask.clip !== undefined && (typeof ask.clip !== 'string' || !ask.clip || ask.clip.length > 200)) throw new ExportError(`clip: a clip id of ${FILM_FILE}`);
       if (ask.preset !== undefined && (typeof ask.preset !== 'string' || ask.preset.length > 60)) throw new ExportError('preset: a name, at most 60 characters');
       if (ask.sidecar !== undefined && ask.sidecar !== 'srt' && ask.sidecar !== 'vtt') throw new ExportError('sidecar: srt or vtt');
+      if (ask.captions !== undefined && ask.captions !== false && ask.captions !== true) throw new ExportError('captions: true, or false to leave the caption tracks out of the picture');
+      if (ask.captions === false && ask.clip !== undefined) throw new ExportError('captions: for the whole film, not a clip');
       if (ask.cover !== undefined && (typeof ask.cover !== 'string' || !/^covers\/[^/]+$/.test(ask.cover))) throw new ExportError('cover: a cover of the film, covers/<name>');
       if (ask.cover !== undefined && !['h264', 'hevc'].includes(ask.codec ?? 'h264')) throw new ExportError('cover: for h264 and hevc');
       if (ask.cover !== undefined && ask.clip !== undefined) throw new ExportError('cover: for the whole film, not a clip');
@@ -455,6 +549,11 @@ function checked(/** @type {ExportAsk} */ ask) {
       if (ask.audio !== undefined && ask.audio !== 'clips' && ask.audio !== 'stems') throw new ExportError('audio: clips or stems');
       if (ask.media !== undefined && ask.media !== 'copy' && ask.media !== 'link') throw new ExportError('media: copy or link');
       if (ask.footage !== undefined && ask.footage !== 'source' && ask.footage !== 'render') throw new ExportError('footage: source or render');
+      if (ask.timelines !== undefined && !(Array.isArray(ask.timelines) && ask.timelines.length >= 2 && ask.timelines.length <= TIMELINES_MAX
+        && ask.timelines.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 200) && new Set(ask.timelines).size === ask.timelines.length)) {
+        throw new ExportError(`timelines: 2 to ${TIMELINES_MAX} of the project's timelines`);
+      }
+      if (ask.timelines !== undefined && ask.format === 'otio') throw new ExportError('timelines: an .otio holds one timeline, so each goes out on its own');
       if (ask.alpha !== undefined) {
         const draft = ask.format === 'jianying' || ask.format === 'capcut';
         const can = ask.format === 'fcpxml' ? ['prores4444'] : draft ? ['auto', 'png', 'prores'] : ['prores4444', 'png'];
@@ -711,6 +810,52 @@ async function clipFilm(root, clipId, { change = {}, timeline, doc = filmDoc(tim
   return { dir, stage: doc.stage, remove: () => tidy(dir) };
 }
 
+/* what moves, fades or fits a clip: the draft's settings and keyframes, which its layer leaves out (layerFilm) */
+const MOVES_IT = /^(?:animation|transition|translate|rotate|scale|opacity|object-fit|object-position|object-view-box|--fx-z|--fx-rx|--fx-ry|will-change)(?:-|$)/;
+
+/**
+ * What draws a footage clip's layer besides its file and the part of it that shows (draft-pictures.mjs MotionAsk
+ * `drawnBy`): its class, its LUTs and the rest of its own look; what moves, fades or fits it left out, as its layer
+ * leaves them out. Clips of one file alike in it, and in what the browser computes, can share one layer.
+ * @param {import('../lib/film-doc.mjs').FilmClip} row
+ */
+function layerDrawnBy(row) {
+  return JSON.stringify([row.class ?? '', lutsOf(row), ownLook(row.style ?? '').filter(([key]) => !MOVES_IT.test(key)).map((d) => d.join(':')).sort()]);
+}
+
+/**
+ * A footage clip's layer of its own in a draft (nle.mjs DraftLayer): the part `rect` of its file (in the browser's px of
+ * it, `nw` × `nh` in all) as the browser draws it (its vision effects, its grade), on a picture of the layer's size,
+ * still and whole: its animation, its fades and its opacity are the draft's keyframes. Its seconds `time` of its file
+ * as the film plays them, or at `speed` (1: a layer several clips play, each at its own). `remove()` when done.
+ * @param {string} root @param {string} clipId
+ * @param {{ rect: { x: number, y: number, w: number, h: number }, w: number, h: number, nw: number, nh: number }} layer
+ * @param {number[]} time @param {import('../lib/film-doc.mjs').FilmDoc} doc @param {string} [timeline] @param {number} [speed]
+ */
+async function layerFilm(root, clipId, layer, time, doc, timeline, speed) {
+  const clip = doc.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
+  if (!clip) throw new ExportError(`${FILM_FILE} has no clip "${clipId}"`);
+  const kx = layer.w / layer.rect.w, ky = layer.h / layer.rect.h;
+  const one = { ...clip, at: 0, time, ...(speed ? { speed } : {}), disabled: undefined, overrides: undefined,
+    box: { x: -layer.rect.x * kx, y: -layer.rect.y * ky, w: layer.nw * kx, h: layer.nh * ky, r: 0 } };
+  /* still and whole, its file stretched over its box: what moves it, fades it or fits it is the draft's. A rule of the
+     film's own CSS, after its others and as strong as any (a clip's own style may not say translate, scale or rotate,
+     and the host writes it without !important) */
+  const ident = String(clip.id).replace(/[^\w-]/g, (ch) => `\\${ch.codePointAt(0)?.toString(16)} `).replace(/^(-?)(\d)/, '$1\\3$2 ');
+  const still = ['animation: none', 'translate: none', 'rotate: none', 'scale: none', 'opacity: 1', 'object-fit: fill', 'object-position: 0px 0px',
+    'object-view-box: none', '--fx-z: 0px', '--fx-rx: 0deg', '--fx-ry: 0deg'].map((d) => `${d} !important`).join('; ');
+  const page = timeline || filmHtml({ stage: doc.stage, tracks: [] });
+  const end = page.search(/<\/head\s*>|<body\b|<section\b/i);
+  const rule = `<style>#${ident} { ${still} }</style>\n`;
+  const dir = join(root, '.openfilm', 'cache', 'export', `layer-${process.pid}-${randomBytes(4).toString('hex')}`);
+  await mkdir(dir, { recursive: true });
+  try {
+    await filmElsewhere(root, dir, { stage: { w: layer.w, h: layer.h }, tracks: [{ clips: [one] }] },
+      end < 0 ? page + rule : page.slice(0, end) + rule + page.slice(end));
+  } catch (error) { await tidy(dir); throw error; }
+  return { dir, remove: () => tidy(dir) };
+}
+
 /** A processed video's entire source, retaining its cut's fades inside the source handles.
  * @param {string} root @param {import('./nle.mjs').NlePicture} picture @param {number} native
  * @param {import('../lib/film-doc.mjs').FilmDoc} doc @param {string} [timeline] */
@@ -893,7 +1038,7 @@ function tempo(speed) {
  * A source an editor can't read, made into one it can: video → ProRes 422 HQ, or with its alpha the export's alpha
  * codec (PNG, ProRes 4444 or HEVC with alpha); sound → 48 kHz WAV (`segment`: only those source seconds, at that
  * speed, exactly `seconds` long). `video`: the picture's size and rate, which HEVC's bitrate follows.
- * `premultiplied`: a PNG's color multiplied by its alpha, as a 剪映 or CapCut draft's (draft-media.mjs premultiplyDraftPng).
+ * `premultiplied`: a PNG's color multiplied by its alpha, as a 剪映 or CapCut draft's (draft-media.mjs finishDraftPicture).
  * @param {Extract<import('./nle.mjs').NleMediaJob, { kind: 'transcode' }>} make @param {string} out @param {AbortSignal} signal
  * @param {{ w: number, h: number, fps?: number }} [video] @param {boolean} [premultiplied]
  */
@@ -950,8 +1095,6 @@ async function soundOfFile(path, stream, dir, signal) {
  * drawing it.
  */
 const QUICK_PNG = { video: ['-c:v', 'png', '-compression_level', '1', '-pred', 'sub'], pix: 'format=rgba' };
-// One lossless encode. Level 3 + SUB retains the small files of the slow second pass on real noisy/photographic pages.
-const DRAFT_PNG = { video: ['-c:v', 'png', '-compression_level', '3', '-pred', 'sub'], pix: 'format=rgba' };
 
 /**
  * A PNG video with each picture kept once: a frame that repeats the one before is dropped and the one before lasts
@@ -960,16 +1103,18 @@ const DRAFT_PNG = { video: ['-c:v', 'png', '-compression_level', '3', '-pred', '
  * removed. No PNG is decoded or encoded again; PTS and the last sample retain the original picture clock.
  * QTRLE is treated separately: only its exact seven-byte no-op packet (no rows updated) is removed. Changing delta
  * packets are retained even if their encoded bytes repeat. Keyframes and the first/last samples are retained.
- * @param {string} file @param {AbortSignal} signal @param {string} [codec]
+ * `into`: where the pictures kept go, `file` left as it is (the file itself when no picture repeats: `file` says which).
+ * @param {string} file @param {AbortSignal} signal @param {string} [codec] @param {string} [into]
+ * @returns {Promise<{ frames: number, kept: number, file: string }>}
  */
-export async function keepChanges(file, signal, codec = 'png') {
+export async function keepChanges(file, signal, codec = 'png', into = file) {
   const { stdout } = await execFileP('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', '-'],
     { maxBuffer: 256 << 20, signal, windowsHide: true });
   const packets = String(stdout).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(',').map((s) => s.trim()));
   const sums = packets.map((row) => row.at(-1));
   const dropped = sums.flatMap((sum, i) => (i > 0 && i < sums.length - 1 && (codec === 'png' ? sum === sums[i - 1]
     : codec === 'qtrle' && packets[i][4] === '7' && sum === '6a99a8950931b3962ef9c27dd4206160') ? [i] : []));
-  if (!dropped.length) return { frames: sums.length, kept: sums.length };
+  if (!dropped.length) return { frames: sums.length, kept: sums.length, file };
   /* frames kept one after another are one term; the terms are added as a balanced tree, since ffmpeg parses no more
      than 100 in a row */
   /** @type {[number, number][]} */
@@ -978,21 +1123,31 @@ export async function keepChanges(file, signal, codec = 'png') {
   /** @type {(part: [number, number][]) => string} */
   const sum = (part) => (part.length === 1 ? (part[0][0] === part[0][1] ? `eq(n,${part[0][0]})` : `between(n,${part[0][0]},${part[0][1]})`)
     : `(${sum(part.slice(0, part.length >> 1))}+${sum(part.slice(part.length >> 1))})`);
-  const part = `${file}.part.mov`;
+  const part = into === file ? `${file}.part.mov` : into;
   const graph = `noise=amount=0:drop='${sum(runs)}'`;
   /* FFmpeg's option-file syntax keeps even an hours-long expression below Windows' command-line limit. */
   const script = graph.length > COMMAND_ROOM ? `${part}.bsf` : null;
   if (script) await writeFile(script, graph, 'utf8');
+  let made = false;
   try {
     await run(['-i', file, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
       ...(script ? ['-/bsf:v', script] : ['-bsf:v', graph]), part], signal);
-    await renameSafely(part, file);
+    if (into === file) await renameSafely(part, file);
+    made = true;
   } finally {
     if (script) await tidy(script);
-    await tidy(part);
+    if (into === file || !made) await tidy(part);
   }
-  return { frames: sums.length, kept: sums.length - dropped.length };
+  return { frames: sums.length, kept: sums.length - dropped.length, file: into };
 }
+
+/**
+ * A draft's page finished (exportNle's finishPage): its alpha as read, the box it was cut to, its parts (剪映 11.8.0's
+ * RGB profile), its codec and encoder, its pictures kept once, and how long reading and encoding them took.
+ * @typedef {{ read: { frames: number, spans: { opaque: boolean, from: number, to: number }[], crop: import('./draft-media.mjs').Crop | null },
+ *   crop: import('./draft-media.mjs').Crop | null, parts: import('./draft-media.mjs').DraftPart[] | null, codec: string, encoder?: string,
+ *   transparentCodecs: Record<string, unknown>[], keptFrames: number, readSeconds: number, encodeSeconds: number }} FinishedPage
+ */
 
 const IMAGE_TYPES = /** @type {Record<string, string>} */ ({ svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', bmp: 'image/bmp' });
 
@@ -1045,7 +1200,7 @@ const STOP_WAIT_MS = 8000;
 export function createExports({ onChange = () => {}, captions = subtitlesForExport, drafts = defaultDrafts } = {}) {
   /** @type {ExportJob[]} */
   const jobs = [];
-  /** @type {Map<string, { root: string, folder: string, abort: AbortController, twin?: string, timeline?: string }>} */
+  /** @type {Map<string, { root: string, folder: string, abort: AbortController, twin?: string, timeline?: string, films?: NleTimelineAsk[] }>} */
   const work = new Map();
   let running = false;
   /* Studio is closing: nothing new starts (stopAll) */
@@ -1053,10 +1208,23 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   /** settles when no export is running */
   let idle = Promise.resolve();
 
+  /** each export's phases as they came, for its line in the exports log (exportLog) @type {WeakMap<ExportJob, { phase: string, at: number }[]>} */
+  const phasesOf = new WeakMap();
+  /** how each export's browsers drew and what drawing took, every render of it together, for its line in the exports log @type {WeakMap<ExportJob, ExportDrawing>} */
+  const drawnOf = new WeakMap();
+  /** A render of `job` done: its browsers' way (the first said) and its drawing's times, added. @param {ExportJob} job @param {{ gpu?: ExportDrawing['gpu'], drawing?: Record<string, number> }} result */
+  const noteDrawing = (job, result) => {
+    const was = drawnOf.get(job) ?? {};
+    /** @type {Record<string, number>} */
+    const drawing = { ...was.drawing };
+    for (const [k, v] of Object.entries(result?.drawing ?? {})) drawing[k] = (drawing[k] ?? 0) + v;
+    drawnOf.set(job, { gpu: was.gpu ?? result?.gpu, ...(Object.keys(drawing).length ? { drawing } : {}) });
+  };
   const update = (/** @type {ExportJob} */ job, /** @type {Partial<ExportJob>} */ change) => {
     if (change.phase !== undefined && change.phase !== job.phase) {
       job.phaseAt = change.phase ? Date.now() : null;
       job.phaseProgress = null;
+      if (change.phase) phasesOf.set(job, [...(phasesOf.get(job) ?? []), { phase: change.phase, at: Date.now() }]);
     }
     Object.assign(job, change);
     onChange({ ...job, outputs: [...job.outputs] });
@@ -1130,7 +1298,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       onPhase: (/** @type {ExportPhase} */ step) => phase(job, step),
       onAudioPhase: (/** @type {AudioPhase | null} */ audioPhase) => update(job, { audioPhase }),
       /* drawn without a graphics chip: said on the export while it runs, slowly */
-      onSoftware: () => update(job, { software: true }) });
+      onSoftware: () => update(job, { software: true }) })
+      .then((/** @type {any} */ result) => { noteDrawing(job, result); return result; });
   };
 
   /** @param {ExportJob} job @param {string} root @param {string} dir @param {AbortSignal} signal @param {string} [timeline] */
@@ -1520,10 +1689,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   /**
    * The timeline for an editing program: a folder with the XML, the media it points at, and the subtitles as SRT
    * (see nle.mjs), or a 剪映 or CapCut draft (jianying.mjs) in the app's drafts folder. Made in a hidden folder beside it and moved
-   * into place when whole.
+   * into place when whole. Several of a project's timelines (`films`): one project holding each (see readNle, nle.mjs
+   * nleShared), a file they share made once.
    * @param {ExportJob} job @param {string} root @param {string} out @param {AbortSignal} signal @param {string} [timeline]
+   * @param {NleTimelineAsk[]} [films]
    */
-  async function exportNle(job, root, out, signal, timeline) {
+  async function exportNle(job, root, out, signal, timeline, films = undefined) {
     const ask = /** @type {NleAsk} */ (job.ask);
     const fcp = ask.format === 'fcpxml';
     const otio = ask.format === 'otio';
@@ -1545,16 +1716,27 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const alpha = ask.alpha ?? (app ? 'auto' : 'prores4444');
     const prores = alpha === 'prores' || alpha === 'prores4444';
     const have = await encoders();
-    /** how a page with alpha is drawn: PNG (a draft's a quick one, its pictures thinned after; PNG's alpha is exact,
-        ProRes's comes back a little off full), or (null) ProRes 4444, whose encoder render picks */
-    const pngFormat = app ? DRAFT_PNG : alpha === 'png' ? encoding('png', 'master', { w: 0, h: 0 }, fps, have).format : null;
-    /* the edit with every track shown: a hidden track comes over disabled, one click from back on, so it is drawn too */
-    const doc = timeline !== undefined ? filmDoc(timeline)
-      : { stage: await stageOf(root), tracks: [{ clips: [{ src: 'index.html', id: title }] }] };
-    const markup = timeline ?? '';
+    /** how another editor's page with alpha is drawn: PNG (its alpha is exact, ProRes's comes back a little off full),
+        or (null) ProRes 4444, whose encoder render picks. A draft's is drawn as the browser draws it (exportNle's page) */
+    const pngFormat = !app && alpha === 'png' ? encoding('png', 'master', { w: 0, h: 0 }, fps, have).format : null;
+    /* the timelines exported: the one shown, or those asked (`films`: the project's every timeline, those asked
+       `chosen`), with the ones they play as clips, which XML and FCPXML hold as sequences of their own (a draft draws them) */
+    const several = films !== undefined;
+    /** a timeline's film, read when first needed @param {NleTimelineAsk} film */
+    const textOf = (film) => (film.text ??= exportTimeline(film.root));
+    /** @type {NleTimelineAsk[]} */
+    const reading = films ? films.filter((f) => f.chosen)
+      : [{ root, folder: relative(timelineOuter(root), root).split(sep).join('/'), name: job.name, chosen: true, text: timeline }];
+    if (films && !app) for (let i = 0; i < reading.length; i++) {
+      const text = textOf(reading[i]);
+      for (const folder of text === undefined ? [] : nestedTimelines(text, reading[i].folder)) {
+        const played = films.find((f) => f.folder === folder);
+        if (played && !reading.includes(played) && textOf(played) !== undefined) reading.push(played);
+      }
+    }
+    /** a timeline's sequence, as a clip of it in another names it @param {string} folder */
+    const keyOf = (folder) => folder || '.';
     update(job, { encoder: prores && !app ? (await hardwareEncoder('prores', have)) ?? 'prores_ks' : 'png' });
-    /* a source out of the project fails the export before anything is drawn */
-    for (const track of doc.tracks) for (const row of track.clips) clipPath(root, row.src);
     /* A failed probe used to look like a source without sound, silently dropping whole audio tracks while the
        export reported success. Check sound sources before opening the browser, including muted/disabled clips:
        those still belong in the editing project and must be possible to turn back on. */
@@ -1568,45 +1750,66 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       facts.set(path, pending);
       return pending;
     };
-    const media = doc.tracks.flatMap((track) => track.clips).filter((row) => kindOf(row) === 'sound' || kindOf(row) === 'video');
-    for (let i = 0; i < media.length; i += 4) {
-      signal.throwIfAborted();
-      const batch = media.slice(i, i + 4).map((row) => ({ row, path: clipPath(root, row.src) }));
-      const sources = await Promise.all(batch.map(({ path }) => factsOf(path)));
-      for (const [index, { row, path }] of batch.entries()) {
-        const source = sources[index];
-        if (kindOf(row) === 'sound' && !source.hasAudio) throw new ExportError(`Cannot export audio clip "${row.id}" (${row.src}): ${existsSync(path) ? 'the file has no readable audio stream' : 'the file is missing'}.`);
-        /* another of its file's sounds than the first (film.html's #track=): one the file holds */
-        const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
-        const held = source.sounds ?? (source.hasAudio ? 1 : 0);
-        if (stream > 1 && stream > held) throw new ExportError(`Cannot export audio clip "${row.id}" (${row.src}#track=${stream}): the file holds ${held} sound${held === 1 ? '' : 's'}, not a sound ${stream}.`);
-        if (source.hasAudio === undefined) throw new ExportError(`Cannot inspect the audio in video clip "${row.id}" (${row.src}); check that the media file can be read.`);
-      }
-    }
-    const { cues, style: shown } = await subtitlesOf(root, true, timeline).catch((error) => {
-      if (fcp) throw error;
-      return { cues: [], style: null };
-    });
-    /* the project's markers (.openfilm/markers.json): the .otio carries them; the XMLs and a draft do not yet */
-    const markers = otio ? await readMarkers(root) : [];
-    const fonts = app ? await jianyingCaptionFonts(cues) : new Map();
-    const captionBackup = Boolean(app && cues.some((cue) => captionNeedsRendering(cue.draftLook, fonts)));
-    const captionId = `captions-${randomBytes(4).toString('hex')}`;
-    const scratch = join(root, '.openfilm', 'cache', 'export', `nle-${process.pid}-${randomBytes(4).toString('hex')}`);
     const final = freeFile(dir, baseName(job.name, ask), '');
     const staging = join(dir, `.${basename(final)}.partial-${process.pid}-${job.id}`);
-    try {
+    /** @type {string[]} each timeline's scratch folder */
+    const scratches = [];
+    /** @type {Record<string, string>} */
+    const draftPictures = {};
+    /** @type {Map<string, string>} a project font the texts use, by its path: its name in the draft's media/fonts */
+    const textFonts = new Map();
+    const rate = nleRate(fps);
+    /**
+     * A timeline read as the browser plays it (its clips' times, looks and sounds), from its own project's folder.
+     * @param {NleTimelineAsk} film
+     */
+    const readNle = async (film) => {
+      const root = film.root;
+      const timeline = several ? textOf(film) : film.text;
+      /* the edit with every track shown: a hidden track comes over disabled, one click from back on, so it is drawn too */
+      const doc = timeline !== undefined ? filmDoc(timeline)
+        : { stage: await stageOf(root), tracks: [{ clips: [{ src: 'index.html', id: title }] }] };
+      const markup = timeline ?? '';
+      /* a source out of the project fails the export before anything is drawn */
+      for (const track of doc.tracks) for (const row of track.clips) clipPath(root, row.src);
+      const media = doc.tracks.flatMap((track) => track.clips).filter((row) => kindOf(row) === 'sound' || kindOf(row) === 'video');
+      for (let i = 0; i < media.length; i += 4) {
+        signal.throwIfAborted();
+        const batch = media.slice(i, i + 4).map((row) => ({ row, path: clipPath(root, row.src) }));
+        const sources = await Promise.all(batch.map(({ path }) => factsOf(path)));
+        for (const [index, { row, path }] of batch.entries()) {
+          const source = sources[index];
+          if (kindOf(row) === 'sound' && !source.hasAudio) throw new ExportError(`Cannot export audio clip "${row.id}" (${row.src}): ${existsSync(path) ? 'the file has no readable audio stream' : 'the file is missing'}.`);
+          /* another of its file's sounds than the first (film.html's #track=): one the file holds */
+          const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
+          const held = source.sounds ?? (source.hasAudio ? 1 : 0);
+          if (stream > 1 && stream > held) throw new ExportError(`Cannot export audio clip "${row.id}" (${row.src}#track=${stream}): the file holds ${held} sound${held === 1 ? '' : 's'}, not a sound ${stream}.`);
+          if (source.hasAudio === undefined) throw new ExportError(`Cannot inspect the audio in video clip "${row.id}" (${row.src}); check that the media file can be read.`);
+        }
+      }
+      const { cues, style: shown } = await subtitlesOf(root, true, timeline).catch((error) => {
+        if (fcp) throw error;
+        return { cues: [], style: null };
+      });
+      /* the project's markers (.openfilm/markers.json): the .otio carries them; the XMLs and a draft do not yet */
+      const markers = otio ? await readMarkers(root) : [];
+      const fonts = app ? await jianyingCaptionFonts(cues) : new Map();
+      const captionBackup = Boolean(app && cues.some((cue) => captionNeedsRendering(cue.draftLook, fonts)));
+      const captionId = `captions-${randomBytes(4).toString('hex')}`;
+      const scratch = join(root, '.openfilm', 'cache', 'export', `nle-${process.pid}-${randomBytes(4).toString('hex')}`);
+      scratches.push(scratch);
       await mkdir(scratch, { recursive: true });
       await filmElsewhere(root, scratch, { stage: doc.stage, tracks: doc.tracks.map((t) => ({ clips: t.clips })) }, markup);
-      const rate = nleRate(fps);
       /** @type {Map<string, { look: import('./draft-texts.mjs').TextLook | { reason: string }, seconds: number[] }>} */
       const textLooks = new Map();
+      /** @type {Map<string, import('./nle.mjs').DraftMotion | { reason: string }>} footage and stills as the draft's editor moves them */
+      const pictureMotions = new Map();
       const probe = await open(scratch, { root });
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
       /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number], levels?: [number, number][] })[]} */
-      const nestedSounds = xmeml || otio ? probe.film.meta.sounds : [];
+      const nestedSounds = probe.film.meta.sounds;
       const probeUrl = new URL(probe.entry, probe.site.url);
       let browserVersion = '';
       try {
@@ -1646,6 +1849,36 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const look = await probe.film.page.evaluate(sampleTextPage, { id: row.id, times: seconds, pageTimes: seconds.map((s) => c.from + s * c.speed) });
           textLooks.set(row.id, { look, seconds });
         }
+        /* a draft's footage and stills the browser would draw (a look, a fade, a motion of their own): the editor's own
+           clip, moved by its keyframes as the film moves it, where the browser's frame of it alone is the same picture
+           (draft-pictures.mjs); what the editor can't hold stays drawn */
+        /* in the order they come on: the probe then only seeks forward (sought back far, a video the host waits on can
+           take a second to show its frame) */
+        const byStart = (/** @type {{ id: string }} */ r) => loaded.find((x) => x.id === r.id)?.at ?? Infinity;
+        if (app && ask.footage !== 'render') for (const row of doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y))) {
+          const c = loaded.find((x) => x.id === row.id);
+          const kind = kindOf(row);
+          /* its fades are its opacity's keyframes; another tweak of its look over its time is not read here */
+          if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade')) || /\.svg$/i.test(row.src)
+            || pictureLutsOf(row).length || !(c.speed > 0) || !(c.end > c.at)) continue;
+          const fade = fittedFade(clipFade(row), c.end - c.at);
+          const probed = await factsOf(clipPath(root, row.src));
+          const f = { ...probed, ...(ownSize(probed, c, doc.stage) ?? {}) };
+          if (!f.w || !f.h) continue;
+          /* what the plan places as it is (nle.mjs containMotion) stays as it was */
+          const styled = Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect || lutsOf(row).length);
+          if (!styled && !fade && containMotion(f, doc.stage, row.box, { fit: c.fit ?? undefined, position: c.position ?? undefined }).kind !== 'bake') continue;
+          signal.throwIfAborted();
+          const span = frameSpan(c.at, c.end, rate);
+          const seconds = Array.from({ length: Math.max(0, span.end - span.start) }, (_, i) => Math.min(c.end - c.at, Math.max(0, (span.start + i) / rate.fps - c.at)));
+          if (!seconds.length) continue;
+          pictureMotions.set(row.id, await draftPictureMotion(probe.film, { id: row.id, kind, at: c.at, length: c.end - c.at, seconds, fade,
+            stage: doc.stage, file: { w: f.w, h: f.h }, drawnBy: layerDrawnBy(row) }));
+        }
+        if (pictureMotions.size) {
+          for (const [id, m] of pictureMotions) draftPictures[several ? `${film.name}/${id}` : id] = 'reason' in m ? m.reason : 'native';
+          update(job, { draftPictures: { ...draftPictures } });
+        }
       } finally {
         await probe.close();
       }
@@ -1669,8 +1902,6 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const sounds = [];
       /** @type {import('./jianying.mjs').JianyingText[]} */
       const texts = [];
-      /** @type {Map<string, string>} a project font the texts use, by its path: its name in the draft's media/fonts */
-      const textFonts = new Map();
       let duration = 0;
       for (const [ti, track] of doc.tracks.entries()) {
         for (const row of track.clips) {
@@ -1731,9 +1962,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               const maskFits = Math.abs(rect.w / rect.h - f.w / f.h) < 1e-6;
               draftLook ??= jianyingClipLook(row.style ?? '', c.draftStyle, rect.r, maskFits);
             }
+            const moved = pictureMotions.get(row.id);
+            /* another timeline of the export: a clip of its sequence (its sound said once the sounds are read) */
+            const into = several && !app && kind === 'page' ? films?.find((f) => f.folder === timelineOfSrc(row.src, film.folder)) : undefined;
+            const intoText = into && into !== film ? textOf(into) : undefined;
+            const nested = intoText !== undefined && into ? { key: keyOf(into.folder), ...filmDoc(intoText).stage, sound: false, heard, volume } : undefined;
             pictures.push({ id: row.id, kind, src: row.src, path, at: c.at, end: c.end, from: c.from, speed: c.speed, box: row.box,
+              ...(nested ? { nested } : {}),
               ...(row.reverse ? { reverse: true, to: c.to } : {}),
-              ...(draftLook ? { draftLook } : {}),
+              ...(draftLook ? { draftLook } : {}), ...(moved && !('reason' in moved) ? { draftMotion: moved } : {}),
               track: ti, hidden: Boolean(track.hidden || row.disabled), styled: Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect),
               ...(c.fit ? { fit: c.fit } : {}), ...(c.position ? { position: c.position } : {}), ...(fade ? { faded: true } : {}), facts: f,
               ...(c.animationTiming ? { animationTiming: c.animationTiming } : {}) });
@@ -1752,9 +1989,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
                 ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
             }
-          } else if ((xmeml || otio) && kind === 'page' && compoundFolder(row.src)) {
+          } else if (kind === 'page' && (((xmeml || otio) && compoundFolder(row.src)) || timelineOfSrc(row.src, film.folder) !== null)) {
             /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
-               on the outer timeline, including nested cuts, fades and gain. */
+               on the outer timeline, including nested cuts, fades and gain. Another timeline's: in every editor, as
+               its sequence's own where it is a clip of that (`within`) */
+            const within = timelineOfSrc(row.src, film.folder) !== null ? row.id : undefined;
             for (const sound of nestedSounds.filter((s) => s.clip.startsWith(`${row.id}/`))) {
               checkSound(sound);
               if (sound.to === undefined || sound.to <= sound.from) continue;
@@ -1772,12 +2011,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                 at: sound.at, from: sound.from, to: sound.to, speed: sound.speed, volume: sound.volume, enabled: heard,
                 role: soundStem(src), track: ti, facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}) });
+                ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}),
+                ...(within !== undefined ? { within } : {}) });
             }
           }
         }
       }
-      if (!pictures.length && !sounds.length && !texts.length) throw new ExportError('the film is empty');
+      for (const p of pictures) if (p.nested) p.nested.sound = sounds.some((s) => s.within === p.id);
+      const empty = !pictures.length && !sounds.length && !texts.length;
+      if (empty && !several) throw new ExportError('the film is empty');
 
       /* The browser remains the authority for caption layouts, project fonts and effects a native text cannot draw.
          Keep the words as a disabled native track, alongside the separate transparent appearance layer. */
@@ -1785,70 +2027,144 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         pictures.push({ id: captionId, kind: 'page', src: 'captions', path: join(scratch, 'captions.html'),
           at: 0, end: duration, from: 0, speed: 1, track: -1, hidden: false, facts: null });
       }
+      return { ...film, root, doc, markup, head: markup.split(/<body\b/i)[0], cues, shown, markers, fonts, captionBackup, captionId, scratch,
+        pictures, sounds, texts, duration, byId, browserVersion, empty };
+    };
+    try {
+      /** @type {Awaited<ReturnType<typeof readNle>>[]} */
+      const read = [];
+      for (const film of reading) read.push(await readNle(film));
+      /* a timeline asked for with nothing in it is left out, unless another plays it */
+      const playedKeys = new Set(read.flatMap((t) => t.pictures.flatMap((p) => (p.nested ? [p.nested.key] : []))));
+      const kept = read.filter((t) => !t.empty || playedKeys.has(keyOf(t.folder)));
+      if (!kept.some((t) => t.chosen)) throw new ExportError('the film is empty');
 
       await mkdir(join(staging, 'media'), { recursive: true });
-      /* stems: each role's sound mixed (what is heard: muted tracks and silenced clips out) */
-      /** @type {Map<import('./nle.mjs').SoundRole, string>} */
-      const stems = new Map();
-      if (mode === 'stems') {
-        update(job, { phase: 'audio', progress: 0.02 });
-        for (const role of STEMS) {
-          const part = sounds.filter((x) => x.enabled && x.role === role);
-          if (!part.length) continue;
-          if (signal.aborted) throw new Error('cancelled');
-          const file = join(scratch, `${role}.wav`);
-          await mix(part.map((x) => ({ file: x.path, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
-            ...(x.fade || x.levels?.length ? { fade: { in: x.fade?.[0] ?? 0, out: x.fade?.[1] ?? 0, length: (x.to - x.from) / x.speed, skip: 0,
-              ...(x.levels?.length ? { levels: x.levels } : {}) } } : {}) })),
-            duration || 0.001, file, SOUND_CODECS.wav);
-          stems.set(role, file);
+      const shared = nleShared();
+      const engine = app ? await draftEngineVersion() : '';
+      /** A timeline planned: its stems mixed, its clips on the editor's tracks. @param {(typeof kept)[number]} t */
+      const planOf = async (t) => {
+        const { doc, sounds, duration, scratch } = t;
+        /* stems: each role's sound mixed (what is heard: muted tracks and silenced clips out) */
+        /** @type {Map<import('./nle.mjs').SoundRole, string>} */
+        const stems = new Map();
+        if (mode === 'stems') {
+          update(job, { phase: 'audio', progress: 0.02 });
+          for (const role of STEMS) {
+            const part = sounds.filter((x) => x.enabled && x.role === role);
+            if (!part.length) continue;
+            if (signal.aborted) throw new Error('cancelled');
+            const file = join(scratch, `${role}.wav`);
+            await mix(part.map((x) => ({ file: x.path, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
+              ...(x.fade || x.levels?.length ? { fade: { in: x.fade?.[0] ?? 0, out: x.fade?.[1] ?? 0, length: (x.to - x.from) / x.speed, skip: 0,
+                ...(x.levels?.length ? { levels: x.levels } : {}) } } : {}) })),
+              duration || 0.001, file, SOUND_CODECS.wav);
+            stems.set(role, file);
+          }
+        }
+        const plan = planNleTimeline({ stage: doc.stage, duration: duration || 0.001, pictures: t.pictures, sounds },
+          { title: several ? safeName(t.name) : title, fps, audio: mode, media: ask.media ?? 'copy', mediaDir: join(final, 'media'), stems: [...stems.keys()],
+            audioTracks: fcp || app || otio ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), footage: ask.footage ?? 'auto',
+            /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing; the
+               sound of a timeline played as a clip is heard on the one playing it (Resolve drops a nested sequence's audio) */
+            originals: xmeml, ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
+        return { ...t, stems, plan, cache: app ? draftCache(t.root, `${engine}:${t.browserVersion}`) : null };
+      };
+      /** @typedef {Awaited<ReturnType<typeof planOf>>} Planned */
+      /** @type {Planned[]} */
+      const timelines = [];
+      for (const t of kept) timelines.push(await planOf(t));
+      /** @type {Map<import('./nle.mjs').NleFile, { ctx: Planned, plans: import('./nle.mjs').NleTimeline[] }>} each file: the timeline it is drawn or made for, and every plan that plays it */
+      const owner = new Map();
+      for (const t of timelines) for (const file of t.plan.files) {
+        const known = owner.get(file);
+        if (!known) owner.set(file, { ctx: t, plans: [t.plan] });
+        else if (!known.plans.includes(t.plan)) known.plans.push(t.plan);
+      }
+      const ownerOf = (/** @type {import('./nle.mjs').NleFile} */ file) => {
+        const known = owner.get(file);
+        if (!known) throw new Error(`no timeline makes ${file.path}`);
+        return known;
+      };
+      /* a clip two timelines draw alike (one made as a copy of the other): drawn once, the clips of both on that file */
+      if (several && !(app && ask.footage === 'render')) {
+        /** @type {Map<string, import('./nle.mjs').NleFile>} */
+        const drawnAs = new Map();
+        for (const t of timelines) for (const file of [...t.plan.files]) {
+          const job = file.job;
+          if (job.kind !== 'render' || job.clip === t.captionId || owner.get(file)?.ctx !== t) continue;
+          const track = t.doc.tracks.find((tr) => tr.clips.some((c) => c.id === job.clip));
+          const row = track?.clips.find((c) => c.id === job.clip);
+          const p = t.pictures.find((x) => x.id === job.clip);
+          if (!track || !row || !p) continue;
+          const key = JSON.stringify({ head: movedFilmText(t.head, t.folder, ''), stage: t.doc.stage, muted: Boolean(track.muted),
+            row: { ...row, src: srcOutOf(row.src, t.folder), at: undefined }, native: t.byId.get(job.clip)?.native ?? null,
+            picture: { kind: p.kind, from: p.from, to: p.to, speed: p.speed, reverse: p.reverse, timing: p.animationTiming, motion: p.draftMotion },
+            job, frames: file.durationFrames, video: file.video, audio: file.audio });
+          const first = drawnAs.get(key);
+          if (!first) { drawnAs.set(key, file); continue; }
+          t.plan.files.splice(t.plan.files.indexOf(file), 1, ...(t.plan.files.includes(first) ? [] : [first]));
+          for (const track of [...t.plan.video, ...t.plan.audio]) for (const clip of track.clips) if (clip.fileId === file.id) clip.fileId = first.id;
+          ownerOf(first).plans.push(t.plan);
+          owner.delete(file);
         }
       }
-
-      const timeline = planNleTimeline({ stage: doc.stage, duration: duration || 0.001, pictures, sounds },
-        { title, fps, audio: mode, media: ask.media ?? 'copy', mediaDir: join(final, 'media'), stems: [...stems.keys()],
-          audioTracks: fcp || app || otio ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), footage: ask.footage ?? 'auto',
-          /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing */
-          originals: xmeml });
       const staged = (/** @type {import('./nle.mjs').NleFile} */ f) => join(staging, 'media', basename(f.path));
-      const cache = app ? draftCache(root, `${await draftEngineVersion()}:${browserVersion}`) : null;
       const rgbProfile = alpha === 'auto' && have.has('libx264rgb') ? await draftRgbProfile(app) : null;
       const rleProfile = alpha === 'auto' && have.has('qtrle') ? await draftRleProfile(app) : null;
-      const transparentFormat = rleProfile ? { video: ['-c:v', 'qtrle', '-g', String(Math.round(fps * 10))], pix: 'format=argb' } : DRAFT_PNG;
-      const head = markup.split(/<body\b/i)[0];
       /** @type {Record<string, unknown>[]} */ const mediaStats = [];
       const reportMedia = (/** @type {Record<string, unknown>} */ stats) => { mediaStats.push(stats); update(job, { mediaStats: [...mediaStats] }); };
       const restoreCrop = (/** @type {import('./nle.mjs').NleFile} */ file, /** @type {import('./draft-media.mjs').Crop | null} */ crop) => {
         if (!crop || !file.video) return;
         file.video.w = crop.w; file.video.h = crop.h;
-        for (const track of timeline.video) for (const clip of track.clips) if (clip.fileId === file.id) {
-          clip.motion = { scale: 100, center: { h: (crop.x + crop.w / 2) / timeline.width - 0.5, v: (crop.y + crop.h / 2) / timeline.height - 0.5 } };
+        for (const plan of ownerOf(file).plans) for (const track of plan.video) for (const clip of track.clips) if (clip.fileId === file.id) {
+          /* a layer cut to what it draws: the part of its file it keeps, moved by the same motion */
+          const layer = clip.draftMotion?.layer;
+          if (layer) {
+            const kx = layer.w / layer.rect.w, ky = layer.h / layer.rect.h;
+            const rect = { x: layer.rect.x + crop.x / kx, y: layer.rect.y + crop.y / ky, w: crop.w / kx, h: crop.h / ky };
+            clip.draftMotion = { ...editorMotion(layer.motion, { w: plan.width, h: plan.height }, { rect, scale: (kx + ky) / 2 }), layer: { ...layer, rect, w: crop.w, h: crop.h } };
+            continue;
+          }
+          clip.motion = { scale: 100, center: { h: (crop.x + crop.w / 2) / plan.width - 0.5, v: (crop.y + crop.h / 2) / plan.height - 0.5 } };
           clip.rasterCrop = crop;
         }
       };
       const restoreParts = (/** @type {import('./nle.mjs').NleFile} */ file, /** @type {import('./draft-media.mjs').DraftPart[] | null} */ parts) => {
         if (!parts?.length || !file.video) return;
+        const held = ownerOf(file);
         const base = { ...file, video: { ...file.video } };
         const files = parts.map((part, i) => ({ ...base, id: i ? `${base.id}.part-${i}` : base.id, path: draftPartPath(base.path, part.suffix),
           durationFrames: part.to - part.from, video: { ...base.video, alpha: !part.opaque } }));
         Object.assign(file, files[0]);
-        timeline.files.push(...files.slice(1));
-        for (const track of timeline.video) track.clips = track.clips.flatMap((clip) => clip.fileId === base.id
-          ? parts.map((part, i) => ({ ...clip, id: i ? `${clip.id}.part-${i}` : clip.id, fileId: files[i].id,
-            start: clip.start + part.from, end: clip.start + part.to, in: 0, out: part.to - part.from })) : [clip]);
+        for (const more of files.slice(1)) owner.set(more, held);
+        for (const plan of held.plans) {
+          plan.files.push(...files.slice(1));
+          for (const track of plan.video) track.clips = track.clips.flatMap((clip) => clip.fileId === base.id
+            ? parts.map((part, i) => ({ ...clip, id: i ? `${clip.id}.part-${i}` : clip.id, fileId: files[i].id,
+              start: clip.start + part.from, end: clip.start + part.to, in: 0, out: part.to - part.from })) : [clip]);
+        }
       };
 
       /* each web page (and each picture Basic Motion can't place) drawn alone, full frame, with alpha. Several are drawn at
          once, the longest first, with as many browsers in all as one render of every frame would get (render.mjs
          defaultWorkers), shared by their frames (shareOf), kept from page to page in one process (drawer); a PNG page's
          pictures are thinned while the next ones draw. One that fails stops the others */
-      const renders = timeline.files.filter((f) => f.job.kind === 'render').sort((a, b) => framesOf(b) - framesOf(a));
+      const renders = [...owner.keys()].filter((f) => f.job.kind === 'render').sort((a, b) => framesOf(b) - framesOf(a));
       const totalFrames = renders.reduce((n, f) => n + framesOf(f), 0);
       const tick = frames(job, 0.88);
       /** @type {Map<string, number>} */
       const drawnFrames = new Map();
       const budget = machine();
-      let free = renderWorkerLimit(job.ask.workers, totalFrames, budget);
+      /* a draft's pages are drawn as the browser draws them (page): a browser each, nothing encoding beside it */
+      const largest = timelines.map((t) => t.doc.stage).reduce((a, b) => (a.w * a.h >= b.w * b.h ? a : b));
+      const each = app && (alpha === 'auto' || alpha === 'png') ? drawingMemory(largest) : undefined;
+      let free = renderWorkerLimit(job.ask.workers, totalFrames, budget, each);
+      /* Auto: as many as the processor takes (memory aside), the memory free read again while every browser is drawing
+         and a page waits for one (moreWorkers), once the browsers last started have drawn ten seconds (a browser just
+         started has yet to take what it will) */
+      const most = job.ask.workers == null ? defaultWorkers({ ...budget, available: Infinity }, totalFrames) : free;
+      let granted = free, grantedAt = Date.now();
       const postWorkers = postprocessingLimit(free, availableParallelism());
       const takePost = workGate(postWorkers);
       update(job, { renderWorkers: renders.length ? free : 0, postWorkers: renders.length ? postWorkers : 0 });
@@ -1866,42 +2182,139 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @type {unknown} */
       let failed = null;
       /**
-       * A draft's page written as it is drawn, as editors play it best: opaque in every frame, H.264 (the graphics
-       * chip's when it has one, else x264 at master quality, BT.709 like a video export) or ProRes 422 HQ; drawn again
-       * at the first pixel that shows through as quick PNG (its pictures thinned after) or ProRes 4444. The result
-       * says which (`clear`).
+       * A draft's page written as it is drawn, as editors play it best: ProRes 422 HQ, drawn again at the first pixel
+       * that shows through as ProRes 4444 (the result says which, `clear`); or footage drawn opaque on the film's
+       * background (`h264`, nothing under it): H.264 at master quality, BT.709 like a video export, on the graphics
+       * chip where its master was measured and held (x264's master beside it, for a picture the chip would not keep:
+       * render's keepsChange), else x264's.
        * @param {(how: Record<string, unknown>) => Promise<{ clear?: boolean }>} draw @param {'h264' | 'prores'} codec
+       * @param {{ w: number, h: number }} stage
        */
-      const asEditorsPlay = async (draw, codec) => {
+      const asEditorsPlay = async (draw, codec, stage) => {
         /** @param {string | null} encoder */
-        const formats = (encoder) => (codec === 'h264'
-          ? { format: { video: [...encoding('h264', 'master', doc.stage, timeline.rate.fps, have, encoder).format.video, ...H264_709], pix: YUV_709('yuv420p') }, clear: transparentFormat }
-          : { format: prores709(encoder ?? 'prores_ks', false), clear: prores709(encoder ?? 'prores_ks', true) });
+        const formats = async (encoder) => {
+          if (codec !== 'h264') return { format: prores709(encoder ?? 'prores_ks', false), clear: prores709(encoder ?? 'prores_ks', true) };
+          const made = encoding('h264', 'master', stage, rate.fps, have, encoder, encoder ? await holdsQuality(encoder) : false);
+          const cpu = made.encoder === 'libx264' ? null : encoding('h264', 'master', stage, rate.fps, have, null, false);
+          const pix = YUV_709('yuv420p');
+          return { format: { video: [...made.format.video, ...H264_709], pix }, ...(cpu ? { keepsChange: { video: [...cpu.format.video, ...H264_709], pix } } : {}) };
+        };
         const chip = await hardwareEncoder(codec, have);
         try {
-          return await draw(formats(chip));
+          return await draw(await formats(chip));
         } catch (e) {
           /* the chip's encoder gave up partway: the page again without it, and the rest of this launch does without it (a
              full disk is no encoder's doing) */
           if (!chip || stop.signal.aborted || diskFull(e) || !/^ffmpeg/.test(e instanceof Error ? e.message : '')) throw e;
           broken(chip);
-          return draw(formats(null));
+          return draw(await formats(null));
+        }
+      };
+      /* a 4:2:0 picture wants even dimensions: a frame drawn at an odd size loses its last column or row, as render's own */
+      const EVEN = 'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0';
+      /**
+       * An opaque page's H.264 from its frames as drawn (every frame, as many as its place), as editors play it best:
+       * master quality, BT.709 like a video export; on the graphics chip where its master was measured and held and the
+       * page's changes are kept (keeps-change.mjs: a grain or a dither the chip would hold still, told from a few
+       * moments of the page), else x264's. A chip that gives up partway is not asked again this launch. → the encoder.
+       * @param {string} from @param {string} to @param {{ w: number, h: number }} stage
+       */
+      const opaqueH264 = async (from, to, stage) => {
+        const fps = rate.fps;
+        const pix = `${EVEN},${YUV_709('yuv420p')}`;
+        const made = async (/** @type {string | null} */ chip) => encoding('h264', 'master', stage, fps, have, chip, chip ? await holdsQuality(chip) : false);
+        let chip = await hardwareEncoder('h264', have);
+        if (chip && (await made(chip)).encoder !== chip) chip = null;
+        if (chip) {
+          const video = [...(await made(chip)).format.video, ...H264_709];
+          const moments = momentsOf(0, await countFrames(from));
+          /* a moment's frames read from the file at their times (each a whole picture: -ss lands on it) */
+          const check = await keepsChange(moments, async (run) => ({ input: ['-ss', String(Math.max(0, (run[0] - 0.5) / fps)), '-i', from, '-frames:v', String(run.length)], data: Buffer.alloc(0) }),
+            { format: { video, pix } }).catch(() => ({ kept: false }));
+          if (!check.kept) chip = null;
+        }
+        const encode = async (/** @type {string | null} */ chip) => {
+          const { encoder, format } = await made(chip);
+          await run(['-i', from, '-map', '0:v:0', '-an', '-vf', pix, '-r', ffmpegRate(exactRate(fps)), ...format.video, ...H264_709, to], stop.signal);
+          return encoder;
+        };
+        try {
+          return await encode(chip);
+        } catch (e) {
+          if (!chip || stop.signal.aborted || diskFull(e) || !/^ffmpeg/.test(e instanceof Error ? e.message : '')) throw e;
+          broken(chip);
+          return encode(null);
+        }
+      };
+      /**
+       * A draft's page drawn as the browser drew it (`drawnFile`: its PNGs, every frame), finished in one pass: each
+       * picture kept once, for as long as it shows (keepChanges: by its bytes; 剪映 plays a picture its own length), its
+       * alpha read in every one (draftAlpha). Opaque in every frame (`auto`): H.264 from every frame (opaqueH264). Else
+       * cut to what any frame draws (draftCrop), its color multiplied by its alpha where anything shows through (the
+       * editors draw a video's color so), as QuickTime Animation or PNG, whichever is smaller (draftCodec; Animation
+       * only where the editor was checked to play it), each picture lasting until the next (finishDraftPicture).
+       * 剪映 11.8.0's RGB profile splits a page's opaque stretches off, as before (splitDraftPng).
+       * @param {import('./nle.mjs').NleFile} file @param {import('./nle.mjs').NlePicture} p @param {string} drawnFile
+       * @returns {Promise<FinishedPage>}
+       */
+      const finishPage = async (file, p, drawnFile) => {
+        const { ctx, plans } = ownerOf(file);
+        const fps = rate.fps;
+        const at = performance.now();
+        const keptFile = `${staged(file)}.kept.mov`;
+        try {
+          const kept = await keepChanges(drawnFile, stop.signal, 'png', keptFile);
+          const read = await draftAlpha(kept.file, stop.signal, fps);
+          const readSeconds = (performance.now() - at) / 1000;
+          const encodeAt = performance.now();
+          /** @param {Omit<FinishedPage, 'keptFrames' | 'readSeconds' | 'encodeSeconds'>} more @returns {FinishedPage} */
+          const done = (more) => ({ keptFrames: kept.kept, readSeconds, encodeSeconds: (performance.now() - encodeAt) / 1000, ...more });
+          if (alpha === 'auto' && read.spans.every((s) => s.opaque)) {
+            const encoder = await opaqueH264(drawnFile, staged(file), ctx.doc.stage);
+            return done({ read, crop: null, parts: null, codec: 'h264', encoder, transparentCodecs: [] });
+          }
+          const fw = file.video?.w ?? ctx.doc.stage.w, fh = file.video?.h ?? ctx.doc.stage.h;
+          const crop = read.frames === kept.kept ? draftCrop(read.crop, { w: fw - (fw % 2), h: fh - (fh % 2) }) : null;
+          const premultiply = read.spans.some((s) => !s.opaque);
+          const placements = plans.flatMap((plan) => plan.video).flatMap((t) => t.clips).filter((c) => c.fileId === file.id);
+          const collisions = Array.from({ length: 15 }, (_, i) => draftPartPath(file.path, `.part-${i + 1}`).normalize('NFD').toLowerCase());
+          const split = !!rgbProfile && p.kind === 'page' && !crop && placements.length === 1 && placements[0].in === 0 && !placements[0].speed
+            && !plans.flatMap((plan) => plan.files).some((f) => f !== file && collisions.includes(f.path.normalize('NFD').toLowerCase()));
+          const codec = !split && rleProfile && premultiply ? await draftCodec(kept.file, kept.kept, { fps, crop, premultiply, signal: stop.signal }) : 'png';
+          await finishDraftPicture(kept.file, staged(file), { fps, crop, premultiply, codec, signal: stop.signal });
+          /** @type {import('./draft-media.mjs').DraftPart[] | null} */ let parts = null;
+          /** @type {Record<string, unknown>[]} */ const transparentCodecs = [];
+          if (split) {
+            parts = await splitDraftPng(staged(file), read, { fps, frames: file.durationFrames, signal: stop.signal });
+            if (rleProfile) for (const part of parts ?? [{ suffix: '', opaque: false }]) if (!part.opaque) {
+              const result = await compactDraftPng(draftPartPath(staged(file), part.suffix), { fps, signal: stop.signal });
+              if (result) transparentCodecs.push({ suffix: part.suffix, ...result });
+              if (result?.codec === 'png') await keepChanges(draftPartPath(staged(file), part.suffix), stop.signal);
+            }
+          }
+          return done({ read, crop, parts, codec, transparentCodecs });
+        } finally {
+          await Promise.all([rm(drawnFile, { force: true }), rm(keptFile, { force: true })]);
         }
       };
       /** @param {import('./nle.mjs').NleFile} file @param {number} workers @param {() => void} drawn */
       const page = async (file, workers, drawn) => {
         const started = performance.now();
-        const { clip: id, frames, fullSource } = /** @type {Extract<import('./nle.mjs').NleMediaJob, { kind: 'render' }>} */ (file.job);
+        const { ctx, plans } = ownerOf(file);
+        const { root, doc, markup, cues, captionId, pictures, byId, duration, cache } = ctx;
+        const { clip: id, frames, fullSource, layer, time: played } = /** @type {Extract<import('./nle.mjs').NleMediaJob, { kind: 'render' }>} */ (file.job);
+        /* a layer several clips play, each from its own point at its own speed: its clips end where it does at most */
+        const shared = Boolean(fullSource || played);
         const p = /** @type {import('./nle.mjs').NlePicture} */ (pictures.find((x) => x.id === id));
         const row = doc.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
-        const frameHolds = id === captionId ? staticCaptionFrames(root, doc, { markup, fps: timeline.rate.fps, frames }) : null;
-        const cacheKey = cache?.keyOf({ head, stage: doc.stage, row: row ?? { captions: cues, tracks: doc.tracks.filter((t) => t.captions) }, frames, fullSource,
-          fps: timeline.rate.fps, alpha, rgbProfile, rleProfile, frameHolds, footage: ask.footage, job: { ...file.job, clip: row?.id ?? 'captions' } });
+        const frameHolds = id === captionId ? staticCaptionFrames(root, doc, { markup, fps: rate.fps, frames }) : null;
+        const cacheKey = cache?.keyOf({ head: ctx.head, stage: doc.stage, row: row ?? { captions: cues, tracks: doc.tracks.filter((t) => t.captions) }, frames, fullSource,
+          fps: rate.fps, alpha, rgbProfile, rleProfile, frameHolds, footage: ask.footage, job: { ...file.job, clip: row?.id ?? 'captions' } });
         const hit = cache && cacheKey ? await cache.get(cacheKey, staged(file)) : null;
         if (hit) {
           file.durationFrames = hit.durationFrames;
-          for (const t of timeline.video) for (const c of t.clips) if (c.fileId === file.id && hit.durationFrames < frames) {
-            c.out = fullSource ? Math.min(c.out, hit.durationFrames) : hit.durationFrames;
+          for (const t of plans.flatMap((plan) => plan.video)) for (const c of t.clips) if (c.fileId === file.id && hit.durationFrames < frames) {
+            c.out = shared ? Math.min(c.out, hit.durationFrames) : hit.durationFrames;
             c.end = c.start + Math.round((c.out - c.in) / (c.speed ?? 1));
           }
           restoreCrop(file, hit.crop);
@@ -1909,7 +2322,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           drawnFrames.set(file.id, framesOf(file));
           tick([...drawnFrames.values()].reduce((n, d) => n + d, 0), totalFrames);
           const bytes = (await Promise.all((hit.parts ?? [{ suffix: '' }]).map((/** @type {{suffix:string}} */ part) => stat(draftPartPath(staged(file), part.suffix))))).reduce((n, s) => n + s.size, 0);
-          reportMedia({ clip: id, cached: true, bytes, seconds: (performance.now() - started) / 1000, crop: hit.crop, parts: hit.parts });
+          reportMedia({ clip: several ? `${ctx.name}/${id}` : id, cached: true, bytes, seconds: (performance.now() - started) / 1000, crop: hit.crop, parts: hit.parts });
           return;
         }
         /** @type {string[]} */ let dependencies = [];
@@ -1917,50 +2330,62 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         let cacheable = false;
         let renderSeconds = 0;
         let heldFrames = 0;
+        /** its renders' seeks and captures, their counts and milliseconds @type {Record<string, number>} */
+        const drawing = {};
         const native = byId.get(id)?.native ?? p.facts?.duration ?? Infinity;
-        /* as long as its frames on the sequence: a page holds its last frame, a still lasts as long as it is told */
-        const seconds = frames / timeline.rate.fps;
-        const time = p.kind === 'video'
-          ? p.reverse && p.to != null ? [Math.max(p.from, p.to - seconds * p.speed), p.to] : [p.from, Math.min(native, p.from + seconds * p.speed)]
-          : [p.from, p.from + seconds];
-        /* a draft's page with no clear pixel in any frame needs no alpha (each frame's alpha is read as it is drawn, so
-           it is what Studio shows): written opaque as it is drawn, nothing written twice. At the first pixel that shows
-           through it is drawn again with its alpha: as lossless PNG, or as ProRes 4444 (`prores`). By default a
-           rendered layer keeps its transparency so it can be moved over other footage. In legacy render mode a draft's
-           footage or still with no picture under it can be drawn opaque on the film's own background. Overlaps are
-           checked on the sequence's frame grid. */
-        const own = frameSpan(p.at, p.end, timeline.rate);
-        const ground = app && ask.footage === 'render' && alpha !== 'png' && p.kind !== 'page' && !pictures.some((q) => {
-          const span = frameSpan(q.at, q.end, timeline.rate);
+        /* as long as its frames on the sequence: a page holds its last frame (its seconds at its speed), a still lasts as
+           long as it is told */
+        const seconds = frames / rate.fps;
+        const time = played ? [played[0], Math.min(native, played[1])]
+          : p.kind === 'video'
+            ? p.reverse && p.to != null ? [Math.max(p.from, p.to - seconds * p.speed), p.to] : [p.from, Math.min(native, p.from + seconds * p.speed)]
+            : [p.from, p.from + seconds * (p.speed > 0 ? p.speed : 1)];
+        /* a draft's page with no clear pixel in any frame needs no alpha (each frame's alpha is read, so it is what
+           Studio shows): H.264 (finishPage), or ProRes 422 HQ drawn again with its alpha as 4444 at the first pixel that
+           shows through (`prores`). By default a rendered layer keeps its transparency so it can be moved over other
+           footage. In legacy render mode a draft's footage or still with no picture under it can be drawn opaque on the
+           film's own background. Overlaps are checked on the sequence's frame grid. */
+        const own = frameSpan(p.at, p.end, rate);
+        const ground = app && ask.footage === 'render' && alpha !== 'png' && p.kind !== 'page' && !played && !pictures.some((q) => {
+          const span = frameSpan(q.at, q.end, rate);
           return q !== p && q.track >= p.track && span.start < own.end && own.start < span.end;
         });
-        let clear = true;
+        /* a draft's page with its alpha (`auto`, `png`) is drawn as the browser draws it (render's AS_DRAWN: its PNGs,
+           every frame, nothing encoded while the browsers draw; a picture its documents say has not changed taken once,
+           render's holdStill), and finished after in one pass (finishPage) */
+        const asDrawn = Boolean(app) && (alpha === 'auto' || alpha === 'png') && !ground;
+        const drawnFile = asDrawn ? `${staged(file)}.drawn.mov` : staged(file);
         try {
           const one = id === captionId ? await captionFilm(root, doc, duration, markup)
+            : layer ? await layerFilm(root, id, layer, time, doc, markup, played ? 1 : undefined)
             : fullSource ? await sourceClipFilm(root, p, native, doc, markup)
             : await clipFilm(root, id, { change: { time, disabled: undefined }, doc, timeline: markup });
           try {
-            /** @param {Record<string, unknown>} how */
-            const draw = async (how) => {
+            /** @param {Record<string, unknown>} how @param {string} [to] */
+            const draw = async (how, to = staged(file)) => {
               const result = await pool.render([one.dir], {
-                root, alpha: !ground, silent: true, fps: timeline.rate.fps, out: staged(file), signal: stop.signal, workers, dependencies: true,
+                root, alpha: !ground, silent: true, fps: rate.fps, out: to, signal: stop.signal, workers, dependencies: true,
                 ...(frameHolds ? { frameHolds } : {}),
-                ...(ground ? { format: how.format } : how),
-                onEncoder: (/** @type {string} */ encoder) => update(job, { encoder, rate: 0, etaMs: null }),
+                ...(ground ? { format: how.format, ...(how.keepsChange ? { keepsChange: how.keepsChange } : {}) } : how),
+                /* frames as drawn are encoded once they are all drawn (finishPage): the encoder is said then */
+                onEncoder: (/** @type {string} */ encoder) => { if (encoder !== 'copy') update(job, { encoder, rate: 0, etaMs: null }); },
                 /* a page drawn again counts from where it was: it holds until the second drawing passes it */
                 onProgress: (/** @type {number} */ done) => {
                   drawnFrames.set(file.id, Math.max(drawnFrames.get(file.id) ?? 0, done));
                   tick([...drawnFrames.values()].reduce((n, d) => n + d, 0), totalFrames);
                 },
               });
-              if (result.encoder !== job.encoder) update(job, { encoder: result.encoder });
+              if (result.encoder !== job.encoder && result.encoder !== 'copy') update(job, { encoder: result.encoder });
               dependencies = result.dependencies ?? [];
               dependencySignatures = new Map(result.dependencySignatures ?? []);
               cacheable = result.cacheable === true;
               heldFrames = result.heldFrames ?? 0;
+              noteDrawing(job, result);
+              for (const [k, v] of Object.entries(result.drawing ?? {})) drawing[k] = (drawing[k] ?? 0) + v;
               return result;
             };
-            if (app && alpha !== 'png') clear = (await asEditorsPlay(draw, alpha === 'prores' ? 'prores' : 'h264')).clear === true;
+            if (asDrawn) await draw({ format: AS_DRAWN, holdStill: true }, drawnFile);
+            else if (app && alpha !== 'png') await asEditorsPlay(draw, alpha === 'prores' ? 'prores' : 'h264', doc.stage);
             else if ((await draw(pngFormat ? { format: pngFormat } : { hardware })).encoder === 'prores_ks') hardware = false;
           } finally {
             await one.remove();
@@ -1976,45 +2401,29 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         drawn();
         try {
           /* a source shorter than its place by a frame of rounding: the clip ends where its picture does */
-          const made = await countFrames(staged(file));
+          const made = await countFrames(drawnFile);
           if (made > 0 && made !== frames) {
             file.durationFrames = made;
-            for (const t of timeline.video) for (const c of t.clips) if (c.fileId === file.id) {
-              c.out = fullSource ? Math.min(c.out, made) : made;
+            for (const t of plans.flatMap((plan) => plan.video)) for (const c of t.clips) if (c.fileId === file.id) {
+              c.out = shared ? Math.min(c.out, made) : made;
               c.end = c.start + Math.round((c.out - c.in) / (c.speed ?? 1));
             }
           }
-          /* a draft's PNG page keeps each picture once, for as long as it shows (剪映 plays a picture's own length): a
-             fraction of the frames, the same pixels */
-          let analysis = null;
-          /** @type {import('./draft-media.mjs').DraftPart[] | null} */ let parts = null;
           const sourceFrames = file.durationFrames;
           const postStarted = performance.now();
-          const transparentCodecs = [];
-          if (app && clear && alpha !== 'prores') {
-            const compact = await keepChanges(staged(file), stop.signal, await draftVideoCodec(staged(file), stop.signal));
-            analysis = await cropDraftPng(staged(file), { ...doc.stage, frames: compact.kept, fps: timeline.rate.fps }, stop.signal, keepChanges);
-            restoreCrop(file, analysis.crop);
-            /* the editor draws a video's color as multiplied by its alpha (draft-media.mjs premultiplyDraftPng) */
-            if (analysis.spans.some((s) => !s.opaque)) await premultiplyDraftPng(staged(file), { fps: timeline.rate.fps, signal: stop.signal });
-            const placements = timeline.video.flatMap((t) => t.clips).filter((c) => c.fileId === file.id);
-            const collisions = Array.from({ length: 15 }, (_, i) => draftPartPath(file.path, `.part-${i + 1}`).normalize('NFD').toLowerCase());
-            if (rgbProfile && p.kind === 'page' && !analysis.crop && placements.length === 1 && placements[0].in === 0 && !placements[0].speed
-              && !timeline.files.some((f) => f !== file && collisions.includes(f.path.normalize('NFD').toLowerCase()))) {
-              parts = await splitDraftPng(staged(file), analysis, { fps: timeline.rate.fps, frames: sourceFrames, signal: stop.signal });
-              restoreParts(file, parts);
-            }
-            if (rleProfile) for (const part of parts ?? [{ suffix: '', opaque: false }]) if (!part.opaque) {
-              const result = await compactDraftPng(draftPartPath(staged(file), part.suffix), { fps: timeline.rate.fps, signal: stop.signal });
-              if (result) transparentCodecs.push({ suffix: part.suffix, ...result });
-              if (result?.codec === 'png') await keepChanges(draftPartPath(staged(file), part.suffix), stop.signal);
-            }
+          /** @type {Awaited<ReturnType<typeof finishPage>> | null} */
+          const finished = asDrawn ? await finishPage(file, p, drawnFile) : null;
+          if (finished) {
+            restoreCrop(file, finished.crop);
+            restoreParts(file, finished.parts);
+            if (finished.encoder && finished.encoder !== job.encoder) update(job, { encoder: finished.encoder });
           }
+          const parts = finished?.parts ?? null;
           /* A rendered picture still owns the sound recorded with it. Put that sound on the rendered media's clock;
              clip gain, mute and fades remain editable in the draft instead of becoming detached audio clips. */
           const audio = /** @type {Extract<import('./nle.mjs').NleMediaJob, { kind: 'render' }>} */ (file.job).audio;
           if (audio) {
-            const seconds = file.durationFrames / timeline.rate.fps;
+            const seconds = file.durationFrames / rate.fps;
             const temp = `${staged(file)}.audio.mov`;
             try {
               await run(['-i', staged(file), '-ss', String(audio.from), '-t', String(audio.to - audio.from), '-i', audio.path,
@@ -2025,21 +2434,41 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             } finally { await rm(temp, { force: true }); }
           }
           const bytes = (await Promise.all((parts ?? [{ suffix: '' }]).map((part) => stat(draftPartPath(staged(file), part.suffix))))).reduce((n, s) => n + s.size, 0);
-          const stats = { clip: id, workers, cached: false, bytes, seconds: (performance.now() - started) / 1000,
-            renderSeconds, heldFrames, postWaitSeconds, postSeconds: (performance.now() - postStarted) / 1000, crop: analysis?.crop ?? null, alphaSpans: analysis?.spans, parts, rgbProfile, rleProfile, transparentCodecs };
+          const stats = { clip: several ? `${ctx.name}/${id}` : id, kind: p.kind, workers, cached: false, frames: file.durationFrames, bytes, seconds: (performance.now() - started) / 1000,
+            renderSeconds, heldFrames, ...(Object.keys(drawing).length ? { drawing } : {}), postWaitSeconds, postSeconds: (performance.now() - postStarted) / 1000,
+            ...(finished ? { keptFrames: finished.keptFrames, readSeconds: finished.readSeconds, encodeSeconds: finished.encodeSeconds, codec: finished.codec,
+              crop: finished.crop, alphaSpans: finished.read.spans.length, parts, rgbProfile, rleProfile, transparentCodecs: finished.transparentCodecs } : {}) };
           const cacheStarted = performance.now();
-          if (cache && cacheKey && cacheable) await cache.put(cacheKey, staged(file), dependencies, { crop: analysis?.crop ?? null, durationFrames: sourceFrames, parts }, file.path,
+          if (cache && cacheKey && cacheable) await cache.put(cacheKey, staged(file), dependencies, { crop: finished?.crop ?? null, durationFrames: sourceFrames, parts }, file.path,
             (parts ?? [{ suffix: '' }]).map((part) => part.suffix), dependencySignatures).catch(() => {});
           Object.assign(stats, { cacheWriteSeconds: (performance.now() - cacheStarted) / 1000, seconds: (performance.now() - started) / 1000 });
           reportMedia(stats);
-        } finally { releasePost(); }
+        } finally {
+          releasePost();
+          if (asDrawn) await rm(drawnFile, { force: true });
+        }
       };
       try {
         let left = totalFrames;
         for (const file of renders) {
-          while (!free && !failed) await Promise.race(drawing);
+          while (!free && !failed) {
+            /* every browser drawing: as many more as the memory free now takes (Auto), read every few seconds */
+            const growing = Boolean(each) && granted < most, since = Date.now() - grantedAt;
+            const more = growing && since >= 10_000 ? moreWorkers(granted, most, /** @type {number} */ (each)) : 0;
+            if (more) {
+              free += more;
+              granted += more;
+              grantedAt = Date.now();
+              update(job, { renderWorkers: granted });
+              break;
+            }
+            /** @type {ReturnType<typeof setTimeout> | undefined} */
+            let timer;
+            await Promise.race([...drawing, ...(growing ? [new Promise((r) => { timer = setTimeout(r, Math.max(5_000, 10_000 - since)); })] : [])]);
+            clearTimeout(timer);
+          }
           if (failed) break;
-          const workers = shareOf(free, framesOf(file), left, renderWorkerLimit(job.ask.workers, framesOf(file), budget));
+          const workers = shareOf(free, framesOf(file), left, renderWorkerLimit(job.ask.workers, framesOf(file), budget, each));
           left -= framesOf(file);
           free -= workers;
           /* Browser permits return once a bounded postprocessing slot is ready; waiting pages retain theirs. */
@@ -2061,7 +2490,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (failed) throw failed;
 
       update(job, { phase: 'encoding', progress: 0.9, rate: 0, etaMs: null });
-      const others = timeline.files.filter((f) => f.job.kind !== 'render' && f.job.kind !== 'link');
+      const others = [...owner.keys()].filter((f) => f.job.kind !== 'render' && f.job.kind !== 'link');
       /** @type {import('playwright-core').Browser | null} */
       let browser = null;
       try {
@@ -2072,7 +2501,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           phase(job, make.kind === 'copy' || make.kind === 'stem' ? 'copying' : 'encoding');
           /* a clone where the disk makes one (clone.mjs): at once, and no more room taken */
           if (make.kind === 'copy') await cloneFile(make.from, to);
-          else if (make.kind === 'stem') await cloneFile(/** @type {string} */ (stems.get(make.role)), to);
+          else if (make.kind === 'stem') await cloneFile(/** @type {string} */ (ownerOf(file).ctx.stems.get(make.role)), to);
           else if (make.kind === 'raster') {
             browser ??= await launch();
             await rasterize(browser, make.from, make.w, make.h, to);
@@ -2088,7 +2517,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       }
 
       update(job, { phase: 'packaging', progress: 0.98 });
-      if (captionBackup) await writeFile(join(staging, 'Caption appearance.txt'), [
+      if (timelines.some((t) => t.captionBackup)) await writeFile(join(staging, 'Caption appearance.txt'), [
         'Subtitle appearance and editable text', '',
         'The captions video layer preserves the original subtitle positions, project fonts and effects with transparency.',
         'The hidden "Subtitles (editable backup)" text track retains the words and timing.',
@@ -2107,44 +2536,47 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* the project fonts its texts are in, beside its media (the draft names them where it will be) */
         if (textFonts.size) await mkdir(join(staging, 'media', 'fonts'), { recursive: true });
         for (const [from, name] of textFonts) await cloneFile(from, join(staging, 'media', 'fonts', name));
-        /* the app on Windows reads draft_content.json, on a Mac draft_info.json: the same draft in both */
+        /* the app on Windows reads draft_content.json, on a Mac draft_info.json: the same draft in both. Several
+           timelines: one draft, each in Timelines/<its id>/, the first the draft's own (jianying.mjs) */
+        const library = draftLibrary();
+        const drafts = timelines.map((t) => ({ t, id: randomUUID().toUpperCase() }));
         /* the subtitles' language: a translation shown alone is in its own; else told from the words (jianying.mjs) */
-        const draft = jianyingDraft(timeline, { app, name: basename(final), folder: final, root: dir, cues, fonts, captionBackup, texts,
-          language: shown?.bilingual ? null : shown?.language });
-        const info = JSON.stringify(draft.info);
+        const made = drafts.map(({ t, id }) => jianyingDraft(t.plan, { app, name: basename(final), folder: final, root: dir, cues: t.cues, fonts: t.fonts,
+          captionBackup: t.captionBackup, texts: t.texts, language: t.shown?.bilingual ? null : t.shown?.language, ...(several ? { library, id } : {}) }));
+        const info = JSON.stringify(made[0].info);
         await writeFile(join(staging, 'draft_info.json'), info, 'utf8');
         await writeFile(join(staging, 'draft_content.json'), info, 'utf8');
-        await writeFile(join(staging, 'draft_meta_info.json'), JSON.stringify(draft.meta), 'utf8');
-      } else {
+        await writeFile(join(staging, 'draft_meta_info.json'), JSON.stringify(made[0].meta), 'utf8');
+        if (several) {
+          for (const [i, { id }] of drafts.entries()) {
+            await mkdir(join(staging, 'Timelines', id), { recursive: true });
+            await writeFile(join(staging, 'Timelines', id, 'draft_info.json'), JSON.stringify(made[i].info), 'utf8');
+          }
+          const listed = jianyingTimelines(drafts.map(({ t, id }) => ({ id, name: t.name })));
+          await writeFile(join(staging, 'Timelines', 'project.json'), JSON.stringify(listed.project), 'utf8');
+          await writeFile(join(staging, 'timeline_layout.json'), JSON.stringify(listed.layout), 'utf8');
+        }
+      } else if (!several) {
+        const [{ plan, cues, markers }] = timelines;
         const srt = filmSubtitleSrt(cues);
         if (srt) await writeFile(join(staging, `${title}.srt`), srt, 'utf8');
         if (otio) {
-          await writeFile(join(staging, `${title}.otio`), `${JSON.stringify(otioDocument(timeline, { markers, mediaBase: final }), null, 2)}\n`, 'utf8');
-          const placed = placeMarkers(markers, timeline);
-          await writeFile(join(staging, 'notes.txt'), [
-            'OpenTimelineIO project (.otio)', '',
-            'OpenTimelineIO is an open interchange format: Kdenlive (25.04 or newer) imports it natively (File > OpenTimelineIO import), as do',
-            'other NLEs and pipeline tools with the opentimelineio library.',
-            'The media are named by paths relative to this folder, so keep everything together; after moving the folder, relink them in your editor.',
-            'What an importer applies: the tracks and their order (picture tracks, then sound), the cuts and gaps, each clip pointing at its own',
-            'media file, and the markers \u2014 the film\u2019s own as timeline guides (the nearest Kdenlive guide colour to their own), a clip\u2019s',
-            'markers on that clip.',
-            'A clip at another speed keeps its length and place on the timeline, and says its speed as a LinearTimeWarp; Kdenlive does not',
-            'apply time effects yet, so it plays such a clip at normal speed: set its speed there (metadata.openfilm.speed has it too).',
-            'What stays in metadata.openfilm, which no OTIO reader applies yet: each clip\u2019s place in the picture (motion scale and centre),',
-            'its sound gain and volume keyframes, roles and source rows, the link groups, source timecodes, a track or clip being switched off,',
-            'and the stage size and fps \u2014 OTIO carries no render size, so Kdenlive takes the picture size from the first video clip.',
-            `Subtitles are the separate ${title}.srt: import it as captions.`,
-            'No transitions by design: a transition would fight the handles trimmed around the clips on each side of it.',
-            markers.length ? `Markers: ${placed.stack.length} on the timeline, ${placed.clips.length} on clips, ${placed.tracks.length} moved onto their track (their clip\u2019s handle was trimmed away).` : 'Markers: none in this project.',
-            placed.dropped ? `${placed.dropped} clip marker(s) were dropped: they name a clip this export does not have, and there is no honest sequence position to invent for them.` : '',
-            'Of the editing-project exports, only this .otio carries markers so far.',
-            '',
-          ].filter(Boolean).join('\n'), 'utf8');
+          await writeFile(join(staging, `${title}.otio`), `${JSON.stringify(otioDocument(plan, { markers, mediaBase: final }), null, 2)}\n`, 'utf8');
+          await writeFile(join(staging, 'notes.txt'), otioNotes(title, markers, placeMarkers(markers, plan)), 'utf8');
         } else {
-          const xml = fcp ? fcpxmlDocument(timeline, { cues }) : xmemlDocument(timeline);
+          const xml = fcp ? fcpxmlDocument(plan, { cues }) : xmemlDocument(plan);
           await writeFile(join(staging, `${title}.${fcp ? 'fcpxml' : 'xml'}`), xml, 'utf8');
         }
+      } else {
+        /* several: each timeline's subtitles beside it, and one document holding every sequence (FCPXML: one event, a
+           project each, the ones only played by others compound clips) */
+        for (const t of timelines.filter((x) => x.chosen)) {
+          const srt = filmSubtitleSrt(t.cues);
+          if (srt) await writeFile(join(staging, `${title} - ${safeName(t.name)}.srt`), srt, 'utf8');
+        }
+        const xml = fcp ? fcpxmlDocument(timelines.map((t) => ({ timeline: t.plan, cues: t.cues, project: t.chosen })), { name: job.name })
+          : xmemlDocument(timelines.map((t) => t.plan), { name: job.name });
+        await writeFile(join(staging, `${title}.${fcp ? 'fcpxml' : 'xml'}`), xml, 'utf8');
       }
       if (signal.aborted) throw new Error('cancelled');
       if (!(await readdir(join(staging, 'media'))).length) await rmdir(join(staging, 'media'));
@@ -2156,7 +2588,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const outputs = [...top.map((n) => join(final, n)), ...media];
       update(job, { out: outputs[0], outputs });
     } finally {
-      await tidy(scratch);
+      for (const scratch of scratches) await tidy(scratch);
       await tidy(staging);
     }
   }
@@ -2243,7 +2675,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     /** @type {() => void} */
     let finished = () => {};
     idle = new Promise((r) => { finished = () => r(undefined); });
-    const { root, folder, abort, twin, timeline } = /** @type {NonNullable<ReturnType<typeof work.get>>} */ (work.get(job.id));
+    const { root, folder, abort, twin, timeline, films } = /** @type {NonNullable<ReturnType<typeof work.get>>} */ (work.get(job.id));
     try {
       update(job, { status: 'running', phase: 'preparing', startedAt: Date.now() });
       await mkdir(folder, { recursive: true });
@@ -2260,7 +2692,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       else if (kind === 'audio') await exportSound(job, root, folder, abort.signal, timeline);
       else if (kind === 'subtitles') await exportSubtitles(job, root, folder, timeline);
       else if (kind === 'slides') await exportSlides(job, root, folder, abort.signal, timeline);
-      else if (kind === 'nle') await exportNle(job, root, folder, abort.signal, timeline);
+      else if (kind === 'nle') await exportNle(job, root, folder, abort.signal, timeline, films);
       else if (kind === 'project') await exportProject(job, root, folder, abort.signal);
       else await exportStills(job, root, folder, abort.signal, timeline);
       if (abort.signal.aborted) throw new Error('cancelled');
@@ -2279,6 +2711,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (!abort.signal.aborted) recordProblem({ area: 'export', step: job.ask.kind, what: said, project: root,
         code: full ? 'ENOSPC' : /** @type {{ code?: string }} */ (e)?.code ?? `export-${failedPhase}` });
     } finally {
+      exportLog(job, phasesOf.get(job) ?? [], undefined, drawnOf.get(job));
       work.delete(job.id);
       running = false;
       finished();
@@ -2286,8 +2719,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     }
   }
 
-  /** @param {{ id: string, name: string, path: string }} project @param {ExportAsk} ask @param {string} folder @param {string} [twin] @param {string} [timeline] */
-  function queue(project, ask, folder, twin, timeline) {
+  /**
+   * @param {{ id: string, name: string, path: string }} project @param {ExportAsk} ask @param {string} folder @param {string} [twin] @param {string} [timeline]
+   * @param {NleTimelineAsk[]} [films]
+   */
+  function queue(project, ask, folder, twin, timeline, films) {
     /** @type {ExportJob} */
     const job = {
       id: randomBytes(6).toString('hex'), project: project.id, name: project.name, label: ask.label ?? '', kind: ask.kind, ask,
@@ -2295,7 +2731,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       outputs: [], bytes: null, alpha: null, at: Date.now(), startedAt: null, finishedAt: null,
     };
     jobs.unshift(job);
-    work.set(job.id, { root: project.path, folder, abort: new AbortController(), twin, timeline });
+    work.set(job.id, { root: project.path, folder, abort: new AbortController(), twin, timeline, films });
     onChange({ ...job, outputs: [] });
     return job;
   }
@@ -2304,30 +2740,54 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     /** Queue an export of the project at `root`. @param {{ id: string, name: string, path: string }} project @param {ExportAsk} ask @param {{ folder?: string }} [where] */
     start(project, ask, where = {}) {
       ask = checked(ask);
-      const timeline = ask.kind === 'project' ? undefined : exportTimeline(project.path);
+      const film = ask.kind === 'project' ? undefined : exportTimeline(project.path);
+      const timeline = ask.kind === 'video' && ask.captions === false && film !== undefined ? captionsLeftOut(film) : film;
       const queued = { ...queue(project, ask, folderOf(where.folder), undefined, timeline) };
       next();
       return queued;
     },
     /**
-     * Queue several exports at once (`{ jobs: [ask…], folder? }`): all of them, or, when one is wrong, none.
+     * Queue several exports at once (`{ jobs: [ask…], folder? }`): all of them, or, when one is wrong, none. An editing
+     * project of several timelines (NleAsk `timelines`) takes them from `more.timelines`, the project's every one in
+     * its order (each with the id of the project it is opened as), and is named `more.name`, the whole project's.
      * @param {{ id: string, name: string, path: string }} project @param {{ jobs?: unknown, folder?: unknown, filmRev?: string }} body
+     * @param {{ timelines?: { id: string, path: string, folder: string, name: string }[], name?: string }} [more]
      */
-    startAll(project, body) {
+    startAll(project, body, more = {}) {
       /* Up to 100 selected stretches for each of the destinations a single export could already queue. */
       if (!Array.isArray(body?.jobs) || !body.jobs.length || body.jobs.length > 2400) throw new ExportError('jobs: a list of 1 to 2400 exports');
       const asks = body.jobs.map((ask) => checked(/** @type {ExportAsk} */ (ask)));
       const folder = folderOf(body.folder);
-      const timeline = asks.some((ask) => ask.kind !== 'project')
-        ? exportTimeline(project.path, typeof body.filmRev === 'string' ? body.filmRev : undefined) : undefined;
+      const rev = typeof body.filmRev === 'string' ? body.filmRev : undefined;
+      const timeline = asks.some((ask) => ask.kind !== 'project') ? exportTimeline(project.path, rev) : undefined;
+      /* each editing project of several timelines: every one of the project's, those asked read now (the one shown as
+         it is shown), in their order */
+      const filmsOf = (/** @type {ExportAsk} */ ask) => {
+        if (ask.kind !== 'nle' || !ask.timelines) return undefined;
+        const all = more.timelines ?? [];
+        const asked = /** @type {string[]} */ (ask.timelines);
+        if (asked.some((id) => !all.some((t) => t.id === id))) throw new ExportError('timelines: one of them is not one of this project\'s', 404);
+        return all.map((t) => {
+          const chosen = asked.includes(t.id);
+          const shown = resolve(t.path) === resolve(project.path);
+          /** @type {NleTimelineAsk} */
+          const film = { root: t.path, folder: t.folder, name: t.name, chosen };
+          if (chosen) film.text = shown ? timeline : exportTimeline(t.path);
+          if (chosen && film.text === undefined) throw new ExportError(`the timeline "${t.name}" has no film yet`, 409);
+          return film;
+        });
+      };
+      const films = asks.map(filmsOf);
       /* asks the same but for their name (platforms that take the same frame, size and rate: 抖音, 快手, 视频号) are
          drawn once, and the others get that one's files */
       /** @type {Map<string, string>} */
       const first = new Map();
-      const queued = asks.map((ask) => {
+      const queued = asks.map((ask, i) => {
         const { preset, label, ...rest } = /** @type {ExportAsk & { preset?: string }} */ (ask);
         const same = ask.kind === 'video' || ask.kind === 'gif' ? JSON.stringify(rest, Object.keys(rest).sort()) : null;
-        const job = queue(project, ask, folder, same ? first.get(same) : undefined, ask.kind === 'project' ? undefined : timeline);
+        const several = films[i];
+        const job = several ? queue({ ...project, name: more.name ?? project.name }, ask, folder, undefined, undefined, several)
+          : queue(project, ask, folder, same ? first.get(same) : undefined, ask.kind === 'project' ? undefined : timeline);
         if (same && !first.has(same)) first.set(same, job.id);
         return { ...job };
       });
@@ -2450,7 +2910,7 @@ function drawer() {
     end(new Error(`the renderer stopped (${sig ?? `exit ${code}`})${last ? `: ${last.slice(0, 300)}` : ''}`));
   });
   return {
-    /** @param {string[]} args @param {Record<string, any>} opts @returns {Promise<{ out: string, encoder: string, clear?: boolean, heldFrames?: number, dependencies?: string[], dependencySignatures?: [string, string][], cacheable?: boolean, lines: string[] }>} */
+    /** @param {string[]} args @param {Record<string, any>} opts @returns {Promise<{ out: string, encoder: string, clear?: boolean, heldFrames?: number, gpu?: { renderer: string, switches: string[] }, drawing?: Record<string, number>, dependencies?: string[], dependencySignatures?: [string, string][], cacheable?: boolean, lines: string[] }>} */
     render(args, opts) {
       const { signal, onProgress, onPrepare, onEncoder, ...rest } = opts;
       return new Promise((done, fail) => {

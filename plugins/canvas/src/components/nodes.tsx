@@ -24,15 +24,22 @@ import { MENU, MENU_ROW } from './menu-style';
 import { SoundCard } from './sound';
 import { CanvasVideo } from './video';
 
-/** below this zoom a node is only its outline (its picture, its words are not drawn) */
-export const FAR = 0.35;
 const MOD = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘' : 'Ctrl+';
-export const farSelector = (s: { transform: [number, number, number] }) => s.transform[2] < FAR;
 
 export const KIND_ICON = { video: Video, image: ImageIcon, audio: Music, mg: Clapperboard, other: FileQuestion } as const;
 export const MAKE_ICON = { image: ImageIcon, video: Video, sfx: AudioLines, music: Music, tts: Mic } as const;
 const RESIZE_HANDLE = '!h-2 !w-2 !rounded-[2px] !border-0 !bg-[var(--cv-ring)]';
-const CARD_TITLE = 'absolute bottom-full left-0 right-0 z-10 flex h-6 items-center gap-1 text-[13px] leading-5 text-[var(--cv-label)]';
+/** a card's or a group's name row: the same size on the screen however far the board is zoomed (cv-title, globals.css) */
+/**
+ * Whether a card's name row is left out at the board's zoom: the card too narrow on the screen for a name (under 64),
+ * or, in a group, its name would reach into the group's own (its top nearer the group's than a name row is tall).
+ */
+const titleHidden = (id: string) => (s: { nodeLookup: Map<string, { parentId?: string; position: { y: number }; width?: number; measured?: { width?: number } }>; transform: [number, number, number] }) => {
+  const node = s.nodeLookup.get(id);
+  const zoom = s.transform[2];
+  return Boolean(node && (((node.width ?? node.measured?.width ?? 0) * zoom < 64) || (node.parentId && node.position.y * zoom < 26)));
+};
+const CARD_TITLE = 'cv-title absolute bottom-full left-0 z-10 flex h-6 items-center gap-1 text-[13px] leading-5 text-[var(--cv-label)]';
 
 /** A group's tint: its frame's fill and line, its name's chip, by its color (muted, so what is in it leads). */
 export const FRAME_COLOR: Record<GroupColor, { line: string; fill: string; dot: string }> = {
@@ -154,8 +161,8 @@ function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, c
   onRename?: (title: string) => void; pending?: boolean;
 }) {
   const board = useBoard();
-  const far = useStore(farSelector);
   const resizing = useStore((state) => Boolean(state.nodeLookup.get(id)?.resizing));
+  const hideTitle = useStore(titleHidden(id));
   /* a card off its picture's shape (stretched before it was kept to it): put back in it, as wide as it is */
   const shapeOff = useStore((state) => {
     const node = state.nodeLookup.get(id);
@@ -181,9 +188,9 @@ function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, c
   const card = `relative h-full w-full overflow-hidden rounded-[var(--cv-card-radius)] border transition-[border-color] duration-150 ${tone === 'quiet' ? 'bg-[var(--cv-card-2)]' : 'bg-[var(--cv-card)]'} ${selected ? '!border-[var(--cv-ring)]' : '!border-[var(--cv-card-line)]'}`;
   return (
     <div className="group relative h-full w-full">
-      {far && draft === null ? null : (
+      {hideTitle && draft === null ? null : (
         <div data-canvas-node-header={onRename ? '' : undefined}
-          className={`${CARD_TITLE} ${onRename ? 'nopan cursor-grab active:cursor-grabbing' : 'pointer-events-none'} mb-0.5`}>
+          className={`${CARD_TITLE} ${onRename ? 'nopan cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}>
           <Icon size={14} className="shrink-0" />
           {onRename && draft !== null ? (
             <input data-canvas-title="" aria-label={t('plugin.canvas.canvas.video.rename')} autoFocus maxLength={120}
@@ -213,7 +220,7 @@ function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, c
           <span className="flex-1" />
           {note}
           {by ? <ByAgent by={by} /> : null}
-          {meta ? <span className="shrink-0 tabular-nums">{meta}</span> : null}
+          {meta ? <span className="cv-title-meta shrink-0 tabular-nums">{meta}</span> : null}
           {end}
         </div>
       )}
@@ -594,7 +601,7 @@ export function FrameNodeView({ id, data, selected }: NodeProps<FrameNode>) {
       ) : null}
       {/* its title bar, what holds it: a drag moves it with what is in it, a click picks it (⇧ adds it), a double click
           names it. Inside it the board is the board (globals.css): a drag there draws a selection box. */}
-      <div className={`cv-group-head nopan mb-0.5 cursor-grab active:cursor-grabbing ${CARD_TITLE}`}
+      <div className={`cv-group-head nopan cursor-grab active:cursor-grabbing ${CARD_TITLE}`}
         onPointerDown={(event) => { if (event.button === 0 && !editing && !(selected && !event.shiftKey && !event.metaKey && !event.ctrlKey)) board.select(id, event.shiftKey || event.metaKey || event.ctrlKey); }}
         onDoubleClick={(event) => { event.stopPropagation(); rename(); }}>
         {editing ? (

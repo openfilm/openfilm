@@ -1,10 +1,11 @@
-// openfilm look: the agent's eyes. Draws the film (or one frame, or a range), checks it while drawing, and prints
+// openfilm film look: the agent's eyes. Draws the film (or one frame, or a range), checks it while drawing, and prints
 // what is wrong before the path of the picture.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
+import { FILM_FILE, filmHtml, kindOf, readFilmFile } from './film-doc.mjs';
 import { hasAlpha } from 'openfilm/kernel/seekable';
 import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
@@ -12,6 +13,8 @@ import { watch } from './watch.mjs';
 
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|gif|mp3|wav|m4a|qta|aac|ogg|flac|aiff?|caf)$/i;
 const CELL_WIDTH = 480;
+/* a stretch with no picture longer than this is black on screen (a shorter one is clip times rounded) */
+const GAP_S = 0.02;
 /* the long edge of a single frame look writes: about what a model service reads a picture at without shrinking it */
 const FRAME_EDGE = 1568;
 /* VP9's and VP8's alpha is a side channel ffmpeg's own decoders drop: libvpx reads it, when this ffmpeg has it */
@@ -23,6 +26,7 @@ const hasDecoder = (name) => {
 };
 
 export async function look(args, opts = {}) {
+  if (opts.apply && opts.loudness == null) throw new UsageError('--apply sets the volumes --loudness says: openfilm film look --loudness=-14 --apply');
   const { film: target, at, range, moments } = parseTarget(args);
   if (MEDIA.test(target)) return lookMedia(target, at, range, opts, moments);
   /* several times or ranges: one sheet of them all, drawn in one opening of the film */
@@ -41,12 +45,16 @@ export async function look(args, opts = {}) {
   const files = [];
   const passed = [];
   const sounds = [];
+  /* the sound clips heard (a video without a sound track is none), once listed: the head counts them, --loudness names them */
+  let heard = null;
+  /* each sheet's frame times, said under its path: a model that reads the picture small cannot read their labels */
+  const sheetTimesOf = new Map();
   const dir = outDir(homeFor(s.dir), 'look');
   const rel = shown;
   try {
     // The contract
     if (m.duration != null && !(Number.isFinite(m.duration) && m.duration > 0)) errors.push('film.duration, when set, must be a finite number of seconds > 0');
-    if (m.duration == null && at == null && !range) throw new UsageError('this page has no duration, so it has no end: say what to look at, a range (openfilm look 0-6) or a time (openfilm look 2)');
+    if (m.duration == null && at == null && !range) throw new UsageError('this page has no duration, so it has no end: say what to look at, a range (openfilm film look 0-6) or a time (openfilm film look 2)');
     if (!(Number.isInteger(m.width) && m.width > 0 && Number.isInteger(m.height) && m.height > 0)) errors.push('film.width and film.height, when set, must both be positive whole numbers of CSS pixels');
     for (const clip of m.sounds) if (!existsSync(fileOf(s.root, s.entry, clip.src))) errors.push(`sound not found: ${clip.src}`);
     /* a page plays no sound of its own: what it still lists in `audio` is heard nowhere until it is a clip */
@@ -62,14 +70,16 @@ export async function look(args, opts = {}) {
     }
     const missing = await film.page.evaluate(() => [...(document.fonts ?? [])].filter((f) => f.status === 'error').map((f) => f.family)).catch(() => []);
     for (const family of new Set(missing)) errors.push(`font failed to load: ${family}`);
-    /* what the person changed inside pages in Studio (film.html `overrides`): said, so a page that draws differently
-       from its source is not a surprise, and a change that lost its element (the page was rewritten) is caught */
+    /* what film.html's `overrides` change in a clip (the person's edits in Studio, Motion's keyframes, an agent's fades):
+       said, so a page that draws differently from its source is not a surprise, and a change that lost its element
+       (the page was rewritten) is caught. Not said to be the person's: an agent took its own fades for theirs; what
+       the person changed while it worked comes in Studio's note */
     const edits = await film.page.evaluate(() => window.__filmOverrides?.() ?? []).catch(() => []);
     for (const clip of edits) {
       const fade = clip.fade ? [`fades ${[clip.fade[0] > 0 && `in ${fmt(clip.fade[0])}`, clip.fade[1] > 0 && `out ${fmt(clip.fade[1])}`].filter(Boolean).join(', ')}`] : [];
-      sounds.push(`✎ ${clip.id}  changed in Studio: ${[...fade, ...clip.overrides.map((o) => `${o.at} ${[o.text != null && 'text', o.runs?.length && 'characters styled apart', o.t && 'moved', o.s != null && 'scaled', o.r != null && 'rotated', ...Object.keys(o.style ?? {})].filter(Boolean).join(', ')}`)].join(' · ')}`);
+      sounds.push(`✎ ${clip.id}  overrides: ${[...fade, ...clip.overrides.map((o) => `${o.at} ${[o.text != null && 'text', o.runs?.length && 'characters styled apart', o.t && 'moved', o.s != null && 'scaled', o.r != null && 'rotated', ...Object.keys(o.style ?? {})].filter(Boolean).join(', ')}`)].join(' · ')}`);
       for (const o of clip.overrides) {
-        if (clip.drawn && !o.found) warnings.push(`${clip.id}: the person's change to ${o.at} finds nothing in ${clip.src} any more; keep that element (and its id) in the page, or drop the entry from the clip's overrides`);
+        if (clip.drawn && !o.found) warnings.push(`${clip.id}: the override of ${o.at} finds nothing in ${clip.src} any more; keep that element (and its id) in the page, or drop the entry from the clip's overrides`);
       }
     }
     return finish();
@@ -130,24 +140,40 @@ export async function look(args, opts = {}) {
       const shots = times.map((t) => ({ t, png: first.get(t) }));
       if (await compare(times.map((t) => [t, first.get(t), second.get(t)]), 'png')) passed.push(`${times.length} frames drawn twice, in two shuffled orders: same t, same picture`);
       if (new Set(shots.map((x) => hash(x.png))).size === 1 && shots.length > 1) warnings.push('every frame looks the same: frame(t) may not draw anything that changes with t');
-      /* text cut off in two frames or more: once can be text on its way in */
+      /* text standing cut off, in the same place in two frames or more: text moving through its cut (a word rising
+         from behind its mask, a title flying in) is on its way in or out, however closely it is looked at (bench,
+         2026-12-07: two frames of a word on its way up were named, and the agent went searching OpenFilm's own code) */
       for (const [key, seen] of cut) {
-        if (seen.times.length < 2) continue;
-        const when = seen.times.sort((x, y) => x - y).map(fmt);
+        const still = seen.times.filter((_, i) => seen.places.indexOf(seen.places[i]) !== seen.places.lastIndexOf(seen.places[i]));
+        if (still.length < 2) continue;
+        const when = still.sort((x, y) => x - y).map(fmt);
         warnings.push(`text cut off ${seen.why === 'edge' ? 'by the edge of the frame' : 'by its box'} at ${when.length > 4 ? `${when.slice(0, 3).join(', ')} … (${when.length} frames)` : when.join(', ')}: "${seen.text}" (${key.split('\n')[1]} in ${seen.page})`);
       }
       await checkCuts(from, to);
+      await checkGaps(from, to);
       await checkOverlaps();
-      const wave = await waveform(s, from, to);
+      const wave = await waveform(s, from, to, from <= 1e-3 && to >= dur - 1e-3);
       const marks = joinPieces(m.sounds).filter((c) => (c.at ?? 0) >= from && (c.at ?? 0) < to).map((c) => ({ t: c.at ?? 0, name: basename(c.src) }));
       const file = join(dir, several ? `${Number(from.toFixed(3))}-${fmt(to)}-${count}-moments.png` : `${Number(from.toFixed(3))}-${fmt(to)}.png`);
       writeFileSync(file, await sheet(browser, shots.map((x) => ({ ...x, png: cellPicture(x.png, dir) })), m, from, to, wave, marks));
       files.push(file);
+      sheetTimesOf.set(file, times);
     }
-    sounds.push(...listSounds(s, m, span, warnings));
+    heard = [];
+    sounds.push(...listSounds(s, m, span, warnings, heard));
     if (s.loudness) sounds.push(s.loudness);
-    /* --loudness: how far the mix is from the target a render or an export would bring it to */
-    if (opts.loudness != null && s.mixLoudness) sounds.push(`♪ target  ${towards(s.mixLoudness, opts.loudness)}`);
+    /* --loudness is the whole film's, whatever is looked at (a stretch's own is no measure of it, and --apply sets the
+       whole film's volumes) */
+    if (opts.loudness != null && !(span[0] <= 1e-3 && span[1] >= dur - 1e-3) && Number.isFinite(dur)) {
+      const whole = await filmLoudness(s, dur);
+      s.mixLoudness = whole ? { lufs: whole.lufs, peak: whole.peak } : undefined;
+      if (whole) sounds.push(`♪ film    ${whole.said} (the whole film)`);
+    }
+    /* --loudness: how far the mix is from the target, and the one change to every volume that gets as close as volume can */
+    if (opts.loudness != null && s.mixLoudness) sounds.push(`♪ target  ${towards(s.mixLoudness, opts.loudness, heard)}`);
+    /* --apply: those volumes set in film.html at once, so the mix is done in one look, not by hand (an agent multiplied
+       a dozen volumes with string replaces and looked again, three times, 12-06) */
+    if (opts.apply) sounds.push(applyLoudness(s, heard, /** @type {number} */ (opts.loudness), opts.timeline));
   }
 
   /* every web page drawn in this frame, checked for text a viewer cannot read whole */
@@ -162,8 +188,11 @@ export async function look(args, opts = {}) {
       const page = decodeURIComponent(new URL(frame.url()).pathname).replace(/^\//, '') || s.entry;
       for (const f of found) {
         const key = `${f.why}\n${f.sel}\n${page}`;
-        const seen = cut.get(key) ?? { why: f.why, text: f.text, page, times: [] };
-        if (!seen.times.includes(t)) seen.times.push(t);
+        const seen = cut.get(key) ?? { why: f.why, text: f.text, page, times: [], places: [] };
+        if (!seen.times.includes(t)) {
+          seen.times.push(t);
+          seen.places.push(f.place);
+        }
         cut.set(key, seen);
       }
     }
@@ -196,6 +225,27 @@ export async function look(args, opts = {}) {
       }
     }
     if (found.length) warnings.push(`clips overlap on a track (clips on one track follow each other; move one, or put it on a track of its own): ${found.slice(0, 5).join('; ')}${found.length > 5 ? ` and ${found.length - 5} more` : ''}`);
+  }
+
+  /* where nothing is drawn, no picture clip there: black, between the film's pictures or after the last of them while
+     its sound plays on (bench, 2026-12-07: a person deleting a shot left the music six seconds past the pictures, and
+     the agent, its look of the film from before, said nothing of it) */
+  async function checkGaps(from, to) {
+    const cuts = await film.page.evaluate(() => window.__filmCuts?.() ?? []).catch(() => []);
+    if (!cuts.length || !Number.isFinite(end)) return;
+    const holes = [];
+    let reach = 0;
+    for (const [a, b] of cuts.map((c) => [c.at, Math.min(c.end, end)]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+      if (a > reach + GAP_S) holes.push([reach, a]);
+      reach = Math.max(reach, b);
+    }
+    if (end > reach + GAP_S) holes.push([reach, end]);
+    for (const [a, b] of holes) {
+      if (b <= from || a >= to) continue;
+      warnings.push(a > 0 && b >= end - 1e-3
+        ? `nothing is drawn after ${fmt(a)}, to the film's end at ${fmt(b)}: only sound plays there, over black; if that is not meant, end the sound with the pictures`
+        : `nothing is drawn from ${fmt(a)} to ${fmt(b)}: the film is black there; if that is not meant, close the gap or put a picture in it`);
+    }
   }
 
   /* each picture of a project halfway through its time (its ends may fade from or to black, drawn by the page): a flat
@@ -232,13 +282,20 @@ export async function look(args, opts = {}) {
 
   function finish() {
     for (const p of film.problems) errors.push(`${p.kind === 'request' ? 'request' : 'page'}: ${p.message}`);
-    const n = m.sounds.length;
+    const n = heard ? heard.length : m.sounds.length;
     const head = `film  ${m.width}×${m.height} · ${m.duration != null ? fmt(m.duration) : 'no duration'} · ${n} sound${n === 1 ? '' : 's'}`;
     const lines = [head, ...sounds, ...errors.map((e) => `✗ ${e}`), ...warnings.map((w) => `! ${w}`),
-      ...(errors.length ? [] : passed.map((p) => `✓ ${p}`)), ...files.map((f) => `→ ${rel(f)}`)];
+      ...(errors.length ? [] : passed.map((p) => `✓ ${p}`)),
+      ...files.flatMap((f) => [`→ ${rel(f)}`, ...(sheetTimesOf.has(f) ? [framesLine(sheetTimesOf.get(f))] : [])])];
     return { ok: errors.length === 0, lines, files };
   }
 }
+
+/**
+ * A sheet's frame times in words, said under its path: a model that sees the sheet small cannot read the labels on it,
+ * and cut pieces out of it to read them (bench, 12-06). @param {number[]} times
+ */
+const framesLine = (times) => `  frames  ${times.map((t, i) => `#${i + 1} ${Number(t.toFixed(2))}s`).join(' · ')}`;
 
 /** The film's sounds in the order they start, each with where it ends on the film. */
 function joinPieces(list = []) {
@@ -247,7 +304,7 @@ function joinPieces(list = []) {
 }
 
 /** One line per sound that plays in [a, b]: where it starts, how long it plays, how loud it peaks. */
-function listSounds(s, m, [a, b], warnings) {
+function listSounds(s, m, [a, b], warnings, heard = []) {
   const lines = [];
   for (const c of joinPieces(m.sounds)) {
     checkSound(c);
@@ -264,6 +321,8 @@ function listSounds(s, m, [a, b], warnings) {
       warnings.push(`${name}: the file has ${sounds} sound${sounds === 1 ? '' : 's'}, so its sound ${c.stream} plays nothing`);
       continue;
     }
+    /* named as film.html names it: a clip's id, else its file (a sound inside a film used as a clip is `outer/inner`) */
+    heard.push({ name: c.clip ? `#${c.clip}` : basename(c.src), volume: c.volume ?? 1, clip: c.clip });
     const source = Number(facts.format?.duration) || 0;
     const length = Math.max(0, Math.min(c.to ?? source, source) - (c.from ?? 0)) / (c.speed ?? 1);
     if (at > b || at + length < a) continue;
@@ -282,18 +341,129 @@ function listSounds(s, m, [a, b], warnings) {
 }
 
 /**
- * How far a mix's loudness is from `target` LUFS and the true-peak ceiling, and what brings it there.
- * @param {{ lufs: number, peak: number }} mix @param {number} target
+ * How far a mix's loudness is from `target` LUFS, and the one change to every sound's volume that brings it as close as
+ * volume can: all the way when the true peak stays under its ceiling (the mix's loudness and its peaks move with every
+ * volume, dB for dB), else as loud as the peak lets it be, which is then done. `heard` (the clips heard, `{ name,
+ * volume }`) are named with their new volumes. An agent sets the volumes once: told only the distance, it tried value
+ * after value (bench, 12-06), and told the factor, it still changed only the music, kept under 1, or chased a true peak
+ * a few tenths over the ceiling, a look of ten seconds or more each time.
+ * @param {{ lufs: number, peak: number }} mix @param {number} target @param {{ name: string, volume: number }[]} [heard]
  */
-function towards(mix, target) {
+export function towards(mix, target, heard = []) {
   const off = mix.lufs - target;
   const level = Math.abs(off) <= LOUDNESS_SLACK ? `on ${target} LUFS` : `${Math.abs(off).toFixed(1)} LU ${off > 0 ? 'above' : 'below'} ${target} LUFS`;
-  const peak = mix.peak > TRUE_PEAK ? `, true peak ${(mix.peak - TRUE_PEAK).toFixed(1)} dB over ${TRUE_PEAK} dBTP` : '';
-  return `${level}${peak}${level.startsWith('on') && !peak ? '' : `: render --loudness=${target} (or the export's loudness) brings it there`}`;
+  const over = mix.peak - TRUE_PEAK;
+  const peak = over > LOUDNESS_SLACK ? `, true peak ${over.toFixed(1)} dB over ${TRUE_PEAK} dBTP` : '';
+  if (!Number.isFinite(mix.lufs) || !Number.isFinite(mix.peak)) return `${level}${peak}`;
+  if (level.startsWith('on') && !peak) return level;
+  const louder = `render --loudness=${target} gets there by limiting the peaks, when the person asks for a delivery loudness`;
+  const step = volumeFactor(mix, target);
+  if (!step) return `${level}${peak}: as loud as its true peak lets volume make it; leave the volumes${off < -2 ? `, and ${louder}` : ''}`;
+  const { gain, k, capped } = step;
+  /* named with their new volumes, unless one plays inside a film used as a clip: its volume is that clip's times its own */
+  const named = heard.length && heard.length <= 8 && !heard.some((c) => c.name.includes('/')) ? ` (${heard.map((c) => `${c.name} ${Number(c.volume.toFixed(2))} → ${Number((c.volume * k).toFixed(2))}`).join(', ')})` : '';
+  const to = capped ? `${(mix.lufs + gain).toFixed(1)} LUFS, as loud as its true peak lets it be` : `${target} LUFS`;
+  return `${level}${peak}: every sound's volume ×${k.toFixed(2)} (${gain >= 0 ? '+' : '−'}${Math.abs(gain).toFixed(1)} dB) brings it to ${to}${named}`;
 }
 
-/** The mix of [from, to) as a PNG waveform, or null when the film has no sound. */
-async function waveform(s, from, to) {
+/**
+ * The one change to every sound's volume that brings a mix to `target` LUFS, or as close as its true peak lets volume
+ * bring it (towards): its gain in dB, as a factor (`k`), and whether the peak held it back (`capped`). Null when the
+ * volumes are to stay: the mix is on the target, or the peak lets it go no further.
+ * @param {{ lufs: number, peak: number }} mix @param {number} target @returns {{ gain: number, k: number, capped: boolean } | null}
+ */
+export function volumeFactor(mix, target) {
+  if (!Number.isFinite(mix.lufs) || !Number.isFinite(mix.peak)) return null;
+  const off = mix.lufs - target;
+  const over = mix.peak - TRUE_PEAK;
+  if (Math.abs(off) <= LOUDNESS_SLACK && over <= LOUDNESS_SLACK) return null;
+  /* as far towards the target as the true peak lets volume go (down, when the peak is over) */
+  const gain = Math.min(-off, -over);
+  if (Math.abs(gain) < LOUDNESS_SLACK) return null;
+  return { gain, k: 10 ** (gain / 20), capped: -over < -off };
+}
+
+/** The most a clip's volume goes: 500%, +14 dB, as Studio's volume slider (Cut's lib/loudness VOLUME_MAX). */
+const VOLUME_MOST = 5;
+
+/**
+ * look --apply: the change towards() names, made in the project's film.html to the clips heard, and said as the line
+ * under it.
+ * @param {{ isFilm?: boolean, entry: string, main: string, dir: string, mixLoudness?: { lufs: number, peak: number } }} s
+ * @param {{ clip?: string }[]} heard the sounds heard (listSounds) @param {number} target @param {unknown} timeline
+ */
+function applyLoudness(s, heard, target, timeline) {
+  if (!s.isFilm || s.entry !== s.main || timeline !== undefined) return '! --apply sets the volumes of the project\'s own film.html: look at the film itself';
+  if (!s.mixLoudness) return '! --apply: the film has no sound to set';
+  const step = volumeFactor(s.mixLoudness, target);
+  if (!step) return '♪ applied  nothing: the volumes stay as they are';
+  /* the clips of film.html that are heard (a video with no sound track is not): each sound's own, or the film used as
+     a clip that a sound plays inside */
+  const ids = new Set(heard.map((c) => String(c.clip ?? '').split('/')[0]).filter(Boolean));
+  const changed = applyVolumes(join(s.dir, FILM_FILE), step.k, ids);
+  if (!changed.length) return '! --apply: no clip of film.html has a volume to set';
+  const most = changed.filter((c) => c.most).map((c) => c.id);
+  const num = (/** @type {number} */ v) => Number(v.toFixed(3));
+  const to = `${(s.mixLoudness.lufs + step.gain).toFixed(1)} LUFS · true peak ${(s.mixLoudness.peak + step.gain).toFixed(1)} dBTP`;
+  return `♪ applied  every sound's volume ×${step.k.toFixed(2)} in film.html: ${changed.map((c) => `${c.id} ${num(c.from)} → ${num(c.to)}`).join(', ')}; ${most.length ? `that brings the mix towards ${to}, short of it: ${most.join(', ')} at the most a volume goes (${VOLUME_MOST})` : `that brings the mix to ${to}`}`;
+}
+
+/**
+ * Every clip of film.html in `ids` that has a volume (a sound, a video) at `k` times it, at most VOLUME_MOST: its volume
+ * over time and its fades go with it, being of its volume. Read and written at once, so what anyone changed before is
+ * kept. The clips changed: each one's volume before and after, and whether it stopped at the most (`most`).
+ * @param {string} file @param {number} k @param {Set<string>} ids
+ * @returns {{ id: string, from: number, to: number, most: boolean }[]}
+ */
+export function applyVolumes(file, k, ids) {
+  const text = readFileSync(file, 'utf8');
+  const { value } = readFilmFile(text);
+  if (!value) throw new UsageError(`${basename(file)} does not read as a film: nothing was changed`);
+  const changed = [];
+  for (const clip of value.tracks.flatMap((t) => t.clips)) {
+    if (!ids.has(clip.id) || !['sound', 'video'].includes(kindOf(clip))) continue;
+    const from = clip.volume ?? 1;
+    const to = Math.min(VOLUME_MOST, Math.round(from * k * 1000) / 1000);
+    if (to === from) continue;
+    if (to === 1) delete clip.volume;
+    else clip.volume = to;
+    changed.push({ id: clip.id, from, to, most: from * k > VOLUME_MOST });
+  }
+  if (changed.length) writeFileSync(file, filmHtml(value, text));
+  return changed;
+}
+
+/** How loud a mix is as a whole (EBU R128): its integrated loudness and true peak, and as look says them. @param {string} wav */
+function loudnessOf(wav) {
+  const meter = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', windowsHide: true }).stderr ?? '';
+  const summary = meter.slice(meter.lastIndexOf('Summary'));
+  const lufs = /I:\s*(-?[\d.]+) LUFS/.exec(summary)?.[1];
+  const peak = /Peak:\s*(-?[\d.]+|-inf) dBFS/.exec(summary)?.[1];
+  if (!lufs) return null;
+  return { lufs: Number(lufs), peak: peak && peak !== '-inf' ? Number(peak) : -Infinity, said: `${lufs} LUFS integrated${peak ? ` · true peak ${peak} dBTP` : ''}` };
+}
+
+/**
+ * The whole film's mix, measured: what --loudness is of, whatever stretch is looked at. Null when it has no sound.
+ * @param {Parameters<typeof filmSound>[0]} s @param {number} dur
+ */
+async function filmLoudness(s, dur) {
+  const clips = await filmSound(s, 0);
+  if (!clips.length) return null;
+  const wav = join(outDir(homeFor(s.dir), 'look'), '.film-mix.wav');
+  try {
+    await mix(clips, dur, wav, ['-c:a', 'pcm_s16le']);
+    return loudnessOf(wav);
+  } finally {
+    rmSync(wav, { force: true });
+  }
+}
+
+/**
+ * The mix of [from, to) as a PNG waveform, or null when the film has no sound. How loud it is, said with the stretch
+ * when it is not the whole film (`whole`): an agent took the last second and a half of a fade out for the film's.
+ */
+async function waveform(s, from, to, whole = true) {
   const clips = await filmSound(s, from);
   if (!clips.length) return null;
   const dir = outDir(homeFor(s.dir), 'look');
@@ -303,11 +473,11 @@ async function waveform(s, from, to) {
     await mix(clips, to - from, wav, ['-c:a', 'pcm_s16le']);
     await ffmpeg(['-i', wav, '-filter_complex', 'aformat=channel_layouts=mono,showwavespic=s=1920x160:colors=#ff8a4c:scale=sqrt', '-frames:v', '1', png]).done;
     /* how loud the mix is as a whole (EBU R128): the waveform shows where sound is, not how loud it reads */
-    const meter = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', windowsHide: true }).stderr ?? '';
-    const lufs = /I:\s*(-?[\d.]+) LUFS/.exec(meter.slice(meter.lastIndexOf('Summary')))?.[1];
-    const peak = /Peak:\s*(-?[\d.]+|-inf) dBFS/.exec(meter.slice(meter.lastIndexOf('Summary')))?.[1];
-    if (lufs) s.loudness = `♪ mix     ${lufs} LUFS integrated${peak ? ` · true peak ${peak} dBTP` : ''}`;
-    if (lufs) s.mixLoudness = { lufs: Number(lufs), peak: peak && peak !== '-inf' ? Number(peak) : -Infinity };
+    const loud = loudnessOf(wav);
+    if (loud) {
+      s.loudness = `♪ mix     ${whole ? '' : `${fmt(from)}–${fmt(to)} only: `}${loud.said}`;
+      s.mixLoudness = { lufs: loud.lufs, peak: loud.peak };
+    }
     return readFileSync(png);
   } finally {
     rmSync(wav, { force: true });
@@ -400,7 +570,7 @@ async function lookRendered(target, at, range, opts) {
   const { dir, name, isFilm } = locate(target, opts.root);
   const made = ['.mp4', '.mov', '.webm'].map((ext) => join(dir, `${name}${ext}`)).filter((f) => existsSync(f))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  if (!made.length) throw new UsageError(`${name} has not been rendered yet: look --full watches every frame of the rendered film, so render it first (openfilm render), or give look a video file with --full`);
+  if (!made.length) throw new UsageError(`${name} has not been rendered yet: look --full watches every frame of the rendered film, so render it first (openfilm film render), or give look a video file with --full`);
   const result = await lookMedia(made[0], at, range, opts);
   const source = join(dir, isFilm ? 'film.html' : 'index.html');
   /* the rendered film is the film as it was then */
@@ -474,6 +644,8 @@ async function lookMedia(target, at, range, opts, moments = []) {
     const png = readFileSync(out); rmSync(out, { force: true }); return png;
   };
   const files = [];
+  /* the sheet's frame times, said under its path */
+  let sheetFrames = null;
   const watched = [];
   if (opts.full && (!video || still)) watched.push(`! --full watches a video's frames; ${basename(file)} has none to watch`);
   if (video && ((at != null && !several) || still)) {
@@ -509,10 +681,11 @@ async function lookMedia(target, at, range, opts, moments = []) {
       const out = join(dir, `${name}-${Number(from.toFixed(3))}-${fmt(to)}${several ? `-${times.length}-moments` : ''}.png`);
       writeFileSync(out, await sheet(browser, shots, { width: w || 1920, height: h || 1080 }, from, to, wave, [], 'its sound'));
       files.push(out);
+      if (times.length) sheetFrames = [out, times];
     } finally { await browser.close(); }
     if (opts.full && video && !still) watched.push(...await watchLines(file, fps ?? 30, from, to, { decode, alpha: hasAlpha(video) }));
   }
-  return { ok: true, lines: [head, ...watched, ...wordsLine(file, { video: Boolean(video), audio, dur }), ...files.map((f) => `→ ${shown(f)}`)], files };
+  return { ok: true, lines: [head, ...watched, ...wordsLine(file, { video: Boolean(video), audio, dur }), ...files.flatMap((f) => [`→ ${shown(f)}`, ...(sheetFrames?.[0] === f ? [framesLine(sheetFrames[1])] : [])])], files };
 }
 
 /** Footage this long with sound, and no transcript beside it, is pointed at its words. */
@@ -528,5 +701,5 @@ export function wordsLine(file, { video, audio, dur }) {
   const vtt = join(dirname(file), `${basename(file, extname(file))}.vtt`);
   if (existsSync(vtt)) return [`♪ its words: ${shown(vtt)}`];
   const src = /\s/.test(shown(file)) ? `"${shown(file)}"` : shown(file);
-  return [`♪ no transcript beside it yet: \`openfilm get asr --src ${src}\` writes its words, each timed, in ${basename(vtt)}; read them to know what is said and where, rather than frames`];
+  return [`♪ no transcript beside it yet: \`openfilm media get asr --src ${src}\` writes its words, each timed, in ${basename(vtt)}; read them to know what is said and where, rather than frames`];
 }

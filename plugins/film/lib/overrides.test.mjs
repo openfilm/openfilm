@@ -27,3 +27,25 @@ test('a custom property is set as it is named, its value as it is; a camelCase o
   restore(c);
   assert.equal(root.props.size, 0, 'taken away, nothing left behind');
 });
+
+test('words of a line in a <span> of their own, moved, scaled or turned, are drawn as a box of their own: inline, they would not move', () => {
+  const words = element();
+  const block = element();
+  const shown = new Map([[words, 'inline'], [block, 'block']]);
+  const c = {
+    win: { document: { querySelectorAll: (at) => (at === '#l1 > span' ? [words] : at === '#card' ? [block] : []) }, getComputedStyle: (el) => ({ display: el.props.get('display')?.[0] ?? shown.get(el) }) },
+    touched: new Map(), found: [],
+  };
+  override(c, [{ at: '#l1 > span', t: [10, 20] }, { at: '#card', s: 2 }]);
+  assert.deepEqual(words.props.get('display'), ['inline-block', 'important']);
+  assert.deepEqual(words.props.get('translate'), ['10px 20px', '']);
+  assert.equal(block.props.has('display'), false, 'a box already: as it is');
+  /* a look alone (its color) leaves it inline */
+  const other = element();
+  shown.set(other, 'inline');
+  const d = { win: { ...c.win, document: { querySelectorAll: () => [other] } }, touched: new Map(), found: [] };
+  override(d, [{ at: 'em', style: { color: 'red' } }]);
+  assert.equal(other.props.has('display'), false);
+  restore(c);
+  assert.equal(words.props.size, 0, 'taken away, inline again');
+});

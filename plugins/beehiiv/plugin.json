@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "beehiiv",
+  "description": "Newsletters on beehiiv: the agent reads your posts and how they did, to plan videos that land.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/beehiiv",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 46,
+      "icon": "plug",
+      "title": {
+        "en": "beehiiv",
+        "zh-CN": "beehiiv",
+        "ja": "beehiiv",
+        "ko": "beehiiv",
+        "es": "beehiiv"
+      },
+      "summary": {
+        "en": "Newsletters on beehiiv: the agent reads your posts and how they did, to plan videos that land.",
+        "zh-CN": "用 beehiiv 上的邮件通讯：智能体读你发过的内容和数据，帮你策划更容易火的视频。",
+        "ja": "beehiiv のニュースレター：配信した内容と反応を読み、伸びる映像を企画します。",
+        "ko": "beehiiv 뉴스레터: 보낸 글과 반응을 읽고 잘될 영상을 기획합니다.",
+        "es": "Boletines en beehiiv: el agente lee tus envíos y cómo funcionaron, para planear vídeos que funcionen."
+      },
+      "details": {
+        "en": "When to use it: you send a newsletter with beehiiv.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which of my newsletter posts got the most clicks this month?\". The agent asks you before it changes anything in beehiiv.",
+        "zh-CN": "什么时候用：你用 beehiiv 发邮件通讯。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这个月我哪几期通讯点击最多？」。智能体改动 beehiiv 里的东西前会先问你。",
+        "ja": "使うとき：beehiiv でニュースレターを配信しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今月いちばんクリックされたニュースレターはどれ？」。beehiiv の中を変える前には確認されます。",
+        "ko": "언제: beehiiv로 뉴스레터를 보낼 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 달 클릭이 가장 많은 뉴스레터는 뭐야?\". beehiiv의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: envías un boletín con beehiiv.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué envíos de mi boletín tuvieron más clics este mes?». El agente te pregunta antes de cambiar algo en beehiiv."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "这个月我哪几期通讯点击最多？",
+            "does": "读每期的打开和点击，列出最好的几期。"
+          },
+          {
+            "say": "按我阅读最多的三期通讯，各想一个视频点子",
+            "does": "读这三期内容，各变成一个短视频点子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Which of my newsletter posts got the most clicks this month?",
+            "does": "Reads your posts' opens and clicks and lists the top ones."
+          },
+          {
+            "say": "Write a video idea for each of my three most-read posts",
+            "does": "Reads those posts and turns each into a short video idea."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今月いちばんクリックされたニュースレターはどれ？",
+            "does": "各号の開封とクリックを読み、上位を挙げます。"
+          },
+          {
+            "say": "よく読まれた 3 号から、それぞれ映像のアイデアを出して",
+            "does": "その号を読み、それぞれ短い映像のアイデアにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이번 달 클릭이 가장 많은 뉴스레터는 뭐야?",
+            "does": "호마다 열람과 클릭을 읽고 상위를 나열합니다."
+          },
+          {
+            "say": "가장 많이 읽힌 세 호로 각각 영상 아이디어를 내 줘",
+            "does": "그 글들을 읽고 각각 짧은 영상 아이디어로 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué envíos de mi boletín tuvieron más clics este mes?",
+            "does": "Lee aperturas y clics de tus envíos y lista los mejores."
+          },
+          {
+            "say": "Propón una idea de vídeo por cada uno de mis tres envíos más leídos",
+            "does": "Lee esos envíos y convierte cada uno en una idea de vídeo corta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "你的通讯",
+              "text": "读你发过的每一期。"
+            },
+            {
+              "icon": "gauge",
+              "title": "打开和点击",
+              "text": "每期的数据表现。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "从爆款出点子",
+              "text": "把最好的几期变成视频点子。"
+            },
+            {
+              "icon": "search",
+              "title": "找内容",
+              "text": "搜你的通讯。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Your posts",
+              "text": "Reads what you sent."
+            },
+            {
+              "icon": "gauge",
+              "title": "Opens and clicks",
+              "text": "How each post did."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Ideas from hits",
+              "text": "Turns your best posts into video ideas."
+            },
+            {
+              "icon": "search",
+              "title": "Find posts",
+              "text": "Searches your publication."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "配信した号",
+              "text": "送った内容を読みます。"
+            },
+            {
+              "icon": "gauge",
+              "title": "開封とクリック",
+              "text": "各号の反応。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "ヒットからアイデア",
+              "text": "好評の号を映像の案に。"
+            },
+            {
+              "icon": "search",
+              "title": "号を探す",
+              "text": "ニュースレターを検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "보낸 글",
+              "text": "보낸 내용을 읽습니다."
+            },
+            {
+              "icon": "gauge",
+              "title": "열람과 클릭",
+              "text": "호마다의 반응."
+            },
+            {
+              "icon": "sparkles",
+              "title": "인기 글에서 아이디어",
+              "text": "좋았던 글을 영상 아이디어로."
+            },
+            {
+              "icon": "search",
+              "title": "글 찾기",
+              "text": "뉴스레터를 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Tus envíos",
+              "text": "Lee lo que enviaste."
+            },
+            {
+              "icon": "gauge",
+              "title": "Aperturas y clics",
+              "text": "Cómo funcionó cada envío."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Ideas de éxitos",
+              "text": "Convierte tus mejores envíos en ideas de vídeo."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra envíos",
+              "text": "Busca en tu publicación."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's beehiiv newsletter posts and their numbers (beehiiv's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Newsletter writers on beehiiv",
+        "zh-CN": "在 beehiiv 上写通讯的人",
+        "ja": "beehiiv でニュースレターを書く人",
+        "ko": "beehiiv에서 뉴스레터를 쓰는 사람",
+        "es": "Autores de boletines en beehiiv"
+      },
+      "on": false
+    }
+  }
+}

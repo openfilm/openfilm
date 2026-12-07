@@ -19,9 +19,12 @@ import { BrandLogo } from './BrandLogo';
 
 export function BrandLoadingScreen({
   labelKey,
+  noteKey,
 }: {
   /** What is being done (an i18n key): both callers pass the same one and get the same sentence. */
   labelKey?: string;
+  /** A line under it, once the wait is longer than usual (an i18n key): why, so the wait is not taken for a hang. */
+  noteKey?: string;
 }) {
   const t = useT();
   return (
@@ -45,6 +48,7 @@ export function BrandLoadingScreen({
           {t(labelKey)}
         </p>
       ) : null}
+      {noteKey ? <p className="mt-1.5 max-w-[360px] text-center text-[12.5px] leading-[18px] text-[var(--text-muted)]">{t(noteKey)}</p> : null}
 
       {/* The bar is fake: opening a project cannot report a percentage. It only says one thing
           here: something is still moving. A line frozen in one place would look stuck. */}

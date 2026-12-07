@@ -22,7 +22,8 @@ declare class AudioWorkletProcessor {
 declare function registerProcessor(name: string, processor: new (options: AudioWorkletNodeOptions) => AudioWorkletProcessor & { process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean }): void;
 
 /** A mix and the bus's other messages. */
-export type BusMessage = { gainDb: number; frames: number } | { start: number; warm: [Float32Array, Float32Array] | null };
+/** `end`: its player was closed (the page's audio context goes on for the others): the bus stops for good. */
+export type BusMessage = { gainDb: number; frames: number } | { start: number; warm: [Float32Array, Float32Array] | null } | { end: true };
 
 /** A block's input, both channels: silence when nothing plays into it, the left one on both sides when mono. */
 function sides(input: Float32Array[] | undefined, silence: Float32Array): [Float32Array, Float32Array] {
@@ -40,6 +41,7 @@ class BusProcessor extends AudioWorkletProcessor {
   private gainDb: number;
   private silence = new Float32Array(128);
   private right = new Float32Array(128);
+  private ended = false;
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
@@ -49,6 +51,7 @@ class BusProcessor extends AudioWorkletProcessor {
   }
 
   told(m: BusMessage) {
+    if ('end' in m) { this.ended = true; return; }
     if ('gainDb' in m) {
       this.gainDb = m.gainDb;
       this.bus.setGain(m.gainDb, m.frames);
@@ -64,6 +67,7 @@ class BusProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
+    if (this.ended) return false;
     const out = outputs[0];
     const n = out[0].length;
     if (this.silence.length < n) { this.silence = new Float32Array(n); this.right = new Float32Array(n); }

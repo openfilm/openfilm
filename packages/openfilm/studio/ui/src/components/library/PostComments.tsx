@@ -1,6 +1,6 @@
 /**
- * What people said on a post, as Reddit's threads are: "Join the conversation" (a pill that opens into the box to
- * write in), Sort by Best, Top, New or Old, then the comments, each with its answers under it and theirs (eight deep in
+ * What people said on a post, as Reddit's threads are, under X's head: Sort by Best, Top, New or Old, then X's reply
+ * row (the person's picture, "Post your reply", Reply; it opens into the box to write in), then the comments, each with its answers under it and theirs (eight deep in
  * all, lib/community-social, the Community's COMMUNITY_COMMENT_DEPTH). A comment: its author's picture, name (Author
  * when it is the post's) and when; its words; like, Reply and ⋯ (delete one's own, report another's). Its thread line
  * runs down from its picture to its answers, each joined to it by a curve; pressing the line folds the comment and
@@ -11,18 +11,22 @@
  * (lib/sign-in-gate), and the box opens once they are. A service of before gives one level of answers and no likes.
  */
 import * as React from 'react';
-import { ChevronDown, Ellipsis, Flag, Heart, Languages, Loader2, MessageCircle, Plus, Trash2, X } from 'lucide-react';
-import { translateLines, TranslateError } from '@/lib/community-tutorials';
+import { ChevronDown, Ellipsis, Flag, Heart, Languages, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { ReplyIcon } from '../ReplyIcon';
+import { TranslateError } from '@/lib/community-tutorials';
+import { translatedDiffers, useCommentTranslations, usePageTranslated, type CommentTranslation } from '@/lib/community-translate';
+import { inLanguage } from '@/lib/translate-text';
 import { createPortal } from 'react-dom';
 import { useLanguage, useT } from '@/i18n';
 import { languageName, useTranslateTo } from '@/lib/translate-to';
 import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
-import { refreshOwnProfile, useOwnProfileSeen } from '@/lib/community-profiles';
+import { refreshOwnProfile, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { ago, useSocialSaid } from './CommunitySocial';
 import { MakerMark } from './CommunityHome';
+import { MakerPicture } from './WorkPage';
 import { ReportDialog } from './ReportDialog';
 import { ContextMenu } from '../ContextMenu';
 import { ArticleBody, parseDoc } from './Article';
@@ -57,7 +61,7 @@ interface ThreadProps {
   /** a picture of a comment opened large */
   onPicture: (url: string) => void;
   /** comments put in the person's language (their words translated; busy while it is; the original shown again) */
-  translations: Readonly<Record<string, { text?: string; busy?: boolean; original?: boolean }>>;
+  translations: Readonly<Record<string, CommentTranslation>>;
   onTranslate: (c: CommunityComment, original?: boolean) => void;
 }
 
@@ -101,7 +105,8 @@ function Thread(p: ThreadProps) {
   const shown = all ? replies : replies.slice(0, SHOWN_REPLIES);
   /* its words in the person's language, when they asked for that */
   const said = p.translations[c.id];
-  const shownText = said?.text && !said.original ? said.text : null;
+  const differs = translatedDiffers(said, c.body);
+  const shownText = differs && !said.original ? said.text : null;
   const liked = p.liked.has(c.id);
   const reply = () => (p.locked ? askSignIn('comment', { then: () => setReplying(true) }) : setReplying(true));
   return (
@@ -115,7 +120,7 @@ function Thread(p: ThreadProps) {
           <>
             {c.body ? <div className={styles.body}><ArticleBody blocks={parseDoc(shownText ?? c.body, { lines: true }).blocks} /></div> : null}
             {said?.busy ? <p className={styles.translatedLine}><Loader2 size={12} className={styles.spin} aria-hidden />{t('articles.translatingComment')}</p>
-              : said?.text ? (
+              : differs ? (
                 <p className={styles.translatedLine}><Languages size={12} aria-hidden />{said.original ? null : t('articles.translatedBy')}
                   <button type="button" onClick={() => p.onTranslate(c, !said.original)}>{t(said.original ? 'articles.showTranslation' : 'articles.showOriginal')}</button></p>
               ) : null}
@@ -132,7 +137,7 @@ function Thread(p: ThreadProps) {
               aria-label={t(liked ? 'social.liked' : 'social.like')} data-comment-like={liked ? 'on' : 'off'}>
               <Heart size={15} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{p.likes(c) ? p.likes(c).toLocaleString(language) : null}
             </button>
-            {depth + 1 < DEPTH ? <button type="button" className={styles.act} onClick={reply} data-comment-reply=""><MessageCircle size={15} aria-hidden />{t('social.reply')}</button> : null}
+            {depth + 1 < DEPTH ? <button type="button" className={styles.act} onClick={reply} data-comment-reply=""><ReplyIcon size={15} aria-hidden />{t('social.reply')}</button> : null}
             <button type="button" className={`${styles.act} ${styles.more}`} aria-label={t('communityHome.more')} aria-haspopup="menu" aria-expanded={Boolean(menu)}
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}><Ellipsis size={15} aria-hidden /></button>
           </div>
@@ -154,7 +159,7 @@ function Thread(p: ThreadProps) {
       ) : null}
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
-          ...(c.body && !said?.text ? [{ id: 'translate', label: t('articles.translateTo').replace('{lang}', languageName(translateTo, language)), icon: <Languages size={16} aria-hidden />, onSelect: () => p.onTranslate(c) }] : []),
+          ...(c.body && !said?.text && inLanguage(c.body, translateTo) !== 'same' ? [{ id: 'translate', label: t('articles.translateTo').replace('{lang}', languageName(translateTo, language)), icon: <Languages size={16} aria-hidden />, onSelect: () => p.onTranslate(c) }] : []),
           mine ? { id: 'delete', label: t('social.delete'), icon: <Trash2 size={16} aria-hidden />, danger: true, onSelect: () => p.onRemove(c.id) }
             : { id: 'report', label: t('social.report'), icon: <Flag size={16} aria-hidden />, onSelect: () => { if (requireAccount('report', () => setReporting(true))) setReporting(true); } },
         ]} />
@@ -164,10 +169,14 @@ function Thread(p: ThreadProps) {
   );
 }
 
-/** A post's comments. `op`: whose the post is (their comments say Author). */
-export function PostComments({ entry, op }: { entry: string; op: string }) {
+/**
+ * A post's comments. `op`: whose the post is (their comments say Author). `language`: the post's, when it says one
+ * (a post in a language the reader always translates has its comments translated too).
+ */
+export function PostComments({ entry, op, language: postLanguage }: { entry: string; op: string; language?: string | null }) {
   const t = useT();
-  const said = useSocialSaid();
+  const shownLanguage = useLanguage();
+  const sayError = useSocialSaid();
   const service = useCommunityService();
   const seen = useOwnProfileSeen();
   React.useEffect(() => { void refreshOwnProfile(); }, []);
@@ -187,24 +196,14 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
   const [error, setError] = React.useState<string | null>(null);
   /* a comment's picture shown large over the page */
   const [viewing, setViewing] = React.useState<string | null>(null);
-  /* comments translated on asking, by the person's own agent (Settings › Services › Translate), into their own
-     language (Translate to) */
+  /* comments put in the person's own language (Translate to) by their own agent (Settings › Services › Translate):
+     one on asking, or all of them as they come on screen while the page is translated (lib/community-translate) */
   const { target: translateTo } = useTranslateTo();
-  const [translations, setTranslations] = React.useState<Record<string, { text?: string; busy?: boolean; original?: boolean }>>({});
-  /* another language chosen: what was put in the one before is not shown as this one's */
-  React.useEffect(() => { setTranslations({}); }, [translateTo]);
-  const translate = (c: CommunityComment, original?: boolean) => {
-    const had = translations[c.id];
-    if (had?.text) { setTranslations((now) => ({ ...now, [c.id]: { ...had, original: Boolean(original) } })); return; }
-    setTranslations((now) => ({ ...now, [c.id]: { busy: true } }));
-    void translateLines([c.body], translateTo).then(
-      ([text]) => setTranslations((now) => ({ ...now, [c.id]: { text: text ?? c.body } })),
-      (e: unknown) => {
-        setTranslations((now) => { const next = { ...now }; delete next[c.id]; return next; });
-        setError(e instanceof TranslateError && e.code === 'no-translator' ? t('articles.translateNoAgent') : t('articles.translateFailed'));
-      },
-    );
-  };
+  const page = usePageTranslated(entry, postLanguage);
+  const said = useCommentTranslations(list, translateTo, page.on ? 'page' : page.state === 'off' ? 'off' : 'always');
+  const translations = said.translations;
+  const translate = said.translate;
+  const translateFailed = said.failed ? t(said.failed instanceof TranslateError && said.failed.code === 'no-translator' ? 'articles.translateNoAgent' : 'articles.translateFailed') : null;
   React.useEffect(() => {
     if (!viewing) return undefined;
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setViewing(null); } };
@@ -219,42 +218,63 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
       () => { if (n === asked.current) setList((now) => now ?? []); });
   }, [entry]);
   React.useEffect(() => { void read(); }, [read]);
+  /* said, liked or taken back by someone else: read again now */
+  React.useEffect(() => commentsApi.changed(entry, () => { void read(); }), [entry, read]);
   React.useEffect(() => { if (me) void commentsApi.liked(entry).then((ids) => setLiked(new Set(ids))); else setLiked(new Set()); }, [entry, me]);
   const likes = React.useCallback((c: CommunityComment) => own[c.id] ?? c.likes ?? 0, [own]);
   const post = async (body: string, parent?: string, pictures: string[] = []) => {
     setError(null);
     try { await commentsApi.add(entry, body, parent, pictures); await read(); return true; } catch (e) {
-      if (!askedToSignIn(e, 'comment')) setError(said(e));
+      if (!askedToSignIn(e, 'comment')) setError(sayError(e));
       return false;
     }
   };
-  const remove = (id: string) => { setError(null); void commentsApi.remove(entry, id).then(read, (e: unknown) => setError(said(e))); };
+  const remove = (id: string) => { setError(null); void commentsApi.remove(entry, id).then(read, (e: unknown) => setError(sayError(e))); };
   const like = (c: CommunityComment) => {
     const run = () => {
       const on = !liked.has(c.id);
       const before = likes(c);
       const set = (yes: boolean, n: number) => { setLiked((now) => { const next = new Set(now); if (yes) next.add(c.id); else next.delete(c.id); return next; }); setOwn((now) => ({ ...now, [c.id]: n })); };
       set(on, Math.max(0, before + (on ? 1 : -1)));
-      void commentsApi.like(c.id, on).then((r) => set(r.liked, r.likes), (e: unknown) => { set(!on, before); if (!askedToSignIn(e, 'like')) setError(said(e)); });
+      void commentsApi.like(c.id, on).then((r) => set(r.liked, r.likes), (e: unknown) => { set(!on, before); if (!askedToSignIn(e, 'like')) setError(sayError(e)); });
     };
     if (requireAccount('like', run)) run();
   };
   const fold = (id: string) => setFolded((now) => { const next = new Set(now); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const open = () => (locked ? askSignIn('comment', { then: () => setWriting(true) }) : setWriting(true));
+  const mine = usePublicMaker(me ?? '');
   const shown = React.useMemo(() => (list ? sorted(list, sort, likes) : null), [list, sort, likes]);
   if (service === 'unavailable') return null;
   return (
-    <section id={`comments-${entry}`} className={styles.section} data-comments={entry} data-post-comments="">
-      {writing ? <CommentBox placeholder={t('postComments.join')} onCancel={() => setWriting(false)} onPost={async (body) => { const ok = await post(body); if (ok) setWriting(false); return ok; }} />
-        : <button type="button" className={styles.join} onClick={open} data-comment-join="">{t('postComments.join')}</button>}
-      {error ? <p role="status" className={styles.error}>{error}</p> : null}
+    <section ref={said.watch} id={`comments-${entry}`} className={styles.section} data-comments={entry} data-post-comments="">
       <div className={styles.bar}>
         <button type="button" className={styles.sort} aria-haspopup="menu" aria-expanded={Boolean(sortMenu)} data-comment-sort={sort}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: r.left, y: r.bottom + 4 }); }}>
           {t('postComments.sortBy')}<b>{t(`postComments.sort_${sort}`)}</b><ChevronDown size={14} aria-hidden />
         </button>
         {list || expected !== undefined ? <span className={styles.count}>{t('articles.comments').replace('{n}', (list ? count : expected ?? 0).toLocaleString())}</span> : null}
+        {/* some in another language: all of them put in the reader's, as they come on screen; translated, back */}
+        {page.on ? (
+          <span className={styles.translateAll} data-comments-translated="">
+            <Languages size={13} aria-hidden />{t('articles.translatedBy')}
+            <button type="button" onClick={() => page.set(false)} data-comments-original="">{t('articles.showOriginal')}</button>
+          </span>
+        ) : said.foreign ? (
+          <button type="button" className={styles.translateAll} onClick={() => page.set(true)} data-comments-translate="">
+            <Languages size={13} aria-hidden />{t('articles.translateTo').replace('{lang}', languageName(translateTo, shownLanguage))}
+          </button>
+        ) : null}
       </div>
+      {/* X's reply row: the person's picture, "Post your reply" and Reply; pressed, the box to write in */}
+      {writing ? <CommentBox placeholder={t('articles.replyPlaceholder')} onCancel={() => setWriting(false)} onPost={async (body) => { const ok = await post(body); if (ok) setWriting(false); return ok; }} />
+        : (
+          <button type="button" className={styles.join} onClick={open} data-comment-join="">
+            {me ? <MakerPicture name={me} size={36} avatar={mine?.avatar ?? null} fallback={<MakerMark name={me} size={36} />} /> : <span className={styles.joinNobody} aria-hidden />}
+            <span className={styles.joinWords}>{t('articles.replyPlaceholder')}</span>
+            <b className={styles.joinGo} aria-hidden>{t('postComments.replyGo')}</b>
+          </button>
+        )}
+      {error ?? translateFailed ? <p role="status" className={styles.error}>{error ?? translateFailed}</p> : null}
       {/* still being read: as many rows as the cards say it has (three at most), or none said at once when they say none */}
       {shown === null && expected !== 0 ? (
         <div className={styles.waiting} role="status" aria-busy="true" aria-label={t('postComments.loading')} data-comments-loading="">
@@ -269,7 +289,7 @@ export function PostComments({ entry, op }: { entry: string; op: string }) {
         </div>
       ) : (
         <div className={styles.none}>
-          <MessageCircle size={22} aria-hidden />
+          <ReplyIcon size={22} aria-hidden />
           <b>{t('postComments.noneTitle')}</b>
           <span>{t('postComments.noneText')}</span>
         </div>

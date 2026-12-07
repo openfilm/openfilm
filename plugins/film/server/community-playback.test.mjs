@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmPlayback, playbackWhole } from './community-playback.mjs';
+import { filmPlayback, playbackMaking, playbackWhole } from './community-playback.mjs';
+import { prepareFilmPlayback } from './community-film.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
@@ -74,4 +76,24 @@ test('a render is cut with each size\'s init piece beside its playlist, and a cu
   const again = await filmPlayback(root, render, sha256);
   assert.ok(existsSync(join(again.dir, 'v0', init)));
   assert.equal(await playbackWhole(again.dir), true);
+});
+
+test('a render\'s playback begun as Publish opens is joined by the share, not cut twice; none without a render', { skip: !haveFfmpeg && 'no ffmpeg here' }, async (t) => {
+  const root = join(folder(t), 'Rain Night');
+  mkdirSync(root);
+  assert.deepEqual(await prepareFilmPlayback(root), { render: null, progress: null });
+  const render = join(root, 'Rain Night.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-c:v', 'libx264', render]);
+  const begun = await prepareFilmPlayback(root);
+  assert.equal(begun.render, 'Rain Night.mp4');
+  const sha256 = createHash('sha256').update(readFileSync(render)).digest('hex');
+  /* being made: the share waits for that one and hears how far it is */
+  assert.equal(typeof playbackMaking(root, sha256), 'number');
+  const heard = [];
+  const made = await filmPlayback(root, render, sha256, { onProgress: (p) => heard.push(p) });
+  assert.equal(heard.at(-1), 1);
+  assert.equal(playbackMaking(root, sha256), null);
+  assert.equal(await playbackWhole(made.dir), true);
+  /* made before: found, nothing cut again */
+  assert.equal((await prepareFilmPlayback(root)).progress, 1);
 });

@@ -210,6 +210,35 @@ test('an action added after a custom scheme was made takes its base\'s keys, unl
   assert.deepEqual(keymap.group, ['mod+g']);
 });
 
+test('a custom scheme still holding keys an action had by default before follows the defaults now; a key that frees goes back', () => {
+  /* the board's grid was G and ⇧G; it is ⇧G now, and G shows the rulers */
+  const MOVED = keyTableOf([EDIT, {
+    tabs: [{ id: 'board', order: 10, title: { en: 'Board' } }],
+    actions: [
+      { id: 'grid', tab: 'board', keys: ['shift+g'], formerly: [['g', 'shift+g'], ['not a key', '']], title: { en: 'Grid' } },
+      { id: 'rulers', tab: 'board', keys: ['g'], title: { en: 'Rulers' } },
+    ],
+  }]);
+  assert.deepEqual(MOVED.actions.find((a) => a.id === 'grid')?.formerly, [['g', 'shift+g']], 'only lists of keys are kept');
+  const own = Object.fromEntries(BASE.actions.map((a) => [a.id, [...MAC_OWN[a.id]!]]));
+  /* copied before the rulers were: no word on them */
+  const before = customKeymap({ base: 'openfilm', keys: { ...own, grid: ['shift+g', 'g'] } }, true, MOVED);
+  assert.deepEqual(before.grid, ['shift+g']);
+  assert.deepEqual(before.rulers, ['g']);
+  /* kept since with the rulers keyless, as the copy left them */
+  const kept = customKeymap({ base: 'openfilm', keys: { ...own, grid: ['g', 'shift+g'], rulers: [] } }, true, MOVED);
+  assert.deepEqual(kept.grid, ['shift+g']);
+  assert.deepEqual(kept.rulers, ['g']);
+  /* set by hand (one key alone), or the rulers given another: as set */
+  const set = customKeymap({ base: 'openfilm', keys: { ...own, grid: ['g'], rulers: [] } }, true, MOVED);
+  assert.deepEqual([set.grid, set.rulers], [['g'], []]);
+  const other = customKeymap({ base: 'openfilm', keys: { ...own, grid: ['g', 'shift+g'], rulers: ['r'] } }, true, MOVED);
+  assert.deepEqual([other.grid, other.rulers], [['shift+g'], ['r']]);
+  /* off a Mac, Control is the modifier: the same keys */
+  const ctrl = keyTableOf([EDIT, { actions: [{ id: 'grid', tab: 'basic', keys: ['mod+shift+g'], formerly: [['mod+shift+g', 'mod+g']], title: { en: 'Grid' } }] }]);
+  assert.deepEqual(customKeymap({ base: 'openfilm', keys: { grid: ['ctrl+g', 'mod+shift+g'] } }, false, ctrl).grid, ['mod+shift+g']);
+});
+
 test('a plugin turned off takes its keys with it; a custom scheme keeps what it gave them for when it is on again', () => {
   const was = keyTable();
   try {

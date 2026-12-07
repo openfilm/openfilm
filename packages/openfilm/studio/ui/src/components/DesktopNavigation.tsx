@@ -1,12 +1,16 @@
 /**
  * The desktop sidebar: a search at its top; its pages (the projects, the Community, the library), each shown right of
  * it in place of the chat and the editor (shell/top-bar); pinned conversations, then the person's projects and their
- * other conversations; the account at its foot.
+ * other conversations; a share on its way (PublishingNotice) and the app's update above the account at its foot.
  *
- * A project's row shows its folder (open while its conversations show); a click on it folds or unfolds them, and
- * pointed at, the folder gives way to the triangle, and More (rename, show its folder, take it off this list: the
+ * Under Projects, a project's row is its folder (open while its conversations show, shut, a line across it, while they
+ * are folded; pointed at it stays a folder) and its name; a click on it folds or unfolds its conversations, listed under it in line with its
+ * name, a gap between one project and the next, and pointed at, More (rename, show its folder, take it off this list: the
  * sidebar's only, the projects list keeps it, and opening it again brings it back here) and New
- * chat come at its right. A conversation's row is its name, lit while it is the one shown (its project is not); pointed
+ * chat come at its right. Projects and conversations are dragged into the order the person wants (lib/sidebar-state
+ * keeps it; what was never dragged comes first, a new one on top): a project among the projects, a conversation within
+ * its project or among the pinned, onto Pinned to pin it, a pinned one back onto its project to unpin it there.
+ * A conversation's row is its name, lit while it is the one shown (its project is not); pointed
  * at, More (pin, rename, archive, delete) comes at its right, in place of its light: an agent working in it (breathing),
  * waiting on the person's answer (a question, a permission), or answered since it was read. Those archived are not
  * here: the project's More opens its Archived page (ArchivedChats), where each is opened, put back or deleted. A new
@@ -15,18 +19,19 @@
  * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
-import { ChevronDown, Folder, FolderOpen, Folders, LibraryBig, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { ChevronDown, FolderClosed, FolderOpen, Folders, LibraryBig, MoreHorizontal, Plus, Search } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { onProjectRenamed } from '@/lib/projects-page';
 import { renameProjectError } from '@/lib/rename-error';
-import { useCollapsedSidebarSections, useOpenProjects } from '@/lib/sidebar-state';
+import { inOrder, moveInList, useCollapsedSidebarSections, useOpenProjects, useSidebarOrder } from '@/lib/sidebar-state';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useHostTabs } from './ProjectCard';
+import { PublishingNotice } from './PublishingNotice';
 import { UpdateNotice } from './UpdateNotice';
 import styles from './DesktopNavigation.module.css';
 
@@ -69,13 +74,6 @@ function useShownAgain(): number {
   return times;
 }
 
-/** The folding triangle, solid, pointing right (folded) or down. */
-function Triangle({ open }: { open: boolean }) {
-  return <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden style={{ transform: open ? 'rotate(90deg)' : undefined }}>
-    <path d="M3 1.5 8 5 3 8.5Z" fill="currentColor" />
-  </svg>;
-}
-
 function SectionDisclosure({ label, expanded, controls, onToggle }: {
   label: string; expanded: boolean; controls: string; onToggle: () => void;
 }) {
@@ -111,27 +109,48 @@ const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): 
 
 type Session = HostConversationList['sessions'][number];
 type SessionChange = (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
-type PinnedConversation = { projectId: string; sessionId: string };
-const PIN_DRAG_TYPE = 'application/x-openfilm-pinned-conversation';
+type Edge = 'before' | 'after';
+/** what is being dragged: a project, or a conversation (pinned or not) */
+type Drag = { kind: 'project'; id: string } | { kind: 'chat'; projectId: string; sessionId: string; pinned: boolean };
+/** where it would land: in `zone` (`projects`, `pinned`, or `chats:` and a project), before or after `key` (null: its top) */
+type Drop = { zone: string; key: string | null; edge: Edge };
+const DRAG_TYPE = 'application/x-openfilm-sidebar';
+/** a pinned conversation's place among the pinned: its project's and its own */
+const pinKey = (projectId: string, sessionId: string) => `${projectId}\n${sessionId}`;
+/** the upper half of `element`: before it; the lower: after */
+const edgeOf = (event: React.DragEvent, element: Element): Edge => {
+  const box = element.getBoundingClientRect();
+  return event.clientY < box.top + box.height / 2 ? 'before' : 'after';
+};
+/** the conversation's row under the pointer, in `list` */
+const rowUnder = (event: React.DragEvent, list: Element): HTMLElement | null => {
+  const target = event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement;
+  const row = target?.closest<HTMLElement>('[data-drop-key]');
+  return row && list.contains(row) ? row : null;
+};
 const emptyConversations = () => null;
 const noConversationSubscription = () => () => {};
+/* each project's conversations as this page last read them: the sidebar is the page in front's alone, drawn again as
+   another of the project's timelines comes to the front, and starts from them (then reads them again), never with
+   every other project's conversations gone for a moment */
+const readLists = new Map<string, HostConversationList | null>();
 
 function useConversationLists(projectKeys: string, shownAgain: number) {
   const bridge = studioHost?.conversations;
   const current = React.useSyncExternalStore(bridge?.subscribe ?? noConversationSubscription, bridge?.get ?? emptyConversations);
-  const [lists, setLists] = React.useState(() => new Map<string, HostConversationList | null>());
+  const [lists, setLists] = React.useState(() => new Map(readLists));
   const requests = React.useRef(new Map<string, symbol>());
   const read = React.useCallback((ids: string[]) => {
     if (!bridge || !ids.length) return;
     const request = Symbol();
     for (const id of ids) requests.current.set(id, request);
     const apply = (results: Record<string, HostConversationList>) => {
-      if (!ids.some(id => requests.current.get(id) === request)) return;
+      const fresh = ids.filter(id => requests.current.get(id) === request);
+      if (!fresh.length) return;
+      for (const id of fresh) readLists.set(id, Object.hasOwn(results, id) ? results[id] : null);
       setLists(previous => {
         const next = new Map(previous);
-        for (const id of ids) {
-          if (requests.current.get(id) === request) next.set(id, Object.hasOwn(results, id) ? results[id] : null);
-        }
+        for (const id of fresh) next.set(id, readLists.get(id) ?? null);
         return next;
       });
     };
@@ -157,7 +176,7 @@ function useConversationLists(projectKeys: string, shownAgain: number) {
   };
 }
 
-function ConversationRow({ projectId, session, active, draft = false, onOpen, onMenu, menuOwner, onChange, onDragStart, onDragEnd }: {
+function ConversationRow({ projectId, session, active, draft = false, onOpen, onMenu, menuOwner, onChange, dropKey, dropEdge, dragged, onDragStart, onDragEnd }: {
   projectId: string;
   session: Session;
   active: boolean;
@@ -166,7 +185,12 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   onMenu: (menu: Menu) => void;
   menuOwner?: string;
   onChange: SessionChange;
-  onDragStart?: (event: React.DragEvent<HTMLButtonElement>, pin: PinnedConversation) => void;
+  /** its place in the list it is in, for what is dropped on it; `dropEdge`: the line where that would land */
+  dropKey?: string;
+  dropEdge?: Edge;
+  /** it is the one being dragged */
+  dragged?: boolean;
+  onDragStart?: (event: React.DragEvent<HTMLButtonElement>) => void;
   onDragEnd?: () => void;
 }) {
   const t = useT();
@@ -187,8 +211,9 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   ];
   const owner = `session:${projectId}:${session.id}`;
   const light = session.state ?? (session.unread ? 'done' : null);
-  const draggable = canEdit && Boolean(onDragStart);
+  const draggable = !draft && !renaming && Boolean(onDragStart);
   return <div className={styles.sessionRow} data-renaming={renaming || undefined}
+    data-drop-key={dropKey} data-drop-edge={dropEdge} data-dragging={dragged || undefined}
     data-menu-open={menuOwner === owner || undefined} aria-current={active ? 'page' : undefined}
     onContextMenu={canEdit ? event => { event.preventDefault(); onMenu({ x: event.clientX, y: event.clientY, items, owner }); } : undefined}>
     {renaming
@@ -196,8 +221,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
           onDone={name => { setRenaming(false); change({ title: name }); }} />
       : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
           aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id === NEW_CHAT ? null : session.id)}
-          draggable={draggable} onDragStart={draggable && onDragStart ? event => onDragStart(event, { projectId, sessionId: session.id }) : undefined}
-          onDragEnd={onDragEnd}>
+          draggable={draggable} onDragStart={draggable ? onDragStart : undefined} onDragEnd={draggable ? onDragEnd : undefined}>
           <span>{title}</span>
         </button>}
     {light && !renaming && <span className={styles.light} data-light={light} role="img"
@@ -237,8 +261,15 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [creating, setCreating] = React.useState(false);
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
-  const [dragging, setDragging] = React.useState<PinnedConversation | null>(null);
-  const [dropOver, setDropOver] = React.useState<string | null>(null);
+  const [drag, setDrag] = React.useState<Drag | null>(null);
+  const [drop, setDrop] = React.useState<Drop | null>(null);
+  /* what is dragged, known at once (where it may land, what a drop does); `drag` draws it a frame later, once the
+     browser has its picture: the row faint, Pinned come to take a conversation. Its end, or another start, makes a late
+     one count for nothing */
+  const dragging = React.useRef<Drag | null>(null);
+  const dragTurn = React.useRef(0);
+  /* the order dragged, the same in every tab (lib/sidebar-state) */
+  const [order, setOrder] = useSidebarOrder();
   /* the projects open in the tree, the same in every tab: coming to a project opens it and folds none of the others
      (lib/sidebar-state) */
   const [expanded, setOpen] = useOpenProjects(projectId);
@@ -259,6 +290,12 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [load, tabProjects, shownAgain]);
+  /* projects deleted, in this page or another (main.mjs closeGoneTabs): off the tree at once, the home's too before it
+     is shown in place of the project deleted */
+  React.useEffect(() => studioHost?.tabs?.onGone?.(ids => {
+    const gone = new Set(ids);
+    setProjects(list => (list.some(item => gone.has(item.id)) ? list.filter(item => !gone.has(item.id)) : list));
+  }), []);
   /* renamed here or anywhere else on this page (the projects, the open project's title) */
   React.useEffect(() => onProjectRenamed(project => setProjects(list => list.map(item => (item.id === project.id ? project : item)))), []);
   /* kept as it is now (read, renamed, taken off), for the next time the app opens */
@@ -345,17 +382,21 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     }
   };
 
-  // Open projects retain their native tab order, followed by the rest of the project library.
+  // Open projects retain their native tab order, followed by the rest of the project library; then the order dragged.
   const projectsById = new Map(projects.map(project => [project.id, project]));
-  const rows: { id: string; name: string; path?: string; tab?: HostTab }[] = tabs.map(tab => {
+  const tabRows: { id: string; name: string; path?: string; tab?: HostTab }[] = tabs.map(tab => {
     const project = projectsById.get(tab.projectId);
     return { id: tab.projectId, name: project?.name || tab.title || t('project.untitled'), path: project?.path, tab };
   });
-  const openIds = new Set(rows.map(row => row.id));
+  const openIds = new Set(tabRows.map(row => row.id));
   for (const project of projects) {
-    if (!openIds.has(project.id)) rows.push({ id: project.id, name: project.name || t('project.untitled'), path: project.path });
+    if (!openIds.has(project.id)) tabRows.push({ id: project.id, name: project.name || t('project.untitled'), path: project.path });
   }
+  const rows = inOrder(tabRows, row => row.id, order.projects);
   const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain);
+  /* a project's conversations under its heading: neither archived nor pinned, in the order dragged */
+  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned),
+    session => session.id, order.chats?.[id]);
   const change: SessionChange = async (id, sessionId, edit) => {
     try {
       const ok = await studioHost?.conversations?.edit?.(id, sessionId, edit);
@@ -368,23 +409,72 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
       chats.refresh(id);
     }
   };
-  const startDrag = (event: React.DragEvent<HTMLButtonElement>, pin: PinnedConversation) => {
-    event.dataTransfer.setData(PIN_DRAG_TYPE, pin.sessionId);
+  const pinned = inOrder(rows.flatMap(({ id }) => (chats.list(id)?.sessions ?? [])
+    .filter(session => session.pinned && !session.archived).map(session => ({ id, session })))
+    .sort((a, b) => (b.session.updatedAt ?? '').localeCompare(a.session.updatedAt ?? '')),
+  ({ id, session }) => pinKey(id, session.id), order.pinned);
+
+  const startDrag = (event: React.DragEvent<HTMLElement>, next: Drag) => {
+    event.dataTransfer.setData(DRAG_TYPE, next.kind === 'project' ? next.id : next.sessionId);
     event.dataTransfer.effectAllowed = 'move';
-    setDragging(pin);
+    dragging.current = next;
+    const turn = ++dragTurn.current;
+    requestAnimationFrame(() => { if (dragTurn.current === turn) setDrag(next); });
   };
   const endDrag = () => {
-    setDragging(null);
-    setDropOver(null);
+    dragging.current = null;
+    dragTurn.current += 1;
+    setDrag(null);
+    setDrop(null);
   };
-  const conversationRow = (id: string, session: Session, draft = false) =>
-    <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session} draft={draft}
+  const aim = (next: Drop | null) =>
+    setDrop(now => (now?.zone === next?.zone && now?.key === next?.key && now?.edge === next?.edge ? now : next));
+  /* among the pinned: any conversation (one not pinned is pinned there) */
+  const pinnedTarget = (event: React.DragEvent<HTMLElement>): Drop | null => {
+    if (dragging.current?.kind !== 'chat') return null;
+    const row = rowUnder(event, event.currentTarget);
+    return { zone: 'pinned', key: row?.dataset.dropKey ?? null, edge: row ? edgeOf(event, row) : 'before' };
+  };
+  /* a project among the projects; a conversation only in its own project (a pinned one is unpinned there) */
+  const projectTarget = (event: React.DragEvent<HTMLElement>, id: string): Drop | null => {
+    const from = dragging.current;
+    if (from?.kind === 'project') return { zone: 'projects', key: id, edge: edgeOf(event, event.currentTarget) };
+    if (from?.kind !== 'chat' || from.projectId !== id) return null;
+    const row = rowUnder(event, event.currentTarget);
+    return { zone: `chats:${id}`, key: row?.dataset.dropKey ?? null, edge: row ? edgeOf(event, row) : 'before' };
+  };
+  const dragOver = (event: React.DragEvent<HTMLElement>, target: Drop | null) => {
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    aim(target);
+  };
+  const land = (event: React.DragEvent<HTMLElement>, target: Drop | null) => {
+    const from = dragging.current;
+    if (!target || !from) return;
+    event.preventDefault();
+    endDrag();
+    if (from.kind === 'project') {
+      setOrder({ projects: moveInList(rows.map(row => row.id), from.id, target.key, target.edge) });
+    } else if (target.zone === 'pinned') {
+      setOrder({ pinned: moveInList(pinned.map(({ id, session }) => pinKey(id, session.id)), pinKey(from.projectId, from.sessionId), target.key, target.edge) });
+      if (!from.pinned) void change(from.projectId, from.sessionId, { pinned: true });
+    } else {
+      setOrder({ chats: { [from.projectId]: moveInList(listedOf(from.projectId).map(session => session.id), from.sessionId, target.key, target.edge) } });
+      if (from.pinned) void change(from.projectId, from.sessionId, { pinned: false }).then(ok => { if (ok) setOpen(from.projectId, true); });
+    }
+  };
+  /* `zone` and `key`: the list it is in and its place there (none: a New chat row, never dragged nor dropped on) */
+  const conversationRow = (id: string, session: Session, zone: string, key?: string) => {
+    const dragged = drag?.kind === 'chat' && drag.projectId === id && drag.sessionId === session.id;
+    return <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session} draft={key === undefined}
       active={id === projectId && !page && session.id === chats.list(id)?.current}
       onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onChange={change}
-      onDragStart={session.pinned ? startDrag : undefined} onDragEnd={session.pinned ? endDrag : undefined} />;
-  const pinned = rows.flatMap(({ id }) => (chats.list(id)?.sessions ?? [])
-    .filter(session => session.pinned && !session.archived).map(session => ({ id, session })))
-    .sort((a, b) => (b.session.updatedAt ?? '').localeCompare(a.session.updatedAt ?? ''));
+      dropKey={key} dragged={dragged} dropEdge={key !== undefined && !dragged && drop?.zone === zone && drop.key === key ? drop.edge : undefined}
+      onDragStart={event => startDrag(event, { kind: 'chat', projectId: id, sessionId: session.id, pinned: Boolean(session.pinned) })}
+      onDragEnd={endDrag} />;
+  };
+  const showPinned = pinned.length > 0 || (drag?.kind === 'chat' && !drag.pinned);
 
   const locations = new Map<string, string[][]>();
   for (const row of rows) {
@@ -408,18 +498,25 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
       {place('community', <Community size={16} aria-hidden />, t('assetDrawer.pluginsWindow'))}
       {place('library', <LibraryBig size={16} aria-hidden />, t('desktopNavigation.library'))}
     </nav>
-    <div ref={tree} className={styles.tree}>
-      {pinned.length > 0 && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}>
-        <div className={styles.heading}>
+    <div ref={tree} className={styles.tree}
+      /* over no place a drag can land (or out of the tree): no line */
+      onDragOver={event => { if (!event.isDefaultPrevented()) aim(null); }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) aim(null); }}>
+      {showPinned && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}
+        onDragOver={event => dragOver(event, pinnedTarget(event))} onDrop={event => land(event, pinnedTarget(event))}>
+        <div className={styles.heading} data-drop-over={(drop?.zone === 'pinned' && drop.key === null) || undefined}>
           <h2 id={pinnedHeadingId}><SectionDisclosure label={t('desktopNavigation.pinned')} expanded={pinnedOpen} controls={pinnedListId}
             onToggle={() => setSectionCollapsed('pinned', pinnedOpen)} /></h2>
         </div>
-        <div id={pinnedListId} hidden={!pinnedOpen}>{pinned.map(({ id, session }) => conversationRow(id, session))}</div>
+        <div id={pinnedListId} hidden={!pinnedOpen}>
+          {pinned.map(({ id, session }) => conversationRow(id, session, 'pinned', pinKey(id, session.id)))}
+        </div>
       </section>}
-      <div className={styles.heading} onDragOver={event => {
-        if (!projectsOpen && dragging && event.dataTransfer.types.includes(PIN_DRAG_TYPE)) setSectionCollapsed('projects', false);
+      <div className={styles.heading} onDragOver={() => {
+        /* a pinned conversation taken back to its project: the projects open to take it */
+        if (!projectsOpen && dragging.current?.kind === 'chat' && dragging.current.pinned) setSectionCollapsed('projects', false);
       }}>
-        <h2><SectionDisclosure label={t('desktopNavigation.myProjects')} expanded={projectsOpen} controls={projectListId}
+        <h2><SectionDisclosure label={t('projects.sideProjects')} expanded={projectsOpen} controls={projectListId}
           onToggle={() => setSectionCollapsed('projects', projectsOpen)} /></h2>
         <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
           aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>
@@ -435,17 +532,18 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             const firstDifference = parts.findIndex((part, index) => peers.some(peer => peer[index] !== part));
             location = firstDifference < 0 ? fullPath : parts.slice(firstDifference).join('/');
           }
-          const accessibleName = location ? `${name} (${location})` : name;
           const isExpanded = expanded.has(id);
           const current = id === projectId;
           const list = chats.list(id);
           const all = list?.sessions ?? [];
-          const listed = all.filter(session => !session.archived && !session.pinned);
+          const listed = listedOf(id);
           /* A draft is listed while it is shown. A project without any conversations has its own entry for starting one. */
           const draft = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
             : list && !all.some(session => !session.archived) ? NEW_CHAT : null;
           const childrenId = `${treeId}-${encodeURIComponent(id)}`;
-          const FolderIcon = isExpanded ? FolderOpen : Folder;
+          const zone = `chats:${id}`;
+          const moving = drag?.kind === 'project' && drag.id === id;
+          const FolderIcon = isExpanded ? FolderOpen : FolderClosed;
           const items: ContextMenuEntry[] = [
             { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(id) },
             { id: 'reveal', label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
@@ -454,38 +552,24 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             { id: 'sep', separator: true },
             { id: 'unlist', label: t('desktopNavigation.removeFromList'), shortcut: 'D', danger: true, onSelect: () => void unlist(id, tab) },
           ];
-          return <div key={id} data-navigation-project-group={id}
-            onDragOver={event => {
-              if (dragging?.projectId !== id || !event.dataTransfer.types.includes(PIN_DRAG_TYPE)) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setDropOver(id);
-            }}
-            onDragLeave={event => {
-              if (dropOver === id && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(null);
-            }}
-            onDrop={event => {
-              if (dragging?.projectId !== id || event.dataTransfer.getData(PIN_DRAG_TYPE) !== dragging.sessionId) return;
-              event.preventDefault();
-              endDrag();
-              void change(id, dragging.sessionId, { pinned: false }).then(ok => { if (ok) setOpen(id, true); });
-            }}>
+          return <div key={id} className={styles.group} data-navigation-project-group={id} data-dragging={moving || undefined}
+            data-drop-edge={drop?.zone === 'projects' && drop.key === id && !moving ? drop.edge : undefined}
+            onDragOver={event => dragOver(event, projectTarget(event, id))} onDrop={event => land(event, projectTarget(event, id))}>
             <div className={styles.projectRow} data-project-tab={tab?.id}
-              data-drop-target={dragging?.projectId === id || undefined} data-drop-over={dropOver === id || undefined}
-              data-expanded={isExpanded || undefined} data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
+              data-drop-over={(drop?.zone === zone && drop.key === null) || undefined}
+              data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
               onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>
-              <button type="button" className={styles.disclosure} aria-expanded={isExpanded} aria-controls={isExpanded ? childrenId : undefined} data-navigation-disclosure={id}
-                aria-label={t(isExpanded ? 'projectBrowser.collapse' : 'projectBrowser.expand').replace('{name}', accessibleName)}
-                onClick={() => toggle(id)}>
-                <FolderIcon size={16} aria-hidden className={styles.folder} /><span className={styles.triangle}><Triangle open={isExpanded} /></span>
-              </button>
               {renaming === id
                 ? <InlineName value={name} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
                     onDone={next => { setRenaming(null); void rename(id, next); }} />
-                /* a project's line folds and unfolds its conversations; a conversation, or New chat at its right, opens it */
-                : <button type="button" className={styles.projectName} data-navigation-project={id} aria-expanded={isExpanded}
-                    aria-controls={isExpanded ? childrenId : undefined} title={path || name} onClick={() => toggle(id)}>
-                    <span className={styles.projectLabel}><span>{name}</span></span>
+                /* a project's line folds and unfolds its conversations, and is dragged among the projects; a
+                   conversation, or New chat at its right, opens one */
+                : <button type="button" className={styles.projectName} data-navigation-project={id}
+                    aria-expanded={isExpanded} aria-controls={isExpanded ? childrenId : undefined}
+                    aria-label={location ? `${name} (${location})` : undefined} title={path || name} onClick={() => toggle(id)}
+                    draggable onDragStart={event => startDrag(event, { kind: 'project', id })} onDragEnd={endDrag}>
+                    <FolderIcon size={16} strokeWidth={1.6} aria-hidden className={styles.folder} data-navigation-disclosure={id} />
+                    <span className={styles.projectLabel}>{name}</span>
                   </button>}
               {renaming !== id && <span className={styles.rowActions}>
                 <button type="button" className={styles.rowAction} data-project-more={id} aria-haspopup="menu" aria-expanded={menu?.owner === `project:${id}`}
@@ -497,14 +581,15 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             </div>
             {isExpanded && <div id={childrenId}>
               {list === null && <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>}
-              {draft && conversationRow(id, { id: draft, title: '' }, true)}
-              {listed.map(session => conversationRow(id, session))}
+              {draft && conversationRow(id, { id: draft, title: '' }, zone)}
+              {listed.map(session => conversationRow(id, session, zone, session.id))}
             </div>}
           </div>;
         })}
       </div>
     </div>
     {error && <p role="status" className={styles.notice}>{error}</p>}
+    <PublishingNotice />
     <UpdateNotice />
     <footer data-navigation-footer className={styles.footer}>{footer}</footer>
     {menu && <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} />}

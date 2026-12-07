@@ -59,8 +59,10 @@ where, and CSS that says how each looks. A page draws a shot.
     its first.
   - `id`: unique across the film; without it, the file's name.
   - `at`: where it starts on the film, in seconds from 0 (default 0).
-  - `speed` on videos and sounds: the playback rate, 0.1 to 100, sound keeping its pitch. The clip lasts
-    `(out − in) / speed` on the film.
+  - `speed` on videos, sounds and pages: the playback rate, 0.1 to 100, sound keeping its pitch. The clip lasts
+    `(out − in) / speed` on the film. A page is asked for its seconds that much faster (below); a film in the film
+    plays its picture and its sounds so. The clip's own animation (its `animation`, its fades) is on the film's time,
+    as it is at any speed.
   - `reverse` on `<video>`: plays its picture and embedded sound from the end of the source interval to its start.
     The source interval is still written as `#t=in,out` in ascending order, and the clip keeps its duration.
   - `volume` on videos and sounds: linear gain, 1 the file's own level; `muted` is 0.
@@ -158,13 +160,18 @@ where, and CSS that says how each looks. A page draws a shot.
     cut) and a level (linear gain as the `volume` attribute, 0 silent), in order of time, at most 1000. The clip is at
     its first point's level before it and its last one's after it; between two its level goes from one to the next
     with its cube root changing at a steady rate (close to a steady change in decibels, and reaching silence), times
-    its `volume` and its fades.
+    its `volume` and its fades. A point may name the curve of its stretch to the next as a third element,
+    `[13.5, 0.25, "ease-in"]`: `ease-in` (starts slow), `ease-out` (ends slow) or `ease-in-out` (both), the CSS
+    easings of those names (`cubic-bezier(0.42, 0, 1, 1)`, `cubic-bezier(0, 0, 0.58, 1)`,
+    `cubic-bezier(0.42, 0, 0.58, 1)`); the cube root then goes from one level to the next as that easing goes, over the
+    file's seconds as they play forward (a reversed clip hears each curve backwards). Without one the stretch is linear;
+    a last point's curve says nothing.
   - `alt`, `title`, `lang`, `dir`, `data-*` and `aria-*` are kept and say nothing to the film.
 - Times (`at`, the fragment's) are seconds to the millisecond: a host rounds them to three decimals as it reads them,
   and an editor writes no more (no frame shows a finer difference). Each is rounded alone, so clips on a track that
   overlap by a millisecond or less touch.
-- A page clip: the host calls the page's `frame` with the clip's local time `in + (t − at)`, holding the page's
-  last frame when the clip runs past the page's `duration`.
+- A page clip: the host calls the page's `frame` with the clip's local time `in + (t − at) × speed`, holding the
+  page's last frame when the clip runs past the page's `duration`.
 - Anything else is an error: a host reads film.html strictly, so a misspelled attribute or a stray element is
   reported, at its line, not ignored. The reference reading is `plugins/film/lib/film-doc.mjs`.
 - The film's sound is its sound clips and the sound of its video clips, each unless its volume is 0 or its track is
@@ -190,7 +197,8 @@ not move it. The host mixes and encodes the sound; it never records it from the 
 
 A film can be a clip of another: `<iframe src="parts/intro/film.html">`, a film.html in a folder of its own, its
 `src` relative to it. Its picture is a page's; its sound is heard in the film that holds it, each of its sounds where
-the clip plays that part of it, at its volume times the clip's, the clip's fades on the ones at its edges.
+the clip plays that part of it, at its volume times the clip's, the clip's fades on the ones at its edges, at its
+speed times the clip's.
 
 Timing that follows sound (beats, onsets, word timings) is data, not API: precompute it into files the page reads
 during `ready`. Hosts MAY provide tools that write such files.
@@ -239,7 +247,7 @@ window.film = {
 The frame rate is not the page's: a film is timed in seconds, and the rate is chosen when it is rendered.
 
 `how` is `{ sample, samples, preview }`. A host that averages several pictures into one frame (motion blur:
-`openfilm render --blur`) asks for each of them, `sample` 0 to `samples − 1`, each at its own moment of the frame's
+`openfilm film render --blur`) asks for each of them, `sample` 0 to `samples − 1`, each at its own moment of the frame's
 shutter; otherwise it asks for sample 0 of 1. `preview` is true when the picture is for a quick look (an editor's
 preview, a thumbnail, a check) rather than the film's own: a page may then draw it more cheaply (fewer samples, a
 coarser step), the same picture only rougher. A page called with `t` alone (by a host that does not say, or by its own

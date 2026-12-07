@@ -1,13 +1,16 @@
-/* A post's comments (library/PostComments), as Reddit's threads: the conversation's pill and box, Sort by, then each
+/* A post's comments (library/PostComments), as Reddit's threads under X's head: Sort by, X's reply row and box, then each
    comment a grid (its picture and who over its thread line and its words), its answers under its words, each joined to
    the line by a curve; the line goes on past an answer only while another follows. Pictures 28 (answers 24), a gap of
    8, words 14/21, actions 12 on pills 30 high. In the window's own shades. */
 
-.section { margin-top: 24px; scroll-margin-top: 24px; }
+.section { margin-top: 4px; scroll-margin-top: 64px; }
 
-/* ---- the conversation: a pill until pressed, then the box */
-.join { display: flex; align-items: center; width: 100%; height: 42px; padding: 0 18px; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); color: var(--text-faint); font-size: 14px; text-align: left; transition: box-shadow .15s ease, color .15s ease; }
-.join:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 34%, transparent); color: var(--text-muted); }
+/* ---- X's reply row (the person's picture, "Post your reply", Reply) until pressed, then the box */
+.join { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--border); color: var(--text-faint); text-align: left; }
+.joinNobody { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg-field); }
+.joinWords { flex: 1; min-width: 0; font-size: 17px; transition: color .15s ease; }
+.join:hover .joinWords { color: var(--text-muted); }
+.joinGo { flex: none; display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; opacity: .5; }
 .box { display: flex; flex-direction: column; margin-top: 8px; padding: 10px 14px 8px; border-radius: 20px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); transition: box-shadow .15s ease; }
 .section > .box { margin-top: 0; }
 .box:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
@@ -23,11 +26,17 @@
 .error { margin: 8px 0 0; color: var(--warn); font-size: 13px; }
 
 /* ---- Sort by, and how many */
-.bar { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.bar { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .sort { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin-left: -10px; padding: 0 10px; border-radius: 999px; color: var(--text-faint); font-size: 12.5px; }
 .sort b { color: var(--text); font-weight: 650; }
 .sort:hover { background: var(--bg-hover); }
 .count { margin-left: auto; color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* its comments put in the reader's language (some are in another): a quiet pill; translated, said so with the way back */
+.translateAll { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-muted); font-size: 12px; font-weight: 600; }
+button.translateAll:hover { background: var(--bg-hover); color: var(--text); }
+span.translateAll { padding: 0; background: none; color: var(--accent); }
+.translateAll button { margin-left: 4px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+.translateAll button:hover { color: var(--text); }
 
 .threads { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; }
 /* comments still being read: a picture and two lines a row, breathing as the post's words do while they load */

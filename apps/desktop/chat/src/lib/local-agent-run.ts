@@ -913,8 +913,8 @@ export async function runLocalAgentTurn({
     onOptions?.(live.info.configOptions);
     if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
 
-    /* where it is and how to work (the project, the `openfilm` manual, Studio already open) it was told when the
-       session started (apps/desktop src/agents.mjs INSTRUCTIONS): the message goes as the person wrote it */
+    /* where it is and how to work, the skills given and what changed since, the app tells it with the message (apps/desktop
+       src/agent-context.mjs): the message goes as the person wrote it */
     onDispatch?.();
     const r = await bridge.prompt(key, text, meta, images?.length ? images : undefined);
     /* The answer to the prompt can overtake its last updates (the closing words of its reply): stop
@@ -957,7 +957,7 @@ export async function steerLocalAgentTurn(fromTurnId: string, next: LocalAgentTu
   const key = [...turnByKey].find(([, t]) => t.turnId === fromTurnId)?.[0];
   if (!bridge?.steer || !key) return false;
   turns.set(next.turnId, next);
-  const r = await bridge.steer(key, text, images?.length ? images : undefined).catch(() => null);
+  const r = await bridge.steer(key, text, images?.length ? images : undefined, next.turnId).catch(() => null);
   const from = turnByKey.get(key);
   if (!r?.ok || !from || from.turnId !== fromTurnId) return false;
   await drain(from, 150, 1000);

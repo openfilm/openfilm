@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "gamma",
+  "description": "Decks and pages with Gamma: the agent makes a pitch deck or a one-pager to go with your film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/gamma",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 30,
+      "icon": "plug",
+      "title": {
+        "en": "Gamma",
+        "zh-CN": "Gamma",
+        "ja": "Gamma",
+        "ko": "Gamma",
+        "es": "Gamma"
+      },
+      "summary": {
+        "en": "Decks and pages with Gamma: the agent makes a pitch deck or a one-pager to go with your film.",
+        "zh-CN": "用 Gamma 做演示和页面：智能体为你的片子做提案演示稿或一页说明。",
+        "ja": "Gamma でスライドとページ：映像に添える提案スライドや 1 枚資料を作ります。",
+        "ko": "Gamma로 발표 자료와 페이지: 영상에 곁들일 제안 자료나 한 장 문서를 만듭니다.",
+        "es": "Presentaciones y páginas con Gamma: el agente hace una presentación o una hoja resumen para tu película."
+      },
+      "details": {
+        "en": "When to use it: a pitch, a talk or a one-pager should go with your video.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a Gamma deck that pitches this film in eight slides\". The agent asks you before it changes anything in Gamma.",
+        "zh-CN": "什么时候用：片子要配一份提案、演讲稿或一页说明。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Gamma 做一份 8 页的演示稿来提案这部片子」。智能体改动 Gamma 里的东西前会先问你。",
+        "ja": "使うとき：映像に提案・講演・1 枚資料を添えたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を提案する 8 枚の Gamma スライドを作って」。Gamma の中を変える前には確認されます。",
+        "ko": "언제: 영상에 제안서, 발표 자료, 한 장 문서가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 제안하는 8장짜리 Gamma 발표 자료를 만들어 줘\". Gamma의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo necesita una propuesta, una charla o una hoja resumen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una presentación de Gamma de ocho diapositivas que venda esta película». El agente te pregunta antes de cambiar algo en Gamma."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用 Gamma 做一份 8 页的演示稿来提案这部片子",
+            "does": "从片子写出提纲，让 Gamma 做成演示稿，把链接给你。"
+          },
+          {
+            "say": "把这部片子的脚本做成给客户的一页 Gamma 文档",
+            "does": "把脚本交给 Gamma 做成一页文档，把链接给你。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a Gamma deck that pitches this film in eight slides",
+            "does": "Writes the outline from the film, has Gamma make the deck and gives you its link."
+          },
+          {
+            "say": "Turn this film's script into a one-page Gamma doc for the client",
+            "does": "Sends the script to Gamma as a one-page doc and gives you its link."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像を提案する 8 枚の Gamma スライドを作って",
+            "does": "映像から構成を書き、Gamma にスライドを作らせてリンクを渡します。"
+          },
+          {
+            "say": "この映像の台本をクライアント向けの 1 ページの Gamma 資料にして",
+            "does": "台本を Gamma に送り 1 ページの資料にしてリンクを渡します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 제안하는 8장짜리 Gamma 발표 자료를 만들어 줘",
+            "does": "영상에서 개요를 쓰고 Gamma로 자료를 만들어 링크를 줍니다."
+          },
+          {
+            "say": "이 영상의 대본을 고객용 한 장 Gamma 문서로 만들어 줘",
+            "does": "대본을 Gamma에 보내 한 장 문서로 만들고 링크를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz una presentación de Gamma de ocho diapositivas que venda esta película",
+            "does": "Escribe el esquema a partir de la película, Gamma hace la presentación y te da el enlace."
+          },
+          {
+            "say": "Convierte el guion de esta película en un documento de una página de Gamma para el cliente",
+            "does": "Envía el guion a Gamma como documento de una página y te da el enlace."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "演示稿",
+              "text": "从片子做提案和演讲稿。"
+            },
+            {
+              "icon": "pen",
+              "title": "一页说明",
+              "text": "需求和总结做成页面。"
+            },
+            {
+              "icon": "share",
+              "title": "给你链接",
+              "text": "做好直接拿链接分享。"
+            },
+            {
+              "icon": "palette",
+              "title": "主题",
+              "text": "用你在 Gamma 里的主题。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Decks",
+              "text": "Pitch and talk decks from your film."
+            },
+            {
+              "icon": "pen",
+              "title": "One-pagers",
+              "text": "Briefs and summaries as pages."
+            },
+            {
+              "icon": "share",
+              "title": "Links back",
+              "text": "Gives you the link to share."
+            },
+            {
+              "icon": "palette",
+              "title": "Themes",
+              "text": "In the look of your Gamma theme."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "スライド",
+              "text": "映像から提案・講演スライドを。"
+            },
+            {
+              "icon": "pen",
+              "title": "1 枚資料",
+              "text": "要件やまとめをページに。"
+            },
+            {
+              "icon": "share",
+              "title": "リンクで返す",
+              "text": "そのまま共有できるリンク。"
+            },
+            {
+              "icon": "palette",
+              "title": "テーマ",
+              "text": "Gamma のテーマのまま。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "발표 자료",
+              "text": "영상으로 제안·발표 자료를."
+            },
+            {
+              "icon": "pen",
+              "title": "한 장 문서",
+              "text": "요청과 요약을 페이지로."
+            },
+            {
+              "icon": "share",
+              "title": "링크로",
+              "text": "바로 공유할 링크를 줍니다."
+            },
+            {
+              "icon": "palette",
+              "title": "테마",
+              "text": "Gamma 테마 그대로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Presentaciones",
+              "text": "Propuestas y charlas a partir de tu película."
+            },
+            {
+              "icon": "pen",
+              "title": "Hojas resumen",
+              "text": "Encargos y resúmenes como páginas."
+            },
+            {
+              "icon": "share",
+              "title": "Enlace de vuelta",
+              "text": "Te da el enlace para compartir."
+            },
+            {
+              "icon": "palette",
+              "title": "Temas",
+              "text": "Con el tema de tu Gamma."
+            }
+          ]
+        }
+      },
+      "about": "makes decks, documents and pages in the person's Gamma account (Gamma's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who pitches or presents their videos",
+        "zh-CN": "要拿视频去提案或演讲的人",
+        "ja": "映像を提案や発表に使う人",
+        "ko": "영상으로 제안하거나 발표하는 사람",
+        "es": "Quien presenta o vende sus vídeos"
+      },
+      "on": false
+    }
+  }
+}

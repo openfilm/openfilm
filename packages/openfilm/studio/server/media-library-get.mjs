@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * `openfilm get my-media`: the person's own media for an agent (media-library.mjs): what they kept in Saved to use in
+ * `openfilm media get my-media`: the person's own media for an agent (media-library.mjs): what they kept in Saved to use in
  * every film, and the footage, pictures and sound in the folders of this computer they added. An agent looks there
  * before OpenFilm's library and before making anything: what the person shot or already paid for is the film's first
  * material. Free, offline, and answered here from the index, with no Studio running.
@@ -18,7 +18,7 @@ import { listProjects } from './projects.mjs';
 
 export const MY_MEDIA = 'my-media';
 
-/** The verb as `openfilm get` lists it, with OpenFilm's own library's. */
+/** The verb as `openfilm media get` lists it, with OpenFilm's own library's. */
 export const myMediaVerb = () => ({
   verb: MY_MEDIA,
   help: 'Free and offline: the person\'s own media (Mine), what they keep to use in every film and the footage, pictures and sound they linked into it from this computer. Look here first, before OpenFilm\'s library and before making anything. '
@@ -33,14 +33,14 @@ export const myMediaVerb = () => ({
 const size = (/** @type {number} */ bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 
 /**
- * `openfilm get my-media [--prompt <words>] [--kind video|image|audio] [--limit n]`, or
- * `--take <id>` with the project folder the command was run in. `code` as `openfilm get` has it: 0 done, 1 it did not
+ * `openfilm media get my-media [--prompt <words>] [--kind video|image|audio] [--limit n]`, or
+ * `--take <id>` with the project folder the command was run in. `code` as `openfilm media get` has it: 0 done, 1 it did not
  * run, 2 a wrong command.
  * @param {Record<string, string | true | (string | true)[]>} flags @param {string | null} folder the project around the current folder
  * @returns {Promise<{ code: number, lines: string[] }>}
  */
 export async function myMediaGet(flags, folder) {
-  const wrong = (/** @type {string} */ text) => ({ code: 2, lines: [`openfilm get ${MY_MEDIA}: ${text}`] });
+  const wrong = (/** @type {string} */ text) => ({ code: 2, lines: [`openfilm media get ${MY_MEDIA}: ${text}`] });
   const spec = myMediaVerb().options;
   const { n, ...given } = flags;
   if (n !== undefined && given.limit === undefined) given.limit = n;
@@ -53,7 +53,7 @@ export async function myMediaGet(flags, folder) {
     if (!folder) return wrong('run it in the project\'s folder: the file is brought into that project');
     const fp = /^[0-9a-f]{32}$/.test(take) ? `f1-${take}` : take;
     const path = await takeByFingerprint(fp, folder).catch(() => null);
-    if (!path) return { code: 1, lines: [`openfilm get ${MY_MEDIA}: no file ${take} in the person's media library now. Search again: it may have been removed, or be on a disk that is not connected.`] };
+    if (!path) return { code: 1, lines: [`openfilm media get ${MY_MEDIA}: no file ${take} in the person's media library now. Search again: it may have been removed, or be on a disk that is not connected.`] };
     return { code: 0, lines: [`In the project as ${path}: use it by that path.`] };
   }
 
@@ -65,7 +65,7 @@ export async function myMediaGet(flags, folder) {
   const what = kind ?? '';
   if (!files.length) {
     return { code: 0, lines: [`Nothing in the person's media library${q ? ` for “${q}”` : ''}${what ? ` (${what})` : ''}. `
-      + 'It finds a file by its name, folders and prompt, not by what is in the picture: try other words, or fewer. Then OpenFilm\'s library (`openfilm get`), or make it.'] };
+      + 'It finds a file by its name, folders and prompt, not by what is in the picture: try other words, or fewer. Then OpenFilm\'s library (`openfilm media get`), or make it.'] };
   }
   /* which projects have each, and the prompt of what a service made: what tells a file from its neighbours */
   const projects = (await listProjects()).filter((p) => !p.missing);
@@ -84,6 +84,6 @@ export async function myMediaGet(flags, folder) {
     if (asked.get(fp)) lines.push(`    made with the prompt: ${JSON.stringify(/** @type {string} */ (asked.get(fp)).slice(0, 300))}`);
     lines.push(`    ${usedIn.length ? `used in: ${usedIn.join(', ')}` : 'not used in any project yet'}`);
   }
-  lines.push('', `Bring one into the film: \`openfilm get ${MY_MEDIA} --take <id>\` (it says its path in the project; then look at it before you use it).`);
+  lines.push('', `Bring one into the film: \`openfilm media get ${MY_MEDIA} --take <id>\` (it says its path in the project; then look at it before you use it).`);
   return { code: 0, lines };
 }

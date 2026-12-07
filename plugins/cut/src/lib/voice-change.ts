@@ -1,6 +1,6 @@
 /**
  * A clip's voice changed (换音色, as CapCut calls it): the sound the clip plays spoken in another voice, its words,
- * pace, pauses and feeling kept (`openfilm get sts`, speech to speech), then put in the clip's place. The new sound
+ * pace, pauses and feeling kept (`openfilm media get sts`, speech to speech), then put in the clip's place. The new sound
  * is as long as the part of its file the clip plays, to the sample, so nothing on the timeline moves and its words
  * stay where they were: a sound clip plays the new file from its start; a video's own sound is taken off it onto a
  * sound track, linked to it, as Detach audio takes it off, and that sound is the new file. One edit, one step to undo;

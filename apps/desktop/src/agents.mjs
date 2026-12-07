@@ -22,14 +22,15 @@
  * or its maker's app where they share it (Codex, DeepSeek Harness).
  *
  * The agent works the way it would in a terminal: in the project's folder, with the `openfilm` command on its PATH
- * (this app's copy, so its Studio is the one in the window) and a few lines saying where it is and naming that command
- * by its whole path (agentInstructions).
+ * (this app's copy, so its Studio is the one in the window). What it is told of OpenFilm is the same for every agent,
+ * the app's own as any other (agent-context.mjs): OpenFilm's guidance in its most lasting place (agentGuidance), and
+ * with its messages the project, the skills given, the connectors signed in, and later what changed.
  *
  * Reads no Electron module, so `node --test` can use it.
  */
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { arch, homedir, release, tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, win32 } from 'node:path';
@@ -40,7 +41,8 @@ import { PATH_SEP, childEnvironment, lastPathSource, loginShellEnvironment, logi
 import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
-import { mergeConfig, sessionSkills } from './agent-skills.mjs';
+import { mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
+import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, projectInstructions, replyLanguageNote, toldStore } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
 import { outOfBalance } from './pi-config.mjs';
@@ -60,8 +62,9 @@ const require = createRequire(import.meta.url);
  * (`/logout`): Switch account opens that session in Terminal, where the person signs out and in to another account.
  * `authenticate`: the ACP auth method that takes up the program's own sign-in.
  * `approve`: it asks permission for what the app lets every agent do (see the chat's AGENT_FORCED_PREFS), so the app
- * answers yes itself. The others are told the app's INSTRUCTIONS in the first message of a session (`systemPrompt`:
- * how Claude Code and Codex are told them instead).
+ * answers yes itself. `systemPrompt`: OpenFilm's guidance goes in its system prompt (Claude Code's, appended) or
+ * developer instructions (Codex's), not its first message as for the others (agent-context.mjs). `patch`: the app's layer over the program's own configuration for
+ * a session in the chat, given in a file (agentPatch).
  */
 export const AGENTS = Object.freeze({
   claude: {
@@ -105,7 +108,13 @@ export const AGENTS = Object.freeze({
      workspace-write, refuses every write outside the project without asking ("file access denied under workspace-write
      mode"), and `openfilm` writes Studio's home, the library and caches, so the agent fought its sandbox turn after
      turn (people, 2026-12-02) */
+  /* `patch`: OpenFilm's layer over its ACP profile, given with `--patch` (agentPatch). Its `workflow` tool goes: the
+     model writes a script there that starts subagents, up to 1000 a run, and in a film one on DeepSeek-V4.1 Flash
+     started one for each caption or clip, each adding its own, until the run's cap stopped it ("this run reached its
+     total agent cap (1000)", a person, 2026-12-04). A project is one film every agent writes into; delegating to a
+     subagent (`subagent`, `subagent_fork`) stays */
   deepseek: { label: AGENT_DEFINITIONS.deepseek.name, args: ['--profile', 'acp'], login: null, approve: true,
+    patch: [{ id: 'tool-workflow', disabled: true }],
     defaults: { DSH_PERMISSION_MODE: 'danger-full-access' },
     toolKinds: {
       bash: 'execute', pwsh: 'execute',
@@ -151,25 +160,26 @@ export function withToolKind(update, toolKinds) {
   return kind ? { ...update, kind } : update;
 }
 
-/**
- * A connector's tool call as the chat names it: Claude Code's `mcp__notion__search`, Codex's `mcp.notion.search` (and
- * the like) as "Notion · search", by the connectors the session was given (`connectors`: their names and titles).
- */
-export function withConnectorTitle(update, connectors) {
-  if (!connectors?.length || (update?.sessionUpdate !== 'tool_call' && update?.sessionUpdate !== 'tool_call_update') || typeof update.title !== 'string') return update;
-  for (const c of connectors) {
-    const hit = new RegExp(`^(?:mcp__${c.name}__|mcp\\.${c.name}\\.|${c.name}[.:/])(.+)$`).exec(update.title)
-      ?? (update.title.startsWith(`${c.name}_`) ? [null, update.title.slice(c.name.length + 1)] : null);
-    if (hit) return { ...update, title: `${c.title ?? c.name} · ${hit[1]}` };
-  }
-  return update;
-}
-
 export const isAgentId = (id) => typeof id === 'string' && Object.hasOwn(AGENTS, id);
 
 /** The variables an agent is started with (`defaults`) that the person's shell does not set itself. */
 export function agentDefaults(id, shell = {}) {
   return Object.fromEntries(Object.entries(AGENTS[id]?.defaults ?? {}).filter(([key]) => !Object.hasOwn(shell, key)));
+}
+
+/**
+ * An agent's layer of OpenFilm's (its spec's `patch`) as the file its program reads as it starts (DeepSeek Harness's
+ * `--patch`, a list of its loader's entries): beside the app's `openfilm` (`binDir`'s folder), else in the temporary
+ * folder. JSON, which YAML reads as it is; written whole under another name and moved onto it, so a session starting
+ * meanwhile reads the one before or this one, never half of one (one held open on Windows is left: it is the app's too).
+ * @param {string} agent @param {unknown[]} patch @param {string | undefined} binDir @returns {string}
+ */
+export function agentPatch(agent, patch, binDir) {
+  const file = join(binDir ? dirname(binDir) : tmpdir(), `${agent}-openfilm.yml`);
+  const next = `${file}.${process.pid}-${randomUUID().slice(0, 8)}`;
+  writeFileSync(next, `# OpenFilm's layer for ${AGENTS[agent]?.label ?? agent} in its chat (written by the app; changes are lost)\n${JSON.stringify(patch, null, 2)}\n`);
+  try { renameSync(next, file); } catch (e) { rmSync(next, { force: true }); if (!existsSync(file)) throw e; }
+  return file;
 }
 
 /** The app's own agent: Pi (pi-agent.mjs), on the person's own key (agent-roster.mjs). */
@@ -194,25 +204,6 @@ export function keyFileRules(homes, platform = process.platform) {
 }
 
 /**
- * What an agent of someone else's is told, on top of its own instructions: to run `openfilm`, which prints OpenFilm's
- * system prompt (openfilm/src/system-prompt.mjs) and the skills of the plugins on. Nothing of how any work is done, nor
- * how Studio is pointed at: the system prompt and those skills say it. `command`: the app's `openfilm` by its whole
- * path (openfilmCommand), for an agent whose shell may find another `openfilm` first (PATH_KEPT says which do not);
- * null: the one on the PATH, which is the app's.
- */
-export function agentInstructions(command = null) {
-  const which = command
-    ? `That path is this app's own \`openfilm\`: run every OpenFilm command by it, also where a skill says \`openfilm\`,
-as your shell may find another one first.`
-    : 'The `openfilm` on your PATH is this app\'s own.';
-  return `You are working inside OpenFilm, a desktop app where a person and agents work in one folder, with Studio open
-beside this chat on the project in your working directory. Before you do anything, run \`${command ?? 'openfilm'}\` with no arguments and follow
-what it prints: how to work here, and the skills that say how each kind of work is done. ${which}`;
-}
-
-export const INSTRUCTIONS = agentInstructions();
-
-/**
  * The agents whose every command runs with the app's `openfilm` first on its PATH, so they are told it by its name:
  * the app's own (Pi runs commands with the session's PATH), Claude Code (its shell reads the person's profile again,
  * then CLAUDE_ENV_FILE, which puts the app's first: claudeEnvFile) and Codex (its config keeps the session's PATH:
@@ -222,14 +213,14 @@ export const PATH_KEPT = Object.freeze(['openfilm', 'byok', 'claude', 'codex']);
 
 /**
  * The app's own agent's whole system prompt, in place of Pi's (a coding assistant's, with Pi's own docs): OpenFilm's
- * system prompt as an agent in the app has it (openfilm/src/system-prompt.mjs: where it is, how it talks with the
- * person and points back at Studio; not INSTRUCTIONS, which tell another agent to go and read it). How each kind of
- * work is done is OpenFilm's skills' (openfilm/skills ownSkills), which Pi lists after it and the agent reads when a
- * task needs one; `buildsOn` says which build on which (openfilm/skills buildsOnLine) and which plugins are off
- * (pluginsOffLine), as `openfilm` says it to other agents.
+ * guidance (agent-context.mjs agentGuidance, as every agent here has it: where it is, how it talks with the person and
+ * points back at Studio, how skills are read), and nothing else: the same text for every person, project and
+ * conversation, and the same all through one, so a model's cache of it is never lost. What changes, the skills given
+ * (agent-skills.mjs skillCatalogueFor), the project's folder and its own instructions, is told in the conversation, as
+ * it is to any agent.
  */
-export function ownAgentPrompt(buildsOn = '') {
-  return `${systemPrompt('app').trim()}${buildsOn ? `\n\n${buildsOn}` : ''}\n`;
+export function ownAgentPrompt() {
+  return systemPrompt('app');
 }
 
 /**
@@ -1393,21 +1384,31 @@ export class AgentSession {
     const path = [this.opts.binDir, shell.PATH, this.opts.fallbackDir].filter(Boolean).join(PATH_SEP);
     /* the app's `openfilm` as this agent types it (PATH_KEPT): its name, or its whole path; the CLI prints it so too */
     const run = this.opts.binDir && !PATH_KEPT.includes(this.opts.agent) ? openfilmCommand(this.opts.binDir) : null;
-    const instructions = agentInstructions(run);
-    /* the app's own agent: what Pi runs with (its whole system prompt is ours), and the web search of `openfilm get`
+    this.run = run;
+    this.lib = await catalogueLib();
+    /* OpenFilm's guidance, the same for every agent: in its system prompt where it has one we can add to (Pi's, Claude
+       Code's, Codex's developer instructions), else with the first message (agent-context.mjs) */
+    const guidance = harness ? ownAgentPrompt() : agentGuidance(run, this.lib.asRun);
+    /* the app's own agent: what Pi runs with (its whole system prompt is ours), and the web search of `openfilm media get`
        (OPENFILM_GET_WEB lists it). Its models' keys (`harness.env`) are not in its environment, which every command it
        runs inherits and other programs of this user can read (`ps`): they go over a pipe of their own (KEYS_FD) */
     const own = !harness ? {} : { OPENFILM_GET_WEB: '1' };
-    /* its skills and MCP servers: its maker's, OpenFilm's skills, and the person's own only those let in (agent-skills.mjs) */
+    /* its skills and MCP servers: its maker's, and of the person's own only those let in (agent-skills.mjs); its
+       connectors' and the browser's doors */
     const skills = this.opts.skills
       ? await sessionSkills(this.opts.agent, { cwd: this.opts.cwd, env: shell, ...this.opts.skills }).catch(() => null) : null;
-    if (harness) own.OPENFILM_PI = JSON.stringify({ agentDir: harness.home, models: harness.models, model: harness.model, systemPrompt: ownAgentPrompt(skills?.buildsOn ?? ''), skills: skills?.piSkills ?? null });
+    if (harness) own.OPENFILM_PI = JSON.stringify({ agentDir: harness.home, models: harness.models, model: harness.model, systemPrompt: guidance });
+    /* the connectors in its environment, as its conversation is told them (prompt): fixed for the session, as its
+       environment is; one signed in or out starts the session again (local-agents-ipc.mjs refreshSkills) */
+    this.connectors = skills?.connectors ?? [];
     /* Developer mode: the agent's own logging switch, so the turn log has what its model got; none when the person
        set its telemetry themselves (agent-logs.mjs) */
     this.logging = this.opts.logDir && cli && !this.spec.adapter
       ? await logSwitches(this.opts.agent, { base: this.opts.logDir, shell, cwd: this.opts.cwd }).catch(() => null) : null;
     /* an agent that speaks ACP itself: its own program, started as the registry starts it */
-    const native = cli && !this.spec.adapter ? starting(cli.path, [...this.spec.args, ...(this.logging?.args ?? []), ...(skills?.args ?? [])]) : null;
+    const patch = cli && !this.spec.adapter && this.spec.patch ? agentPatch(this.opts.agent, this.spec.patch, this.opts.binDir) : null;
+    const native = cli && !this.spec.adapter
+      ? starting(cli.path, [...this.spec.args, ...(patch ? ['--patch', patch] : []), ...(this.logging?.args ?? []), ...(skills?.args ?? [])]) : null;
     /* what a failure names: the agent's program and its own words, as the person would run it (not our logging or skills) */
     this.command = native ? [cli.path, ...this.spec.args] : null;
     /* OPENFILM_AGENT stays as the chat set it (`app:<conversation>`: where the CLI says the agent is, and whom Studio
@@ -1425,10 +1426,10 @@ export class AgentSession {
     if (this.spec.adapter === AGENTS.codex.adapter) {
       this.ownLogs = shell.CODEX_HOME || join(homedir(), '.codex');
       const theirs = codexDeveloperInstructions(codexConfigText(shell));
-      env.CODEX_CONFIG = JSON.stringify(mergeConfig(codexSessionConfig(instructions, { theirs, path }), skills?.codexConfig ?? {}));
+      env.CODEX_CONFIG = JSON.stringify(mergeConfig(codexSessionConfig(guidance, { theirs, path }), skills?.codexConfig ?? {}));
     }
-    /* the others have no place for it: the session's first message carries it */
-    this.instructions = harness || this.spec.systemPrompt ? null : instructions;
+    /* the others have no place for it: the message that tells the whole context carries it (prompt) */
+    this.guidance = harness || this.spec.systemPrompt ? null : guidance;
 
     const script = harness ? onDisk(fileURLToPath(new URL('./pi-agent.mjs', import.meta.url))) : native ? null : adapterScript(this.spec.adapter);
     this.child = native
@@ -1455,12 +1456,17 @@ export class AgentSession {
         return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
       })
       .onNotification(acp.methods.client.session.update, (ctx) => {
-        const update = withConnectorTitle(withToolKind(ctx.params.update, this.spec.toolKinds), this.connectors);
+        const update = withToolKind(ctx.params.update, this.spec.toolKinds);
         if (SPOKE.has(update?.sessionUpdate)) this.spoke = true;
         this.heard = Date.now();
         const phase = agentPhase(update);
         if (phase) this.phase = phase;
         if (this.replaying) return;
+        /* its conversation compacted: what it was told of OpenFilm may be gone from what its model has (prompt) */
+        if (compactedBy(update)) { this.compacted = true; this.keepTold(null); }
+        /* the protocol's own word for it, which the chat does not show (Pi's: Claude Code's and Codex's come as a tool
+           call and a notice, shown as they are) */
+        if (update?.sessionUpdate === 'compaction_update') return;
         /* Codex's adapter sends the model service's refusal as the reply's words: kept to fail the turn with */
         const codex = this.spec.adapter === AGENTS.codex.adapter;
         const refused = codex ? codexServiceError(update) : null;
@@ -1484,9 +1490,10 @@ export class AgentSession {
 
     const params = {
       cwd: this.opts.cwd,
-      mcpServers: acpServers((this.connectors = skills?.connectors ?? []), init.agentCapabilities?.mcpCapabilities),
-      ...(skills?.additionalDirectories ? { additionalDirectories: skills.additionalDirectories } : {}),
-      ...(claude ? { _meta: { systemPrompt: { append: instructions }, claudeCode: { options: {
+      /* none: the connectors and the browser are commands (`openfilm <connector> <tool>`, `openfilm browser …`), their
+         doors in the session's environment (agent-skills.mjs sessionSkills), so no request carries their tools */
+      mcpServers: [],
+      ...(claude ? { _meta: { systemPrompt: { append: guidance }, claudeCode: { options: {
         ...skills?.claude,
         ...(this.opts.forget ? { persistSession: false } : {}),
         settings: { ...skills?.claude?.settings, permissions: { deny: keyFileRules([this.opts.env?.OPENFILM_HOME, this.opts.env?.OPENFILM_SHARED_HOME, join(homedir(), '.openfilm')]) } },
@@ -1516,7 +1523,12 @@ export class AgentSession {
     this.deletable = Boolean(caps.sessionCapabilities?.delete);
     /* an agent on the protocol's older model and mode lists: the same choices, as config options */
     this.legacy = !session.configOptions && Boolean(session.models || session.modes);
-    if (resumed) this.instructions = null;
+    /* what it was told of OpenFilm, kept by its session (agent-context.mjs toldStore): a conversation taken up again is
+       told only what changed since; a new one, or one whose record is gone, all of it. A session to forget keeps none */
+    this.told = this.opts.skills?.dataDir && !this.opts.forget ? toldStore(join(this.opts.skills.dataDir, 'agent-context')) : null;
+    this.wasTold = resumed ? this.told?.read(this.opts.agent, session.sessionId) ?? null : null;
+    /* without its record, one taken up again had the guidance with its first message all the same */
+    this.guided = resumed && (Boolean(this.wasTold) || !this.opts.skills);
     this.info = {
       sessionId: session.sessionId,
       resumed,
@@ -1543,11 +1555,29 @@ export class AgentSession {
       fromShell: this.spec.fromShell ? Object.keys(shell).sort() : 'all',
       initialize: { request: { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES, clientInfo: CLIENT_INFO }, response: init },
       session: { method: !resumed ? 'session/new' : caps.sessionCapabilities?.resume ? 'session/resume' : 'session/load', params: { ...params, ...(resumed ? { sessionId: resume } : {}) } },
-      firstMessage: this.instructions,
       log: this.logging?.log ?? null,
       skills: skills?.log ?? null,
     };
     return this.info;
+  }
+
+  /**
+   * What the agent is to know of OpenFilm now (agent-context.mjs): the project's folder, the skills given (asked again
+   * for each message), the connectors in its environment, and for the app's own agent, which reads no file of the
+   * project by itself, the project's own instructions.
+   */
+  async contextNow() {
+    const { skills } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
+    return { cwd: this.opts.cwd, skills, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [] };
+  }
+
+  /** What the agent has been told, kept for the session (null: nothing it can be counted on to have). */
+  keepTold(told) {
+    if (JSON.stringify(told) === JSON.stringify(this.wasTold)) return;
+    this.wasTold = told;
+    if (!this.told || !this.sessionId) return;
+    if (told) this.told.write(this.opts.agent, this.sessionId, told);
+    else this.told.forget(this.opts.agent, this.sessionId);
   }
 
   /**
@@ -1557,16 +1587,30 @@ export class AgentSession {
   async prompt(blocks, { turnId, recover = false } = {}) {
     if (!this.sessionId) throw new Error('The session has not started.');
     if (recover && !turnId) throw new Error('The task to continue was not specified.');
+    /* what it is told of OpenFilm with this message, the same for every agent (agent-context.mjs): all of it the first
+       time, after a compaction, or when what it was told is not known; else what changed since, or nothing. Never
+       with the app's own agent's task taken up again, which carries no message (pi-agent.mjs resumeTurn): the next
+       message tells it */
+    const withMessage = !(recover && this.opts.harness);
+    const said = this.opts.skills && withMessage
+      ? await this.contextNow().then((now) => contextFor(this.wasTold, now, this.lib), () => null) : null;
+    /* and an agent with no place of its own for the guidance has it with the whole context */
+    const guide = this.guidance && withMessage && (said ? said.whole : !this.guided) ? guidanceText(this.guidance) : '';
+    const text = [guide, said?.text && this.run ? this.lib.asRun(said.text, this.run) : said?.text ?? ''].filter(Boolean).join('\n\n');
+    const told = text ? [{ type: 'text', text }] : [];
     const meta = this.opts.harness && turnId ? { _meta: { openfilm: { turnId, cwd: this.opts.cwd, ...(recover ? { recover } : {}) } } } : {};
-    const told = this.instructions && !(recover && this.opts.harness) ? [{ type: 'text', text: this.instructions }] : [];
     // ACP can reopen a conversation but has no operation to resume an interrupted prompt.
     if (recover && !this.opts.harness) told.push({ type: 'text', text: [
       '<studio_note>Continue the interrupted task in this conversation.',
       'Use the original request and the saved tail of your partial reply below. Inspect any work already done before making changes.',
       'Continue from the unfinished part and avoid repeating completed work or text. If nothing was started, begin the original request.</studio_note>',
     ].join(' ') });
-    const prompt = [...told, ...blocks];
-    this.instructions = null;
+    /* the language to answer in, said in it after the person's words (agent-context.mjs replyLanguageNote): with every
+       message of theirs that the agent is told OpenFilm's context with */
+    const language = this.opts.skills && withMessage ? replyLanguageNote(blocks) : '';
+    const prompt = [...told, ...blocks, ...(language ? [{ type: 'text', text: language }] : [])];
+    if (guide) this.guided = true;
+    this.compacted = false;
     /* the message exactly as the agent gets it, for the turn log */
     this.opts.onSend?.({ prompt, ...meta });
     this.refused = null;
@@ -1601,6 +1645,8 @@ export class AgentSession {
         throw await this.explain(said);
       });
     const r = await Promise.race([asking, gaveUp]).finally(() => clearInterval(watch));
+    /* it has what it was told now, unless it compacted its conversation meanwhile: then all again with the next */
+    this.keepTold(this.compacted ? null : said?.told ?? this.wasTold);
     if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs);
     if (this.refused) throw codexRefusal(this.refused, this.cli?.path);
     /* a turn the agent gave up on with its reason beside it, not in its reply (CodeBuddy: a network error): said as
@@ -1716,16 +1762,3 @@ export function closeEverySession() {
 /* and as the process ends without quitting the usual way: none outlives it */
 process.once('exit', closeEverySession);
 
-/**
- * The connectors' MCP servers (agent-skills.mjs sessionSkills), as ACP's session/new takes them: a program for every
- * agent; a remote one only for an agent that says it takes them (`mcpCapabilities.http`), else left out (the session
- * goes on without it).
- * @param {({ name: string } & ({ type: 'http', url: string, headers?: Record<string, string> } | { type: 'stdio', command: string, args?: string[], env?: Record<string, string> }))[]} servers
- * @param {{ http?: boolean } | undefined} caps
- */
-export function acpServers(servers, caps) {
-  const pairs = (/** @type {Record<string, string> | undefined} */ o) => Object.entries(o ?? {}).map(([name, value]) => ({ name, value }));
-  return servers.flatMap((s) => (s.type === 'http'
-    ? (caps?.http ? [{ type: 'http', name: s.name, url: s.url, headers: pairs(s.headers) }] : [])
-    : [{ name: s.name, command: s.command, args: s.args ?? [], env: pairs(s.env) }]));
-}

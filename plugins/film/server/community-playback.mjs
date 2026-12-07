@@ -9,6 +9,11 @@
  *
  * Made once per render: kept in Studio's folder of the project (never shared as one of its files) under the render's
  * SHA-256, and used again for the next share of the same render while every size in it is whole.
+ *
+ * A render made with the film's caption tracks out of its picture (Publish's) is played with them beside it, as the
+ * video sites carry subtitles (playbackCaptions): each track's file as it is, named in a master playlist of its own as
+ * HLS subtitles, which any player of HLS shows and the Community's player draws as the film does, on until it is
+ * turned off (River, 2026-12-06: make them soft subtitles).
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -28,6 +33,11 @@ const FRAME = { width: 160, height: 90, columns: 10 };
 const MAX_FRAMES = 120;
 /** Where in a project it is kept: Studio's own folder, by the render's SHA-256. */
 export const PLAYBACK_DIR = '.openfilm/community/playback';
+/** Where its captions are put for a share: beside it, by the render's SHA-256, written again each share. */
+export const PLAYBACK_CAPTIONS_DIR = '.openfilm/community/captions';
+/** The master playlist that names the captions as well, and the folder they are in. */
+const CAPTIONED_MASTER = 'captioned.m3u8';
+const SUBS = 'subs';
 
 /** @typedef {{ path: string, abs: string, bytes: number }} PlaybackFile */
 /** @typedef {{ dir: string, files: PlaybackFile[], master: string, preview: string, frames: { path: string, step: number, width: number, height: number, columns: number, count: number } }} Playback */
@@ -116,21 +126,61 @@ export async function playbackWhole(dir, master = 'master.m3u8') {
   return true;
 }
 
+/** @type {Map<string, { promise: Promise<Playback>, progress: number, hear: Set<(p: number) => void> }>} each playback being made, by its folder */
+const making = new Map();
+
 /**
  * The playback of a project's render, made now or found made: `sha256` is the render's (what it is kept under).
- * `onProgress` hears how far it is, 0 to 1.
+ * `onProgress` hears how far it is, 0 to 1. One already being made for that render (begun as Publish opened, or by
+ * another share) is waited for, not begun again.
  * @param {string} root @param {string} render @param {string} sha256 @param {{ onProgress?: (p: number) => void, signal?: AbortSignal }} [o]
  * @returns {Promise<Playback>}
  */
 export async function filmPlayback(root, render, sha256, { onProgress = () => {} } = {}) {
   const dir = join(root, ...PLAYBACK_DIR.split('/'), sha256.slice(0, 32));
-  const madeFile = join(dir, 'made.json');
-  /* made before for this render: used again while whole (one cut by an older OpenFilm on Windows lacks its init pieces) */
-  const before = await readFile(madeFile, 'utf8').then((t) => /** @type {Omit<Playback, 'dir' | 'files'>} */ (JSON.parse(t)), () => null);
-  if (before) {
-    const files = await filesIn(dir).catch(() => []);
-    if (files.some((f) => f.path === before.master) && files.some((f) => f.path === before.preview) && await playbackWhole(dir, before.master)) { onProgress(1); return { ...before, dir, files }; }
+  let run = making.get(dir);
+  if (!run) {
+    /** @type {{ promise: Promise<Playback>, progress: number, hear: Set<(p: number) => void> }} */
+    const begun = { promise: Promise.resolve(/** @type {Playback} */ (/** @type {unknown} */ (null))), progress: 0, hear: new Set() };
+    begun.promise = makePlayback(dir, render, (p) => { begun.progress = p; for (const hear of begun.hear) hear(p); }).finally(() => making.delete(dir));
+    making.set(dir, begun);
+    run = begun;
   }
+  onProgress(run.progress);
+  run.hear.add(onProgress);
+  try { return await run.promise; } finally { run.hear.delete(onProgress); }
+}
+
+/** Whether the playback of this render is being made now, and how far (0 to 1); null when it is not. @param {string} root @param {string} sha256 */
+export function playbackMaking(root, sha256) {
+  return making.get(join(root, ...PLAYBACK_DIR.split('/'), sha256.slice(0, 32)))?.progress ?? null;
+}
+
+/**
+ * The playback made before in `dir`, while whole (one cut by an older OpenFilm on Windows lacks its init pieces); null
+ * when there is none to use. @param {string} dir @returns {Promise<Playback | null>}
+ */
+async function keptPlayback(dir) {
+  const before = await readFile(join(dir, 'made.json'), 'utf8').then((t) => /** @type {Omit<Playback, 'dir' | 'files'>} */ (JSON.parse(t)), () => null);
+  if (!before) return null;
+  const files = await filesIn(dir).catch(() => []);
+  return files.some((f) => f.path === before.master) && files.some((f) => f.path === before.preview) && await playbackWhole(dir, before.master) ? { ...before, dir, files } : null;
+}
+
+/** Whether the playback of this render was made before and can be used as it is. @param {string} root @param {string} sha256 */
+export async function playbackMade(root, sha256) {
+  return Boolean(await keptPlayback(join(root, ...PLAYBACK_DIR.split('/'), sha256.slice(0, 32))));
+}
+
+/**
+ * The playback made in `dir`, or found made there. @param {string} dir @param {string} render @param {(p: number) => void} onProgress
+ * @returns {Promise<Playback>}
+ */
+async function makePlayback(dir, render, onProgress) {
+  const madeFile = join(dir, 'made.json');
+  /* made before for this render: used again */
+  const kept = await keptPlayback(dir);
+  if (kept) { onProgress(1); return kept; }
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   render = resolve(render);
@@ -182,4 +232,40 @@ export async function filmPlayback(root, render, sha256, { onProgress = () => {}
   await writeFile(madeFile, `${JSON.stringify(made, null, 2)}\n`);
   onProgress(1);
   return { ...made, dir, files };
+}
+
+/** A value of a playlist's attribute: one line, no quotes. @param {string} text */
+const attr = (text) => text.replace(/[\u0000-\u001f"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+/** A language as HLS takes it (BCP 47), or null. @param {unknown} lang */
+const hlsLanguage = (lang) => (typeof lang === 'string' && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/.test(lang) ? lang : null);
+
+/**
+ * A film's caption tracks beside its playback, for a player to draw over the picture (a render made without them): in
+ * `dir` (emptied first), each track's file as it is (`subs/<n>.vtt`), a playlist of it alone (`subs/<n>.m3u8`, the
+ * whole film long), and a master playlist that is the playback's own with them named as HLS subtitles, the first on
+ * by default (`captioned.m3u8`): its paths those the playback's files are shared under. The tracks in the film's order
+ * (its first track is drawn on top). Answers that master and the files written (with the playback's, what is shared).
+ * @param {string} dir @param {Playback} playback @param {{ abs: string, srclang?: string, label?: string }[]} tracks @param {number} seconds the film's length
+ * @returns {Promise<{ master: string, files: PlaybackFile[] }>}
+ */
+export async function playbackCaptions(dir, playback, tracks, seconds) {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(join(dir, SUBS), { recursive: true });
+  const long = Math.max(1, seconds);
+  const named = [];
+  for (const [i, track] of tracks.entries()) {
+    await writeFile(join(dir, SUBS, `${i}.vtt`), await readFile(track.abs));
+    await writeFile(join(dir, SUBS, `${i}.m3u8`), ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${Math.ceil(long)}`, '#EXT-X-MEDIA-SEQUENCE:0',
+      '#EXT-X-PLAYLIST-TYPE:VOD', `#EXTINF:${long.toFixed(3)},`, `${i}.vtt`, '#EXT-X-ENDLIST', ''].join('\n'));
+    const lang = hlsLanguage(track.srclang);
+    const name = attr(track.label || lang || `Captions ${i + 1}`) || `Captions ${i + 1}`;
+    named.push(`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="cc",NAME="${name}",${lang ? `LANGUAGE="${lang}",` : ''}DEFAULT=${i === 0 ? 'YES' : 'NO'},AUTOSELECT=YES,URI="${SUBS}/${i}.m3u8"`);
+  }
+  /* the playback's master with them: named before its first size, each size told where they are */
+  const lines = (await readFile(join(playback.dir, playback.master), 'utf8')).split(/\r?\n/);
+  const first = lines.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:'));
+  if (first < 0) throw new Error('The film could not be cut for streaming.');
+  const sized = lines.map((line) => (line.startsWith('#EXT-X-STREAM-INF:') && !/(?:^|,)SUBTITLES=/.test(line.slice(18)) ? `${line},SUBTITLES="cc"` : line));
+  await writeFile(join(dir, CAPTIONED_MASTER), [...sized.slice(0, first), ...named, ...sized.slice(first)].join('\n'));
+  return { master: CAPTIONED_MASTER, files: await filesIn(dir) };
 }

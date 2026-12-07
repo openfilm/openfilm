@@ -44,11 +44,11 @@ function SourceDialog({
       role="dialog"
       aria-modal
       aria-label={label}
-      className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4"
       onMouseDown={(event) => { if (closeOnOutside && event.target === event.currentTarget) onClose(); }}
     >
       <div
-        className="flex max-h-[calc(100vh-48px)] w-full flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]"
+        className="flex max-h-[calc(100vh-48px)] w-full flex-col overflow-hidden rounded-2xl border border-[var(--dialog-line)] bg-[var(--dialog-bg)] shadow-[var(--dialog-shadow)]"
         style={{ maxWidth: width, animation: 'openfilm-pop 0.16s ease-out both' }}
       >
         {children}

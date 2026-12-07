@@ -5,7 +5,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { LOOK_VARS, TEXT_DEFAULTS } from './text-look.ts';
+import { LOOK_VARS, MOTION_VARS, TEXT_DEFAULTS } from './text-look.ts';
 import { cueRule } from './caption-edits.ts';
 import { readVtt } from '../../lib/captions.mjs';
 import { lastLine, spacedRest } from '../../lib/text-scan.mjs';
@@ -93,4 +93,22 @@ export function lookVars(css: string): Record<string, string> {
 /** What a look sets on a caption: each of a look's variables, a caption's own default where it says none (its size not). */
 export function captionLookSet(vars: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(LOOK_VARS.map((k) => [k, vars[k] ?? CAPTION_DEFAULTS[k] ?? TEXT_DEFAULTS[k]!]));
+}
+
+/** The motion variables: in, loop and out, each its kind and its time. */
+const MOTION_KEYS: readonly string[] = Object.values(MOTION_VARS).flat();
+
+/**
+ * What a caption's preset keeps of its look: the look (captionLookSet), and each of its motions it has (in, loop, out,
+ * each with its time), so the preset brings them back; a motion it has none of is not kept.
+ */
+export function captionPresetOf(vars: Readonly<Record<string, string>>): Record<string, string> {
+  const motion = Object.values(MOTION_VARS).flatMap(([kind, time]) => (vars[kind] && vars[kind] !== 'none'
+    ? [[kind, vars[kind]!], [time, vars[time] ?? CAPTION_DEFAULTS[time] ?? TEXT_DEFAULTS[time]!]] : []));
+  return { ...captionLookSet(vars), ...Object.fromEntries(motion) };
+}
+
+/** What a preset sets on a caption: its look, and its motions when it kept some (else the caption's own stay). */
+export function captionPresetSet(vars: Readonly<Record<string, string>>): Record<string, string> {
+  return { ...captionLookSet(vars), ...Object.fromEntries(MOTION_KEYS.flatMap((k) => (vars[k] != null ? [[k, vars[k]!]] : []))) };
 }

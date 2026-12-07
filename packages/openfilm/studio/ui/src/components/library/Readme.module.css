@@ -1,0 +1,5 @@
+/* A work's README on its page (library/Readme): drawn as GitHub draws one (library/GithubMarkdown), its languages over it. */
+
+.languages { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.languages button { height: 26px; padding: 0 10px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); font-size: 12.5px; }
+.languages button[aria-pressed='true'] { background: var(--text); color: var(--bg-app); font-weight: 600; }

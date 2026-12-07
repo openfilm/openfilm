@@ -35,7 +35,7 @@ test('an undone chat turn refreshes the canvas and clears steps that could bring
     await page.locator('[data-work-mode="cut"]').click();
     const note = (text) => page.locator('.react-flow__node').filter({ hasText: text });
     await note('Before the turn').waitFor({ state: 'visible' });
-    const applied = await post('/api/plugins/canvas/agent', { folder: project.path, ops: [{ op: 'set', id: 'note', text: 'After the turn' }] });
+    const applied = await post(`/api/plugins/canvas/agent?project=${encodeURIComponent(project.path)}`, { folder: project.path, ops: [{ op: 'set', id: 'note', text: 'After the turn' }] });
     assert.equal(applied.ok, true);
     await page.waitForTimeout(500);
     await note('After the turn').waitFor({ state: 'visible' });

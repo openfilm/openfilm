@@ -106,7 +106,7 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
     </div>
   );
   return createPortal(
-    <div className="fixed inset-0 z-[10050] grid place-items-center bg-black/50 p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[10050] grid place-items-center bg-[var(--dialog-shade)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {/* Esc pressed in the window is its own, before Studio's keys under it (a picked clip let go, a toast) */}
       <div ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': label })}
         onKeyDown={escape} className={`${LARGE_DIALOG} outline-none`}>

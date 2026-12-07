@@ -3,7 +3,9 @@
 /* the scrollbar's room kept whether or not the page is long enough to scroll: what is shown never moves sideways
    (a tab with fewer works, a page that loads) */
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.column { width: 100%; max-width: 1240px; margin: 0 auto; padding: 4px 32px 72px; container: community / inline-size; }
+/* the page filled, as Figma's Community fills its window (River, 2026-12-06: the first page filled too, no wide margins at its sides):
+   32 round it, the shelves' cards growing with it, up to 2260 wide and beyond it in the middle, as Bilibili's home */
+.column { width: 100%; max-width: 2260px; margin-inline: auto; padding: 4px 32px 72px; container: community / inline-size; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Each directory opens from its heading. */
@@ -39,8 +41,53 @@
 .gridTutorialsWide .coverRings { width: 140px; height: 140px; }
 .gridFilms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 20px 16px; }
 .gridRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px 36px; }
-.shelf:has(> .gridRows) > header { margin-bottom: 6px; }
+.shelf:has(> .gridRows, > .shelfRow > .gridRows) > header { margin-bottom: 6px; }
 .gridCreators { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr)); gap: 14px; }
+/* the featured posts, each one card (ArticlesPage ArticleTile) */
+.gridPosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+/* a shelf of the first page in one row that scrolls sideways (CommunityShelf ShelfRow): as many across as its grid shows,
+   the rest past its edge; room kept round the cards so a focus ring or a lifted card is not cut off */
+.shelfRow { position: relative; }
+.shelfScroll {
+  --across: 4; --gap-x: 16px;
+  grid-template-columns: none; grid-auto-flow: column; column-gap: var(--gap-x);
+  grid-auto-columns: calc((100% - (var(--across) - 1) * var(--gap-x)) / var(--across));
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none;
+  margin: -6px -6px; padding: 6px 6px; scroll-padding-inline: 6px;
+}
+.shelfScroll::-webkit-scrollbar { display: none; }
+.shelfScroll > * { scroll-snap-align: start; min-width: 0; }
+.shelfScroll.gridTutorialsRow { --gap-x: 14px; }
+.shelfScroll.gridCreators { --across: 6; --gap-x: 14px; }
+/* the featured posts, as X's article cards, are wider than a film's: three across */
+.shelfScroll.gridPosts { --across: 3; }
+/* plugins and skills: two rows, two across (River, 2026-12-05: 水平两排), the arrows only past four */
+.shelfScroll.gridRows { --across: 2; --gap-x: 36px; grid-template-rows: repeat(2, auto); }
+@container community (max-width: 1000px) { .shelfScroll { --across: 3; } .shelfScroll.gridPosts { --across: 2; } .shelfScroll.gridCreators { --across: 4; } }
+@container community (max-width: 760px) { .shelfScroll { --across: 2; } .shelfScroll.gridCreators { --across: 3; } .shelfScroll.gridRows { --across: 1; } }
+/* a wider window shows more across up to a point, then larger cards, as the video sites do (B站's home: 4 across at
+   1280, 5 from 1600 and never more, its content at most 2260 wide): a film's card about 270–380 wide and at most five
+   across, a post's at most four, a maker's at most eight (River, 2026-12-06: as many as the width takes, then: full
+   screen, too many cards across is too much to take in) */
+@container community (min-width: 1250px) { .shelfScroll.gridPosts { --across: 4; } }
+@container community (min-width: 1400px) { .shelfScroll { --across: 5; } .shelfScroll.gridCreators { --across: 7; } }
+@container community (min-width: 1650px) { .shelfScroll.gridCreators { --across: 8; } }
+.shelfArrow {
+  position: absolute; top: var(--arrow-at, 50%); z-index: 3; display: grid; place-items: center; width: 36px; height: 36px;
+  transform: translateY(-50%); border-radius: 50%; background: var(--bg-raised, var(--bg-panel)); color: var(--text);
+  box-shadow: 0 0 0 1px var(--border), 0 4px 14px rgb(0 0 0 / .35); opacity: 0; transition: opacity .15s ease;
+}
+.shelfArrowLeft { left: -18px; }
+.shelfArrowRight { right: -18px; }
+.shelfRow:hover .shelfArrow, .shelfArrow:focus-visible { opacity: 1; }
+.shelfArrow:hover { background: var(--bg-hover); }
+@media (hover: none) { .shelfArrow { opacity: 1; } }
+/* the first page's places while what orders it is read: shown only after a moment */
+.shelfWaiting { animation: waitingShown 0s linear .3s both; }
+@keyframes waitingShown { from { visibility: hidden; } to { visibility: visible; } }
+.waitingTitle { display: block; width: 96px; height: 18px; margin-bottom: 16px; border-radius: 6px; background: var(--bg-field); }
+.waitingCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.waitingCard { aspect-ratio: 16 / 9; border-radius: 12px; background: var(--bg-field); }
 
 .searchColumn { padding-block-start: 26px; }
 .searchColumn > [data-community-page-head] { padding: 0 0 18px; }
@@ -90,6 +137,8 @@
 .heroCopy { grid-area: 1 / 1; visibility: hidden; }
 .heroCopy[data-shown] { visibility: visible; animation: hero-appear .32s ease-out both; }
 .heroArt { animation: hero-appear .32s ease-out both; }
+/* drawn again (back on the home): as it was left, no fade until the slide turns */
+.hero[data-still] .heroCopy[data-shown], .hero[data-still] .heroArt { animation: none; }
 .heroText h1 { margin: 0; color: #fff; font-size: clamp(18px, 2.3cqw, 24px); font-weight: 620; line-height: 1.35; letter-spacing: -.015em; text-wrap: pretty; }
 .heroText p { margin: 7px 0 0; color: rgb(255 255 255 / .75); font-size: 13px; line-height: 1.55; text-wrap: pretty; }
 .heroSteps { display: flex; align-items: center; gap: 8px; }
@@ -319,8 +368,8 @@
 /* followers and following open who they are */
 
 /* who follows a maker, whom they follow: over their page */
-.peopleBack { position: fixed; inset: 0; z-index: 10050; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
-.people { display: flex; flex-direction: column; width: 440px; max-width: 100%; max-height: min(640px, 80vh); overflow: hidden; border: 1px solid var(--overlay-line); border-radius: 16px; background: var(--bg-overlay); box-shadow: var(--shadow-lg); }
+.peopleBack { position: fixed; inset: 0; z-index: 10050; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); }
+.people { display: flex; flex-direction: column; width: 440px; max-width: 100%; max-height: min(640px, 80vh); overflow: hidden; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
 .peopleHead { padding: 18px 20px 0; border-bottom: 1px solid var(--frame-line); }
 .peopleHead h2 { margin: 0 0 10px; overflow: hidden; color: var(--text); font-size: 16px; font-weight: 650; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .peopleTabs { display: flex; }
@@ -411,8 +460,8 @@
 .stat { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .stat[data-on] { color: #ff5c76; }
 .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 32px; }
-/* a maker's articles: one a row, words at the left and the cover at the right (library/ArticlesPage ArticleRow) */
-.articleRows { display: flex; flex-direction: column; max-width: 860px; }
+/* a maker's posts in All: the home's post cards (library/ArticlesPage ArticleTile), three across */
+.creatorPosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
 .rcard { display: flex; align-items: flex-start; gap: 16px; min-width: 0; margin: 0 -12px; padding: 12px; border-radius: 12px; color: inherit; text-align: start; transition: background .15s ease; }
 .rcard:hover { background: var(--bg-hover); }
 .rcard:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

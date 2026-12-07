@@ -2,8 +2,9 @@
 // @ts-check
 /**
  * `node scripts/service-plugins.mjs [--write]`: OpenFilm's own services' plugins, `plugins/<id>/plugin.json`, each
- * declaring what its code says (`plugins/<id>/<id>.mjs`): what it makes and with which models, how its key is used and
- * its own pages (packages/openfilm/src/service-manifest.mjs). What people read of it is the manifest's own: its name and
+ * declaring what its code says (`plugins/<id>/<id>.mjs`, which its server.mjs gives the plugin host as its `service`):
+ * what it makes and with which models (and what each makes), how its key is used, its own pages, and what else Studio
+ * needs of it before its code runs (packages/openfilm/src/service-manifest.mjs). What people read of it is the manifest's own: its name and
  * what it is in each language, its website, the service it is shown with and whether it comes with OpenFilm (first
  * taken from Studio's words, then kept and written there).
  *
@@ -51,7 +52,13 @@ async function studioWords() {
  */
 export function declaredOf(p) {
   const models = Object.fromEntries(Object.entries(p.models ?? {}).map(([verb, list]) => [verb,
-    (/** @type {any[]} */ (list ?? [])).map((m) => ({ id: m.id, name: m.name, ...(m.dialogue ? { dialogue: true } : {}) }))]));
+    (/** @type {any[]} */ (list ?? [])).map((m) => {
+      /* what it makes where its files can be linked (OpenFilm's service runs it): its code's modelSpec, where that differs */
+      const linked = p.modelSpec?.(verb, m.id);
+      return { id: m.id, name: m.name, ...(m.spec ? { spec: structuredClone(m.spec) } : {}),
+        ...(linked && !isDeepStrictEqual(linked, m.spec) ? { linkedSpec: structuredClone(linked) } : {}),
+        ...(m.dialogue ? { dialogue: true } : {}), ...(m.clones === 'also' || m.clones === 'only' ? { clones: m.clones } : {}) };
+    })]));
   const { hosts = [], ...rest } = p.key ?? {};
   return {
     name: p.name,
@@ -60,6 +67,12 @@ export function declaredOf(p) {
     key: { env: p.env, hosts: [...hosts], ...rest },
     ...(p.keyless ? { keyless: true } : {}),
     links: { keys: p.keysUrl, billing: p.billingUrl, ...(p.pricingUrl ? { pricing: p.pricingUrl } : {}) },
+    /* what Studio needs of it before its code runs (src/service-manifest.mjs), its code then run in the plugin host */
+    ...(p.speechFormat ? { speechFormat: p.speechFormat } : {}),
+    ...(p.clones ? { clones: true } : {}),
+    ...(typeof p.checkAccount === 'function' ? { checksAccount: true } : {}),
+    ...(Array.isArray(p.libraryVoices) && p.libraryVoices.length ? { libraryVoices: structuredClone(p.libraryVoices) } : {}),
+    ...(Array.isArray(p.samples) && p.samples.length ? { samples: [...p.samples] } : {}),
   };
 }
 

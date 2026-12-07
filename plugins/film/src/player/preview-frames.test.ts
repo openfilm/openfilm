@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, heldNext, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
+import { HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, failsQuietly, heldNext, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
 
 test('a load behind the picture: the frame shown stays until the new one has drawn, and only then goes', () => {
   const first = [{ key: 1, ready: true }];
@@ -96,4 +96,16 @@ test('a load serves a viewer it is as sharp as or sharper than, up to twice; a l
   assert.ok(!scaleServes(0.75, 1), 'a larger viewer: loaded again, sharper');
   assert.ok(!scaleServes(undefined, 1), 'not known');
   assert.ok(!scaleServes(null, 1) && !scaleServes(1, null), 'the switch turned on or off');
+});
+
+test('a load behind the picture that fails goes without a word when it was of the version shown, and is said when it was of a change', () => {
+  const shown = { key: 1, ready: true, rev: 'a' };
+  /* the film loaded again for a larger viewer: nothing changed, the picture shown is that version */
+  assert.equal(failsQuietly([shown, { key: 2, ready: false, rev: 'a' }], 2), true);
+  /* an agent's change: it is not in the picture, and that is said */
+  assert.equal(failsQuietly([shown, { key: 2, ready: false, rev: 'b' }], 2), false);
+  /* the frame shown failing, a frame with no version (a page on its own), or nothing shown yet: as before */
+  assert.equal(failsQuietly([shown], 1), false);
+  assert.equal(failsQuietly([{ key: 1, ready: true }, { key: 2, ready: false }], 2), false);
+  assert.equal(failsQuietly([{ key: 2, ready: false, rev: 'a' }], 2), false);
 });

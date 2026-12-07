@@ -631,6 +631,33 @@ test('with the magnet a delete on the main track closes up; with linkage the pic
   ]);
 });
 
+test('a cross dissolve\'s head over a clip deleted goes back into its shot, which stays whole; the gap closes up to it', () => {
+  /* two dissolves as Studio makes them (transitions.ts planTransition): b and c each cut where their dissolve begins,
+     the head on the track above over the shot before, linked to its rest (bench, 2026-12-07: deleting b took c's head
+     with it as a rider, and c lost its first half second and its dissolve) */
+  const m = model(
+    [['b', 5, 5.5, { link: 'b' }], ['c', 9.5, 10, { link: 'c' }]],
+    [['a', 0, 5.5], ['b-2', 5.5, 10, { inMs: 500, link: 'b' }], ['c-2', 10, 15, { inMs: 500, link: 'c' }], ['d', 15, 18]],
+    { role: 'audio', clips: [['bed', 0, 18]] },
+  );
+  /* b deleted, as the timeline picks it (its head and rest): c whole after a, from its first frame, and d after it */
+  const plan = planRemove(m, linkedIds(m, ['b-2']), { ripple: false, ...ON });
+  assert.deepEqual(after(m, plan).filter((t) => t.length), [
+    [['a', 0, 5.5], ['c-2', 5.5, 11], ['d', 11, 14]],
+    [['bed', 0, 18]],
+  ]);
+  assert.deepEqual(timeOf(m, plan, 'c-2'), [0, 5.5]);
+  /* a deleted: b, whose head came in over it, whole at the start; c's dissolve, over b's end, stays */
+  assert.deepEqual(after(m, planRemove(m, ['a'], { ripple: false, ...ON })), [
+    [['c', 4.5, 5]],
+    [['b-2', 0, 5], ['c-2', 5, 10], ['d', 10, 13]],
+    [['bed', 0, 18]],
+  ]);
+  /* a head not linked to the shot after it is a rider as before: it goes with the clip it is over */
+  const loose = model([['t', 9.5, 10]], [['a', 0, 5.5], ['b', 5.5, 10], ['c', 10, 15]]);
+  assert.deepEqual(after(loose, planRemove(loose, ['b'], { ripple: false, ...ON })).filter((t) => t.length), [[['a', 0, 5.5], ['c', 5.5, 10.5]]]);
+});
+
 test('a caption track below footage never becomes the magnetic main track, locked or unlocked', () => {
   const m = model(
     { role: 'video', clips: [['shot', 1, 5]] },
@@ -675,6 +702,56 @@ test('a clip past the end of the main track rides on nothing: deleting the last 
   /* the bug behind removing the main track on 10-18: a leftover fragment on V1 dragged what came after it along */
   const m = model({ role: 'mg', clips: [['late', 3, 5]] }, { role: 'video', clips: [['frag', 0, 1]] });
   assert.deepEqual(after(m, planRemove(m, ['frag'], { ripple: false, ...ON })), [[['late', 3, 5]]]);
+  /* one starting where it ends stays too once nothing is left on it */
+  const butted = model({ role: 'mg', clips: [['late', 1, 3]] }, { role: 'video', clips: [['frag', 0, 1]] });
+  assert.deepEqual(after(butted, planRemove(butted, ['frag'], { ripple: false, ...ON })), [[['late', 1, 3]]]);
+});
+
+test('an end card starting where the main track ends keeps to its end: no black before it, none of the film under it', () => {
+  /* as an agent made it (bench, 2026-12-07): a title before the first shot, 「完」 after the last, music under all;
+     the person deleted the middle shot and the end card stayed, five seconds of black before it */
+  const m = model(
+    { role: 'mg', clips: [['intro', 0, 3], ['ending', 20.2, 22.2]] },
+    { role: 'video', clips: [['s1', 3, 9], ['s2', 9, 14.6], ['s3', 14.6, 20.2]] },
+    { role: 'audio', clips: [['bed', 0, 22.2]] },
+  );
+  assert.deepEqual(after(m, planRemove(m, ['s2'], { ripple: false, ...ON })), [
+    [['intro', 0, 3], ['ending', 14.6, 16.6]],
+    [['s1', 3, 9], ['s3', 9, 14.6]],
+    [['bed', 0, 22.2]],
+  ]);
+  /* the last shot deleted: after the one before it */
+  assert.deepEqual(after(m, planRemove(m, ['s3'], { ripple: false, ...ON }))[0], [['intro', 0, 3], ['ending', 14.6, 16.6]]);
+  /* a shot made longer: still after the last one, not over it */
+  assert.deepEqual(after(m, planRippleTrim(m, ['s1'], 'end', 1000, ON))[0], [['intro', 0, 3], ['ending', 21.2, 23.2]]);
+  /* without linkage it stays where it is */
+  assert.deepEqual(after(m, planRemove(m, ['s2'], { ripple: false, magnet: true, linkage: false }))[0], [['intro', 0, 3], ['ending', 20.2, 22.2]]);
+});
+
+test('linked clips off the main track ride as one, as the longest of them does: a title is never torn in two', () => {
+  /* 「完」 dissolving in over the last shot, as an agent made it (bench, 2026-12-07): its head over the shot and its
+     rest after it, linked; deleting the middle shot moved the head with the last shot and left the rest */
+  const m = model(
+    { role: 'mg', clips: [['end', 19, 19.5, { link: 'end' }], ['end-2', 19.5, 22, { link: 'end', inMs: 500 }]] },
+    { role: 'video', clips: [['s1', 3, 8.5], ['s2', 8.5, 14], ['s3', 14, 19.5]] },
+  );
+  assert.deepEqual(after(m, planRemove(m, ['s2'], { ripple: false, ...ON })), [
+    [['end', 13.5, 14], ['end-2', 14, 16.5]],
+    [['s1', 3, 8.5], ['s3', 8.5, 14]],
+  ]);
+  /* the last shot deleted: the card keeps to the end, its head over the shot now last */
+  assert.deepEqual(after(m, planRemove(m, ['s3'], { ripple: false, ...ON })), [
+    [['end', 13.5, 14], ['end-2', 14, 16.5]],
+    [['s1', 3, 8.5], ['s2', 8.5, 14]],
+  ]);
+  /* a lower third in two halves across a cut goes with the shot its longer half is over, both halves */
+  const lower = model(
+    { role: 'mg', clips: [['lt', 5, 8.5, { link: 'lt' }], ['lt-2', 8.5, 9, { link: 'lt', inMs: 3500 }]] },
+    { role: 'video', clips: [['s1', 3, 8.5], ['s2', 8.5, 14], ['s3', 14, 19.5]] },
+  );
+  assert.deepEqual(after(lower, planRemove(lower, ['s1'], { ripple: false, ...ON })).filter((t) => t.length), [[['s2', 3, 8.5], ['s3', 8.5, 14]]]);
+  /* the shot after it deleted: both halves stay with the first */
+  assert.deepEqual(after(lower, planRemove(lower, ['s2'], { ripple: false, ...ON }))[0], [['lt', 5, 8.5], ['lt-2', 8.5, 9]]);
 });
 
 test('with the magnet a move along the main track reorders it; what rides on its clips goes with them', () => {

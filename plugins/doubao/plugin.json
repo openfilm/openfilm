@@ -90,6 +90,67 @@
           "billing": "https://console.volcengine.com/finance/overview/",
           "pricing": "https://docs.volcengine.com/docs/doubao-voice/billing-instructions"
         },
+        "speechFormat": "mp3",
+        "libraryVoices": [
+          {
+            "provider": "doubao",
+            "id": "zh_male_liufei_v2_saturn_bigtts+zh_male_xiaolei_v2_saturn_bigtts",
+            "name": "刘飞 & 潇磊",
+            "description": "Podcast voices · two men talking",
+            "gender": null,
+            "age": null,
+            "language": "zh",
+            "accent": null,
+            "tags": [],
+            "sample": "pairs/liufei-xiaolei.mp3",
+            "featured": true,
+            "uses": null,
+            "pair": true,
+            "members": [
+              {
+                "id": "zh_male_liufei_v2_saturn_bigtts",
+                "name": "刘飞",
+                "gender": "m"
+              },
+              {
+                "id": "zh_male_xiaolei_v2_saturn_bigtts",
+                "name": "潇磊",
+                "gender": "m"
+              }
+            ]
+          },
+          {
+            "provider": "doubao",
+            "id": "zh_female_mizaitongxue_v2_saturn_bigtts+zh_male_dayixiansheng_v2_saturn_bigtts",
+            "name": "咪仔 & 大意先生",
+            "description": "Podcast voices · a woman and a man",
+            "gender": null,
+            "age": null,
+            "language": "zh",
+            "accent": null,
+            "tags": [],
+            "sample": "pairs/mizai-dayi.mp3",
+            "featured": true,
+            "uses": null,
+            "pair": true,
+            "members": [
+              {
+                "id": "zh_female_mizaitongxue_v2_saturn_bigtts",
+                "name": "咪仔",
+                "gender": "f"
+              },
+              {
+                "id": "zh_male_dayixiansheng_v2_saturn_bigtts",
+                "name": "大意先生",
+                "gender": "m"
+              }
+            ]
+          }
+        ],
+        "samples": [
+          "https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_hz_ihsph/ljhwZthlaukjlkulzlp/portal/bigtts/",
+          "https://sf-bpcms.bytepluscdn.com/obj/byteplus-public-aiso/cloud-universal-doc/"
+        ],
         "site": "volcengine.com",
         "group": "volcengine"
       }

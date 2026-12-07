@@ -32,7 +32,9 @@ export type ExportRequest = { range?: [number, number]; ranges?: [number, number
   /* for an editing program: an XML and media folder; `media: 'link'` points at the sources where they are instead of cloning them */
   | { kind: 'nle'; format?: 'xml' | 'fcpxml' | 'otio' | 'jianying' | 'capcut'; fps: number; audio: 'clips' | 'stems'; media?: 'copy' | 'link';
       /* how the pages, rendered with their alpha, are written */
-      alpha?: NleAlpha }
+      alpha?: NleAlpha;
+      /* several of the project's timelines (the ids they are opened as), all in one project, each a sequence of it */
+      timelines?: string[] }
   /* the project itself: its work, and the parts of its .openfilm asked; a zip of its folder, or the folder */
   | { kind: 'project'; parts: ProjectPart[]; as: 'zip' | 'folder' }
 );

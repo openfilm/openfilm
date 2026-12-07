@@ -225,6 +225,7 @@ export function importIntoSaved(files: File[], into: string, onProgress: ImportP
 /** Media of this computer picked in the system's dialog (a folder by the app's own, where there is one): its paths. */
 export async function pickFromComputer(title: string, folder: boolean): Promise<string[] | 'no-dialog'> {
   if (folder && studioHost?.folders?.pick) { const path = await studioHost.folders.pick({ title }); return path ? [path] : []; }
+  if (!folder && studioHost?.folders?.pickFiles) return studioHost.folders.pickFiles({ title });
   const res = await send('POST', folder ? '/api/pick-folder' : '/api/pick-files', { title });
   if (res.status === 501) return 'no-dialog';
   const answer = await res.json().catch(() => ({})) as { path?: unknown; paths?: unknown };

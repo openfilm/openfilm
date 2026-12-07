@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "monday",
+  "description": "Production boards in monday.com: the agent reads your items and updates them as videos move along.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/monday",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 32,
+      "icon": "plug",
+      "title": {
+        "en": "monday.com",
+        "zh-CN": "monday.com",
+        "ja": "monday.com",
+        "ko": "monday.com",
+        "es": "monday.com"
+      },
+      "summary": {
+        "en": "Production boards in monday.com: the agent reads your items and updates them as videos move along.",
+        "zh-CN": "用 monday.com 上的制作看板：智能体读你的条目，片子做到哪一步就更新到哪一步。",
+        "ja": "monday.com の制作ボード：アイテムを読み、映像の進み具合に合わせて更新します。",
+        "ko": "monday.com의 제작 보드: 아이템을 읽고 영상 진행에 맞춰 업데이트합니다.",
+        "es": "Tableros de producción en monday.com: el agente lee tus elementos y los actualiza según avanzan los vídeos."
+      },
+      "details": {
+        "en": "When to use it: your video production is tracked on a monday.com board.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the videos on my monday.com board that are \"Ready to edit\"\". The agent asks you before it changes anything in monday.com.",
+        "zh-CN": "什么时候用：视频制作进度记在 monday.com 的看板上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我 monday.com 看板上「待剪辑」的视频都做出来」。智能体改动 monday.com 里的东西前会先问你。",
+        "ja": "使うとき：映像制作を monday.com のボードで管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「monday.com のボードで「編集待ち」の映像を作って」。monday.com の中を変える前には確認されます。",
+        "ko": "언제: 영상 제작을 monday.com 보드에서 관리할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 monday.com 보드에서 「편집 대기」인 영상을 만들어 줘\". monday.com의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: sigues la producción de vídeo en un tablero de monday.com.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz los vídeos de mi tablero de monday.com que están «Listos para editar»». El agente te pregunta antes de cambiar algo en monday.com."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我 monday.com 看板上「待剪辑」的视频都做出来",
+            "does": "读每个条目的需求和文件，各做一个初剪。"
+          },
+          {
+            "say": "把 monday.com 上的「产品预告」挪到审片，留个说明",
+            "does": "改那个条目的状态，并留一条说明写清改了什么。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make the videos on my monday.com board that are \"Ready to edit\"",
+            "does": "Reads each item's brief and files and makes a first cut of each."
+          },
+          {
+            "say": "Move \"Product teaser\" to Review on monday.com and leave a note",
+            "does": "Changes that item's status and adds an update saying what changed."
+          }
+        ],
+        "ja": [
+          {
+            "say": "monday.com のボードで「編集待ち」の映像を作って",
+            "does": "各アイテムの要件とファイルを読み、それぞれ初稿を作ります。"
+          },
+          {
+            "say": "monday.com の「製品ティザー」をレビューに移してメモを残して",
+            "does": "そのアイテムの状態を変え、変更点をアップデートに書きます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 monday.com 보드에서 「편집 대기」인 영상을 만들어 줘",
+            "does": "아이템마다 요청과 파일을 읽고 각각 초안을 만듭니다."
+          },
+          {
+            "say": "monday.com의 「제품 티저」를 검토로 옮기고 메모를 남겨 줘",
+            "does": "그 아이템의 상태를 바꾸고 무엇이 바뀌었는지 업데이트를 남깁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz los vídeos de mi tablero de monday.com que están «Listos para editar»",
+            "does": "Lee el encargo y los archivos de cada elemento y hace un primer montaje de cada uno."
+          },
+          {
+            "say": "Pasa «Teaser del producto» a Revisión en monday.com y deja una nota",
+            "does": "Cambia el estado de ese elemento y añade una actualización con lo que cambió."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "读需求",
+              "text": "读条目、各列和更新。"
+            },
+            {
+              "icon": "workflow",
+              "title": "推进状态",
+              "text": "做完就往下推。"
+            },
+            {
+              "icon": "message",
+              "title": "留言",
+              "text": "在条目里给团队留说明。"
+            },
+            {
+              "icon": "search",
+              "title": "找条目",
+              "text": "搜看板和条目。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Briefs in",
+              "text": "Reads items, columns and updates."
+            },
+            {
+              "icon": "workflow",
+              "title": "Status along",
+              "text": "Moves items on as work is done."
+            },
+            {
+              "icon": "message",
+              "title": "Updates",
+              "text": "Leaves notes for the team on items."
+            },
+            {
+              "icon": "search",
+              "title": "Find items",
+              "text": "Searches boards and items."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "要件を読む",
+              "text": "アイテム・列・アップデートを読みます。"
+            },
+            {
+              "icon": "workflow",
+              "title": "状態を進める",
+              "text": "作業が済んだら次へ。"
+            },
+            {
+              "icon": "message",
+              "title": "アップデート",
+              "text": "アイテムにチームへのメモを。"
+            },
+            {
+              "icon": "search",
+              "title": "アイテムを探す",
+              "text": "ボードとアイテムを検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "요청 읽기",
+              "text": "아이템·열·업데이트를 읽습니다."
+            },
+            {
+              "icon": "workflow",
+              "title": "상태 진행",
+              "text": "작업이 끝나면 다음 단계로."
+            },
+            {
+              "icon": "message",
+              "title": "업데이트",
+              "text": "아이템에 팀 메모를 남깁니다."
+            },
+            {
+              "icon": "search",
+              "title": "아이템 찾기",
+              "text": "보드와 아이템을 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Encargos",
+              "text": "Lee elementos, columnas y actualizaciones."
+            },
+            {
+              "icon": "workflow",
+              "title": "Estado al día",
+              "text": "Avanza los elementos al terminar."
+            },
+            {
+              "icon": "message",
+              "title": "Actualizaciones",
+              "text": "Deja notas al equipo."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra elementos",
+              "text": "Busca en tableros y elementos."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's monday.com boards and items (monday.com's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who run production on monday.com",
+        "zh-CN": "在 monday.com 上管制作的团队",
+        "ja": "monday.com で制作を回すチーム",
+        "ko": "monday.com에서 제작을 관리하는 팀",
+        "es": "Equipos que llevan la producción en monday.com"
+      },
+      "on": false
+    }
+  }
+}

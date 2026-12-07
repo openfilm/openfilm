@@ -47,9 +47,8 @@
             "ko": "영상 확인",
             "es": "Mirar el vídeo"
           },
-          "description": "Check the film and draw it, to see what it looks like and catch what is wrong. Without a time: a contact sheet of the whole film with its sound and loudness, and a check that the same t draws the same picture. A time (4.5): that frame. A stretch (3-6): a dense sheet of it. Several (8.4-8.8 26.5): one sheet of them all, every cut checked at once. What is looked at is the project's film unless a web page (.html) or a media file is named first. Writes pictures under the project's .openfilm/cache/look/ and says their paths: read them to see. A project Studio has not shown yet is shown first, so the person watches.",
+          "description": "Check the film and draw it: what it looks like and what is wrong. A time (4.5): that frame, full size. Several (0.3 2.6 8.4-8.8): one sheet, a frame for each time and three across each stretch. A stretch alone (3-6): a sheet of twelve frames across it. No time: a contact sheet of the whole film, twelve frames, with its sound and loudness. Twelve frames take about twice as long as a few. Every look checks that the same t draws the same picture. What is looked at is the project's film unless a web page (.html) or a media file is named first. Writes pictures under the project's .openfilm/cache/look/ and says their paths: read them to see. A project Studio has not shown yet is shown first, so the person watches.",
           "effects": "read",
-          "command": "look",
           "args": [
             "target"
           ],
@@ -77,10 +76,14 @@
                 "type": "boolean"
               },
               "loudness": {
-                "description": "Say how far the mix is from this many LUFS and -1 dBTP, the target render --loudness brings it to.",
+                "description": "Say how far the whole film's mix (whatever part is looked at) is from this many LUFS and -1 dBTP, the target render --loudness brings it to, and each sound's new volume for the one change that gets there, or as close as the true peak lets volume get.",
                 "type": "number",
                 "minimum": -70,
                 "maximum": -5
+              },
+              "apply": {
+                "description": "With --loudness: set those volumes in film.html at once (each sound's volume; its fades and volume over time go with it) and say where the mix lands.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -97,7 +100,6 @@
           },
           "description": "Render the project's film to video. The whole film goes to <project>/<folder name>.mp4, beside film.html; a stretch (a-b) goes to .openfilm/cache/render/. A project Studio has not shown yet is shown first. Says where the file is.",
           "effects": "write",
-          "command": "render",
           "args": [
             "target"
           ],
