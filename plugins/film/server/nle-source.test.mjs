@@ -2,12 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { planNleTimeline, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
+import { otioDocument } from './otio.mjs';
+
+/** Every object of an OTIO document, depth first. @param {any} node */
+const walk = (node) => [node].concat(Array.isArray(node) ? node.flatMap(walk)
+  : typeof node === 'object' && node ? Object.values(node).flatMap(walk) : []);
 import { jianyingDraft } from './jianying.mjs';
 import { createExports } from './exports.mjs';
 import { filmHtml } from '../lib/film-doc.mjs';
@@ -130,6 +135,38 @@ test('original XML keeps sequence placement on the sequence clock and source cut
   assert.match(xml, /<file[^>]*>[\s\S]*?<timebase>60<\/timebase>[\s\S]*?<duration>720<\/duration>/);
 });
 
+test('the .otio keeps one file per clip: source ranges on the native clock, at the exact 29.97 rate', () => {
+  const plan = sourcePlan({ fps: 29.97 }, { ...picture, facts: { ...facts, fps: 60 } });
+  const doc = otioDocument(plan);
+  const clips = walk(doc).filter((n) => n?.OTIO_SCHEMA === 'Clip.2');
+  assert.equal(clips.length, 2, 'the picture and its own sound');
+  for (const clip of clips) {
+    /* the plan's source range is on the sequence clock (two seconds into the file: sixty frames at 29.97); the writer
+       writes it as that file's own frames at its native 60 fps: one hundred twenty. The clip plays six seconds of the
+       file at 2× in three on the timeline, and a clip lasts on its track what its duration says (time effects do not
+       change it): one hundred eighty, its time warp saying how fast */
+    assert.equal(clip.source_range.start_time.rate, 60);
+    assert.equal(clip.source_range.start_time.value, Math.round(2 * 60));
+    assert.equal(clip.source_range.duration.value, Math.round(3 * 60));
+    assert.equal(clip.effects[0].time_scalar, 2);
+    assert.equal(clip.media_references.MAIN.OTIO_SCHEMA, 'ExternalReference.1');
+  }
+  /* the timeline's own clock stays the exact NTSC rate */
+  assert.equal(doc.global_start_time.rate, (30 * 1000) / 1001);
+});
+
+test('a clip marker on source-backed media is emitted in the file’s native frames', () => {
+  const plan = sourcePlan({ fps: 29.97 }, { ...picture, facts: { ...facts, fps: 60 } });
+  const doc = otioDocument(plan, { markers: [{ id: 'm', t: 4, clip: 'shot', color: 'red' }] });
+  const withMarker = walk(doc).flatMap((n) => n?.OTIO_SCHEMA === 'Clip.2' && n.markers.length ? [n] : []);
+  assert.equal(withMarker.length, 1, 'the marker sits on the picture’s clip');
+  const [marker] = withMarker[0].markers;
+  /* four film seconds are one hundred twenty frames on the plan's clock, where the clip's used range starts: written
+     as the 60 fps file's own — two hundred forty of them, one hundred twenty past source_range.start_time */
+  assert.equal(marker.marked_range.start_time.value, Math.round(4 * plan.rate.fps / plan.rate.fps * 60) - withMarker[0].source_range.start_time.value);
+  assert.equal(marker.marked_range.start_time.rate, 60);
+});
+
 let ffmpeg = true;
 try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { ffmpeg = false; }
 test('actual XML, FCPXML and drafts link originals or copy byte-identical complete media, retaining source handles', { skip: !ffmpeg, timeout: 120_000 }, async () => {
@@ -152,7 +189,7 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
     const exports = createExports({ drafts: () => null });
     assert.throws(() => exports.start({ id: 'p', name: 'Invalid', path: root }, { kind: 'nle', footage: 'invalid' }), /footage: source or render/);
     assert.equal(exports.list('p').length, 0);
-    for (const format of ['xml', 'fcpxml', 'jianying', 'capcut']) for (const media of ['link', 'copy']) {
+    for (const format of ['xml', 'fcpxml', 'otio', 'jianying', 'capcut']) for (const media of ['link', 'copy']) {
       const job = exports.start({ id: 'p', name: `Original ${format} ${media}`, path: root }, { kind: 'nle', format, media, audio: 'clips' });
       let done;
       for (let tries = 0; tries < 1000; tries++) {
@@ -170,9 +207,16 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
       } else {
         assert.equal(sources.length, 0);
         const linked = format === 'xml' ? /<pathurl>([^<]+)<\/pathurl>/.exec(text)?.[1]
-          : format === 'fcpxml' ? /<media-rep[^>]*src="([^"]+)"/.exec(text)?.[1] : JSON.parse(text).materials.videos[0].path;
+          : format === 'fcpxml' ? /<media-rep[^>]*src="([^"]+)"/.exec(text)?.[1]
+            : format === 'otio' ? JSON.parse(text).tracks.children[0].children.find((c) => c.OTIO_SCHEMA === 'Clip.2').media_references.MAIN.target_url
+              : JSON.parse(text).materials.videos[0].path;
         assert.ok(linked);
-        assert.equal(await realpath(linked.startsWith('file:') ? fileURLToPath(linked) : linked), await realpath(original));
+        /* the .otio names media it wrote beside itself by a relative path, which is what an importer joins with the
+           .otio's folder; a linked original outside the folder keeps its own path. The xmeml writer's pathurl is a file
+           URL; the other writers point at the original where it lies. */
+        const from = format === 'otio' && !isAbsolute(linked) ? join(dirname(done.out), linked)
+          : linked.startsWith('file:') ? fileURLToPath(linked) : linked;
+        assert.equal(await realpath(from), await realpath(original));
       }
       if (format === 'jianying' || format === 'capcut') {
         const draft = JSON.parse(text);
@@ -180,6 +224,13 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
         assert.deepEqual(clip.source_timerange, { start: 2_000_000, duration: 6_000_000 });
         assert.equal(clip.speed, 2);
         assert.equal(draft.materials.videos[0].duration, 12_000_000);
+      } else if (format === 'otio') {
+        const doc = JSON.parse(text);
+        const clip = walk(doc).find((n) => n?.OTIO_SCHEMA === 'Clip.2');
+        /* the 2× clip plays six seconds of its file in three on the timeline: three seconds long, from two in */
+        assert.deepEqual([clip.source_range.start_time.value, clip.source_range.duration.value], [60, 90]);
+        assert.equal(clip.effects[0].time_scalar, 2);
+        assert.equal(walk(doc).find((n) => n?.OTIO_SCHEMA === 'ExternalReference.1').available_range.duration.value, 360);
       } else {
         assert.match(text, format === 'xml' ? /<duration>360<\/duration>/ : /duration="360\/30s"/);
       }

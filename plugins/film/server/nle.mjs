@@ -91,6 +91,7 @@ import { cssRules } from '../lib/captions.mjs';
  *   volume over its time), frames from the clip's first; `fadeFrames` its fades in and out, frames; `volumeKeys` its
  *   volume over its time alone (its gain times its level, no fades), keyframes as `levels` are
  * @typedef {{ name: string, enabled: boolean, clips: NleClip[], sourceTrack?: number, role?: SoundRole }} NleTrack
+ *   a role's track (or a stem's) names its `role`; FCPXML maps it to its own roles and the .otio keeps it in metadata
  * @typedef {{ name: string, rate: NleRate, width: number, height: number, durationFrames: number, video: NleTrack[],
  *   audio: NleTrack[], files: NleFile[] }} NleTimeline
  */
@@ -566,11 +567,14 @@ export function planNleTimeline(film, opts) {
     for (const group of groups) {
       const items = (byGroup.get(group.key) ?? []).sort((a, b) => a.start - b.start);
       if (!items.length) continue;
+      /* the role is what names a role's track: kept where OTIO has no field for it (metadata.openfilm.role) */
+      const role = group.key in ROLE_NAME ? /** @type {import('./nle.mjs').SoundRole} */ (group.key) : undefined;
       const lanes = allocateLanes(items);
       const count = Math.max(0, ...lanes) + 1;
       for (let lane = 0; lane < count; lane++) {
         const clips = items.filter((_, i) => lanes[i] === lane).map((v) => v.clip);
         audio.push({ name: count > 1 ? `${group.name} ${lane + 1}` : group.name, enabled: clips.some((c) => c.enabled), clips,
+          ...(role !== undefined ? { role } : {}),
           ...(group.sourceTrack !== undefined ? { sourceTrack: group.sourceTrack } : {}) });
       }
     }

@@ -66,6 +66,10 @@ before(() => {
   ] }));
 });
 
+/** Every media reference of an OTIO document, depth first. @param {any} node */
+const referencesOf = (node) => Array.isArray(node) ? node.flatMap(referencesOf)
+  : node && typeof node === 'object' ? Object.values(node).flatMap((v) => v?.OTIO_SCHEMA === 'ExternalReference.1' ? [v, ...referencesOf(v)] : referencesOf(v)) : [];
+
 const project = (name = 'Tiny', path = root) => ({ id: 'p', name, path });
 const CUES = [{ startMs: 0, durMs: 900, text: 'Hello there', speaker: 'Ann' }, { startMs: 800, durMs: 800, text: 'And welcome' }];
 /* the person turned subtitles off in the editor: an export asked to burn them still does */
@@ -362,9 +366,12 @@ test('a cancelled export stops and leaves no file, and a bad ask is refused befo
   for (const bad of [{ kind: 'pdf' }, { kind: 'video', range: [3, 1] }, { kind: 'video', codec: 'av1' }, { kind: 'video', frame: '9:1' }, { kind: 'video', frame: 'wide' },
     { kind: 'audio', mix: false }, { kind: 'stills', range: [0, 1] }, { kind: 'stills', as: 'pdf' }, { kind: 'gif', width: 5000 }, { kind: 'subtitles', format: 'ass' },
     { kind: 'slides', format: 'key' }, { kind: 'slides', range: [0, 1] }, { kind: 'nle', fps: 500 }, { kind: 'nle', audio: 'mix' }, { kind: 'nle', range: [0, 1] },
-    { kind: 'video', loudness: -3 }, { kind: 'video', loudness: '-14' }, { kind: 'nle', format: 'fcpxml', alpha: 'png' }, { kind: 'nle', alpha: 'auto' }, { kind: 'nle', format: 'jianying', alpha: 'hevc_alpha' }, { kind: 'nle', format: 'jianying', alpha: 'prores4444' }]) {
+    { kind: 'video', loudness: -3 }, { kind: 'video', loudness: '-14' }, { kind: 'nle', format: 'fcpxml', alpha: 'png' }, { kind: 'nle', alpha: 'auto' }, { kind: 'nle', format: 'otio', alpha: 'auto' }, { kind: 'nle', format: 'jianying', alpha: 'hevc_alpha' }, { kind: 'nle', format: 'jianying', alpha: 'prores4444' }]) {
     assert.throws(() => exports.start(project(), bad), ExportError, JSON.stringify(bad));
   }
+  /* an .otio export is asked for, and its pages take the same alpha choices as Premiere's XML */
+  assert.doesNotThrow(() => exports.start(project('OTIO ok'), { kind: 'nle', format: 'otio' }));
+  assert.throws(() => exports.start(project(), { kind: 'nle', format: 'bogus' }), /format: xml, fcpxml, otio, jianying or capcut/);
 });
 
 test('render concurrency rejects malformed counts and non-render exports before queuing work', () => {
@@ -939,6 +946,70 @@ test('Premiere XML timecode matches a full video conversion without moving sourc
   });
   assert.equal(error, null);
   assert.deepEqual(found, { source: '01:00:00:00', rate: '25', sequence: '00:00:00:00', start: '0', end: '50', from: '100', to: '150' });
+});
+
+test('OpenTimelineIO: an .otio export parses as JSON, with notes.txt and the subtitles beside it', ffmpeg, async () => {
+  const done = await exported({ kind: 'nle', format: 'otio', fps: 25 }, 'Tiny');
+  assert.ok(done.out.endsWith('.otio'), done.out);
+  assert.equal(basename(dirname(done.out)), 'Tiny · OpenTimelineIO', 'the folder is named for the format, not one app');
+  const rel = done.outputs.map((f) => f.slice(dirname(done.out).length + 1).replaceAll('\\', '/'));
+  assert.ok(rel.includes('notes.txt') && rel.some((f) => f.endsWith('.srt')), rel.join(', '));
+  assert.equal(rel[0], basename(done.out), 'the .otio is first: Show in Finder shows it');
+  const doc = JSON.parse(readFileSync(done.out, 'utf8'));
+  assert.equal(doc.OTIO_SCHEMA, 'Timeline.1');
+  assert.deepEqual(doc.metadata.openfilm, { stage: { w: 320, h: 180 }, fps: 25 });
+  /* a page rendered with its alpha as ProRes 4444, the same as Premiere's XML takes */
+  const mov = done.outputs.find((f) => f.endsWith('title.mov'));
+  assert.equal(probe(mov, 'stream=codec_name,profile'), 'prores,4444');
+  assert.match(readFileSync(join(dirname(done.out), 'notes.txt'), 'utf8'), /OpenTimelineIO/);
+  /* the notes say what the writer does: media are named beside the .otio, so moving the folder needs no relinking */
+  const notes = readFileSync(join(dirname(done.out), 'notes.txt'), 'utf8');
+  assert.match(notes, /named by paths relative to this folder/);
+  assert.ok(!/file:\/\//.test(notes), 'no `file://` advice: nothing of ours is a URL');
+});
+
+test('an .otio names its media so an importer finds them: replay of Kdenlive’s resolveFile join', ffmpeg, async () => {
+  /* Kdenlive takes target_url as a local path and joins a relative one with the folder holding the .otio. A `file://`
+     URL is no path at all to it, so it opens "<export folder>/file:///…": reported against 26.04.3, whose resolveFile
+     (the 25.04.2 rewrite of the older URL-parsing one) fails on a URL string just the same. The folder's name here has
+     a space and a `·`, which is what made that URL of a path with a `·` in it. */
+  const done = await exported({ kind: 'nle', format: 'otio', fps: 25 }, 'Tiny · Kdenlive');
+  const doc = JSON.parse(readFileSync(done.out, 'utf8'));
+  const urls = referencesOf(doc).map((n) => n.target_url);
+  assert.ok(urls.length >= 4, urls.join(', '));
+  for (const url of urls) {
+    assert.ok(!url.startsWith('file:'), url);
+    assert.equal(url, decodeURIComponent(url), `nothing percent-encoded: ${url}`);
+    assert.ok(existsSync(join(dirname(done.out), url)), `an importer resolves ${url} beside the .otio`);
+  }
+});
+
+test('markers reach the .otio: the film’s on the timeline, a clip’s on its clip, one of a missing clip dropped and said', ffmpeg, async () => {
+  const folder = join(scratch, 'Markers');
+  mkdirSync(join(folder, '.openfilm'), { recursive: true });
+  writeFileSync(join(folder, '.openfilm', 'markers.json'), JSON.stringify([
+    { id: 'one', t: 0.4, color: 'red', name: 'Beat' },
+    { id: 'two', t: 1, clip: 'tone', color: 'green' },
+    { id: 'three', t: 0.2, clip: 'gone', color: 'blue' },
+  ]));
+  writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ src: 'tone.wav', id: 'tone', time: [0, 1] }] },
+  ] }));
+  cpSync(join(root, 'assets', 'tone.wav'), join(folder, 'tone.wav'));
+  const rate = 25;
+  const done = await exported({ kind: 'nle', format: 'otio', fps: rate, audio: 'clips', subtitles: false }, 'Markers otio', folder);
+  const doc = JSON.parse(readFileSync(done.out, 'utf8'));
+  assert.deepEqual(doc.markers.map((m) => [m.name, m.colors, m.marked_range.start_time.value]), [['Beat', 'Red', Math.round(0.4 * nleRate(rate).fps)]]);
+  /* the clip marker on its clip: one second of the tone file, at the plan's clock, inside its used range */
+  const clip = doc.tracks.children.flatMap((t) => t.children).filter((c) => c.OTIO_SCHEMA === 'Clip.2').find((c) => c.name === 'tone');
+  assert.equal(clip.markers.length, 1);
+  assert.equal(clip.markers[0].marked_range.start_time.value, Math.round(nleRate(rate).fps) - clip.source_range.start_time.value);
+  /* the marker of a clip this export does not have: dropped, and notes.txt says so */
+  const notes = readFileSync(join(dirname(done.out), 'notes.txt'), 'utf8');
+  assert.match(notes, /1 clip marker\(s\) were dropped/);
+  /* the Premiere/Resolve XML carries none yet: not opened in either app */
+  const xml = await exported({ kind: 'nle', format: 'xml', fps: rate, audio: 'clips', subtitles: false }, 'Markers xml', folder);
+  assert.doesNotMatch(readFileSync(xml.out, 'utf8'), /<marker>/);
 });
 
 test('Final Cut Pro keeps source audio rows when an effect overlaps adjacent narration clips', () => {

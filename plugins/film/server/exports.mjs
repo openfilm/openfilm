@@ -40,7 +40,7 @@
  *   { kind: 'slides', format?: 'pptx' (default) | 'pdf', frame?, fill?, shortEdge? (default 1080), at?: number[] }
  *       the stills (each scene's middle, or the seconds `at`) bound as a deck (the scene's name in the speaker notes) or a
  *       PDF, one page each
- *   { kind: 'nle', format?: 'xml' (default) | 'fcpxml' | 'jianying' | 'capcut', fps? (snapped to 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60;
+ *   { kind: 'nle', format?: 'xml' (default) | 'fcpxml' | 'otio' | 'jianying' | 'capcut', fps? (snapped to 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60;
  *     default 30), audio?: 'clips' (default) | 'stems', media?: 'copy' (default) | 'link', subtitles?: boolean (default true),
  *     alpha?: 'auto' | 'png' | 'prores' | 'prores4444', footage?: 'source' | 'render' }
  *       By default, keep complete sources, convert incompatible formats and render only the used range of effects
@@ -54,6 +54,12 @@
  *       footage, stills and sounds cloned there (`link`:
  *       pointed at where they are), the sound as clips or as mixed stems, `<name>.srt` when there are subtitles.
  *       FCPXML also includes subtitles as editable Basic Title clips above the picture tracks.
+ *       `otio`: the same timeline as an OpenTimelineIO project (see otio.mjs) — `<name>.otio`, an open interchange format
+ *       Kdenlive imports natively (File › OpenTimelineIO import) and other OTIO tools read; what OTIO carries is the
+ *       tracks, cuts, gaps, media links, speed and the project's markers, and `notes.txt` says what stays in
+ *       `metadata.openfilm`. Media inside the folder are named relative to the `.otio`, so the folder can move whole.
+ *       The project's markers (`.openfilm/markers.json`, markers.mjs) travel in the `.otio`: the film's own as timeline
+ *       guides, a clip's on its clip, one whose handle was trimmed away onto the track that holds it.
  *       `jianying`, `capcut`: the same timeline as a 剪映 or CapCut draft (see jianying.mjs), made in the app's drafts folder when this
  *       computer has one (else in the exports folder, to be moved there), its subtitles a text track
  *
@@ -88,8 +94,11 @@ import { FILM_FILE, clipFade, clipLevels, filmHtml, fittedFade, kindOf, pictureR
 import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
+import { otioDocument } from './otio.mjs';
+import { readMarkers } from '../markers.mjs';
 import { markHevcStraightAlpha } from './hevc-alpha.mjs';
 import { frameSpan, NLE_FPS, nleFps, nleRate, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
+import { placeMarkers } from './nle-markers.mjs';
 import { draftsRoot, jianyingClipLook, jianyingDraft } from './jianying.mjs';
 import { captionNeedsRendering, jianyingCaptionFonts } from './jianying-captions.mjs';
 import { freeName, isTextClipSrc, jianyingText, sampleTextPage } from './draft-texts.mjs';
@@ -130,7 +139,7 @@ export { exportsRoot };
  * @typedef {Framing & { kind: 'poster', format?: 'png' | 'jpg', shortEdge?: number, at?: number }} PosterAsk
  * @typedef {{ kind: 'subtitles', format?: 'srt' | 'vtt' | 'txt' }} SubtitlesAsk
  * @typedef {Framing & { kind: 'slides', format?: 'pptx' | 'pdf', shortEdge?: number, at?: number[] }} SlidesAsk
- * @typedef {{ kind: 'nle', format?: 'xml' | 'fcpxml' | 'jianying' | 'capcut', fps?: number, audio?: 'clips' | 'stems', media?: 'copy' | 'link', footage?: 'source' | 'render', alpha?: 'auto' | 'png' | 'prores' | 'prores4444' }} NleAsk
+ * @typedef {{ kind: 'nle', format?: 'xml' | 'fcpxml' | 'otio' | 'jianying' | 'capcut', fps?: number, audio?: 'clips' | 'stems', media?: 'copy' | 'link', footage?: 'source' | 'render', alpha?: 'auto' | 'png' | 'prores' | 'prores4444' }} NleAsk
  * @typedef {{ kind: 'project', parts?: ProjectPart[], as?: 'zip' | 'folder' }} ProjectAsk
  * @typedef {typeof PROJECT_PARTS[number]} ProjectPart
  * @typedef {VideoAsk | GifAsk | AudioAsk | StillsAsk | PosterAsk | SubtitlesAsk | SlidesAsk | NleAsk | ProjectAsk} ExportSpec
@@ -358,6 +367,7 @@ function baseName(project, ask) {
     case 'poster': return `${base} poster`;
     case 'nle':
       if (ask.format === 'fcpxml') return `${base} · Final Cut Pro`;
+      if (ask.format === 'otio') return `${base} · OpenTimelineIO`;
       return ask.format === 'jianying' || ask.format === 'capcut' ? base : `${base} · Editor XML`;
     default: return `${base}${range}`;
   }
@@ -440,7 +450,7 @@ function checked(/** @type {ExportAsk} */ ask) {
       break;
     case 'nle':
       if (ask.range !== undefined) throw new ExportError('an editor gets the whole timeline: no range');
-      if (ask.format !== undefined && !['xml', 'fcpxml', 'jianying', 'capcut'].includes(ask.format)) throw new ExportError('format: xml, fcpxml, jianying or capcut');
+      if (ask.format !== undefined && !['xml', 'fcpxml', 'otio', 'jianying', 'capcut'].includes(ask.format)) throw new ExportError('format: xml, fcpxml, otio, jianying or capcut');
       if (!between(ask.fps, 1, 120)) throw new ExportError(`fps: ${NLE_FPS.join(', ')}`);
       if (ask.audio !== undefined && ask.audio !== 'clips' && ask.audio !== 'stems') throw new ExportError('audio: clips or stems');
       if (ask.media !== undefined && ask.media !== 'copy' && ask.media !== 'link') throw new ExportError('media: copy or link');
@@ -1516,8 +1526,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   async function exportNle(job, root, out, signal, timeline) {
     const ask = /** @type {NleAsk} */ (job.ask);
     const fcp = ask.format === 'fcpxml';
+    const otio = ask.format === 'otio';
     const app = ask.format === 'jianying' || ask.format === 'capcut' ? ask.format : null;
-    const xmeml = !fcp && !app;
+    /* xmeml (Premiere Pro, DaVinci Resolve) is what is left when it is none of the others */
+    const xmeml = !fcp && !app && !otio;
     /* a draft goes where its app lists its drafts, when the app is on this computer; a drafts folder that refuses the
        write (security software, or the app's own permissions on it) leaves the draft in the exports folder, said so */
     const draftsDir = app ? drafts(app) : null;
@@ -1575,6 +1587,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (fcp) throw error;
       return { cues: [], style: null };
     });
+    /* the project's markers (.openfilm/markers.json): the .otio carries them; the XMLs and a draft do not yet */
+    const markers = otio ? await readMarkers(root) : [];
     const fonts = app ? await jianyingCaptionFonts(cues) : new Map();
     const captionBackup = Boolean(app && cues.some((cue) => captionNeedsRendering(cue.draftLook, fonts)));
     const captionId = `captions-${randomBytes(4).toString('hex')}`;
@@ -1592,7 +1606,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
        * hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
       /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number], levels?: [number, number][] })[]} */
-      const nestedSounds = xmeml ? probe.film.meta.sounds : [];
+      const nestedSounds = xmeml || otio ? probe.film.meta.sounds : [];
       const probeUrl = new URL(probe.entry, probe.site.url);
       let browserVersion = '';
       try {
@@ -1738,7 +1752,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
                 ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
             }
-          } else if (xmeml && kind === 'page' && compoundFolder(row.src)) {
+          } else if ((xmeml || otio) && kind === 'page' && compoundFolder(row.src)) {
             /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
                on the outer timeline, including nested cuts, fades and gain. */
             for (const sound of nestedSounds.filter((s) => s.clip.startsWith(`${row.id}/`))) {
@@ -1793,7 +1807,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
 
       const timeline = planNleTimeline({ stage: doc.stage, duration: duration || 0.001, pictures, sounds },
         { title, fps, audio: mode, media: ask.media ?? 'copy', mediaDir: join(final, 'media'), stems: [...stems.keys()],
-          audioTracks: fcp || app ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), footage: ask.footage ?? 'auto',
+          audioTracks: fcp || app || otio ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), footage: ask.footage ?? 'auto',
           /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing */
           originals: xmeml });
       const staged = (/** @type {import('./nle.mjs').NleFile} */ f) => join(staging, 'media', basename(f.path));
@@ -2065,7 +2079,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           } else if (make.kind === 'transcode') {
             await transcode(make, to, signal, file.video, Boolean(app));
             // Full video conversions can retain timecode; use the produced file's metadata, not the original's.
-            if (!app && !fcp && file.video && !make.segment) file.timecode = (await probeSource(to)).timecode;
+            if (!app && !fcp && !otio && file.video && !make.segment) file.timecode = (await probeSource(to)).timecode;
           }
           update(job, { progress: Math.floor((0.9 + 0.08 * ((i + 1) / others.length)) * 100) / 100 });
         }
@@ -2104,14 +2118,39 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       } else {
         const srt = filmSubtitleSrt(cues);
         if (srt) await writeFile(join(staging, `${title}.srt`), srt, 'utf8');
-        const xml = fcp ? fcpxmlDocument(timeline, { cues }) : xmemlDocument(timeline);
-        await writeFile(join(staging, `${title}.${fcp ? 'fcpxml' : 'xml'}`), xml, 'utf8');
+        if (otio) {
+          await writeFile(join(staging, `${title}.otio`), `${JSON.stringify(otioDocument(timeline, { markers, mediaBase: final }), null, 2)}\n`, 'utf8');
+          const placed = placeMarkers(markers, timeline);
+          await writeFile(join(staging, 'notes.txt'), [
+            'OpenTimelineIO project (.otio)', '',
+            'OpenTimelineIO is an open interchange format: Kdenlive (25.04 or newer) imports it natively (File > OpenTimelineIO import), as do',
+            'other NLEs and pipeline tools with the opentimelineio library.',
+            'The media are named by paths relative to this folder, so keep everything together; after moving the folder, relink them in your editor.',
+            'What an importer applies: the tracks and their order (picture tracks, then sound), the cuts and gaps, each clip pointing at its own',
+            'media file, and the markers \u2014 the film\u2019s own as timeline guides (the nearest Kdenlive guide colour to their own), a clip\u2019s',
+            'markers on that clip.',
+            'A clip at another speed keeps its length and place on the timeline, and says its speed as a LinearTimeWarp; Kdenlive does not',
+            'apply time effects yet, so it plays such a clip at normal speed: set its speed there (metadata.openfilm.speed has it too).',
+            'What stays in metadata.openfilm, which no OTIO reader applies yet: each clip\u2019s place in the picture (motion scale and centre),',
+            'its sound gain and volume keyframes, roles and source rows, the link groups, source timecodes, a track or clip being switched off,',
+            'and the stage size and fps \u2014 OTIO carries no render size, so Kdenlive takes the picture size from the first video clip.',
+            `Subtitles are the separate ${title}.srt: import it as captions.`,
+            'No transitions by design: a transition would fight the handles trimmed around the clips on each side of it.',
+            markers.length ? `Markers: ${placed.stack.length} on the timeline, ${placed.clips.length} on clips, ${placed.tracks.length} moved onto their track (their clip\u2019s handle was trimmed away).` : 'Markers: none in this project.',
+            placed.dropped ? `${placed.dropped} clip marker(s) were dropped: they name a clip this export does not have, and there is no honest sequence position to invent for them.` : '',
+            'Of the editing-project exports, only this .otio carries markers so far.',
+            '',
+          ].filter(Boolean).join('\n'), 'utf8');
+        } else {
+          const xml = fcp ? fcpxmlDocument(timeline, { cues }) : xmemlDocument(timeline);
+          await writeFile(join(staging, `${title}.${fcp ? 'fcpxml' : 'xml'}`), xml, 'utf8');
+        }
       }
       if (signal.aborted) throw new Error('cancelled');
       if (!(await readdir(join(staging, 'media'))).length) await rmdir(join(staging, 'media'));
       await save(job, staging, final);
       const media = existsSync(join(final, 'media')) ? (await readdir(join(final, 'media'))).sort().map((n) => join(final, 'media', n)) : [];
-      const first = app ? 'draft_info.json' : fcp ? '.fcpxml' : '.xml';
+      const first = app ? 'draft_info.json' : fcp ? '.fcpxml' : otio ? '.otio' : '.xml';
       const top = (await readdir(final)).filter((n) => n !== 'media').sort((a, b) => Number(!a.endsWith(first)) - Number(!b.endsWith(first)) || a.localeCompare(b));
       /* the XML (the draft) first: "Show in Finder" shows the first */
       const outputs = [...top.map((n) => join(final, n)), ...media];

@@ -23,6 +23,7 @@ import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
 import { CustomFrame } from '../FramePicker';
 import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
+import { NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
 import { cleanMoments, loadSharedMoments, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
@@ -48,12 +49,15 @@ const DESTS: readonly { id: Dest; icon: React.ReactNode }[] = [
   { id: 'project', icon: <FolderArchive size={16} /> },
 ];
 
-/** XML destinations: names are not translated; formats and help stay with their editor. */
-const NLE_APPS = {
-  premiere: { name: 'Premiere Pro', format: 'xml', hint: 'plugin.cut.exportCenter.nleHintPremiere' },
-  resolve: { name: 'DaVinci Resolve', format: 'xml', hint: 'plugin.cut.exportCenter.nleHintResolve' },
-  finalcut: { name: 'Final Cut Pro', format: 'fcpxml', hint: 'plugin.cut.exportCenter.nleHintFinalCut' },
+/** The editing programs' names, formats and units live with their reading (lib/nle-settings); the hint each one shows
+ *  is this dialog's own words. */
+const NLE_HINTS = {
+  premiere: 'plugin.cut.exportCenter.nleHintPremiere',
+  resolve: 'plugin.cut.exportCenter.nleHintResolve',
+  finalcut: 'plugin.cut.exportCenter.nleHintFinalCut',
+  otio: 'plugin.cut.exportCenter.nleHintOtio',
 } as const;
+
 const DRAFT_APP_NAME = { jianying: '剪映', capcut: 'CapCut' } as const;
 
 /** "As now" in a frame choice: the delivery frame picked beside the player. */
@@ -118,9 +122,8 @@ function loadSettings(language: string, projectFps: number): Settings {
     }) | null;
     if (!raw || typeof raw !== 'object') return first;
     const { footage: _oldFootage, subtitles: _oldSubtitles, ...savedNle } = raw.nle ?? {};
-    const nle = { ...DEFAULTS.nle, ...savedNle };
-    if (nle.media !== 'link' && nle.media !== 'copy') nle.media = DEFAULTS.nle.media;
-    if (nle.app !== 'auto' && nle.app !== 'draft' && !Object.hasOwn(NLE_APPS, nle.app)) nle.app = 'auto';
+    /* what this version understands of a saved choice */
+    const nle = { ...DEFAULTS.nle, ...savedNle, ...readSavedNle(savedNle) };
     const images = { ...DEFAULTS.images, ...raw.images };
     if (!IMAGE_OUTPUTS.includes(images.as)) images.as = 'files';
     if (raw.dest === 'slides') {
@@ -497,7 +500,7 @@ export function ExportCenter(props: ExportCenterProps) {
       case 'nle':
         return [{
           kind: 'nle', format: nleApp === 'draft' ? draftApp : NLE_APPS[nleApp].format, fps: s.nle.fps === 'source' ? (nleSourceFps ?? projectFps) : s.nle.fps, audio: s.nle.audio, media: s.nle.media, alpha: nleAlpha,
-          label: nleApp === 'draft' ? tApp('plugin.cut.exportCenter.nleDraftTitle') : `${NLE_APPS[nleApp].name} XML`,
+          label: nleApp === 'draft' ? tApp('plugin.cut.exportCenter.nleDraftTitle') : nleLabel(nleApp),
         }];
       case 'subtitles':
         return [{ kind: 'subtitles', format: s.subtitles.format, label: s.subtitles.format === 'txt' ? t('plugin.cut.exportCenter.transcript') : s.subtitles.format.toUpperCase() }];
@@ -1040,6 +1043,7 @@ export function ExportCenter(props: ExportCenterProps) {
                         { value: 'premiere', label: NLE_APPS.premiere.name },
                         { value: 'resolve', label: NLE_APPS.resolve.name },
                         { value: 'finalcut', label: NLE_APPS.finalcut.name },
+                        { value: 'otio', label: NLE_APPS.otio.name },
                       ]}
                       onChange={(app) => patch('nle', { app })}
                     />
@@ -1091,7 +1095,7 @@ export function ExportCenter(props: ExportCenterProps) {
                   </Field>
                   <Hint>{tApp(nleApp === 'draft'
                     ? draftHere ? 'plugin.cut.exportCenter.nleHintDraft' : 'plugin.cut.exportCenter.nleHintDraftNone'
-                    : NLE_APPS[nleApp].hint)}</Hint>
+                    : NLE_HINTS[nleApp])}</Hint>
                 </>
               )}
 
