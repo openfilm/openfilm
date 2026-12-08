@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { claudeEnvFile, commandScript, commandScriptWindows, installOpenfilmCommand, openfilmCommand } from './openfilm-command.mjs';
 
 test("the openfilm command alone has the app's ffmpeg first and its browser; the agent's PATH is left as it is", () => {
@@ -34,6 +35,31 @@ test('the installed command prints itself as the agent types it (OPENFILM_RUN, s
     const env = (run) => ({ ...process.env, OPENFILM_RUN: run });
     assert.equal(execFileSync(join(bin, 'openfilm'), { encoding: 'utf8', env: env('openfilm') }), 'openfilm', 'by its name, for an agent whose PATH has it first');
     assert.equal(execFileSync('/bin/sh', ['-c', `${openfilmCommand(bin)} --version`], { encoding: 'utf8', env: env(openfilmCommand(bin)) }), openfilmCommand(bin), 'runs as the agent types it');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const GIT_BASH = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe');
+
+test("on Windows, Git Bash finds the app's openfilm by its name, before another one on the PATH, and runs it with its ffmpeg first", { skip: (process.platform !== 'win32' || !existsSync(GIT_BASH)) && 'needs Git Bash' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfilm app's 影片 "));
+  try {
+    /* loaded before the CLI, in its place: says what it is run with */
+    const show = join(dir, 'show.mjs');
+    writeFileSync(show, 'console.log(JSON.stringify({ args: process.argv.slice(2), browsers: process.env.PLAYWRIGHT_BROWSERS_PATH, path: process.env.PATH }));\nprocess.exit(0);\n');
+    const ffmpeg = join(dir, 'ffmpeg');
+    const browsers = join(dir, 'pw');
+    const bin = installOpenfilmCommand(dir, { node: { command: process.execPath, env: { NODE_OPTIONS: `--import=${pathToFileURL(show).href}` } }, ffmpeg, env: { PLAYWRIGHT_BROWSERS_PATH: browsers } });
+    /* another openfilm, installed with npm */
+    const npm = join(dir, 'npm');
+    mkdirSync(npm);
+    writeFileSync(join(npm, 'openfilm'), '#!/bin/sh\necho another\n');
+    const { PATH: _, Path: __, ...rest } = process.env;
+    const out = execFileSync(GIT_BASH, ['-c', "openfilm film look 'a b' 影片"], { encoding: 'utf8', env: { ...rest, PATH: `${bin};${npm};${process.env.PATH}` } });
+    assert.notEqual(out.trim(), 'another');
+    const run = JSON.parse(out);
+    assert.deepEqual(run.args, ['film', 'look', 'a b', '影片']);
+    assert.equal(run.browsers, browsers);
+    assert.equal(run.path.split(';')[0].toLowerCase(), ffmpeg.toLowerCase());
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
