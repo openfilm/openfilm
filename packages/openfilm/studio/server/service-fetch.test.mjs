@@ -250,11 +250,17 @@ async function tunnelingProxy() {
   return { url: `http://user:p%40ss@127.0.0.1:${port}`, asked, stop: () => new Promise((resolve) => { proxy.closeAllConnections(); proxy.close(() => resolve(undefined)); }) };
 }
 
-/** Sets proxy variables for one test, as they were after it. @param {import('node:test').TestContext} t @param {Record<string, string | undefined>} vars */
+/** Sets proxy variables for one test, as they were after it: those to unset first, as Windows has one variable for a
+    name in any case (unsetting http_proxy after setting HTTP_PROXY took the proxy away again).
+    @param {import('node:test').TestContext} t @param {Record<string, string | undefined>} vars */
 function withEnv(t, vars) {
+  const set = (/** @type {Record<string, string | undefined>} */ to) => {
+    for (const [k, v] of Object.entries(to)) if (v === undefined) delete process.env[k];
+    for (const [k, v] of Object.entries(to)) if (v !== undefined) process.env[k] = v;
+  };
   const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
-  for (const [k, v] of Object.entries(vars)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-  t.after(() => { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  set(vars);
+  t.after(() => set(before));
 }
 
 test('through the person\'s proxy: one tunnel, kept, its requests side by side on it', async (t) => {
