@@ -640,6 +640,24 @@ const HELD_RETRY_MS = 3000;
 const HELD_STEP_MS = 250;
 
 /**
+ * Move a project's folder with `move`. On Windows a folder still held is tried again for a moment, then refused as
+ * `folder-busy`; `what` is what was asked for, in the words of the refusal.
+ * @param {'rename' | 'delete'} what @param {() => Promise<unknown>} move @param {boolean} win
+ */
+async function moveHeld(what, move, win) {
+  for (const until = Date.now() + HELD_RETRY_MS; ;) {
+    try { await move(); return; } catch (e) {
+      const code = /** @type {NodeJS.ErrnoException} */ (e).code ?? '';
+      if (!win || !HELD.has(code)) throw e;
+      if (Date.now() >= until) {
+        throw new ProjectError(`Windows would not ${what} the folder (${code}): a program still has it, or a file in it, open. Close what uses it (a terminal or another app showing one of its files), then ${what} the project again.`, 409, 'folder-busy');
+      }
+      await new Promise((done) => setTimeout(done, HELD_STEP_MS));
+    }
+  }
+}
+
+/**
  * Rename a project: its folder is renamed beside itself (the project's name is its folder's name). `release`, called
  * once the rename is sure to happen, lets go of what Studio's side holds in the folder (an agent's process between
  * turns works in it). On Windows a folder still held is tried again for a moment, then refused as `folder-busy`.
@@ -655,16 +673,7 @@ export async function renameProject(id, name, { release, win = process.platform 
     /* taken: retrying can't help, so it says so; the same folder in another case (on a disk that ignores it) is not */
     if (existsSync(to) && !sameFolder(to, entry.path)) throw new ProjectError(`the name "${basename(to)}" is taken: there is already a folder by that name beside this project`, 409);
     await release?.(entry.path);
-    for (const until = Date.now() + HELD_RETRY_MS; ;) {
-      try { await rename(entry.path, to); break; } catch (e) {
-        const code = /** @type {NodeJS.ErrnoException} */ (e).code ?? '';
-        if (!win || !HELD.has(code)) throw e;
-        if (Date.now() >= until) {
-          throw new ProjectError(`Windows would not rename the folder (${code}): a program still has it, or a file in it, open. Close what uses it (a terminal or another app showing one of its files), then rename the project again.`, 409, 'folder-busy');
-        }
-        await new Promise((done) => setTimeout(done, HELD_STEP_MS));
-      }
-    }
+    await moveHeld('rename', () => rename(entry.path, to), win);
     carryInside(state, entry.path, to);
     entry.path = to;
     await writeState(state);
@@ -674,15 +683,20 @@ export async function renameProject(id, name, { release, win = process.platform 
 
 /**
  * Delete a project: its folder goes to the recycle bin (recycle-bin.mjs, where the person can still take it back), and it leaves the
- * list. An unavailable project just leaves the list; any remaining files are kept.
+ * list. An unavailable project just leaves the list; any remaining files are kept. `release` and a folder still held on
+ * Windows: as for a rename (renameProject).
+ * @param {string} id @param {{ release?: (path: string) => Promise<void> | void, win?: boolean }} [o]
  */
-export async function deleteProject(/** @type {string} */ id) {
+export async function deleteProject(id, { release, win = process.platform === 'win32' } = {}) {
   const found = (await readState()).recent.find((r) => r.id === id);
   if (!found) throw new ProjectError('no such project', 404);
   const canonical = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   if ([libraryRoot(), savedRoot()].some(path => canonical(path) === canonical(found.path))) throw new ProjectError('Library roots cannot be deleted.', 403);
   /* there (with a film or none): to the recycle bin; a folder gone is only taken off the list */
-  if (projectMissing(found.path) !== 'folder') await recycle(found.path, 'project');
+  if (projectMissing(found.path) !== 'folder') {
+    await release?.(found.path);
+    await moveHeld('delete', () => recycle(found.path, 'project'), win);
+  }
   await forgetProject(id);
 }
 

@@ -1887,7 +1887,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (req.method === 'DELETE') {
         /* its files are being written, and its chat is mid-turn: stopped first, by the person */
         if (agentIn(project.path)) throw new HttpError(409, 'An agent is running in this project: stop it first, then delete the project.', { code: 'agent-running' });
-        await deleteProject(project.id);
+        /* the app's agent between turns works in the folder, as for a rename */
+        await deleteProject(project.id, { release });
         /* every page showing it leaves it (with tabs, its tab closes) */
         watchers.emit(project.path, { type: 'gone' });
         return json(res, 200, {});
