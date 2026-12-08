@@ -29,6 +29,9 @@ test('Linux packaging configures deb, AppImage, desktop metadata, and disables u
 
 test('a Windows update replaces the program and keeps everything else in its folder, and one that fails changes nothing', {
   skip: process.platform !== 'win32', timeout: 900_000,
+  /* before ten in the morning 0.5.4's installer writes the hour with one digit (NSIS GetTime pads every part but the
+     hour), which its own reader does not take, so the result it logged is not found: fixed after it */
+  todo: new Date().getHours() < 10 && 'before ten, 0.5.4 logs its install time with a one-digit hour',
 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-windows-upgrade-'));
   const name = `openfilm-fixture-${randomUUID()}`;
