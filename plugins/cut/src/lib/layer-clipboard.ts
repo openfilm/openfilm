@@ -98,12 +98,17 @@ export function readLayerClipboard(): LayerClipboard | null {
   }
 }
 
+/** Told in this page when the clipboard is written: the storage event reaches only the browser's other pages, and a
+    project's timelines are editors of one page (openfilm/studio keepPages). */
+export const LAYER_CLIPBOARD_EVENT = 'openfilm:cut-layer-clipboard';
+
 /** Kept, or (null) emptied: the timeline's clipboard was copied to since. */
 export function writeLayerClipboard(board: LayerClipboard | null): void {
   try {
     if (board) globalThis.localStorage?.setItem(KEY, JSON.stringify(board));
     else globalThis.localStorage?.removeItem(KEY);
   } catch { /* storage refused (a private window): the clipboard lives in this window only */ }
+  try { globalThis.dispatchEvent?.(new Event(LAYER_CLIPBOARD_EVENT)); } catch { /* no window (a test) */ }
 }
 
 /** Whether a storage event is this clipboard's (another window copied or emptied it). */

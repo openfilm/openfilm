@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canvasId, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modesFor, nextOrder, readCanvasDoc, receiptOf, redo, remember, reorder, undo, withVersion,
+  canvasId, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, mergeCanvasDocs, modesFor, nextOrder, readCanvasDoc, receiptOf, redo, remember, reorder, undo, withVersion,
+  type CanvasDoc,
 } from './canvas.ts';
 
 test('a first-frame model with mixed references can send a lone reference video from canvas', () => {
@@ -224,4 +225,22 @@ test('a receipt is read past the lines a service says while it works', () => {
 test('a node read back keeps the style, the camera move and the camera picked for it', () => {
   const doc = readCanvasDoc({ nodes: [{ id: 'a', x: 0, y: 0, make: 'image', prompt: '', opts: { ratio: '1:1', style: 'anime', effect: 'orbit', camera: 'film35|auto|18|2_8' } }], edges: [] });
   assert.deepEqual(doc.nodes[0]!.opts, { ratio: '1:1', style: 'anime', effect: 'orbit', camera: 'film35|auto|18|2_8' });
+});
+
+test('a board changed here and by an agent meanwhile merges by node: each side keeps what only it changed, the person\'s stands where both did', () => {
+  const base: CanvasDoc = { nodes: [{ id: 'a', x: 0, y: 0, text: 'one' }, { id: 'b', x: 400, y: 0, text: 'two' }, { id: 'g', x: 0, y: 400, group: 'Shots', color: 'gray' }, { id: 'c', x: 10, y: 10, parent: 'g', text: 'in it' }], edges: [{ id: 'e', from: 'a', to: 'b' }] };
+  /* the person moved a, rewrote b and took the group away (and what was in it with it) */
+  const ours: CanvasDoc = { nodes: [{ id: 'a', x: 50, y: 0, text: 'one' }, { id: 'b', x: 400, y: 0, text: 'two, again' }], edges: [{ id: 'e', from: 'a', to: 'b' }] };
+  /* an agent rewrote b too, added a note wired from a, and put a node in the group */
+  const theirs: CanvasDoc = { nodes: [...base.nodes.map((n) => (n.id === 'b' ? { ...n, text: 'the agent\'s' } : n)), { id: 'n', x: 0, y: 800, text: 'new' }, { id: 'd', x: 20, y: 20, parent: 'g', text: 'also in it' }],
+    edges: [...base.edges, { id: 'f', from: 'a', to: 'n' }] };
+  const merged = mergeCanvasDocs(base, ours, theirs);
+  assert.deepEqual(merged.nodes.map((n) => n.id), ['a', 'b', 'n', 'd']);
+  assert.equal(merged.nodes[0]!.x, 50);
+  assert.equal(merged.nodes[1]!.text, 'two, again', 'both changed it: the person\'s');
+  assert.equal(merged.nodes[3]!.parent, undefined, 'its group is gone: in none');
+  assert.deepEqual(merged.edges.map((e) => e.id), ['e', 'f']);
+  /* nothing changed on one side: the other's whole */
+  assert.equal(canvasKey(mergeCanvasDocs(base, base, theirs)), canvasKey(readCanvasDoc(theirs)));
+  assert.equal(canvasKey(mergeCanvasDocs(base, ours, base)), canvasKey(readCanvasDoc(ours)));
 });

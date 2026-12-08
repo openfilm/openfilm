@@ -5,8 +5,9 @@ import { groupsOf, type AttrGroup, type CopiedAttrs } from '../lib/clip-attrs';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 
 /**
- * Paste attributes (⌘⇧V): what the copied clip has, in two parts — its picture (place and size,
- * blending, mask) and its sound (volume, fades) — each ticked, untick what should stay. Enter pastes, Esc backs out.
+ * Paste attributes (⌘⇧V): what the copied clip has, in parts — its picture (place and size, blending, mask), its
+ * words when it is a line of them (their style, their animation) and its sound (volume, fades) — each ticked,
+ * untick what should stay. Enter pastes, Esc backs out.
  */
 export function PasteAttrsDialog({
   attrs, onPaste, onCancel,
@@ -32,6 +33,7 @@ export function PasteAttrsDialog({
 
   const parts: { title: string; groups: AttrGroup[] }[] = [
     { title: t('plugin.cut.clipAttrs.picture'), groups: offered.filter((g) => g === 'place' || g === 'blend' || g === 'mask') },
+    { title: t('plugin.cut.clipAttrs.words'), groups: offered.filter((g) => g === 'text' || g === 'textMotion') },
     { title: t('plugin.cut.clipAttrs.sound'), groups: offered.filter((g) => g === 'volume' || g === 'fade') },
   ].filter((p) => p.groups.length);
   const flip = (g: AttrGroup) => setPicked((now) => {

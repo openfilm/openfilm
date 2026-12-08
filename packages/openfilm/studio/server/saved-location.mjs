@@ -1,8 +1,8 @@
 // @ts-check
 import { constants, lstatSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { chosenFolder, libraryDefault, requireOutsideInstallation, savedRoot, savedTarget, setSharedPrefs, usableFolder } from '../../src/locations.mjs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { chosenFolder, libraryDefault, libraryRoot, requireOutsideInstallation, savedBeside, savedRoot, savedTarget, setSharedPrefs, usableFolder } from '../../src/locations.mjs';
 import { HttpError } from './http.mjs';
 
 const within = (/** @type {string} */ root, /** @type {string} */ path) => {
@@ -60,6 +60,51 @@ export async function chooseStorage(projects) {
     storeProjects();
     return null;
   }
+  return publishSaved(target, { projectsFolder: projects }, previousProjects);
+}
+
+/**
+ * Give the asset library a place of its own (Settings → Storage): `folder` is where the person pointed (a folder named
+ * Saved is the library itself; any other keeps it in a Saved folder inside, as the projects folder does). null: back
+ * with the projects folder. The library is copied whole before the new place is kept, then the old copy is returned
+ * for the caller to recycle once references are updated. null back: nothing had to move.
+ * @param {string | null} folder
+ */
+export async function chooseSaved(folder) {
+  if (process.env.OPENFILM_SAVED) throw new HttpError(409, 'OPENFILM_SAVED sets where the asset library is.');
+  const saved = resolve(savedRoot());
+  let target;
+  if (folder === null) target = resolve(savedBeside());
+  else {
+    if (!isAbsolute(folder)) throw new HttpError(400, 'Choose a folder by its full path.');
+    target = resolve(basename(folder).toLowerCase() === 'saved' ? folder : join(folder, 'Saved'));
+    /* as on disk (links, /var and /private/var on macOS), its nearest folder that is there resolved */
+    /** @type {(p: string) => string} */
+    const real = (p) => { try { return realpathSync.native(p); } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)); } };
+    const projects = real(resolve(libraryRoot()));
+    const at = real(target);
+    if (within(at, projects)) throw new HttpError(400, 'Choose a folder outside the projects folder.');
+    /* in the projects folder, only at its top (a project's own folder is the project's) */
+    if (within(projects, at) && relative(projects, at).split(sep).length > 1) throw new HttpError(400, 'That folder is inside a project: choose another one.');
+    try { usableFolder(dirname(target)); requireOutsideInstallation(target); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+  }
+  const patch = { savedOwn: folder !== null };
+  if (!relative(saved, target)) {
+    setSharedPrefs({ ...patch, savedFolder: folder === null && !chosenFolder('savedFolder') ? null : target });
+    return null;
+  }
+  return publishSaved(target, patch, chosenFolder('projectsFolder'));
+}
+
+/**
+ * Copy the library whole to `target`, then keep it there (with `patch`, in the same write), unless the storage
+ * locations changed meanwhile. Returns the old library, or null when there was none to move.
+ * @param {string} target @param {Record<string, unknown>} patch @param {string | null} previousProjects
+ */
+async function publishSaved(target, patch, previousProjects) {
+  const saved = resolve(savedRoot());
+  const source = lstatSync(saved, { throwIfNoEntry: false });
+  const realSaved = source ? realpathSync.native(saved) : saved;
   if (source && !source.isDirectory()) throw new HttpError(409, `The asset library cannot be moved from ${saved}.`);
   if (!source && chosenFolder('savedFolder')) throw new HttpError(409, `The asset library is unavailable at ${saved}. Reconnect its disk and try again.`);
 
@@ -68,10 +113,10 @@ export async function chooseStorage(projects) {
     const parent = dirname(target);
     await mkdir(parent, { recursive: true });
     const realTarget = join(realpathSync.native(parent), relative(parent, target));
-    if (within(realSaved, realTarget) || within(realTarget, realSaved)) throw new HttpError(400, 'Choose a projects folder outside the asset library.');
+    if (within(realSaved, realTarget) || within(realTarget, realSaved)) throw new HttpError(400, 'Choose a folder outside the asset library.');
     const existing = lstatSync(target, { throwIfNoEntry: false });
     if (existing && (!existing.isDirectory() || readdirSync(target).length > 0)) {
-      throw new HttpError(409, `The asset library cannot move because ${target} is already in use. Choose another projects folder.`);
+      throw new HttpError(409, `The asset library cannot move because ${target} is already in use. Choose another folder.`);
     }
     await access(parent, constants.W_OK);
     stage = await mkdtemp(join(parent, '.openfilm-moving-'));
@@ -85,7 +130,7 @@ export async function chooseStorage(projects) {
     // Publish the complete library. An empty target is safe to remove, including one made while copying.
     if (lstatSync(target, { throwIfNoEntry: false })) rmdirSync(target);
     renameSync(part, target);
-    try { setSharedPrefs({ projectsFolder: projects, savedFolder: target }); }
+    try { setSharedPrefs({ ...patch, savedFolder: target }); }
     catch (e) { renameSync(target, part); throw e; }
     return source ? saved : null;
   } catch (e) {

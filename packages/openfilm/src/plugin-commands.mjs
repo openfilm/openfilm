@@ -16,6 +16,8 @@
  * What it prints and its exit status are its own.
  */
 import { spawn } from 'node:child_process';
+/** The hook that gives a plugin's script the kernel's names (src/kernel-names.mjs). */
+const KERNEL_NAMES = new URL('./kernel-names.mjs', import.meta.url).href;
 import { extname, join } from 'node:path';
 import { PLUGINS, pluginStates, pluginsDir } from './plugins.mjs';
 import { commandsIn, isPlugin, keeps, listSkills, projectSkillAllowed, revocationOf, skillsOff } from './skills.mjs';
@@ -82,7 +84,8 @@ export async function runPluginCommand(words, run, say = (line) => console.error
   const waitForPlugin = () => {};
   if (process.platform === 'win32') process.once('SIGINT', waitForPlugin);
   return new Promise((done) => {
-    const child = spawn(script ? process.execPath : found.file, script ? [found.file, ...found.rest] : found.rest, { stdio, cwd: where.cwd, env });
+    /* a script finds the kernel's names (`openfilm/…`, `@openfilm/<library>`) wherever its plugin is, as a program does (kernel-names.mjs) */
+    const child = spawn(script ? process.execPath : found.file, script ? ['--import', KERNEL_NAMES, found.file, ...found.rest] : found.rest, { stdio, cwd: where.cwd, env });
     child.on('error', (e) => { say(`${run} ${words[0]} ${found.command}: it could not be run: ${e.message}`); done(1); });
     child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0)));
   }).finally(() => {

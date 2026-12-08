@@ -12,7 +12,7 @@ import { useProviders, type OwnProvider, type ProvidersState } from './providers
 
 export interface LibraryVoice {
   provider: string;
-  /** its id at its service, as `openfilm get tts --voice` takes it */
+  /** its id at its service, as `openfilm media get tts --voice` takes it */
   id: string;
   name: string;
   description: string | null;
@@ -45,7 +45,7 @@ export const voicePair = (a: LibraryVoice, b: LibraryVoice): LibraryVoice => ({
 export interface VoiceService { id: string; name: string; models: { id: string; name: string }[] }
 export interface LibraryVoices { version: number; providers: VoiceService[]; voices: LibraryVoice[] }
 
-/** How the person reaches a service now: `via` the provider `openfilm get` runs (its own, or OpenFilm), with these models. */
+/** How the person reaches a service now: `via` the provider `openfilm media get` runs (its own, or OpenFilm), with these models. */
 export interface VoiceAccess { via: string; models: string[] }
 
 let voices: LibraryVoices | null = null;

@@ -3,7 +3,8 @@
  * Studio, Bilibili's 创作中心 and Douyin's 创作者中心 are. A side of its own at the left: who they are at its top (their
  * picture beside their name and @name: the way to their public page), Publish as one wide button under it (each kind
  * of work in its menu), then its sections, the works' with how many: the dashboard, the works (作品管理,
- * library/MyWorks), the comments on them, the followers, the guide. Each section a column at the right, its name large
+ * library/MyWorks), the collections of their films (library/FilmCollections), the comments on them, the followers,
+ * the guide. Each section a column at the right, its name large
  * over it and what one does with it at its right; every section starts at the same line and keeps one grid.
  *
  * The dashboard reads as a studio's first page does: four numbers (works live, and how many more are in review;
@@ -13,7 +14,8 @@
  * is no chart: the Community keeps totals, not days.
  */
 import React from 'react';
-import { ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Link2, Loader2, MessageSquare, Search, SquareLibrary, UserRound, Users, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Link2, ListVideo, Loader2, Search, SquareLibrary, UserRound, Users } from 'lucide-react';
+import { ReplyIcon, type IconComponent } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { shareApi, type CommunityPerson, type CommunityProfile, type Work } from '@/lib/community-share';
@@ -29,11 +31,13 @@ import { FirstWork, TONE, kindOf, readDrafts, useGets, useMyWorks, type WorkLook
 import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
-export type StudioSection = 'overview' | 'works' | 'comments' | 'followers' | 'guide';
-const SECTIONS: ReadonlyArray<{ id: StudioSection; icon: LucideIcon; go: () => void }> = [
+export type StudioSection = 'overview' | 'works' | 'collections' | 'comments' | 'followers' | 'guide';
+const SECTIONS: ReadonlyArray<{ id: StudioSection; icon: IconComponent; go: () => void }> = [
   { id: 'overview', icon: LayoutDashboard, go: () => showPluginsLine('studio') },
   { id: 'works', icon: SquareLibrary, go: () => showPluginsLine('publish') },
-  { id: 'comments', icon: MessageSquare, go: () => showPluginsLine('studio', 'comments') },
+  /* the person's collections of their films (library/FilmCollections StudioCollections) */
+  { id: 'collections', icon: ListVideo, go: () => showPluginsLine('studio', 'collections') },
+  { id: 'comments', icon: ReplyIcon, go: () => showPluginsLine('studio', 'comments') },
   { id: 'followers', icon: Users, go: () => showPluginsLine('studio', 'followers') },
   { id: 'guide', icon: BookOpen, go: () => showPluginsLine('studio', 'guide') },
 ];
@@ -389,7 +393,7 @@ export function StudioComments({ profile, look }: { profile: CommunityProfile | 
       {said === null ? <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p> : !shown.length ? (
         /* none at all yet: what will be here; else what is asked finds none (every one answered, in Unanswered) */
         !all.length ? <Empty title={t('studio.noCommentsTitle')} note={t('studio.noCommentsNote')} />
-          : <div className={styles.empty}><MessageSquare size={22} strokeWidth={1.6} aria-hidden /><p>{!words && only === 'all' && view === 'waiting' ? t('studio.allAnswered') : t('studio.noMatch')}</p></div>
+          : <div className={styles.empty}><ReplyIcon size={22} strokeWidth={1.6} aria-hidden /><p>{!words && only === 'all' && view === 'waiting' ? t('studio.allAnswered') : t('studio.noMatch')}</p></div>
       ) : (
         <CommentThreads items={shown} me={me} look={look} onChanged={() => setStamp((n) => n + 1)} onProblem={(x) => toast.showError(x)} />
       )}

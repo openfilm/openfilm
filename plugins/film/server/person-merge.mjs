@@ -289,6 +289,21 @@ function stale(write, versions, at, apart, over = []) {
   return false;
 }
 
+/**
+ * Whether the write has, in one of the units `keys`, a value none of `versions` had there (overruled writes too): one
+ * of the writer's own, which no copy it may have had gave it.
+ * @param {FilmValue} write @param {KeptFilm[]} versions @param {string[]} keys
+ */
+function newValueIn(write, versions, keys) {
+  if (!keys.length) return false;
+  const ids = new Set(keys.map((k) => k.split('\0')[1] ?? ''));
+  const part = (/** @type {FilmValue} */ f) => unitsOf(ids.has('') ? f : { ...f, tracks: f.tracks.filter((t) => holds(t, ids)) });
+  const kept = (/** @type {KeptFilm} */ k) => part(keptValue(ids.has('') ? k : { ...k, tracks: k.tracks.filter((t) => t.ids.some((id) => ids.has(id)) || (t.captions && ids.has(JSON.parse(t.captions).src))) }));
+  const w = part(write);
+  const all = versions.map(kept);
+  return keys.some((k) => w.has(k) && all.every((v) => !alike(w.get(k), v.get(k))));
+}
+
 /** `film` with its clips' ids changed as `ids` says (a copy). */
 function renamed(/** @type {FilmValue} */ film, /** @type {Map<string, string>} */ ids) {
   if (!ids.size) return film;
@@ -302,7 +317,7 @@ function renamed(/** @type {FilmValue} */ film, /** @type {Map<string, string>} 
  * the person's (`mine`), the newest of them; or, where an agent passed on a note (`acks`: the
  * version Studio had then, by index, and the units the note named; newest last), that version, when the write is as
  * near to it as to any, or differs from it only in what the note named (the agent knew the person's values, and
- * changed them), where the person's still stand in what the versions nearest differ from it in, but what the note
+ * changed them) and in values of its own (none an older version had there), where the person's still stand in what the versions nearest differ from it in, but what the note
  * named, and in what it named that the person changed again since. A note of
  * another agent's, while it is about (`latest`: the version is the one Studio has), counts only for a write Studio
  * overruled, sent again as it was. Where versions older than the base were let go (`gaps`), what changed from before
@@ -395,7 +410,16 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
          to that version as to any but the overruled, with no value an older version had */
       const resend = latest && all.some((x, i) => over[i] && x.distance === 0);
       const near = c.distance <= Math.min(...all.filter((_, i) => !resend || !over[i]).map((x) => x.distance));
-      if (latest ? resend && near && !stale(theirs, versions, at, c.apart, over) : near || (c.apart.length && c.apart.every((k) => keys.includes(k)))) {
+      /* the one agent's note: the write differs from its version only in what it named; or besides that only in
+         values of the writer's own (none an older version had there), with, in something it named, the person's value
+         or one no version had (a copy from before the note has an older one, or a rounded one sent before, in all of
+         it). Told of the person's delete, DeepSeek read the film again, put its dissolve back at the cut left and
+         fitted the music to the new length: nearer the version before the delete, as the dissolve was there, it lost
+         all of it to the person's values (together bench, 2026-12-07) */
+      const own = c.apart.filter((k) => !keys.includes(k));
+      const theirsNamed = keys.filter((k) => c.apart.includes(k) || (k.startsWith('track\0') && c.moved.includes(k.slice(6))));
+      const fromNote = () => !own.length || ((theirsNamed.length < keys.length || newValueIn(theirs, versions, theirsNamed)) && !stale(theirs, versions, at, own, over));
+      if (latest ? resend && near && !stale(theirs, versions, at, c.apart, over) : near || (c.apart.length && fromNote())) {
         /* what it named that the person changed again since stays the person's */
         const since = compare(keepFilm(ours), versions[at]);
         const again = keys.filter((k) => owns(k) && (since.apart.includes(k) || since.moved.some((id) => k === `track\0${id}`)));

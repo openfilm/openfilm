@@ -1,9 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AgentSession, CLIENT_CAPABILITIES, INSTRUCTIONS, agentDefaults, agentInstructions, closeEverySession, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT } from './agents.mjs';
+import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT } from './agents.mjs';
 import { spawn } from 'node:child_process';
-import { acpSignedIn, signOutAgent } from './agents.mjs';
+import { acpSignedIn, agentPatch, signOutAgent } from './agents.mjs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { openfilmCommand } from './openfilm-command.mjs';
+import { agentGuidance, catalogueLib } from './agent-context.mjs';
 
 test('a fresh sign-in check bypasses a cached signed-out result and shares the pending probe', async () => {
   const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
@@ -335,17 +339,15 @@ test("the person's own developer_instructions in Codex's config, read as TOML wr
   assert.equal(codexDeveloperInstructions(''), null);
 });
 
-test("an agent is told to run the app's openfilm by its whole path: its shell may find another one first on the PATH", () => {
+test("an agent whose shell may find another openfilm first has OpenFilm's guidance with the app's by its whole path", async () => {
   const command = openfilmCommand('/Users/me/Library/Application Support/OpenFilm/bin', 'darwin');
   assert.equal(command, "'/Users/me/Library/Application Support/OpenFilm/bin/openfilm'", 'quoted, for the space in it');
-  const told = agentInstructions(command);
-  assert.ok(told.includes(`run \`${command}\` with no arguments`));
-  assert.match(told, /run every OpenFilm command by it, also where a skill says `openfilm`,\nas your shell may find another one first/);
-  assert.ok(!told.includes('on your PATH'));
+  const { asRun } = await catalogueLib();
+  const told = agentGuidance(command, asRun);
+  assert.ok(told.includes(`\`${command} skill <name>…\``), 'its commands by that path');
+  assert.match(told, /is this app's own `openfilm`: run every OpenFilm command by that path, also where a skill says `openfilm`, as your shell may find another one first/);
   assert.equal(openfilmCommand('C:\\Users\\me\\AppData\\Roaming\\OpenFilm\\bin', 'win32'), null, 'on Windows the name on the PATH');
-  assert.equal(agentInstructions(null), INSTRUCTIONS);
-  assert.match(INSTRUCTIONS, /run `openfilm` with no arguments/);
-  assert.match(INSTRUCTIONS, /The `openfilm` on your PATH is this app's own/);
+  assert.equal(agentGuidance(null, asRun), ownAgentPrompt(), 'any other: the words the app\'s own agent has as its system prompt');
   /* by its name to the agents whose PATH the app keeps: its own, Claude Code (CLAUDE_ENV_FILE), Codex (its config) */
   assert.deepEqual([...PATH_KEPT].sort(), ['byok', 'claude', 'codex', 'openfilm']);
 });
@@ -593,6 +595,43 @@ test('DeepSeek Harness: each step reaches the chat as it happens, with the kind 
     session.close();
     setChosenPaths({});
   }
+});
+
+test('DeepSeek Harness starts with OpenFilm\'s layer, which takes away its workflow tool and keeps the subagents', async () => {
+  /* a person's film on DeepSeek-V4.1 Flash: a workflow script started a subagent for each caption or clip, until its
+     run's cap of 1000 (2026-12-04) */
+  const { dir, program } = await fakeAcpAgent('dsh', (m, send) => {
+    if (m.method !== 'session/prompt') return;
+    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: JSON.stringify(process.argv.slice(2)) } } } });
+    send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } });
+  });
+  setChosenPaths({ deepseek: program });
+  const heard = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, binDir: join(dir, 'bin'), onUpdate: (u) => heard.push(u) });
+  try {
+    await session.start();
+    await session.prompt([{ type: 'text', text: 'Make a video about Alibaba' }]);
+    const args = JSON.parse(heard.find((u) => u.sessionUpdate === 'agent_message_chunk').content.text);
+    assert.deepEqual(args.slice(0, 3), ['--profile', 'acp', '--patch'], 'after its profile, before what the app adds');
+    assert.equal(args[3], join(dir, 'deepseek-openfilm.yml'), 'beside the app\'s openfilm');
+    const text = readFileSync(args[3], 'utf8');
+    assert.match(text, /^# OpenFilm's layer for DeepSeek Harness/);
+    assert.deepEqual(JSON.parse(text.slice(text.indexOf('\n') + 1)), [{ id: 'tool-workflow', disabled: true }]);
+    assert.deepEqual(session.command, [program, '--profile', 'acp'], 'a failure names the program as the person runs it');
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('an agent\'s layer is written whole, the one there before replaced, and nothing else left beside it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-patch-'));
+  const bin = join(dir, 'bin');
+  assert.equal(agentPatch('deepseek', [{ id: 'a', disabled: true }], bin), join(dir, 'deepseek-openfilm.yml'));
+  const file = agentPatch('deepseek', [{ id: 'b', disabled: true }], bin);
+  assert.match(readFileSync(file, 'utf8'), /"id": "b"/);
+  assert.deepEqual(readdirSync(dir), ['deepseek-openfilm.yml']);
+  assert.equal(dirname(agentPatch('deepseek', [], undefined)), tmpdir(), 'with no app folder, in the temporary one');
 });
 
 test('a tool call keeps its kind unless the agent names its tools (toolKinds) and said `other`', () => {
@@ -922,29 +961,4 @@ setInterval(() => {}, 1000);
     await quitting.ended();
     assert.equal(said(), '', 'the app quitting ends it at once');
   } finally { setChosenPaths({}); rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("connectors' MCP servers go to the ACP session: programs always, remote ones when the agent takes them", async () => {
-  const { acpServers } = await import('./agents.mjs');
-  const servers = [{ name: 'notion', type: 'http', url: 'https://mcp.notion.com/mcp', headers: { 'X-A': 'b' } }, { name: 'local', type: 'stdio', command: 'npx', args: ['x'], env: { K: 'v' } }];
-  assert.deepEqual(acpServers(servers, { http: true }), [
-    { type: 'http', name: 'notion', url: 'https://mcp.notion.com/mcp', headers: [{ name: 'X-A', value: 'b' }] },
-    { name: 'local', command: 'npx', args: ['x'], env: [{ name: 'K', value: 'v' }] },
-  ]);
-  assert.deepEqual(acpServers(servers, undefined).map((s) => s.name), ['local'], 'an agent that takes no remote server');
-  assert.deepEqual(acpServers([], { http: true }), []);
-});
-
-test('a connector\'s tool call is named by its service in the chat, whatever agent made it', async () => {
-  const { withConnectorTitle } = await import('./agents.mjs');
-  const given = [{ name: 'notion', title: 'Notion' }, { name: 'frameio', title: 'Frame.io' }];
-  const call = (title) => withConnectorTitle({ sessionUpdate: 'tool_call', toolCallId: '1', title }, given).title;
-  assert.equal(call('mcp__notion__search'), 'Notion · search');
-  assert.equal(call('notion.create-page'), 'Notion · create-page');
-  assert.equal(call('mcp.notion.search'), 'Notion · search', 'as Codex names it');
-  assert.equal(call('frameio_comments'), 'Frame.io · comments');
-  assert.equal(call('Terminal'), 'Terminal', 'any other call as it was');
-  assert.equal(withConnectorTitle({ sessionUpdate: 'agent_message_chunk' }, given).title, undefined);
-  assert.equal(call.length, 1);
-  assert.deepEqual(withConnectorTitle({ sessionUpdate: 'tool_call', title: 'mcp__notion__search' }, []), { sessionUpdate: 'tool_call', title: 'mcp__notion__search' });
 });

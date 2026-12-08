@@ -1,7 +1,9 @@
 // @ts-check
 /**
- * The app's browser: tabs of the web, each a page of its own in the window, shown where a project's page leaves room
- * for it (the Browser workbench, which draws the address field and the tabs and says where the page goes).
+ * The app's browser: tabs of the web, each a page of its own in a window of the app's, shown where a project's page
+ * leaves room for it (the Browser workbench, which draws the address field and the tabs and says where the page goes).
+ * Each window says where it shows a project's tabs (the main window for its page in front, an editor's own window for
+ * its one page), and a project's tabs go to the window that last began to show them.
  *
  * A web page is never trusted (the rules are browser-policy.mjs), and is kept apart from everything else the app has:
  *
@@ -24,12 +26,12 @@
  * here on the network, `holdPosts`). What a tab shows of itself (its address, its title, whether it loads) is read here
  * from the tab, never taken from its page.
  */
-import { Menu, WebContentsView, app, clipboard, dialog, session, shell, systemPreferences } from 'electron';
+import { Menu, WebContentsView, app, clipboard, dialog, nativeImage, session, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFile, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { downloadName, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, request, riskyDownload, shownAddress, siteOf, typedAddress } from './browser-policy.mjs';
+import { TILE_ICON, bookmarkIcon, bookmarkable, downloadName, iconSize, manifestIcons, pageIcons, withBookmarkIcon, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
 import { BROWSER_WORDS } from './i18n/browser.mjs';
 
 export const PARTITION = 'persist:openfilm-browser';
@@ -42,9 +44,132 @@ const DRIVEN_MS = 12_000;
 /** the size a tab's page has until a workbench shows it somewhere (an agent may read and draw it before that) */
 const FIRST_BOUNDS = { x: 0, y: 0, width: 1280, height: 800 };
 const mac = process.platform === 'darwin';
+/** the most a site's icon may weigh, for its tab; and one looked at for its bookmark's tile (a touch icon, larger) */
+const ICON_MAX = 64 * 1024;
+const SITE_ICON_MAX = 512 * 1024;
+/** the most of a page read for the icons its head names, and of the manifest it names */
+const PAGE_HEAD_MAX = 256 * 1024;
+const MANIFEST_MAX = 64 * 1024;
+/** the most icons fetched for one bookmark's tile */
+const ICONS_TRIED = 8;
 
 /**
- * @typedef {{ id: string, view: WebContentsView, title: string, loading: boolean, typed: string | null,
+ * An image of the web, fetched in the browser's own session as a page would fetch it: its type and bytes, if it is an
+ * image of at most `max` bytes; else null.
+ * @param {import('electron').Session} ses @param {string} url @param {number} max
+ * @returns {Promise<{ type: string, buf: Buffer } | null>}
+ */
+async function fetchImage(ses, url, max) {
+  try {
+    const res = await ses.fetch(url, { signal: AbortSignal.timeout(8000) });
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (!res.ok || !type.startsWith('image/') || Number(res.headers.get('content-length') ?? 0) > max || !res.body) return null;
+    const reader = res.body.getReader();
+    /** @type {Uint8Array[]} */
+    const parts = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > max) { void reader.cancel(); return null; }
+      parts.push(value);
+    }
+    return size ? { type, buf: Buffer.concat(parts) } : null;
+  } catch { return null; }
+}
+
+/**
+ * Text of the web (a page's head, a manifest), fetched in the browser's session with no cookies sent: its type, the
+ * address it came from after any redirect, and at most `max` bytes of it (what came before that, if it is longer).
+ * @param {import('electron').Session} ses @param {string} url @param {number} max @param {string} accept
+ * @returns {Promise<{ type: string, url: string, text: string } | null>}
+ */
+async function fetchText(ses, url, max, accept) {
+  try {
+    const res = await ses.fetch(url, { signal: AbortSignal.timeout(8000), credentials: 'omit', headers: { accept } });
+    if (!res.ok || !res.body) return null;
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    const reader = res.body.getReader();
+    /** @type {Uint8Array[]} */
+    const parts = [];
+    let size = 0;
+    while (size < max) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      size += value.length;
+    }
+    if (size >= max) void reader.cancel();
+    return { type, url: res.url || url, text: new TextDecoder().decode(Buffer.concat(parts).subarray(0, max)) };
+  } catch { return null; }
+}
+
+/** The size in px of an icon kept as a data: address (iconSize), 0 if none. @param {string | null | undefined} icon */
+function iconSizeOf(icon) {
+  const data = icon && /^data:([^;,]*);base64,(.*)$/s.exec(icon);
+  return data ? iconSize(Buffer.from(data[2], 'base64'), data[1]) : 0;
+}
+
+/**
+ * A site's icon as a data: address, for its tab: the app's page shows it, and loads nothing of the web itself. Fetched
+ * in the tab's own session, as the page would; an image of at most ICON_MAX, else null.
+ * @param {Electron.WebContents} page @param {string} url @returns {Promise<string | null>}
+ */
+async function iconOf(page, url) {
+  if (url.startsWith('data:')) return /^data:image\//i.test(url) && url.length <= ICON_MAX * 1.4 ? url : null;
+  const got = await fetchImage(page.session, url, ICON_MAX);
+  return got ? `data:${got.type};base64,${got.buf.toString('base64')}` : null;
+}
+
+/**
+ * The best icon a site has, for its bookmark's tile, as a browser finds it: those its page's head names (its icons and
+ * touch icons, with the sizes they say; browser-policy pageIcons), its manifest's when they say nothing large enough,
+ * those the open tab was told of (`named`), its touch icon (the one a phone's home screen shows, usually 180 px) and
+ * favicon.ico at the site's root, and last, on a home page, the square picture it names as its image (Google's logo).
+ * The largest is kept, one larger than the tile made the tile's size; the looking stops at one as large as the tile.
+ * A data: address a bookmark may keep (browser-policy bookmarkIcon) and its size in px, or null.
+ * @param {import('electron').Session} ses @param {string} address @param {string[]} [named]
+ * @returns {Promise<{ icon: string, size: number } | null>}
+ */
+async function siteIcon(ses, address, named = []) {
+  let origin;
+  try { origin = new URL(address).origin; } catch { return null; }
+  const page = await fetchText(ses, address, PAGE_HEAD_MAX, 'text/html');
+  const said = page && /html/.test(page.type) ? pageIcons(page.text, page.url) : { icons: [], manifest: null };
+  let icons = said.icons.filter((i) => !i.square);
+  if (said.manifest && !icons.some((i) => i.size >= TILE_ICON)) {
+    const manifest = await fetchText(ses, said.manifest, MANIFEST_MAX, 'application/manifest+json, application/json');
+    try { if (manifest) icons = [...manifestIcons(JSON.parse(manifest.text), manifest.url), ...icons]; } catch { /* not JSON */ }
+  }
+  /** @type {Map<string, boolean>} each address, and whether it is taken only if square */
+  const asked = new Map();
+  for (const url of [...icons.map((i) => i.url), ...named.filter((u) => /^https?:\/\//i.test(u)), `${origin}/apple-touch-icon.png`, `${origin}/favicon.ico`]) if (!asked.has(url)) asked.set(url, false);
+  for (const icon of said.icons) if (icon.square && !asked.has(icon.url)) asked.set(icon.url, true);
+  /** @type {{ icon: string, size: number } | null} */
+  let best = null;
+  for (const [url, square] of [...asked].slice(0, ICONS_TRIED)) {
+    const got = await fetchImage(ses, url, SITE_ICON_MAX);
+    const size = got ? iconSize(got.buf, got.type) : 0;
+    if (!got || size <= (best?.size ?? 0)) continue;
+    const image = Number.isFinite(size) ? nativeImage.createFromBuffer(got.buf) : null;
+    const { width, height } = image && !image.isEmpty() ? image.getSize() : { width: 0, height: 0 };
+    /* a page's picture is its icon only when it is square, as a logo is */
+    if (square && (!width || width !== height)) continue;
+    let icon = `data:${got.type};base64,${got.buf.toString('base64')}`;
+    /* a picture larger than the tile is drawn at the tile's size */
+    if (image && width && size > TILE_ICON) {
+      icon = `data:image/png;base64,${image.resize(width >= height ? { width: TILE_ICON, quality: 'best' } : { height: TILE_ICON, quality: 'best' }).toPNG().toString('base64')}`;
+    }
+    if (bookmarkIcon(icon)) best = { icon, size: Math.min(size, TILE_ICON) };
+    if (best && best.size >= TILE_ICON) break;
+  }
+  return best;
+}
+
+/**
+ * @typedef {import('electron').BaseWindow} Win
+ * @typedef {{ id: string, view: WebContentsView, host: Win | null, title: string, icon: string | null, named: string[], loading: boolean, typed: string | null,
  *   failed: { code: number | 'refused', text: string, address: string } | null, crashed: boolean, shown: boolean,
  *   refusedHere: Set<string>, driver: { name: string, timer: ReturnType<typeof setTimeout> } | null, held: boolean,
  *   posts: { heldUntil: number, by: string, allowed: number, allowedUntil: number } }} Tab
@@ -55,13 +180,13 @@ const mac = process.platform === 'darwin';
 
 /**
  * @param {{
- *   window: () => import('electron').BaseWindow | null,
+ *   window: () => Win | null,
  *   dataDir: string,
  *   ownOrigins: () => string[],
  *   language: () => string,
  *   productName: string,
  *   tell: (projectId: string, state: ReturnType<ReturnType<typeof createBrowser>['state']>) => void,
- *   focusAddress?: (projectId: string) => void,
+ *   focusAddress?: (projectId: string, window: Win | null) => void,
  *   log?: (line: string) => void,
  * }} o
  */
@@ -74,6 +199,12 @@ export function createBrowser(o) {
   const keepAnswers = () => {
     try { mkdirSync(dir, { recursive: true }); writeFileSync(answersFile, `${JSON.stringify(answers, null, 1)}\n`); } catch (error) { log(`browser: answers not kept (${error instanceof Error ? error.message : error})\n`); }
   };
+  const bookmarksFile = join(dir, 'bookmarks.json');
+  /** the pages the person bookmarked, newest first: each project's new tab shows them, as a browser's does */
+  let bookmarks = readBookmarks((() => { try { return JSON.parse(readFileSync(bookmarksFile, 'utf8')); } catch { return null; } })());
+  const keepBookmarks = () => {
+    try { mkdirSync(dir, { recursive: true }); writeFileSync(bookmarksFile, `${JSON.stringify(bookmarks, null, 1)}\n`); } catch (error) { log(`browser: bookmarks not kept (${error instanceof Error ? error.message : error})\n`); }
+  };
   const words = () => BROWSER_WORDS[/** @type {keyof typeof BROWSER_WORDS} */ (o.language())] ?? BROWSER_WORDS.en;
 
   /** @type {Map<string, Project>} */
@@ -81,8 +212,11 @@ export function createBrowser(o) {
   /** a tab and its project, by its page's id */
   /** @type {Map<number, { projectId: string, tab: Tab }>} */
   const byContents = new Map();
-  /** where the page in front shows its project's tab (no bounds: nowhere) */
-  let placed = { projectId: /** @type {string | null} */ (null), bounds: /** @type {Bounds | null} */ (null) };
+  /** where each window shows a project's tab, as its page in front last said (no bounds: nowhere); `at` orders them
+      by when each began to show it: where two windows say so of one project, the later has its tabs */
+  /** @type {Map<Win, { projectId: string | null, bounds: Bounds | null, at: number }>} */
+  const placed = new Map();
+  let placedAt = 0;
   /** the size a tab was last shown at: a new tab's page is laid out at it before it is first shown */
   let lastBounds = FIRST_BOUNDS;
   /** dialogs open now, by what they ask: a page asking again while one is up gets that one's answer */
@@ -98,6 +232,23 @@ export function createBrowser(o) {
     const p = projects.get(projectId);
     return p?.tabs.find((t) => t.id === (tabId ?? p.active)) ?? null;
   };
+  /** the window that shows a project's tabs now (none: the main window), the one its dialogs are on */
+  const windowOf = (/** @type {string} */ projectId) => {
+    /** @type {{ w: Win, at: number } | null} */
+    let latest = null;
+    for (const [w, p] of placed) if (p.projectId === projectId && p.bounds && !w.isDestroyed() && (!latest || p.at > latest.at)) latest = { w, at: p.at };
+    return latest?.w ?? o.window();
+  };
+  const shownSomewhere = (/** @type {string} */ projectId) => [...placed].some(([w, p]) => p.projectId === projectId && p.bounds !== null && !w.isDestroyed());
+  /** a tab's page into a window, out of the one it was in */
+  function attach(/** @type {Tab} */ tab, /** @type {Win | null} */ w) {
+    if (!w || w.isDestroyed() || tab.host === w) return;
+    try { if (tab.host && !tab.host.isDestroyed()) tab.host.contentView.removeChildView(tab.view); } catch { /* that window is gone */ }
+    tab.host = null;
+    try { w.contentView.addChildView(tab.view); tab.host = w; } catch { /* no window */ }
+  }
+  /** a tab that has been nowhere yet: a new tab's page, which a page asked for next is opened in */
+  const blank = (/** @type {Tab} */ tab) => !tab.typed && !tab.failed && !tab.loading && !tab.crashed && !tab.view.webContents.isDestroyed() && tab.view.webContents.getURL() === '';
   /** the address a tab is at, or is being sent to by the person (a page's own navigation shows only once it lands) */
   const addressOf = (/** @type {Tab} */ tab) => tab.typed ?? tab.failed?.address ?? (tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL());
 
@@ -173,7 +324,7 @@ export function createBrowser(o) {
     if (keys.some((key) => answers[site]?.[key] === 'deny' || entry.tab.refusedHere.has(key))) return false;
     const open = keys.filter((key) => answers[site]?.[key] !== 'allow');
     if (open.length) {
-      const answer = await ask(site, open);
+      const answer = await ask(site, open, windowOf(entry.projectId));
       if (answer.remember) { for (const key of open) (answers[site] ??= {})[key] = answer.allow ? 'allow' : 'deny'; keepAnswers(); }
       /* refused without "remember": this page is not asked again until it goes somewhere else */
       else if (!answer.allow) for (const key of open) entry.tab.refusedHere.add(key);
@@ -182,14 +333,13 @@ export function createBrowser(o) {
     return systemAccess(keys);
   }
 
-  /** The person asked, in the system's own dialog on the window; closing it is a no. */
-  function ask(/** @type {string} */ site, /** @type {string[]} */ keys) {
+  /** The person asked, in the system's own dialog on the window that shows the tab; closing it is a no. */
+  function ask(/** @type {string} */ site, /** @type {string[]} */ keys, /** @type {Win | null} */ win) {
     const what = keys.includes('camera') && keys.includes('microphone') ? 'camera+microphone' : keys[0];
     const id = `${site} ${what}`;
     const open = asking.get(id);
     if (open) return open;
     const w = words();
-    const win = o.window();
     const host = shownAddress(site).host;
     const options = {
       type: /** @type {const} */ ('question'), title: o.productName, message: (w.ask[/** @type {keyof typeof w.ask} */ (what)] ?? w.ask.notifications).replaceAll('{host}', host), detail: site,
@@ -218,7 +368,8 @@ export function createBrowser(o) {
     const id = `outside ${address}`;
     if (asking.has(id)) return;
     const w = words();
-    const win = o.window();
+    const entry = byContents.get(contents.id);
+    const win = entry ? windowOf(entry.projectId) : o.window();
     const options = { type: /** @type {const} */ ('question'), title: o.productName, message: w.outside, detail: address.length > 300 ? `${address.slice(0, 300)}…` : address, buttons: [w.open, w.cancel], defaultId: 1, cancelId: 1, noLink: true };
     const answered = (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then(({ response }) => ({ allow: response === 0, remember: false }), () => ({ allow: false, remember: false })).finally(() => asking.delete(id));
     asking.set(id, answered);
@@ -234,7 +385,7 @@ export function createBrowser(o) {
       const w = words();
       const host = shownAddress(item.getURL()).host || shownAddress(contents?.getURL() ?? '').host;
       const options = { type: /** @type {const} */ ('warning'), title: o.productName, message: w.risky.replaceAll('{name}', name), detail: w.riskyDetail.replaceAll('{host}', host), buttons: [w.keep, w.discard], defaultId: 1, cancelId: 1, noLink: true };
-      const win = o.window();
+      const win = windowOf(entry.projectId);
       /* answered before the download goes on: it is decided here or not at all */
       if ((win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)) !== 0) { event.preventDefault(); return; }
     }
@@ -314,11 +465,11 @@ export function createBrowser(o) {
     view.setVisible(false);
     view.setBackgroundColor('#ffffff');
     /* laid out at the size it will likely be shown at, so what an agent reads and draws of it before is as the person
-       will see it; in the window from the start, out of sight */
+       will see it; in the window from the start (the one that shows the project's tabs), out of sight */
     view.setBounds(lastBounds);
-    try { o.window()?.contentView.addChildView(view); } catch { /* no window */ }
     /** @type {Tab} */
-    const tab = { id: randomUUID(), view, title: '', loading: false, typed: null, failed: null, crashed: false, shown: false, refusedHere: new Set(), driver: null, held: false, posts: { heldUntil: 0, by: '', allowed: 0, allowedUntil: 0 } };
+    const tab = { id: randomUUID(), view, host: null, title: '', icon: null, named: [], loading: false, typed: null, failed: null, crashed: false, shown: false, refusedHere: new Set(), driver: null, held: false, posts: { heldUntil: 0, by: '', allowed: 0, allowedUntil: 0 } };
+    attach(tab, windowOf(projectId));
     const page = view.webContents;
     byContents.set(page.id, { projectId, tab });
     /* calls between people (WebRTC) show a site the address the computer reaches the web by, not those of its network */
@@ -353,7 +504,22 @@ export function createBrowser(o) {
       show();
       changed();
     });
-    page.on('did-navigate', () => { tab.typed = null; tab.failed = null; tab.crashed = false; tab.refusedHere.clear(); show(); changed(); });
+    page.on('did-navigate', () => { tab.typed = null; tab.failed = null; tab.crashed = false; tab.icon = null; tab.named = []; tab.refusedHere.clear(); show(); changed(); });
+    /* the site's icon for its tab, the latest the page names (one asked for before it is let go) */
+    let iconAsked = 0;
+    page.on('page-favicon-updated', (_event, favicons) => {
+      const asked = ++iconAsked;
+      tab.named = (favicons ?? []).filter((u) => /^https?:/i.test(u)).slice(0, 6);
+      const url = (favicons ?? []).find((u) => /^(https?:|data:image\/)/i.test(u));
+      if (url) void iconOf(page, url).then((icon) => {
+        if (asked !== iconAsked || page.isDestroyed()) return;
+        tab.icon = icon;
+        changed();
+        /* a bookmark of this page with no icon yet (bookmarked before it came) gets its site's */
+        const at = shownAddress(page.getURL()).text;
+        if (bookmarks.some((b) => b.url === at && !b.icon)) void findIcon(at, tab.named, icon);
+      });
+    });
     page.on('did-navigate-in-page', (_event, _url, isMainFrame) => { if (isMainFrame) changed(); });
     page.on('page-title-updated', (_event, title) => { tab.title = String(title).slice(0, 300); changed(); });
     page.on('did-fail-load', (_event, code, text, address, isMainFrame) => {
@@ -374,10 +540,10 @@ export function createBrowser(o) {
     page.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || !(mac ? input.meta : input.control) || input.alt) return;
       const act = /** @type {Record<string, (() => void) | undefined>} */ ({
-        l: () => o.focusAddress?.(projectId),
+        l: () => o.focusAddress?.(projectId, windowOf(projectId)),
         r: () => api.reload(projectId, tab.id),
         w: () => api.close(projectId, tab.id),
-        t: () => { api.open(projectId, null); o.focusAddress?.(projectId); },
+        t: () => { api.open(projectId, null); o.focusAddress?.(projectId, windowOf(projectId)); },
         '[': () => api.back(projectId, tab.id),
         ']': () => api.forward(projectId, tab.id),
       })[input.key.toLowerCase()];
@@ -407,26 +573,37 @@ export function createBrowser(o) {
     return tab;
   }
 
-  /** Each tab where it belongs: the one in front of the project in front, where its page says; the rest out of sight. */
+  /**
+   * Each tab where it belongs: a project's tab in front, in the window that shows that project's tabs, where its page
+   * says (moved there from the window it was in); the rest out of sight.
+   */
   function show({ raise = false } = {}) {
-    const win = o.window();
-    if (!win) return;
-    const front = placed.projectId ? projects.get(placed.projectId) : null;
-    const inFront = front?.tabs.find((t) => t.id === front.active) ?? null;
-    for (const p of projects.values()) for (const tab of p.tabs) {
-      /* a tab with no page (a new one, one that failed or crashed) shows nothing: the workbench draws what to say */
-      const on = tab === inFront && placed.bounds !== null && !tab.failed && !tab.crashed && !tab.view.webContents.isDestroyed() && tab.view.webContents.getURL() !== '';
-      if (on && placed.bounds) {
-        tab.view.setBounds(placed.bounds);
-        lastBounds = placed.bounds;
-        if (!tab.shown || raise) { win.contentView.addChildView(tab.view); tab.view.setVisible(true); tab.shown = true; }
-      } else if (tab.shown) { tab.view.setVisible(false); tab.shown = false; }
+    /** @type {Map<string, { w: Win, bounds: Bounds, at: number }>} */
+    const shownIn = new Map();
+    for (const [w, p] of placed) {
+      if (!p.projectId || !p.bounds || w.isDestroyed()) continue;
+      const was = shownIn.get(p.projectId);
+      if (!was || p.at > was.at) shownIn.set(p.projectId, { w, bounds: p.bounds, at: p.at });
+    }
+    for (const [projectId, p] of projects) {
+      const where = shownIn.get(projectId) ?? null;
+      for (const tab of p.tabs) {
+        /* a tab with no page (a new one, one that failed or crashed) shows nothing: the workbench draws what to say */
+        const on = where !== null && tab.id === p.active && !tab.failed && !tab.crashed && !tab.view.webContents.isDestroyed() && tab.view.webContents.getURL() !== '';
+        if (on && where) {
+          if (tab.host !== where.w) { if (tab.shown) { tab.view.setVisible(false); tab.shown = false; } attach(tab, where.w); }
+          tab.view.setBounds(where.bounds);
+          lastBounds = where.bounds;
+          if (!tab.shown || raise) { where.w.contentView.addChildView(tab.view); tab.view.setVisible(true); tab.shown = true; }
+        } else if (tab.shown) { tab.view.setVisible(false); tab.shown = false; }
+      }
     }
   }
 
   function destroy(/** @type {Tab} */ tab) {
     tab.shown = false;
-    try { o.window()?.contentView.removeChildView(tab.view); } catch { /* the window is gone */ }
+    try { if (tab.host && !tab.host.isDestroyed()) tab.host.contentView.removeChildView(tab.view); } catch { /* the window is gone */ }
+    tab.host = null;
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close({ waitForBeforeUnload: false });
   }
 
@@ -449,10 +626,43 @@ export function createBrowser(o) {
     tell(projectId);
   }
 
+  /**
+   * A bookmark's icon: its site's best (siteIcon), kept when it is larger than the one it has (`had`, or the one kept),
+   * every project's page told. Looked for once a launch for each address.
+   */
+  const looked = new Set();
+  async function findIcon(/** @type {string} */ url, /** @type {string[]} */ named = [], /** @type {string | null} */ had = null) {
+    /* the tab's own, till a better one is found */
+    if (had && !bookmarks.find((b) => b.url === url)?.icon) {
+      const next = withBookmarkIcon(bookmarks, url, had);
+      if (next !== bookmarks) { bookmarks = next; keepBookmarks(); for (const id of projects.keys()) tell(id); }
+    }
+    if (looked.has(url)) return;
+    looked.add(url);
+    const found = await siteIcon(theSession(), url, named);
+    const now = bookmarks.find((b) => b.url === url);
+    if (!found || !now || found.size <= iconSizeOf(now.icon)) return;
+    const next = withBookmarkIcon(bookmarks, url, found.icon);
+    if (next === bookmarks) return;
+    bookmarks = next;
+    keepBookmarks();
+    for (const id of projects.keys()) tell(id);
+  }
+  /** Each bookmark's icon looked for (one with none, or a small one), once a launch, a few at a time, as a new tab's page shows them. */
+  let iconsLooked = false;
+  function lookForIcons() {
+    if (iconsLooked || !bookmarks.length) return;
+    iconsLooked = true;
+    const queue = bookmarks.filter((b) => iconSizeOf(b.icon) < TILE_ICON).map((b) => b.url);
+    const next = () => { const url = queue.shift(); if (url) void findIcon(url).finally(next); };
+    for (let i = 0; i < 3; i++) next();
+  }
+
   const api = {
     /** A project's tabs as its page draws them. Every word of it is the app's own reading of the tab. */
     state(/** @type {string} */ projectId) {
       const p = projects.get(projectId);
+      lookForIcons();
       return {
         projectId,
         active: p?.active ?? null,
@@ -460,8 +670,12 @@ export function createBrowser(o) {
           const page = tab.view.webContents;
           const gone = page.isDestroyed();
           const address = addressOf(tab);
+          /* as shown: a name and password in an address are never kept */
+          const at = gone ? '' : shownAddress(page.getURL()).text;
           return {
-            id: tab.id, title: tab.title, loading: tab.loading, crashed: tab.crashed,
+            id: tab.id, title: tab.title, icon: tab.icon, loading: tab.loading, crashed: tab.crashed,
+            /* the page it shows may be bookmarked (a web page's), and is */
+            bookmarkable: !tab.failed && bookmarkable(at), bookmarked: bookmarks.some((b) => b.url === at),
             address: shownAddress(address),
             /* an address refused has no host to show: what was asked for, as text */
             failed: tab.failed ? { code: tab.failed.code, text: tab.failed.text, address: shownAddress(tab.failed.address).text || tab.failed.address.slice(0, 300) } : null,
@@ -471,6 +685,7 @@ export function createBrowser(o) {
           };
         }),
         downloads: (p?.downloads ?? []).map((d) => ({ ...d })),
+        bookmarks: bookmarks.map((b) => ({ ...b })),
       };
     },
 
@@ -481,11 +696,15 @@ export function createBrowser(o) {
      */
     open(projectId, text = null, { front = true } = {}) {
       const p = projectOf(projectId);
+      /* a page asked for while the tab in front is a new one that has been nowhere: opened there, as a browser's
+         new tab page is replaced by the first page gone to from it */
+      const address = text ? typedAddress(text) : null;
+      const fresh = front && address ? tabOf(projectId, null) : null;
+      if (fresh && blank(fresh)) { load(projectId, fresh, address); show(); tell(projectId); return fresh.id; }
       if (p.tabs.length >= MOST_TABS || !o.window()) return null;
       const tab = makeTab(projectId);
       p.tabs.splice(p.active ? p.tabs.findIndex((t) => t.id === p.active) + 1 : p.tabs.length, 0, tab);
       if (front || !p.active) p.active = tab.id;
-      const address = text ? typedAddress(text) : null;
       if (address) load(projectId, tab, address);
       show();
       tell(projectId);
@@ -498,8 +717,33 @@ export function createBrowser(o) {
       const [gone] = p.tabs.splice(at, 1);
       if (p.active === tabId) p.active = p.tabs[Math.min(at, p.tabs.length - 1)]?.id ?? null;
       destroy(gone);
+      /* the last one closed while the browser is shown: a new tab in its place, as a browser window keeps one */
+      if (!p.tabs.length && shownSomewhere(projectId)) { api.open(projectId, null); return; }
       show();
       tell(projectId);
+    },
+    /**
+     * The page a tab shows bookmarked (`on`), or no longer; one already bookmarked is taken out by its address.
+     * Every project's tabs are told: bookmarks are the person's, not a project's.
+     * @param {string} projectId @param {string | null} tabId @param {boolean} on
+     */
+    bookmark(projectId, tabId, on) {
+      const tab = tabOf(projectId, tabId);
+      const url = tab && !tab.view.webContents.isDestroyed() ? shownAddress(tab.view.webContents.getURL()).text : '';
+      if (!tab || !bookmarkable(url)) return;
+      bookmarks = withBookmark(bookmarks, { url, title: tab.title || shownAddress(url).host || url, icon: tab.icon }, on);
+      keepBookmarks();
+      for (const id of projects.keys()) tell(id);
+      /* its tile shows the site's best icon, looked for now (the tab's is the small one a tab shows) */
+      if (on) void findIcon(url, tab.named, tab.icon);
+    },
+    /** A bookmark taken out, from a new tab's page. */
+    unbookmark(/** @type {string} */ url) {
+      const next = withBookmark(bookmarks, { url: String(url) }, false);
+      if (next.length === bookmarks.length) return;
+      bookmarks = next;
+      keepBookmarks();
+      for (const id of projects.keys()) tell(id);
     },
     select(/** @type {string} */ projectId, /** @type {string} */ tabId) {
       const p = projects.get(projectId);
@@ -531,25 +775,38 @@ export function createBrowser(o) {
     focus(/** @type {string} */ projectId) { const tab = tabOf(projectId, null); if (tab?.shown) tab.view.webContents.focus(); },
 
     /**
-     * Where the page in front shows its project's browser: `bounds` in the window (null: nowhere, its workbench is not
-     * shown or something of the page's lies over it). `raise`: put it above the page again (a page just brought to the
-     * front lies over everything).
-     * @param {string | null} projectId @param {Bounds | null} bounds @param {{ raise?: boolean }} [opts]
+     * Where a window's page in front shows its project's browser: `bounds` in that window (null: nowhere, its workbench
+     * is not shown or something of the page's lies over it). `window`: the main one unless said (an editor's own
+     * window). `raise`: put it above the page again (a page just brought to the front lies over everything).
+     * @param {string | null} projectId @param {Bounds | null} bounds @param {{ raise?: boolean, window?: Win | null }} [opts]
      */
-    place(projectId, bounds, { raise = false } = {}) {
-      const win = o.window();
-      const size = win?.getContentBounds();
-      const ok = bounds && size && [bounds.x, bounds.y, bounds.width, bounds.height].every((n) => Number.isFinite(n)) && bounds.width >= 40 && bounds.height >= 40;
-      placed = {
-        projectId,
-        bounds: ok && bounds && size ? (() => {
-          const x = Math.max(0, Math.round(bounds.x)), y = Math.max(0, Math.round(bounds.y));
-          return { x, y, width: Math.max(0, Math.min(Math.round(bounds.width), size.width - x)), height: Math.max(0, Math.min(Math.round(bounds.height), size.height - y)) };
-        })() : null,
-      };
+    place(projectId, bounds, { raise = false, window = o.window() } = {}) {
+      if (!window || window.isDestroyed()) return;
+      const size = window.getContentBounds();
+      const ok = bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every((n) => Number.isFinite(n)) && bounds.width >= 40 && bounds.height >= 40;
+      const at = ok && bounds ? (() => {
+        const x = Math.max(0, Math.round(bounds.x)), y = Math.max(0, Math.round(bounds.y));
+        return { x, y, width: Math.max(0, Math.min(Math.round(bounds.width), size.width - x)), height: Math.max(0, Math.min(Math.round(bounds.height), size.height - y)) };
+      })() : null;
+      const was = placed.get(window);
+      /* moved or resized it keeps its turn; begun to show (or another project's) it is the latest */
+      placed.set(window, { projectId, bounds: at, at: was && was.projectId === projectId && was.bounds && at ? was.at : ++placedAt });
+      /* shown, the browser has a tab: a new one the first time, as a browser window opens with one */
+      if (projectId && at && !projects.get(projectId)?.tabs.length && api.open(projectId, null)) return;
       show({ raise });
     },
-    placedProject: () => placed.projectId,
+    /** A window closing (an editor's own): what it showed is shown nowhere, its tabs' pages moved to the main window, out of sight. */
+    leave(/** @type {Win} */ window) {
+      placed.delete(window);
+      const main = o.window();
+      for (const p of projects.values()) for (const tab of p.tabs) {
+        if (tab.host !== window) continue;
+        if (tab.shown) { tab.view.setVisible(false); tab.shown = false; }
+        if (main && main !== window) attach(tab, main);
+        else { try { if (!window.isDestroyed()) window.contentView.removeChildView(tab.view); } catch { /* gone */ } tab.host = null; }
+      }
+      show();
+    },
 
     /** A project's tabs let go (its tab of the window closed). */
     closeProject(/** @type {string} */ projectId) {
@@ -557,7 +814,7 @@ export function createBrowser(o) {
       if (!p) return;
       projects.delete(projectId);
       for (const tab of p.tabs) destroy(tab);
-      if (placed.projectId === projectId) placed = { projectId: null, bounds: null };
+      for (const [w, at] of placed) if (at.projectId === projectId) placed.delete(w);
     },
     closeAll() { for (const id of [...projects.keys()]) api.closeProject(id); },
     /** Whether a page is one of the browser's (a web page: nothing of the app's may be asked from it). */
@@ -604,12 +861,12 @@ export function createBrowser(o) {
      * @param {{ projectId: string, tabId: string, agent: string, address: string, form: { action: string, button: string | null, fields: Array<{ name: string, value: string }> } }} ask
      * @returns {Promise<boolean>}
      */
-    askToSend({ tabId, agent, address, form }) {
+    askToSend({ projectId, tabId, agent, address, form }) {
       const id = `send ${tabId}`;
       const open = asking.get(id);
       if (open) return open.then((a) => a.allow);
       const w = words();
-      const win = o.window();
+      const win = windowOf(projectId);
       const host = shownAddress(address).host || shownAddress(form.action).host || '';
       const to = shownAddress(form.action).text || String(form.action).slice(0, 300);
       const fields = form.fields.filter((f) => f.value).slice(0, 12).map((f) => `${f.name}: ${f.value}`);

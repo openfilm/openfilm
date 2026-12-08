@@ -115,8 +115,8 @@ async function checkNavigation(page, chat, output) {
   await page.locator('[data-viewer-pane]').waitFor();
   assert.equal(await edit.getAttribute('aria-selected'), 'true');
   assert.equal(await sidebar.isVisible(), false);
-  /* Cut's layouts (as declared, or for vertical films) once, a menu of them, not the rearranging editor's */
-  assert.equal(await header.locator('[data-layout-trigger]').count() + await actions.locator('[data-layout-trigger][aria-haspopup="menu"]').count(), 1);
+  /* Cut's layouts (as declared, or for vertical films, and the saved ones) once, not the rearranging editor's */
+  assert.equal(await header.locator('[data-layout-trigger]').count() + await actions.locator('[data-layout-trigger][aria-haspopup="dialog"]').count(), 1);
   await cutSettings.waitFor();
   assert.deepEqual(await edit.evaluate(tab => {
     const style = getComputedStyle(tab.parentElement);
@@ -395,7 +395,7 @@ async function assertThinSeams(page,label) {
   } finally {await page.evaluate(()=>document.getElementById('divider-pixel-fixture')?.remove());}
 }
 
-test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on hover', { timeout: 90_000 }, async () => {
+test('desktop sidebar folds, reorders and returns pinned chats, and shows reply toolbars on hover', { timeout: 90_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'of-desktop-pinned-'));
   let app, browser;
   try {
@@ -405,7 +405,7 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     const stamp = new Date().toISOString();
     const saved = (id, title, flags = {}) => ({ id, title, turns: 1, createdAt: stamp, updatedAt: stamp, ...flags });
     for (const [root, sessions] of [
-      [first, [saved('storyboard', 'Storyboard', { turns: 2 })]],
+      [first, [saved('storyboard', 'Storyboard', { turns: 2 }), saved('notes', 'Notes')]],
       [second, [saved('rough-cut', 'Rough cut', { pinned: true }), saved('old-take', 'Old take', { pinned: true, archived: true })]],
     ]) {
       await mkdir(root, { recursive: true });
@@ -467,7 +467,7 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     const sidebar = page.locator('[data-project-sidebar][data-docked]');
     const pinned = sidebar.getByRole('region', { name: 'Pinned' });
     const pinnedToggle = pinned.getByRole('button', { name: 'Pinned', exact: true });
-    const projectsToggle = sidebar.getByRole('button', { name: 'My projects', exact: true });
+    const projectsToggle = sidebar.locator('h2').getByRole('button', { name: 'Projects', exact: true });
     const group = name => sidebar.locator('[data-navigation-project-group]').filter({
       has: page.locator('[data-navigation-project]').filter({ hasText: name }),
     });
@@ -477,6 +477,10 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     const secondRow = secondGroup.locator('[data-navigation-project]');
     const storyboard = '[data-navigation-session="storyboard"]';
     const roughCut = '[data-navigation-session="rough-cut"]';
+    const notes = '[data-navigation-session="notes"]';
+    const sessionsOf = list => list.locator('[data-navigation-session]').evaluateAll(rows => rows.map(row => row.dataset.navigationSession));
+    const projectOrder = () => sidebar.locator('[data-navigation-project-group]').evaluateAll(groups => groups.map(group => group.dataset.navigationProjectGroup));
+    const top = { targetPosition: { x: 20, y: 3 } };
     await pinned.locator(roughCut).waitFor();
     const pinnedArrow = pinnedToggle.locator('svg');
     const projectsArrow = projectsToggle.locator('svg');
@@ -488,6 +492,22 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     await projectsToggle.hover();
     assert.equal(await opacity(pinnedArrow), '0');
     assert.equal(await opacity(projectsArrow), '1');
+    /* a project's folder is open while its conversations show, shut while folded, and stays a folder pointed at */
+    const folder = firstRow.locator('[data-navigation-disclosure]');
+    const shape = () => folder.evaluate(icon => icon.classList.contains('lucide-folder-open') ? 'open' : icon.classList.contains('lucide-folder-closed') ? 'shut' : 'other');
+    if (await firstRow.getAttribute('aria-expanded') === 'false') await firstRow.click();
+    assert.equal(await shape(), 'open');
+    await firstRow.hover();
+    assert.equal(await shape(), 'open');
+    assert.equal(await opacity(folder), '1');
+    await firstRow.click();
+    assert.equal(await shape(), 'shut');
+    await firstRow.click();
+    assert.equal(await shape(), 'open');
+    /* a conversation's name lines up with its project's */
+    await firstGroup.locator(storyboard).waitFor();
+    const nameX = async locator => (await locator.boundingBox()).x;
+    assert.ok(Math.abs(await nameX(firstRow.getByText('First film', { exact: true })) - await nameX(firstGroup.locator(storyboard).getByText('Storyboard', { exact: true }))) <= 1);
     await pinnedToggle.click();
     await pinned.locator(roughCut).waitFor({ state: 'hidden' });
     assert.equal(await firstRow.isVisible(), true);
@@ -507,7 +527,23 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     assert.ok((await pinned.boundingBox()).y < (await firstRow.boundingBox()).y);
     assert.equal(await sidebar.locator('[data-navigation-session="old-take"]').count(), 0);
 
+    /* a project's conversations, dragged into another order, keep it after a reload */
     if (await firstRow.getAttribute('aria-expanded') === 'false') await firstRow.click();
+    await firstGroup.locator(notes).waitFor();
+    const [upper, lower] = await sessionsOf(firstGroup);
+    await firstGroup.locator(`[data-navigation-session="${lower}"]`).dragTo(firstGroup.locator(`[data-navigation-session="${upper}"]`), top);
+    await until(async () => (await sessionsOf(firstGroup)).join() === [lower, upper].join(), 3000);
+    /* and the projects too: the second dragged above the first */
+    const projectsBefore = await projectOrder();
+    const [firstListed, secondListed] = projectsBefore;
+    const heading = id => sidebar.locator(`[data-navigation-project="${id}"]`);
+    await heading(secondListed).dragTo(heading(firstListed), top);
+    await until(async () => (await projectOrder()).slice(0, 2).join() === [secondListed, firstListed].join(), 3000);
+    await page.reload();
+    await firstGroup.locator(notes).waitFor();
+    assert.deepEqual(await sessionsOf(firstGroup), [lower, upper]);
+    assert.deepEqual((await projectOrder()).slice(0, 2), [secondListed, firstListed]);
+
     const pinMenu = page.locator('#ctxmenu-pin');
     await firstGroup.locator(storyboard).click({ button: 'right' });
     assert.match(await pinMenu.innerText(), /^Pin\b/);
@@ -516,15 +552,28 @@ test('desktop sidebar folds, returns pinned chats, and shows reply toolbars on h
     await pinnedStory.waitFor();
     assert.equal(await pinnedStory.getAttribute('aria-current'), 'page');
     assert.equal(await firstGroup.locator(storyboard).count(), 0);
-    await until(async () => readSessions(first).sessions[0].pinned === true);
+    await until(async () => readSessions(first).sessions.find(session => session.id === 'storyboard').pinned === true);
 
-    await firstRow.click();
+    /* a conversation dragged onto Pinned is pinned where it is dropped; the pinned reorder among themselves */
+    await firstGroup.locator(notes).dragTo(pinned.locator(roughCut), top);
+    await pinned.locator(notes).waitFor();
+    await until(async () => readSessions(first).sessions.find(session => session.id === 'notes').pinned === true);
+    const pinnedNow = await sessionsOf(pinned);
+    assert.ok(pinnedNow.indexOf('notes') < pinnedNow.indexOf('rough-cut'), `dropped above Rough cut: ${pinnedNow}`);
+    const last = pinnedNow.at(-1);
+    await pinned.locator(`[data-navigation-session="${last}"]`).dragTo(pinned.locator(`[data-navigation-session="${pinnedNow[0]}"]`), top);
+    await until(async () => (await sessionsOf(pinned))[0] === last, 3000);
+    await pinned.locator(notes).dragTo(firstRow);
+    await firstGroup.locator(notes).waitFor();
+    await until(async () => readSessions(first).sessions.find(session => session.id === 'notes').pinned === false);
+
+    if (await firstRow.getAttribute('aria-expanded') === 'true') await firstRow.click();
     await pinnedStory.dragTo(secondRow);
     assert.equal(await pinnedStory.count(), 1, 'another project rejects the drop');
     await pinnedStory.dragTo(firstRow);
     await firstGroup.locator(storyboard).waitFor();
     assert.equal(await pinnedStory.count(), 0);
-    await until(async () => readSessions(first).sessions[0].pinned === false);
+    await until(async () => readSessions(first).sessions.find(session => session.id === 'storyboard').pinned === false);
 
     await pinned.locator(roughCut).dragTo(secondRow);
     await secondGroup.locator(roughCut).waitFor();

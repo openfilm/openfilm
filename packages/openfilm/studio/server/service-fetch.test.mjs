@@ -28,6 +28,8 @@ async function service() {
       if (path === '/refuse') { stream.close(NGHTTP2_REFUSED_STREAM); return; }
       if (path === '/hang') return;
       if (path === '/moved') { stream.respond({ ':status': 302, location: '/json' }); stream.end(); return; }
+      if (path.startsWith('/away?to=')) { stream.respond({ ':status': 302, location: decodeURIComponent(path.slice('/away?to='.length)) }); stream.end(); return; }
+      if (path === '/loop') { stream.respond({ ':status': 302, location: '/loop' }); stream.end(); return; }
       if (path === '/none') { stream.respond({ ':status': 204 }); stream.end(); return; }
       if (path === '/gzip') {
         stream.respond({ ':status': 200, 'content-type': 'application/json', 'content-encoding': 'gzip' });
@@ -116,15 +118,28 @@ test('dropped before an answer: a GET or a refused POST is sent again by fetch, 
   assert.deepEqual(f.asked, ['GET /reset', 'POST /refuse']);
 });
 
-test('a redirect is refused when asked to be, as fetch refuses it, and a GET\'s is followed by fetch', async (t) => {
+test('a redirect is refused when asked to be, as fetch refuses it; a GET\'s asks where it sends alone, without the key elsewhere', async (t) => {
   const s = await service();
-  const f = fallback();
-  const get = createServiceFetch({ fallback: f.get, cleartext: true });
+  /** @type {Array<{ path: string, authorization: string | null }>} */
+  const elsewhere = [];
+  /** @type {typeof fetch} */
+  const fetched = async (input, init = {}) => {
+    elsewhere.push({ path: new URL(String(input)).pathname, authorization: new Headers(init.headers ?? {}).get('authorization') });
+    return Response.json({ via: 'fetch' });
+  };
+  const get = createServiceFetch({ fallback: fetched, cleartext: true, only: () => [s.origin] });
   t.after(async () => { get.closeAll(); await s.stop(); });
   await assert.rejects(get(`${s.origin}/moved`, { redirect: 'error' }), TypeError);
-  assert.deepEqual(await (await get(`${s.origin}/moved`)).json(), { via: 'fetch' });
+  /* the service's own: over the connection, with the key */
+  const moved = await (await get(`${s.origin}/moved`, { headers: { authorization: 'Bearer k' } })).json();
+  assert.equal(moved.path, '/json');
+  assert.equal(moved.authorization, 'Bearer k');
   assert.equal((await get(`${s.origin}/moved`, { redirect: 'manual' })).status, 302);
-  assert.deepEqual(f.asked, ['GET /moved']);
+  /* elsewhere: by fetch, only where it sends, and without the key */
+  assert.deepEqual(await (await get(`${s.origin}/away?to=${encodeURIComponent('http://127.0.0.2:1/picture.jpg')}`, { headers: { authorization: 'Bearer k' } })).json(), { via: 'fetch' });
+  assert.deepEqual(elsewhere, [{ path: '/picture.jpg', authorization: null }]);
+  await assert.rejects(get(`${s.origin}/loop`), (e) => e instanceof TypeError && /too many/.test(String(/** @type {Error} */ (e.cause)?.message)));
+  assert.equal(s.sessions.length, 1);
 });
 
 test('given up on (a timeout): rejected with its reason and not sent again', async (t) => {
@@ -139,23 +154,24 @@ test('given up on (a timeout): rejected with its reason and not sent again', asy
   assert.deepEqual(f.asked, []);
 });
 
-test('fetch as before: a proxy set, another address than the service, a body that streams, a service without HTTP/2', async (t) => {
+test('fetch as before: a proxy that cannot be reached, another address than the service, a body that streams, a service without HTTP/2', async (t) => {
   const s = await service();
   const plain = http.createServer((req, res) => { res.end('{}'); });
   await new Promise((resolve) => plain.listen(0, '127.0.0.1', () => resolve(undefined)));
   const plainOrigin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (plain.address()).port}`;
   const f = fallback();
   const get = createServiceFetch({ fallback: f.get, cleartext: true, only: () => [s.origin, plainOrigin], connectMs: 500 });
-  const before = process.env.HTTPS_PROXY;
+  const before = process.env.HTTP_PROXY;
   t.after(async () => {
-    if (before === undefined) delete process.env.HTTPS_PROXY; else process.env.HTTPS_PROXY = before;
+    if (before === undefined) delete process.env.HTTP_PROXY; else process.env.HTTP_PROXY = before;
     get.closeAll();
     await s.stop();
     await new Promise((resolve) => { plain.closeAllConnections(); plain.close(() => resolve(undefined)); });
   });
-  process.env.HTTPS_PROXY = 'http://127.0.0.1:9';
+  /* a proxy that cannot be reached: fetch, as before */
+  process.env.HTTP_PROXY = 'http://127.0.0.1:9';
   await get(`${s.origin}/json`);
-  delete process.env.HTTPS_PROXY;
+  delete process.env.HTTP_PROXY;
   await get('http://127.0.0.2:1/elsewhere');
   await get(`${s.origin}/json`, { method: 'POST', body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); c.close(); } }), duplex: 'half' });
   await get(`${plainOrigin}/old`);
@@ -204,4 +220,81 @@ test('a connection whose pings go unanswered is let go, and the next request ope
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal((await (await get(`${origin}/json`, { signal: AbortSignal.timeout(2000) })).json()).path, '/json');
   assert.equal(ways.length, 2, 'a second connection');
+});
+
+/**
+ * A proxy that opens tunnels (CONNECT), as a proxy app does: each tunnel it was asked for. Its answer goes out with the
+ * service's first bytes (HTTP/2's SETTINGS, which the service sends first) in one write, as they reached the client
+ * together on Linux and Windows.
+ */
+async function tunnelingProxy() {
+  /** @type {string[]} */
+  const asked = [];
+  const proxy = http.createServer((req, res) => { res.writeHead(405).end(); });
+  proxy.on('connect', (req, client, head) => {
+    asked.push(`${req.url} ${req.headers['proxy-authorization'] ?? ''}`.trim());
+    const [host, port] = String(req.url).split(':');
+    const out = net.connect(Number(port), host, () => {
+      if (head.length) out.write(head);
+      out.once('data', (first) => {
+        client.write(Buffer.concat([Buffer.from('HTTP/1.1 200 Connection Established\r\n\r\n'), first]));
+        out.pipe(client);
+        client.pipe(out);
+      });
+    });
+    out.on('error', () => client.destroy());
+    client.on('error', () => out.destroy());
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const port = /** @type {import('node:net').AddressInfo} */ (proxy.address()).port;
+  return { url: `http://user:p%40ss@127.0.0.1:${port}`, asked, stop: () => new Promise((resolve) => { proxy.closeAllConnections(); proxy.close(() => resolve(undefined)); }) };
+}
+
+/** Sets proxy variables for one test, as they were after it: those to unset first, as Windows has one variable for a
+    name in any case (unsetting http_proxy after setting HTTP_PROXY took the proxy away again).
+    @param {import('node:test').TestContext} t @param {Record<string, string | undefined>} vars */
+function withEnv(t, vars) {
+  const set = (/** @type {Record<string, string | undefined>} */ to) => {
+    for (const [k, v] of Object.entries(to)) if (v === undefined) delete process.env[k];
+    for (const [k, v] of Object.entries(to)) if (v !== undefined) process.env[k] = v;
+  };
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  set(vars);
+  t.after(() => set(before));
+}
+
+test('through the person\'s proxy: one tunnel, kept, its requests side by side on it', async (t) => {
+  const s = await service();
+  const p = await tunnelingProxy();
+  const f = fallback();
+  const get = createServiceFetch({ fallback: f.get, cleartext: true });
+  t.after(async () => { get.closeAll(); await s.stop(); await p.stop(); });
+  withEnv(t, { HTTP_PROXY: p.url, http_proxy: undefined, NO_PROXY: undefined, no_proxy: undefined, ALL_PROXY: undefined, all_proxy: undefined });
+  const answers = await Promise.all([1, 2, 3].map((n) => get(`${s.origin}/json?n=${n}`).then((r) => r.json())));
+  assert.deepEqual(answers.map((a) => a.path), ['/json?n=1', '/json?n=2', '/json?n=3']);
+  await get(`${s.origin}/json?n=4`);
+  const port = new URL(s.origin).port;
+  assert.deepEqual(p.asked, [`127.0.0.1:${port} Basic ${Buffer.from('user:p@ss').toString('base64')}`]);
+  assert.equal(s.sessions.length, 1);
+  assert.deepEqual(f.asked, []);
+});
+
+test('NO_PROXY goes direct; a SOCKS proxy, or ALL_PROXY alone, is fetch\'s', async (t) => {
+  const s = await service();
+  const p = await tunnelingProxy();
+  const f = fallback();
+  const get = createServiceFetch({ fallback: f.get, cleartext: true });
+  t.after(async () => { get.closeAll(); await s.stop(); await p.stop(); });
+  withEnv(t, { HTTP_PROXY: p.url, http_proxy: undefined, NO_PROXY: 'example.com, .127.0.0.1,127.0.0.1', no_proxy: undefined, ALL_PROXY: undefined, all_proxy: undefined });
+  await get(`${s.origin}/json`);
+  assert.deepEqual(p.asked, []);
+  assert.equal(s.sessions.length, 1);
+  get.closeAll();
+  process.env.NO_PROXY = '';
+  process.env.HTTP_PROXY = 'socks5h://127.0.0.1:1080';
+  await get(`${s.origin}/socks`);
+  delete process.env.HTTP_PROXY;
+  process.env.ALL_PROXY = 'socks5h://127.0.0.1:1080';
+  await get(`${s.origin}/all`);
+  assert.deepEqual(f.asked, ['GET /socks', 'GET /all']);
 });

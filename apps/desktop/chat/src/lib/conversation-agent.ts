@@ -15,14 +15,26 @@ export function conversationAgentOverrides(session: ProjectSessionItem | undefin
   return session?.turns === 0 ? undefined : session;
 }
 
+/** What an agent can be held up by on its own side: being checked or signing in, its service not answering for now. */
+const HELD_UP: ReadonlySet<RosterAgent['status']> = new Set(['checking', 'waiting', 'offline', 'unavailable']);
+
 /**
- * The agent a conversation goes on with: the one it `used` while that one is switched on and ready (or still being
- * checked or signing in, as just after a restart), else `fallback`, the one picked last.
+ * Whether the chat stays with an agent: while it is in the menu and ready, or held up on its own side only (still
+ * being checked or signing in, as just after a restart; the app's own while OpenFilm's service cannot be reached or
+ * turns it away, which it asks again). Never another agent for a moment's trouble: that is another account and
+ * another conversation, chosen by no one. Signed out, switched off, not found or taken out of the menu, it is gone.
+ */
+export function staysWith(agent: RosterAgent | undefined): boolean {
+  return Boolean(agent?.shown && (agent.status === 'ready' || HELD_UP.has(agent.status)));
+}
+
+/**
+ * The agent a conversation goes on with: the one it `used` while the chat stays with it (staysWith), else `fallback`,
+ * the one picked last.
  */
 export function conversationAgent(used: LocalAgentId | undefined, roster: RosterAgent[] | null, fallback: LocalAgentId): LocalAgentId {
   if (!used) return fallback;
-  const it = roster?.find((a) => a.id === used);
-  if (!roster || (it?.shown && (it.status === 'ready' || it.status === 'checking' || it.status === 'waiting'))) return used;
+  if (!roster || staysWith(roster.find((a) => a.id === used))) return used;
   return fallback;
 }
 

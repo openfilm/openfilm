@@ -129,6 +129,33 @@ export function removeMarker(list: readonly Marker[], id: string): Marker[] {
   return list.filter((m) => m.id !== id);
 }
 
+const sameMarker = (a: Marker, b: Marker) =>
+  a.t === b.t && (a.clip ?? '') === (b.clip ?? '') && (a.name ?? '') === (b.name ?? '') && a.color === b.color;
+
+/**
+ * What a change did (`base` became `list`: markers added, changed, taken away), done to the markers as they are now
+ * (`kept`), so markers another page wrote since `base` stay. The server writes a change the same way (markers.mjs
+ * mergeMarkers); this is how it shows before the server answers.
+ */
+export function mergeMarkers(base: readonly Marker[], list: readonly Marker[], kept: readonly Marker[]): Marker[] {
+  const before = new Map(base.map((m) => [m.id, m]));
+  const now = new Set(list.map((m) => m.id));
+  const out = kept.filter((m) => !before.has(m.id) || now.has(m.id));
+  for (const m of list) {
+    const was = before.get(m.id);
+    if (was && sameMarker(was, m)) continue;
+    const at = out.findIndex((x) => x.id === m.id);
+    if (at < 0) out.push(m);
+    else if (was) out[at] = m;
+    else if (!sameMarker(out[at]!, m)) {
+      let n = out.length + 1;
+      while (out.some((x) => x.id === `m${n}`) || now.has(`m${n}`)) n++;
+      out.push({ ...m, id: `m${n}` });
+    }
+  }
+  return out.slice(0, MARKERS_MAX);
+}
+
 /** The next marker after `nowMs` (`dir` 1), or the one before (-1); null when there is none that way. */
 export function nextMarker(placed: readonly PlacedMarker[], nowMs: number, dir: 1 | -1): PlacedMarker | null {
   /* within a millisecond is where the playhead already is */

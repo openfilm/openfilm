@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { byIds } from './community-feed.ts';
 
 export interface SearchCreator { name: string; displayName: string; avatar: string | null }
 export interface CommunityMatches {
@@ -20,6 +21,8 @@ export function useCommunitySearch(term: string) {
         const res = await fetch(`/api/community/search?${new URLSearchParams({ q: term })}`, { signal: request.signal });
         if (!res.ok) throw new Error(String(res.status));
         const matches: CommunityMatches = await res.json();
+        /* films it found past what the Community's index carries, read so the results show them (lib/community-feed) */
+        if (Array.isArray(matches.films)) void byIds('films', matches.films);
         if (!request.signal.aborted) setResponse({ term, matches });
       } catch {
         if (!request.signal.aborted) setResponse({ term, matches: null });

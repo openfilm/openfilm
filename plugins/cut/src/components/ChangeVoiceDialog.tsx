@@ -1,6 +1,6 @@
 /**
  * Change voice (换音色, the clip's menu and the inspector's Sound): the sound a clip plays spoken in another voice,
- * as CapCut's voice changer does, its words, pace, pauses and feeling kept (lib/voice-change, `openfilm get sts`).
+ * its words, pace, pauses and feeling kept (lib/voice-change, `openfilm media get sts`).
  *
  * The person picks a voice: one of their own (My voices, the recordings they made in the library) or one of the
  * service's that changes voices (ElevenLabs), each heard by its sample. The new sound is made and heard here first,
@@ -28,7 +28,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 
 export function ChangeVoiceDialog({ block, folder, folderUrl, onUse, onClose }: {
   block: TimelineBlock;
-  /** the project's folder, as `openfilm get` is run in it */
+  /** the project's folder, as `openfilm media get` is run in it */
   folder: string;
   /** where its files are heard from (the projects' origin) */
   folderUrl: string;

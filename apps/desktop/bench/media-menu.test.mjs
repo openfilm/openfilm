@@ -8,11 +8,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
-const dir = join(DESKTOP, '.dev', `media-menu-${Date.now()}`);
+const dir = benchDir('media-menu');
 prepare(dir);
 const film = join(dir, 'projects', 'empty');
 mkdirSync(film);
@@ -93,8 +93,9 @@ try {
     await menu.waitFor({ state: 'hidden' });
   };
   const empty = page.getByText('还没有媒体', { exact: true });
-  /* the chat composer's Library button opens the Library on its Media tab (the canvas has a button of the same name) */
-  await page.locator('#of-chat button.openfilm-composer-tool[aria-label="素材库"]:visible').click();
+  /* the chat composer's assets button (素材, project.assets) opens the Library on its Media tab (the canvas has a button
+     of the same name) */
+  await page.locator('#of-chat button.openfilm-composer-tool[aria-label="素材"]:visible').click();
   await empty.waitFor();
   const placeholder = empty.locator('..');
   // Both the full-size placeholder and its nested text/icon must behave like blank space.
@@ -162,7 +163,7 @@ try {
   await page.getByRole('button', { name: '收藏', exact: true }).click();
   /* Favorites lists what the person starred, nothing kept there (f886439e6): no folder to make, nothing to import or
      link into it, so its blank space has no menu */
-  await page.getByText('暂无收藏内容', { exact: true }).click({ button: 'right' });
+  await page.getByText('暂无收藏', { exact: true }).click({ button: 'right' });
   await wait(600);
   assert.equal(await menu.count(), 0, 'Favorites offers nothing to put in it');
   assert.deepEqual(errors, []);

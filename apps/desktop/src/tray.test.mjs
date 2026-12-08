@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { readPreferences, writePreferences } from './chat-ipc.mjs';
 import { LANGUAGES } from './i18n/language.mjs';
 import { TRAY_WORDS } from './i18n/tray.mjs';
-import { closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
+import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 
 test('× puts the window in the notification area on Windows only, unless turned off', () => {
   assert.equal(closesToTray('win32', {}), true, 'on before anything is kept');
@@ -43,4 +43,20 @@ test('its menu and its notice are in each of the app\'s languages, with the app\
   menu[0].click();
   menu[2].click();
   assert.deepEqual(done, ['show', 'quit']);
+});
+
+test('× asks until the person says for good: kept running, quit, or cancelled; Settings saying it asks no more', () => {
+  const question = closeQuestion(trayWords('zh-CN', 'OpenFilm'));
+  assert.deepEqual(question.buttons, ['在后台运行', '退出 OpenFilm', '取消']);
+  assert.deepEqual([question.defaultId, question.cancelId, question.checkboxChecked], [0, 2, true]);
+  assert.ok(question.detail.includes('Ctrl+Q'));
+  assert.deepEqual(closeAnswer({ response: 0, checkboxChecked: true }), { choice: 'tray', keep: { tray: true, closeAsked: true, trayTold: true } });
+  assert.deepEqual(closeAnswer({ response: 1, checkboxChecked: true }), { choice: 'quit', keep: { tray: false, closeAsked: true, trayTold: true } });
+  assert.deepEqual(closeAnswer({ response: 1, checkboxChecked: false }), { choice: 'quit', keep: null }, 'asked again next time');
+  assert.deepEqual(closeAnswer({ response: 2, checkboxChecked: true }), { choice: 'stay', keep: null });
+  const dir = mkdtempSync(join(tmpdir(), 'of-close-prefs-'));
+  assert.equal(readPreferences(dir).closeAsked, false);
+  writePreferences(dir, { tray: false, closeAsked: true });
+  writePreferences(dir, { notify: true });
+  assert.deepEqual([readPreferences(dir).tray, readPreferences(dir).closeAsked], [false, true], 'kept with the rest');
 });

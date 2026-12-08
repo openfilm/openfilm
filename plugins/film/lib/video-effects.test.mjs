@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,8 @@ const optionalHome = join(studioHomeDir(), 'cache/vision/1');
 const testHome = mkdtempSync(join(tmpdir(), 'of-effects-home-'));
 process.env.OPENFILM_HOME = testHome;
 process.on('exit', () => rmSync(testHome, { recursive: true, force: true }));
+/* a Studio started all the same (what `film render` starts changed: see render below) asked to quit before its home goes */
+after(() => quitStudio(testHome));
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
 test('real person segmentation is shared by exact frames, backward seeks, preview, compare and reset', {
@@ -113,7 +115,7 @@ test('real person segmentation is shared by exact frames, backward seeks, previe
   await expectRed('disabling restores the original');
 
   const out = join(root, 'cutout.mp4');
-  execFileSync(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', root, '0-0.6', '--fps', '5', '--workers', '2', '--out', out], { timeout: 60000, stdio: 'pipe' });
+  render(root, '0-0.6', out, 60000);
   const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
   const at = (90 * 320 + 160) * 3;
   assert.ok(pixels[at + 1] > 220 && pixels[at] < 40, 'the encoded parallel export includes the cutout and lower track');
@@ -158,7 +160,7 @@ test('real face retouching preserves the background and combines with person cut
     value.tracks[0].clips[0].style = '--of-cutout: 1; --of-beauty-smooth: 0.3; --of-beauty-lip: 0.4';
     writeFileSync(join(root, 'film.html'), filmHtml(value));
     const out = join(root, 'portrait.mp4');
-    execFileSync(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', root, '0-0.4', '--fps', '5', '--workers', '2', '--out', out], { timeout: 60000, stdio: 'pipe' });
+    render(root, '0-0.4', out, 60000);
     const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     const corner = (5 * 410 + 5) * 3, face = (110 * 410 + 205) * 3;
     assert.ok(pixels[corner] < 15 && pixels[corner + 1] < 15 && pixels[corner + 2] < 15, 'full-quality parallel export removes the original background');
@@ -194,7 +196,7 @@ test('optional edge refinement and semantic beauty survive backward seeking and 
     });
     assert.ok(preview.corner[3] < 20 && preview.face[3] > 230);
     const out = join(root, 'refined.mp4');
-    execFileSync(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', root, '0-0.4', '--fps', '5', '--workers', '2', '--out', out], { timeout: 120000, stdio: 'pipe' });
+    render(root, '0-0.4', out, 120000);
     const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     const corner = (5 * 410 + 5) * 3, face = (110 * 410 + 205) * 3;
     assert.ok(pixels[corner] < 15 && pixels[corner + 1] < 15 && pixels[corner + 2] < 15);
@@ -202,3 +204,28 @@ test('optional edge refinement and semantic beauty survive backward seeking and 
     assert.deepEqual(external, []);
   } finally { await film?.close(); await browser?.close(); await site?.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+/**
+ * `openfilm film render` as an agent runs it, in a project marked as shown in Studio already: one never shown is shown
+ * first (film-command.mjs), in a Studio started for it apart from this process (detached), which outlived every run.
+ */
+function render(root, range, out, timeout) {
+  mkdirSync(join(root, '.openfilm'), { recursive: true });
+  writeFileSync(join(root, '.openfilm', 'opened'), '');
+  const bin = fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json')));
+  execFileSync(process.execPath, [bin, 'film', 'render', root, range, '--fps', '5', '--workers', '2', '--out', out], { timeout, stdio: 'pipe' });
+}
+
+/**
+ * The Studio named in `home`'s run.json asked to quit, as the CLI asks one (studio/client.mjs replace), and waited for;
+ * one still there after a while is ended, its supervisor first.
+ */
+async function quitStudio(home) {
+  let run;
+  try { run = JSON.parse(readFileSync(join(home, 'run.json'), 'utf8')); } catch { return; }
+  await fetch(`${run.origin}/api/quit`, { method: 'POST', headers: { 'x-studio-key': run.key }, signal: AbortSignal.timeout(5000) }).catch(() => {});
+  const pids = [run.supervisor, run.pid].filter(Boolean);
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (const end = Date.now() + 15_000; Date.now() < end && pids.some(alive);) await new Promise((r) => setTimeout(r, 100));
+  for (const pid of pids.filter(alive)) process.kill(pid, 'SIGKILL');
+}

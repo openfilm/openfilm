@@ -252,7 +252,7 @@ async function summarize(root, from, to, paths) {
     return git(root, ['show', `${rev}:${path}`]).catch(() => null);
   };
   const said = [];
-  for (const hooks of await historyHooks()) {
+  for (const hooks of await historyHooks(undefined, root)) {
     if (!hooks.summary) continue;
     const told = await hooks.summary({ before: from ? at(from) : async () => null, after: at(to), paths });
     if (told) said.push(told);

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "media",
-  "description": "Media for a project: the person's own, OpenFilm's free library and the services they connect; what `openfilm get` brings. The editors that use media build on it.",
+  "description": "Media for a project: the person's own, OpenFilm's free library and the services they connect; what `openfilm media get` brings. The editors that use media build on it.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -40,7 +40,6 @@
           },
           "description": "Media for the project: the person's own media and OpenFilm's free library (music, sound effects, stickers) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
           "effects": "write",
-          "command": "get",
           "args": [
             "what"
           ],

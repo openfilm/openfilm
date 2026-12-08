@@ -52,6 +52,20 @@ const SHADE: Partial<Record<AgentIconId, { d: string; opacity: number }>> = {
 /** Whether this agent has its own mark (those without, such as OpenFilm's own agent, use the OpenFilm mark). */
 export const hasAgentIcon = (id: string): id is AgentIconId => Object.hasOwn(PATHS, id);
 
+/**
+ * An agent's mark as data, for Studio to draw it (a timeline's tab, as the agent writes it: Studio's lib/part-tabs
+ * PartAgentMark), in the text's color there too; undefined for one without its own.
+ */
+export function agentMark(id: string): { viewBox: string; paths: Array<{ d: string; opacity?: number }>; evenOdd?: boolean } | undefined {
+  if (!hasAgentIcon(id)) return undefined;
+  const shade = SHADE[id];
+  return {
+    viewBox: VIEWBOX[id] ?? '0 0 24 24',
+    paths: [...(shade ? [{ d: shade.d, opacity: shade.opacity }] : []), { d: PATHS[id] }],
+    ...(EVEN_ODD.has(id) ? { evenOdd: true } : {}),
+  };
+}
+
 export function AgentIcon({ id, size = 18 }: { id: AgentIconId; size?: number }) {
   return (
     <svg width={size} height={size} viewBox={VIEWBOX[id] ?? '0 0 24 24'} fill="currentColor" fillRule={EVEN_ODD.has(id) ? 'evenodd' : undefined} aria-hidden>

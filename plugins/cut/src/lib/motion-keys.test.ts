@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bezierOf, copiedKeys, easeOfBezier, easedMotion, keyId, pastedKeys, keyedBox, movedKeys, parseKeyId, poseAt, posed, sidesOf, unposed, withEase, withoutKeys } from './motion-keys.ts';
+import { bezierOf, copiedKeys, curveAt, curvedMotion, easeOfBezier, easedMotion, keyId, pastedKeys, keyedBox, movedKeys, parseKeyId, poseAt, posed, sidesOf, unposed, withEase, withoutKeys } from './motion-keys.ts';
 
 const keys = [{ t: 0, v: 1 }, { t: 1, v: 2 }, { t: 2, v: 1 }];
 
@@ -104,4 +104,24 @@ test('a pose turns and sizes about its anchor point; unposed takes it back', () 
   assert.deepEqual([Math.round(back.x), Math.round(back.y), back.rotate], [0, 0, 0]);
   assert.deepEqual(poseAt({}, 0, { ax: -50, ay: 0 }), { dx: 0, dy: 0, s: 1, r: 0, ax: -50, ay: 0 });
   assert.equal(poseAt({}, 0), null);
+});
+
+test("a moment's curve is the stretch after it: Ease In starts it slow, Ease Out ends it slow, a last keyframe has none", () => {
+  const motion = { opacity: [{ t: 0, v: 0 }, { t: 1, v: 1 }, { t: 2, v: 0.5 }], translate: [{ t: 1, v: [0, 0] as [number, number] }, { t: 3, v: [10, 0] as [number, number] }] };
+  const at1 = new Set([keyId('opacity', 1), keyId('translate', 1)]);
+  /* every property's keyframe at that moment, each its own stretch after it */
+  const eased = curvedMotion(motion, at1, 'ease-in');
+  assert.deepEqual(eased.opacity!.map((k) => k.ease), [undefined, 'ease-in', undefined]);
+  assert.deepEqual(eased.translate!.map((k) => k.ease), ['ease-in', undefined]);
+  assert.equal(curveAt(eased, at1), 'ease-in');
+  assert.equal(curveAt(curvedMotion(motion, at1, 'ease-in-out'), at1), 'ease-in-out');
+  /* Linear takes it back to no easing; a moment of last keyframes only has no stretch: Linear, untouched */
+  assert.deepEqual(curvedMotion(eased, at1, 'linear').opacity!.map((k) => k.ease), [undefined, undefined, undefined]);
+  const last = new Set([keyId('opacity', 2)]);
+  assert.deepEqual(curvedMotion(motion, last, 'ease-out').opacity, motion.opacity);
+  assert.equal(curveAt(motion, last), 'linear');
+  /* the same curve written as its bezier reads as its name; two curves, or a hold, are none */
+  assert.equal(curveAt({ scale: [{ t: 0, v: 1, ease: 'cubic-bezier(0, 0, 0.58, 1)' }, { t: 1, v: 2 }] }, new Set([keyId('scale', 0)])), 'ease-out');
+  assert.equal(curveAt({ opacity: [{ t: 0, v: 0, ease: 'ease-in' }, { t: 1, v: 1 }], scale: [{ t: 0, v: 1, ease: 'ease-out' }, { t: 1, v: 2 }] }, new Set([keyId('opacity', 0), keyId('scale', 0)])), null);
+  assert.equal(curveAt({ opacity: [{ t: 0, v: 0, ease: 'hold' }, { t: 1, v: 1 }] }, new Set([keyId('opacity', 0)])), null);
 });

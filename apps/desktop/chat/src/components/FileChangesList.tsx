@@ -1,11 +1,13 @@
 /**
  * Under the agent's reply: what the turn changed in the project's files (lib/file-changes), as a coding agent's app
- * lists them. One card, a row per file: its name, its lines added and removed, and on a click its changed lines. The
- * first few rows show; the rest open from the last row. Settings → Developer turns it off. An earlier turn's changes can
- * be undone from its foot (`onUndo`; the last turn's from its reply's footer), and say so once they were (`undone`).
+ * lists them (River, 2026-12-04, with a screenshot of one: styled as it, without its "view changes" at the bottom). A head
+ * says how many files, with the way to take them back at its right (`onUndo`, an earlier turn's; the last turn's is
+ * in its reply's footer) or that they were (`undone`); under it a row per file, no line between: its kind, its name
+ * (green: new; struck: deleted), its folder, its lines added and removed, and on a click its changed lines. The first
+ * few rows show; the rest open from the last row. No total of lines. Settings → Developer turns it off.
  */
 import React from 'react';
-import { ChevronRight, File, FileAudio, FileCode, FileImage, FileJson, FileText, FileVideo, Undo2 } from 'lucide-react';
+import { File, FileAudio, FileCode, FileImage, FileJson, FileText, FileVideo } from 'lucide-react';
 import { useT } from '@/i18n';
 import type { FileChange, FileHunk } from '@/lib/file-changes';
 import { ConversationMenuContext, conversationMenuTrigger } from './ConversationMenu';
@@ -24,6 +26,9 @@ const ICONS: Array<[RegExp, typeof File]> = [
 ];
 const iconOf = (path: string) => ICONS.find(([test]) => test.test(path))?.[1] ?? File;
 
+/* the card's sides, its head's and its rows' alike (measured on the reference: 18px at its scale) */
+const SIDES = 'px-[18px]';
+
 export function FileChangesList({ changes, onUndo, undone = false }: { changes: FileChange[]; onUndo?: () => void; undone?: boolean }) {
   const t = useT();
   const thread = React.useContext(StickToBottomContext);
@@ -32,75 +37,69 @@ export function FileChangesList({ changes, onUndo, undone = false }: { changes: 
   const hidden = changes.length - shown.length;
   /* opening a row or the rest makes the reply taller: the thread stays where it is, as it does for the work summary */
   const keepPlace = () => thread?.skipNextPin();
+  const title = t(changes.length === 1 ? 'fileChanges.filesOne' : 'fileChanges.files').replace('{n}', String(changes.length));
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-[10px] border border-[var(--border)]">
-      {shown.map((change, i) => (
-        <FileRow key={change.path} change={change} first={i === 0} onToggle={keepPlace} />
-      ))}
-      {hidden > 0 || changes.length > ROWS_SHOWN ? (
-        <button
-          type="button"
-          onClick={() => { keepPlace(); setAll((value) => !value); }}
-          className="flex h-9 w-full items-center border-t border-[var(--border)] px-3 text-left text-[12.5px] text-[var(--text-faint)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-        >
-          {hidden > 0 ? t('fileChanges.more').replace('{n}', String(hidden)) : t('fileChanges.fewer')}
-        </button>
-      ) : null}
-      {undone ? (
-        <div className="flex h-9 items-center gap-2 border-t border-[var(--border)] px-3 text-[12.5px] text-[var(--text-faint)]">
-          <Undo2 size={13} className="shrink-0" />{t('fileChanges.undone')}
-        </div>
-      ) : onUndo ? (
-        <button
-          type="button"
-          onClick={onUndo}
-          className="flex h-9 w-full items-center gap-2 border-t border-[var(--border)] px-3 text-left text-[12.5px] text-[var(--text-faint)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-        >
-          <Undo2 size={13} className="shrink-0" />{t('fileChanges.undo')}
-        </button>
-      ) : null}
+    <div data-file-changes="" className="min-w-0 overflow-hidden rounded-[10px] border border-[var(--border)] text-[13px]">
+      <div className={`flex h-9 min-w-0 items-center gap-3 border-b border-[var(--border-strong)] ${SIDES}`}>
+        <span className="min-w-0 truncate text-[var(--text)]">{title}</span>
+        {undone ? <span className="ml-auto shrink-0 text-[var(--text-muted)]">{t('fileChanges.undone')}</span>
+          : onUndo ? (
+            <button type="button" onClick={onUndo}
+              className="ml-auto shrink-0 rounded text-[var(--text-muted)] outline-none transition-colors hover:text-[var(--text)] focus-visible:shadow-[0_0_0_1.5px_var(--accent)]">
+              {t('undo.button')}
+            </button>
+          ) : null}
+      </div>
+      <div className="py-1.5">
+        {shown.map((change) => <FileRow key={change.path} change={change} onToggle={keepPlace} />)}
+        {hidden > 0 || changes.length > ROWS_SHOWN ? (
+          <button
+            type="button"
+            onClick={() => { keepPlace(); setAll((value) => !value); }}
+            className={`flex h-7 w-full items-center ${SIDES} text-left text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]`}
+          >
+            {hidden > 0 ? t('fileChanges.more').replace('{n}', String(hidden)) : t('fileChanges.fewer')}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-function FileRow({ change, first, onToggle }: { change: FileChange; first: boolean; onToggle: () => void }) {
+function FileRow({ change, onToggle }: { change: FileChange; onToggle: () => void }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const Icon = iconOf(change.path);
   const slash = change.path.lastIndexOf('/');
   const name = change.path.slice(slash + 1);
   const folder = slash > 0 ? change.path.slice(0, slash) : '';
-  const lines = change.added != null || change.removed != null;
+  const lines = Boolean(change.added || change.removed);
   const canOpen = Boolean(change.hunks?.length);
   const openMenu = React.useContext(ConversationMenuContext);
   const menu = conversationMenuTrigger(openMenu, { kind: 'file', path: change.path, label: name }, !canOpen);
+  const named = change.change === 'added' ? 'text-[var(--ok)]' : change.change === 'removed' ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text)]';
   const row = (
     <>
-      <Icon size={14} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
-      <span className={`min-w-0 truncate text-[13px] text-[var(--text)] ${change.change === 'removed' ? 'line-through opacity-70' : ''}`} title={change.path}>
-        {name}
-        {folder ? <span className="ml-1.5 text-[12px] text-[var(--text-faint)]">{folder}</span> : null}
+      <Icon size={14} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
+      <span className="min-w-0 truncate" title={change.path}>
+        <span className={named}>{name}</span>
+        {folder ? <span className="ml-2 text-[var(--text-muted)]">{folder}</span> : null}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3 font-mono text-[12px] tabular-nums">
-        {lines ? (
-          <>
-            {change.added ? <span className="text-[var(--ok)]">+{change.added}</span> : null}
-            {change.removed ? <span className="text-[var(--err)]">−{change.removed}</span> : null}
-          </>
-        ) : (
-          <span className="font-sans text-[var(--text-faint)]">{t(`fileChanges.${change.change}`)}</span>
-        )}
+      <span className="ml-auto flex shrink-0 items-center gap-1 pl-3 tabular-nums">
+        {change.added ? <span className="text-[var(--ok)]">+{change.added}</span> : null}
+        {change.removed ? <span className="text-[var(--err)]">−{change.removed}</span> : null}
+        {/* a file without lines (a picture, a sound) changed in place: said, as new and deleted ones say it by their name */}
+        {!lines && change.change === 'changed' ? <span className="text-[var(--text-muted)]">{t('fileChanges.changed')}</span> : null}
       </span>
-      <ChevronRight size={13} aria-hidden className={`shrink-0 text-[var(--text-faint)] transition-transform ${open ? 'rotate-90' : ''} ${canOpen ? '' : 'invisible'}`} />
     </>
   );
-  const shell = `flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left ${first ? '' : 'border-t border-[var(--border)]'}`;
+  const shell = `flex h-7 w-full min-w-0 items-center gap-2 ${SIDES} text-left`;
   return (
     <div className="min-w-0">
       {canOpen ? (
         <button type="button" aria-expanded={open} onClick={() => { onToggle(); setOpen((value) => !value); }} {...menu}
-          className={`${shell} transition-colors hover:bg-[var(--bg-hover)]`}>
+          className={`${shell} transition-colors hover:bg-[var(--bg-hover)] ${open ? 'bg-[var(--bg-hover)]' : ''}`}>
           {row}
         </button>
       ) : <div className={shell} role={menu ? 'button' : undefined} tabIndex={menu ? 0 : undefined} {...menu}>{row}</div>}
@@ -113,7 +112,7 @@ function FileRow({ change, first, onToggle }: { change: FileChange; first: boole
 function Hunks({ hunks, cut }: { hunks: FileHunk[]; cut: boolean }) {
   const t = useT();
   return (
-    <div className="max-h-[360px] min-w-0 overflow-auto border-t border-[var(--border)] font-mono text-[11.5px] leading-[18px]">
+    <div className="my-1 max-h-[360px] min-w-0 overflow-auto border-y border-[var(--border)] font-mono text-[11.5px] leading-[18px]">
       {hunks.map((hunk, i) => (
         <React.Fragment key={i}>
           <div className="w-max min-w-full whitespace-pre px-3 text-[var(--text-faint)] opacity-80">

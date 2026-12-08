@@ -5,7 +5,7 @@
  * every OpenFilm on this computer has them: `template.json` (its name and its board, the group's corner at 0, 0) and
  * `files/`, the files its file nodes show. What its making nodes made is not kept: a template keeps what they are asked.
  *
- * The canvas plugin's routes (server.mjs), under `/api/plugins/canvas/`:
+ * The canvas plugin's routes (server.mjs, in the plugin host), under `/api/plugins/canvas/`:
  *
  *   GET    templates                         → { templates: [{ id, name, nodes, created }] }
  *   DELETE templates/:id                     → {}

@@ -47,7 +47,7 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
-import { programFiles, unlistedProgramFiles } from './installer-files.mjs';
+import { PACKAGE_RECORD, countPackageFiles, programFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
@@ -169,6 +169,8 @@ const appId = preview ? 'dev.openfilm.desktop.preview' : 'dev.openfilm.desktop';
 const electronVersion = require('electron/package.json').version;
 const env = unsigned || !mac ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
 Object.assign(process.env, env);
+/** Windows: the packaged app, as afterPack found it */
+let windowsApp = null;
 await builder.build({
   projectDir: stage,
   publish: 'never',
@@ -177,14 +179,16 @@ await builder.build({
   config: {
     /* a Mac app: its system connections encrypted but to this computer, after electron-builder opened them to any
        (mac-info.mjs), then its Node signed apart (signNode); both before the app is signed */
-    afterPack: win
-      ? async (context) => { await windowsResources(context); requireListedProgramFiles(context); }
-      : mac
-        ? (context) => {
-          strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
-          if (!unsigned) signNode(context);
-        }
-        : undefined,
+    afterPack: win ? async (context) => {
+      await windowsResources(context);
+      /* the count of its files, which the installer checks what it unpacked against (build/installer.nsh) */
+      writePackageRecord(context.appOutDir);
+      windowsApp = context.appOutDir;
+      requireListedProgramFiles(context);
+    } : mac ? (context) => {
+      strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
+      if (!unsigned) signNode(context);
+    } : undefined,
     /* unsigned on a Mac: signed ad hoc, whole, before the .dmg and .zip are made. Electron's fuses are written into
        its framework after the linker signed it, and an Apple chip kills a program whose pages no longer match its
        signature ("Code Signature Invalid") the moment it starts */
@@ -240,8 +244,9 @@ await builder.build({
       artifactName: `${NAME.replace(' ', '-')}-Setup-\${arch}.\${ext}`,
     },
     appId,
-    /* openfilm:// links: a page of openfilm.dev opens the app on what it names (src/deep-links.mjs) */
-    protocols: [{ name: 'OpenFilm', schemes: ['openfilm'] }],
+    /* openfilm:// links: a page of openfilm.dev opens the app on what it names (src/deep-links.mjs); OpenFilm Preview
+       its own scheme, so an installed preview never takes openfilm.dev's links (schemeOf) */
+    protocols: [{ name: NAME, schemes: [preview ? 'openfilm-preview' : 'openfilm'] }],
     productName: NAME,
     copyright: 'Copyright © 2026 OpenFilm',
     electronVersion,
@@ -288,6 +293,13 @@ await builder.build({
   },
 });
 
+if (win) {
+  /* the package as the installer holds it: a file electron-builder added after afterPack that the count does not leave
+     out (installer-files.mjs ADDED_AFTER_PACK) would make every installation of this version stop as unpacked wrong */
+  const recorded = Number.parseInt(readFileSync(join(windowsApp, ...PACKAGE_RECORD.split('\\')), 'utf8'), 10);
+  const counted = countPackageFiles(windowsApp);
+  if (counted !== recorded) throw new Error(`${windowsApp} has ${counted} files where its ${PACKAGE_RECORD} says ${recorded}: the installer would refuse it`);
+}
 if (mac && !unsigned) {
   /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);

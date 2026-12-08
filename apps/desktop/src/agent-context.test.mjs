@@ -1,0 +1,148 @@
+// What every agent in the chat is told of OpenFilm (agent-context.mjs): the guidance, the whole context with a session's
+// first message, a note of what changed after, whole again after a compaction; the same for the app's own and any other.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { systemPrompt } from 'openfilm/system-prompt';
+import { CONTEXT, NOTE, agentGuidance, catalogueLib, compactedBy, contextFor, contextNote, guidanceText, projectInstructions, replyLanguageNote, toldOf, toldStore, wholeContext } from './agent-context.mjs';
+
+const lib = await catalogueLib();
+const skill = (name, description = `What ${name} is for.`, after = []) => ({ name, after, description });
+const film = skill('openfilm/film', 'How a film is made: read first for any video work.');
+const cut = skill('openfilm/cut', 'Cutting footage on the timeline.', ['openfilm/film']);
+const brand = skill('project/brand', 'This film\'s brand.');
+const now = (over = {}) => ({ cwd: '/work/launch', skills: [film, cut], connectors: [], instructions: [], ...over });
+
+test('the whole context: the folder, the skills by uid, the connectors signed in, and nothing that is off', () => {
+  const { text, told } = wholeContext(now({ connectors: [{ name: 'notion', title: 'Notion' }] }), lib);
+  assert.ok(text.startsWith(`<${CONTEXT}>\n`) && text.endsWith(`</${CONTEXT}>`));
+  assert.match(text, /The project's folder, where you work: \/work\/launch/);
+  assert.match(text, /Skills \(`openfilm skill <name>…` prints them, several at once\):\n- `openfilm\/film`: How a film is made/);
+  assert.match(text, /- `openfilm\/cut` \(after `openfilm\/film`\): Cutting footage/);
+  assert.match(text, /`openfilm notion` \(Notion\)/);
+  assert.doesNotMatch(text, /off|turned/i, 'what is off is never named');
+  assert.deepEqual(told.given, ['openfilm/film', 'openfilm/cut']);
+  assert.deepEqual(told.listed.map((s) => s.name), ['openfilm/film', 'openfilm/cut']);
+  assert.match(wholeContext(now({ skills: [] }), lib).text, /Skills: none, no OpenFilm plugin is on\./);
+  assert.doesNotMatch(text, /project_instructions/, 'none: an agent of its own reads its own');
+  assert.match(wholeContext(now({ instructions: [{ path: 'AGENTS.md', content: 'Keep cuts short.' }] }), lib).text,
+    /from its AGENTS\.md:\n<project_instructions path="AGENTS\.md">\nKeep cuts short\.\n<\/project_instructions>/);
+});
+
+test('every skill given is listed in full, however many: what is on is what the person wants used', () => {
+  const many = [film, cut, ...Array.from({ length: 300 }, (_, i) => skill(`someone/skill-${i}`, `Makes kind ${i} of film.`))];
+  const { text, told } = wholeContext(now({ skills: many }), lib);
+  for (const s of many) assert.ok(text.includes(`- \`${s.name}\``), s.name);
+  assert.ok(!text.includes('openfilm skills'), 'nothing to search: all of them are here');
+  assert.equal(told.listed.length, many.length);
+  /* one installed now is told in full; one turned off is not named */
+  const fresh = skill('someone/new-kind', 'Makes the new kind of film.');
+  const later = now({ skills: [...many.filter((s) => s.name !== 'someone/skill-299'), fresh] });
+  const note = contextNote(told, later, lib);
+  assert.match(note.text, /Skills given now, or changed[^\n]*\n- `someone\/new-kind`: Makes the new kind of film\./);
+  assert.doesNotMatch(note.text, /skill-299/);
+});
+
+test('a note says only what changed, and nothing when nothing did', () => {
+  const first = wholeContext(now(), lib);
+  assert.deepEqual(contextNote(first.told, now(), lib).text, '', 'the same: nothing');
+  const on = contextNote(first.told, now({ skills: [film, cut, brand] }), lib);
+  assert.ok(on.text.startsWith(`<${NOTE}>\nSince you were last told:`));
+  assert.match(on.text, /- `project\/brand`: This film's brand\./);
+  assert.doesNotMatch(on.text, /openfilm\/film/, 'not what it was told already');
+  const off = contextNote(on.told, now({ skills: [film, brand] }), lib);
+  assert.equal(off.text, '', 'one turned off is not named: nothing else changed');
+  const changed = contextNote(off.told, now({ skills: [film, { ...brand, description: 'The brand, now in blue.' }] }), lib);
+  assert.match(changed.text, /- `project\/brand`: The brand, now in blue\./);
+  const signed = contextNote(changed.told, now({ skills: [film, { ...brand, description: 'The brand, now in blue.' }], connectors: [{ name: 'notion', title: 'Notion' }] }), lib);
+  assert.match(signed.text, /`openfilm notion` \(Notion\)/);
+  const out = contextNote(signed.told, now({ skills: [film, { ...brand, description: 'The brand, now in blue.' }] }), lib);
+  assert.match(out.text, /No service is signed in here now: there are no connectors\./);
+  const moved = contextNote(first.told, now({ cwd: '/work/launch-2' }), lib);
+  assert.match(moved.text, /The project's folder is now \/work\/launch-2\./);
+  const rules = contextNote(first.told, now({ instructions: [{ path: 'CLAUDE.md', content: 'Shoot in 4:5.' }] }), lib);
+  assert.match(rules.text, /<project_instructions path="CLAUDE\.md">\nShoot in 4:5\./);
+  assert.match(contextNote(rules.told, now(), lib).text, /The project has no instructions of its own now\./);
+});
+
+test('what an agent was told decides: nothing known, all of it; else a note', () => {
+  assert.equal(contextFor(null, now(), lib).whole, true);
+  const { told } = contextFor(null, now(), lib);
+  const next = contextFor(told, now({ skills: [film] }), lib);
+  assert.equal(next.whole, false);
+  assert.doesNotMatch(next.text, /openfilm\/cut/, 'what is off is never named');
+});
+
+test('what each session was told is kept by its id, and read back only when it is one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-told-'));
+  const store = toldStore(dir);
+  assert.equal(store.read('claude', 'session-1'), null);
+  const { told } = wholeContext(now(), lib);
+  store.write('claude', 'session-1', told);
+  assert.deepEqual(store.read('claude', 'session-1'), told);
+  assert.equal(store.read('codex', 'session-1'), null, 'by agent and session');
+  assert.ok(readdirSync(dir).every((f) => /^claude-[0-9a-f]{24}\.json$/.test(f)), 'named by a hash: any id is a file name');
+  store.forget('claude', 'session-1');
+  assert.equal(store.read('claude', 'session-1'), null);
+  assert.equal(toldOf({ cwd: 1 }), null);
+  assert.deepEqual(toldOf({ cwd: '/a', given: ['x', 3], listed: [{ name: 'x', after: 'no' }, {}] }), { cwd: '/a', given: ['x'], listed: [{ name: 'x', after: [], description: '' }], connectors: [], instructions: [] });
+});
+
+test('a compaction, as each agent says it: the protocol\'s update, Claude Code\'s tool call, Codex\'s notice', () => {
+  assert.ok(compactedBy({ sessionUpdate: 'compaction_update', compactionId: 'c', status: 'completed' }));
+  assert.ok(!compactedBy({ sessionUpdate: 'compaction_update', compactionId: 'c', status: 'in_progress' }));
+  assert.ok(compactedBy({ sessionUpdate: 'tool_call_update', toolCallId: 'c', status: 'completed', _meta: { contextCompaction: { version: 1 } } }));
+  assert.ok(!compactedBy({ sessionUpdate: 'tool_call', toolCallId: 'c', status: 'in_progress', _meta: { contextCompaction: { version: 1 } } }));
+  assert.ok(!compactedBy({ sessionUpdate: 'tool_call_update', toolCallId: 'c', status: 'completed' }), 'any other tool');
+  assert.ok(compactedBy({ sessionUpdate: 'notice', severity: 'info', title: 'Context compacted' }));
+  assert.ok(compactedBy({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: "*Context compacted to fit the model's context window.*\n\n" } }));
+  assert.ok(!compactedBy({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Context compacted, they said.' } }));
+  assert.ok(!compactedBy(null));
+});
+
+test('the guidance is OpenFilm\'s system prompt in the app; by its whole path for an agent whose shell may find another', () => {
+  assert.equal(agentGuidance(null, lib.asRun), systemPrompt('app'));
+  const run = '/Applications/OpenFilm.app/bin/openfilm';
+  const told = agentGuidance(run, lib.asRun);
+  assert.ok(told.includes(`\`${run} skill <name>…\``) && !told.includes('`openfilm skill'), 'its commands by that path');
+  assert.match(told, /is this app's own `openfilm`: run every OpenFilm command by that path/);
+  assert.match(guidanceText('Be brief.'), /^<openfilm_instructions>\nBe brief\.\n<\/openfilm_instructions>$/);
+});
+
+test('the project\'s own instructions as Pi reads them: AGENTS.md, else CLAUDE.md, in its folder only', () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-rules-'));
+  const project = join(root, 'film');
+  mkdirSync(project);
+  writeFileSync(join(root, 'AGENTS.md'), 'Above: not this project\'s.');
+  assert.deepEqual(projectInstructions(project), []);
+  writeFileSync(join(project, 'CLAUDE.md'), '﻿Claude\'s rules.\n');
+  assert.deepEqual(projectInstructions(project), [{ path: 'CLAUDE.md', content: 'Claude\'s rules.' }]);
+  writeFileSync(join(project, 'AGENTS.md'), 'Agents\' rules.');
+  assert.deepEqual(projectInstructions(project), [{ path: 'AGENTS.md', content: 'Agents\' rules.' }]);
+  writeFileSync(join(project, 'AGENTS.md'), '  \n');
+  assert.deepEqual(projectInstructions(project), [], 'an empty one says nothing');
+});
+
+test('the language to answer in, said in it, when the person writes in one OpenFilm speaks but English', () => {
+  const note = (...texts) => replyLanguageNote(texts.map((text) => ({ type: 'text', text })));
+  const zh = '<openfilm_reply_language>回复语言：中文。写给对方看的每一句都用中文，第一句也是。</openfilm_reply_language>';
+  assert.equal(note('帮我把片子包装一下：开头加一个 3 秒的片头标题「夏日旅行」，再配上 assets/bgm.m4a 做背景音乐。'), zh);
+  assert.equal(note('把 shot2 换成 broll.mp4'), zh, 'names are no words');
+  assert.equal(note('好'), zh);
+  assert.match(note('タイトルを「夏の旅」にして、3秒でフェードインしてください'), /^<openfilm_reply_language>Reply in Japanese\b.*返答の言語：日本語。/);
+  assert.match(note('東京旅行の動画を編集'), /日本語/, 'kana makes it Japanese');
+  assert.match(note('제목을 여름 여행으로 바꿔 주세요'), /^<openfilm_reply_language>Reply in Korean\b.*답변 언어: 한국어\./);
+  assert.match(note('Haz una portada para esta película con el título «Viaje de verano», con un estilo fresco.'), /^<openfilm_reply_language>Idioma de la respuesta: español\./);
+  assert.match(note('Haz un fade in al clip y luego un zoom'), /español/);
+  for (const english of ['hi', 'Make the title say 夏日旅行', 'Add a title card saying 「夏日旅行」 at the start', 'Add the title El Niño at the start']) {
+    assert.equal(note(english), '', `English: ${english}`);
+  }
+  for (const other of ['Coupe les trois plans en une vidéo de 15 secondes avec de la musique', 'Fai un video di 15 secondi con i tre piani e la musica di sottofondo', 'Faça um vídeo de 15 segundos com os três planos e música de fundo']) {
+    assert.equal(note(other), '', `not Spanish: ${other}`);
+  }
+  assert.equal(note('给 intro 加上 fade in 和 fade out'), '', 'half English: none');
+  assert.equal(note('```js\nconst 片子 = 1;\n```'), '', 'code is not said');
+  assert.equal(replyLanguageNote([{ type: 'image', data: '' }]), '');
+});

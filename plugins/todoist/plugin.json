@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "todoist",
+  "description": "Your to-dos in Todoist: the agent reads your video ideas and adds the next steps as tasks.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/todoist",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 36,
+      "icon": "plug",
+      "title": {
+        "en": "Todoist",
+        "zh-CN": "Todoist",
+        "ja": "Todoist",
+        "ko": "Todoist",
+        "es": "Todoist"
+      },
+      "summary": {
+        "en": "Your to-dos in Todoist: the agent reads your video ideas and adds the next steps as tasks.",
+        "zh-CN": "用 Todoist 里的待办：智能体读你的视频点子，把下一步加成任务。",
+        "ja": "Todoist の ToDo：映像のアイデアを読み、次の作業をタスクとして追加します。",
+        "ko": "Todoist의 할 일: 영상 아이디어를 읽고 다음 단계를 작업으로 추가합니다.",
+        "es": "Tus pendientes en Todoist: el agente lee tus ideas de vídeo y añade los siguientes pasos como tareas."
+      },
+      "details": {
+        "en": "When to use it: you keep your video ideas and to-dos in Todoist.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a video from the top idea in my \"Video ideas\" project in Todoist\". The agent asks you before it changes anything in Todoist.",
+        "zh-CN": "什么时候用：视频点子和待办记在 Todoist 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按我 Todoist「视频点子」项目里排第一的点子做条视频」。智能体改动 Todoist 里的东西前会先问你。",
+        "ja": "使うとき：映像のアイデアや ToDo を Todoist に書いているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Todoist の「映像アイデア」プロジェクトの一番上のアイデアで映像を作って」。Todoist の中を変える前には確認されます。",
+        "ko": "언제: 영상 아이디어와 할 일을 Todoist에 적어 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Todoist 「영상 아이디어」 프로젝트의 맨 위 아이디어로 영상을 만들어 줘\". Todoist의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: guardas tus ideas de vídeo y pendientes en Todoist.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo con la primera idea de mi proyecto «Ideas de vídeo» en Todoist». El agente te pregunta antes de cambiar algo en Todoist."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按我 Todoist「视频点子」项目里排第一的点子做条视频",
+            "does": "读那条任务和备注，做一个短的初剪。"
+          },
+          {
+            "say": "把还没拍的镜头加到 Todoist，周五截止",
+            "does": "每个镜头一条任务，截止日期设成周五。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a video from the top idea in my \"Video ideas\" project in Todoist",
+            "does": "Reads that task and its notes and makes a short first cut."
+          },
+          {
+            "say": "Add the shots I still have to film to Todoist, due Friday",
+            "does": "Adds one task per shot with Friday as the due date."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Todoist の「映像アイデア」プロジェクトの一番上のアイデアで映像を作って",
+            "does": "そのタスクとメモを読み、短い初稿を作ります。"
+          },
+          {
+            "say": "まだ撮っていないカットを金曜締め切りで Todoist に入れて",
+            "does": "カットごとに金曜締め切りのタスクを追加します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Todoist 「영상 아이디어」 프로젝트의 맨 위 아이디어로 영상을 만들어 줘",
+            "does": "그 작업과 메모를 읽고 짧은 초안을 만듭니다."
+          },
+          {
+            "say": "아직 못 찍은 샷을 금요일 마감으로 Todoist에 넣어 줘",
+            "does": "샷마다 금요일 마감 작업을 추가합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un vídeo con la primera idea de mi proyecto «Ideas de vídeo» en Todoist",
+            "does": "Lee esa tarea y sus notas y hace un primer montaje corto."
+          },
+          {
+            "say": "Añade a Todoist los planos que aún tengo que grabar, para el viernes",
+            "does": "Añade una tarea por plano con fecha el viernes."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "读点子",
+              "text": "读项目、任务和备注。"
+            },
+            {
+              "icon": "pen",
+              "title": "加任务",
+              "text": "把下一步连同日期加进去。"
+            },
+            {
+              "icon": "workflow",
+              "title": "做完就勾",
+              "text": "片子做好就完成任务。"
+            },
+            {
+              "icon": "search",
+              "title": "找任务",
+              "text": "帮你搜索和筛选任务。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Ideas in",
+              "text": "Reads projects, tasks and notes."
+            },
+            {
+              "icon": "pen",
+              "title": "Tasks back",
+              "text": "Adds next steps with dates."
+            },
+            {
+              "icon": "workflow",
+              "title": "Done when done",
+              "text": "Completes tasks as videos are made."
+            },
+            {
+              "icon": "search",
+              "title": "Find tasks",
+              "text": "Searches and filters your tasks."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "アイデアを読む",
+              "text": "プロジェクト・タスク・メモを読みます。"
+            },
+            {
+              "icon": "pen",
+              "title": "タスクを足す",
+              "text": "次の作業を日付付きで。"
+            },
+            {
+              "icon": "workflow",
+              "title": "済んだら完了",
+              "text": "映像ができたらタスクを完了に。"
+            },
+            {
+              "icon": "search",
+              "title": "タスクを探す",
+              "text": "検索と絞り込みを代わりに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "아이디어 읽기",
+              "text": "프로젝트·작업·메모를 읽습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "작업 추가",
+              "text": "다음 단계를 날짜와 함께."
+            },
+            {
+              "icon": "workflow",
+              "title": "끝나면 완료",
+              "text": "영상이 나오면 작업을 완료합니다."
+            },
+            {
+              "icon": "search",
+              "title": "작업 찾기",
+              "text": "검색과 필터를 대신합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Ideas",
+              "text": "Lee proyectos, tareas y notas."
+            },
+            {
+              "icon": "pen",
+              "title": "Tareas de vuelta",
+              "text": "Añade los siguientes pasos con fecha."
+            },
+            {
+              "icon": "workflow",
+              "title": "Hecho al terminar",
+              "text": "Completa tareas al hacer los vídeos."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra tareas",
+              "text": "Busca y filtra tus tareas."
+            }
+          ]
+        }
+      },
+      "about": "reads and adds to the person's Todoist projects and tasks (Todoist's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who plan in Todoist",
+        "zh-CN": "用 Todoist 做计划的创作者",
+        "ja": "Todoist で計画するクリエイター",
+        "ko": "Todoist로 계획하는 크리에이터",
+        "es": "Creadores que planifican en Todoist"
+      },
+      "on": false
+    }
+  }
+}

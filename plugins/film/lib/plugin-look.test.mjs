@@ -38,7 +38,7 @@ test('a plugin\'s look reads what to look at, a moment or a stretch, --json and 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runLook prints the lines or one JSON object, and exits as openfilm look does: 0, 1 failed, 2 not a project or a wrong command', async () => {
+test('runLook prints the lines or one JSON object, and exits as openfilm film look does: 0, 1 failed, 2 not a project or a wrong command', async () => {
   const root = project();
   const ran = async (args, look, cwd = root) => {
     const out = [], err = [];

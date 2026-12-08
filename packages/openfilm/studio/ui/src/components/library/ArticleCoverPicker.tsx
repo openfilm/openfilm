@@ -1,7 +1,8 @@
 /**
  * Choosing an article's cover, as Notion's Change cover does: a panel under the button with the default covers
  * (gradients, film looks, plain colours: lib/article-covers), a picture of one's own (picked or dropped on it), or one
- * from a link; Remove at its top. A cover is not needed: an article published with none gets its own.
+ * from a link; Remove at its top. A cover is not needed: an article published with none gets its own. `drawn` false:
+ * only a picture of one's own or a link's (the editor's: OpenFilm's drawn covers show in no list nor on a post's page).
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -28,6 +29,8 @@ export interface CoverPickerProps {
   current: string | null;
   /** a cover is on (Remove offered) */
   covered: boolean;
+  /** the default covers offered (their tab first); false: a picture of one's own or a link's only */
+  drawn?: boolean;
   onPick: (id: string) => void;
   onFile: (file: File) => Promise<void>;
   onLink: (url: string) => Promise<void>;
@@ -35,9 +38,9 @@ export interface CoverPickerProps {
   onClose: () => void;
 }
 
-export function CoverPicker({ anchor, current, covered, onPick, onFile, onLink, onRemove, onClose }: CoverPickerProps) {
+export function CoverPicker({ anchor, current, covered, drawn = true, onPick, onFile, onLink, onRemove, onClose }: CoverPickerProps) {
   const t = useT();
-  const [tab, setTab] = React.useState<'gallery' | 'upload' | 'link'>('gallery');
+  const [tab, setTab] = React.useState<'gallery' | 'upload' | 'link'>(drawn ? 'gallery' : 'upload');
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState<string | null>(null);
   const [link, setLink] = React.useState('');
@@ -73,7 +76,7 @@ export function CoverPicker({ anchor, current, covered, onPick, onFile, onLink, 
   return createPortal(
     <div ref={box} className={styles.picker} style={{ ...place, width: WIDTH }} role="dialog" aria-label={t('articleEditor.changeCover')} data-cover-picker="">
       <div className={styles.tabs} role="tablist">
-        {(['gallery', 'upload', 'link'] as const).map((k) => (
+        {(drawn ? (['gallery', 'upload', 'link'] as const) : (['upload', 'link'] as const)).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setFailed(null); }} data-cover-tab={k}>{t(`articleEditor.cover_${k}`)}</button>
         ))}
         <span className={styles.fill} />

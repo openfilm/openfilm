@@ -1,38 +1,28 @@
-/* The Community's Films (library/FilmsPage), set as its Articles are (ArticlesPage.module.css): its head, its sorts as
-   chips with where they come from and their order at the right, the first large, the rest three across. */
+/* The Community's Films (library/FilmsPage), as YouTube's home: the page filled, 24 round it; its chips, where they
+   come from, their order and Publish in a bar that stays at the top; the films 1 to 5 across, 16 between them and 32
+   between rows; the page at most 2260 wide. */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
-.column { width: 100%; max-width: 1180px; margin: 0 auto; padding: 40px 48px 96px; }
+.column { width: 100%; max-width: 2260px; margin-inline: auto; padding: 0 24px 96px; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.head h1 { margin: 0; color: var(--text); font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
-.head p { margin: 4px 0 0; color: var(--text-muted); font-size: 14px; }
+/* its bar: the stores' (library/StoreBar) */
 
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 22px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { display: inline-flex; align-items: center; height: 30px; padding: 0 13px; border-radius: 999px; color: var(--text-muted); font-size: 13.5px; white-space: nowrap; transition: background .15s ease, color .15s ease; }
-.chip:hover { background: var(--bg-hover); color: var(--text); }
-.chip[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
-.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.menus { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-
-.feature { margin-top: 28px; }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 40px; }
-.feature + .grid { margin-top: 48px; }
-@container (max-width: 900px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 560px) { .grid { grid-template-columns: minmax(0, 1fr); } .column { padding-inline: 20px; } }
-
-.publish { display: flex; flex-direction: column; min-width: 0; text-align: center; outline: none; }
-.publishBox { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; aspect-ratio: 16 / 9; border: 1.5px dashed color-mix(in srgb, var(--text) 18%, transparent); border-radius: 12px; color: var(--text-faint); font-size: 12.5px; transition: border-color .15s ease, background .15s ease; }
-.publish:hover .publishBox { border-color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--bg-hover); }
-.publish:focus-visible .publishBox { outline: 2px solid var(--accent); outline-offset: 2px; }
-.publishBox b { color: var(--text); font-size: 14px; font-weight: 600; }
-.publishMark { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 8px; border-radius: 50%; background: var(--bg-field); color: var(--text); }
+/* as many across as the first page's film shelves: 1 to 4, then 5 from 1400 and never more, the cards growing past
+   it (River 2026-12-06: full screen, too many cards across is too much to take in) */
+.grid { --across: 4; display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 32px 16px; margin-top: 12px; }
+@container (min-width: 1448px) { .grid { --across: 5; } }
+@container (max-width: 1048px) { .grid { --across: 3; } }
+@container (max-width: 808px) { .grid { --across: 2; } }
+@container (max-width: 520px) { .grid { --across: 1; } }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 96px 24px; color: var(--text-faint); font-size: 14px; text-align: center; }
 .empty p { margin: 0; }
-.empty button { color: var(--accent); font-size: 13.5px; font-weight: 500; }
-.empty button:hover { text-decoration: underline; }
 
 .skeleton { aspect-ratio: 16 / 9; border-radius: 12px; background: var(--bg-field); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+/* the list's end while more films are read past what the Community's index carries */
+.more { height: 48px; }
+/* the makers' collections, in the films' grid (library/FilmCollections) */
+.collections { margin-top: 12px; }

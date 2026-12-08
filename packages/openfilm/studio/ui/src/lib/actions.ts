@@ -17,8 +17,6 @@ export interface ActionInfo {
   effects: 'read' | 'write' | 'spend' | 'send';
   /** Its input's JSON Schema. */
   input: Readonly<Record<string, unknown>>;
-  /** The word `openfilm <word>` runs it by too. */
-  command?: string;
 }
 
 /** An action's answer: lines for a person, data for a caller that reads it, and what it said meanwhile. */

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENT_WORKSPACE_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, shapeTree, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { CURRENT_WORKSPACE_KEY, MAX_CONTEXTS, WORKSPACES_KEY, contextKey, defaultWorkspace, parseContextLayouts, parseWorkspaceStarts, serializeContextLayouts, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, shapeTree, workspaceGeometry, workspacePresets } from './workspaces.ts';
 import { dockFrames, visibleDockPanels, panelMinimum } from './workspace-dock.ts';
 import { arrangementOf, arrangementSpecs } from './blocks.ts';
 import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, SPECS } from './test-arrangements.fixture.ts';
@@ -177,4 +177,40 @@ test('a fixed arrangement laid out for vertical films: the viewer a full-height 
   /* a tree a fixed arrangement keeps for its shape must hold its blocks: one that does not is made again */
   const odd = { axis: 'x' as const, ratio: 0.5, first: { panel: 'viewer' }, second: { panel: 'timeline' } };
   assert.deepEqual(normalizeLayout({ ...DEFAULT_WORKSPACE, shape: 'portrait-left', tree: odd }, spec).tree, shapeTree(spec, 'portrait-left'));
+});
+
+test('the saved layouts keep the one each arrangement\'s new conversations and timelines open in', () => {
+  const cut = { ...DEFAULT_WORKSPACE, mode: 'cut' };
+  const rows = [{ id: 'a', name: 'Vertical', layout: cut }, { id: 'b', name: 'Canvas', layout: DEFAULT_CANVAS_WORKSPACE }];
+  const raw = serializeWorkspaces(rows, { cut: 'a', canvas: 'a', edit: 'gone' });
+  /* only a saved layout of that arrangement is kept as its mark */
+  assert.deepEqual(JSON.parse(raw).starts, { cut: 'a' });
+  assert.deepEqual(parseWorkspaces(raw).map((row) => row.id), ['a', 'b']);
+  assert.deepEqual(parseWorkspaceStarts(raw), { cut: 'a' });
+  /* one deleted takes its mark with it; none marked writes none */
+  assert.deepEqual(parseWorkspaceStarts(serializeWorkspaces(rows.slice(1), { cut: 'a' })), {});
+  assert.equal('starts' in JSON.parse(serializeWorkspaces(rows)), false);
+  assert.deepEqual(parseWorkspaceStarts(JSON.stringify({ version: 3, layouts: [{ id: 'a', name: 'Vertical', layout: cut }], starts: { cut: 'a' } })), { cut: 'a' });
+  assert.deepEqual(parseWorkspaceStarts('not json'), {});
+});
+
+test('each conversation\'s timeline keeps its own arrangements, the ones shown last kept', () => {
+  const cut = { ...DEFAULT_WORKSPACE, mode: 'cut', shape: 'portrait-right' as const, tree: shapeTree(EDIT, 'portrait-right') };
+  assert.equal(contextKey('timeline-2', 's1'), 'timeline-2#s1');
+  assert.equal(contextKey('project', ''), 'project#');
+  const raw = serializeContextLayouts({ contexts: { 'p#s1': { at: 2, arrangements: { cut } } }, conversations: { p: 's1' } });
+  const read = parseContextLayouts(raw);
+  assert.deepEqual(read.contexts['p#s1']?.arrangements.cut, readWorkspaceLayout(cut));
+  assert.deepEqual(read.conversations, { p: 's1' });
+  /* an arrangement under another name, or one that is not, is left out; anything else is none kept */
+  const odd = parseContextLayouts(JSON.stringify({ version: 1, contexts: { 'p#s2': { at: 1, arrangements: { canvas: cut, edit: { mode: 'edit' } } } }, conversations: { p: 3, 'bad id': 's' } }));
+  assert.deepEqual(odd.contexts['p#s2']?.arrangements, {});
+  assert.deepEqual(odd.conversations, {});
+  assert.deepEqual(parseContextLayouts('{"version":2}'), { contexts: {}, conversations: {} });
+  assert.deepEqual(parseContextLayouts(null), { contexts: {}, conversations: {} });
+  /* past MAX_CONTEXTS, the ones shown longest ago are let go */
+  const many = Object.fromEntries(Array.from({ length: MAX_CONTEXTS + 5 }, (_, i) => [`p${i}#`, { at: i, arrangements: {} }]));
+  const kept = Object.keys(parseContextLayouts(serializeContextLayouts({ contexts: many, conversations: {} })).contexts);
+  assert.equal(kept.length, MAX_CONTEXTS);
+  assert.ok(!kept.includes('p0#') && kept.includes(`p${MAX_CONTEXTS + 4}#`));
 });

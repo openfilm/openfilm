@@ -84,6 +84,70 @@ export function useCollapsedSidebarSections(): [readonly SidebarSection[], (sect
   return [collapsed, set];
 }
 
+/**
+ * The order the person dragged the tree into: the projects, the pinned conversations (`project\nconversation`), and each
+ * project's own conversations. What was never dragged keeps the order it comes in.
+ */
+export type SidebarOrder = { projects?: readonly string[]; pinned?: readonly string[]; chats?: Readonly<Record<string, readonly string[]>> };
+const ORDER_KEY = 'openfilm.sidebar.order';
+const ids = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : undefined;
+
+/** The order as storage holds it (anything else: none). */
+export function parseOrder(raw: string | null): SidebarOrder {
+  try {
+    const kept: unknown = raw ? JSON.parse(raw) : null;
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {};
+    const { projects, pinned, chats } = kept as Record<string, unknown>;
+    const order: { projects?: string[]; pinned?: string[]; chats?: Record<string, string[]> } = {};
+    if (ids(projects)) order.projects = ids(projects);
+    if (ids(pinned)) order.pinned = ids(pinned);
+    if (chats && typeof chats === 'object' && !Array.isArray(chats)) {
+      order.chats = {};
+      for (const [project, list] of Object.entries(chats)) { const listed = ids(list); if (listed) order.chats[project] = listed; }
+    }
+    return order;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * `items` in the order dragged: those never placed first, as they come (a new project, a new conversation: on top), then
+ * the placed ones in their order.
+ */
+export function inOrder<T>(items: readonly T[], key: (item: T) => string, order: readonly string[] | undefined): T[] {
+  if (!order?.length) return [...items];
+  const at = new Map(order.map((id, index) => [id, index]));
+  const placed = items.filter(item => at.has(key(item))).sort((a, b) => at.get(key(a))! - at.get(key(b))!);
+  return [...items.filter(item => !at.has(key(item))), ...placed];
+}
+
+/**
+ * `list` with `id` put before or after `target` (null, or one not in it: at the top); `id` need not be in it yet. Dropped
+ * on itself, nothing moves.
+ */
+export function moveInList(list: readonly string[], id: string, target: string | null, edge: 'before' | 'after'): string[] {
+  if (target === id && list.includes(id)) return [...list];
+  const rest = list.filter(item => item !== id);
+  const at = target === null ? -1 : rest.indexOf(target);
+  if (at < 0) return [id, ...rest];
+  rest.splice(edge === 'after' ? at + 1 : at, 0, id);
+  return rest;
+}
+
+const orderStore = kept(ORDER_KEY, parseOrder, (order) => JSON.stringify(order));
+const noOrder: SidebarOrder = {};
+/** The order dragged, and a change to it (the parts given replace theirs; a project's conversations, that project's). */
+export function useSidebarOrder(): [SidebarOrder, (change: SidebarOrder) => void] {
+  const order = React.useSyncExternalStore(orderStore.subscribe, orderStore.get, () => noOrder);
+  const set = React.useCallback((change: SidebarOrder) => {
+    const now = orderStore.get();
+    orderStore.set({ ...now, ...change, ...(change.chats ? { chats: { ...now.chats, ...change.chats } } : {}) });
+  }, []);
+  return [order, set];
+}
+
 /** The width the sidebar's edge was dragged to; null while it never was. */
 export const useSidebarWidth = (): number | null => React.useSyncExternalStore(widthStore.subscribe, widthStore.get, () => null);
 /** `keep` false while the edge is being dragged (every tab told once, at its release). */

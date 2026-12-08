@@ -1161,13 +1161,13 @@ function FolderPicker({
       role="dialog"
       aria-modal
       aria-label={t('projects.moveToTitle').replace('{name}', title)}
-      className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/35 p-4"
+      className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
-        className="flex w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]"
+        className="flex w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border border-[var(--dialog-line)] bg-[var(--dialog-bg)] shadow-[var(--dialog-shadow)]"
         style={{ animation: 'openfilm-pop 0.16s ease-out both' }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && naming === undefined && canMove && !(event.target instanceof HTMLInputElement)) {

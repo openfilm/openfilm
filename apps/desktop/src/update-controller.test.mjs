@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { classifyUpdateError, createUpdateController, isNewer } from './update-controller.mjs';
 
-function fixture({ prepareRestart = async () => ({ ok: true }), install, mac = true } = {}) {
+function fixture({ prepareRestart = async () => ({ ok: true }), install, mac = true, failedVersion = null } = {}) {
   const updater = new EventEmitter();
   const nativeUpdater = mac ? new EventEmitter() : null;
   const calls = { check: 0, install: 0, changes: [] };
@@ -14,7 +14,7 @@ function fixture({ prepareRestart = async () => ({ ok: true }), install, mac = t
     return new Promise((resolve) => { finish = resolve; });
   };
   const controller = createUpdateController({
-    updater, nativeUpdater, version: '1.0.0', onChange: (state) => calls.changes.push(state), prepareRestart,
+    updater, nativeUpdater, version: '1.0.0', failedVersion, onChange: (state) => calls.changes.push(state), prepareRestart,
     install: async () => { calls.install++; await install?.(); },
   });
   /** the zip downloaded, and (on macOS) Squirrel.Mac done with it */
@@ -82,6 +82,18 @@ test('on Windows the installer is ready as soon as it is downloaded', () => {
   const f = fixture({ mac: false });
   f.updater.emit('update-downloaded', { version: '1.1.0' });
   assert.equal(f.controller.snapshot().status, 'ready');
+});
+
+test('an update the installer could not install last time is ready again, saying it could not install', () => {
+  for (const mac of [false, true]) {
+    const f = fixture({ mac, failedVersion: '1.1.0' });
+    f.downloaded('1.1.0');
+    assert.deepEqual([f.controller.snapshot().status, f.controller.snapshot().error], ['ready', 'install-failed']);
+    /* a newer one than that is new */
+    const g = fixture({ mac, failedVersion: '1.1.0' });
+    g.downloaded('1.2.0');
+    assert.deepEqual([g.controller.snapshot().status, g.controller.snapshot().error], ['ready', null]);
+  }
 });
 
 test('a cached download of this version or an older one is not offered', () => {

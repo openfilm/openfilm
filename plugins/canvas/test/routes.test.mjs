@@ -1,6 +1,6 @@
-// The canvas's routes are its plugin's (server.mjs, under /api/plugins/canvas/) and answer while it is on, as its
-// workbench shows, its skill is given and its command runs: turned off, the project's board and the agent's way to it
-// are not there (404); turned on again, they answer.
+// The canvas's routes are its plugin's (server.mjs, under /api/plugins/canvas/, answered in the plugin host) and answer
+// while it is on, as its workbench shows, its skill is given and its command runs: turned off, the project's board and
+// the agent's way to it are not there (404); turned on again, they answer.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,14 +36,14 @@ test('the canvas\'s routes answer while its plugin is on', { timeout: 60_000 }, 
   for (const path of [board, `plugins/canvas/projects/${project.id}/boards`, `plugins/canvas/projects/${project.id}/made`]) {
     assert.equal((await call(path)).status, 404, path);
   }
-  assert.equal((await call('plugins/canvas/agent', { method: 'POST', body: { folder: film, ops: [] } })).status, 404, 'nor the agent\'s way to it');
+  assert.equal((await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, ops: [] } })).status, 404, 'nor the agent\'s way to it');
   assert.equal((await call('plugins/canvas/templates')).status, 404);
   /* the project's other routes answer as ever */
   assert.equal((await call(`projects/${project.id}`)).status, 200);
   setPluginOn('canvas', true);
   assert.equal((await call(board)).status, 200);
   /* an agent's steps, through the plugin's route, as `openfilm canvas` sends them */
-  const steps = await (await call('plugins/canvas/agent', { method: 'POST', body: { folder: film, ops: [{ op: 'add', kind: 'note', text: 'dawn' }] } })).json();
+  const steps = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, ops: [{ op: 'add', kind: 'note', text: 'dawn' }] } })).json();
   assert.equal(steps.ok, true);
   assert.equal((await (await call(board)).json()).nodes[0].text, 'dawn');
 });

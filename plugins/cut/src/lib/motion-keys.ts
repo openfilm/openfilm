@@ -129,8 +129,47 @@ export function easedMotion(motion: Motion, picked: ReadonlySet<string>, command
   return next;
 }
 
+/**
+ * The curve of the stretch from a keyframe to the next, as Cut's menu on a keyframe sets it (right-click on its mark):
+ * Ease In starts it slow, Ease Out ends it slow, Ease both, Linear neither. It is the keyframe's own easing in the film.
+ */
+export type KeyCurve = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+
+/** The motion with the stretch after each picked keyframe given `curve` (a property's last keyframe has none: kept). */
+export function curvedMotion(motion: Motion, picked: ReadonlySet<string>, curve: KeyCurve): Motion {
+  const next: Motion = { ...motion };
+  for (const prop of propsOf(motion)) {
+    const keys = motion[prop];
+    if (!keys?.some((k) => picked.has(keyId(prop, k.t)))) continue;
+    next[prop] = keys.map((k, i) => {
+      if (!picked.has(keyId(prop, k.t)) || i === keys.length - 1) return k;
+      const { ease: _was, ...rest } = k;
+      return curve === 'linear' ? rest : { ...rest, ease: curve };
+    });
+  }
+  return next;
+}
+
+/**
+ * The curve of the stretch after the picked keyframes, when they share one (null: they differ, or one holds). A
+ * moment of last keyframes only, with no stretch after it, is Linear.
+ */
+export function curveAt(motion: Motion, picked: ReadonlySet<string>): KeyCurve | null {
+  const seen = new Set<KeyCurve | 'hold'>();
+  for (const prop of propsOf(motion)) {
+    const keys = motion[prop] ?? [];
+    keys.forEach((k, i) => {
+      if (!picked.has(keyId(prop, k.t)) || i === keys.length - 1) return;
+      if (k.ease === 'hold') { seen.add('hold'); return; }
+      seen.add(segment(startsSlow(k.ease), endsSlow(k.ease)) ?? 'linear');
+    });
+  }
+  if (!seen.size) return 'linear';
+  return seen.size === 1 && !seen.has('hold') ? [...seen][0] as KeyCurve : null;
+}
+
 type Box = { x?: number; y?: number; w?: number; h?: number; r?: number };
-const setAt = (keys: readonly Key[], t: number, v: Key['v'], frame: number): Key[] => {
+const setAt =(keys: readonly Key[], t: number, v: Key['v'], frame: number): Key[] => {
   const was = keys.find((k) => Math.abs(k.t - t) < frame / 2);
   const rest = keys.filter((k) => k !== was);
   rest.push({ t: Math.round(t * 1000) / 1000, v, ...(was?.ease ? { ease: was.ease } : {}) });

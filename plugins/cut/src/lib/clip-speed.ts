@@ -1,5 +1,5 @@
 /**
- * A clip's speed, as Studio sets it: by dragging its edges on the timeline (Speed in the clip's right-click menu turns
+ * A clip's speed (a video's, a sound's or a page's), as Studio sets it: by dragging its edges on the timeline (Speed in the clip's right-click menu turns
  * its edge handles into speed handles), or on the inspector's slider. The clip keeps the part of its source it
  * plays, so what changes is its length on the film, and its speed is that source over the new length.
  *
@@ -13,8 +13,12 @@ import { isStill, snapToFrame, SPEED_MAX, SPEED_MIN } from '@openfilm/film/page'
 /** A clip as a speed drag sees it: its place on the film and its speed now. */
 export interface SpeedClip { startMs: number; endMs: number; speed?: number }
 
-/** Whether a clip has a speed to change: a video or a sound with a part of its source on the film (not a still, not a page). */
+/**
+ * Whether a clip has a speed to change: a video or a sound with a part of its source on the film, or a page (a title,
+ * an MG, a thing of the library's, a compound clip: its seconds asked for that much faster); not a still.
+ */
 export function canChangeSpeed(block: { kind: string; src?: string; anchor?: { trimFrom?: number; still?: boolean } }): boolean {
+  if (block.kind === 'mg') return block.anchor?.trimFrom != null;
   return (block.kind === 'video' || block.kind === 'voice' || block.kind === 'music' || block.kind === 'sfx')
     && block.anchor?.trimFrom != null && !block.anchor.still && !(block.src && isStill(block.src));
 }

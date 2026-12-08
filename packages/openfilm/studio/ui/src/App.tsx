@@ -27,6 +27,7 @@ import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
 import { useLibraries } from './lib/plugins';
 import { activatePlugin } from './components/surfaces';
+import { heardFromStudio } from '@/lib/community-live';
 
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
@@ -56,7 +57,9 @@ export function App() {
     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
     const stop = listen('events', (event) => {
       if (event.type === 'project-cover') { notifyProjectCoverChanged(event.projectId); return; }
-      if (event.type !== 'open') return;
+      if (event.type === 'community') { heardFromStudio(event); return; }
+      /* an editor's own window (lib/workbench-windows) stays on its project: the main window opens it */
+      if (event.type !== 'open' || studioHost?.windows?.self) return;
       if (tabs) tabs.openRequest(event.to); else go(event.to);
     }, { watch: true });
     return () => { window.removeEventListener('popstate', onPop); stop(); };

@@ -3,7 +3,9 @@
  *
  *   desktop:chat:load      { project } → { sessions, last, turns }   a turn the project's history keeps to undo
  *                          (Studio's history-turns.mjs) says so (`undoable`), one undone there too (`changesUndone`)
- *   desktop:chat:sessions  { project, sessions, last }
+ *   desktop:chat:sessions  { project, sessions, last }   the page's list, joined with the one on disk (chat-store.mjs
+ *                          keepSessions: only a delete takes a conversation off it); a list on disk that cannot be
+ *                          read is not written over (load and this throw, `code` 'unreadable')
  *   desktop:chat:delete    { project, sessionId } → { ok, trashed, failed }   the conversation's files to the system's
  *                          trash (chat-store.mjs deleteConversation; a file it refuses stays and is said, the others
  *                          still go), then it off the list
@@ -33,9 +35,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { PROJECT_DIR } from 'openfilm/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
-import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
+import { chatDir, deleteConversation, describePaths, keepSessions, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
-import { changes, dropHold, holdDir, snapshot, turnBefore } from './file-changes.mjs';
+import { changes, dropHold, holdDir, ownChanges, snapshot, turnBefore } from './file-changes.mjs';
 
 /** a turn's requests are those its agent's record has from a moment before it began to a moment after it ended */
 const RECORD_MARGIN_MS = 1000;
@@ -62,14 +64,15 @@ export async function withAgentRecord(found, prompt = null) {
  * The app's own preferences (`<dataDir>/preferences.json`): `developer`, each turn's log shown, and agents started with
  * their logging switches (off unless turned on); `changes`, what each turn changed, under its reply (on); `notify`, the
  * system's notifications of a turn done, stopped or waiting while the window is not in front (off until enabled;
- * turn-notices.mjs); `tray`, × puts the window in the Windows notification area (on; tray.mjs), and `trayTold`, the
- * app said so once (the app's own, not the page's to set).
+ * turn-notices.mjs); `tray`, × puts the window in the Windows notification area (on; tray.mjs), `trayTold`, the
+ * app said so once, and `closeAsked`, the person said for good what × does (asked at ×, or set in Settings; the first
+ * two are the app's own, not the page's to set).
  */
 export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
-    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tray: raw.tray !== false, trayTold: raw.trayTold === true };
-  } catch { return { developer: false, changes: true, notify: false, tray: true, trayTold: false }; }
+    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tray: raw.tray !== false, trayTold: raw.trayTold === true, closeAsked: raw.closeAsked === true };
+  } catch { return { developer: false, changes: true, notify: false, tray: true, trayTold: false, closeAsked: false }; }
 }
 
 /** Keep `patch` in the app's own preferences, with the rest as readPreferences gives them; returns them all. */
@@ -91,9 +94,12 @@ const TURNS_WAIT_MS = 1500;
  *           reveal: (path: string) => void, trash: (path: string) => Promise<void>,
  *           tell: (channel: string, value: unknown) => void, log: (line: string) => void,
  *           turns: { keep: (dir: string, turnId: string, body: { agent?: string, session?: string, files: unknown[] }) => Promise<unknown>,
- *                    undo: (dir: string, turnId: string) => Promise<{ restored: number, missed: string[], kept: string[] }>,
- *                    list: (dir: string) => Promise<{ turn: string, undone: boolean }[]> } }} opts
- *   `turns`: Studio's record of the project's turns (its history/turns routes); an error's `code` 'gone': none kept
+ *                    undo: (dir: string, turnId: string) => Promise<{ restored: number, missed: string[], kept: string[], shared?: string[], used?: string[] }>,
+ *                    list: (dir: string) => Promise<{ turn: string, undone: boolean }[]>,
+ *                    start?: (dir: string, turnId: string, session?: string) => Promise<unknown>, end?: (dir: string, turnId: string) => Promise<unknown> } }} opts
+ *   `turns`: Studio's record of the project's turns (its history/turns routes); an error's `code` 'gone': none kept.
+ *   `start`/`end`: a turn began and ended with nothing kept, for Studio's journal of who wrote what meanwhile
+ *   (turn-journal.mjs), which `keep` ends too.
  */
 export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, trash, tell, log, turns }) {
   /* the projects Studio has, asked again when a path is not among them (a project opened a moment ago) */
@@ -125,7 +131,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     }
     return chat;
   });
-  handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => { saveSessions(await project(path), { sessions, last }); return { ok: true }; });
+  handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => { keepSessions(await project(path), { sessions, last }); return { ok: true }; });
   handle('desktop:chat:turn', async ({ project: path, turn, items }) => { saveTurn(await project(path), { turn, items }); return { ok: true }; });
   handle('desktop:chat:delete', async ({ project: path, sessionId }) => {
     const dir = await project(path);
@@ -157,14 +163,18 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     void dropHold(kept.get(turnId)?.hold ?? null);
     kept.delete(turnId);
   };
-  handle('desktop:chat:snapshot', async ({ project: path, turnId, recover }) => {
+  handle('desktop:chat:snapshot', async ({ project: path, turnId, recover, session }) => {
     const dir = await project(path);
+    /* the conversation it is in: what Studio writes for its agent's requests is its turn's (turn-journal.mjs) */
+    const conversation = typeof session === 'string' && /^[\w:.-]{1,120}$/.test(session) ? session : undefined;
     if (recover === true) {
-      if (snapshots.get(turnId)?.dir === dir) return { ok: true };
+      const again = () => turns.start?.(dir, turnId, conversation).catch(() => {});
+      if (snapshots.get(turnId)?.dir === dir) { await again(); return { ok: true }; }
       const original = settled.get(turnId);
       if (original?.dir === dir) {
         settled.delete(turnId);
         snapshots.set(turnId, original);
+        await again();
         return { ok: true };
       }
     }
@@ -179,23 +189,29 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     forget(snapshots, turnId);
     snapshots.set(turnId, { dir, taken, hold });
     while (snapshots.size > SNAPSHOTS_MAX) forget(snapshots, snapshots.keys().next().value);
+    /* Studio keeps who writes what from now on (turn-journal.mjs), so the turn's record is its own writes */
+    await turns.start?.(dir, turnId, conversation).catch((e) => log(`desktop:chat:snapshot: Studio's journal did not start: ${e.message}\n`));
     return { ok: true };
   });
   handle('desktop:chat:changes', async ({ project: path, turnId, agent, session }) => {
     const dir = await project(path);
     const kept = snapshots.get(turnId);
     snapshots.delete(turnId);
-    if (!kept || kept.dir !== dir) { void dropHold(kept?.hold ?? null); return null; }
-    const found = await changes(dir, kept.taken);
+    const ended = () => { void turns.end?.(dir, turnId).catch(() => {}); };
+    if (!kept || kept.dir !== dir) { void dropHold(kept?.hold ?? null); ended(); return null; }
+    let found = await changes(dir, kept.taken);
     /* a folder too large to read whole is never undone: what lies past the reading would look added */
-    if (!found.files.length || found.cut) { void dropHold(kept.hold); return found; }
-    /* handed to Studio as the files were, kept in the project's history: undone whenever, after a restart too */
+    if (!found.files.length || found.cut) { void dropHold(kept.hold); ended(); return found; }
+    /* handed to Studio as the files were, kept in the project's history: undone whenever, after a restart too. What
+       others wrote meanwhile (the person in Studio, another conversation) is theirs: Studio keeps the turn's own, and
+       says which files those are, as they are its own */
     let undoable = false;
     try {
       const files = await turnBefore(kept.taken, kept.hold, found.files);
-      await turns.keep(dir, turnId, { files, ...(typeof agent === 'string' ? { agent } : {}), ...(typeof session === 'string' ? { session } : {}) });
-      undoable = true;
-    } catch (e) { log(`desktop:chat:changes: the turn was not kept to undo: ${e.message}\n`); }
+      const record = /** @type {{ files?: number, own?: unknown } | null} */ (await turns.keep(dir, turnId, { files, ...(typeof agent === 'string' ? { agent } : {}), ...(typeof session === 'string' ? { session } : {}) }));
+      found = ownChanges(found, record?.own, kept.taken);
+      undoable = found.files.length > 0;
+    } catch (e) { log(`desktop:chat:changes: the turn was not kept to undo: ${e.message}\n`); ended(); }
     forget(settled, turnId);
     settled.set(turnId, kept);
     while (settled.size > SNAPSHOTS_MAX) forget(settled, settled.keys().next().value);
@@ -207,7 +223,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     try {
       const done = await turns.undo(dir, turnId);
       forget(settled, turnId);
-      return { ok: true, restored: done.restored, missed: done.missed, kept: done.kept };
+      return { ok: true, restored: done.restored, missed: done.missed, kept: done.kept, ...(done.shared?.length ? { shared: done.shared } : {}), ...(done.used?.length ? { used: done.used } : {}) };
     } catch (e) {
       if (e.code === 'gone') return { ok: false, code: 'gone' };
       log(`desktop:chat:undo: ${e.message}\n`);
@@ -228,6 +244,8 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:prefs:set', async (next) => {
     const patch = {};
     for (const key of ['developer', 'changes', 'notify', 'tray']) if (typeof next[key] === 'boolean') patch[key] = next[key];
+    /* × set in Settings is said for good: it asks no more */
+    if ('tray' in patch) patch.closeAsked = true;
     const prefs = writePreferences(dataDir, patch);
     tell('desktop:prefs', prefs);
     return prefs;

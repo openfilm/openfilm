@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wix",
+  "description": "Your Wix site: the agent adds videos, posts and words to your site and keeps them up to date.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wix",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 44,
+      "icon": "plug",
+      "title": {
+        "en": "Wix",
+        "zh-CN": "Wix",
+        "ja": "Wix",
+        "ko": "Wix",
+        "es": "Wix"
+      },
+      "summary": {
+        "en": "Your Wix site: the agent adds videos, posts and words to your site and keeps them up to date.",
+        "zh-CN": "用你的 Wix 网站：智能体把视频、文章和文案加到网站上，并保持更新。",
+        "ja": "Wix のサイト：映像・記事・文章をサイトに追加し、最新に保ちます。",
+        "ko": "Wix 사이트: 영상, 글, 문구를 사이트에 넣고 최신으로 유지합니다.",
+        "es": "Tu web en Wix: el agente añade vídeos, entradas y textos a tu web y los mantiene al día."
+      },
+      "details": {
+        "en": "When to use it: your website, shop or blog is on Wix.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Post this film on my Wix blog with a short write-up\". The agent asks you before it changes anything in Wix.",
+        "zh-CN": "什么时候用：你的网站、店铺或博客在 Wix 上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子发到我的 Wix 博客，配一段短介绍」。智能体改动 Wix 里的东西前会先问你。",
+        "ja": "使うとき：Web サイト・ショップ・ブログが Wix にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を短い紹介文付きで Wix のブログに投稿して」。Wix の中を変える前には確認されます。",
+        "ko": "언제: 웹사이트, 상점, 블로그가 Wix에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 짧은 소개와 함께 내 Wix 블로그에 올려 줘\". Wix의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu web, tienda o blog está en Wix.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Publica esta película en mi blog de Wix con un texto breve». El agente te pregunta antes de cambiar algo en Wix."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这部片子发到我的 Wix 博客，配一段短介绍",
+            "does": "写好带视频和文字的文章，存到你的博客。"
+          },
+          {
+            "say": "把新预告片放到我 Wix 网站的首页",
+            "does": "把预告片加到那个页面上。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Post this film on my Wix blog with a short write-up",
+            "does": "Writes the post with the video and text and saves it on your blog."
+          },
+          {
+            "say": "Put the new trailer on the home page of my Wix site",
+            "does": "Adds the trailer to that page."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像を短い紹介文付きで Wix のブログに投稿して",
+            "does": "映像と文章入りの記事を書き、ブログに保存します。"
+          },
+          {
+            "say": "新しい予告編を Wix サイトのトップページに載せて",
+            "does": "そのページに予告編を追加します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 짧은 소개와 함께 내 Wix 블로그에 올려 줘",
+            "does": "영상과 글이 들어간 게시물을 써서 블로그에 저장합니다."
+          },
+          {
+            "say": "새 예고편을 내 Wix 사이트 홈에 넣어 줘",
+            "does": "그 페이지에 예고편을 추가합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Publica esta película en mi blog de Wix con un texto breve",
+            "does": "Escribe la entrada con el vídeo y el texto y la guarda en tu blog."
+          },
+          {
+            "say": "Pon el nuevo tráiler en la página de inicio de mi web de Wix",
+            "does": "Añade el tráiler a esa página."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "open",
+              "title": "你的网站",
+              "text": "读、改你的网站。"
+            },
+            {
+              "icon": "pen",
+              "title": "博客文章",
+              "text": "围绕视频写文章。"
+            },
+            {
+              "icon": "video",
+              "title": "页面放视频",
+              "text": "片子放在访客看得到的地方。"
+            },
+            {
+              "icon": "search",
+              "title": "找内容",
+              "text": "搜网站的页面和文章。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "open",
+              "title": "Your site",
+              "text": "Reads and edits your site."
+            },
+            {
+              "icon": "pen",
+              "title": "Blog posts",
+              "text": "Writes posts around your videos."
+            },
+            {
+              "icon": "video",
+              "title": "Videos on pages",
+              "text": "Puts films where visitors see them."
+            },
+            {
+              "icon": "search",
+              "title": "Find content",
+              "text": "Searches your site's pages and posts."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "open",
+              "title": "サイト",
+              "text": "サイトを読み、編集します。"
+            },
+            {
+              "icon": "pen",
+              "title": "ブログ記事",
+              "text": "映像を中心に記事を書きます。"
+            },
+            {
+              "icon": "video",
+              "title": "ページに映像",
+              "text": "訪問者が見る場所に映像を。"
+            },
+            {
+              "icon": "search",
+              "title": "コンテンツを探す",
+              "text": "ページと記事を検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "open",
+              "title": "내 사이트",
+              "text": "사이트를 읽고 고칩니다."
+            },
+            {
+              "icon": "pen",
+              "title": "블로그 글",
+              "text": "영상을 중심으로 글을 씁니다."
+            },
+            {
+              "icon": "video",
+              "title": "페이지에 영상",
+              "text": "방문자가 보는 곳에 영상을."
+            },
+            {
+              "icon": "search",
+              "title": "콘텐츠 찾기",
+              "text": "페이지와 글을 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "open",
+              "title": "Tu web",
+              "text": "Lee y edita tu web."
+            },
+            {
+              "icon": "pen",
+              "title": "Entradas de blog",
+              "text": "Escribe entradas sobre tus vídeos."
+            },
+            {
+              "icon": "video",
+              "title": "Vídeos en páginas",
+              "text": "Pone las películas donde se ven."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra contenido",
+              "text": "Busca páginas y entradas."
+            }
+          ]
+        }
+      },
+      "about": "reads and edits the person's Wix sites, blog and content (Wix's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators whose site is on Wix",
+        "zh-CN": "网站在 Wix 上的创作者",
+        "ja": "サイトが Wix にあるクリエイター",
+        "ko": "사이트가 Wix에 있는 크리에이터",
+        "es": "Creadores con su web en Wix"
+      },
+      "on": false
+    }
+  }
+}

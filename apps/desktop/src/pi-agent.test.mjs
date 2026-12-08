@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,7 @@ const appendProgress = (word) => commandTool === 'powershell'
   : `echo '${word}' >> progress.txt`;
 
 /** A service on the Chat Completions API that answers "ok" and notes the model each request named (and each request, and its key). */
-async function service({ broke = false, fails = null, busyOnce = false, hold = null, disconnectAt = [], interruptToolAt = 0, largest = Infinity, reads = 0, command = null } = {}) {
+async function service({ broke = false, fails = null, busyOnce = false, hold = null, disconnectAt = [], interruptToolAt = 0, largest = Infinity, reads = 0, command = null, calls = [] } = {}) {
   const asked = [];
   const bodies = [];
   const keys = [];
@@ -58,6 +58,16 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
       if (command && asked.length === 1) {
         res.end(chunk({ index: 0, delta: { role: 'assistant', tool_calls: [{
           index: 0, id: 'command-1', type: 'function', function: { name: commandTool, arguments: JSON.stringify({ command }) },
+        }] }, finish_reason: null })
+          + chunk({ index: 0, delta: {}, finish_reason: 'tool_calls' }) + 'data: [DONE]\n\n');
+        return;
+      }
+      /* given tool calls, each answer up to their number makes one (`before`: what happens first, as by someone else) */
+      if (asked.length <= calls.length) {
+        const call = calls[asked.length - 1];
+        call.before?.();
+        res.end(chunk({ index: 0, delta: { role: 'assistant', tool_calls: [{
+          index: 0, id: `call-${asked.length}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) },
         }] }, finish_reason: null })
           + chunk({ index: 0, delta: {}, finish_reason: 'tool_calls' }) + 'data: [DONE]\n\n');
         return;
@@ -494,8 +504,100 @@ function noisePng(w, h) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows, { level: 0 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-test('38 screenshot reads keep small previews and preserve each earlier request prefix', { timeout: 60_000 }, async () => {
-  const svc = await service({ reads: 38 });
+test('the own agent writes a whole file only as it last read it: never over a change someone else made meanwhile (stale-writes.mjs)', { timeout: 60_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-pi-stale-'));
+  const page = join(root, 'page.html');
+  writeFileSync(page, '<h1>one</h1>\n');
+  const svc = await service({ calls: [
+    { name: 'write', args: { path: 'page.html', content: '<h1>blind</h1>\n' } },
+    { name: 'read', args: { path: 'page.html' } },
+    /* another conversation's agent (or the person, in Studio) changes it meanwhile */
+    { name: 'write', args: { path: 'page.html', content: '<h1>stale</h1>\n' }, before: () => writeFileSync(page, '<h1>one</h1>\n<p>theirs</p>\n') },
+    { name: 'read', args: { path: 'page.html' } },
+    { name: 'write', args: { path: 'page.html', content: '<h1>one</h1>\n<p>theirs</p>\n<p>mine</p>\n' } },
+    { name: 'write', args: { path: 'new.html', content: '<p>new</p>\n' } },
+  ] });
+  const session = new AgentSession({
+    agent: 'byok', cwd: root, onUpdate: () => {},
+    harness: { home: join(root, 'home'), models: [own('stale_stub', svc.url)], model: 'stale_stub', env: { 'OPENFILM_BYOK_KEY_stale_stub': 'sk' } },
+  });
+  try {
+    await session.start();
+    await session.prompt([{ type: 'text', text: 'Change the page' }], { turnId: 'local-stale-test' });
+    const toolText = (n) => JSON.stringify(svc.bodies[n].messages.at(-1));
+    /* told before it meets the rule: Pi's write, one of it, in Claude Code's words for it */
+    const tools = svc.bodies[0].tools.map((t) => t.function ?? t);
+    assert.equal(tools.filter((t) => t.name === 'write').length, 1);
+    assert.match(tools.find((t) => t.name === 'write').description, /one you have already read with read\. Overwriting an existing file you have not read with read \(cat or other shell output does not count\)/);
+    assert.match(toolText(1), /not read it in this conversation\. Here it is as it is now;.*<h1>one<\/h1>/, 'never read: refused, with the file as it is');
+    assert.match(toolText(3), /changed since you last read it/, 'changed since read: refused');
+    assert.equal(readFileSync(page, 'utf8'), '<h1>one</h1>\n<p>theirs</p>\n<p>mine</p>\n', 'their change kept, its own on it');
+    assert.equal(readFileSync(join(root, 'new.html'), 'utf8'), '<p>new</p>\n', 'a new file freely');
+  } finally {
+    session.close();
+    svc.close();
+    await session.ended();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("what the person changed in Studio meanwhile is in the result of the agent's next step, once, and told only then; its commands leave it to the agent (OPENFILM_HOST_NOTES)", { timeout: 60_000, skip: process.platform === 'win32' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-pi-notes-'));
+  mkdirSync(join(root, '.openfilm'));
+  writeFileSync(join(root, '.openfilm', 'id'), 'notes-test\n');
+  writeFileSync(join(root, 'film.html'), '<section></section>\n');
+  const home = join(root, 'studio-home');
+  mkdirSync(home);
+  /* a Studio with one note for the agent, then none */
+  const line = 'The person changed these in Studio since you last looked: clip music volume over time.';
+  const asked = [];
+  const said = [];
+  const studio = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://studio');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (url.pathname === '/api/health') return res.end(JSON.stringify({ product: 'openfilm-studio', version: 'test' }));
+      if (url.pathname === '/api/kept') {
+        asked.push(url.searchParams.get('agent'));
+        return res.end(JSON.stringify(asked.length === 1 ? { id: 'note-1', line } : { line: null }));
+      }
+      if (url.pathname === '/api/kept/said') { said.push(JSON.parse(body).id); return res.end('{"ok":true}'); }
+      res.end('{}');
+    });
+  });
+  await new Promise((done) => studio.listen(0, '127.0.0.1', done));
+  writeFileSync(join(home, 'run.json'), JSON.stringify({ origin: `http://127.0.0.1:${studio.address().port}`, key: 'k', keyKind: 'agent' }));
+  const svc = await service({ calls: [
+    { name: 'read', args: { path: 'film.html' } },
+    { name: commandTool, args: { command: 'printf %s "$OPENFILM_HOST_NOTES" > host.txt' } },
+  ] });
+  const session = new AgentSession({
+    agent: 'byok', cwd: root, onUpdate: () => {},
+    env: { OPENFILM_HOME: home, OPENFILM_AGENT: 'app:notes-test' },
+    harness: { home: join(root, 'home'), models: [own('notes_stub', svc.url)], model: 'notes_stub', env: { 'OPENFILM_BYOK_KEY_notes_stub': 'sk' } },
+  });
+  try {
+    await session.start();
+    await session.prompt([{ type: 'text', text: 'Add a voice-over' }], { turnId: 'local-notes-test' });
+    const toolText = (n) => JSON.stringify(svc.bodies[n].messages.at(-1));
+    assert.ok(toolText(1).includes(`<studio_note>${line}</studio_note>`), 'in the result of the step after it');
+    assert.ok(!toolText(2).includes('<studio_note>'), 'once');
+    assert.deepEqual(said, ['note-1'], 'told once it is in a result');
+    assert.ok(asked.length >= 2 && asked.every((a) => a === 'app:notes-test'), 'asked after each step, by the conversation');
+    assert.equal(readFileSync(join(root, 'host.txt'), 'utf8'), '1', 'its commands leave the note to it');
+  } finally {
+    session.close();
+    svc.close();
+    studio.close();
+    await session.ended();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('12 screenshot reads: Pi encodes each once within the model\'s limit, and every request keeps the earlier ones as they were', { timeout: 60_000 }, async () => {
+  const svc = await service({ reads: 12 });
   const root = mkdtempSync(join(tmpdir(), 'of-pi-previews-'));
   const updates = [];
   const session = new AgentSession({
@@ -503,18 +605,21 @@ test('38 screenshot reads keep small previews and preserve each earlier request 
     harness: { home: join(root, 'home'), models: [own('vision_stub', svc.url)], model: 'vision_stub', env: { 'OPENFILM_BYOK_KEY_vision_stub': 'sk' } },
   });
   try {
+    /* noise, which no encoding makes much smaller: Pi sends it as a JPEG within 512 KB, smaller on its sides too
+       (pi-config.mjs PICTURE_LIMIT) */
     writeFileSync(join(root, 'frame.png'), noisePng(1100, 760));
     await session.start();
     await session.prompt([{ type: 'text', text: 'Check the film' }], { turnId: 'local-preview-test' });
-    assert.equal(svc.bodies.length, 39);
+    assert.equal(svc.bodies.length, 13);
     const last = JSON.stringify(svc.bodies.at(-1));
-    assert.doesNotMatch(last, /was left out of this request|picture was omitted/);
+    assert.doesNotMatch(last, /was left out of this request/);
     const images = [...last.matchAll(/data:image\/[^;]+;base64,([a-z0-9+/=]+)/gi)];
-    assert.equal(images.length, 38, 'read previews are retained while the request is within its limits');
-    assert.ok(images.every(([, data]) => data.length <= 128 * 1024));
+    assert.equal(images.length, 12, 'read pictures are kept while the request is within its limits');
+    assert.ok(images.every(([, data]) => data.length <= 512 * 1024), 'each within 512 KB as sent');
+    assert.equal((last.match(/\[Image: original 1100x760, displayed at \d+x\d+\./g) ?? []).length, 12, 'Pi notes the original\'s size beside each');
     const stored = join(root, '.openfilm', 'chat', 'agent');
     const transcript = readFileSync(join(stored, readdirSync(stored).find(name => name.endsWith('.jsonl'))), 'utf8');
-    assert.ok(transcript.length < 6 * 1024 * 1024, 'stored transcript keeps bounded per-image previews');
+    assert.ok(transcript.length < 7 * 1024 * 1024, 'the stored conversation holds each picture once, as sent');
     for (let i = 1; i < svc.bodies.length; i++) {
       const previous = svc.bodies[i - 1].messages;
       assert.deepEqual(svc.bodies[i].messages.slice(0, previous.length), previous, `request ${i + 1} appends without rewriting earlier screenshots`);
@@ -573,15 +678,16 @@ test('a request refused as too large is tried again at once with half of its pic
     cwd: mkdtempSync(join(tmpdir(), 'of-pi-')),
     harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), models: [own('a', svc.url)], model: 'a', env: { OPENFILM_BYOK_KEY_a: 'sk' } },
   });
-  /* fourteen pictures of about 0.95 MB each (Pi sends them as they are): 13 MB, past this service's 8 MB */
-  const pictures = Array.from({ length: 14 }, () => ({ type: 'image', mimeType: 'image/png', data: noisePng(560, 420).toString('base64') }));
+  /* twenty-eight pictures of 0.48 MB each, within a model's 512 KB (pi-config.mjs PICTURE_LIMIT), so Pi sends them as
+     they are: 13 MB, past this service's 8 MB */
+  const pictures = Array.from({ length: 28 }, () => ({ type: 'image', mimeType: 'image/png', data: noisePng(400, 300).toString('base64') }));
   try {
     await session.start();
     await session.prompt([{ type: 'text', text: 'look' }, ...pictures]);
     assert.equal(svc.bodies.length, 2, 'refused once, then tried again');
     const last = JSON.stringify(svc.bodies.at(-1));
     assert.ok(last.length < 8 * 1024 * 1024, 'the request tried again is within the service\'s size');
-    assert.equal((last.match(/left out of this request to keep it small/g) ?? []).length, 7, 'half of the pictures left out, the oldest');
+    assert.equal((last.match(/left out of this request to keep it small/g) ?? []).length, 14, 'half of the pictures left out, the oldest');
     const prefix = svc.bodies.at(-1).messages;
     await session.prompt([{ type: 'text', text: 'Continue' }]);
     assert.deepEqual(svc.bodies.at(-1).messages.slice(0, prefix.length), prefix, 'the following request retains the recovered prefix');
@@ -598,7 +704,7 @@ test('a request still too large when tried again with half of its pictures says 
     cwd: mkdtempSync(join(tmpdir(), 'of-pi-')),
     harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), models: [own('a', svc.url)], model: 'a', env: { OPENFILM_BYOK_KEY_a: 'sk' } },
   });
-  const pictures = Array.from({ length: 14 }, () => ({ type: 'image', mimeType: 'image/png', data: noisePng(560, 420).toString('base64') }));
+  const pictures = Array.from({ length: 28 }, () => ({ type: 'image', mimeType: 'image/png', data: noisePng(400, 300).toString('base64') }));
   try {
     await session.start();
     const error = await session.prompt([{ type: 'text', text: 'look' }, ...pictures]).then(() => null, (e) => e);

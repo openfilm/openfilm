@@ -46,6 +46,17 @@ test('Qwen Audio is offered for music and sound effects and downloads the genera
   }
 });
 
+test('Qwen Audio music is 3 to 120 seconds, as the manifest offers it; a sound effect any length up to 120', async (t) => {
+  const posted = t.mock.method(globalThis, 'fetch', async () => { throw new Error('no network in this test'); });
+  const ctx = { key: 'test-token', model: 'qwen-audio-3.1-tts-next', signal: AbortSignal.timeout(5000) };
+  await assert.rejects(dashscope.run('music', { prompt: 'Piano.', out: 'bed', sec: 2 }, ctx), /3 to 120 seconds of music/);
+  await assert.rejects(dashscope.run('music', { prompt: 'Piano.', out: 'bed', sec: 121 }, ctx), /3 to 120 seconds of music/);
+  await assert.rejects(dashscope.run('sfx', { prompt: 'A knock.', out: 'knock', sec: 121 }, ctx), /up to 120 seconds of sound effects/);
+  /* a one-second effect is asked for: it fails only on the way out (this test's network), not for its length */
+  await assert.rejects(dashscope.run('sfx', { prompt: 'A knock.', out: 'knock', sec: 1 }, ctx), (e) => !/seconds of/.test(e.message));
+  assert.equal(posted.mock.callCount(), 1);
+});
+
 test('Qwen Audio resumes a download without submitting a second generation', async (t) => {
   const url = 'https://example.oss-cn-beijing.aliyuncs.com/sound.wav';
   let job;

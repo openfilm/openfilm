@@ -233,6 +233,14 @@ function holderOf(reference: Pick<Reference, 'owner' | 'link'>): Workbench | nul
   return name ? provided.get(name) ?? null : null;
 }
 
+/** The shell's: the name of the workbench a reference is a thing of (its own, else the one that shows its file); null: none here. */
+export function holderNameOf(reference: Pick<Reference, 'owner' | 'link'>): string | null {
+  const holder = holderOf(reference);
+  if (!holder) return null;
+  for (const [name, workbench] of provided) if (workbench === holder) return name;
+  return null;
+}
+
 /**
  * The shell's: the reference each link names, as the workbench that shows its file describes it (its `describe`);
  * a link no workbench there describes is a plain one (lib/references plainReference); null for what is not a link to

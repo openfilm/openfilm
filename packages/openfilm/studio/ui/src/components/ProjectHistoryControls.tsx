@@ -984,13 +984,13 @@ function Ask({
   const main = actions[actions.length - 1];
   return createPortal(
     <div
-      className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4"
       style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
       onClick={onCancel}
     >
       <div
         ref={root}
-        className="w-full max-w-[440px]"
+        className="w-full max-w-[440px] rounded-[12px] shadow-[var(--dialog-shadow)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

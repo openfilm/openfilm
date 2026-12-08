@@ -47,8 +47,10 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
  *   | { type: 'history-progress', op: string, phase: string, done: number, total: number } | { type: 'project', project: object }
  *   | { type: 'ask', ask: object } | { type: 'asked', id: string } | { type: 'notice', notice: object }
  *   | { type: 'restored', paths: string[] } | { type: 'gone' }
+ *   | { type: 'writes', writes: { path: string, turns: string[] }[] }
  *   | { type: 'plugin', plugin: string, data: unknown }} FolderEvent   `gone`: the project was deleted, or
- *   its folder is missing. `followed`: a file a plugin follows (`file`, its path) changed, settled, with its revision;
+ *   its folder is missing. `writes`: files written by an agent while its turns ran, and by which turns (turn-journal.mjs).
+ *   `followed`: a file a plugin follows (`file`, its path) changed, settled, with its revision;
  *   `missing`, its folder is there but the file is not (being written again, or lost): the project stays open, and its
  *   pages hear of the file once it is back. `file` null: any of them may have changed (the events were missed)
  */

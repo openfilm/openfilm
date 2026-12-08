@@ -5,12 +5,12 @@
  * problems of the last two weeks, newest first.
  */
 import React from 'react';
-import { Check, Copy, Download, Loader2 } from 'lucide-react';
+import { Archive, Check, ChevronDown, CircleAlert, CircleCheck, Copy, Download, FileText, Loader2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { fullReport, pageFacts } from '@/lib/diagnostics';
 import { api, studioConnection, type StudioProblem } from '@/api';
-import { SettingsButton, SettingsGroup, SettingsInset, SettingsItem, SettingsSwitch } from './ui';
+import { SettingsButton, SettingsGroup, SettingsInset, SettingsSwitch } from './ui';
 
 /** The report as text, made now: the computer's (with its problems), this browser's, and the app's agents. */
 async function makeReport(signal?: AbortSignal): Promise<string> {
@@ -126,83 +126,173 @@ export function DiagnosticsGroup() {
     const at = new Date(iso);
     return Number.isNaN(at.getTime()) ? iso : at.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
-  const shown = problems ? (all ? problems : problems.slice(0, PROBLEMS_SHOWN)) : [];
+  /* the same problem from the same place, said once with how many times and when last (they come newest first) */
+  const grouped = React.useMemo(() => {
+    const seen = new Map<string, { p: StudioProblem; times: number }>();
+    for (const p of problems ?? []) {
+      const key = `${p.agent ?? p.area}\n${p.step ?? ''}\n${p.what}`;
+      const had = seen.get(key);
+      if (had) had.times++; else seen.set(key, { p, times: 1 });
+    }
+    return [...seen.values()];
+  }, [problems]);
+  const shown = all ? grouped : grouped.slice(0, PROBLEMS_SHOWN);
+
+  const exportNote = exporting.state === 'failed' ? t('settings.report.exportFailed')
+    : exporting.state === 'done' ? t('settings.report.exported').replace('{name}', exporting.name) : t('settings.report.exportHint');
 
   return (
-    <SettingsGroup title={t('settings.report.group')}>
-      <SettingsItem
-        title={t('settings.report.title')}
-        description={copying.state === 'failed' ? t('settings.report.failed') : copying.shown ? t('settings.report.select') : t('settings.report.hint')}
-        control={<CopyReportButton copying={copying} />}
-      >
-        {copying.shown ? <ReportText text={copying.shown} /> : null}
-      </SettingsItem>
-      <SettingsItem
-        title={t('settings.report.conversations')}
-        description={conversations ? t('settings.report.conversationsOn') : t('settings.report.conversationsHint')}
-        control={(
-          <SettingsSwitch checked={conversations || asking} label={t('settings.report.conversations')}
-            onChange={(on) => { if (on) setAsking(true); else { setAsking(false); setConversations(false); } }} />
-        )}
-      >
-        {asking ? (
-          <SettingsInset>
-            <p className="text-[14px] font-medium text-[var(--text)]">{t('settings.report.addsTitle')}</p>
-            <ul className="flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-relaxed text-[var(--text)]">
-              {ADDS.map((key) => <li key={key}>{t(key)}</li>)}
-            </ul>
-            <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">{t('settings.report.addsKept')}</p>
-            <p className="text-[13px] leading-relaxed text-[var(--warn)]">{t('settings.report.addsWho')}</p>
-            <div className="flex justify-end gap-1.5">
-              <SettingsButton variant="quiet" onClick={() => setAsking(false)}>{t('settings.report.addsNo')}</SettingsButton>
-              <SettingsButton onClick={() => { setAsking(false); setConversations(true); }}>{t('settings.report.addsYes')}</SettingsButton>
+    <>
+      <SettingsGroup title={t('settings.report.group')}>
+        <div className="grid grid-cols-1 gap-3 pt-3 md:grid-cols-2">
+          {/* the report: short, to paste in an issue */}
+          <ToolCard icon={<FileText size={17} strokeWidth={1.7} aria-hidden />} title={t('settings.report.title')}
+            note={copying.state === 'failed' ? t('settings.report.failed') : copying.shown ? t('settings.report.select') : t('settings.report.hint')}
+            action={<CopyReportButton copying={copying} />} />
+          {/* the file: the rest, zipped; what was said in failed turns only when the person turns it on */}
+          <ToolCard icon={<Archive size={17} strokeWidth={1.7} aria-hidden />} title={t('settings.report.export')} note={exportNote}
+            action={(
+              <SettingsButton disabled={exporting.state === 'making' || asking} onClick={exportFile}>
+                {exporting.state === 'making' ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Download size={15} aria-hidden />}
+                {exporting.state === 'making' ? t('settings.report.exporting') : t('settings.report.exportButton')}
+              </SettingsButton>
+            )}>
+            <div className="flex items-start gap-3 border-t border-[var(--border)] pt-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] text-[var(--text)]">{t('settings.report.conversations')}</div>
+                <div className="mt-0.5 text-[12px] leading-[1.5] text-[var(--text-faint)]">{conversations ? t('settings.report.conversationsOn') : t('settings.report.conversationsHint')}</div>
+              </div>
+              <SettingsSwitch checked={conversations || asking} label={t('settings.report.conversations')}
+                onChange={(on) => { if (on) setAsking(true); else { setAsking(false); setConversations(false); } }} />
             </div>
-          </SettingsInset>
+          </ToolCard>
+        </div>
+        {copying.shown ? <div className="pt-3"><ReportText text={copying.shown} /></div> : null}
+        {asking ? (
+          <div className="pt-3">
+            <SettingsInset>
+              <p className="text-[14px] font-medium text-[var(--text)]">{t('settings.report.addsTitle')}</p>
+              <ul className="flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-relaxed text-[var(--text)]">
+                {ADDS.map((key) => <li key={key}>{t(key)}</li>)}
+              </ul>
+              <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">{t('settings.report.addsKept')}</p>
+              <p className="text-[13px] leading-relaxed text-[var(--warn)]">{t('settings.report.addsWho')}</p>
+              <div className="flex justify-end gap-1.5">
+                <SettingsButton variant="quiet" onClick={() => setAsking(false)}>{t('settings.report.addsNo')}</SettingsButton>
+                <SettingsButton onClick={() => { setAsking(false); setConversations(true); }}>{t('settings.report.addsYes')}</SettingsButton>
+              </div>
+            </SettingsInset>
+          </div>
         ) : null}
-      </SettingsItem>
-      <SettingsItem
-        title={t('settings.report.export')}
-        description={exporting.state === 'failed' ? t('settings.report.exportFailed')
-          : exporting.state === 'done' ? t('settings.report.exported').replace('{name}', exporting.name)
-            : t('settings.report.exportHint')}
-        control={(
-          <SettingsButton disabled={exporting.state === 'making' || asking} onClick={exportFile}>
-            {exporting.state === 'making' ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Download size={15} aria-hidden />}
-            {exporting.state === 'making' ? t('settings.report.exporting') : t('settings.report.exportButton')}
-          </SettingsButton>
-        )}
-      >
         {exporting.state === 'done' ? (
-          <div className="mb-2 text-[13px] leading-relaxed text-[var(--text-muted)]">
+          <div className="pt-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
             <p>{t('settings.report.exportedHas')}</p>
             <ul className="list-disc pl-5">{exporting.parts.map((part) => <li key={part}>{part}</li>)}</ul>
           </div>
         ) : null}
-      </SettingsItem>
-      <SettingsItem
-        title={t('settings.report.problems')}
-        description={problems && !problems.length ? t('settings.report.noProblems') : t('settings.report.problemsHint')}
-      >
-        {shown.length ? (
-          <ul className="mb-2 flex flex-col gap-1.5">
-            {shown.map((p, i) => (
-              <li key={`${p.t}:${i}`} className="min-w-0 rounded-md bg-[var(--bg-field)] px-2.5 py-1.5 text-[12.5px] leading-snug">
-                <div className="flex gap-2 text-[var(--text-muted)]">
-                  <span className="shrink-0 tabular-nums">{when(p.t)}</span>
-                  <span className="truncate">{[p.agent ?? p.area, p.step].filter(Boolean).join(' · ')}</span>
-                </div>
-                <div className="break-words text-[var(--text)]">{p.what}</div>
-              </li>
-            ))}
-          </ul>
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.report.problems')}>
+        <p className="pb-3 text-[13.5px] text-[var(--text-faint)]">{t('settings.report.problemsHint')}</p>
+        {problems && !problems.length ? (
+          <div className="flex items-center gap-2.5 rounded-[12px] border border-[var(--border)] px-4 py-4 text-[14px] text-[var(--text-muted)]">
+            <CircleCheck size={17} className="text-[var(--ok)]" aria-hidden />{t('settings.report.noProblems')}
+          </div>
+        ) : shown.length ? (
+          <div data-problems="" className="overflow-hidden rounded-[12px] border border-[var(--border)]">
+            <ul className="divide-y divide-[var(--border)]">
+              {shown.map(({ p, times }, i) => <ProblemRow key={`${p.t}:${i}`} problem={p} times={times} when={when(p.t)} />)}
+            </ul>
+            {grouped.length > PROBLEMS_SHOWN && !all ? (
+              <button type="button" onClick={() => setAll(true)}
+                className="w-full border-t border-[var(--border)] py-2.5 text-[13px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                {t('settings.report.more').replace('{count}', String(problems?.length ?? 0))}
+              </button>
+            ) : null}
+          </div>
         ) : null}
-        {problems && problems.length > PROBLEMS_SHOWN && !all ? (
-          <button type="button" onClick={() => setAll(true)}
-            className="mb-2 text-[13px] text-[var(--text-muted)] underline underline-offset-2 transition hover:text-[var(--text)]">
-            {t('settings.report.more').replace('{count}', String(problems.length))}
+      </SettingsGroup>
+    </>
+  );
+}
+
+/**
+ * A problem's line as a person reads it: a service's error sent as JSON (a 522 page of Cloudflare's, an API's error
+ * body) said by its title or message, what came before it kept (the status). Anything else as it is.
+ */
+export function problemHeadline(what: string): string {
+  const at = what.indexOf('{');
+  if (at < 0) return what;
+  try {
+    const said = JSON.parse(what.slice(at)) as Record<string, unknown> & { error?: { message?: unknown } | string };
+    const words = [said.title, typeof said.error === 'object' ? said.error?.message : said.error, said.message, said.detail].find((w) => typeof w === 'string' && w.trim());
+    if (typeof words === 'string') return `${what.slice(0, at).trim()} ${words.trim()}`.trim();
+  } catch { /* not JSON: as it is */ }
+  return what;
+}
+
+/** Past this many characters a problem's words are folded to two lines, the rest a click away. */
+const FOLDED = 160;
+
+/**
+ * One problem: its headline in two lines at most, where it came from, when (and how many times). Folded, a click
+ * shows the words in full, to select or copy for an issue.
+ */
+function ProblemRow({ problem: p, times, when }: { problem: StudioProblem; times: number; when: string }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+  const headline = problemHeadline(p.what);
+  const folds = headline !== p.what || p.what.length > FOLDED;
+  const head = (
+    <>
+      <CircleAlert size={15} className="mt-[3px] shrink-0 text-[var(--err)]" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className={`break-words text-[13.5px] leading-snug text-[var(--text)] ${open ? '' : 'line-clamp-2'}`}>{headline}</div>
+        <div className="mt-1 truncate text-[12px] text-[var(--text-faint)]">{[p.agent ?? p.area, p.step].filter(Boolean).join(' · ')}</div>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <span className="flex items-center gap-1 text-[12.5px] tabular-nums text-[var(--text-muted)]">
+          {when}
+          {folds ? <ChevronDown size={14} aria-hidden className={`text-[var(--text-faint)] transition-transform ${open ? 'rotate-180' : ''}`} /> : null}
+        </span>
+        {times > 1 ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-px text-[11.5px] tabular-nums text-[var(--text-muted)]">{t('settings.report.times').replace('{n}', String(times))}</span> : null}
+      </div>
+    </>
+  );
+  return (
+    <li>
+      {folds ? (
+        <button type="button" aria-expanded={open} title={open ? t('settings.report.collapse') : t('settings.report.expand')} onClick={() => setOpen((o) => !o)}
+          className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[var(--bg-hover)]">{head}</button>
+      ) : <div className="flex items-start gap-3 px-4 py-3">{head}</div>}
+      {open ? (
+        <div className="relative mx-4 mb-3 ml-[43px] rounded-[8px] bg-[var(--bg-field)]">
+          <pre className="max-h-[240px] select-text overflow-auto whitespace-pre-wrap break-all p-3 pr-20 font-mono text-[11.5px] leading-relaxed text-[var(--text-muted)]">{p.what}</pre>
+          <button type="button" onClick={() => void navigator.clipboard.writeText(p.what).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {})}
+            className="absolute right-2 top-2 flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+            {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}{copied ? t('settings.report.copiedOne') : t('settings.report.copyOne')}
           </button>
-        ) : null}
-      </SettingsItem>
-    </SettingsGroup>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * One of Diagnostics' two tools, as a card: its mark and name, what it does, its button; `children` above the button.
+ * Outlined on the page's own ground, as the problems' list under it is: one kind of box on the page, no fill in a fill.
+ */
+function ToolCard({ icon, title, note, action, children }: { icon: React.ReactNode; title: string; note: string; action: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-[12px] border border-[var(--border)] p-4">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bg-field)] text-[var(--text-muted)]">{icon}</span>
+        <span className="text-[15px] font-medium text-[var(--text)]">{title}</span>
+      </div>
+      <p className="text-[13px] leading-[1.6] text-[var(--text-muted)]">{note}</p>
+      {children}
+      <div className="mt-auto flex pt-1">{action}</div>
+    </div>
   );
 }

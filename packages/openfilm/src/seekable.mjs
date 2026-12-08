@@ -20,15 +20,32 @@
 // ordinary video takes it from there. Read as it was in the file, its HLG was graded as if it were BT.709, and the
 // picture went flat and grey the moment anything of its color was changed (2026-11-30: "HDR 的转成 SDR").
 //
+// On a Mac, Chromium decodes a video on the graphics chip and reads the tones of one that says BT.709's transfer (or
+// BT.601's, the same curve, or none) as the Mac's own video path does, by a gamma of 1.961, and writes them again as
+// the screen's sRGB: its middle tones come out lighter (11 of 255 at mid grey). QuickTime does the same, and so does
+// Studio's preview, which shows footage as the Mac shows it. A render, though, keeps the picture the browser drew as
+// the film's pixels and writes them as BT.709, which a player lifts once more: an export came out lighter than its
+// footage. The tones of a file that says sRGB's transfer the browser shows as they are, so the frames a render's
+// browser draws play such footage from a copy of it that says sRGB's transfer (asIsCopies): its picture copied, not
+// encoded again, its primaries and matrix said as the file's are shown (asIsColors; those of a file that says none are
+// the ones its decoder takes, guessedColors). The export's pixels are then the footage's, and a player shows them as
+// the preview shows the footage. VP8 and VP9 say their transfer in the container alone, which the Mac's decoder does
+// not read: they are played as they are. Such a copy is the size of what it copies: of a video longer than ten minutes
+// or bigger than a gigabyte (an hour of 4K is tens of them, read and written before the first frame) the film's own
+// clips are given a copy of the parts they play, its packets at their times, as the seek copies of a long video are;
+// the film's other pages, which may play any part of it, the file. A copy that would leave its disk nearly full is not
+// made: that footage is drawn lifted, all of it, and said.
+//
 // A copy is kept for as long as it is used: each says when it was last used and what it is a copy of, and the ones no
 // one used for a month, or whose file or LUTs changed since, are swept away (sweepSeek, cache-sweep.mjs).
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, sep } from 'node:path';
-import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
+import { colorCodes, colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
+import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir } from './media-tools.mjs';
 
 /** A key frame further apart than this is slow to seek to frame by frame. */
@@ -342,8 +359,9 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
 
 /** The end of a master export's copy's name, beside the preview's `.mp4`. */
 const FINE = '-fine.mp4';
-/** Whether a copy holds some parts of its video only (seekableCopies): played by the render it was made for, never by the preview. @param {string} copy */
-export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?\.mp4$/.test(copy);
+/** Whether a copy holds some parts of its video only (seekableCopies, asIsCopies): played by the film of the render it
+    was made for, never by the preview. @param {string} copy */
+export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?(?:-srgb)?\.mp4$/.test(copy);
 
 /** @type {Map<string, Promise<'made' | 'failed' | 'cancelled'>>} the copies being made in this process, by their path */
 const making = new Map();
@@ -441,8 +459,19 @@ async function makeCopy(file, out, need, signal, fine = false) {
     drop();
     return signal?.aborted ? 'cancelled' : 'failed';
   }
-  /* a file a virus scanner or the indexer holds for a moment refuses to move on Windows (EPERM, EACCES, EBUSY): tried
-     again for a few seconds before the copy counts as not made */
+  return putInPlace(part, out);
+}
+
+/**
+ * A copy written whole under a name of its own (`part`) renamed `out`. One that cannot replace a copy already there
+ * (Windows, while a browser reads it) leaves that copy, the same picture. A file a virus scanner or the indexer holds
+ * for a moment refuses to move on Windows (EPERM, EACCES, EBUSY): tried again for a few seconds before the copy counts
+ * as not made.
+ * @param {string} part @param {string} out @returns {Promise<'made' | 'failed'>}
+ */
+async function putInPlace(part, out) {
+  /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder */
+  const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
   for (let i = 1; ; i++) {
     try {
       renameSync(part, out);
@@ -773,10 +802,390 @@ export function gradeSoon(file, luts, root, time = null) {
   return { making: true };
 }
 
+/* ── footage shown as it is ───────────────────────────────────────────────── */
+
+/** The transfers Chromium on a Mac reads by the Mac's own curve for BT.709 (a gamma of 1.961): BT.709's, BT.601's
+    (the same curve), BT.2020's for SDR (10 and 12 bits), and none said, which it takes for BT.709's. */
+const MAC_709 = new Set(['bt709', 'smpte170m', 'bt2020-10', 'bt2020-12']);
+/** Whether a video's transfer (ffprobe's color_transfer) is read so: one of MAC_709, or none said. @param {unknown} transfer */
+const readAs709 = (transfer) => transfer == null || transfer === '' || transfer === 'unknown' || MAC_709.has(String(transfer));
+/** Each codec whose own headers a copy of its picture can make say other colors, ffmpeg's filter that does, and what
+    that filter calls the primaries. */
+const RETAG = /** @type {Record<string, [string, string]>} */ ({
+  h264: ['h264_metadata', 'colour_primaries'], hevc: ['hevc_metadata', 'colour_primaries'], av1: ['av1_metadata', 'color_primaries'],
+});
+/** sRGB's transfer as the codecs number it (ITU-T H.273): the one an as-is copy says. */
+const SRGB_TRANSFER = 13;
+/** Changing how footage is copied to be shown as it is makes new copies (2: footage that says no colors between SD and
+    HD is copied too, AV1's as BT.709's). */
+const AS_IS_VERSION = 2;
+/** A video bigger than this (a gibibyte: about a second to copy on a Mac's own disk, ten or more on a slow one), or
+    longer than MAX_SECONDS, is not copied whole to be shown as it is for a film that plays parts of it: the film's clips
+    are given a copy of those parts (asIsCopies). Measured on a Mac with a 6.3 GB, eleven-minute 4K file of which a film
+    played five seconds: its whole copy held the first frame back 7.2 s and took 6.3 GB, the copy of its parts 0.7 s and
+    0.1 GB; the render's 150 frames were drawn as fast from either (asBigAs). */
+const AS_IS_WHOLE_BYTES = 2 ** 30;
+/** A copy shown as it is is not made when it would leave less than this free on its disk (4 GiB): the export, and all
+    else on the computer, need the room more than the footage's tones do. */
+const AS_IS_ROOM = 4 * 2 ** 30;
+/** Each part of a copy shown as it is reads this far past its end: a file's other tracks (its sound) are read beside its
+    picture, up to a second ahead of it, and the first of their packets past a part's end ends that part (ffmpeg's concat
+    demuxer, `outpoint`). */
+const AS_IS_TAIL_S = 1;
+/** How far past its end a file is made longer to see whether its disk keeps that unwritten (asBigAs). */
+const HOLE_PROBE = 64 * 2 ** 20;
+
+/** Whether ffprobe says one of a video's colors (its primaries, transfer or matrix). @param {unknown} v */
+const said = (v) => v != null && v !== '' && v !== 'unknown';
+
+/** A video's field order as ffprobe tells it when its frames are interlaced. */
+const INTERLACED = new Set(['tt', 'bb', 'tb', 'bt']);
+
+/**
+ * The primaries and matrix (as ffmpeg names them) a browser shows a video in that says none of its colors, by its first
+ * video stream as ffprobe tells it (codec_name, pix_fmt, field_order, width, height). Chromium's own guess is BT.601's
+ * (SMPTE C) below 720 high and BT.709's from 720. A Mac's browser shows each video in the guess of the decoder it gives
+ * it to (measured in Chromium 156 on macOS 26, by a saturated orange, blue and red beside the same picture saying each
+ * guess):
+ * - H.264 it decodes on the graphics chip (VideoToolbox; progressive, 8 bits and 4:2:0, from 360 high) the Mac's own
+ *   guess: BT.601's up to 704 wide and 576 high, in SMPTE C's primaries but at 704×576 itself, PAL's (EBU 3213), and
+ *   BT.709's past either (720×480, 720×576, 854×480, 960×540, a vertical 360×640). It goes by the stored size: the
+ *   pixels' shape does not count (720×480 at 8:9 is BT.709's, 704×480 at 40:33 BT.601's).
+ * - H.264 it decodes on the processor (below 360 high, interlaced, 10 bits, 4:2:2 or 4:4:4), HEVC (decoded on the chip
+ *   at any size) and VP8: Chromium's.
+ * - AV1 and VP9 (on the chip from 360 high, on the processor below): BT.709's at any size.
+ * Elsewhere, Chromium's.
+ * @param {Record<string, any> | null | undefined} stream @param {string} [platform]
+ * @returns {{ primaries: string, matrix: string }}
+ */
+export function guessedColors(stream, platform = process.platform) {
+  const width = Number(stream?.width), height = Number(stream?.height);
+  const SD = { primaries: 'smpte170m', matrix: 'smpte170m' }, HD = { primaries: 'bt709', matrix: 'bt709' };
+  const chromium = height < 720 ? SD : HD;
+  if (platform !== 'darwin') return chromium;
+  const codec = String(stream?.codec_name);
+  if (codec === 'av1' || codec === 'vp9') return HD;
+  const onTheChip = codec === 'h264' && height >= 360 && /^yuvj?420p$/.test(String(stream?.pix_fmt)) && !INTERLACED.has(String(stream?.field_order));
+  if (!onTheChip) return chromium;
+  if (width > 704 || height > 576) return HD;
+  return width === 704 && height === 576 ? { primaries: 'bt470bg', matrix: 'smpte170m' } : SD;
+}
+
+/**
+ * The primaries and matrix (as ffmpeg names them) that a copy of a video saying sRGB's transfer says with it, for a
+ * Mac's browser to show the copy in the colors it shows the file, its middle tones as they are; by the video's first
+ * stream as ffprobe tells it (color_primaries, color_transfer, color_space, and for one that says none, what
+ * guessedColors reads). Null when no copy is known to: the file is shown as it is, lighter.
+ *
+ * A video that says all three keeps its own, which the browser follows at any size. One that says none is shown in the
+ * colors its decoder takes it to have (guessedColors), which its copy says: a copy that left them unsaid would be shown
+ * in other colors, as the browser guesses for a video that says its transfer (BT.601's below 720 high, so an 854×480
+ * would turn from BT.709's to BT.601's). A video that says some of its colors (a matrix alone, as ffmpeg's scale filter
+ * writes it) the browser shows by those, and a copy that says a transfer as well by its size (BT.709's matrix in HD):
+ * it is left as it is.
+ * @param {Record<string, any> | null | undefined} stream
+ * @returns {{ primaries: string, matrix: string } | null}
+ */
+export function asIsColors(stream) {
+  if (!stream) return null;
+  const { color_primaries: primaries, color_transfer: transfer, color_space: matrix } = stream;
+  if (said(primaries) && said(transfer) && said(matrix)) return { primaries: String(primaries), matrix: String(matrix) };
+  if (said(primaries) || said(transfer) || said(matrix)) return null;
+  return guessedColors(stream, 'darwin');
+}
+
+/**
+ * Whether a render's browser is given a video as a copy that it shows as it is (asIsCopies), by the file's first video
+ * stream as ffprobe tells it (codec_name, its colors and size, ALPHA_ENTRIES): on a Mac, SDR footage whose tones the
+ * browser reads as BT.709's (MAC_709) and whose colors a copy can say as the browser shows them (asIsColors), without an
+ * alpha, of any codec but VP8 and VP9, whose transfer is said in the container alone (which the Mac's decoder does not
+ * read). Footage the browser does not decode (ProRes) is shown so through its copy (browserCopies). Elsewhere a browser
+ * shows such footage as it is already, and so does a Mac's for a video it decodes on the processor (H.264 below 360
+ * high, interlaced or of more than 8 bits 4:2:0, AV1 below 360 high; guessedColors): its copy is shown the same, and
+ * footage read straight or composed (direct.mjs, compose.mjs) is as it is either way.
+ * @param {Record<string, any> | null | undefined} stream @param {string} [platform]
+ */
+export function shownAsIs(stream, platform = process.platform) {
+  return platform === 'darwin' && !!stream && !['vp8', 'vp9'].includes(String(stream.codec_name)) && readAs709(stream.color_transfer)
+    && !hasAlpha(stream) && asIsColors(stream) != null;
+}
+
+/** Whether a copy can say other colors of a file's picture, by its first video stream: H.264, HEVC or AV1 whose tones
+    are read as BT.709's (one that says sRGB's is shown as it is already) and whose colors it can say (asIsColors),
+    without an alpha. @param {Record<string, any> | null | undefined} stream */
+const retaggable = (stream) => !!stream && Object.hasOwn(RETAG, String(stream.codec_name)) && readAs709(stream.color_transfer)
+  && !hasAlpha(stream) && asIsColors(stream) != null;
+
+/** @type {Map<string, Promise<Record<string, any> | null>>} each file's first video stream as shownAsIs reads it, by its path and version */
+const streamFacts = new Map();
+/** `file`'s first video stream as shownAsIs reads it, and the file's length (`seconds`), or null: asked of ffprobe once
+    a version. @param {string} file */
+function streamOf(file) {
+  let stat;
+  try { stat = statSync(file); } catch { return Promise.resolve(null); }
+  const key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
+  let facts = streamFacts.get(key);
+  if (!facts) {
+    facts = probe(file, ['-select_streams', 'v:0', '-show_entries',
+      `stream=codec_name,width,height,field_order,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'])
+      .then((out) => {
+        try {
+          const info = JSON.parse(out);
+          return info.streams?.[0] ? { ...info.streams[0], seconds: Number(info.format?.duration) } : null;
+        } catch { return null; }
+      }, () => null);
+    streamFacts.set(key, facts);
+  }
+  return facts;
+}
+
+/** The primaries and matrix a render's browser is given `file` in, as a copy it shows as it is that says them with
+    sRGB's transfer (shownAsIs, asIsColors), or null when it is given the file as it is. @param {string} file */
+export async function playedAsIs(file) {
+  const stream = await streamOf(file);
+  return shownAsIs(stream) ? asIsColors(stream) : null;
+}
+
+/** Where the copy of `file` shown as it is goes in `root`'s cache, by the file's version. */
+const asIsPath = (/** @type {string} */ file, /** @type {string} */ root, /** @type {import('node:fs').Stats} */ stat) =>
+  join(root, '.openfilm', 'cache', 'seek', `${hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0as is ${AS_IS_VERSION}`))}-srgb.mp4`);
+/** Where the copy of `parts` of a file shown as it is goes, beside its whole one (`whole`, asIsPath), by those parts:
+    a film edited since plays others, and has another. */
+const asIsPartsPath = (/** @type {string} */ whole, /** @type {[number, number][]} */ parts) =>
+  whole.replace(/-srgb\.mp4$/, `-p${hash(Buffer.from(JSON.stringify(parts))).slice(0, 8)}-srgb.mp4`);
+
+/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled'>>} the copies shown as they are being made in this process, by their path */
+const retagging = new Map();
+/** The bytes the copies shown as they are being made in this process are yet to take on their disks: two made at once
+    each leave the other its room. */
+let claimed = 0;
+/** A size as a person reads it: in megabytes, or gigabytes from one. @param {number} bytes */
+const sized = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`);
+
+/**
+ * The copies a render's browser is given of `files` (videos, as the film names them) to show the ones shownAsIs as
+ * they are, made in `root`'s cache (or found there from before): of each such file's copy (`copies`, browserCopies),
+ * and of the file itself wherever it may still be given (it has no copy, or one of some parts, which the film alone
+ * plays). A map from what would be served to the copy served in its place. One that can't be made is told to `failed`
+ * (with why, when it is not ffmpeg's failing) and left out: that file is shown as before.
+ *
+ * A copy is the size of what it copies. Of a video bigger than AS_IS_WHOLE_BYTES or longer than MAX_SECONDS, of which
+ * the film plays parts (`played`, filmVideoParts: partsOf), the copy holds those parts alone, named by them, which the
+ * film alone is given (partialCopy, as the seek copies of some parts are): the film's other pages may play any part of
+ * it, and are given it as it is. One made whole before is used whole. Such a file with a seek copy of some parts is
+ * given to those other pages alone: it gets no copy of its own. A copy that would leave less than AS_IS_ROOM free on
+ * its disk (`room`: the free space on the cache's, locations.mjs freeSpace) is not made.
+ * @param {string[]} files @param {string} root
+ * @param {{ copies?: Map<string, string>, signal?: AbortSignal, failed?: (file: string, why?: string) => void,
+ *   played?: Map<string, [number, number][] | null>, room?: (dir: string) => number | null }} [options]
+ */
+export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace } = {}) {
+  /** @type {Map<string, string>} */
+  const made = new Map();
+  if (process.platform !== 'darwin' || !files.length) return made;
+  /** Too big or long to copy whole for a film that plays parts of it. @param {string} file @param {Record<string, any> | null} stream */
+  const big = (file, stream) => {
+    try { return statSync(file).size > AS_IS_WHOLE_BYTES || Number(stream?.seconds) > MAX_SECONDS; } catch { return false; }
+  };
+  /** @type {Map<string, { file: string, parts: [number, number][] | null }>} what may be served, the file it is of, and
+   * the parts of it the film plays (null: all of it, or not known) */
+  const served = new Map();
+  for (const file of new Set(files)) {
+    const stream = await streamOf(file);
+    if (!shownAsIs(stream)) continue;
+    const copy = copies.get(file);
+    const clips = played?.get(file);
+    const parts = clips ? partsOf(clips, Number(stream?.seconds) || Infinity) : null;
+    if (copy) served.set(copy, { file, parts: partialCopy(copy) ? null : parts });
+    /* the file itself: the film plays it when it has no copy; when its copy holds some parts, the film's other pages
+       alone may, any part of it: copied whole for them when that is cheap, else given to them as it is */
+    if (!copy) served.set(file, { file, parts });
+    else if (partialCopy(copy) && !big(file, stream)) served.set(file, { file, parts: null });
+  }
+  if (!served.size) return made;
+  outDir(root, 'seek');
+  const queue = [...served.keys()];
+  /* two at a time, as seekableCopies: each reads its file and writes it again, and nothing more */
+  const worker = async () => {
+    for (let of = queue.shift(); of; of = queue.shift()) {
+      if (signal?.aborted) return;
+      const { file, parts } = /** @type {{ file: string, parts: [number, number][] | null }} */ (served.get(of));
+      let stat;
+      try { stat = statSync(of); } catch { continue; }
+      const stream = await streamOf(of);
+      /* the colors the file is shown in where the browser decodes it, as the preview plays it, though a copy of it is
+         what is given here: the copy of an HEVC that seeks slowly is an H.264, whose colors a Mac's decoder may take
+         for others when neither says any (BT.709's at 854×480 for the HEVC's BT.601's). One it does not decode
+         (ProRes) is shown in its copy's. A copy (a VP9 with its alpha) that can't say other colors, or says sRGB's
+         transfer already: shown as it is */
+      const own = of === file ? stream : await streamOf(file);
+      const colors = retaggable(stream) ? asIsColors(Object.hasOwn(RETAG, String(own?.codec_name)) ? own : stream) : null;
+      if (!colors) continue;
+      const seconds = Number(stream?.seconds);
+      const whole = asIsPath(of, root, stat);
+      /* of a big one the film plays parts of: those parts, unless it was copied whole before */
+      const ofParts = parts && big(of, stream) && !existsSync(whole) ? parts : null;
+      const out = ofParts ? asIsPartsPath(whole, ofParts) : whole;
+      if (!existsSync(out)) {
+        const need = ofParts && seconds > 0 ? Math.min(stat.size, stat.size * ofParts.reduce((n, [a, b]) => n + b - a, 0) / seconds) : stat.size;
+        /* one being made here already has its room */
+        const free = retagging.has(out) ? null : room(dirname(out));
+        if (free != null && free - claimed - need < AS_IS_ROOM) {
+          failed?.(file, `it would take ${sized(need)} of the ${sized(Math.max(0, free - claimed))} free on the disk the project is on`);
+          continue;
+        }
+        const shared = () => {
+          let job = retagging.get(out);
+          if (!job) {
+            claimed += need;
+            job = (ofParts ? retagParts(of, out, ofParts, seconds, String(stream?.codec_name), colors, signal) : retagCopy(of, out, String(stream?.codec_name), colors, signal))
+              .finally(() => { claimed -= need; retagging.delete(out); });
+            retagging.set(out, job);
+          }
+          return job;
+        };
+        let result = await shared();
+        if (result === 'cancelled' && !signal?.aborted) result = await shared();
+        if (result !== 'made') {
+          if (result === 'failed') failed?.(file);
+          continue;
+        }
+      }
+      /* one of some parts goes a day after its last use, as a seek copy of some parts does (staleCopy): a film edited
+         since plays other parts */
+      markUsed(out, { ...sourceNote(of, stat), asIs: AS_IS_VERSION, ...(partialCopy(of) || ofParts ? { partial: true } : {}) });
+      made.set(of, out);
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  return made;
+}
+
+/**
+ * What makes a copy of a video say sRGB's transfer and `colors` (asIsColors): ffmpeg's options for its codec's headers
+ * (RETAG, which the Mac's decoder reads) and its container.
+ * @param {string} codec ffprobe's codec_name, one of RETAG's @param {{ primaries: string, matrix: string }} colors
+ */
+function retagged(codec, colors) {
+  const [filter, primariesKey] = RETAG[codec];
+  const codes = colorCodes({ color_primaries: colors.primaries, color_space: colors.matrix });
+  const says = [`transfer_characteristics=${SRGB_TRANSFER}`, ...(codes.primaries != null ? [`${primariesKey}=${codes.primaries}`] : []),
+    ...(codes.matrix != null ? [`matrix_coefficients=${codes.matrix}`] : [])];
+  return ['-bsf:v', `${filter}=${says.join(':')}`, '-color_trc', 'iec61966-2-1', '-color_primaries', colors.primaries, '-colorspace', colors.matrix];
+}
+
+/**
+ * `file`'s picture copied into `out` (an MP4) as it is, packet for packet at its times (`-copyts`: without it, the
+ * frames of footage whose first one is not at 0 were shown a frame or two early), saying sRGB's transfer and `colors`
+ * (retagged); written under a name of its own until it is whole (putInPlace).
+ * @param {string} file @param {string} out @param {string} codec ffprobe's codec_name, one of RETAG's
+ * @param {{ primaries: string, matrix: string }} colors @param {AbortSignal} [signal]
+ * @returns {Promise<'made' | 'failed' | 'cancelled'>}
+ */
+async function retagCopy(file, out, codec, colors, signal) {
+  if (signal?.aborted) return 'cancelled';
+  const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`;
+  try {
+    await ffmpeg(['-copyts', '-i', file, '-map', '0:v:0', '-c', 'copy', ...retagged(codec, colors), '-f', 'mp4', part], { signal }).done;
+  } catch {
+    try { rmSync(part, { force: true }); } catch { /* swept */ }
+    return signal?.aborted ? 'cancelled' : 'failed';
+  }
+  return putInPlace(part, out);
+}
+
+/**
+ * `parts` of `file` (source seconds, partsOf) copied into `out` as retagCopy copies all of it: its packets as they are,
+ * at their times. A copy of packets begins at a key frame: each part from the one a seek to its start lands on (asked of
+ * ffprobe, which seeks as ffmpeg does), to a second past its end (AS_IS_TAIL_S), read by ffmpeg's concat demuxer
+ * (`inpoint`, `outpoint`), each said to last until the next one's start, so that every packet keeps its time. Parts whose
+ * key frame comes before the end of the part before them are one: no packet is copied twice. With the file's first
+ * moment and its last, the copy begins where the file does and is as long. Between two parts it holds the frame before,
+ * which what plays only those parts never sees. Each part's packets are the file's in their order, the B-frames among
+ * them with the frames they need. And it is as big as the file, where that takes no room (asBigAs).
+ * @param {string} file @param {string} out @param {[number, number][]} parts @param {number} seconds the file's length
+ * @param {string} codec ffprobe's codec_name, one of RETAG's @param {{ primaries: string, matrix: string }} colors
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<'made' | 'failed' | 'cancelled'>}
+ */
+async function retagParts(file, out, parts, seconds, codec, colors, signal) {
+  if (signal?.aborted) return 'cancelled';
+  const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`;
+  const work = mkdtempSync(join(tmpdir(), 'openfilm-as-is-'));
+  try {
+    const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) && seconds > 0 ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
+    const spans = joinSpans([...parts, ...ends]);
+    /* the key frame each one's packets begin at: its time and its place in their order */
+    const keys = await Promise.all(spans.map(async ([a]) => {
+      const [pts, dts] = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%+#1`, '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0']))
+        .trim().split('\n')[0].split(',').map(Number);
+      if (!Number.isFinite(pts)) throw new Error(`no key frame at ${a} s`);
+      return { pts, dts: Number.isFinite(dts) ? dts : pts };
+    }));
+    /** @type {{ from: number, to: number }[]} */
+    const kept = [];
+    for (const [i, [a, b]] of spans.entries()) {
+      /* at least its key frame's picture: a part before the file's first frame (its first moment) would hold none */
+      const to = Math.max(b, keys[i].pts + 0.05);
+      const last = kept.at(-1);
+      if (last && keys[i].dts < last.to + AS_IS_TAIL_S) last.to = Math.max(last.to, to);
+      else kept.push({ from: a, to });
+    }
+    const us = (/** @type {number} */ t) => `${Math.round(t * 1e6)}us`;
+    /* the file by a name the list holds as it is, whatever name its folder gives it (quotes, a line's end) */
+    const name = `source${/^\.[A-Za-z0-9]{1,8}$/.test(extname(file)) ? extname(file) : ''}`;
+    symlinkSync(file, join(work, name));
+    const list = ['ffconcat version 1.0', ...kept.flatMap(({ from, to }, i) => [
+      `file '${name}'`, `inpoint ${us(from)}`,
+      ...(i + 1 < kept.length ? [`outpoint ${us(to + AS_IS_TAIL_S)}`, `duration ${Math.round(kept[i + 1].from * 1e6) - Math.round(from * 1e6)}us`] : []),
+    ])];
+    writeFileSync(join(work, 'parts.ffconcat'), `${list.join('\n')}\n`);
+    await ffmpeg(['-copyts', '-f', 'concat', '-i', join(work, 'parts.ffconcat'), '-map', '0:v:0', '-c', 'copy', ...retagged(codec, colors), '-f', 'mp4', part], { signal }).done;
+    asBigAs(part, statSync(file).size);
+  } catch {
+    try { rmSync(part, { force: true }); } catch { /* swept */ }
+    return signal?.aborted ? 'cancelled' : 'failed';
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  return putInPlace(part, out);
+}
+
+/**
+ * `file`, an MP4, made `size` long by a box of nothing at its end (`free`), where its disk keeps that unwritten and it
+ * takes no room (APFS, a Mac's own disk); where it would be written (exFAT, HFS+: a drive formatted for Windows too, or
+ * an old one), `file` is left as it is. A browser reads a video ahead by its size over its length (ten seconds of it,
+ * two megabytes at least): a copy of some seconds of a long video, read a fraction of a second ahead, drew each frame of
+ * 4K footage a fifth slower than the file (Chromium 156 on macOS 26: 150 frames of an 11-minute, 6.3 GB file in 18.1 s
+ * against 15.3 s; in 15.2 s once as big as it). Never fails.
+ * @param {string} file @param {number} size
+ */
+function asBigAs(file, size) {
+  /** @type {number | undefined} */
+  let real;
+  try {
+    const before = statSync(file);
+    if (!(size > before.size + 16) || !(before.blocks >= 0)) return;
+    real = before.size;
+    const box = Buffer.alloc(16);
+    box.writeUInt32BE(1, 0);
+    box.write('free', 4, 'latin1');
+    box.writeBigUInt64BE(BigInt(size - real), 8);
+    appendFileSync(file, box);
+    /* a little longer first: a disk that writes it is found by that */
+    truncateSync(file, real + 16 + HOLE_PROBE);
+    if ((statSync(file).blocks - before.blocks) * 512 > HOLE_PROBE / 2) throw new Error('written');
+    truncateSync(file, size);
+  } catch {
+    if (real !== undefined) try { truncateSync(file, real); } catch { /* the box says more than there is: skipped all the same */ }
+  }
+}
+
 /* ── copies no longer used ────────────────────────────────────────────────── */
 
-/** A copy's name in the seek folder: a file's or a graded one (`-fine`: a master export's), or a LUT a grade read. */
-const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
+/** A copy's name in the seek folder: a file's or a graded one (`-p…`: of some parts; `-fine`: a master export's;
+    `-srgb`: one shown as it is), or a LUT a grade read. */
+const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?(?:-srgb)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
 const KEPT = {
   copy: new RegExp(`^${COPY_NAME}$`),
   /* a copy or a LUT while it is written (makeCopy, makeGraded, bakedGrade) */
@@ -802,11 +1211,13 @@ function changed(noted) {
  * from a file or a LUT that has changed since, so nothing is named as it is any more. A LUT is told by its size and
  * time, not read: one saved again unchanged counts as changed, and its copy is made again if it was not used that day.
  * A copy of some parts of a long video (`partial`) is for the film as it was: once a day goes by unused it is not kept,
- * so a film exported after each change does not leave a copy of each.
+ * so a film exported after each change does not leave a copy of each. A copy shown as it is (`asIs`) made an older way
+ * is not used again either.
  * @param {Record<string, unknown>} note
  */
 function staleCopy(note) {
-  return Number(note.v) < VERSION || note.partial === true || changed(note) || (Array.isArray(note.luts) && note.luts.some(changed));
+  return Number(note.v) < VERSION || (note.asIs != null && Number(note.asIs) < AS_IS_VERSION) || note.partial === true || changed(note)
+    || (Array.isArray(note.luts) && note.luts.some(changed));
 }
 
 /**

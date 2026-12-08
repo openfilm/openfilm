@@ -175,6 +175,20 @@ const savedDefault = () => join(dirname(libraryDefault()), 'Saved');
  */
 export function savedTarget(projects = chosenFolder('projectsFolder')) {
   if (process.env.OPENFILM_SAVED) return process.env.OPENFILM_SAVED;
+  /* a place the person chose for it (Settings → Storage): kept there whatever the projects folder does */
+  const own = savedOwn();
+  return own ?? savedBeside(projects);
+}
+
+/** The library's own place, when the person chose one for it (prefs `savedOwn`), or null: it goes with the projects. */
+export const savedOwn = () => (sharedPref('savedOwn') === true ? chosenFolder('savedFolder') : null);
+
+/**
+ * Where Saved goes with the projects folder, a place of its own not chosen.
+ * @param {string | null} projects
+ */
+export function savedBeside(projects = chosenFolder('projectsFolder')) {
+  if (process.env.OPENFILM_SAVED) return process.env.OPENFILM_SAVED;
   if (!projects || !relative(libraryDefault(), projects)) return savedDefault();
   return basename(projects).toLowerCase() === 'projects' ? join(dirname(projects), 'Saved') : join(projects, 'Saved');
 }
@@ -229,13 +243,16 @@ export function freeSpace(/** @type {string} */ folder) {
 }
 
 /**
- * The projects folder and its disk space, and the current and intended locations of the personal asset library.
+ * The projects folder and its disk space, and the current and intended locations of the personal asset library: where it
+ * is, where it should be (`target`), whether it goes with the projects folder or has a place the person chose
+ * (`chosen`), where it goes back to (`default`), its disk's free space, and `fixed` when OPENFILM_SAVED sets it.
  */
 export function locations() {
   const one = (/** @type {string} */ path, /** @type {string} */ fallback, /** @type {boolean} */ chosen) => ({ path, default: fallback, chosen, free: freeSpace(path), count: libraryProjects(path).length });
   return {
     projects: one(libraryRoot(), libraryDefault(), chosenFolder('projectsFolder') !== null),
-    saved: { path: savedRoot(), target: savedTarget(), followsProjects: !process.env.OPENFILM_SAVED },
+    saved: { path: savedRoot(), target: savedTarget(), followsProjects: !process.env.OPENFILM_SAVED && !savedOwn(), chosen: Boolean(savedOwn()),
+      default: savedBeside(), free: freeSpace(savedRoot()), fixed: Boolean(process.env.OPENFILM_SAVED) },
   };
 }
 

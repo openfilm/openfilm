@@ -11,6 +11,7 @@ export const OPENFILM_MODELS = Object.freeze([
   { id: 'google/gemini-4-carbon', name: 'Gemini 4 Carbon' },
   { id: 'tencent/hy4-flash', name: 'Hy4 Flash' },
   { id: 'deepseek/deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash' },
+  { id: 'minimax/minimax-m4', name: 'MiniMax M4' },
 ]);
 
 /** Keep menu preferences independently of the current cloud catalog, including models added after this app shipped. */

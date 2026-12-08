@@ -272,8 +272,11 @@ const ConversationTurn = React.memo(function ConversationTurn({
   /* Finished (not live, not still running): the changes card and footer go below */
   const settled = !live && entry.status !== 'active';
   const running = entry.status === 'active';
-  /* an earlier turn's changes undone from its file list (App: asked on the composer first) */
-  const revert = React.useContext(TurnRevertContext);
+  /* its file list shown, which holds the last turn's Undo (the footer's otherwise) */
+  const listed = Boolean(settled && showChanges && entry.fileChanges?.length);
+  /* the last turn's Undo, at the head of its file list (App: asked on the composer first); an earlier turn has none
+     (River, 2026-12-04: only the latest message has an Undo button) */
+  const undo = React.useContext(TurnUndoContext);
   // Leave the latest reply in place when it finishes. Older turns open with their process folded.
   const watched = React.useRef(live);
   if (live || running) watched.current = true;
@@ -389,12 +392,12 @@ const ConversationTurn = React.memo(function ConversationTurn({
 
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
-      {settled && showChanges && entry.fileChanges?.length ? (
-        <FileChangesList changes={entry.fileChanges} undone={entry.changesUndone === true}
-          onUndo={!isLast && !running && entry.undoable && revert ? () => revert(entry) : undefined} />
+      {listed ? (
+        <FileChangesList changes={entry.fileChanges!} undone={entry.changesUndone === true}
+          onUndo={isLast && !running && entry.undoable && undo ? () => undo(entry) : undefined} />
       ) : null}
 
-      <TurnFooter entry={entry} items={items} running={running} last={isLast} />
+      <TurnFooter entry={entry} items={items} running={running} last={isLast} listed={listed} />
       </div>
     </div>
   );
@@ -642,7 +645,7 @@ function CopyButton({ text }: { text: string }) {
  * It appears on hover over the reply and keeps its space (h-6), independently of the status above it.
  * The time is how long ago; how long it worked is in the "Worked …" line.
  */
-function TurnFooter({ entry, items, running = false, last = false }: { entry: ProjectVersion; items: TranscriptItem[] | null; running?: boolean; last?: boolean }) {
+function TurnFooter({ entry, items, running = false, last = false, listed = false }: { entry: ProjectVersion; items: TranscriptItem[] | null; running?: boolean; last?: boolean; listed?: boolean }) {
   const t = useT();
   const locale = useUiLocale();
   const now = useMinuteTick();
@@ -685,7 +688,7 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
       {entry.outcome === 'balance' && entry.balance?.url ? (
         <a href={entry.balance.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--text)]">{t('balance.manage')}</a>
       ) : null}
-      {last && !running && entry.undoable ? <UndoButton entry={entry} /> : null}
+      {last && !running && entry.undoable && !listed ? <UndoButton entry={entry} /> : null}
     </div>
   );
 }
@@ -696,13 +699,7 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
  */
 export const TurnUndoContext = React.createContext<((entry: ProjectVersion) => void) | null>(null);
 
-/**
- * The conversation's way to undo what an earlier turn changed in the files, the turn kept (App: asked on the composer,
- * then taken back by Studio, what changed since kept); none while one runs.
- */
-export const TurnRevertContext = React.createContext<((entry: ProjectVersion) => void) | null>(null);
-
-/** At the footer's end: undo this turn, once confirmed on the composer. */
+/** At the footer's end, when the turn's file list is not shown: undo this turn, once confirmed on the composer. */
 function UndoButton({ entry }: { entry: ProjectVersion }) {
   const t = useT();
   const undo = React.useContext(TurnUndoContext);

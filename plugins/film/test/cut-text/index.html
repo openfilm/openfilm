@@ -4,12 +4,20 @@
   .card { position: absolute; left: 60px; top: 300px; width: 300px; height: 70px; overflow: hidden; background: #234 }
   .card p { margin: 0; font-size: 44px; white-space: nowrap }
   #fly { position: absolute; top: 420px; font-size: 40px }
+  .mask { position: absolute; left: 500px; top: 300px; width: 400px; height: 64px; overflow: hidden }
+  #rise { position: absolute; left: 0; font-size: 44px; line-height: 56px; white-space: nowrap }
 </style></head><body>
-<!-- two mistakes an agent makes, and one thing that only looks like one -->
+<!-- two mistakes an agent makes, and two things that only look like one: text on its way in -->
 <div id="headline">A headline too long for the frame</div>
 <div class="card"><p>Text wider than its card</p></div>
 <div id="fly">flying in</div>
+<div class="mask"><div id="rise">rising up</div></div>
 <script>
 const fly = document.getElementById('fly');
-window.film = { duration: 3, width: 960, height: 540, frame(t) { fly.style.left = `${-300 + Math.min(1, t / 0.5) * 360}px`; } };
+const rise = document.getElementById('rise');
+window.film = { duration: 3, width: 960, height: 540, frame(t) {
+  const p = Math.min(1, t / 0.5);
+  fly.style.left = `${-300 + p * 360}px`;
+  rise.style.top = `${64 - p * 64}px`;
+} };
 </script></body></html>

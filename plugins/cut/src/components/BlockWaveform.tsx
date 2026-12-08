@@ -75,10 +75,11 @@ const PENDING = new Map<string, Promise<Wave | null>>();
 
 /**
  * The waveform, asked again while the server says it is not ready yet (503: a file an agent has just written).
- * About half a minute at most; after that the block stays plain until its address changes.
+ * About half a minute at most; after that the block stays plain until its address changes. Asked for as the clip's
+ * thumbnails are (`visible`): a clip on screen without its sound reads as a clip with none.
  */
 async function fetchWhenReady(url: string, tries = 30): Promise<Response> {
-  const res = await mediaFetch(url);
+  const res = await mediaFetch(url, undefined, 'visible');
   if (res.status !== 503 || tries <= 1) return res;
   const wait = Math.min(Math.max(Number(res.headers.get('retry-after')) || 1, 0.5), 5) * 1000;
   await new Promise((done) => setTimeout(done, wait));
@@ -142,15 +143,17 @@ export function BlockWaveform({
   reverse?: boolean;
 }): React.ReactElement | null {
   const ref = React.useRef<HTMLCanvasElement | null>(null);
-  const [loaded, setLoaded] = React.useState(() => ({ url, wave: CACHE.get(url) ?? null }));
+  const [loaded, setLoaded] = React.useState<{ url: string; wave: Wave | null; answered?: boolean }>(() => ({ url, wave: CACHE.get(url) ?? null, answered: CACHE.has(url) }));
   // A new edit must never display the previous arrangement while its request is in flight.
   const wave = loaded.url === url ? loaded.wave : CACHE.get(url) ?? null;
+  /* asked for and not answered yet (a sound just put on, its waveform still being worked out) */
+  const unanswered = !wave && !(loaded.url === url && loaded.answered);
 
   React.useEffect(() => {
     let alive = true;
     /* the same wave already in hand (from the cache) renders nothing: a clip drawn as it scrolls into view is not
        drawn twice */
-    void loadWave(url).then((wave) => { if (alive) setLoaded((cur) => (cur.url === url && cur.wave === wave ? cur : { url, wave })); });
+    void loadWave(url).then((wave) => { if (alive) setLoaded((cur) => (cur.url === url && cur.wave === wave && cur.answered ? cur : { url, wave, answered: true })); });
     return () => { alive = false; };
   }, [url]);
 
@@ -221,6 +224,16 @@ export function BlockWaveform({
     return () => { window.clearTimeout(timer); waiting.delete(el); };
   }, [wave, width, height, color, clipColor, volume, inMs, durMs, from, to, sliceW, shape, theme, reverse]);
 
+  /* while its waveform is worked out, a faint pulse where it will be: the clip has a sound, coming */
+  if (unanswered && sliceW > 0) {
+    return (
+      <span
+        data-wave-waiting=""
+        className="pointer-events-none absolute bottom-0 animate-pulse motion-reduce:animate-none"
+        style={{ left: from, width: sliceW, height: Math.max(2, Math.round(height * 0.35)), background: color, opacity: 0.35 }}
+      />
+    );
+  }
   if (!wave?.peaks.length || sliceW <= 0) return null;
   return (
     <canvas

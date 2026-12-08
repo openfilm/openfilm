@@ -52,9 +52,9 @@ export function WorkbenchGuide({ plugin, benches, onClose }: {
   const details = inLanguage(plugin.details, lang);
   const own = helps.get(plugin.workbench ?? '');
   return createPortal(
-    <div className="fixed inset-0 z-[9000] grid place-items-center bg-black/45 p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[9000] grid place-items-center bg-[var(--dialog-shade)] p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-label={title} data-workbench-guide={plugin.workbench}
-        className={`flex max-h-full w-full flex-col overflow-hidden rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-raised)] text-[var(--text)] shadow-[0_24px_64px_rgb(0_0_0/.45)] ${own ? 'max-w-[820px]' : 'max-w-[560px]'}`}
+        className={`flex max-h-full w-full flex-col overflow-hidden rounded-[16px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] text-[var(--text)] shadow-[var(--dialog-shadow)] ${own ? 'max-w-[820px]' : 'max-w-[560px]'}`}
         style={{ animation: 'openfilm-rise 0.18s ease-out both' }}>
         <div className="flex items-start gap-3.5 border-b border-[var(--border)] px-6 py-5">
           <WorkbenchMark plugin={plugin} size={44} />

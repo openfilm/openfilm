@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/blender/skills/blender",
+  "order": 6,
+  "icon": "box",
+  "title": {
+    "en": "Blender",
+    "zh-CN": "Blender",
+    "ja": "Blender",
+    "ko": "Blender",
+    "es": "Blender"
+  },
+  "summary": {
+    "en": "How the agent works in Blender for the film: 3D made at the film's size, rendered into the project.",
+    "zh-CN": "智能体怎么为片子用 Blender：按片子的尺寸做 3D，渲染进项目。",
+    "ja": "エージェントが映像のために Blender で作業する方法：映像のサイズで 3D を作り、プロジェクトにレンダリング。",
+    "ko": "에이전트가 영상을 위해 Blender에서 작업하는 법: 영상 크기로 3D를 만들고 프로젝트에 렌더링합니다.",
+    "es": "Cómo trabaja el agente en Blender para la película: 3D al tamaño de la película, renderizado en el proyecto."
+  },
+  "details": {
+    "en": "When it is used: before the agent makes, changes, renders or reads anything in Blender.\nWhat it teaches: working in your open Blender or headless; renders at the film's size and frame rate, into the project, in the background from its own shell; then onto the timeline.\nTurned off: the agent does not use Blender.",
+    "zh-CN": "什么时候用：智能体在 Blender 里做、改、渲染或读任何东西之前会读它。\n它教什么：在你开着的 Blender 里干活，或在后台无界面地做；按片子的尺寸和帧率渲染进项目，渲染从它自己的终端在后台跑；再放上时间线。\n关掉后：智能体不用 Blender。",
+    "ja": "使う場面：エージェントが Blender で何かを作る・変える・レンダリングする・読む前に読みます。\n教えること：開いている Blender での作業、またはバックグラウンドでの作業。映像のサイズとフレームレートでプロジェクトにレンダリングし、レンダリングは自分のシェルからバックグラウンドで実行。そのあとタイムラインへ。\nオフにすると：エージェントは Blender を使いません。",
+    "ko": "언제 쓰나요: 에이전트가 Blender에서 무언가를 만들거나 바꾸거나 렌더링하거나 읽기 전에 읽습니다.\n무엇을 알려 주나요: 열린 Blender에서 또는 백그라운드에서 작업하는 법. 영상 크기와 프레임레이트로 프로젝트에 렌더링하고, 렌더는 자기 셸에서 백그라운드로 실행. 그다음 타임라인에 넣기.\n끄면: 에이전트가 Blender를 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente haga, cambie, renderice o lea algo en Blender.\nQué enseña: trabajar en tu Blender abierto o sin interfaz; renders al tamaño y la cadencia de la película, en el proyecto, en segundo plano desde su propio terminal; luego a la línea de tiempo.\nSi se desactiva: el agente no usa Blender."
+  }
+}

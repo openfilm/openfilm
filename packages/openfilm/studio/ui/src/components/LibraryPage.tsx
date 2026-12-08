@@ -116,6 +116,7 @@ const TAGS_SHOWN = 10;
 
 async function pick(title: string, folder: boolean): Promise<string[] | 'no-dialog'> {
   if (folder && studioHost?.folders?.pick) { const path = await studioHost.folders.pick({ title }); return path ? [path] : []; }
+  if (!folder && studioHost?.folders?.pickFiles) return studioHost.folders.pickFiles({ title });
   const res = await fetch(folder ? '/api/pick-folder' : '/api/pick-files', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }) });
   if (res.status === 501) return 'no-dialog';
   if (!res.ok) return [];

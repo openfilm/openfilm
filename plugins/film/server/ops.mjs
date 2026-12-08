@@ -4,7 +4,7 @@
  * (which shows the change at once, before the server has written it) apply, so the two never disagree. Pure: no file,
  * no clock, nothing but the film's value.
  */
-import { FILM_FILE, VOLUME_KEYS_MAX, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, kindOf, levelAt } from '../lib/film-doc.mjs';
+import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, kindOf, levelAt } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 
@@ -31,12 +31,12 @@ import { plainTrack } from './track-layout.mjs';
  *   | { op: 'keyframes', set: Record<string, string | null> }
  * )} Op
  */
-/** @typedef {number | string | boolean | readonly number[] | readonly (readonly number[])[] | Record<string, unknown> | null} PropValue */
+/** @typedef {number | string | boolean | readonly number[] | readonly (readonly (number | string)[])[] | Record<string, unknown> | null} PropValue */
 /**
  * One property of one clip, as the timeline, the inspector and the picture write it: a field of the clip (`at`,
  * `start` / `end` = its trim in source seconds, `volume`, `speed`, `box`, `overrides`, `link` = its `data-link`, `fade` = its
  * fades `[in, out]` in seconds, kept in its `overrides`, `volumeKeys` = its volume over its time, `[[second of its file,
- * level], …]`, kept there too, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
+ * level, curve to the next?], …]`, kept there too, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
  * its track (`locked` / `hidden` / `muted`), the track it goes to (`track`: an index, or `{ insert: index }` for a
  * new track there), or the order of the tracks (`trackOrder`: `{ from, to }`). `null` removes the field.
  * @typedef {{ clip: string, prop: string, value: PropValue }} PropEdit
@@ -299,7 +299,9 @@ function splitFades(/** @type {Clip} */ left, /** @type {Clip} */ right) {
 
 /**
  * A clip cut in two: each half keeps the points of its volume over its time that are in the part of the file it plays,
- * and a point where it is cut when the line goes on past it, so the volume at the cut stays as it was on both sides.
+ * and a point where it is cut when the line goes on past it, so the volume at the cut stays as it was on both sides
+ * (where the line curves there, the point outside that the curve goes to or from instead: no curve of its own fits a
+ * part of another).
  */
 function splitVolumeKeys(/** @type {Clip} */ left, /** @type {Clip} */ right) {
   const keys = clipVolumeKeys(/** @type {{ overrides?: unknown[] }} */ (left));
@@ -309,16 +311,22 @@ function splitVolumeKeys(/** @type {Clip} */ left, /** @type {Clip} */ right) {
 
 /**
  * Points of a volume over time within a part of the file, `time` a clip's `[start, end]` (`[start]` or none: to its
- * end), with a point at each edge the line goes on past.
- * @param {[number, number][]} keys @param {unknown} time @returns {[number, number][]}
+ * end), with a point at each edge the line goes on past: on the line there where it is straight, the point beyond the
+ * edge where it curves (its curve is the stretch's whole, so the half hears what it heard).
+ * @param {[number, number, string?][]} keys @param {unknown} time @returns {[number, number, string?][]}
  */
 export function volumeKeysWithin(keys, time) {
   const part = Array.isArray(time) ? /** @type {number[]} */ (time) : [];
   const lo = Number(part[0] ?? 0), hi = part.length === 2 ? Number(part[1]) : Infinity;
   const eps = 1e-6;
   const out = keys.filter(([s]) => s >= lo - eps && s <= hi + eps);
-  if (keys[0][0] < lo - eps && !(out.length && Math.abs(out[0][0] - lo) <= eps)) out.unshift([lo, levelAt(keys, lo)]);
-  if (Number.isFinite(hi) && /** @type {[number, number]} */ (keys.at(-1))[0] > hi + eps && !(out.length && Math.abs(/** @type {[number, number]} */ (out.at(-1))[0] - hi) <= eps)) out.push([hi, levelAt(keys, hi)]);
+  /* the last point before the part, and the first after it; the stretch going on past the end starts at the last
+     point up to the end */
+  const before = keys.filter(([s]) => s < lo - eps).at(-1);
+  const after = Number.isFinite(hi) ? keys.find(([s]) => s > hi + eps) : undefined;
+  const into = keys.filter(([s]) => s <= hi + eps).at(-1);
+  if (before && !(out.length && Math.abs(out[0][0] - lo) <= eps)) out.unshift(before[2] ? before : [lo, levelAt(keys, lo)]);
+  if (after && !(out.length && Math.abs(/** @type {[number, number]} */ (out.at(-1))[0] - hi) <= eps)) out.push(into?.[2] ? after : [hi, levelAt(keys, hi)]);
   return out;
 }
 
@@ -462,19 +470,23 @@ function snapTime(/** @type {string} */ prop, /** @type {PropValue} */ v) {
 
 /**
  * A volume over time as film.html keeps it: points `[second of its file, level]` in order of time, each time to the
- * millisecond (the later of two at one millisecond kept), each level to a ten-thousandth; undefined for none.
- * @param {PropValue} v @returns {[number, number][] | undefined}
+ * millisecond (the later of two at one millisecond kept), each level to a ten-thousandth, and the curve of a point's
+ * stretch to the next as a third when it has one (`"ease-in"`, `"ease-out"`, `"ease-in-out"`; linear is none);
+ * undefined for none.
+ * @param {PropValue} v @returns {([number, number] | [number, number, string])[] | undefined}
  */
 function volumeKeysValue(v) {
   if (v === null) return undefined;
+  const number = (/** @type {unknown} */ x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
   if (!Array.isArray(v) || v.length > VOLUME_KEYS_MAX
-    || !v.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) {
-    throw new EditError(`volumeKeys has to be [[second of its file, level], …]: at most ${VOLUME_KEYS_MAX} points, seconds and levels 0 or more`, 'invalid');
+    || !v.every((p) => Array.isArray(p) && number(p[0]) && number(p[1]) && (p.length === 2 || (p.length === 3 && VOLUME_EASES.includes(/** @type {never} */ (p[2])))))) {
+    throw new EditError(`volumeKeys has to be [[second of its file, level], …]: at most ${VOLUME_KEYS_MAX} points, seconds and levels 0 or more, a point's curve to the next as a third when it has one (${VOLUME_EASES.filter((e) => e !== 'linear').map((e) => `"${e}"`).join(', ')})`, 'invalid');
   }
-  /** @type {Map<number, number>} */
+  /** @type {Map<number, [number, string?]>} */
   const at = new Map();
-  for (const p of /** @type {[number, number][]} */ (/** @type {unknown} */ (v))) at.set(round(p[0]), Math.round(p[1] * 1e4) / 1e4);
-  const keys = [...at].sort((a, b) => a[0] - b[0]);
+  for (const p of /** @type {[number, number, string?][]} */ (/** @type {unknown} */ (v))) at.set(round(p[0]), [Math.round(p[1] * 1e4) / 1e4, p[2]]);
+  const keys = [...at].sort((a, b) => a[0] - b[0])
+    .map(([s, [level, ease]]) => /** @type {[number, number] | [number, number, string]} */ (ease && ease !== 'linear' ? [s, level, ease] : [s, level]));
   return keys.length ? keys : undefined;
 }
 
@@ -538,10 +550,11 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else delete raw.overrides;
     return;
   }
-  if (prop === 'link' || prop === 'props') {
+  if (prop === 'link' || prop === 'props' || prop === 'name') {
     /* Studio's own attributes, which the film keeps and gives no meaning (SPEC §1): linked clips (a video and the sound
-       taken off it) share a `data-link`; a page clip's component properties are its `data-props` (a JSON list) */
-    const name = prop === 'link' ? 'data-link' : 'data-props';
+       taken off it) share a `data-link`; a page clip's component properties are its `data-props` (a JSON list); the
+       name the person gave a clip on the timeline (its file's, until then) is its `data-name` */
+    const name = prop === 'link' ? 'data-link' : prop === 'props' ? 'data-props' : 'data-name';
     const attrs = /** @type {Record<string, string>} */ ({ ...(/** @type {Record<string, string> | undefined} */ (raw.attrs) ?? {}) });
     if (typeof v === 'string' && v) attrs[name] = v;
     else delete attrs[name];

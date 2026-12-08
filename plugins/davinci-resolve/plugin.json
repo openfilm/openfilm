@@ -1,0 +1,267 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "davinci-resolve",
+  "description": "DaVinci Resolve Studio on this computer for the agent: timelines, colour and LUTs, renders into your project.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/davinci-resolve",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 27,
+      "icon": "plug",
+      "title": {
+        "en": "DaVinci Resolve",
+        "zh-CN": "DaVinci Resolve",
+        "ja": "DaVinci Resolve",
+        "ko": "DaVinci Resolve",
+        "es": "DaVinci Resolve"
+      },
+      "summary": {
+        "en": "DaVinci Resolve Studio on this computer for the agent: timelines, colour and LUTs, renders into your project.",
+        "zh-CN": "让智能体用这台电脑上的达芬奇 Studio：时间线、调色和 LUT，渲染直接进你的项目。",
+        "ja": "このコンピュータの DaVinci Resolve Studio をエージェントが使います：タイムライン、カラーと LUT、プロジェクトへのレンダリング。",
+        "ko": "에이전트가 이 컴퓨터의 DaVinci Resolve Studio를 씁니다: 타임라인, 색과 LUT, 프로젝트로 렌더링.",
+        "es": "DaVinci Resolve Studio en este ordenador para el agente: líneas de tiempo, color y LUT, renders en tu proyecto."
+      },
+      "details": {
+        "en": "When to use it: you grade, finish or deliver in DaVinci Resolve Studio, or want the agent to take a cut there.\nHow: DaVinci Resolve Studio 21.1 or later must be on this computer, with Preferences › System › General › External scripting using set to Local. Connect once, then just ask in the chat; the agent can open Resolve itself. Its sandboxed scripts run without asking; a script outside the sandbox, or deleting a LUT, asks you first.",
+        "zh-CN": "什么时候用：在达芬奇 Studio 里调色、精修或交付，或者想让智能体把片子送进达芬奇。\n怎么用：这台电脑上要有 DaVinci Resolve Studio 21.1 或更新版本，并在「偏好设置 › 系统 › 常规 › 外部脚本使用」里选「本地」。点一次「连接」，之后在对话里直接说；智能体自己能打开达芬奇。它在沙盒里运行的脚本不用问你；沙盒外的脚本、删除 LUT 会先问你。",
+        "ja": "使うとき：DaVinci Resolve Studio でグレーディング・仕上げ・納品をするとき、またはエージェントにカットを Resolve へ持っていかせたいとき。\n使い方：このコンピュータに DaVinci Resolve Studio 21.1 以降が必要で、「環境設定 › システム › 一般 › 外部スクリプトに使用」を「ローカル」にします。一度「接続」すれば、あとはチャットで頼むだけ。Resolve はエージェントが自分で開けます。サンドボックス内のスクリプトは確認なしで動き、サンドボックス外のスクリプトや LUT の削除は先に確認します。",
+        "ko": "언제: DaVinci Resolve Studio에서 색보정, 마무리, 납품을 하거나 에이전트에게 컷을 Resolve로 넘기게 하고 싶을 때.\n사용법: 이 컴퓨터에 DaVinci Resolve Studio 21.1 이상이 있어야 하고, 「환경설정 › 시스템 › 일반 › 외부 스크립트 사용」을 「로컬」로 둡니다. 「연결」을 한 번 누르고 대화에서 말하면 됩니다. Resolve는 에이전트가 직접 열 수 있습니다. 샌드박스 안의 스크립트는 묻지 않고 실행되고, 샌드박스 밖의 스크립트나 LUT 삭제는 먼저 묻습니다.",
+        "es": "Cuándo: etalonas, terminas o entregas en DaVinci Resolve Studio, o quieres que el agente lleve un montaje allí.\nCómo: necesitas DaVinci Resolve Studio 21.1 o posterior en este ordenador, con Preferencias › Sistema › General › Scripting externo en «Local». Conecta una vez y pídelo en el chat; el agente puede abrir Resolve por sí mismo. Sus scripts en el entorno aislado se ejecutan sin preguntar; un script fuera de él, o borrar un LUT, te pregunta antes."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Take this film's cut into DaVinci Resolve as a new timeline",
+            "does": "Exports the cut as an editing project into the project folder and imports it into Resolve as a timeline."
+          },
+          {
+            "say": "Make a warm film-look LUT and put it on every clip of the Resolve timeline",
+            "does": "Generates a .cube LUT and applies it to the clips of the current timeline."
+          },
+          {
+            "say": "Render the Resolve timeline at 1080p into my project and put it on our timeline",
+            "does": "Queues a render in Resolve into the project folder, waits for it and cuts the result in."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "把这部片子的剪辑作为新时间线送进达芬奇",
+            "does": "把剪辑导出成剪辑工程放进项目文件夹，再作为时间线导入达芬奇。"
+          },
+          {
+            "say": "做一个暖色胶片感的 LUT，加到达芬奇时间线的每个片段上",
+            "does": "生成一个 .cube LUT，加到当前时间线的片段上。"
+          },
+          {
+            "say": "把达芬奇的时间线按 1080p 渲染进项目，放到我们的时间线上",
+            "does": "在达芬奇里排一个渲染到项目文件夹，等它完成，再把成片剪进来。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像のカットを新しいタイムラインとして DaVinci Resolve に入れて",
+            "does": "カットを編集プロジェクトとしてプロジェクトフォルダに書き出し、Resolve にタイムラインとして読み込みます。"
+          },
+          {
+            "say": "暖かいフィルムルックの LUT を作って Resolve のタイムラインの全クリップに当てて",
+            "does": ".cube の LUT を作り、今のタイムラインのクリップに当てます。"
+          },
+          {
+            "say": "Resolve のタイムラインを 1080p でプロジェクトにレンダリングして、こちらのタイムラインに入れて",
+            "does": "Resolve でプロジェクトフォルダへのレンダリングを登録し、終わるのを待って結果を入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상의 컷을 새 타임라인으로 DaVinci Resolve에 넣어 줘",
+            "does": "컷을 편집 프로젝트로 프로젝트 폴더에 내보내고 Resolve에 타임라인으로 가져옵니다."
+          },
+          {
+            "say": "따뜻한 필름 느낌 LUT를 만들어 Resolve 타임라인의 모든 클립에 적용해 줘",
+            "does": ".cube LUT를 만들어 현재 타임라인의 클립에 적용합니다."
+          },
+          {
+            "say": "Resolve 타임라인을 1080p로 프로젝트에 렌더링해서 우리 타임라인에 넣어 줘",
+            "does": "Resolve에서 프로젝트 폴더로 렌더를 걸고, 끝나면 결과를 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Lleva el montaje de esta película a DaVinci Resolve como una línea de tiempo nueva",
+            "does": "Exporta el montaje como proyecto de edición en la carpeta del proyecto y lo importa en Resolve como línea de tiempo."
+          },
+          {
+            "say": "Haz un LUT cálido con aspecto de película y ponlo en todos los clips de la línea de tiempo de Resolve",
+            "does": "Genera un LUT .cube y lo aplica a los clips de la línea de tiempo actual."
+          },
+          {
+            "say": "Renderiza la línea de tiempo de Resolve a 1080p en mi proyecto y ponla en nuestra línea de tiempo",
+            "does": "Pone en cola un render en Resolve hacia la carpeta del proyecto, espera a que termine y monta el resultado."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "film",
+              "title": "Timelines in Resolve",
+              "text": "Reads projects, timelines and clips; takes the film's cut in as a timeline."
+            },
+            {
+              "icon": "palette",
+              "title": "Colour and LUTs",
+              "text": "Makes LUTs and DCTLs and puts grades on clips."
+            },
+            {
+              "icon": "send",
+              "title": "Renders and delivery",
+              "text": "Renders from Resolve into your project, ready for the timeline."
+            },
+            {
+              "icon": "search",
+              "title": "Resolve's own docs",
+              "text": "Answers from Resolve's scripting API and documentation."
+            }
+          ],
+          "zh-CN": [
+            {
+              "icon": "film",
+              "title": "达芬奇里的时间线",
+              "text": "读项目、时间线和片段；把片子的剪辑作为时间线送进去。"
+            },
+            {
+              "icon": "palette",
+              "title": "调色和 LUT",
+              "text": "做 LUT 和 DCTL，给片段上调色。"
+            },
+            {
+              "icon": "send",
+              "title": "渲染和交付",
+              "text": "从达芬奇渲染进你的项目，直接能上时间线。"
+            },
+            {
+              "icon": "search",
+              "title": "达芬奇官方文档",
+              "text": "从达芬奇的脚本 API 和文档里找答案。"
+            }
+          ],
+          "ja": [
+            {
+              "icon": "film",
+              "title": "Resolve のタイムライン",
+              "text": "プロジェクト・タイムライン・クリップを読み、映像のカットをタイムラインとして入れます。"
+            },
+            {
+              "icon": "palette",
+              "title": "カラーと LUT",
+              "text": "LUT や DCTL を作り、クリップにグレードを当てます。"
+            },
+            {
+              "icon": "send",
+              "title": "レンダリングと納品",
+              "text": "Resolve からプロジェクトへレンダリングし、そのままタイムラインへ。"
+            },
+            {
+              "icon": "search",
+              "title": "Resolve 公式ドキュメント",
+              "text": "Resolve のスクリプト API とドキュメントから答えます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "film",
+              "title": "Resolve의 타임라인",
+              "text": "프로젝트, 타임라인, 클립을 읽고 영상의 컷을 타임라인으로 넣습니다."
+            },
+            {
+              "icon": "palette",
+              "title": "색과 LUT",
+              "text": "LUT와 DCTL을 만들고 클립에 색보정을 적용합니다."
+            },
+            {
+              "icon": "send",
+              "title": "렌더와 납품",
+              "text": "Resolve에서 프로젝트로 렌더링해 바로 타임라인에 씁니다."
+            },
+            {
+              "icon": "search",
+              "title": "Resolve 공식 문서",
+              "text": "Resolve 스크립트 API와 문서에서 답을 찾습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "film",
+              "title": "Líneas de tiempo en Resolve",
+              "text": "Lee proyectos, líneas de tiempo y clips; lleva el montaje de la película como línea de tiempo."
+            },
+            {
+              "icon": "palette",
+              "title": "Color y LUT",
+              "text": "Crea LUT y DCTL y aplica etalonaje a los clips."
+            },
+            {
+              "icon": "send",
+              "title": "Renders y entrega",
+              "text": "Renderiza desde Resolve en tu proyecto, listo para la línea de tiempo."
+            },
+            {
+              "icon": "search",
+              "title": "La documentación de Resolve",
+              "text": "Responde desde la API de scripting y la documentación de Resolve."
+            }
+          ]
+        }
+      },
+      "about": "DaVinci Resolve Studio on this computer, through Resolve's own MCP server (local connector)",
+      "category": "picture",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Colourists and editors who finish in DaVinci Resolve Studio",
+        "zh-CN": "在达芬奇 Studio 里调色和精修的调色师、剪辑师",
+        "ja": "DaVinci Resolve Studio で仕上げるカラリストや編集者",
+        "ko": "DaVinci Resolve Studio에서 마무리하는 컬러리스트와 편집자",
+        "es": "Etalonadores y montadores que terminan en DaVinci Resolve Studio"
+      },
+      "on": false,
+      "local": {
+        "app": "DaVinci Resolve Studio",
+        "find": {
+          "darwin": [
+            "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Applications/ResolveMCP"
+          ],
+          "win32": [
+            "${ProgramFiles}/Blackmagic Design/DaVinci Resolve/ResolveMCP.exe"
+          ],
+          "linux": [
+            "/opt/resolve/bin/ResolveMCP"
+          ]
+        },
+        "bundle": {
+          "id": "com.blackmagic-design.DaVinciResolve",
+          "program": "Contents/Applications/ResolveMCP"
+        },
+        "download": "https://www.blackmagicdesign.com/products/davinciresolve/studio",
+        "consent": {
+          "en": "The agent can then work in DaVinci Resolve through Resolve's own MCP server: open Resolve, read your projects and timelines, run sandboxed scripts in Resolve (these run without asking you) and make LUTs. A script outside the sandbox, and deleting or overwriting a LUT or DCTL, asks you each time.\n\nIn Resolve, Preferences › System › General › External scripting using must be set to Local.",
+          "zh-CN": "之后智能体能通过达芬奇自带的 MCP 服务在达芬奇里工作：打开达芬奇，读你的项目和时间线，在达芬奇里运行沙盒脚本（这些不再问你），做 LUT。沙盒外的脚本，以及删除或覆盖 LUT、DCTL，每次都会先问你。\n\n达芬奇里的「偏好设置 › 系统 › 常规 › 外部脚本使用」要选「本地」。",
+          "ja": "エージェントは Resolve 自身の MCP サーバーを通じて DaVinci Resolve で作業できるようになります：Resolve を開き、プロジェクトとタイムラインを読み、Resolve でサンドボックス内のスクリプトを実行し（これは確認なし）、LUT を作ります。サンドボックス外のスクリプトや、LUT・DCTL の削除や上書きは毎回確認します。\n\nResolve の「環境設定 › システム › 一般 › 外部スクリプトに使用」を「ローカル」にしてください。",
+          "ko": "이후 에이전트는 Resolve 자체 MCP 서버로 DaVinci Resolve에서 작업할 수 있습니다: Resolve를 열고, 프로젝트와 타임라인을 읽고, Resolve에서 샌드박스 스크립트를 실행하며(이것은 묻지 않음), LUT를 만듭니다. 샌드박스 밖의 스크립트, LUT·DCTL 삭제나 덮어쓰기는 매번 묻습니다.\n\nResolve의 「환경설정 › 시스템 › 일반 › 외부 스크립트 사용」을 「로컬」로 두어야 합니다.",
+          "es": "El agente podrá trabajar en DaVinci Resolve con el servidor MCP propio de Resolve: abrir Resolve, leer tus proyectos y líneas de tiempo, ejecutar scripts aislados en Resolve (sin preguntarte) y crear LUT. Un script fuera del entorno aislado, y borrar o sobrescribir un LUT o DCTL, te pregunta cada vez.\n\nEn Resolve, Preferencias › Sistema › General › Scripting externo debe estar en «Local»."
+        },
+        "allow": [
+          "run_script"
+        ]
+      }
+    }
+  }
+}

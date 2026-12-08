@@ -20,6 +20,8 @@ import { AssetCover, shapeOf } from './CommunityViews';
 import { MakerPicture, SideRows } from './WorkPage';
 import { ReportButton } from './ReportDialog';
 import { packEntry } from '@/lib/community-social';
+import { workUrl } from '@/lib/work-links';
+import { ShareButton } from '../ShareButton';
 import styles from './AssetDetail.module.css';
 
 export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, packCover, onGetPack, onPack, onAuthor, onSeeInLibrary, onUse }: {
@@ -113,6 +115,8 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
                   {onSeeInLibrary ? <button type="button" className={styles.ghost} onClick={() => onSeeInLibrary(pack)}><ArrowUpRight size={14} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</button> : null}
                 </>
               ) : <button type="button" className={onUse ? styles.secondary : styles.primary} onClick={() => onGetPack(pack)} data-asset-get-pack="">{t('assetDrawer.getPack')}</button>}
+              {/* its address: its pack's page on openfilm.dev (a thing listed alone is a pack of its own, so the page is its own) */}
+              {!pack.retired ? <ShareButton url={workUrl(`pack:${pack.id}`)} title={pack.lone ? name : nameOf(pack.name, lang)} className={styles.shareHere} data="asset" /> : null}
             </div>
           ) : null}
           {pack ? (

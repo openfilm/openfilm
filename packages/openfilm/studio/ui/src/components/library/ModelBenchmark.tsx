@@ -89,6 +89,7 @@ function Who({ row, size = 28, compact = false, picked, runs = false }: {
           {/* in a card's line the agent's model follows its name; elsewhere a model's setting does */}
           {compact && row.agent ? <span className={styles.whoModel}>{row.name}</span> : null}
           {!row.agent && row.variant ? <i className={styles.variant}>{row.variant}</i> : null}
+          {row.estimate ? <span className={styles.tag} title={words.w('estimateTip')}>{words.w('estimate')}</span> : null}
           {runs && row.agent?.id ? <span className={styles.tag}>{words.w('openFilm')}</span> : null}
           {picked ? <span className={styles.pickTag} data-pick={picked}>{words.w(`pick_${picked}`)}</span> : null}
         </span>
@@ -122,7 +123,7 @@ function Source({ board, view }: { board: Board; view: BoardView }) {
 function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
   const words = useWords();
   const view = board.views[0]!;
-  const rows = ranked(board.metric, view.rows).slice(0, top);
+  const rows = ranked(board.metric, view.rows).filter(row => !row.estimate).slice(0, top);
   const picks = picksOf(board.metric, view.rows);
   return (
     <article className={styles.card} data-board-card={board.key}>
@@ -207,10 +208,16 @@ function PickCards({ board, rows, picks, onPick }: { board: Board; rows: readonl
   const words = useWords();
   const { best } = picks;
   const gapWords = (row: BoardRow) => words.w(board.metric === 'wer' ? 'gapWer' : board.metric === 'index' ? 'gapIndex' : 'gapScore', { n: words.gap(board, best!.score, row.score) });
+  /* how much less it costs than the strongest: a share saved, or, past 99% (Writing's answers at a fraction of a cent),
+     the fraction of its price, never "100% cheaper" */
+  const cheaper = (row: BoardRow & { price: number }) => {
+    const saved = Math.round((1 - row.price / best!.price) * 100);
+    return row.price === 0 ? words.w('free') : saved < 100 ? words.w('save', { n: `${saved}%` }) : words.w('share', { n: `1/${Math.round(best!.price / row.price)}` });
+  };
   type Card = { kind: PickKind | 'place'; label: string; row?: BoardRow; why: string };
   const cards: Card[] = [];
   if (!best) {
-    rows.slice(0, 3).forEach((row, i) => cards.push({
+    rows.filter(row => !row.estimate).slice(0, 3).forEach((row, i) => cards.push({
       kind: 'place', label: words.w('place', { n: i + 1 }), row,
       why: i === 0 ? words.w('whyFirstOnly') : words.w('behindFirst', { n: words.gap(board, rows[0]!.score, row.score) }),
     }));
@@ -218,7 +225,7 @@ function PickCards({ board, rows, picks, onPick }: { board: Board; rows: readonl
     cards.push({ kind: 'best', label: words.w('pick_best'), row: best, why: picks.first && picks.first.key !== best.key
       ? words.w(board.unpriced === 'noData' ? 'whyBestElseNoData' : 'whyBestElse', { name: titleOf(picks.first) }) : words.w('whyBest') });
     cards.push(picks.value
-      ? { kind: 'value', label: words.w('pick_value'), row: picks.value, why: `${words.w('save', { n: `${Math.round((1 - picks.value.price / best.price) * 100)}%` })}${words.w('and')}${gapWords(picks.value)}` }
+      ? { kind: 'value', label: words.w('pick_value'), row: picks.value, why: `${cheaper(picks.value)}${words.w('and')}${gapWords(picks.value)}` }
       : { kind: 'value', label: words.w('pick_value'), why: words.w('pickNone_value') });
     cards.push(picks.budget
       ? { kind: 'budget', label: words.w('pick_budget'), row: picks.budget, why: `${picks.budget.price === 0 ? words.w('free') : words.w('share', { n: `1/${Math.round(best.price / picks.budget.price)}` })}${words.w('and')}${gapWords(picks.budget)}` }
@@ -343,13 +350,13 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
         </div>
         {shown.map(row => (
           <div key={row.key} role="row" className={styles.tRow} data-row-key={row.key} data-focus={focus === row.key || undefined}>
-            <span role="cell" className={styles.rank} data-top={row.rank <= 3 || undefined}
-              title={row.ranks && row.ranks[0] !== row.ranks[1] ? words.w('ranks', { a: row.ranks[0], b: row.ranks[1] }) : undefined}>{row.rank}</span>
+            <span role="cell" className={styles.rank} data-top={(!row.estimate && row.rank <= 3) || undefined}
+              title={row.estimate ? words.w('estimateTip') : row.ranks && row.ranks[0] !== row.ranks[1] ? words.w('ranks', { a: row.ranks[0], b: row.ranks[1] }) : undefined}>{row.estimate ? '—' : row.rank}</span>
             <span role="cell" className={styles.whoCell}><Who row={row} picked={pickOf(row)} /></span>
             <span role="cell" className={styles.score}>
               <b>{words.score(board, row.score)}</b>
               {row.ci ? <small title={words.w('ci', { n: row.ci })}>±{row.ci}</small> : <small />}
-              <span className={styles.meter} aria-hidden><i style={{ width: reach(row.score) }} /></span>
+              <span className={styles.meter} data-estimate={row.estimate || undefined} aria-hidden><i style={{ width: reach(row.score) }} /></span>
             </span>
             {board.unit ? <span role="cell" className={styles.num} data-none={row.price == null || undefined}>{words.cost(board, row.price)}</span> : null}
             {board.extra ? (
@@ -421,6 +428,8 @@ function Notes({ board }: { board: Board }) {
   const lines = [
     ...(board.unit ? [words.w('noteBest'), words.w(`noteValue_${board.metric}`), words.w('noteBudget')] : []),
     ...(board.metric === 'elo' ? [words.w('noteCi')] : []),
+    ...(board.views.some(view => view.rows.some(row => row.estimate)) ? [words.w('noteEstimate')] : []),
+    ...(board.key === 'writing' ? [words.w('noteStyle')] : []),
     ...(board.key === 'agents' ? [words.w('noteAgents')] : []),
     words.w('noteSnapshot', { date: words.day(board.source.date), source: board.source.name }),
   ];

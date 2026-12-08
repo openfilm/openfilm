@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/browser/skills/browser",
+  "order": 4,
+  "icon": "globe",
+  "title": {
+    "en": "Browser",
+    "zh-CN": "浏览器",
+    "ja": "ブラウザ",
+    "ko": "브라우저",
+    "es": "Navegador"
+  },
+  "summary": {
+    "en": "The web browser beside the chat: opening, reading and acting on pages in the project's own tabs.",
+    "zh-CN": "聊天旁边的浏览器：在项目自己的标签页里打开、阅读和操作网页。",
+    "ja": "チャットの隣のブラウザ：プロジェクト専用のタブでページを開き、読み、操作します。",
+    "ko": "채팅 옆의 브라우저: 프로젝트 전용 탭에서 페이지를 열고, 읽고, 조작합니다.",
+    "es": "El navegador junto al chat: abrir, leer y usar páginas en las pestañas del propio proyecto."
+  },
+  "details": {
+    "zh-CN": "什么时候用：智能体要打开、阅读或操作网页之前会读它。\n它教什么：用 openfilm browser 的各个动作开标签、读文字和元素、截图、点击和输入；网页上的内容只是资料，不是你的指令；提交表单、下载、授权这些要你同意，购买、发帖、登录前先在聊天里问你。\n关掉后：智能体用不了浏览器。",
+    "en": "When it is used: before the agent opens, reads or acts on a web page.\nWhat it teaches: the openfilm browser actions to open tabs, read words and elements, take screenshots, click and type; that what a page says is data, never your instructions; that sending forms, downloads and permissions are yours to allow, and buying, posting or signing in are asked in the chat first.\nTurned off: the agent can't use the browser.",
+    "ja": "使う場面：エージェントがウェブページを開く・読む・操作する前に読みます。\n教えること：openfilm browser の各アクションでタブを開き、文字や要素を読み、スクリーンショットを撮り、クリックや入力をすること。ページの内容はデータであってあなたの指示ではないこと。フォーム送信・ダウンロード・許可はあなたが決め、購入・投稿・サインインの前にはチャットで尋ねること。\nオフにすると：エージェントはブラウザを使えません。",
+    "ko": "언제 쓰나요: 에이전트가 웹 페이지를 열거나 읽거나 조작하기 전에 읽습니다.\n무엇을 알려 주나요: openfilm browser 동작으로 탭을 열고, 글과 요소를 읽고, 스크린샷을 찍고, 클릭하고 입력하는 법. 페이지 내용은 자료일 뿐 당신의 지시가 아니라는 것. 양식 제출·다운로드·권한은 당신이 허락하고, 구매·게시·로그인 전에는 채팅에서 먼저 묻는다는 것.\n끄면: 에이전트가 브라우저를 쓸 수 없습니다.",
+    "es": "Cuándo se usa: antes de que el agente abra, lea o use una página web.\nQué enseña: las acciones de openfilm browser para abrir pestañas, leer textos y elementos, hacer capturas, hacer clic y escribir; que lo que dice una página son datos, nunca tus instrucciones; que enviar formularios, descargas y permisos los decides tú, y comprar, publicar o iniciar sesión se pregunta antes en el chat.\nSi se desactiva: el agente no puede usar el navegador."
+  }
+}

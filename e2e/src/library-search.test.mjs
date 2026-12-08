@@ -88,7 +88,7 @@ test('nothing that fits is nothing found, and said so', async () => {
   /* a vector is near something whatever is asked: then the nearest are given as such */
   if (semantic) assert.match(said.lines[0], /^No words of “qwzxv” are in OpenFilm's library; the \d+ nearest in meaning, which may not fit:$/);
   else {
-    assert.match(said.lines[0], /^Nothing in OpenFilm's library for “qwzxv”: make one with `openfilm get music`\.$/);
+    assert.match(said.lines[0], /^Nothing in OpenFilm's library for “qwzxv”: make one with `openfilm media get music`\.$/);
     assert.match((await libraryGet('sticker', { prompt: 'qwzxv' })).lines[0], /write it yourself/);
   }
 });
@@ -117,14 +117,14 @@ test('a search prints each match\'s name in the Community to take, what it is li
   assert.match(text, /^1 in OpenFilm's library for “heart”, the best first/);
   assert.match(text, /^ {4}sticker\/heart$/m);
   assert.match(text, /^ {4}(see it: .*preview\.mp4|no preview)$/m);
-  assert.match(text, /`openfilm get sticker --take <id>`/);
+  assert.match(text, /`openfilm media get sticker --take <id>`/);
   assert.equal((await libraryGet('sticker', { prompt: 'heart', n: '1' })).lines.filter((l) => /^ {4}sticker\//.test(l)).length, 1, '--n is --limit');
   const music = (await libraryGet('music-search', { prompt: 'calm piano', sec: '50' })).lines.join('\n');
   assert.match(music, /^ {4}has: calm, piano$/m, 'what of the prompt each has');
-  assert.match(music, /None fits well enough, or the film needs its own\? Make one with `openfilm get music`, made to the prompt \(it costs\)\./);
+  assert.match(music, /None fits well enough, or the film needs its own\? Make one with `openfilm media get music`, made to the prompt \(it costs\)\./);
   const zh = (await libraryGet('sfx-search', { prompt: '雨声' })).lines.join('\n');
   assert.match(zh, /雨声 \(Rain\)/);
-  for (const [flags, said] of [[{}, /what to look for, please: `openfilm get music-search --prompt "/], [{ prompt: 'calm', limit: '0' }, /--limit is a whole number/],
+  for (const [flags, said] of [[{}, /what to look for, please: `openfilm media get music-search --prompt "/], [{ prompt: 'calm', limit: '0' }, /--limit is a whole number/],
     [{ prompt: 'calm', sec: 'long' }, /--sec is seconds/], [{ prompt: 'calm', via: 'x' }, /there is no --via/], [{ prompt: true }, /--prompt takes a value/]]) {
     const wrong = await libraryGet('music-search', /** @type {any} */ (flags));
     assert.equal(wrong.code, 2);

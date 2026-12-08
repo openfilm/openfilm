@@ -7,31 +7,38 @@ import { PLUGIN_SCHEMA } from './plugin-manifest.mjs';
 const writeManifest = (folder, ours, name = folder.split(/[\\/]/).pop()) => writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ $schema: PLUGIN_SCHEMA, name, extensions: { 'dev.openfilm': ours } }));
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, pluginStates, pluginsDir, pluginsOffLine, profileOf, readPlugins, removePlugin, setPluginOn, setWorkbenchOrder, workbenchOrder, workbenchesOn } from './plugins.mjs';
+import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, pluginStates, pluginsDir, profileOf, readPlugins, removePlugin, setPluginOn, setWorkbenchOrder, workbenchOrder, workbenchesOn } from './plugins.mjs';
 import { offeredSkills, promptSkills, setSkillOn } from './skills.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 
 const home = () => mkdtempSync(join(tmpdir(), 'of-plugins-'));
 const where = (h) => ({ home: h, mine: join(h, 'mine'), official: join(h, 'official') });
 
-test('the cut, the canvas and the browser come with OpenFilm and are on until the person says; the choice is kept by plugin', () => {
+test('the cut and the canvas come with OpenFilm and are on until the person says, the browser is got first; the choice is kept by plugin', () => {
   const h = home();
-  assert.deepEqual(workbenchesOn(h), ['cut', 'canvas', 'browser']);
-  assert.deepEqual(pluginStates(h).filter((p) => p.workbench).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true]]);
+  assert.deepEqual(workbenchesOn(h), ['cut', 'canvas']);
+  assert.deepEqual(pluginStates(h).filter((p) => p.workbench).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', false]]);
   setPluginOn('canvas', false, h);
+  setPluginOn('browser', true, h);
   assert.deepEqual(workbenchesOn(h), ['cut', 'browser']);
   /* only what was chosen is kept: a default changed in a later version reaches those who did not choose */
-  assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, { canvas: false });
+  assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, { canvas: false, browser: true });
   assert.throws(() => setPluginOn('colour', true, h), /no plugin/);
 });
 
 test('one OpenFilm comes with is only turned off, never removed (the plugins got from the Community are src/plugins-catalog.test.mjs\'s)', () => {
   const h = home();
   const state = (id) => { const p = pluginStates(h).find((x) => x.id === id); return [p.installed, p.on, p.builtIn]; };
-  for (const id of ['cut', 'canvas', 'browser']) assert.deepEqual(state(id), [true, true, true], id);
+  for (const id of ['cut', 'canvas']) assert.deepEqual(state(id), [true, true, true], id);
   assert.throws(() => removePlugin('cut', h), /comes with OpenFilm/);
   setPluginOn('cut', false, h);
   assert.deepEqual(state('cut'), [true, false, true]);
+  /* the browser is in the app but not got until the person gets it from its page, and removed it is not got again */
+  assert.deepEqual(state('browser'), [false, false, false]);
+  setPluginOn('browser', true, h);
+  assert.deepEqual(state('browser'), [true, true, false]);
+  removePlugin('browser', h);
+  assert.deepEqual(state('browser'), [false, false, false]);
   assert.throws(() => removePlugin('colour', h), /no plugin/);
 });
 
@@ -44,9 +51,9 @@ test('every plugin can be off at once: no workbench is shown then', () => {
   assert.deepEqual(workbenchesOn(h), ['canvas']);
   /* a prefs.json written by hand: what is no plugin, or no true or false, is not followed; what else it holds is left */
   mkdirSync(h, { recursive: true });
-  writeFileSync(join(h, 'prefs.json'), JSON.stringify({ plugins: { cut: false, canvas: false, browser: 'yes', other: true, media: false }, kept: 1 }));
-  assert.deepEqual(workbenchesOn(h), ['browser']);
-  setPluginOn('browser', false, h);
+  writeFileSync(join(h, 'prefs.json'), JSON.stringify({ plugins: { cut: false, canvas: 'no', browser: 'yes', other: true, media: false }, kept: 1 }));
+  assert.deepEqual(workbenchesOn(h), ['canvas'], 'the canvas on and the browser off, as they come');
+  setPluginOn('canvas', false, h);
   assert.deepEqual(workbenchesOn(h), []);
   assert.equal(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).kept, 1);
 });
@@ -54,22 +61,25 @@ test('every plugin can be off at once: no workbench is shown then', () => {
 test('an agent is given the skills the plugins on bring and require, each after those it builds on', () => {
   const h = home();
   const names = () => offeredSkills(where(h)).given.map((s) => s.name);
-  /* as made: the cut and the canvas on; the film and the media are theirs to need */
-  assert.deepEqual(names(), ['film', 'media', 'canvas']);
-  assert.equal(pluginsOffLine(h), null, 'all there are to turn on are on');
-  assert.match(promptSkills(h), /^- `canvas` \(after `media`\):/m);
-  /* the skills each in a line, and no more */
-  const [given] = promptSkills(h).split('\n\n');
-  assert.deepEqual(given.trim().split('\n').map((line) => /^- `([a-z]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['film', 'media', 'canvas'], 'each in a line, and no more');
-  /* the canvas alone: no film to write, so the agent is not told how one is */
+  /* as made: the cut and the canvas on, each with its skill; the film and the media are theirs to need */
+  assert.deepEqual(names(), ['film', 'media', 'cut', 'canvas']);
+  /* the browser not got yet: never named, as no plugin that is off is */
+  assert.doesNotMatch(promptSkills(where(h)), /browser/);
+  setPluginOn('browser', true, h);
+  assert.match(promptSkills(where(h)), /^- `openfilm\/canvas` \(after `openfilm\/media`\):/m);
+  /* the skills each in a line by its full name, and no more */
+  const [head, ...given] = promptSkills(where(h)).trim().split('\n');
+  assert.match(head, /^Skills \(`openfilm skill <name>…` prints them/);
+  assert.deepEqual(given.map((line) => /^- `(openfilm\/[a-z]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'openfilm/browser'], 'each in a line, and no more');
+  /* the canvas and the browser: no film to write, so the agent is not told how one is, nor of the cut turned off */
   setPluginOn('cut', false, h);
-  assert.deepEqual(names(), ['media', 'canvas']);
-  assert.doesNotMatch(promptSkills(h), /^- `film`/m);
-  assert.equal(pluginsOffLine(h).startsWith('OpenFilm plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): cut (the film itself and its timeline'), true);
-  /* every plugin off: a plain agent in a folder with the person, given no skill of OpenFilm's own, told what to turn on */
+  assert.deepEqual(names(), ['media', 'canvas', 'browser']);
+  assert.doesNotMatch(promptSkills(where(h)), /`openfilm\/(film|cut)`|not on here|turned off/);
+  /* every plugin off: a plain agent in a folder with the person, given no skill of OpenFilm's own, told of none */
   setPluginOn('canvas', false, h);
+  setPluginOn('browser', false, h);
   assert.deepEqual(names(), []);
-  assert.match(pluginsOffLine(h), /cut \(.*; canvas \(/);
+  assert.equal(promptSkills(where(h)), 'Skills: none, no OpenFilm plugin is on.\n');
 });
 
 test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes with turns it, and one that goes with none is there while needed', () => {
@@ -78,33 +88,51 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
   /* a choice kept before plugins had the one switch is not followed */
   setSkillOn('openfilm/media', false, h);
   setSkillOn('openfilm/canvas', false, h);
-  assert.match(promptSkills(h), /^- `media`:/m);
-  assert.deepEqual(names(), ['film', 'media', 'canvas']);
-  /* the cut is a plugin like any other, and brings no skill: the film's is its library's, there while anything on
-     needs it, as the media's is while the canvas is; a library goes first, as what the others build on */
+  assert.match(promptSkills(where(h)), /^- `openfilm\/media`:/m);
+  assert.deepEqual(names(), ['film', 'media', 'cut', 'canvas']);
+  /* the cut is a plugin like any other, with its skill: the film's is its library's, there while anything on needs
+     it, as the media's is while the canvas is; a library goes first, as what the others build on */
   assert.throws(() => setPluginOn('media', false, h), /is a library/);
   setPluginOn('canvas', false, h);
-  assert.deepEqual(names(), ['film', 'media'], 'the cut needs the media too');
+  assert.deepEqual(names(), ['film', 'media', 'cut'], 'the cut needs the media too');
 });
 
 test('OpenFilm comes with the cut, the canvas and the browser, the connectors, the services, and the two libraries they build on', async () => {
   const { coreSkills } = await import('./skills.mjs');
-  /* a library has no switch: what is listed for the person is what can be turned; the cut, the canvas and the browser
-     are on from the start, a connector is OpenFilm's for the person to install, as a service is */
-  const CONNECTORS = ['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'];
+  /* a library has no switch: what is listed for the person is what can be turned; the cut and the canvas are on from
+     the start, the browser, a connector and a service are OpenFilm's for the person to install */
+  const CONNECTORS = ['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo', 'blender', 'davinci-resolve', 'figma', 'miro', 'gamma', 'airtable',
+    'monday', 'clickup', 'linear', 'atlassian', 'todoist', 'granola', 'fireflies', 'cloudinary', 'egnyte', 'buffer', 'mux', 'webflow', 'wix',
+    'wordpress', 'beehiiv', 'zapier', 'make', 'github', 'epidemic-sound'];
+  /* those on this computer (an app's own MCP server, run by the app: src/local-connector.mjs), each with its skill */
+  const LOCAL = ['blender', 'davinci-resolve'];
   /* the services, in the order Settings lists them: a service is a plugin that brings one (Settings › Services shows
      it, src/service-manifest.mjs), so off as a plugin */
   const SERVICES = ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable'];
-  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true], ...CONNECTORS.map((id) => [id, false]), ...SERVICES.map((id) => [id, false])]);
+  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', false], ...CONNECTORS.map((id) => [id, false]), ...SERVICES.map((id) => [id, false])]);
   assert.deepEqual(PLUGINS.filter((p) => p.mcpServers).map((p) => p.id), CONNECTORS, 'a connector is a plugin with MCP servers, and only one');
   assert.deepEqual(PLUGINS.filter((p) => p.service).map((p) => p.id), SERVICES, 'a service is a plugin with a service, and only one');
   assert.deepEqual(PLUGINS.filter((p) => p.service?.comesWith).map((p) => p.id), ['elevenlabs', 'openai', 'google'], 'the ones that come with OpenFilm');
   assert.deepEqual(PLUGINS.filter((p) => p.library).map((p) => p.id), ['film', 'media']);
   assert.equal(PLUGINS.some((p) => p.soon), false, 'nothing listed that is not made: the Community lists what can be got');
   /* the film's and the media's skills are their libraries': each there while a plugin on needs it */
-  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['media', 'media'], ['canvas', 'canvas']]);
+  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['cut', 'cut'], ['media', 'media'], ['canvas', 'canvas'], ['browser', 'browser'], ...LOCAL.map((id) => [id, id])]);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
-    [['film', ['film'], []], ['cut', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', [], []], ...CONNECTORS.map((id) => [id, [], []]), ...SERVICES.map((id) => [id, [], []])]);
+    [['film', ['film'], []], ['cut', ['cut'], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', ['browser'], []], ...CONNECTORS.map((id) => [id, LOCAL.includes(id) ? [id] : [], []]), ...SERVICES.map((id) => [id, [], []])]);
+  assert.deepEqual(PLUGINS.filter((p) => p.local).map((p) => [p.id, p.local?.app, Object.values(p.mcpServers ?? {}).map((s) => s.type)]),
+    [['blender', 'Blender', ['stdio']], ['davinci-resolve', 'DaVinci Resolve Studio', ['stdio']]]);
+  /* those connected by a key their service gives the person, in place of a sign-in (src/user-config.mjs): each asks for
+     it by its words, says where to get it, and puts it in its server's headers alone */
+  const keyed = PLUGINS.filter((p) => p.userConfig);
+  assert.deepEqual(keyed.map((p) => [p.id, Object.keys(p.userConfig ?? {}), Object.values(p.mcpServers ?? {}).map((s) => s.type === 'http' && s.headers)]),
+    [['github', ['token'], [{ Authorization: 'Bearer ${user_config.token}' }]], ['epidemic-sound', ['key'], [{ Authorization: 'Bearer ${user_config.key}' }]]]);
+  for (const p of keyed) {
+    for (const ask of Object.values(p.userConfig ?? {})) {
+      for (const lang of ['en', 'zh-CN', 'ja', 'ko', 'es']) assert.ok(ask.title[lang] && ask.description?.[lang], `${p.id}: its key's words, ${lang}`);
+      assert.match(ask.url ?? '', /^https:\/\//, `${p.id}: where to get its key`);
+      assert.equal(ask.sensitive, true);
+    }
+  }
 });
 
 test('a plugin is a folder whose plugin.json has a title in OpenFilm\'s part; they are listed in their order; its skills are its skills/ folder\'s', () => {
@@ -151,8 +179,10 @@ test('an official plugin is one folder: each skill it names is in its skills/<na
   }
   /* every skill of OpenFilm's own is a plugin's, a library's too: none goes with no plugin */
   assert.deepEqual(coreSkills().map((s) => [s.name, s.uid, s.folder]), [
-    ['film', 'openfilm/film', pluginSkillDir('film', 'film')], ['media', 'openfilm/media', pluginSkillDir('media', 'media')],
-    ['canvas', 'openfilm/canvas', pluginSkillDir('canvas', 'canvas')],
+    ['film', 'openfilm/film', pluginSkillDir('film', 'film')], ['cut', 'openfilm/cut', pluginSkillDir('cut', 'cut')],
+    ['media', 'openfilm/media', pluginSkillDir('media', 'media')], ['canvas', 'openfilm/canvas', pluginSkillDir('canvas', 'canvas')],
+    ['browser', 'openfilm/browser', pluginSkillDir('browser', 'browser')],
+    ['blender', 'openfilm/blender', pluginSkillDir('blender', 'blender')], ['davinci-resolve', 'openfilm/davinci-resolve', pluginSkillDir('davinci-resolve', 'davinci-resolve')],
   ]);
   /* a skill is no plugin of its own: the plugin's element and commands are the plugin's, not its skill's */
   for (const s of coreSkills()) assert.deepEqual([s.element, s.commands, s.scripts], [undefined, undefined, []], s.name);
@@ -181,7 +211,10 @@ test('each plugin of OpenFilm\'s own is in one category, and one made is rated, 
   }
   /* by what it helps make, in the order a film is made */
   assert.deepEqual(Object.fromEntries(PLUGINS.filter((p) => !p.library && !p.service).map((p) => [p.id, p.profile?.category])), { cut: 'edit', canvas: 'material', browser: 'tool',
-    dropbox: 'material', frameio: 'edit', notion: 'tool', adobe: 'picture', canva: 'picture', vimeo: 'tool' });
+    dropbox: 'material', frameio: 'edit', notion: 'tool', adobe: 'picture', canva: 'picture', vimeo: 'tool', blender: 'material', 'davinci-resolve': 'picture',
+    figma: 'picture', miro: 'picture', gamma: 'picture', airtable: 'tool', monday: 'tool', clickup: 'tool', linear: 'tool', atlassian: 'tool', todoist: 'tool',
+    granola: 'tool', fireflies: 'tool', cloudinary: 'material', egnyte: 'material', buffer: 'tool', mux: 'tool', webflow: 'tool', wix: 'tool',
+    wordpress: 'tool', beehiiv: 'tool', zapier: 'tool', make: 'tool', github: 'tool', 'epidemic-sound': 'sound' });
 });
 
 test('a profile reads what is right and leaves out the rest', () => {
@@ -218,6 +251,7 @@ test('what the top bar and the layout menu do with a workbench is what its manif
 
 test('the person puts the workbenches in their own order; what the order leaves out keeps its place after it', () => {
   const h = home();
+  setPluginOn('browser', true, h);
   assert.deepEqual(workbenchesOn(h), ['cut', 'canvas', 'browser']);
   setWorkbenchOrder(['browser', 'someone/bench', 'canvas', 'browser', 7, '../x'], h);
   assert.deepEqual(workbenchOrder(h), ['browser', 'someone/bench', 'canvas']);
@@ -279,6 +313,18 @@ test('a plugin\'s recording at work (showcase.video): a video and a poster in it
   assert.equal(byId.wrong, undefined);
 });
 
+test('a plugin\'s pictures at work (showcase.pictures): up to six pictures in its folder, nothing outside it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-showcase-pictures-'));
+  const write = (id, pictures) => { mkdirSync(join(dir, id)); writeManifest(join(dir, id), { title: { en: id }, showcase: { pictures } }); };
+  write('good', ['screen.jpg', '../x.jpg', 'a/b.png', 'clip.mp4', 'board.webp', 7, '2.png', '3.png', '4.png', '5.png', '6.png']);
+  write('none', ['../away.jpg']);
+  const byId = Object.fromEntries(readPlugins(dir).map((p) => [p.id, p.showcase]));
+  assert.deepEqual(byId.good, { pictures: ['screen.jpg', 'board.webp', '2.png', '3.png', '4.png', '5.png'] });
+  assert.equal(byId.none, undefined);
+  /* the store's showroom shows OpenFilm's own editors at work */
+  for (const p of readPlugins().filter((x) => ['cut', 'canvas'].includes(x.id))) assert.ok(p.showcase?.pictures?.length, `${p.id} pictures`);
+});
+
 test('OpenFilm\'s editors have their page words in every language', () => {
   const editors = readPlugins().filter((x) => ['cut', 'canvas'].includes(x.id));
   assert.equal(editors.length, 2);
@@ -316,5 +362,4 @@ test('OpenFilm\'s film library is on while an editor that builds on it is, and c
   assert.equal(on('media'), false);
   setPluginOn('cut', true, h);
   assert.deepEqual([on('film'), on('media')], [true, true]);
-  assert.doesNotMatch(pluginsOffLine(h) ?? '', /\b(film|media) \(/, 'a library is never named as one to turn on');
 });

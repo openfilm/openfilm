@@ -211,7 +211,7 @@ export function MaterialLibrary({ kind, onPick, onClose }: {
   const items: Array<LibraryItem<string>> = kind === 'styles' ? STYLES : EFFECTS;
   const groups: string[] = kind === 'styles' ? STYLE_GROUPS : EFFECT_GROUPS;
   const kept = libraryKept(kind);
-  const nameOf = (item: LibraryItem<string>) => t(`canvas.${kind}.names.${item.id}`);
+  const nameOf = (item: LibraryItem<string>) => t(`plugin.canvas.canvas.${kind}.names.${item.id}`);
   const q = query.trim().toLowerCase();
   const listed = (tab === 'fav' ? kept.fav.flatMap((id) => items.filter((i) => i.id === id))
     : tab === 'recent' ? kept.recent.flatMap((id) => items.filter((i) => i.id === id)) : items)

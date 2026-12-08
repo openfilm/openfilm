@@ -1,0 +1,16 @@
+/* A post's marks (PostActs), as X's: the mark in a ring only the pointer tints, the count beside it, both taking the
+   mark's colour; a mark that is on (liked, saved) keeps its colour. */
+.act { --ring: 34px; --tone: var(--accent); position: relative; display: inline-flex; flex: none; align-items: center; height: var(--ring); color: var(--text-faint); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; transition: color .15s ease; }
+.act[data-size='lg'] { --ring: 38px; font-size: 13.5px; }
+.act[data-tone='like'] { --tone: #f9447a; }
+.ring { display: grid; flex: none; place-items: center; width: var(--ring); height: var(--ring); border-radius: 50%; transition: background .15s ease, transform .12s ease; }
+.ring > svg { display: block; }
+/* the count close to its ring, a little room after it before the next mark */
+.count { min-width: 2ch; padding: 0 4px 0 1px; }
+button.act:hover, button.act:focus-visible, .act[aria-pressed='true'], .act[aria-expanded='true'] { color: var(--tone); }
+button.act:hover .ring, .act[aria-expanded='true'] .ring { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+button.act:active .ring { transform: scale(.9); }
+button.act:focus { outline: none; }
+button.act:focus-visible .ring { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 60%, transparent); }
+/* how many saw it: a number, not a button */
+span.act { cursor: default; }

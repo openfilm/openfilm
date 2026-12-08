@@ -48,6 +48,21 @@ test('a clip: a part cut out, its sound alone, cropped to a shape, its shots whe
   await assert.rejects(clipTool(root, { op: 'spin', path: 'assets/clip.mp4' }), /op:/);
 });
 
+test('two at once on one clip (two conversations, say) never get one name, and a name is free again once its file is there', async (t) => {
+  const root = project();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [a, b] = await Promise.all([
+    clipTool(root, { op: 'trim', path: 'assets/clip.mp4', from: 0, to: 1 }),
+    clipTool(root, { op: 'trim', path: 'assets/clip.mp4', from: 2, to: 4 }),
+  ]);
+  /* whichever is ready first takes the first name */
+  assert.deepEqual([...a.paths, ...b.paths].sort(), ['assets/clip-trim-2.mp4', 'assets/clip-trim.mp4']);
+  assert.ok(Math.abs((await probe(root, a.paths[0])).duration - 1) < 0.15, 'each its own part');
+  assert.ok(Math.abs((await probe(root, b.paths[0])).duration - 2) < 0.15);
+  rmSync(join(root, 'assets/clip-trim.mp4'));
+  assert.deepEqual((await clipTool(root, { op: 'trim', path: 'assets/clip.mp4', from: 0, to: 1 })).paths, ['assets/clip-trim.mp4'], 'let go once made');
+});
+
 test('shots begin where a clip changes far more than its usual, at least 0.7 s apart; a single long shot is spaced evenly', () => {
   const calm = Array.from({ length: 240 }, (_, i) => ({ t: i / 24, s: 0.004 + (i % 7) * 0.001 }));
   /* a wipe peaking at 3.0 s over three frames, a cut at 6.5 s */

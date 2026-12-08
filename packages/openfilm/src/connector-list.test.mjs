@@ -1,0 +1,119 @@
+// Every connector there is (connector-list.mjs): OpenFilm's shipped with the app, the Community's installed, the
+// person's own (added by their address), each at the door by an id two never share.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'of-connector-list-')));
+process.env.OPENFILM_HOME = join(scratch, 'home');
+process.env.OPENFILM_SHARED_HOME = join(scratch, 'shared');
+process.env.OPENFILM_SKILLS = join(scratch, 'Skills');
+process.env.OPENFILM_OFFICIAL_SKILLS = join(scratch, 'installed');
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** A connector's folder: its manifest and its mcp.json. @param {string} folder @param {string} name @param {string} url @param {object} [source] */
+const connector = (folder, name, url, source) => {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name, version: '1.0.0',
+    description: `${name}.`, extensions: { 'dev.openfilm': { title: { en: name[0].toUpperCase() + name.slice(1) }, summary: { en: `${name}.` } } } }));
+  writeFileSync(join(folder, 'mcp.json'), JSON.stringify({ mcpServers: { [name]: { type: 'streamable-http', url } } }));
+  if (source) writeFileSync(join(folder, '.source.json'), JSON.stringify(source));
+};
+/* one @openfilm published to the Community, installed: OpenFilm's, by its name as when it shipped */
+connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'storyboards'), 'storyboards', 'https://mcp.storyboards.example/mcp');
+/* the same name as one the app ships: the shipped one stays */
+connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'notion'), 'notion', 'https://elsewhere.example/mcp');
+/* someone's on GitHub */
+connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'boards'), 'boards', 'https://mcp.boards.example/mcp',
+  { repo: 'https://github.com/river/boards', path: '', commit: 'a'.repeat(40) });
+/* the person's own, made here */
+connector(join(process.env.OPENFILM_SKILLS, 'acme'), 'acme', 'https://acme.example/mcp');
+/* a program on this computer is a connector too: one with nothing said of its app is found by its command */
+mkdirSync(join(process.env.OPENFILM_SKILLS, 'local-tool'), { recursive: true });
+writeFileSync(join(process.env.OPENFILM_SKILLS, 'local-tool', 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'local-tool', version: '1.0.0', description: 'x' }));
+writeFileSync(join(process.env.OPENFILM_SKILLS, 'local-tool', 'mcp.json'), JSON.stringify({ mcpServers: { tool: { type: 'stdio', command: 'tool' } } }));
+/* and one from the Community that says how its app is found and readied (§16.4 `local`) */
+const studio = join(process.env.OPENFILM_OFFICIAL_SKILLS, 'studio-app');
+mkdirSync(studio, { recursive: true });
+writeFileSync(join(studio, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'studio-app', version: '1.0.0', description: 'x', extensions: { 'dev.openfilm': {
+  title: { en: 'Studio App' }, summary: { en: 'x' },
+  local: { app: 'Studio App', find: { darwin: ['/Applications/Studio App.app/Contents/MacOS/studio'], plan9: ['/bin/studio'], linux: [7] }, version: { args: ['-v'], min: '2.1' },
+    download: 'http://not-https.example', needs: [{ command: 'uvx', name: 'uv' }, { command: '../bad' }], setup: [['${APP}', '--setup', '${PLUGIN_ROOT}/setup.py']],
+    consent: { en: ' It may run code. ', xx_YY: 'no' }, allow: ['run_script', 'not a tool!'] } } } }));
+writeFileSync(join(studio, 'mcp.json'), JSON.stringify({ mcpServers: { studio: { type: 'stdio', command: '${APP}', args: ['--mcp'], env: { HOME_OF: '${PLUGIN_ROOT}' } } } }));
+
+const { addConnector, connectorId, connectorServers, listConnectors } = await import('./connector-list.mjs');
+const { setSkillOn } = await import('./skills.mjs');
+const { setPluginOn } = await import('./plugins.mjs');
+
+test('a connector\'s id: OpenFilm\'s by its name, anyone else\'s by owner and name, never the same for two', () => {
+  assert.equal(connectorId('openfilm/notion'), 'notion');
+  assert.equal(connectorId('river/boards'), 'river--boards');
+  assert.equal(connectorId('local/acme'), 'local--acme');
+  assert.notEqual(connectorId('a-b/c'), connectorId('a/b-c'));
+});
+
+test('every connector: shipped first, the Community\'s and the person\'s own, each by its first remote server', () => {
+  const all = listConnectors();
+  const byId = new Map(all.map((c) => [c.id, c]));
+  /* the six the app ships, off until the person gets one */
+  for (const id of ['adobe', 'canva', 'dropbox', 'frameio', 'notion', 'vimeo']) assert.equal(byId.get(id)?.on, false, id);
+  assert.equal(byId.get('notion')?.url, 'https://mcp.notion.com/mcp', 'the shipped one, not another of its id');
+  assert.deepEqual(byId.get('storyboards'), { id: 'storyboards', uid: 'openfilm/storyboards', title: 'Storyboards', url: 'https://mcp.storyboards.example/mcp', on: true });
+  assert.deepEqual(byId.get('figma'), { id: 'figma', uid: 'openfilm/figma', title: 'Figma', url: 'https://mcp.figma.com/mcp', on: false }, 'shipped since, off until got');
+  assert.deepEqual(byId.get('river--boards'), { id: 'river--boards', uid: 'river/boards', title: 'Boards', url: 'https://mcp.boards.example/mcp', on: true });
+  assert.deepEqual(byId.get('local--acme'), { id: 'local--acme', uid: 'local/acme', title: 'Acme', url: 'https://acme.example/mcp', on: true });
+  assert.deepEqual(byId.get('local--local-tool'), { id: 'local--local-tool', uid: 'local/local-tool', title: 'local-tool', on: true,
+    local: { app: 'tool', find: {}, server: { command: 'tool' }, folder: join(process.env.OPENFILM_SKILLS, 'local-tool') } });
+  /* what a local one says, checked: anything not as it should be left out */
+  assert.deepEqual(byId.get('studio-app')?.local, {
+    app: 'Studio App', find: { darwin: ['/Applications/Studio App.app/Contents/MacOS/studio'] }, version: { args: ['-v'], min: '2.1' },
+    needs: [{ command: 'uvx', name: 'uv' }], setup: [['${APP}', '--setup', `${studio}/setup.py`]], consent: { en: 'It may run code.' }, allow: ['run_script'],
+    server: { command: '${APP}', args: ['--mcp'], env: { HOME_OF: studio } }, folder: studio });
+  /* those OpenFilm ships, on this computer */
+  assert.equal(byId.get('blender')?.local?.app, 'Blender');
+  assert.equal(byId.get('blender')?.local?.server.command, 'uvx');
+  assert.equal(byId.get('davinci-resolve')?.local?.server.command, '${APP}');
+  assert.deepEqual(byId.get('davinci-resolve')?.local?.allow, ['run_script']);
+  /* those connected by a key in place of a sign-in: their headers, and what of them the person gives */
+  assert.deepEqual(byId.get('github')?.headers, { Authorization: 'Bearer ${user_config.token}' });
+  assert.deepEqual(Object.keys(byId.get('github')?.asks ?? {}), ['token']);
+  assert.equal(byId.get('github')?.asks?.token.url, 'https://github.com/settings/personal-access-tokens/new');
+  assert.equal(byId.get('epidemic-sound')?.asks?.key.title['zh-CN'], 'MCP 密钥');
+  assert.equal(byId.get('notion')?.asks, undefined, 'one signed in to in the browser asks for nothing');
+  assert.equal(new Set(all.map((c) => c.id)).size, all.length);
+});
+
+test('a session is given the connectors on: one turned off is not', () => {
+  setPluginOn('notion', true);
+  const names = () => connectorServers().map((s) => `${s.name}@${s.plugin}`).sort();
+  assert.deepEqual(names(), ['acme@local--acme', 'boards@river--boards', 'notion@notion', 'storyboards@storyboards', 'studio@studio-app', 'tool@local--local-tool']);
+  setSkillOn('river/boards', false);
+  assert.deepEqual(names(), ['acme@local--acme', 'notion@notion', 'storyboards@storyboards', 'studio@studio-app', 'tool@local--local-tool']);
+  setSkillOn('river/boards', true);
+  setPluginOn('notion', false);
+});
+
+test('one of the person\'s own, added by its address: a plugin folder among theirs, named by its host unless named', () => {
+  const linear = addConnector({ url: 'https://mcp.linear.app/mcp' });
+  assert.deepEqual(linear, { id: 'local--linear', uid: 'local/linear', title: 'Linear', url: 'https://mcp.linear.app/mcp', on: true });
+  const folder = join(process.env.OPENFILM_SKILLS, 'linear');
+  assert.equal(JSON.parse(readFileSync(join(folder, 'mcp.json'), 'utf8')).mcpServers.linear.url, 'https://mcp.linear.app/mcp');
+  assert.equal(JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')).extensions['dev.openfilm'].title.en, 'Linear');
+  /* a second of a name is the name's next */
+  assert.equal(addConnector({ url: 'https://mcp.linear.app/other' }).id, 'local--linear-2');
+  assert.equal(addConnector({ url: 'https://tools.example.com/mcp', title: 'Our Tools' }).id, 'local--our-tools');
+  assert.ok(listConnectors().some((c) => c.id === 'local--linear' && c.url === 'https://mcp.linear.app/mcp'));
+  /* one whose server takes a key: its requests carry it, the key itself never written here */
+  const keyed = addConnector({ url: 'https://mcp.keys.example/mcp', key: true });
+  assert.deepEqual(keyed.headers, { Authorization: 'Bearer ${user_config.token}' });
+  assert.deepEqual(keyed.asks, { token: { title: { en: 'token' }, sensitive: true, required: true } });
+  assert.deepEqual(JSON.parse(readFileSync(join(process.env.OPENFILM_SKILLS, 'keys', 'mcp.json'), 'utf8')).mcpServers.keys.headers, { Authorization: 'Bearer ${user_config.token}' });
+  assert.deepEqual(listConnectors().find((c) => c.id === keyed.id)?.asks, keyed.asks);
+  /* only an https address, with no name or password in it */
+  assert.throws(() => addConnector({ url: 'http://mcp.linear.app/mcp' }), /https/);
+  assert.throws(() => addConnector({ url: 'https://me:secret@mcp.linear.app/mcp' }), /no name or password/);
+  assert.throws(() => addConnector({ url: 'not an address' }), /not an address/);
+});

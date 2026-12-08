@@ -692,6 +692,14 @@ const FULL = /maximum number of custom voices|voice_limit_reached|voice limit|to
 export const sampleVoiceName = (scope, sampleSha256) => `${SAMPLE_PREFIX}${createHash('sha256').update(scope).update('\0').update(sampleSha256).digest('hex').slice(0, 32)}`;
 
 /**
+ * Whether a voice of the account is a recording's clone (`sampleVoiceName`). Such a voice is spoken by sending its
+ * recording again (`--voice-sample`), never chosen by name, so a service's voice list leaves it out. On an account
+ * that speaks for many people (OpenFilm's cloud) it is someone else's voice.
+ * @param {string} name
+ */
+export const isSampleVoice = (name) => /^openfilm-[0-9a-f]{32}$/.test(name);
+
+/**
  * The voice of a recording a run brings (`--voice-sample`, a WAV): cloned at the provider the first time, then found
  * there by its name (`sampleVoiceName`). The clone is kept as long as there is room: when the account has none, the
  * one spoken in longest ago (or, not known here, made longest ago) gives way; cloning it again costs nothing.

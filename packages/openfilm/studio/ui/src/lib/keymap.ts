@@ -30,9 +30,12 @@ export type Binding = readonly string[] | { readonly mac: readonly string[]; rea
 /**
  * An action: its id, the tab Settings lists it under, its keys in OpenFilm's scheme, and in Premiere Pro's and Final
  * Cut Pro X's where those apps have it (else OpenFilm's); its name by language (a plugin's; the editor's own are named
- * by its words, `settings.shortcuts.actions.<id>`).
+ * by its words, `settings.shortcuts.actions.<id>`). `formerly`: keys it had in OpenFilm's scheme before, each list as
+ * it was (a custom scheme copied then still has them: `customKeymap`).
  */
-export interface KeyAction { id: ActionId; tab: string; keys: readonly string[]; premiere?: Binding; fcp?: Binding; title?: Words; owner?: string }
+export interface KeyAction {
+  id: ActionId; tab: string; keys: readonly string[]; premiere?: Binding; fcp?: Binding; formerly?: readonly (readonly string[])[]; title?: Words; owner?: string;
+}
 /** A tab of Settings › Keyboard shortcuts: tabs are listed by `order`, the editor's own named by its words. */
 export interface KeyTab { id: string; order: number; title?: Words; owner?: string }
 /**
@@ -85,7 +88,11 @@ export function keyTableOf(declared: readonly (DeclaredKeys | null | undefined)[
     for (const a of table?.actions ?? []) {
       if (!ID.test(a.id) || actions.has(a.id)) continue;
       const premiere = binding(a.premiere), fcp = binding(a.fcp);
-      actions.set(a.id, { id: a.id, tab: a.tab, keys: combos(a.keys), ...(premiere ? { premiere } : {}), ...(fcp ? { fcp } : {}), ...(a.title ? { title: a.title } : {}), ...owner });
+      const formerly = Array.isArray(a.formerly) ? a.formerly.map(combos).filter((keys) => keys.length).slice(0, 4) : [];
+      actions.set(a.id, {
+        id: a.id, tab: a.tab, keys: combos(a.keys), ...(premiere ? { premiere } : {}), ...(fcp ? { fcp } : {}), ...(formerly.length ? { formerly } : {}),
+        ...(a.title ? { title: a.title } : {}), ...owner,
+      });
     }
     for (const f of table?.fixed ?? []) {
       if (!ID.test(f.id) || fixed.has(f.id)) continue;
@@ -255,10 +262,33 @@ export function schemeKeymap(id: BuiltInScheme, mac: boolean, of: KeyTable = tab
  */
 export interface CustomScheme { base: BuiltInScheme; keys: Readonly<Record<ActionId, readonly string[]>> }
 
-/** A custom scheme's keys. An action added after it was made takes its base's keys, unless one of them is used. */
+/**
+ * A custom scheme's keys. An action added after it was made takes its base's keys, unless one of them is used. So does
+ * one whose keys are still those it had by default before (`formerly`: copied then, never set, as a key set by hand is
+ * one alone), and a key that frees goes back to the action whose default it is now, if the scheme gives that one none
+ * (a copy made before the key moved has it empty, or not at all).
+ */
 export function customKeymap(custom: CustomScheme, mac: boolean, of: KeyTable = table): Keymap {
   const base = schemeKeymap(custom.base, mac, of);
-  return layered(of.actions.map((a) => a.id), (id) => base[id] ?? [], custom.keys, mac);
+  const own: Record<ActionId, readonly string[] | undefined> = { ...custom.keys };
+  const at = (keys: readonly string[]) => new Set(keys.map((combo) => platformCombo(combo, mac)));
+  const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((combo) => b.has(combo));
+  const freed = new Set<string>();
+  for (const action of of.actions) {
+    const keys = own[action.id];
+    if (!keys?.length || !action.formerly?.length) continue;
+    const kept = at(keys);
+    if (!action.formerly.some((was) => same(at(was), kept))) continue;
+    own[action.id] = undefined;
+    const now = at(base[action.id] ?? []);
+    for (const combo of kept) if (!now.has(combo)) freed.add(combo);
+  }
+  if (freed.size) {
+    for (const action of of.actions) {
+      if (!own[action.id]?.length && (base[action.id] ?? []).some((combo) => freed.has(platformCombo(combo, mac)))) own[action.id] = undefined;
+    }
+  }
+  return layered(of.actions.map((a) => a.id), (id) => base[id] ?? [], own, mac);
 }
 
 /* ── finding, showing and changing keys ── */

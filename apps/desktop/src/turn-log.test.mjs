@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentSession, agentInstructions, setChosenPaths } from './agents.mjs';
+import { AgentSession, setChosenPaths } from './agents.mjs';
+import { agentGuidance, catalogueLib, guidanceText } from './agent-context.mjs';
 import { openfilmCommand } from './openfilm-command.mjs';
 import { loggedBlocks, readLog, writeModelLog } from './chat-store.mjs';
 
@@ -41,14 +42,14 @@ test('the turn log has what the agent was started with and each message as it go
     env: { OPENFILM_HOME: '/data', SOME_API_KEY: 'sk-secret', OPENFILM_AGENT: 'app:c1' },
     onSend: (message) => sent.push(message),
   });
-  const told = agentInstructions(openfilmCommand('/app/bin'));
+  /* OpenFilm's guidance, its commands by the app's `openfilm` (agent-context.mjs): this agent has no place of its own for it */
+  const told = guidanceText(agentGuidance(openfilmCommand('/app/bin'), (await catalogueLib()).asRun));
   try {
     await session.start();
     const opened = session.opened;
     assert.deepEqual(opened.command.slice(-3), ['--acp', '--approval-mode', 'yolo'], 'started as the registry starts it');
-    assert.equal(opened.firstMessage, told, 'an agent with no place for them is told in its first message');
     if (process.platform !== 'win32') {
-      assert.ok(told.includes("run `'/app/bin/openfilm'` with no arguments"), "the app's openfilm by its whole path");
+      assert.ok(told.includes("`'/app/bin/openfilm' skill <name>…`"), "the app's openfilm by its whole path");
       assert.equal(opened.env.OPENFILM_RUN, "'/app/bin/openfilm'", 'which the CLI prints it as');
     }
     assert.equal(opened.env.OPENFILM_AGENT, 'app:c1', 'in the app, as the chat said: `openfilm` prints the system prompt for the app');
@@ -65,7 +66,7 @@ test('the turn log has what the agent was started with and each message as it go
     await session.prompt([{ type: 'text', text: 'Shorter' }]);
     const got = readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(sent.map((m) => m.prompt), got.map((g) => g.prompt), 'logged exactly as the agent got it');
-    assert.deepEqual(got[0].prompt, [{ type: 'text', text: told }, { type: 'text', text: 'Make a title' }]);
+    assert.deepEqual(got[0].prompt, [{ type: 'text', text: told }, { type: 'text', text: 'Make a title' }], 'an agent with no place for the guidance is told it in its first message');
     assert.deepEqual(got[1].prompt, [{ type: 'text', text: 'Shorter' }], 'told once');
   } finally {
     session.close();

@@ -94,6 +94,8 @@ export function readManifest(folder) {
     if (Object.keys(author).length) manifest.author = author;
   } else if (from !== 'agent-plugins' && text(raw.author, 300)) manifest.author = { name: /** @type {string} */ (text(raw.author, 300)) };
   if (Array.isArray(raw.keywords)) manifest.keywords = raw.keywords.filter((/** @type {unknown} */ k) => typeof k === 'string' && k.trim()).map((/** @type {string} */ k) => k.trim().slice(0, 60)).slice(0, 20);
+  /* a Claude Code plugin's own: what it asks the person for (src/user-config.mjs), read as ours */
+  if (from === 'claude' && raw.userConfig && typeof raw.userConfig === 'object' && !Array.isArray(raw.userConfig)) manifest.openfilm = { userConfig: raw.userConfig };
   if (from === 'agent-plugins' && raw.extensions !== undefined) {
     if (!raw.extensions || typeof raw.extensions !== 'object' || Array.isArray(raw.extensions)) problems.push('plugin.json\'s extensions is not an object (left out)');
     else {

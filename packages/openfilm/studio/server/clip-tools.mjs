@@ -38,13 +38,20 @@ function ffmpeg(args) {
  * A free name for what a tool made of `rel`: `<clip>-<tool>.<ext>`, else `<clip>-<tool>-2.<ext>`, … in assets/, or in
  * assets/.canvas/ for what is only on the way to something (`work`: the shots the agent reads), out of the library.
  */
-function freeName(/** @type {string} */ root, /** @type {string} */ rel, /** @type {string} */ tool, /** @type {string} */ ext, work = false) {
+function freeName(/** @type {string} */ root, /** @type {string} */ rel, /** @type {string} */ tool, /** @type {string} */ ext, /** @type {Set<string>} */ held, work = false) {
   const base = basename(rel, extname(rel));
   for (let k = 1; ; k++) {
     const name = `assets/${work ? '.canvas/' : ''}${base}-${tool}${k > 1 ? `-${k}` : ''}${ext}`;
-    if (!existsSync(inside(root, name))) return name;
+    const abs = inside(root, name);
+    if (existsSync(abs) || taken.has(abs)) continue;
+    /* held while it is made: two at once (two conversations trimming one clip) never get one name */
+    taken.add(abs);
+    held.add(abs);
+    return name;
   }
 }
+/** the names given out whose files are being made (freeName) */
+const taken = new Set();
 
 const H264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'];
 const AAC = ['-c:a', 'aac', '-b:a', '192k'];
@@ -56,6 +63,14 @@ const even = (/** @type {number} */ n) => Math.max(2, Math.floor(n / 2) * 2);
  * @returns {Promise<{ paths: string[], times?: number[] }>}
  */
 export async function clipTool(root, body) {
+  /** @type {Set<string>} */
+  const held = new Set();
+  try { return await madeWith(root, body, held); }
+  finally { for (const abs of held) taken.delete(abs); }
+}
+
+/** @param {string} root @param {Parameters<typeof clipTool>[1]} body @param {Set<string>} held @returns {Promise<{ paths: string[], times?: number[] }>} */
+async function madeWith(root, body, held) {
   if (typeof body.path !== 'string') throw new HttpError(400, 'path: the clip');
   const rel = body.path;
   const src = readable(root, rel);
@@ -66,7 +81,7 @@ export async function clipTool(root, body) {
     const from = Math.max(0, Number(body.from) || 0);
     const to = Math.min(length || Infinity, Number(body.to) || length);
     if (!(to - from >= 0.1)) throw new HttpError(400, 'from, to: a part at least 0.1 s long');
-    const out = freeName(root, rel, 'trim', '.mp4');
+    const out = freeName(root, rel, 'trim', '.mp4', held);
     /* every sound of it kept, each as it was (a recording may hold several apart) */
     await ffmpeg(['-ss', String(from), '-i', src, '-t', String(to - from), '-map', '0:v:0', '-map', '0:a?', ...H264, ...AAC, inside(root, out)]);
     return { paths: [out] };
@@ -76,7 +91,7 @@ export async function clipTool(root, body) {
     /* MP3: what every service that takes a recording takes (Seedance refuses AAC) */
     const paths = [];
     for (let n = 1; n <= (facts.sounds ?? 1); n++) {
-      const out = freeName(root, rel, n > 1 ? `audio-${n}` : 'audio', '.mp3');
+      const out = freeName(root, rel, n > 1 ? `audio-${n}` : 'audio', '.mp3', held);
       await ffmpeg(['-i', src, '-vn', '-map', `0:a:${n - 1}`, '-c:a', 'libmp3lame', '-b:a', '192k', inside(root, out)]);
       paths.push(out);
     }
@@ -88,7 +103,7 @@ export async function clipTool(root, body) {
     const W = facts.width, H = facts.height ?? 0;
     const wide = W / H > rw / rh;
     const w = even(wide ? (H * rw) / rh : W), h = even(wide ? H : (W * rh) / rw);
-    const out = freeName(root, rel, `${rw}x${rh}`, '.mp4');
+    const out = freeName(root, rel, `${rw}x${rh}`, '.mp4', held);
     await ffmpeg(['-i', src, '-vf', `crop=${w}:${h}`, '-map', '0:v:0', '-map', '0:a?', ...H264, ...AAC, inside(root, out)]);
     return { paths: [out] };
   }
@@ -98,7 +113,7 @@ export async function clipTool(root, body) {
     const log = await ffmpeg(['-i', src, '-an', '-vf', "scale=320:-2,select='gte(scene,0)',metadata=print:key=lavfi.scene_score", '-f', 'null', '-']);
     const scores = [...log.matchAll(/pts_time:([\d.]+)[^\n]*\n[^\n]*lavfi\.scene_score=([\d.]+)/g)].map((m) => ({ t: Number(m[1]), s: Number(m[2]) }));
     const times = shotTimes(scores, length, most);
-    const dir = freeName(root, rel, 'shots', '', body.work === true);
+    const dir = freeName(root, rel, 'shots', '', held, body.work === true);
     const abs = inside(root, dir);
     const temp = `${abs}.part`;
     await rm(temp, { recursive: true, force: true });
@@ -127,7 +142,7 @@ export async function clipTool(root, body) {
     const fit = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p`;
     const quiet = (/** @type {number} */ s) => ['-f', 'lavfi', '-t', String(s || 0.1), '-i', 'anullsrc=r=48000:cl=stereo'];
     const sound = (/** @type {boolean} */ has, /** @type {number} */ i, /** @type {number} */ q) => `[${has ? `${i}:a:0` : `${q}:a`}]aresample=48000,aformat=channel_layouts=stereo[a${i}]`;
-    const out = freeName(root, rel, 'extended', '.mp4');
+    const out = freeName(root, rel, 'extended', '.mp4', held);
     await ffmpeg(['-i', src, '-i', next, ...quiet(length), ...quiet(more.duration ?? 0),
       '-filter_complex', `[0:v]${fit}[v0];[1:v]${fit}[v1];${sound(facts.audio, 0, 2)};${sound(more.audio, 1, 3)};[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]`,
       '-map', '[v]', '-map', '[a]', ...H264, ...AAC, inside(root, out)]);

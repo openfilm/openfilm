@@ -32,3 +32,16 @@ test('a pack of one\'s own: made as the Community\'s are, named again, its files
   await assert.rejects(editOwnPack({ op: 'create', name: 'x', kind: 'voice' }));
   await assert.rejects(editOwnPack({ op: 'rename', id: '../x', name: 'y' }));
 });
+
+test("the person's presets of a kind: one pack, made the first time, found again however it was renamed", async () => {
+  const made = await editOwnPack({ op: 'presets', kind: 'text', name: '个人预设' });
+  assert.equal(made.path, `saved/${PACKS}/个人预设`);
+  await editOwnPack({ op: 'rename', id: made.id, name: '我的花字' });
+  assert.equal((await editOwnPack({ op: 'presets', kind: 'text', name: '个人预设' })).id, made.id);
+  /* another kind's are another pack; a pack the person made is never taken for them */
+  await editOwnPack({ op: 'create', name: '模板', kind: 'template' });
+  const templates = await editOwnPack({ op: 'presets', kind: 'template', name: '我的预设' });
+  assert.notEqual(templates.id, made.id);
+  assert.equal((await ownPacks()).packs.filter((p) => p.presets).length, 2);
+  await assert.rejects(editOwnPack({ op: 'presets', kind: 'voice', name: 'x' }));
+});

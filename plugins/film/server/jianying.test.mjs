@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { planNleTimeline } from './nle.mjs';
+import { nleRate, planNleTimeline } from './nle.mjs';
 import { draftsRoot, jianyingDraft } from './jianying.mjs';
 
 const facts = { w: 960, h: 540, duration: 10, hasVideo: true, hasAudio: true, channels: 2, sampleRate: 48000 };
@@ -259,7 +259,7 @@ test('lines of words: the app\'s own text, layered among the pictures as in the 
   assert.deepEqual(style.fill.content.solid, { alpha: 1, color: [245 / 255, 168 / 255, 28 / 255] });
 });
 
-test('a sound\'s volume over its time is 剪映\'s own volume keyframes, linear, timed from its segment\'s start; its fades stay 剪映\'s fades', () => {
+test('a sound\'s volume over its time is 剪映\'s own volume keyframes, linear, on its file\'s clock; its fades stay 剪映\'s fades', () => {
   const timeline = plan({ editable: true, bedLevels: [[1, 1], [2, 0.25], [4, 0.25], [5, 1]], shotLevels: [[0, 1], [2, 0]] });
   for (const app of ['jianying', 'capcut']) {
     const { info } = jianyingDraft(timeline, { app, name: 'Film', folder: '/d/Film', root: '/d' });
@@ -276,12 +276,35 @@ test('a sound\'s volume over its time is 剪映\'s own volume keyframes, linear,
     assert.ok(keys.keyframe_list.every((k) => k.curveType === 'Line'));
     const fade = info.materials.audio_fades.find((f) => bed.extra_material_refs.includes(f.id));
     assert.equal(fade.fade_in_duration, 1_000_000, 'its fade in still 剪映\'s fade');
-    /* footage's own sound, on its video segment: its keyframes there */
+    /* footage's own sound, on its video segment: its keyframes there, on its file's clock (the shot starts 2 s in) */
     const shot = info.tracks[0].segments[0];
     const own = shot.common_keyframes.find((k) => k.property_type === 'KFTypeVolume');
-    assert.equal(own.keyframe_list.find((k) => k.time_offset === 0)?.values[0], 0.5);
+    assert.equal(shot.source_timerange.start, 2_000_000);
+    assert.equal(own.keyframe_list.find((k) => k.time_offset === 2_000_000)?.values[0], 0.5, 'where the shot starts in its file');
     assert.equal(own.keyframe_list.at(-1).values[0], 0, 'silent from 2 s into it on');
   }
   const plain = jianyingDraft(plan({ editable: true }), { name: 'Film', folder: '/d/Film', root: '/d' }).info;
   assert.ok(plain.tracks.flatMap((t) => t.segments).every((s) => !s.common_keyframes.some((k) => k.property_type === 'KFTypeVolume')), 'none without points');
+});
+
+test('剪映 reads a clip\'s keyframes on its file\'s clock: from the file\'s first frame, at the clip\'s speed', () => {
+  /* measured in 剪映 11.9.3 (2026-12-04): a sound 1 s into its file faded by keyframes written from the clip's start
+     stayed level (they fell before it); written on the file's clock, it faded across the clip, as did pictures moved
+     so at 1×, 2× and 0.5× */
+  const rate = nleRate(30);
+  const file = { id: 'tone', name: 'tone.wav', path: '/d/Film/media/tone.wav', job: /** @type {const} */ ({ kind: 'copy', from: '/p/tone.wav' }),
+    durationFrames: 180, audio: { channels: 2, sampleRate: 48_000 } };
+  const clip = (/** @type {string} */ id, /** @type {number} */ start, /** @type {number} */ from, /** @type {number} */ speed) => ({
+    id, name: id, fileId: 'tone', start, end: start + 30, in: from, out: from + 30 * speed, enabled: true, ...(speed !== 1 ? { speed } : {}),
+    volumeKeys: [{ when: 0, value: 0 }, { when: 15, value: 0.5 }, { when: 30, value: 1 }] });
+  const { info } = jianyingDraft({ name: 'Film', rate, width: 1920, height: 1080, durationFrames: 90, video: [], files: [file],
+    audio: [{ name: 'Sound', enabled: true, clips: [clip('level', 0, 30, 1), clip('fast', 30, 30, 2), clip('slow', 60, 30, 0.5)] }] },
+  { name: 'Film', folder: '/d/Film', root: '/d' });
+  const times = info.tracks[0].segments.map((/** @type {any} */ s) => [s.source_timerange.start,
+    s.common_keyframes.find((/** @type {any} */ k) => k.property_type === 'KFTypeVolume').keyframe_list.map((/** @type {any} */ k) => k.time_offset)]);
+  assert.deepEqual(times, [
+    [1_000_000, [1_000_000, 1_500_000, 2_000_000]],
+    [1_000_000, [1_000_000, 2_000_000, 3_000_000]],
+    [1_000_000, [1_000_000, 1_250_000, 1_500_000]],
+  ]);
 });

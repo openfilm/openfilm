@@ -1,0 +1,287 @@
+// Connectors on this computer (connectors.mjs `local`, local-programs.mjs): an app's own MCP server, a program over
+// stdio, behind the same door as a remote one. Against an app of our own making: a "program" that prints its version
+// and an MCP server that runs on Node, each a file in a folder of the test's.
+import assert from 'node:assert/strict';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { runConnectorCommand } from '../../../packages/openfilm/src/connector-cli.mjs';
+import { createConnectors } from './connectors.mjs';
+import { createPrograms, findApp, placesOf, runOf, setUp } from './local-programs.mjs';
+
+const windows = process.platform === 'win32';
+
+/* an MCP server over stdio: three tools, one read-only; each call says what it got, the process it ran in and the
+   app it was given (APP_AT); `crash` ends the process */
+const SERVER = `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+const tools = [
+  { name: 'look', description: 'Reads the scene', inputSchema: { type: 'object', properties: { what: { type: 'string' } } }, annotations: { readOnlyHint: true } },
+  { name: 'make', description: 'Changes the scene', inputSchema: { type: 'object', properties: { what: { type: 'string' } } } },
+  { name: 'run_script', description: 'Runs a sandboxed script', inputSchema: { type: 'object', properties: { code: { type: 'string' } } } },
+  { name: 'crash', description: 'Ends', inputSchema: { type: 'object' } },
+];
+rl.on('line', (line) => {
+  const m = JSON.parse(line);
+  if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake-app', version: '1.2' }, instructions: 'The fake app must be open.' } });
+  else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools } });
+  else if (m.method === 'tools/call') {
+    if (m.params.name === 'crash') process.exit(3);
+    send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ tool: m.params.name, args: m.params.arguments, pid: process.pid, app: process.env.APP_AT, word: process.argv[2], ours: process.env.OPENFILM_HOME ?? null, theirs: process.env.SECRET_OF_OURS ?? null }) }] } });
+  } else if (m.id !== undefined) send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'no' } });
+});
+`;
+
+/* the fake app's program, which prints its version when asked. On Windows a program, as an app's is: Node starts no
+   .cmd without a shell. There it is Node itself under the app's name, and says the folder it is in (Fake 5.2.1). */
+const PROGRAM = windows ? 'fake.exe' : 'fake';
+/** @param {string} folder @param {string} version @returns {string} */
+function putProgram(folder, version) {
+  const file = join(folder, PROGRAM);
+  if (!windows) {
+    writeFileSync(file, `#!/bin/sh\necho "Fake ${version} (build 1)"\n`);
+    chmodSync(file, 0o755);
+  } else if (!existsSync(file)) {
+    try { linkSync(process.execPath, file); } catch { copyFileSync(process.execPath, file); }
+  }
+  return file;
+}
+
+/** A folder with the fake app (a program printing its version), its server, and a setup step. */
+function fakeApp({ version = '5.2.1', setupFails = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'of-local-'));
+  const apps = join(dir, 'Apps', `Fake ${version}`);
+  mkdirSync(apps, { recursive: true });
+  const app = putProgram(apps, version);
+  writeFileSync(join(dir, 'version.cjs'), 'console.log(require("node:path").basename(require("node:path").dirname(process.execPath)));\n');
+  writeFileSync(join(dir, 'server.cjs'), SERVER);
+  writeFileSync(join(dir, 'setup.cjs'), setupFails
+    ? `console.log('working'); console.log('OPENFILM-SETUP failed: the add-on could not be fetched'); process.exit(1);`
+    : `require('node:fs').writeFileSync(${JSON.stringify(join(dir, 'set-up.txt'))}, process.argv[2]); console.log('OPENFILM-SETUP done');`);
+  /** @type {import('openfilm/connectors').Local} */
+  const local = {
+    app: 'Fake', find: { [process.platform]: [join(dir, 'Apps', 'Fake *', PROGRAM)] },
+    version: { args: windows ? [join(dir, 'version.cjs')] : ['--version'], min: '5.1' }, download: 'https://fake.example/download',
+    setup: [[process.execPath, join(dir, 'setup.cjs'), '${APP}']],
+    consent: { en: 'The agent can work in Fake.' }, allow: ['run_script'],
+    server: { command: process.execPath, args: [join(dir, 'server.cjs'), 'hello'], env: { APP_AT: '${APP}' } }, folder: dir,
+  };
+  return { dir, app, local };
+}
+
+const seal = (s) => Buffer.from(s);
+const unseal = (b) => b.toString();
+
+test('an app is found by its places, the highest version that serves, and its program is made ready to run', async (t) => {
+  const { dir, app, local } = fakeApp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  /* a second, older one beside it: the newer wins */
+  const old = join(dir, 'Apps', 'Fake 4.9');
+  mkdirSync(old);
+  putProgram(old, '4.9');
+  const env = { PATH: process.env.PATH ?? '', HOME: dir };
+  assert.deepEqual(placesOf(join(dir, 'Apps', 'Fake *', PROGRAM), { env, home: dir, platform: process.platform }), [app, join(old, PROGRAM)]);
+  assert.deepEqual(placesOf(`~/Apps/Fake 4.9/${PROGRAM}`, { env, home: dir, platform: process.platform }), [join(old, PROGRAM)]);
+  assert.deepEqual(placesOf('${NOWHERE}/fake', { env, home: dir, platform: process.platform }), [], 'a variable not set names nothing');
+  const found = await findApp(local, { env, home: dir });
+  assert.equal(found.ok, true);
+  assert.ok(found.ok);
+  assert.equal(found.app, app);
+  assert.equal(found.version, '5.2.1');
+  assert.equal(found.run.command, process.execPath);
+  assert.deepEqual(found.run.args, [join(dir, 'server.cjs'), 'hello']);
+  assert.equal(found.run.env.APP_AT, app, '${APP} filled in its variables');
+  /* quick, with the app kept: no version asked */
+  const again = runOf(local, app, { env, home: dir });
+  assert.ok(again.ok);
+  assert.deepEqual(again.run.args, found.run.args);
+});
+
+test('an app missing, too old, or lacking what its server runs on is said, with where to get it', async (t) => {
+  const { dir, app, local } = fakeApp({ version: '4.2.0' });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH ?? '', HOME: dir };
+  assert.deepEqual(await findApp(local, { env, home: dir }), { ok: false, error: 'Fake 5.1 or later is needed; this computer has 4.2.0.', download: 'https://fake.example/download' });
+  assert.deepEqual(await findApp({ ...local, find: { [process.platform]: [join(dir, 'nowhere', 'fake')] } }, { env, home: dir }),
+    { ok: false, error: 'Fake is not on this computer.', download: 'https://fake.example/download' });
+  const needs = await findApp({ ...local, version: undefined, needs: [{ command: 'surely-no-such-program-here', name: 'Helper', download: 'https://helper.example' }] }, { env, home: dir });
+  /* the app itself found, so Connect can put in what it lacks where its entry says how */
+  assert.deepEqual(needs, { ok: false, error: 'Fake here works through Helper, which is not on this computer.', download: 'https://helper.example', need: 'surely-no-such-program-here', app });
+  /* macOS: an app found by its bundle id wherever it was put (Spotlight), its program inside it */
+  if (process.platform === 'darwin') {
+    const bundle = join(dir, 'Elsewhere', 'Fake 6.app');
+    mkdirSync(join(bundle, 'Contents', 'MacOS'), { recursive: true });
+    writeFileSync(join(bundle, 'Contents', 'MacOS', 'Fake'), '#!/bin/sh\necho "Fake 6.0"\n');
+    chmodSync(join(bundle, 'Contents', 'MacOS', 'Fake'), 0o755);
+    const found = await findApp({ ...local, bundle: { id: 'example.fake', program: 'Contents/MacOS/Fake' } }, { env, home: dir, bundles: async (id) => (id === 'example.fake' ? [bundle] : []) });
+    assert.ok(found.ok);
+    assert.equal(found.app, join(bundle, 'Contents', 'MacOS', 'Fake'));
+    assert.equal(found.version, '6.0');
+  }
+});
+
+test('setting up says why it failed, in the words of its own failure line', async (t) => {
+  const { dir, app, local } = fakeApp({ setupFails: true });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH ?? '', HOME: dir };
+  assert.deepEqual(await setUp(local, app, { env }), { ok: false, error: 'the add-on could not be fetched' });
+  const ok = fakeApp();
+  t.after(() => rmSync(ok.dir, { recursive: true, force: true }));
+  assert.deepEqual(await setUp(ok.local, ok.app, { env }), { ok: true });
+  assert.equal(readFileSync(join(ok.dir, 'set-up.txt'), 'utf8'), ok.app, '${APP} filled in its words');
+});
+
+test('a program is started when first called, kept while used, stopped when idle, and started again after it ended', async (t) => {
+  const { dir, local } = fakeApp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const found = await findApp(local, { env: { PATH: process.env.PATH ?? '', HOME: dir }, home: dir });
+  assert.ok(found.ok);
+  const lines = [];
+  const programs = createPrograms({ idleMs: 150, log: (l) => lines.push(l) });
+  t.after(() => programs.close());
+  assert.equal(programs.running('fake'), false);
+  const first = JSON.parse((await programs.call('fake', found.run, 'look', { what: 'scene' }, 10_000)).content[0].text);
+  assert.equal(programs.running('fake'), true);
+  const second = JSON.parse((await programs.call('fake', found.run, 'look', {}, 10_000)).content[0].text);
+  assert.equal(second.pid, first.pid, 'one program for calls close together');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(programs.running('fake'), false, 'stopped once idle');
+  assert.ok(lines.some((l) => /idle, stopped/.test(l)));
+  const third = JSON.parse((await programs.call('fake', found.run, 'look', {}, 10_000)).content[0].text);
+  assert.notEqual(third.pid, first.pid, 'started again');
+  await assert.rejects(programs.call('fake', found.run, 'crash', {}, 10_000));
+  for (let i = 0; i < 50 && programs.running('fake'); i += 1) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(programs.running('fake'), false, 'one that ended is let go');
+  const fourth = JSON.parse((await programs.call('fake', found.run, 'look', {}, 10_000)).content[0].text);
+  assert.notEqual(fourth.pid, third.pid);
+});
+
+test('a local connector is connected once with the person\'s yes, reached by agents at the door, asked before changes but those the yes covered', async (t) => {
+  const { dir, app, local } = fakeApp();
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  /** @type {any[]} */
+  const asked = [];
+  /** @type {any[]} */
+  const toolAsked = [];
+  let yes = false;
+  const connectors = createConnectors({ dataDir, seal, unseal, openExternal: () => assert.fail('no browser for a local connector'),
+    defs: () => [{ id: 'fake', title: 'Fake', local }], env: () => ({ PATH: process.env.PATH ?? '', HOME: dir, OPENFILM_HOME: '/x', SECRET_OF_OURS: 'kept' }),
+    confirmLocal: async (ask) => { asked.push(ask); return yes; },
+    confirm: async (ask) => { toolAsked.push(ask.tool); return 'once'; } });
+  t.after(async () => { await connectors.close(); rmSync(dir, { recursive: true, force: true }); rmSync(dataDir, { recursive: true, force: true }); });
+
+  /* refused: nothing put in, nothing kept */
+  const no = await connectors.connect('fake');
+  assert.deepEqual(no, { ok: false, error: 'cancelled', cancelled: true });
+  assert.equal(asked[0].app, 'Fake');
+  assert.deepEqual(asked[0].consent, { en: 'The agent can work in Fake.' });
+  assert.equal(asked[0].setup, true);
+  assert.equal(existsSync(join(dir, 'set-up.txt')), false, 'nothing run before the yes');
+  assert.deepEqual((await connectors.states()).map((s) => [s.connected, s.local, s.error]), [[false, true, undefined]]);
+
+  yes = true;
+  assert.deepEqual(await connectors.connect('fake'), { ok: true });
+  assert.equal(readFileSync(join(dir, 'set-up.txt'), 'utf8'), app, 'its setup ran, with its app');
+  const [state] = await connectors.states();
+  assert.equal(state.connected, true);
+  assert.equal(state.local, true);
+  assert.equal(state.version, '5.2.1');
+  assert.equal(state.server, 'fake-app');
+  assert.deepEqual(state.tools.map((tool) => [tool.name, tool.readOnly]), [['look', true], ['make', false], ['run_script', false], ['crash', false]]);
+
+  /* a session is given it at the door, as a remote one is; the agent's command reaches it */
+  const doors = await connectors.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }, { name: 'other', plugin: 'other', type: 'stdio' }]);
+  assert.equal(doors.length, 1);
+  assert.equal(doors[0].type, 'http');
+  const env = { OPENFILM_CONNECTORS: JSON.stringify(doors) };
+  const said = (words) => { const out = []; return runConnectorCommand(words, 'openfilm', { env, cwd: dir, out: (l) => out.push(l), say: (l) => out.push(l) }).then((code) => ({ code, out: out.join('\n') })); };
+  const list = await said(['fake']);
+  assert.equal(list.code, 0);
+  assert.match(list.out, /The fake app must be open\./, 'its server\'s instructions');
+  assert.match(list.out, new RegExp(`Fake 5\\.2\\.1 on this computer: ${app.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), 'and where its app is');
+  assert.match(list.out, /make .*\[may change\]/);
+  const look = await said(['fake', 'look', '--what', 'scene']);
+  assert.equal(look.code, 0);
+  const did = JSON.parse(look.out);
+  assert.deepEqual([did.tool, did.args, did.app, did.word], ['look', { what: 'scene' }, app, 'hello']);
+  assert.deepEqual(toolAsked, [], 'a read is not asked');
+  /* a change is asked; one the yes covered (`allow`) is not */
+  assert.equal((await said(['fake', 'make', '--what', 'cube'])).code, 0);
+  assert.equal((await said(['fake', 'run_script', '--code', 'print(1)'])).code, 0);
+  assert.deepEqual(toolAsked, ['make']);
+
+  /* its program has none of OpenFilm's own variables */
+  const envOf = JSON.parse((await said(['fake', 'look'])).out);
+  assert.deepEqual([envOf.ours, envOf.theirs], [null, 'kept'], 'the login shell\'s variables, none of OpenFilm\'s');
+
+  /* disconnected: its program stopped, the door no longer lets it through */
+  connectors.disconnect('fake');
+  assert.equal((await connectors.states())[0].connected, false);
+  assert.equal((await connectors.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }])).length, 0);
+  const after = await fetch(doors[0].url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+  assert.equal(after.status, 401);
+  assert.match((await after.json()).error, /Connect Fake in OpenFilm first/);
+});
+
+test('a local connector whose app is not there says so, with where to get it, and asks nothing', async (t) => {
+  const { dir, local } = fakeApp();
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  let asked = 0;
+  const connectors = createConnectors({ dataDir, seal, unseal, openExternal: () => {},
+    defs: () => [{ id: 'fake', title: 'Fake', local: { ...local, find: { [process.platform]: [join(dir, 'gone', 'fake')] } } }],
+    env: () => ({ PATH: process.env.PATH ?? '', HOME: dir }), confirmLocal: async () => { asked += 1; return true; } });
+  t.after(async () => { await connectors.close(); rmSync(dir, { recursive: true, force: true }); rmSync(dataDir, { recursive: true, force: true }); });
+  assert.deepEqual(await connectors.connect('fake'), { ok: false, error: 'Fake is not on this computer.', download: 'https://fake.example/download' });
+  assert.equal(asked, 0);
+  const [state] = await connectors.states();
+  assert.deepEqual([state.connected, state.error, state.download], [false, 'Fake is not on this computer.', 'https://fake.example/download']);
+});
+
+test('a program the app runs on that is not there is put in by its maker\'s own installer, after the yes and only then', async (t) => {
+  const { dir, local } = fakeApp();
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const helper = join(bin, windows ? 'fake-helper.cmd' : 'fake-helper');
+  const put = `require('node:fs').writeFileSync(${JSON.stringify(helper)}, ${JSON.stringify(windows ? '@echo helper\r\n' : '#!/bin/sh\necho helper\n')}, { mode: 0o755 })`;
+  const need = { command: 'fake-helper', name: 'Helper', download: 'https://helper.example', install: { [process.platform]: [process.execPath, '-e', put] } };
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  /** @type {any[]} */
+  const asked = [];
+  let yes = false;
+  const connectors = createConnectors({ dataDir, seal, unseal, openExternal: () => {},
+    defs: () => [{ id: 'fake', title: 'Fake', local: { ...local, needs: [need] } }, { id: 'bare', title: 'Bare', local: { ...local, needs: [{ ...need, install: {} }] } }],
+    env: () => ({ PATH: [bin, process.env.PATH ?? ''].join(windows ? ';' : ':'), HOME: dir }), confirmLocal: async (ask) => { asked.push(ask); return yes; } });
+  t.after(async () => { await connectors.close(); rmSync(dir, { recursive: true, force: true }); rmSync(dataDir, { recursive: true, force: true }); });
+  const no = await connectors.connect('fake');
+  assert.equal(no.ok, false);
+  assert.equal(asked[0].installs, 'Helper', 'the yes asked names what is put in');
+  assert.equal(existsSync(helper), false, 'nothing put in without the yes');
+  /* with no installer for this system it is said, with where to get it, and nothing is asked */
+  assert.deepEqual(await connectors.connect('bare'), { ok: false, error: 'Fake here works through Helper, which is not on this computer.', download: 'https://helper.example' });
+  assert.equal(asked.length, 1);
+  yes = true;
+  assert.deepEqual(await connectors.connect('fake'), { ok: true });
+  assert.equal(existsSync(helper), true, 'put in by its installer');
+  assert.equal(readFileSync(join(dir, 'set-up.txt'), 'utf8').length > 0, true, 'then set up as any');
+});
+
+test('a local connector\'s app moved after connecting is found again when its program next starts', async (t) => {
+  const { dir, local } = fakeApp();
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  const connectors = createConnectors({ dataDir, seal, unseal, openExternal: () => {}, idleMs: 100,
+    defs: () => [{ id: 'fake', title: 'Fake', local }], env: () => ({ PATH: process.env.PATH ?? '', HOME: dir }), confirmLocal: async () => true });
+  t.after(async () => { await connectors.close(); rmSync(dir, { recursive: true, force: true }); rmSync(dataDir, { recursive: true, force: true }); });
+  assert.deepEqual(await connectors.connect('fake'), { ok: true });
+  /* updated: the app is now in another versioned folder; the program stopped when idle */
+  const { renameSync } = await import('node:fs');
+  renameSync(join(dir, 'Apps', 'Fake 5.2.1'), join(dir, 'Apps', 'Fake 5.3.0'));
+  putProgram(join(dir, 'Apps', 'Fake 5.3.0'), '5.3.0');
+  for (let i = 0; i < 50 && (await connectors.states())[0].running; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const [door] = await connectors.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }]);
+  const out = [];
+  assert.equal(await runConnectorCommand(['fake', 'look'], 'openfilm', { env: { OPENFILM_CONNECTORS: JSON.stringify([door]) }, cwd: dir, out: (l) => out.push(l), say: (l) => out.push(l) }), 0);
+  assert.equal(JSON.parse(out.join('')).app, join(dir, 'Apps', 'Fake 5.3.0', PROGRAM));
+  assert.equal((await connectors.states())[0].version, '5.3.0');
+});

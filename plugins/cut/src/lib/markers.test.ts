@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMarker, changeMarker, markerClip, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker } from './markers.ts';
+import { addMarker, changeMarker, markerClip, mergeMarkers, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker } from './markers.ts';
 import type { TimelineBlock, TimelineTrack } from '@openfilm/film/page';
 
 const clip = (clipId: string, startMs: number, endMs: number, inMs = 0, speed?: number): TimelineBlock => ({
@@ -74,4 +74,15 @@ test('M marks the selected clip under the playhead, else the film', () => {
   /* selected, but the playhead is elsewhere: the film */
   assert.equal(markerClip(tracks, ['b'], 1000), null);
   assert.equal(markerClip(tracks, [], 1000), null);
+});
+
+test('a change shows on the markers as they are now, as the server writes it: markers from elsewhere stay', () => {
+  const a: Marker = { id: 'm1', t: 1, color: 'blue' };
+  const b: Marker = { id: 'm2', t: 2, color: 'green' };
+  const c: Marker = { id: 'm3', t: 3, color: 'red' };
+  assert.deepEqual(mergeMarkers([a], [a, b], [a, c]), [a, c, b]);
+  assert.deepEqual(mergeMarkers([a, b], [a], [a, b, c]), [a, c], '⌘Z of adding b takes b away alone');
+  assert.deepEqual(mergeMarkers([a, c], [{ ...a, name: 'Drop' }, c], [a, { ...c, color: 'purple' }]), [{ ...a, name: 'Drop' }, { ...c, color: 'purple' }]);
+  assert.deepEqual(mergeMarkers([a], [a, { id: 'm2', t: 5, color: 'blue' }], [a, b]), [a, b, { id: 'm3', t: 5, color: 'blue' }]);
+  assert.deepEqual(mergeMarkers([], [a], []), [a], 'from nothing, the list as made');
 });

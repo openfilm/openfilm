@@ -10,7 +10,12 @@
  * (apps/desktop/src/engine-match.test.mjs).
  */
 export const ENGINE_CHROMIUM = 156;
-export const HEADLESS_RASTER_VERSION = process.platform === 'win32' ? 'win32-raster-1' : '';
+/**
+ * How a headless browser on Windows rasters pages, in what renders and previews keep (render-resume.mjs, preview-cache.mjs):
+ * drawn another way, they are drawn again. 1: on the CPU under Vulkan (its tiles were copied on the GPU); 2: Direct3D
+ * on the stronger chip first, its pages on the GPU (browser.mjs WINDOWS_WAYS).
+ */
+export const HEADLESS_RASTER_VERSION = process.platform === 'win32' ? 'win32-raster-2' : '';
 
 /**
  * Chromium's features as one `--enable-features` value. Chromium keeps only the last `--enable-features` switch it is

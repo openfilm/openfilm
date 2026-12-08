@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { CANVAS_FILE, CanvasOpError, agentCanvasRoute, applyCanvasOps, canvasRoute, parseCanvas, readCanvas, writeCanvas } from '../boards.mjs';
+import { mergeBoard } from '../board-merge.mjs';
 
 test('a canvas keeps notes and project files as nodes, and edges between nodes it has', () => {
   assert.deepEqual(parseCanvas({
@@ -163,7 +164,9 @@ test('a project has as many canvases as are made: named, copied, renamed, the fi
     assert.deepEqual((await call('GET', 'canvases')).boards, [{ id: 'main', nodes: 1 }, { id: copy.id, name: 'Shots', nodes: 1 }, { id: empty.id, nodes: 0 }]);
     /* written without a name, a board keeps its name */
     await call('PUT', `canvas/${copy.id}`, { nodes: [], edges: [] });
-    assert.deepEqual(await call('GET', `canvas/${copy.id}`), { nodes: [], edges: [], name: 'Shots' });
+    const { rev, ...read } = await call('GET', `canvas/${copy.id}`);
+    assert.deepEqual(read, { nodes: [], edges: [], name: 'Shots' });
+    assert.match(rev, /^[0-9a-f]{16}$/);
     assert.deepEqual(await call('PATCH', `canvases/${copy.id}`, { name: 'Storyboard' }), { id: copy.id, name: 'Storyboard' });
     await assert.rejects(call('GET', 'canvas/nope'), (e) => e.status === 404);
     /* an agent's steps go to the board shown */
@@ -206,4 +209,70 @@ test("an agent's nodes laid on each other are moved apart, and a group grows rou
   assert.ok(at('b').x >= at('a').x + 622, 'the second picture is clear of the first (622 wide)');
   const g = at('g');
   for (const id of ['n', 'a', 'b']) assert.ok(at(id).x + (at(id).w ?? 622) <= g.w && at(id).y + (at(id).h ?? 350) <= g.h, `${id} is inside its group`);
+});
+
+test('two writers at once: the board is read and written one at a time, a write over an old revision is refused with the board as it is, and each conversation keeps its board', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-boards-at-once-'));
+  const call = async (method, rest, body) => {
+    const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method });
+    const res = { status: 0, body: '', writeHead(s) { res.status = s; }, end(b) { res.body = b; } };
+    const was = await canvasRoute(/** @type {any} */ (req), /** @type {any} */ (res), root, rest);
+    return was ? JSON.parse(res.body) : null;
+  };
+  /** @type {string[]} */
+  const told = [];
+  const agent = async (body) => {
+    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...body }))]), { method: 'POST' });
+    const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
+    await agentCanvasRoute(/** @type {any} */ (ask), /** @type {any} */ (res), (_r, board) => { told.push(board); });
+    return JSON.parse(res.body);
+  };
+  try {
+    writeFileSync(join(root, 'film.html'), '<!doctype html>');
+    await writeCanvas(root, { nodes: [{ id: 'n', x: 0, y: 0, text: 'first' }], edges: [] });
+    const read = await call('GET', 'canvas');
+    /* the person's board, written over the revision read: kept, with the next revision */
+    const moved = await call('PUT', 'canvas', { nodes: [{ id: 'n', x: 40, y: 0, text: 'first' }], edges: [], base: read.rev });
+    assert.equal(moved.stale, undefined);
+    assert.notEqual(moved.rev, read.rev);
+    /* an agent's step lands; the person's next write, over the revision before it, is refused with the board as it is */
+    assert.equal((await agent({ ops: [{ op: 'add', kind: 'note', id: 'a1', text: 'from the agent' }] })).ok, true);
+    const late = await call('PUT', 'canvas', { nodes: [{ id: 'n', x: 80, y: 0, text: 'first' }], edges: [], base: moved.rev });
+    assert.equal(late.stale, true);
+    assert.deepEqual(late.canvas.nodes.map((n) => n.id), ['n', 'a1']);
+    assert.equal((await readCanvas(root)).nodes.find((n) => n.id === 'n').x, 40, 'nothing written');
+    /* merged as the page merges it (lib/canvas mergeCanvasDocs, as board-merge.mjs): both are there */
+    const merged = JSON.parse(mergeBoard(JSON.stringify({ nodes: [{ id: 'n', x: 40, y: 0, text: 'first' }], edges: [] }),
+      JSON.stringify({ nodes: [{ id: 'n', x: 80, y: 0, text: 'first' }], edges: [] }), JSON.stringify(late.canvas)).text);
+    const again = await call('PUT', 'canvas', { ...merged, base: late.rev });
+    assert.equal(again.stale, undefined);
+    assert.deepEqual((await readCanvas(root)).nodes.map((n) => [n.id, n.x]), [['n', 80], ['a1', (await readCanvas(root)).nodes[1].x]]);
+    /* two agents' steps sent at once: each read and written in turn, so neither is lost */
+    const at = await Promise.all(Array.from({ length: 8 }, (_, i) => agent({ by: { agent: 'codex', session: `c${i % 2}` }, ops: [{ op: 'add', kind: 'note', id: `p${i}`, text: `at once ${i}` }] })));
+    assert.ok(at.every((a) => a.ok));
+    assert.deepEqual((await readCanvas(root)).nodes.map((n) => n.id).filter((id) => id.startsWith('p')).sort(), ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']);
+    /* a conversation keeps the board it first worked on, though the person then shows another */
+    const other = await call('POST', 'canvases', { name: 'Shots' });
+    assert.equal((await agent({ by: { agent: 'codex', session: 'c0' }, ops: [{ op: 'add', kind: 'note', id: 'c0a', text: 'mine' }] })).board.id, 'main');
+    await call('GET', `canvas/${other.id}`);
+    const kept = await agent({ by: { agent: 'codex', session: 'c0' }, ops: [{ op: 'add', kind: 'note', id: 'c0b', text: 'still mine' }] });
+    assert.equal(kept.board.id, 'main');
+    assert.equal(told.at(-1), 'main');
+    /* a new conversation takes the one in front, and keeps it */
+    const fresh = await agent({ by: { agent: 'claude', session: 'c9' }, ops: [{ op: 'add', kind: 'note', id: 'c9a', text: 'shots' }] });
+    assert.equal(fresh.board.id, other.id);
+    await call('GET', 'canvas');
+    assert.equal((await agent({ by: { agent: 'claude', session: 'c9' } })).board.id, other.id);
+    /* one named, by its name: that one, kept from then on; one not there says which there are */
+    assert.equal((await agent({ by: { agent: 'codex', session: 'c0' }, board: 'shots', ops: [{ op: 'add', kind: 'note', id: 'c0c', text: 'there' }] })).board.id, other.id);
+    assert.equal((await agent({ by: { agent: 'codex', session: 'c0' } })).board.id, other.id);
+    const wrong = await agent({ by: { agent: 'codex', session: 'c0' }, board: 'nope' });
+    assert.equal(wrong.ok, false);
+    assert.match(wrong.text, /no canvas "nope".*main/);
+    /* the board a conversation is on deleted: it goes to the one in front */
+    await call('DELETE', `canvases/${other.id}`);
+    assert.equal((await agent({ by: { agent: 'codex', session: 'c0' } })).board.id, 'main');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

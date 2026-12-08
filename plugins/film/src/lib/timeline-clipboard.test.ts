@@ -283,3 +283,14 @@ test('copies of linked clips pasted together are linked to each other, not to th
   assert.deepEqual([...copyLinks(['v', 's', 't'], model)], [['v', 'v-copy'], ['s', 'v-copy'], ['t', null]]);
   assert.deepEqual([...copyLinks(['v'], model)], [['v', null]]);
 });
+
+test('copied in another of the project\'s timelines, a paste into one with none of their tracks opens them, in order', () => {
+  const source = [track(0, [block('v', 0, 0, 0, 2000)]), track(1, [block('s', 1, 0, 0, 3000)])];
+  const copied = clipboardItemsOf([source[0]!.blocks[0]!, source[1]!.blocks[0]!], source);
+  assert.equal(pasteEdit(copied, [], [], 1000, null, { mode: 'place' }), null, 'from this film: the tracks are gone');
+  const ops = pasteEdit(copied, [], [], 1000, null, { mode: 'place', elsewhere: true })!;
+  assert.deepEqual(ops.map((op) => op.op === 'insert' && [op.from, op.at, op.track]).sort(), [['s', 1, { insert: 0 }], ['v', 1, { insert: 0 }]]);
+  /* each a track of its own, the copied film's first on top: as a paste puts down a clip that is gone (ProjectView) */
+  const film = applyOps({ tracks: [] } as never, ops.map((op) => (op.op === 'insert' ? { ...op, from: undefined, clip: filmClip(op.from!, 0, 1) } : op)) as never) as unknown as Film;
+  assert.deepEqual(film.tracks.map((t) => t.clips.map((c) => c.id)), [['v'], ['s']]);
+});

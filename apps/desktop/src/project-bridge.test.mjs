@@ -14,18 +14,18 @@ function loadSource(context, source) {
   const js = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   vm.runInContext(js.replace(/^export /gm, '').replace(/^\{\s*\};?$/gm, ''), context);
 }
-function harness() {
+function harness(pathname = '/projects/a') {
   const requests = [], sockets = [], timers = [];
   const events = new Map();
   const element = () => ({ style: {}, dataset: {}, toggleAttribute() {} });
   const column = element();
-  const location = { pathname: '/projects/a', protocol: 'http:', host: 'localhost:4787' };
+  const location = { pathname, protocol: 'http:', host: 'localhost:4787' };
   const native = {
     platform: 'linux',
     hello: async () => ({ chatOpen: true, chatWidth: 420, chatMin: 340, studioMin: 640, fullScreen: false }),
     agents: {}, localAgents: {}, chat: {}, skills: {},
     conversations: { onSelect() {}, onEdit() {} },
-    setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {},
+    setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {}, zoomFactor: () => 1, zoomed() {},
   };
   const context = vm.createContext({
     window: { openfilmNative: native },
@@ -44,6 +44,8 @@ function harness() {
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
     linkIntoPart, referenceIntoPart, referenceOutOfPart,
+    /* Studio's record of a project's parts (lib/part-tabs), which the bridge reads and tells: none here */
+    partTabs: { get: () => null, subscribe: () => () => {} }, setRunningTurns() {}, showPart() {}, setPartAim() {}, answerPartTabs: () => () => {},
     /* the projects page's word that a project was renamed (lib/projects-page): no other list here to tell */
     notifyProjectRenamed() {},
     addEventListener: (name, listener) => events.set(name, listener),
@@ -307,4 +309,31 @@ test('a timeline of the project shown (a project in a folder of it): the chat st
 
   h.navigate('/projects/a');
   assert.equal(h.bridge.shownPart(), '', 'the project itself again');
+});
+
+test('a page opened on a timeline (reloaded there, the app reopened on it): the chat is the project\'s around it', async () => {
+  const vertical = { id: 't1', name: 'Vertical', path: '/projects/Untitled/timelines/Vertical', openedAt: 1, missing: false };
+  /* the list first */
+  let h = harness('/projects/t1');
+  h.requests[0].respond({ projects: [project(), project('Other', 'b')] }); // a part is not listed
+  await tick();
+  assert.equal(h.requests[1].url, '/api/projects/t1');
+  h.requests[1].respond({ project: vertical });
+  await tick();
+  assert.deepEqual({ ...(await h.bridge.hello()).project }, shown(project()), 'the chat is the project\'s');
+  assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
+  /* Studio's events first: they give the part as the page's project, then the list puts the project around it */
+  h = harness('/projects/t1');
+  h.subscribe('t1');
+  h.sockets[0].emit({ type: 'project', project: vertical });
+  assert.equal(h.changed.at(-1).id, 't1');
+  h.requests[0].respond({ projects: [project()] });
+  await tick();
+  h.requests[1].respond({ project: vertical });
+  await tick();
+  assert.deepEqual({ ...(await h.bridge.hello()).project }, shown(project()));
+  assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
+  /* its events again (a reconnect): it stays the project's */
+  h.sockets[0].emit({ type: 'project', project: vertical });
+  assert.equal(h.changed.at(-1).id, 'a');
 });

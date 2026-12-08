@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { createBrowserDoor, pageContent } from './browser-door.mjs';
-import { connectorTools } from './pi-connectors.mjs';
 import { PAGE, parseKey } from './browser-drive.mjs';
 
 /** A browser of projects and tabs, each tab's page a plain object its driver reads. */
@@ -80,8 +79,8 @@ async function setUp(o = {}) {
     ...(o.may ? { may: o.may } : {}),
   });
   const clients = [];
-  const connect = async (projectId, agent = 'Claude Code') => {
-    const given = await door.doorFor(projectId, agent);
+  const connect = async (projectId, agent = 'Claude Code', conversation = undefined) => {
+    const given = await door.doorFor(projectId, agent, conversation);
     const client = new McpClient({ name: 'test', version: '1' });
     await client.connect(new StreamableHttpTransport({ url: given.url, openGetStream: false }));
     clients.push(client);
@@ -108,6 +107,31 @@ test('an agent gets the browser\'s tools at its project\'s door, and is told a p
     const other = await t.door.doorFor('film-b', 'Claude Code');
     assert.notEqual(other.url, given.url);
     assert.equal(new URL(other.url).origin, new URL(given.url).origin);
+  } finally { await t.done(); }
+});
+
+test('two conversations in one project each go on with their own tab, whatever is in front (River, 2026-12-05: "我们各个情况都能做好吗")', async () => {
+  const t = await setUp();
+  try {
+    const one = await t.connect('film-a', 'Claude Code', 'conv-1');
+    const two = await t.connect('film-a', 'Claude Code', 'conv-2');
+    assert.notEqual(one.given.url, two.given.url, 'a door of its own for each conversation');
+    await one.call('open_tab', { url: 'https://one.example/' });
+    await two.call('open_tab', { url: 'https://two.example/' });
+    assert.equal(t.browser.state('film-a').active, 'tab-2', 'the second in front');
+    /* the first conversation reads and clicks with no tab named: its own, brought to the front */
+    assert.match(words(await one.call('get_page_text')), /Hello from https:\/\/one\.example\//);
+    assert.equal(t.browser.state('film-a').active, 'tab-1');
+    await one.call('click', { ref: 'e2' });
+    assert.equal(t.seen.clicked.at(-1)[0].id, 'tab-1');
+    assert.match(words(await two.call('get_page_text')), /Hello from https:\/\/two\.example\//, 'and the second its own');
+    /* its tab closed (by the person, say): the one in front again */
+    t.browser.close('film-a', 'tab-1');
+    t.browser.select('film-a', 'tab-2');
+    assert.match(words(await one.call('get_page_text')), /two\.example/);
+    /* a conversation that has used none yet: the one in front, as the person left it */
+    const three = await t.connect('film-a', 'Claude Code', 'conv-3');
+    assert.match(words(await three.call('get_page_text')), /two\.example/);
   } finally { await t.done(); }
 });
 
@@ -289,25 +313,4 @@ test('keys as agents write them; pasting is the person\'s', () => {
   assert.match(parseKey('Launch').error, /no key/);
   /* the page's script is plain JavaScript a page cannot reach (run in an isolated world) */
   assert.doesNotThrow(() => new Function(PAGE));
-});
-
-test('OpenFilm\'s own agent takes the door\'s tools as it takes a connector\'s, named as the chat shows them', async () => {
-  const t = await setUp();
-  try {
-    const given = await t.door.doorFor('film-a', 'OpenFilm');
-    const pi = await connectorTools([given]);
-    try {
-      const names = pi.tools.map((tool) => tool.name);
-      assert.ok(names.includes('openfilm-browser_open_tab') && names.includes('openfilm-browser_screenshot'), names.join(' '));
-      assert.equal(pi.labels.get('openfilm-browser_read_page')?.title, 'Browser · Read page');
-      assert.equal(pi.labels.get('openfilm-browser_read_page')?.readOnly, true);
-      assert.equal(pi.labels.get('openfilm-browser_click')?.readOnly, false);
-      const open = pi.tools.find((tool) => tool.name === 'openfilm-browser_open_tab');
-      const result = await open.execute('call-1', { url: 'https://example.com/' });
-      assert.equal(result.isError, false);
-      assert.match(JSON.stringify(result.content), /Opened a tab/);
-      const shot = await pi.tools.find((tool) => tool.name === 'openfilm-browser_screenshot').execute('call-2', {});
-      assert.ok(shot.content.some((c) => c.type === 'image'), JSON.stringify(shot.content).slice(0, 200));
-    } finally { await pi.close(); }
-  } finally { await t.done(); }
 });

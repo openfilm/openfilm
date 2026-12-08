@@ -11,8 +11,8 @@
  * Ready when nothing high is found and nothing required is missing.
  *
  * It only checks, so that an agent that made a skill or a plugin puts right what the Community would ask for before
- * the person shares it. Sharing is the person's, in OpenFilm (Publish on the Community page), where they say the work
- * is theirs to share and, for a new version, what changed; Studio's share window makes this same check (publishCheck).
+ * it is shared. Sharing is in OpenFilm (Publish on the Community page), where it is said that the work is theirs to
+ * share and, for a new version, what changed; Studio's share window makes this same check (publishCheck).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -20,6 +20,7 @@ import { isPlugin, readSkill } from './skills.mjs';
 import { scanFolder } from './community-scan.mjs';
 import { repeatsOfOwn } from './skill-repeats.mjs';
 import { checkPlugin } from './plugin-check.mjs';
+import { skillFileProblems } from './skill-file.mjs';
 import { SHARED_NAME_MAX } from './plugin-rules.mjs';
 
 /** Where the Community's rules for skills are. */
@@ -38,7 +39,7 @@ export function publishCheck(folder) {
   if (!skill.description) missing.push('description');
   if (!skill.shown?.title?.en || !skill.shown?.summary?.en) missing.push('title');
   if (!skill.version) missing.push('version');
-  const findings = [...scanFolder(folder), ...repeatsIn(folder)];
+  const findings = [...scanFolder(folder), ...repeatsIn(folder), ...adviceIn(folder)];
   /* the one standard (src/plugin-check.mjs): what an install would refuse, and what it would leave out, are all to be
      put right before it is shared; and its name one the Community shares */
   const standard = checkPlugin(folder);
@@ -59,16 +60,34 @@ export function publishCheck(folder) {
  * @param {string} folder @returns {import('./community-scan.mjs').Finding[]}
  */
 function repeatsIn(folder) {
-  /** @type {string[]} */
-  let inSkills = [];
-  try { inSkills = readdirSync(join(folder, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `skills/${e.name}/SKILL.md`); } catch { /* a bare skill */ }
-  return ['SKILL.md', ...inSkills].filter((file) => existsSync(join(folder, file))).flatMap((file) => {
+  return skillFilesIn(folder).flatMap((file) => {
     let text;
     try { text = readFileSync(join(folder, file), 'utf8'); } catch { return []; }
     return repeatsOfOwn(text).map(({ skill, runs }) => ({
       severity: /** @type {const} */ ('low'), rule: 'repeats-openfilm-skill', file,
       quote: `says again what OpenFilm's \`${skill}\` skill says (${runs.length} passages, "${runs[0]}…"): require \`${skill}\` in openfilm.json and say only what this adds`,
     }));
+  });
+}
+
+/** The item's SKILL.md files: a skill's, or each of a plugin's `skills/<name>/`. @param {string} folder @returns {string[]} */
+function skillFilesIn(folder) {
+  /** @type {string[]} */
+  let inSkills = [];
+  try { inSkills = readdirSync(join(folder, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `skills/${e.name}/SKILL.md`); } catch { /* a bare skill */ }
+  return ['SKILL.md', ...inSkills].filter((file) => existsSync(join(folder, file)));
+}
+
+/**
+ * Where what a SKILL.md tells an agent makes it chosen less well (src/skill-file.mjs skillFileProblems's advice: a long
+ * description, words in another script than English): a low finding each, said and let be.
+ * @param {string} folder @returns {import('./community-scan.mjs').Finding[]}
+ */
+function adviceIn(folder) {
+  return skillFilesIn(folder).flatMap((file) => {
+    let text;
+    try { text = readFileSync(join(folder, file), 'utf8'); } catch { return []; }
+    return skillFileProblems(text).advice.map(({ rule, line, quote }) => ({ severity: /** @type {const} */ ('low'), rule, file, ...(line ? { line } : {}), quote }));
   });
 }
 
@@ -87,9 +106,12 @@ const SAID = /** @type {Record<'plugin' | 'skill', Record<string, string>>} */ (
 });
 
 /** `openfilm publish --help`, with `openfilm` as it is typed here. @param {string} run */
-export const publishHelp = (run) => `${run} publish [folder]
+export const publishHelp = (run) => `${run} publish [folder] [--build]
 
   folder   a plugin's folder (its plugin.json) or a skill's (its SKILL.md); without, the current folder
+  --build  first build its page module, src/index.tsx into the ui.js its package.json's \`browser\` names, as a plugin
+           from the Community brings it (its tools are its own dev dependencies: vite, tailwindcss,
+           @tailwindcss/vite, lucide-react)
   Reads it as the Community's checks will, running nothing in it: what it is and may reach, what it is missing, what
   the scan finds. Ready when nothing high is found and nothing required is missing. It shares nothing: share it from
   OpenFilm's Community (Publish), where its reviewers read it before it is listed.
@@ -103,19 +125,32 @@ export const publishHelp = (run) => `${run} publish [folder]
 export async function publishCommand(args, run) {
   const wrongly = (/** @type {string} */ problem) => ({ ok: false, usage: true, lines: [`${run} publish: ${problem}. \`${run} publish --help\` says what it takes.`] });
   if (args.includes('--help') || args.includes('-h')) return { ok: true, lines: [publishHelp(run)] };
-  /* it only checks: sharing is the person's, in OpenFilm */
+  /* it only checks: sharing is in OpenFilm */
   if (args.includes('--share')) return wrongly('it only checks; share it from OpenFilm\'s Community (Publish)');
+  const building = args.includes('--build');
+  args = args.filter((a) => a !== '--build');
   const option = args.find((a) => a.startsWith('-'));
   if (option) return wrongly(`${option} is not one of its options`);
   if (args.length > 1) return wrongly(`it reads one folder, and was given ${args.length} (${args.join(', ')})`);
   const folder = resolve(args[0] ?? '.');
+  /** @type {string[]} */
+  const built = [];
+  if (building) {
+    try {
+      const made = await (await import('./page-module.mjs')).buildPageModule(folder);
+      built.push(`Built ${made.file} (${(made.bytes / 1024).toFixed(0)} KB, its classes ${(made.css / 1024).toFixed(1)} KB).`, '');
+    } catch (e) {
+      return { ok: false, lines: [`${run} publish: its page module was not built: ${e instanceof Error ? e.message : String(e)}`] };
+    }
+  }
   const check = publishCheck(folder);
   if (!check) return { ok: false, usage: true, lines: [`${run} publish: ${folder} has no plugin.json or SKILL.md. Name the folder of a plugin or a skill.`] };
   const { findings, missing } = check;
   const high = findings.filter((f) => f.severity === 'high');
   const lines = [
+    ...built,
     `${check.name}: a ${check.kind}${check.version ? `, ${check.version}` : ''}.`,
-    `May reach: ${check.network.length ? check.network.join(', ') : 'no network address'}.${check.scripts ? ` Brings ${check.scripts} script${check.scripts === 1 ? '' : 's'}, run with the agent's access.` : ''}${check.program ? ' Runs a program of its own.' : ''}${check.element ? ' Runs inside the editor (reviewed by a person).' : ''}`,
+    `May reach: ${check.network.length ? check.network.join(', ') : 'no network address'}.${check.scripts ? ` Brings ${check.scripts} script${check.scripts === 1 ? '' : 's'}, run with the agent's access.` : ''}${check.program ? ' Runs code of its own on this computer.' : ''}${check.element ? ' Runs inside the editor (reviewed by a person).' : ''}`,
   ];
   if (missing.length) lines.push('', 'Missing:', ...missing.map((m) => `  - ${SAID[check.manifest][m]}`));
   if (check.problems.length) lines.push('', 'Not as the standard says (openfilm.schema.json; plugins/README.md):', ...check.problems.map((p) => `  - ${p}`));

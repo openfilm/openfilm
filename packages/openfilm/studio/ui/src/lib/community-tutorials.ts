@@ -7,6 +7,8 @@
  */
 import * as React from 'react';
 import { wordIn } from './community-words';
+import { communityLive, onCommunityChange, useCommunityIndexEra } from './community-live';
+import { heardTotals, withExtra } from './community-feed';
 
 /** The boards a post goes in, in the order the Posts page offers them (the Community's COMMUNITY_ARTICLE_TYPES). */
 export const ARTICLE_TYPES = ['showcase', 'tutorial', 'question', 'discussion', 'collab', 'making-of', 'lessons', 'review'] as const;
@@ -56,29 +58,73 @@ export interface TutorialRequest {
   type?: ArticleType; doc?: import('./article-doc').ArticleDoc;
 }
 
+/** Studio said no: its words, and its status (404: the article is not listed, or no longer). */
+export class ArticleReadError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api/${path}`, init);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(String((body as { error?: unknown }).error ?? `Studio answered ${res.status}`));
+  if (!res.ok) throw new ArticleReadError(String((body as { error?: unknown }).error ?? `Studio answered ${res.status}`), res.status);
   return body as T;
 }
 
-/* articles read lately, each kept two minutes from when it was asked for (a failed read is not kept) */
-const kept = new Map<string, { at: number; read: Promise<CommunityTutorialRead> }>();
+/*
+ * Articles read lately, as a social app keeps what was opened: shown at once when one is opened again (kept on this
+ * computer too, the last ARTICLES_KEPT, for the next start) and read again under it when older than half a minute. Its
+ * pictures are at addresses that do not change (the Community's picture host, by their digests), so a kept one still
+ * shows them. One read at a time each; a failed read leaves what was kept, unless the article is gone (404).
+ */
+const ARTICLES_KEY = 'openfilm.community.articles';
+const ARTICLES_KEPT = 24;
+const ARTICLE_FRESH_MS = 30_000;
+/** larger ones are kept for this run only */
+const ARTICLE_KEPT_CHARS = 150_000;
+const keptArticles = new Map<string, { at: number; value: CommunityTutorialRead }>();
+const readingArticles = new Map<string, Promise<CommunityTutorialRead>>();
+try {
+  const kept = JSON.parse(localStorage.getItem(ARTICLES_KEY) ?? '[]') as Array<[string, { at: number; value: CommunityTutorialRead }]>;
+  for (const [key, entry] of Array.isArray(kept) ? kept : []) if (entry?.value && typeof entry.at === 'number') keptArticles.set(key, entry);
+} catch { /* nothing kept: read afresh */ }
+let savingArticles = 0;
+function saveArticles(): void {
+  if (savingArticles || typeof window === 'undefined') return;
+  savingArticles = window.setTimeout(() => {
+    savingArticles = 0;
+    const out = [...keptArticles].filter(([, e]) => JSON.stringify(e.value).length <= ARTICLE_KEPT_CHARS).slice(-ARTICLES_KEPT);
+    try { localStorage.setItem(ARTICLES_KEY, JSON.stringify(out)); } catch { /* full: kept for this run */ }
+  }, 500);
+}
+const articleKey = (owner: string, name: string, lang?: string) => `${owner.toLowerCase()}/${name}?${lang ?? ''}`;
 function readKept(owner: string, name: string, lang?: string): Promise<CommunityTutorialRead> {
-  const key = `${owner}/${name}?${lang ?? ''}`;
-  const had = kept.get(key);
-  if (had && Date.now() - had.at < 120_000) return had.read;
-  const read = call<{ tutorial: CommunityTutorialRead }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`).then((r) => r.tutorial);
-  kept.set(key, { at: Date.now(), read });
-  read.catch(() => { if (kept.get(key)?.read === read) kept.delete(key); });
+  const key = articleKey(owner, name, lang);
+  const had = keptArticles.get(key);
+  if (had && Date.now() - had.at < ARTICLE_FRESH_MS) return Promise.resolve(had.value);
+  const going = readingArticles.get(key);
+  if (going) return going;
+  const read = call<{ tutorial: CommunityTutorialRead }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`).then((r) => {
+    keptArticles.delete(key);
+    keptArticles.set(key, { at: Date.now(), value: r.tutorial });
+    for (const old of keptArticles.keys()) { if (keptArticles.size <= ARTICLES_KEPT * 2) break; keptArticles.delete(old); }
+    saveArticles();
+    return r.tutorial;
+  }, (e: unknown) => {
+    if (e instanceof ArticleReadError && e.status === 404 && keptArticles.delete(key)) saveArticles();
+    throw e;
+  });
+  readingArticles.set(key, read);
+  const done = () => { if (readingArticles.get(key) === read) readingArticles.delete(key); };
+  read.then(done, done);
   return read;
 }
 
 export const tutorialsApi = {
-  list: () => call<{ tutorials: CommunityTutorial[] }>('community/tutorials').then((r) => r.tutorials),
-  /** an article, read once and kept two minutes, so one read ahead (the pointer resting on its card) opens at once */
+  list: () => call<{ tutorials: CommunityTutorial[]; more?: { posts?: number; head?: number } }>('community/tutorials').then((r) => { heardTotals('posts', r.more); return r.tutorials; }),
+  /** an article: as kept when read in the last half minute (one read ahead, the pointer resting on its card), else read now */
   read: (owner: string, name: string, lang?: string) => readKept(owner, name, lang),
+  /** an article as last read here (this run or one before), to show while it is read again; null: never read */
+  kept: (owner: string, name: string, lang?: string): CommunityTutorialRead | null => keptArticles.get(articleKey(owner, name, lang))?.value ?? null,
   /** its cover as Studio keeps it: by its version when known, so it is fetched once and kept for good (else read again now and then) */
   cover: (t: { owner: string; name: string; version?: number | undefined }) => `/api/community/tutorials/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.name)}/cover${t.version ? `?v=${t.version}` : ''}`,
   /** any picture, kept here as a JPEG until the tutorial is shared: → its id, and where to see it */
@@ -116,18 +162,54 @@ export const hasCover = (a: { cover?: boolean }) => a.cover !== false;
 export const hasPicture = (a: { cover?: boolean; coverDrawn?: boolean }) => hasCover(a) && !a.coverDrawn;
 
 /**
- * How a post shows, as Reddit's kinds of post do (a video, an image, a link, a text post):
- * - `film`: it goes with a film of the Community and has a picture: the picture large, a play mark on it;
- * - `image`: a film shown (作品分享) with a picture of its own: the picture large;
- * - `article`: a long one (600 characters or more): a few lines of it, its picture small at the right;
- * - `text`: the rest: its words, no picture.
+ * What a post is, as its reader meets it (River, 2026-12-05: an article, not a long post; no reading time on a card, as X has none):
+ * an `article`, a piece to sit down and read, as long as three minutes of reading (articleMinutes's pace) or
+ * longer, or a `post`, said in a few lines. Its board says what it is about, never what it is.
  */
-export type PostForm = 'film' | 'image' | 'article' | 'text';
-export function postForm(a: CommunityTutorial): PostForm {
-  if (a.film && hasPicture(a)) return 'film';
-  if (a.type === 'showcase' && hasPicture(a)) return 'image';
-  if (a.length >= 600) return 'article';
-  return 'text';
+export type PostKind = 'article' | 'post';
+export const isArticleLength = (length: number, language: string) => length / readingPace(language) >= 3;
+export const postKind = (a: Pick<CommunityTutorial, 'length' | 'language'>): PostKind => (isArticleLength(a.length, a.language) ? 'article' : 'post');
+
+/**
+ * How long a post may be, as X weighs a post's length (River, 2026-12-05: a post has a limit, not as an article, so
+ * no one floods the feed): a character of the Latin, Greek or Cyrillic alphabets (to U+10FF), and a few marks of
+ * punctuation, is one; any other (Chinese, Japanese, Korean, an emoji) two. POST_MOST in all: 500 letters, or 250
+ * characters of Chinese; longer is an article, written in the article editor.
+ */
+export const POST_MOST = 500;
+export function postWeight(text: string): number {
+  let n = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    n += c <= 0x10ff || (c >= 0x2000 && c <= 0x200d) || (c >= 0x2010 && c <= 0x201f) || (c >= 0x2032 && c <= 0x2037) ? 1 : 2;
+  }
+  return n;
+}
+
+/**
+ * A post's Markdown as the feed shows its words in full (Show more): its lines as they were written, its pictures
+ * left out, its links their words, no marks of headings, quotes, lists or emphasis, nothing escaped.
+ */
+export function postPlainWords(body: string): string {
+  return body
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/gm, '')
+    .replace(/(?<!\\)(?:\*\*|__|~~|`)/g, '')
+    .replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * What a post shows with its words, by what it carries and nothing else (never by its board): `film`, the picture of
+ * the film it goes with, a play mark on it; `picture`, a picture of its own; `none`, its words alone (no cover, or one
+ * of OpenFilm's drawn ones).
+ */
+export type PostMedia = 'film' | 'picture' | 'none';
+export function postMedia(a: CommunityTutorial): PostMedia {
+  if (!hasPicture(a)) return 'none';
+  return a.film ? 'film' : 'picture';
 }
 
 /** How posts are put in order: hot (Reddit's: what people liked and said, against how long ago), new, or top over a while. */
@@ -174,9 +256,10 @@ export const articleEntry = (a: { owner: string; name: string }) => `tutorial:${
 export const articleSub = (a: { owner: string; name: string }) => `${a.owner}/${a.name}`;
 
 /** About how many minutes it takes to read so many characters: Chinese, Japanese and Korean slower per character. */
+/** How many characters of a language are read in a minute: fewer of the languages written without spaces. */
+export const readingPace = (language: string) => (/^(zh|ja|ko)/.test(language) ? 450 : 1000);
 export function articleMinutes(length: number, language: string): number {
-  const perMinute = /^(zh|ja|ko)/.test(language) ? 450 : 1000;
-  return Math.max(1, Math.round(length / perMinute));
+  return Math.max(1, Math.round(length / readingPace(language)));
 }
 
 /** An article's address on openfilm.dev (lib/work-links workUrl) read back: its owner and name, else null. */
@@ -190,15 +273,32 @@ export const articleTitle = (a: CommunityTutorial, lang: string) => wordIn(a.wor
 /** Its line about it in this language. */
 export const articleAbout = (a: CommunityTutorial, lang: string) => wordIn(a.words, 'description', lang, a.description);
 
-/* the articles as last read, shared by every page that shows them; read again at most every two minutes */
-let listed: CommunityTutorial[] | null = null;
+/* what was read last, kept on this computer (`key`) for the next start: the list, and the pins that order it with the
+   counts (lib/community-social), so after a restart the first page and Posts are drawn at once as they were left, not
+   drawn empty and again in another order as each read comes back (River, 2026-12-05: "每次你重启dev…里面的内容来回动").
+   Read again at once under them all the same. Nothing kept, or no storage (a test): null */
+function keptRead<T>(key: string): T | null {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null; } catch { return null; }
+}
+/** `value` kept under `key` for the next start; one larger than `most` characters is not (kept for this run only). */
+function keepRead(key: string, value: unknown, most = 600_000): void {
+  try { const said = JSON.stringify(value); if (said.length <= most) localStorage.setItem(key, said); } catch { /* full or none: kept for this run */ }
+}
+const POSTS_KEY = 'openfilm.community.posts';
+const PINS_KEY = 'openfilm.community.pins';
+
+/* the articles as last read, shared by every page that shows them (as kept from the last run, till read); read again as
+   one opens or the window comes back, at most every ARTICLES_FRESH_MS */
+let listed: CommunityTutorial[] | null = (() => { const kept = keptRead<unknown>(POSTS_KEY); return Array.isArray(kept) ? kept as CommunityTutorial[] : null; })();
 let readAt = 0;
 let reading: Promise<void> | null = null;
 let failed = false;
 const hearers = new Set<() => void>();
+/* read again when a page that shows them opens, or the window comes back, once they are older than this */
+const ARTICLES_FRESH_MS = 20_000;
 function readArticles(force = false) {
-  if (reading || (!force && listed && Date.now() - readAt < 120_000)) return;
-  reading = tutorialsApi.list().then((list) => { listed = list; failed = false; }, () => { failed = true; listed ??= null; })
+  if (reading || (!force && listed && Date.now() - readAt < ARTICLES_FRESH_MS)) return;
+  reading = tutorialsApi.list().then((list) => { listed = list; failed = false; keepRead(POSTS_KEY, list); }, () => { failed = true; listed ??= null; })
     .finally(() => { reading = null; readAt = Date.now(); for (const hear of hearers) hear(); });
 }
 
@@ -212,25 +312,41 @@ export function refreshArticles() {
   else readArticles(true);
 }
 
+if (typeof window !== 'undefined') {
+  /* while Studio hears the Community, read again when what it lists changes, not when the window comes back */
+  const again = () => { if (hearers.size && !communityLive() && document.visibilityState === 'visible') readArticles(); };
+  window.addEventListener('focus', again);
+  document.addEventListener('visibilitychange', again);
+  onCommunityChange((c) => {
+    if (c.change !== 'index') return;
+    /* the pins are on the Community's shelves, which may have changed too */
+    pinsRead = null;
+    if (hearers.size) refreshArticles(); else readAt = 0;
+  });
+}
+
 /** The articles the Community lists (null while they are first read), and whether reading them failed. */
 export function useArticles(): { articles: CommunityTutorial[] | null; failed: boolean; retry: () => void } {
   const [, heard] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { hearers.add(heard); readArticles(); return () => { hearers.delete(heard); }; }, []);
-  return { articles: listed, failed: failed && !listed, retry: () => readArticles(true) };
+  /* with those read past what the Community's index carries (lib/community-feed), as they come */
+  useCommunityIndexEra();
+  return { articles: listed && withExtra('posts', listed), failed: failed && !listed, retry: () => readArticles(true) };
 }
 
 /* the posts OpenFilm pinned, as the Community's shelves say them (read with them, kept as they are) */
 let pinsRead: Promise<string[]> | null = null;
-let pinsNow: string[] = [];
-/** The posts pinned (`<owner>/<name>`, in OpenFilm's order): none until they are read. */
+let pinsNow: string[] = (() => { const kept = keptRead<unknown>(PINS_KEY); return Array.isArray(kept) ? kept.filter((p): p is string => typeof p === 'string') : []; })();
+/** The posts pinned (`<owner>/<name>`, in OpenFilm's order): as kept from the last run until they are read (none ever: none). */
 export function usePins(): string[] {
   const [pins, setPins] = React.useState<string[]>(pinsNow);
+  const era = useCommunityIndexEra();
   React.useEffect(() => {
     let live = true;
-    pinsRead ??= import('./project-sources').then(({ sourcesApi }) => sourcesApi.featured()).then((f) => (pinsNow = f.pins ?? []), () => { pinsRead = null; return pinsNow; });
+    pinsRead ??= import('./project-sources').then(({ sourcesApi }) => sourcesApi.featured()).then((f) => { pinsNow = f.pins ?? []; keepRead(PINS_KEY, pinsNow); return pinsNow; }, () => { pinsRead = null; return pinsNow; });
     void pinsRead.then((p) => { if (live) setPins(p); });
     return () => { live = false; };
-  }, []);
+  }, [era]);
   return pins;
 }
 
@@ -297,6 +413,18 @@ export function translatablePieces(markdown: string): Array<{ text: string; tran
 }
 
 /**
+ * The posts the Community's first page shows in its row: those OpenFilm pinned, in its order (as the Posts page's
+ * strip), then the posts with a picture of their own that people took to most (likes and comments, then the newest),
+ * so the row has more than fits across.
+ */
+export function postsForHome(list: readonly CommunityTutorial[], counts: Parameters<typeof postPoints>[1], pins: readonly string[] = [], most = 8): CommunityTutorial[] {
+  const pinned = pins.map((p) => list.find((a) => articleSub(a).toLowerCase() === p.toLowerCase())).filter((a): a is CommunityTutorial => Boolean(a));
+  const rest = list.filter((a) => !pinned.includes(a) && hasPicture(a))
+    .sort((a, b) => postPoints(b, counts) - postPoints(a, counts) || (b.at ?? '').localeCompare(a.at ?? ''));
+  return [...new Set([...pinned, ...rest])].slice(0, most);
+}
+
+/**
  * The posts put forward as featured (the Posts page's Community highlights, the Community's first page): those OpenFilm
  * pinned, in its order; with none, the posts with a picture of their own that people took to most (likes and comments,
  * then the newest). Never empty while there is a post with a picture.
@@ -304,6 +432,26 @@ export function translatablePieces(markdown: string): Array<{ text: string; tran
 export function postsFeatured(list: readonly CommunityTutorial[], counts: Parameters<typeof postPoints>[1], pins: readonly string[] = [], most = 6): CommunityTutorial[] {
   const pinned = pins.map((p) => list.find((a) => articleSub(a).toLowerCase() === p.toLowerCase())).filter((a): a is CommunityTutorial => Boolean(a));
   if (pinned.length) return pinned.slice(0, most);
-  return list.filter((a) => hasPicture(a) && postForm(a) !== 'text')
+  return list.filter((a) => hasPicture(a))
     .sort((a, b) => postPoints(b, counts) - postPoints(a, counts) || (b.at ?? '').localeCompare(a.at ?? '')).slice(0, Math.min(most, 4));
+}
+
+/** The Posts' picks page, as the Posts line's sub-level (a post's is `<owner>/<name>`). */
+export const PICKS_SUB = 'picks';
+/** How many likes and comments together an article needs to be picked by itself. */
+export const PICK_POINTS = 5;
+/** How many of OpenFilm's pins are picks (the first, in its order). */
+const PICK_PINS = 6;
+
+/**
+ * The Posts' picks (精选), which the feed never orders by time, so new posts do not wash them away: those OpenFilm
+ * pinned, in its order (six at most), then the articles (lib postKind) people took to, likes
+ * and comments together PICK_POINTS or more, most first. The Posts' side shows the first three (必读), their own page
+ * all of them, and a pick carries its mark in the feed and on its page.
+ */
+export function postsPicked(list: readonly CommunityTutorial[], counts: Counts, pins: readonly string[] = []): CommunityTutorial[] {
+  const pinned = pins.map((p) => list.find((a) => articleSub(a).toLowerCase() === p.toLowerCase())).filter((a): a is CommunityTutorial => Boolean(a)).slice(0, PICK_PINS);
+  const taken = list.filter((a) => !pinned.includes(a) && postKind(a) === 'article' && postPoints(a, counts) >= PICK_POINTS)
+    .sort((a, b) => postPoints(b, counts) - postPoints(a, counts) || atOf(b) - atOf(a));
+  return [...new Set([...pinned, ...taken])];
 }

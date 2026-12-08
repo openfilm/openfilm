@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "atlassian",
+  "description": "Jira and Confluence: the agent reads pages and issues for scripts and briefs, and updates them as videos are made.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/atlassian",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 35,
+      "icon": "plug",
+      "title": {
+        "en": "Atlassian",
+        "zh-CN": "Atlassian",
+        "ja": "Atlassian",
+        "ko": "Atlassian",
+        "es": "Atlassian"
+      },
+      "summary": {
+        "en": "Jira and Confluence: the agent reads pages and issues for scripts and briefs, and updates them as videos are made.",
+        "zh-CN": "用 Jira 和 Confluence：智能体读页面和工单里的脚本、需求，片子做好再更新回去。",
+        "ja": "Jira と Confluence：ページや課題から台本と要件を読み、映像ができたら更新します。",
+        "ko": "Jira와 Confluence: 페이지와 이슈에서 대본과 요청을 읽고, 영상을 만들면 업데이트합니다.",
+        "es": "Jira y Confluence: el agente lee páginas e incidencias con guiones y encargos, y las actualiza al hacer los vídeos."
+      },
+      "details": {
+        "en": "When to use it: your briefs, scripts or video requests are in Confluence pages or Jira issues.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a training video from the Confluence page \"Onboarding: week one\"\". The agent asks you before it changes anything in Atlassian.",
+        "zh-CN": "什么时候用：需求、脚本或视频请求写在 Confluence 页面或 Jira 工单里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Confluence 页面「入职：第一周」做一条培训视频」。智能体改动 Atlassian 里的东西前会先问你。",
+        "ja": "使うとき：要件・台本・映像の依頼が Confluence のページや Jira の課題にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Confluence のページ「入社 1 週目」から研修映像を作って」。Atlassian の中を変える前には確認されます。",
+        "ko": "언제: 요청, 대본, 영상 의뢰가 Confluence 페이지나 Jira 이슈에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Confluence 페이지 「온보딩: 첫 주」로 교육 영상을 만들어 줘\". Atlassian의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus encargos, guiones o peticiones de vídeo están en páginas de Confluence o incidencias de Jira.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de formación con la página de Confluence «Incorporación: primera semana»». El agente te pregunta antes de cambiar algo en Atlassian."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按 Confluence 页面「入职：第一周」做一条培训视频",
+            "does": "读这个页面，拆成场景配旁白和字幕，做出初剪。"
+          },
+          {
+            "say": "在 Jira 工单 MKT-42 下评论视频可以审了",
+            "does": "在工单下加这条评论，也能把它挪到审核。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a training video from the Confluence page \"Onboarding: week one\"",
+            "does": "Reads the page, breaks it into scenes with voice-over and captions and makes a first cut."
+          },
+          {
+            "say": "Comment on Jira issue MKT-42 that the video is ready for review",
+            "does": "Adds that comment to the issue and can move it to review."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Confluence のページ「入社 1 週目」から研修映像を作って",
+            "does": "ページを読み、ナレーションと字幕付きのシーンに分けて初稿を作ります。"
+          },
+          {
+            "say": "Jira の課題 MKT-42 に、映像がレビューできるとコメントして",
+            "does": "そのコメントを課題に追加し、レビューへ移すこともできます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Confluence 페이지 「온보딩: 첫 주」로 교육 영상을 만들어 줘",
+            "does": "페이지를 읽고 내레이션과 자막이 있는 장면으로 나눠 초안을 만듭니다."
+          },
+          {
+            "say": "Jira 이슈 MKT-42에 영상 검토 준비가 됐다고 댓글 달아 줘",
+            "does": "이슈에 그 댓글을 달고 검토 단계로 옮길 수도 있습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un vídeo de formación con la página de Confluence «Incorporación: primera semana»",
+            "does": "Lee la página, la divide en escenas con voz y subtítulos y hace un primer montaje."
+          },
+          {
+            "say": "Comenta en la incidencia MKT-42 de Jira que el vídeo está listo para revisar",
+            "does": "Añade ese comentario y puede pasarla a revisión."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "页面变成片",
+              "text": "从 Confluence 页面读脚本和需求。"
+            },
+            {
+              "icon": "list",
+              "title": "视频请求",
+              "text": "读、改 Jira 里视频相关的工单。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "在团队干活的地方留言。"
+            },
+            {
+              "icon": "search",
+              "title": "找东西",
+              "text": "搜空间、页面和工单。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Pages into films",
+              "text": "Reads Confluence pages for scripts and briefs."
+            },
+            {
+              "icon": "list",
+              "title": "Requests",
+              "text": "Reads and updates Jira issues for video work."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Leaves comments where the team works."
+            },
+            {
+              "icon": "search",
+              "title": "Find it",
+              "text": "Searches spaces, pages and issues."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "ページを映像に",
+              "text": "Confluence のページから台本と要件を。"
+            },
+            {
+              "icon": "list",
+              "title": "依頼",
+              "text": "映像の Jira 課題を読み、更新します。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "チームの作業場所にコメント。"
+            },
+            {
+              "icon": "search",
+              "title": "探す",
+              "text": "スペース・ページ・課題を検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "페이지를 영상으로",
+              "text": "Confluence 페이지에서 대본과 요청을 읽습니다."
+            },
+            {
+              "icon": "list",
+              "title": "의뢰",
+              "text": "영상 관련 Jira 이슈를 읽고 업데이트합니다."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "팀이 일하는 곳에 댓글을 남깁니다."
+            },
+            {
+              "icon": "search",
+              "title": "찾기",
+              "text": "스페이스·페이지·이슈를 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Páginas a películas",
+              "text": "Lee guiones y encargos en Confluence."
+            },
+            {
+              "icon": "list",
+              "title": "Peticiones",
+              "text": "Lee y actualiza incidencias de Jira del trabajo de vídeo."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Comenta donde trabaja el equipo."
+            },
+            {
+              "icon": "search",
+              "title": "Encuéntralo",
+              "text": "Busca espacios, páginas e incidencias."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's Jira issues and Confluence pages (Atlassian's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who work in Jira and Confluence",
+        "zh-CN": "用 Jira 和 Confluence 的团队",
+        "ja": "Jira と Confluence で働くチーム",
+        "ko": "Jira와 Confluence를 쓰는 팀",
+        "es": "Equipos que trabajan en Jira y Confluence"
+      },
+      "on": false
+    }
+  }
+}

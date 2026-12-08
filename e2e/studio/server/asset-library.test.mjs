@@ -58,7 +58,8 @@ test('an existing custom projects folder can bring along the old asset library w
     const target = join(projects, 'Saved');
     await mkdir(process.env.OPENFILM_SHARED_HOME);
     await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ projectsFolder: projects }));
-    assert.deepEqual((await call('locations')).saved, { path: saved, target, followsProjects: true });
+    const where = (await call('locations')).saved;
+    assert.deepEqual({ path: where.path, target: where.target, followsProjects: where.followsProjects, chosen: where.chosen }, { path: saved, target, followsProjects: true, chosen: false });
     const { project } = await call('projects', 'POST', { name: 'Existing' });
     const { taken } = await call(`projects/${project.id}/library/add`, 'POST', { path: 'saved/logo.svg', mode: 'link' });
     const { project: offline } = await call('open', 'POST', { path: join(scratch, 'Linked project'), fallback: 0 });
@@ -157,7 +158,7 @@ test('Saved stays beside a projects folder named Projects when the projects loca
     const prefsFile = join(process.env.OPENFILM_SHARED_HOME, 'prefs.json');
     await writeFile(prefsFile, JSON.stringify({ ...JSON.parse(await readFile(prefsFile, 'utf8')), savedFolder: inside }));
     const before = (await call('locations')).saved;
-    assert.deepEqual(before, { path: inside, target: beside, followsProjects: true }, 'Settings offers to move it beside');
+    assert.deepEqual({ path: before.path, target: before.target, followsProjects: before.followsProjects }, { path: inside, target: beside, followsProjects: true }, 'Settings offers to move it beside');
     const back = await call('locations/saved', 'PUT');
     assert.equal(back.locations.saved.path, beside);
     assert.deepEqual(back.savedMove, { from: inside, recycled: true });
@@ -468,3 +469,32 @@ test('a sound in Saved that no browser plays as it is (Apple Lossless, as Voice 
     }
     assert.equal((await readdir(join(saved, '.openfilm', 'cache', 'playable'))).filter((f) => f.endsWith('.wav')).length, 1);
   }));
+
+test('the asset library can have a place of its own, which a new projects folder leaves alone, and go back beside the projects', async () =>
+  fixture(async ({ call, scratch, saved }) => {
+    const own = join(scratch, 'Media drive');
+    const moved = await call('locations/saved', 'PUT', { path: own });
+    const there = join(own, 'Saved');
+    assert.equal(moved.locations.saved.path, there);
+    assert.equal(moved.locations.saved.chosen, true);
+    assert.equal(moved.locations.saved.followsProjects, false);
+    assert.equal(await readFile(join(there, 'logo.svg'), 'utf8').then((svg) => svg.includes('teal')), true);
+    await assert.rejects(lstat(saved), { code: 'ENOENT' });
+
+    /* a new projects folder: the library stays where it was put */
+    const projects = join(scratch, 'Other drive');
+    const after = await call('locations/projects', 'PUT', { path: projects, move: false });
+    assert.equal(after.locations.saved.path, there);
+    assert.equal(after.savedMove, null);
+
+    /* a folder inside a project is refused */
+    const { project } = await call('projects', 'POST', { name: 'Film' });
+    await call('locations/saved', 'PUT', { path: join(project.path, 'assets') }, 400);
+
+    /* back beside the projects */
+    const back = await call('locations/saved', 'PUT', { path: null });
+    assert.equal(back.locations.saved.path, join(projects, 'Saved'));
+    assert.equal(back.locations.saved.chosen, false);
+    assert.equal(back.locations.saved.followsProjects, true);
+    assert.equal(await readFile(join(projects, 'Saved', 'logo.svg'), 'utf8').then((svg) => svg.includes('teal')), true);
+  }, { followProjects: true }));

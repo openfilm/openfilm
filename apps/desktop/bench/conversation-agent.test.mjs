@@ -5,12 +5,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
 import { loadChat, saveSessions } from '../src/chat-store.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 buildShell();
-const dir = join(DESKTOP, '.dev', `conversation-agent-${Date.now()}`);
+const dir = benchDir('conversation-agent');
 prepare(dir);
 const film = join(dir, 'projects', 'conversation');
 mkdirSync(film);
@@ -136,7 +136,8 @@ try {
   const model = page.getByRole('button', { name: /^Model X/ });
   await model.waitFor();
   const composer = page.locator('[data-prompt-shell]');
-  assert.equal(await composer.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(48, 48, 48)');
+  // --chat-composer-bg in the dark theme (shell/shell.css: #2b2b2b since 2026-11-29)
+  assert.equal(await composer.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(43, 43, 43)');
   const editorBounds = await composer.locator('[data-prompt-editor]').boundingBox();
   const modelBounds = await model.boundingBox();
   const actionBounds = await composer.locator('[data-composer-action]').boundingBox();
@@ -202,15 +203,34 @@ try {
   await waitForSent(2);
   await stop.waitFor();
   assert.equal(await savedTitle.locator('svg').count(), 0, 'the running conversation keeps a plain title');
+  /* a message written while the conversation's turn runs waits for it and stops nothing (lib/queued-messages; a
+     person, 2026-12-05: "执行B的时候A就停止了") */
   await editor.fill('Send while another reply is running.');
   assert.equal(await composerAction.count(), 1);
   assert.equal(await stop.count(), 0);
-  assert.equal(await sendButton.isEnabled(), true);
-  await app.evaluate(() => { globalThis.holdConversationStop = true; });
-  await sendButton.click();
-  await page.getByText('Send while another reply is running.', { exact: true }).waitFor();
-  assert.equal(await page.locator('[data-chat-queue]').count(), 0);
+  const queueButton = page.getByRole('button', { name: 'Send after this task', exact: true });
+  assert.equal(await queueButton.isEnabled(), true);
+  const stopsBefore = await app.evaluate(() => globalThis.conversationAgentStops);
+  await queueButton.click();
+  const queue = page.locator('[data-chat-queue]');
+  await queue.getByText('Send while another reply is running.', { exact: true }).waitFor();
   assert.equal((await sent()).length, 2);
+  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore, 'the running turn goes on');
+  await stop.waitFor();
+  /* a second waits behind it, and is taken back into the composer to change */
+  await send('Take this one back.');
+  const second = queue.locator(':scope > *').nth(1);
+  await second.getByText('Take this one back.', { exact: true }).waitFor();
+  await second.getByRole('button', { name: 'Edit', exact: true }).click();
+  await editor.getByText('Take this one back.').waitFor();
+  assert.equal(await queue.locator(':scope > *').count(), 1);
+  await editor.fill('');
+  /* Stop and send: the running turn stops for it */
+  await app.evaluate(() => { globalThis.holdConversationStop = true; });
+  await queue.getByRole('button', { name: 'Stop and send', exact: true }).click();
+  await queue.waitFor({ state: 'detached' });
+  assert.equal((await sent()).length, 2);
+  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore + 1);
   await app.evaluate(() => {
     globalThis.holdConversationStop = false;
     globalThis.finishConversationAgent({ ok: true, stopReason: 'cancelled' });
@@ -239,27 +259,19 @@ try {
 
   const title = page.locator('[data-conversation-title] button');
   const sidebar = page.locator('[data-project-sidebar]');
-  const history = page.getByRole('dialog', { name: 'Chat history' });
-  const openMenu = async () => {
-    await page.locator('[data-project-sidebar-trigger]').press('ArrowDown');
-    const current = sidebar.locator('[data-project-tab]').filter({ has: page.locator('[data-navigation-project][aria-current="page"]') });
-    await current.hover();
-    await sidebar.locator('[data-navigation-manage-chats]').click();
-    await history.waitFor();
-    assert.equal(await history.getByRole('button', { name: 'New parallel chat', exact: true }).count(), 0);
-    assert.equal(await history.locator('[aria-label="Working"]').count(), 0, 'history shows no running indicator');
-  };
-  const newChat = async () => {
-    await openMenu();
-    await history.getByRole('button', { name: 'New chat', exact: true }).click();
-  };
+  /* a new conversation from the chat header's button; the others from the sidebar's tree (DesktopNavigation), where
+     the project's line unfolds its conversations */
+  const newChat = async () => { await page.locator('[data-conversation-new]:visible').first().click(); };
   const selectChat = async (name) => {
-    await openMenu();
-    await history.getByRole('button', { name, exact: true }).click();
+    if (!(await sidebar.count())) await page.locator('[data-project-sidebar-trigger]').press('ArrowDown');
+    await sidebar.waitFor();
+    const folded = sidebar.locator('[data-navigation-project][aria-expanded="false"]');
+    if (await folded.count()) await folded.first().click();
+    await sidebar.locator('[data-navigation-session]').filter({ has: page.getByText(name, { exact: true }) }).click();
   };
   const mode = (workbench) => page.waitForFunction((id) => window.openfilmDesktop.workbench()?.current === id, workbench);
-  await page.locator('[data-titlebar] [data-workbench-tab="edit"][aria-selected="true"]').waitFor();
-  await mode('edit');
+  await page.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
+  await mode('cut');
   await send('Hold this task before switching conversations.');
   await waitForSent(8);
   await editor.fill('Draft belongs to the first conversation.');
@@ -271,35 +283,27 @@ try {
   const blankId = await title.evaluate((button) => button.closest('[data-conversation-title]').dataset.conversationTitle);
   await editor.fill('Keep this draft here.');
   await newChat();
-  await history.getByRole('status').getByText('Already a new chat').waitFor();
-  assert.equal(await title.evaluate((button) => button.closest('[data-conversation-title]').dataset.conversationTitle), blankId);
+  assert.equal(await title.evaluate((button) => button.closest('[data-conversation-title]').dataset.conversationTitle), blankId, 'a new chat from a blank one stays in it');
   assert.equal(await editor.innerText(), 'Keep this draft here.');
-  assert.equal(await editor.evaluate((node) => node === document.activeElement), true);
-  await page.keyboard.press('Escape');
-  await history.waitFor({ state: 'hidden' });
   assert.equal((await sent()).length, 8, 'browsing or creating a blank conversation does not interrupt a request');
-  await mode('edit');
+  await mode('cut');
   await page.locator('[data-titlebar] [data-add-workbench]').click();
   await page.locator('[data-new-workbench-page] [data-mode-option="canvas"]').click();
   await mode('canvas');
   const canvas = page.locator('[data-workspace-kept="canvas"]');
   await canvas.waitFor();
   await canvas.evaluate((node) => { window.fixtureCanvas = node; });
-  const beforeSwitch = await app.evaluate(() => {
-    globalThis.holdConversationStop = true;
-    return globalThis.conversationAgentStops;
-  });
+  /* a message in another conversation leaves the running one working: both go on at once (App.tsx openTurn stops
+     only the same conversation's turn, since 2026-12-04) */
+  const beforeSwitch = await app.evaluate(() => globalThis.conversationAgentStops);
   await send('Start work in this conversation.');
   await page.getByText('Start work in this conversation.', { exact: true }).and(page.locator('p')).waitFor();
-  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), beforeSwitch + 1);
-  assert.equal((await sent()).length, 8, 'the next conversation waits for the old request to stop');
-  await app.evaluate(() => {
-    globalThis.holdConversationStop = false;
-    globalThis.finishConversationAgent({ ok: true, stopReason: 'cancelled' });
-  });
   await waitForSent(9);
+  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), beforeSwitch, 'the first conversation\'s request is not stopped');
+  // the fixture's held reply is still the first conversation's ("Start work…" ends at once): it finishes now
+  await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));
   await selectChat('Saved chat');
-  await mode('edit');
+  await mode('cut');
   assert.equal(await editor.innerText(), 'Draft belongs to the first conversation.');
   assert.equal(await title.count(), 1);
   await selectChat('Start work in this conversation.');

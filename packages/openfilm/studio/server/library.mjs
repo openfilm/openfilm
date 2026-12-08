@@ -327,15 +327,23 @@ export const libraryVoices = () => read('voices.json', { version: 1, providers: 
 
 /**
  * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
- * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm get tts --voice` takes it.
- * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: () => Record<string, unknown>[] }[]} services
+ * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it.
+ * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
  */
 export function withPairs(voices, services) {
-  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices?.() ?? [])] };
+  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices ?? [])] };
 }
 
 /**
- * Only an indexed public recording on its service's own CDN (the service says the address, contract.mjs `sampleUrl`),
+ * An official recording's address as it is, or null: a file right in one of the folders its service says its
+ * recordings are in (contract.mjs `samples`), named as such files are.
+ * @param {{ samples?: readonly string[] } | undefined} service @param {string} source
+ */
+export const officialSampleAt = (service, source) =>
+  (service?.samples ?? []).some((folder) => source.startsWith(folder) && /^[\w-]+\.(?:mp3|wav)$/.test(source.slice(folder.length))) ? source : null;
+
+/**
+ * Only an indexed public recording on its service's own CDN (the service says where they are, contract.mjs `samples`),
  * never an arbitrary URL supplied by the page.
  */
 async function officialVoiceSample(/** @type {string} */ rel) {
@@ -346,7 +354,7 @@ async function officialVoiceSample(/** @type {string} */ rel) {
   /* the registry, when asked (it reaches this module back through the local models: not one of its imports) */
   const { listProviders, servicesReady } = await import('./providers/index.mjs');
   await servicesReady();
-  return listProviders().find((p) => p.id === at)?.sampleUrl?.(voice.sampleSource) ?? null;
+  return officialSampleAt(listProviders().find((p) => p.id === at), voice.sampleSource);
 }
 
 /** A voice's id among the starred things: `voice:<service>/<its id there>`. */

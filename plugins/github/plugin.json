@@ -1,0 +1,239 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "github",
+  "description": "Work with GitHub: the agent reads your repositories, opens and answers issues, and reviews pull requests.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/github",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 49,
+      "icon": "plug",
+      "title": {
+        "en": "GitHub",
+        "zh-CN": "GitHub",
+        "ja": "GitHub",
+        "ko": "GitHub",
+        "es": "GitHub"
+      },
+      "summary": {
+        "en": "Work with GitHub: the agent reads your repositories, opens and answers issues, and reviews pull requests.",
+        "zh-CN": "在 GitHub 上协作：智能体读你的仓库，开和回复议题，审拉取请求。",
+        "ja": "GitHub で作業：リポジトリを読み、Issue を立てて返信し、プルリクエストをレビューします。",
+        "ko": "GitHub에서 작업: 저장소를 읽고, 이슈를 열고 답하며, 풀 리퀘스트를 리뷰합니다.",
+        "es": "Trabaja con GitHub: el agente lee tus repositorios, abre y responde issues y revisa pull requests."
+      },
+      "details": {
+        "en": "When to use it: your films, plugins or sites live in GitHub repositories.\nHow: Connect and paste a personal access token from GitHub once, then just ask in the chat, for example \"Open an issue in my film site repo: the trailer link is broken\". The agent asks you before it changes anything in GitHub.",
+        "zh-CN": "什么时候用：你的片子、插件或网站放在 GitHub 仓库里。\n怎么用：点「连接」，粘贴一次 GitHub 的个人访问令牌，之后在对话里直接说，比如「在我影片网站的仓库里开个议题：预告片链接坏了」。智能体改动 GitHub 里的东西前会先问你。",
+        "ja": "使うとき：映像やプラグイン、サイトを GitHub のリポジトリで管理しているとき。\n使い方：「接続」で GitHub の個人用アクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「映像サイトのリポジトリに Issue を立てて：予告編のリンクが切れてる」。GitHub の中を変える前には確認されます。",
+        "ko": "언제: 영상, 플러그인, 사이트를 GitHub 저장소에 둘 때.\n사용법: 「연결」을 눌러 GitHub 개인 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"내 영상 사이트 저장소에 이슈를 열어 줘: 예고편 링크가 깨졌어\". GitHub의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus películas, plugins o sitios viven en repositorios de GitHub.\nCómo: conecta y pega un token de acceso personal de GitHub una vez; luego pídelo en el chat, por ejemplo «Abre un issue en el repo de mi web: el enlace del tráiler está roto». El agente te pregunta antes de cambiar algo en GitHub."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在我影片网站的仓库里开个议题：预告片链接坏了",
+            "does": "写好议题，说清哪里坏了、在哪，把链接给你。"
+          },
+          {
+            "say": "我的插件仓库这周改了什么？",
+            "does": "读这一周的提交和拉取请求，给你总结。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Open an issue in my film site repo: the trailer link is broken",
+            "does": "Writes the issue with what is wrong and where, and gives you its link."
+          },
+          {
+            "say": "What changed in my plugin repo this week?",
+            "does": "Reads the week's commits and pull requests and sums them up."
+          }
+        ],
+        "ja": [
+          {
+            "say": "映像サイトのリポジトリに Issue を立てて：予告編のリンクが切れてる",
+            "does": "どこが何で壊れているかを書いた Issue を立て、リンクを伝えます。"
+          },
+          {
+            "say": "プラグインのリポジトリで今週何が変わった？",
+            "does": "今週のコミットとプルリクエストを読んでまとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 영상 사이트 저장소에 이슈를 열어 줘: 예고편 링크가 깨졌어",
+            "does": "무엇이 어디서 깨졌는지 적은 이슈를 열고 링크를 알려 줍니다."
+          },
+          {
+            "say": "이번 주 내 플러그인 저장소에서 뭐가 바뀌었어?",
+            "does": "이번 주 커밋과 풀 리퀘스트를 읽고 요약합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Abre un issue en el repo de mi web: el enlace del tráiler está roto",
+            "does": "Escribe el issue con qué falla y dónde, y te da su enlace."
+          },
+          {
+            "say": "¿Qué cambió esta semana en el repo de mi plugin?",
+            "does": "Lee los commits y pull requests de la semana y los resume."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "folder",
+              "title": "仓库",
+              "text": "读你仓库里的文件和历史。"
+            },
+            {
+              "icon": "message",
+              "title": "议题",
+              "text": "开、回复和关闭议题。"
+            },
+            {
+              "icon": "workflow",
+              "title": "拉取请求",
+              "text": "审阅和发起拉取请求。"
+            },
+            {
+              "icon": "search",
+              "title": "搜索",
+              "text": "在 GitHub 上找代码和议题。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "folder",
+              "title": "Repositories",
+              "text": "Reads files and history in your repositories."
+            },
+            {
+              "icon": "message",
+              "title": "Issues",
+              "text": "Opens, answers and closes issues."
+            },
+            {
+              "icon": "workflow",
+              "title": "Pull requests",
+              "text": "Reviews and opens pull requests."
+            },
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "Finds code and issues across GitHub."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "folder",
+              "title": "リポジトリ",
+              "text": "ファイルと履歴を読みます。"
+            },
+            {
+              "icon": "message",
+              "title": "Issue",
+              "text": "立てる・返信する・閉じる。"
+            },
+            {
+              "icon": "workflow",
+              "title": "プルリクエスト",
+              "text": "レビューと作成。"
+            },
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "GitHub 全体でコードと Issue を探します。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "folder",
+              "title": "저장소",
+              "text": "저장소의 파일과 기록을 읽습니다."
+            },
+            {
+              "icon": "message",
+              "title": "이슈",
+              "text": "이슈를 열고, 답하고, 닫습니다."
+            },
+            {
+              "icon": "workflow",
+              "title": "풀 리퀘스트",
+              "text": "리뷰하고 새로 엽니다."
+            },
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "GitHub 전체에서 코드와 이슈를 찾습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "folder",
+              "title": "Repositorios",
+              "text": "Lee archivos e historial de tus repositorios."
+            },
+            {
+              "icon": "message",
+              "title": "Issues",
+              "text": "Abre, responde y cierra issues."
+            },
+            {
+              "icon": "workflow",
+              "title": "Pull requests",
+              "text": "Revisa y abre pull requests."
+            },
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Encuentra código e issues en GitHub."
+            }
+          ]
+        }
+      },
+      "about": "reads and changes the person's GitHub repositories, issues and pull requests (GitHub's own MCP server, with their personal access token)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who keep their work on GitHub",
+        "zh-CN": "把作品放在 GitHub 上的人",
+        "ja": "作品を GitHub で管理する人",
+        "ko": "작업물을 GitHub에 두는 사람",
+        "es": "Quien guarda su trabajo en GitHub"
+      },
+      "userConfig": {
+        "token": {
+          "title": {
+            "en": "Personal access token",
+            "zh-CN": "个人访问令牌",
+            "ja": "個人用アクセストークン",
+            "ko": "개인 액세스 토큰",
+            "es": "Token de acceso personal"
+          },
+          "description": {
+            "en": "A fine-grained token from your GitHub settings: choose the repositories the agent may use and what it may do there.",
+            "zh-CN": "在 GitHub 设置里生成的细粒度令牌：选好智能体能用哪些仓库、在里面能做什么。",
+            "ja": "GitHub の設定で作る細かい権限のトークン：使えるリポジトリと、そこでできることを選びます。",
+            "ko": "GitHub 설정에서 만드는 세분화된 토큰: 에이전트가 쓸 저장소와 그 안에서 할 수 있는 일을 고릅니다.",
+            "es": "Un token detallado de tu configuración de GitHub: elige los repositorios que puede usar el agente y lo que puede hacer en ellos."
+          },
+          "url": "https://github.com/settings/personal-access-tokens/new",
+          "sensitive": true,
+          "required": true
+        }
+      },
+      "on": false
+    }
+  }
+}

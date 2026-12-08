@@ -25,8 +25,8 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     for (const [locale, words] of /** @type {const} */ ([
-      ['en-US', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Too small for this length' }],
-      ['zh-CN', { dialog: '导出', bitrate: '码率', size: '文件大小', high: '高', small: '这么长的片子装不下' }],
+      ['en-US', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Too small for this length', advanced: 'Advanced', codec: 'Codec' }],
+      ['zh-CN', { dialog: '导出', bitrate: '码率', size: '文件大小', high: '高', small: '这么长的片子装不下', advanced: '高级设置', codec: '编码' }],
     ])) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale, reducedMotion: 'reduce' });
       page.setDefaultTimeout(8000);
@@ -51,7 +51,12 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.equal(job.quality, 'high');
       assert.equal(Object.hasOwn(job, 'bitrate'), false);
 
+      /* a bitrate or a size is under Advanced, closed to begin with and kept open once opened */
       await open();
+      const advanced = dialog.getByRole('button', { name: new RegExp(`^${words.advanced}`) });
+      assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
+      assert.equal(await dialog.getByRole('button', { name: words.bitrate, exact: true }).count(), 0);
+      await advanced.click();
       await dialog.getByRole('button', { name: words.bitrate, exact: true }).click();
       const rate = dialog.getByRole('textbox', { name: `${words.bitrate} (Mb/s)` });
       await rate.fill('2.5');
@@ -59,7 +64,10 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.deepEqual([job.bitrate, job.quality, job.maxrate], [2_500_000, undefined, undefined]);
 
       await open();
+      assert.equal(await advanced.getAttribute('aria-expanded'), 'true', 'Advanced stays open');
       assert.equal(await dialog.getByRole('button', { name: words.bitrate, exact: true }).getAttribute('aria-pressed'), 'true', 'kept for the next export');
+      /* the quality in view says what decides it now */
+      assert.equal(await dialog.getByRole('button', { name: words.high, exact: true }).getAttribute('aria-pressed'), 'false');
       await dialog.getByRole('button', { name: words.size, exact: true }).click();
       const size = dialog.getByRole('textbox', { name: `${words.size} (MB)` });
       await size.fill('20');
@@ -78,7 +86,8 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       await size.fill('20');
 
       /* ProRes has no quality, nor a target */
-      await dialog.getByRole('button', { name: /ProRes 422/ }).first().click();
+      await dialog.getByRole('button', { name: words.codec, exact: true }).click();
+      await page.getByRole('option', { name: /ProRes 422/ }).click();
       assert.equal(await dialog.getByRole('button', { name: words.size, exact: true }).count(), 0);
       job = await send();
       assert.equal(job.codec, 'prores422hq');

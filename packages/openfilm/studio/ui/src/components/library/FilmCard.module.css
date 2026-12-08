@@ -1,13 +1,13 @@
 /* A film as every place lists one (library/FilmCard): its picture with its length, its name, whose, its sort, its
-   likes; its row beside a film's page; the Films place's first, large. In the window's shades; the pictures carry the
-   colour. */
+   likes (as it was before 2026-12-06, River: "恢复之前的"); its row beside a film's page, as YouTube's. In the
+   window's shades; the pictures carry the colour. */
 
 .card { display: flex; flex-direction: column; min-width: 0; text-align: left; outline: none; }
 .cover { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); isolation: isolate; }
 .cover img, .cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cover img { transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
 .card:hover .cover:not([data-previewing]) img, .row:hover .cover:not([data-previewing]) img { transform: scale(1.04); }
-.card:focus-visible .cover, .row:focus-visible .cover, .featureCover:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card:focus-visible .cover, .row:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
 .placeholder { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(135deg, var(--bg-field), var(--bg-pressed, var(--bg-hover))); color: var(--text-faint); }
 .length { position: absolute; z-index: 2; right: 8px; bottom: 8px; height: 19px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .66); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; }
 .spoken { position: absolute; z-index: 2; left: 8px; bottom: 8px; height: 19px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .66); color: #fff; font-size: 11px; font-weight: 700; line-height: 19px; letter-spacing: .02em; }
@@ -27,38 +27,14 @@
 .likes { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .likes[data-on] { color: #ff5c76; }
 
-/* ---- beside a film's page: a small picture, its words at its right */
-.row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 10px; align-items: start; width: 100%; padding: 4px; margin: -4px; border-radius: 12px; text-align: left; outline: none; transition: background .15s ease; }
+/* ---- beside a film's page, as YouTube's: a picture of 168, its words at its right */
+.row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px; align-items: start; width: 100%; padding: 4px; margin: -4px; border-radius: 12px; text-align: left; outline: none; transition: background .15s ease; }
 .row:hover { background: var(--bg-hover); }
-.row .length { right: 5px; bottom: 5px; height: 17px; padding: 0 5px; font-size: 11px; line-height: 17px; }
-.rowWords { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-top: 1px; }
-.rowTitle { color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.rowBy { display: flex; min-width: 0; font-size: 12.5px; }
-.rowBy .by { color: var(--text-faint); }
-.rowMeta { display: flex; align-items: center; gap: 8px; color: var(--text-faint); font-size: 12.5px; }
-.rowMeta .likes { margin-left: 0; }
+.row .length { right: 4px; bottom: 4px; height: 17px; padding: 0 4px; border-radius: 4px; font-size: 11.5px; line-height: 17px; }
+.rowWords { display: flex; flex-direction: column; min-width: 0; padding-right: 4px; }
+.rowTitle { margin-bottom: 4px; color: var(--text); font-size: 14px; font-weight: 600; line-height: 20px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.rowBy, .rowMeta { overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- the Films place's first: its picture large at the left, its words beside it */
-.feature { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: center; gap: 36px; }
-.featureCover { display: block; min-width: 0; text-align: left; outline: none; }
-.featureCover .cover { box-shadow: 0 0 0 1px var(--border), 0 32px 72px -42px rgb(0 0 0 / .8); }
-.featureWords { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.pick { color: #f5c04a; font-size: 12.5px; font-weight: 650; letter-spacing: .04em; }
-.featureTitle { margin-top: 10px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; text-align: left; text-wrap: balance; }
-.featureTitle:hover { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1.5px; text-decoration-color: color-mix(in srgb, var(--text) 28%, transparent); }
-.featureAbout { margin: 12px 0 0; color: var(--text-muted); font-size: 15px; line-height: 1.75; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.featureMeta { align-self: stretch; margin-top: 18px; font-size: 13px; }
-.featureMeta .likes { margin-left: 4px; }
-.featureActs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-.remix, .watch { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; font-weight: 600; white-space: nowrap; transition: background .15s ease, opacity .15s ease; }
-.remix { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
-.remix:hover { opacity: .9; }
-.watch { background: var(--bg-field); color: var(--text); }
-.watch:hover { background: var(--bg-hover); }
-
-@container (max-width: 860px) {
-  .feature { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-}
 @media (prefers-reduced-motion: reduce) {
   .cover img { transition: none; }
 }

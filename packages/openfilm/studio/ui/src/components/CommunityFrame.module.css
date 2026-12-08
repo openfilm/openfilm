@@ -11,8 +11,21 @@
   color: var(--text);
 }
 
-/* Category links below the community banner. */
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 32px; }
+/* the first page's row under its banner: its places at the left, its search and Publish at the right (on a line of
+   their own, at the right, when the window is narrow) */
+.lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 32px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.leadTools { display: flex; flex: 1 1 260px; justify-content: flex-end; min-width: 0; }
+
+/* a page's search and Publish (StoreTools): a field as tall as the chips beside it, Publish filled as the films' */
+.tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tools { flex: 0 1 auto; }
+.tools :global(.side-page-search) { flex: 0 1 280px; min-width: 160px; height: 36px; margin: 0; padding: 0 12px; gap: 8px; border-radius: 8px; }
+.tools :global(.side-page-search) input { font-size: 13.5px; }
+.tools :global(.side-page-search):focus-within { border-color: color-mix(in srgb, var(--text) 30%, transparent); background: transparent; }
+.publishPage { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 18px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; white-space: nowrap; transition: opacity .12s ease; }
+.publishPage:hover { opacity: .9; }
+.publishPage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* a place's head: its name large, what it is under it */
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; padding: 36px 0 26px; }
 .headText { min-width: 0; flex: 1 1 420px; }
@@ -44,8 +57,8 @@
 .chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 /* the store's buttons in these pages: quiet, outlined (Get), or a word with a tick (here already) */
-.frame :global([data-get-button]) { height: 30px; min-width: 0; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; }
-.frame :global([data-get-button]):hover:not(:disabled) { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); filter: none; }
+.frame :global(:is([data-get-button], [data-connector-connect])) { height: 30px; min-width: 0; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; }
+.frame :global(:is([data-get-button], [data-connector-connect])):hover:not(:disabled) { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); filter: none; }
 .frame :global([data-state-mark]) { height: 30px; min-width: 0; padding: 0 4px; border: 0; background: transparent; color: var(--text-faint); font-size: 12.5px; font-weight: 400; }
 
 /* a page's own buttons in the bar (a profile's Share and More) */

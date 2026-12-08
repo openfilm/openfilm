@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * How the project's media was made: for each file a service made or found for it (`openfilm get`, get.mjs: a
+ * How the project's media was made: for each file a service made or found for it (`openfilm media get`, get.mjs: a
  * picture, a clip, music, a sound, a voice-over, something found on the web), the words it was asked with, who made
  * it with which model, and the files it was made from. A generated file's name says nothing and its prompt is
  * otherwise gone the moment it lands, so the same thing is paid for twice; with this, a file says how it came to be
@@ -139,7 +139,7 @@ export async function carryMade(root, path) {
 }
 
 /**
- * Note how the files a run of `openfilm get` just landed were made. `paths`: the options of the verb that name files
+ * Note how the files a run of `openfilm media get` just landed were made. `paths`: the options of the verb that name files
  * of the project (what it was made from); `index`: the provider's own word on each file (whose a found one is).
  * Resolves with how many were noted; never fails a run that worked (what cannot be noted is not).
  * @param {string} root

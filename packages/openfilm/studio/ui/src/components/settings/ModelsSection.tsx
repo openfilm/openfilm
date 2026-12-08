@@ -12,12 +12,12 @@
  *
  * Media, and web search (for an agent that has none of its own), in one list. Writing and looking at pictures are
  * the agent's own work, with its own model; translating too, by the agent, model and thinking chosen in its own row
- * (TranslateRow), a box and menu as the others' are, into the language chosen under it (TranslateToRow).
+ * (TranslateRow), a box and menu as the others' are, the language posts and comments go into at the menu's foot.
  *
  * Under them, the person's custom services, which their agent calls itself (CustomServices).
  */
 import React from 'react';
-import { Check, ChevronDown, FolderSearch, Globe, KeyRound, Languages, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderSearch, Globe, KeyRound, Languages, Search } from 'lucide-react';
 import { studioHost, type HostWritingMenu, type HostWritingModel } from '@/lib/host';
 import { agentMark } from '@/lib/provider-marks';
 import { openSettings } from '@/studio';
@@ -31,7 +31,6 @@ import { ModelTag } from '@/components/models/ModelMenu';
 import { ProviderMark } from './ProviderMark';
 import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage } from './ui';
-import { SettingsSelect } from './SettingsSelect';
 import { CustomServices } from './CustomServices';
 import { LocalModelsChip, LocalModelsDialog } from './LocalModels';
 import { useLocalModels } from '@/lib/local-models';
@@ -67,11 +66,10 @@ export function ModelsSection() {
       {state ? (
         <>
           <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
-          <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.defaultsNote')}>
+          <SettingsGroup title={t('settings.models.defaults')}>
             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
             <TranslateRow hook={hook} />
-            <TranslateToRow />
           </SettingsGroup>
         </>
       ) : null}
@@ -89,8 +87,6 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
   const label = t(`settings.providers.verbs.${verb}`);
   const Icon = KIND_ICON[verb];
   const now = madeWithOf(state, verb);
-  /* music and sound effects can be made by nothing (paid generation off) */
-  const audio = verb === 'music' || verb === 'sfx';
   return (
     <SettingsItem
       mark={Icon ? <Icon size={17} strokeWidth={1.75} /> : undefined}
@@ -100,7 +96,7 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
         <ModelTag verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
           onPick={(pick) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), pick.via); }}
           onConnect={onConnect}
-          none={audio ? { label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.choose(verb, '') } : undefined} />
+          none={{ label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.turnOff(verb) }} />
       )}
     />
   );
@@ -110,32 +106,40 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
  * Translating: subtitles in the editor, posts and comments in the Community. By its own agent, model and thinking,
  * chosen here on the person's own subscription; before any is chosen, the chat's agent. The box and its menu are the
  * other services' (ModelTag's), the agents in place of the services: each agent switched on, its models under it, the
- * one in effect ticked; then its reasoning effort (and speed); then the agents not ready, which Settings › Agents sets
- * up. The agents and their models are the chat's (StudioHost `canvasWriting.menu`); the choice is kept here. In the
- * browser there are no agents here, so no row: the translation service does it.
+ * one in effect ticked; None (nothing translates); then its reasoning effort (and speed); then the agents not ready, which Settings › Agents sets
+ * up; at its foot, the language posts and comments go into (lib/translate-to), which opens their list in its place
+ * (River 2026-12-04: one row for translating, not two). The agents and their models are the chat's (StudioHost
+ * `canvasWriting.menu`); the choice is kept here. In the browser there are no agents here, so no row: the translation
+ * service does it.
  */
 function TranslateRow({ hook }: { hook: ProvidersHook }) {
   const t = useT();
+  const shown = useLanguage();
+  const to = useTranslateTo();
   const api = studioHost?.canvasWriting?.menu;
   const saved = (hook.state?.translateWith ?? null) as HostWritingModel | null;
   const [open, setOpen] = React.useState(false);
+  const [languages, setLanguages] = React.useState(false);
   const [, changed] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { if (!api) return undefined; api.load(); return api.subscribe(changed); }, [api]);
   if (!api) return null;
   const menu = api.read(saved);
   const label = t('settings.models.translate.title');
-  const now = menu.agents.find((a) => a.id === menu.agent);
+  /* None chosen: nothing translates (subtitles, posts, comments) */
+  const off = hook.state?.translateOff === true;
+  const now = off ? undefined : menu.agents.find((a) => a.id === menu.agent);
   const keep = (model: HostWritingModel | null) => {
     setOpen(false);
-    if (model && JSON.stringify(model) !== JSON.stringify(saved)) void hook.setTranslateWith(model);
+    if (model && (off || JSON.stringify(model) !== JSON.stringify(saved))) void hook.setTranslateWith(model);
   };
+  const turnOff = () => { setOpen(false); if (!off) void hook.turnTranslateOff(); };
   const trigger = (
-    <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={hook.busy === 'translate-with'} data-translate-with={saved?.agent ?? 'chat'}
+    <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={hook.busy === 'translate-with'} data-translate-with={off ? 'off' : saved?.agent ?? 'chat'}
       className={`flex h-10 w-[300px] items-center gap-2.5 rounded-[9px] border px-3 text-left text-[14.5px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
-      <AgentMark id={menu.agent} />
+      {off ? null : <AgentMark id={menu.agent} />}
       <span className="min-w-0 flex-1 truncate">
-        {menu.model ?? (now ? agentName(t, now) : t('models.choose'))}
-        {menu.effort ? <span className="text-[var(--text-muted)]"> · {menu.effort}</span> : null}
+        {off ? t('settings.models.none') : menu.model ?? (now ? agentName(t, now) : t('models.choose'))}
+        {!off && menu.effort ? <span className="text-[var(--text-muted)]"> · {menu.effort}</span> : null}
       </span>
       <ChevronDown size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
     </button>
@@ -144,11 +148,21 @@ function TranslateRow({ hook }: { hook: ProvidersHook }) {
     <SettingsItem
       mark={<Languages size={17} strokeWidth={1.75} />}
       title={label}
-      description={t('settings.models.translate.about')}
+      description={t('settings.models.translate.about').replace('{lang}', languageName(to.target, shown))}
       control={(
-        <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) api.load(menu.agent); }} placement="auto" align="end" layer={10060} trigger={trigger}>
+        <Popover open={open} onOpenChange={(next) => { setOpen(next); setLanguages(false); if (next) api.load(menu.agent); }} placement="auto" align="end" layer={10060} trigger={trigger}>
           <div className="of-menu p-0">
-            <AgentModelList menu={menu} onKeep={keep} onSetUp={() => { setOpen(false); openSettings('agents'); }} />
+            {languages
+              ? <TranslateToList choice={to.choice} onBack={() => setLanguages(false)} onPick={(code) => { to.set(code); setOpen(false); }} />
+              : <AgentModelList menu={menu} off={off} onKeep={keep} onOff={turnOff} onSetUp={() => { setOpen(false); openSettings('agents'); }}
+                foot={(
+                  <button type="button" data-translate-to={to.choice} onClick={() => setLanguages(true)} className="of-menu-item">
+                    <span className="of-menu-icon"><Globe aria-hidden /></span>
+                    <span className="min-w-0 flex-1 truncate">{t('settings.models.translateTo.title')}</span>
+                    <span className="of-menu-hint max-w-[150px] truncate">{languageName(to.target, shown)}</span>
+                    <ChevronRight aria-hidden />
+                  </button>
+                )} />}
           </div>
         </Popover>
       )}
@@ -157,36 +171,49 @@ function TranslateRow({ hook }: { hook: ProvidersHook }) {
 }
 
 /**
- * The language posts and comments are put into (lib/translate-to): the system's, named in the language shown, then
- * every language offered, each in itself so a person finds theirs whatever the app shows. Beside the translating
- * agent, and only where there is one (in the browser the Community is the app's).
+ * The language posts and comments are put into (lib/translate-to), in the translating menu's place: back to it at the
+ * top, the system's language (named in the language shown), then every language offered, each in itself so a person
+ * finds theirs whatever the app shows, with its name in the language shown beside it; found by either name.
  */
-function TranslateToRow() {
+function TranslateToList({ choice, onBack, onPick }: { choice: string; onBack: () => void; onPick: (code: string) => void }) {
   const t = useT();
   const shown = useLanguage();
-  const { choice, set } = useTranslateTo();
-  if (!studioHost?.canvasWriting?.menu) return null;
-  const label = t('settings.models.translateTo.title');
+  const [query, setQuery] = React.useState('');
+  const q = query.trim().toLowerCase();
   /* a code chosen that is not listed (kept from elsewhere) is still offered, by its name */
   const listed = TRANSLATE_LANGUAGES.some((l) => l.code === choice) || choice === 'system' ? TRANSLATE_LANGUAGES : [...TRANSLATE_LANGUAGES, { code: choice, native: languageName(choice, choice) }];
+  const options = [
+    { value: 'system', name: t('settings.models.translateTo.system').replace('{lang}', languageName(systemTranslateLanguage(), shown)), hint: '' },
+    ...listed.map((l) => {
+      const here = languageName(l.code, shown);
+      return { value: l.code, name: l.native, hint: here.toLowerCase() === l.native.toLowerCase() ? '' : here };
+    }),
+  ].filter((o) => !q || `${o.name} ${o.hint} ${o.value}`.toLowerCase().includes(q));
   return (
-    <SettingsItem
-      mark={<Globe size={17} strokeWidth={1.75} />}
-      title={label}
-      description={t('settings.models.translateTo.about')}
-      control={(
-        <SettingsSelect<string>
-          label={label}
-          value={choice}
-          onChange={set}
-          width={300}
-          options={[
-            { value: 'system', label: t('settings.models.translateTo.system').replace('{lang}', languageName(systemTranslateLanguage(), shown)) },
-            ...listed.map((l) => ({ value: l.code, label: l.native })),
-          ]}
-        />
-      )}
-    />
+    <div className="flex max-h-[min(460px,var(--popover-max-h,460px))] w-[340px] flex-col" role="listbox" aria-label={t('settings.models.translateTo.title')}>
+      <div className="p-[var(--menu-pad)] pb-0">
+        <button type="button" onClick={onBack} className="of-menu-item" data-translate-back="">
+          <span className="of-menu-icon"><ChevronLeft aria-hidden /></span>
+          <span className="min-w-0 flex-1 truncate">{t('settings.models.translateTo.title')}</span>
+        </button>
+      </div>
+      <label className="flex items-center gap-2 border-b border-[var(--menu-border,var(--border))] px-3 py-2 text-[var(--menu-muted)]">
+        <Search size={14} aria-hidden />
+        <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('settings.models.translateTo.search')}
+          className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--menu-text)] outline-none placeholder:text-[var(--menu-muted)]" />
+      </label>
+      <div className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]">
+        {options.map((o) => (
+          <div key={o.value} role="option" aria-selected={o.value === choice} tabIndex={0} data-translate-language={o.value}
+            onClick={() => onPick(o.value)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(o.value); } }}
+            className="of-menu-item cursor-default">
+            <span className="min-w-0 flex-1 truncate">{o.name}</span>
+            {o.value === choice ? <Check aria-hidden /> : o.hint ? <span className="of-menu-hint">{o.hint}</span> : null}
+          </div>
+        ))}
+        {!options.length ? <div className="of-menu-header">{t('models.empty')}</div> : null}
+      </div>
+    </div>
   );
 }
 
@@ -198,7 +225,7 @@ function AgentMark({ id, size = 15 }: { id: string; size?: number }) {
 }
 
 /** The translation menu's lines, laid out as ModelMenu's: a search when it is long, each agent over its models. */
-function AgentModelList({ menu, onKeep, onSetUp }: { menu: HostWritingMenu; onKeep: (model: HostWritingModel | null) => void; onSetUp: () => void }) {
+function AgentModelList({ menu, off, onKeep, onOff, onSetUp, foot }: { menu: HostWritingMenu; off: boolean; onKeep: (model: HostWritingModel | null) => void; onOff: () => void; onSetUp: () => void; foot?: React.ReactNode }) {
   const t = useT();
   const [query, setQuery] = React.useState('');
   const q = query.trim().toLowerCase();
@@ -238,12 +265,13 @@ function AgentModelList({ menu, onKeep, onSetUp }: { menu: HostWritingMenu; onKe
         {groups.map((a) => (
           <div key={a.id} role="group" aria-label={agentName(t, a)} className="pb-1">
             {heading(a)}
-            {a.models.length ? a.models.map((m) => line(`${a.id}|${m.value}`, m.name, a.id === menu.agent && m.value === a.model,
+            {a.models.length ? a.models.map((m) => line(`${a.id}|${m.value}`, m.name, !off && a.id === menu.agent && m.value === a.model,
               m.disabled ? null : () => onKeep(menu.pick(a.id, m.value))))
               : line(`${a.id}|`, t('models.empty'), false, null)}
           </div>
         ))}
-        {!q ? menu.rows.filter((row) => row.choices.length > 1).map((row) => (
+        {!q && groups.length ? line('off', t('settings.models.none'), off, onOff, false) : null}
+        {!q && !off ? menu.rows.filter((row) => row.choices.length > 1).map((row) => (
           <div key={row.id} role="group" aria-label={rowName(row)}>
             <div aria-hidden className="of-menu-sep" />
             <div className="of-menu-header">{rowName(row)}</div>
@@ -266,6 +294,7 @@ function AgentModelList({ menu, onKeep, onSetUp }: { menu: HostWritingMenu; onKe
         ) : null}
         {!groups.length && (q || !waiting.length) ? <div className="of-menu-header">{t('models.empty')}</div> : null}
       </div>
+      {foot ? <div className="border-t border-[var(--menu-border,var(--border))] p-[var(--menu-pad)]">{foot}</div> : null}
     </div>
   );
 }

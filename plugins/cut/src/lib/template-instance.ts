@@ -7,13 +7,16 @@
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import { framingOf, type FilmOverride } from '@openfilm/film/page';
+import { framingOf, isLibraryText, textWords, WORDS_AT, type FilmOverride } from '@openfilm/film/page';
 import { type Clip } from '@openfilm/film/page';
 import { replaceClip, type ReplaceFile } from './clip-replace.ts';
 import { propsOf, propValue, type ComponentProp } from './component-props.ts';
 
 /** The attribute that says which template a clip came from. */
 export const TEMPLATE_ATTR = 'data-template';
+
+/** A preset of the person's own put in as one compound clip (lib/presets): its name, on that clip. */
+export const PRESET_ATTR = 'data-preset';
 
 /** A template's place for a picture, as the library has it, until one is put in its place. */
 export const isSlotSrc = (src: string | undefined): boolean => /^saved\/openfilm\/templates-[^/]+\/slot\.html$/.test(src?.split('#')[0] ?? '');
@@ -178,7 +181,10 @@ export function filmTemplate(tracks: readonly { clips: readonly FilmClip[] }[]):
     if (SOUND.test(src)) { out.sounds.push({ clip: c.id, src }); continue; }
     if (isPlace(c)) { out.places.push({ clip: c.id, empty: isSlotClipSrc(c.src) || isExampleSrc(c.src) }); continue; }
     const overrides = c.overrides as readonly FilmOverride[] | undefined;
-    for (const prop of propsOf(c)) {
+    const props = propsOf(c);
+    /* a line of words of the library's (a preset's): its words, as its own inspector has them */
+    if (!props.some((p) => p.type === 'text') && isLibraryText(src)) out.words.push({ clip: c.id, name: '', at: WORDS_AT, text: textWords(c.overrides) ?? null });
+    for (const prop of props) {
       if (prop.type === 'text') out.words.push({ clip: c.id, name: prop.name, at: prop.at, ...(prop.n != null ? { n: prop.n } : {}), text: textOf(c.overrides, prop.at, prop.n) });
       else if (prop.type === 'boolean') out.switches.push({ clip: c.id, prop, on: propValue(overrides, prop) !== false });
       else if (prop.type === 'image') out.pictures.push({ clip: c.id, prop, value: (propValue(overrides, prop) as string | null) ?? null });

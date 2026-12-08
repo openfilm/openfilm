@@ -30,6 +30,19 @@ export function shownAfter(list: readonly Frame[], key: number): Frame[] {
   return list.flatMap((f): Frame[] => (f === list[i] ? [{ ...f, ready: true }] : f === was ? [{ ...f, leaving: true }] : []));
 }
 
+/**
+ * Whether frame `key`, a load behind the picture that failed, goes without a word: it was of the version shown (`rev`,
+ * the film loaded again for a larger viewer, or read again with nothing changed), so nothing is lost, the picture shown
+ * being that very version. Said, the preview told of a change that could not be drawn where there was none (River,
+ * 2026-12-06: it said so though nothing was done). A load of another version that fails is said: that change is not
+ * in the picture.
+ */
+export function failsQuietly(list: readonly (Frame & { rev?: string })[], key: number): boolean {
+  const frame = list.find((f) => f.key === key);
+  const shown = shownOf(list) as (Frame & { rev?: string }) | null;
+  return Boolean(frame && shown && frame !== shown && !frame.ready && frame.rev != null && frame.rev === shown.rev);
+}
+
 /** The frame shown is on screen: the one it replaced goes. */
 export function left(list: readonly Frame[]): Frame[] {
   return list.some((f) => f.leaving) ? list.filter((f) => !f.leaving) : list as Frame[];

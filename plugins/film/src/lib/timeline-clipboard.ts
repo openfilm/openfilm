@@ -212,7 +212,9 @@ function placeCopies(
  * headed for the main track go in there at the insert point nearest `atMs`, what follows moving on (putCopies). An
  * insert makes room there instead,
  * pushing what follows on, on the tracks they go in on (with linkage, what rides on the main track along). Null when a
- * track it goes onto is locked or gone.
+ * track it goes onto is locked or gone. Copied in another film (`elsewhere`: another of the project's timelines), a
+ * track they name that this film has not (a new timeline has none) is opened past its last, in the order they were
+ * copied from.
  */
 export function pasteEdit(
   clipboard: readonly TimelineClipboardItem[],
@@ -220,7 +222,7 @@ export function pasteEdit(
   model: EditModel,
   atMs: number,
   forceLane: string | null,
-  opts: { mode: 'place' | 'insert'; pointed?: boolean } & Partial<Switches>,
+  opts: { mode: 'place' | 'insert'; pointed?: boolean; elsewhere?: boolean } & Partial<Switches>,
 ): Op[] | null {
   if (!clipboard.length) return [];
   const base = Math.min(...clipboard.map((item) => item.startMs));
@@ -235,8 +237,12 @@ export function pasteEdit(
     const own = trackByLane(tracks, force || item.lane);
     const doc = own?.docIndex == null ? undefined : own.docIndex + shift;
     const row = shift ? tracks.find((tr) => tr.docIndex === doc) : own;
-    const track: TrackDest | undefined = doc != null && doc >= count ? { insert: count } : row?.docIndex;
     const startMs = Math.round(Math.max(0, atMs) + (item.startMs - base));
+    if (!own && opts.elsewhere && opts.mode === 'place') {
+      /* a track of the film copied in: opened here, its place there kept among the others opened */
+      return { item, track: { insert: count } as TrackDest, source: docIndexOfLane(item.lane) ?? 0, locked: false, startMs, endMs: startMs + item.durMs };
+    }
+    const track: TrackDest | undefined = doc != null && doc >= count ? { insert: count } : row?.docIndex;
     return { item, track, source: own?.docIndex, locked: Boolean(row?.locked), startMs, endMs: startMs + item.durMs };
   });
   if (spans.some((s) => s.track == null || s.locked)) return null;

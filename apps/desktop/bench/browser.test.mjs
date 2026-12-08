@@ -12,11 +12,11 @@ import { createServer as createSecureServer } from 'node:https';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
-const dir = join(DESKTOP, '.dev', `browser-${Date.now()}`);
+const dir = benchDir('browser');
 prepare(dir);
 /* the Browser workbench is off until the person turns it on */
 writeFileSync(join(dir, 'home/prefs.json'), JSON.stringify({ plugins: { browser: true } }));

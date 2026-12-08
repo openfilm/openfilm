@@ -90,6 +90,16 @@ test("a template put in as one compound clip: what its film offers, places, word
   assert.deepEqual(t.sounds, [{ clip: 'tune', src: '../../saved/openfilm/music-x.mp3' }]);
 });
 
+test("a preset put in as one compound clip: its lines of the library's words, each as its own inspector has them", () => {
+  const film = [
+    { clips: [{ id: 'big', src: '../../saved/大标题/saved/openfilm/text-text/text.html', at: 0, overrides: [{ at: '.t', text: '夏日\n旅行' }] }] },
+    { clips: [{ id: 'small', src: '../../saved/openfilm/text-text/text.html', at: 0.5 }] },
+  ];
+  const t = filmTemplate(film);
+  assert.deepEqual(t.words, [{ clip: 'big', name: '', at: '.t', text: '夏日\n旅行' }, { clip: 'small', name: '', at: '.t', text: null }]);
+  assert.deepEqual(t.places, [], 'words only: no place waits for a picture');
+});
+
 test("a place's picture framed: filling or whole, the point looked at, how near; read back as written", () => {
   assert.deepEqual(placeFrame('object-fit: cover'), { fit: 'cover', x: 0.5, y: 0.5, zoom: 1 });
   const style = withPlaceFrame('object-fit: cover; animation: kb 8s infinite', { fit: 'cover', x: 0.25, y: 0.5, zoom: 2 });

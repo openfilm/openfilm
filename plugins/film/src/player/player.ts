@@ -16,9 +16,11 @@
  * slower is played by the browser's own media element with its pitch kept (`preservesPitch`), in the same mix:
  * another speed is heard at once, with nothing made for it, and its place is checked against the film as it plays.
  * One whose rate is beyond what a browser plays (faster than 16×, slower than 1/16×) is not heard: its picture goes
- * on alone, by its frames (plugins/film/lib/timeline.mjs), and the export mixes it from the file. A sound not here yet
- * (its copy still being made) is silent until it is, then joins where the film is. Sounds are started a few seconds
- * ahead of the film, not all at once: a film of hundreds of sounds starts as quickly as one of a few.
+ * on alone, by its frames (plugins/film/lib/timeline.mjs), and the export mixes it from the file. A sound not decoded
+ * yet (a video just put on: its copy still being made, then fetched and decoded whole, seconds for a long one) is
+ * streamed by a media element meanwhile, heard at once, and handed to its decoded sound as soon as that is ready
+ * (handOver); one that cannot be decoded is streamed every time. Sounds are started a few seconds ahead of the film,
+ * not all at once: a film of hundreds of sounds starts as quickly as one of a few.
  *
  * Every sound goes through one mix, then the film's bus (the delivery gain and the limiter) as the export has them:
  * the sound engine's own code (src/sound-engine.mjs), run in an AudioWorklet (sound-worklet.ts) at the export's rate,
@@ -30,7 +32,7 @@
  */
 
 import { SPEED_MAX, SPEED_MIN } from '../lib/playback-speed.ts';
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, levelAt, mediaPlays } from '../../lib/film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, levelAt, mediaPlays, type VolumePoint } from '../../lib/film-doc.mjs';
 import { RATE, limiterLatency, type Step } from 'openfilm/kernel/sound-engine';
 import type { BusMessage } from './sound-worklet.ts';
 
@@ -42,6 +44,13 @@ const AHEAD = 8;
 const CHECK_MS = 250;
 /** How long after now a sound can be started at the soonest (s): sooner, its start is cut. */
 const LEAD = 0.03;
+/**
+ * While playing, the sound's clock moving less than this share of the page's over a check has stopped (the device
+ * gives it no time); STALLED checks in a row of it, and the film plays on by the page's clock alone, silent, until
+ * the sound's clock moves again for as many checks (see watch).
+ */
+const MOVING = 0.5;
+const STALLED = 2;
 /** A sound played by a media element further than this from where the film is (s) is put back in its place. */
 const DRIFT = 0.12;
 /** After a sound is put back in its place, how long it is left to settle before it is checked again (ms). */
@@ -50,6 +59,8 @@ const SETTLE_MS = 1000;
 const WARM = 1;
 /** How long a change of the delivery gain takes while the film plays (s), so it does not click. */
 const GAIN_RAMP = 0.02;
+/** How long a sound streamed while it was decoded fades out once its decoded sound has taken over (s), so it does not click. */
+const HANDOVER = 0.03;
 /**
  * Sounds longer than this (s) are not decoded: a media element plays them as they stream (see voice). Decoded, a
  * sound is held whole at the context's rate, 32-bit, each channel: a 3-hour recording would be some 5 GB. Up to
@@ -67,10 +78,10 @@ export function decodes(length: number | null): boolean {
 
 /**
  * `fade`: its fades in and out, film seconds, already fitted to its length (plugins/film/lib/timeline.mjs). `levels`: its
- * volume over its time, `[seconds into it on the film, level]` (film-doc clipLevels). `chain`: what its sound goes
+ * volume over its time, `[seconds into it on the film, level, curve to the next?]` (film-doc clipLevels). `chain`: what its sound goes
  * through before its volume and fades (src/sound-engine.mjs clipChain); no clip has one yet.
  */
-export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; reverse?: true; clip?: string; fade?: [number, number]; levels?: [number, number][]; chain?: Step[] };
+export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; reverse?: true; clip?: string; fade?: [number, number]; levels?: VolumePoint[]; chain?: Step[] };
 
 /** The cache reverses only the trimmed interval, in source seconds, rounded to the film's time precision. */
 const reverseBounds = (s: Pick<Sound, 'from' | 'to'>): string => `${s.from.toFixed(3)},${s.to.toFixed(3)}`;
@@ -110,7 +121,7 @@ export function easedLead(current: number | null, measured: number): number {
   return current + Math.max(-EASE_STEP, Math.min(EASE_STEP, measured - current));
 }
 
-/** How many straight steps a stretch between two of a sound's volume points is heard as (its level's cube root is straight). */
+/** How many straight steps a stretch between two of a sound's volume points is heard as (its level's cube root is straight, or its curve's). */
 const LEVEL_STEPS = 32;
 
 /**
@@ -120,7 +131,7 @@ const LEVEL_STEPS = 32;
  * as the film's mix and its picture have them (plugins/film/lib/film-doc.mjs fadeGain, levelAt): a stretch between two
  * volume points is a curve, heard as steps close enough (a hundredth of a dB off it on a fall of 18 dB).
  */
-export function fadeSteps(local: number, length: number, fade: readonly [number, number] | undefined, levels?: readonly (readonly [number, number])[]): [number, number][] {
+export function fadeSteps(local: number, length: number, fade: readonly [number, number] | undefined, levels?: readonly (readonly [number, number, string?])[]): [number, number][] {
   const gain = (u: number) => fadeAt(u, length, fade) * (levels?.length ? levelAt(levels, u) : 1);
   const at = new Set<number>();
   if (fade) for (const u of [fade[0], length - fade[1], length]) at.add(u);
@@ -240,6 +251,35 @@ async function soundOf(url: string): Promise<ArrayBuffer | 'stream' | null> {
   return 'stream';
 }
 
+/**
+ * Whether the sound's clock moved with the page's: `audioS` seconds of it over `pageMs` ms of the page's clock, at
+ * least MOVING of them (a clock stopped, the film following it stood still, pulled back to it at every check).
+ */
+export function soundClockMoves(audioS: number, pageMs: number): boolean {
+  return audioS * 1000 >= pageMs * MOVING;
+}
+
+/*
+ * The page's one audio context, every player's sound through it (each its own graph, its own volume): a project's
+ * timelines are kept in the page together (openfilm/studio lib/navigate keepPages), each with its own player, and a
+ * context of each opened the sound device once more for every timeline kept. Closed once the last player lets it go.
+ */
+let pageAudio: { ctx: AudioContext; users: number } | null = null;
+/* the sound engine's module, loaded once into a context */
+const engineLoaded = new WeakMap<BaseAudioContext, Promise<void>>();
+function takeAudio(): AudioContext {
+  if (!pageAudio || pageAudio.ctx.state === 'closed') pageAudio = { ctx: new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }), users: 0 };
+  pageAudio.users += 1;
+  return pageAudio.ctx;
+}
+function giveAudio(ctx: AudioContext) {
+  if (pageAudio?.ctx !== ctx) return;
+  pageAudio.users -= 1;
+  if (pageAudio.users > 0) return;
+  pageAudio = null;
+  void ctx.close().catch(() => {});
+}
+
 /** A file's sound asked for as the copy Studio makes to play it, whatever the file is (`sound-copy`). */
 function copyOf(url: string): string {
   const copy = new URL(url);
@@ -292,6 +332,11 @@ export class Player {
   private fetching = 0;
   private queued: { src: string; go: () => void }[] = [];
   private checks = 0;
+  /** the sound's clock and the page's at the last check while playing, and checks in a row it stood still / moved */
+  private clock: { audio: number; page: number } | null = null;
+  private stalls = 0;
+  private moves = 0;
+  private onState: (() => void) | null = null;
   playing = false;
   duration = 0;
   /** the person's volume (0–1), muting and playback speed (the fullscreen bar's): the whole film's, not a clip's */
@@ -352,7 +397,9 @@ export class Player {
           return copy instanceof ArrayBuffer ? ctx.decodeAudioData(copy) : copy;
         }
       })()
-        .catch(() => null)
+        /* not fetched or not decoded whole (a server busy, a sound too big for the memory it was given): streamed
+           instead, asked for again each time it plays, never silent for good */
+        .catch((): 'stream' => 'stream')
         .then((got) => { entry.decoded = got === 'stream' ? null : got; return got; }) };
       this.buffers.set(key, entry);
       fetched = true;
@@ -416,7 +463,7 @@ export class Player {
   private context() {
     if (!this.ctx) {
       /* at the export's rate: the sounds are decoded to it, and the sound engine processes at it */
-      this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: RATE });
+      this.ctx = takeAudio();
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
@@ -441,7 +488,8 @@ export class Player {
       this.analysers = [meter(0), meter(1)];
       /* the sound was not allowed to start when play was pressed; now it is: it joins where the film is */
       const ctx = this.ctx;
-      ctx.addEventListener('statechange', () => { if (ctx.state === 'running' && this.playing && !this.heardLine) this.join(); });
+      this.onState = () => { if (ctx.state === 'running' && this.playing && !this.heardLine) this.join(); };
+      ctx.addEventListener('statechange', this.onState);
     }
     return this.ctx;
   }
@@ -454,7 +502,9 @@ export class Player {
     try {
       if (!ctx.audioWorklet) return;
       const { default: url } = await import('./sound-worklet.ts?worker&url');
-      await ctx.audioWorklet.addModule(url);
+      let loaded = engineLoaded.get(ctx);
+      if (!loaded) engineLoaded.set(ctx, loaded = ctx.audioWorklet.addModule(url));
+      await loaded;
       if (this.ctx !== ctx || !this.mix || !this.master) return;
       const bus = new AudioWorkletNode(ctx, 'openfilm-bus', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2,
         channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { gainDb: this.deliveryDb } });
@@ -679,11 +729,18 @@ export class Player {
     this.startDue();
   }
 
-  /** While playing: start the sounds coming up, and keep the picture's line on the sound as it is heard. */
+  /**
+   * While playing: start the sounds coming up, and keep the picture's line on the sound as it is heard. A sound whose
+   * clock stopped (the device gives it no time) lets the picture go on by the page's clock, and joins again once it moves.
+   */
   private watch() {
     window.clearInterval(this.checks);
+    this.clock = null;
+    this.stalls = 0;
+    this.moves = 0;
     this.checks = window.setInterval(() => {
       if (!this.playing) { window.clearInterval(this.checks); return; }
+      if (this.soundStopped()) return;
       if (!this.heardLine) return;
       const measured = this.measuredLead();
       if (measured != null) {
@@ -700,6 +757,31 @@ export class Player {
     }, CHECK_MS);
   }
 
+  /**
+   * At a check while playing: whether the sound's clock stands still. The picture following it would stand still
+   * too, so the film goes on by the page's clock, silent; a clock moving again for STALLED checks joins the sound.
+   */
+  private soundStopped(): boolean {
+    const ctx = this.ctx;
+    const page = performance.now();
+    const seen = this.clock;
+    this.clock = ctx && ctx.state === 'running' ? { audio: ctx.currentTime, page } : null;
+    if (!ctx || !seen || !this.clock) { this.stalls = 0; this.moves = 0; return false; }
+    const moves = soundClockMoves(this.clock.audio - seen.audio, page - seen.page);
+    this.stalls = moves ? 0 : this.stalls + 1;
+    this.moves = moves ? this.moves + 1 : 0;
+    if (this.heardLine && this.stalls >= STALLED) {
+      const t = this.time();
+      this.stopNodes();
+      this.heardLine = null;
+      this.line = { t, at: page, rate: this.rate };
+      this.onAnchor?.(this.anchor()!);
+      return true;
+    }
+    if (!this.heardLine && this.moves >= STALLED) this.join();
+    return false;
+  }
+
   /** Start the sounds heard from now to AHEAD seconds on that are not started yet. */
   private startDue() {
     const heard = this.heardLine;
@@ -712,9 +794,15 @@ export class Player {
          picture alone goes on (by its frames); an export mixes it from its file */
       if (!mediaPlays(s.speed * this.rate)) continue;
       if (s.speed !== 1 || stretchRate(s.speed, this.rate) != null) { this.voice(s, heard); continue; }
-      void this.buffers.get(soundKey(s))?.buffer.then((buffer) => {
-        if (!buffer || !this.playing || this.heardLine !== heard) return;
-        if (buffer === 'stream') this.voice(s, heard);
+      const entry = this.buffers.get(soundKey(s));
+      if (!entry) continue;
+      /* not decoded yet: streamed meanwhile, heard at once, then handed to the decoded sound */
+      const early = entry.decoded === undefined ? this.voice(s, heard) : null;
+      void entry.buffer.then((buffer) => {
+        if (!this.playing || this.heardLine !== heard) return;
+        if (buffer === 'stream') { if (!early) this.voice(s, heard); return; }
+        if (!buffer) { if (early && this.voices.includes(early)) this.dropVoice(early); return; }
+        if (early) this.handOver(early, buffer, s, heard);
         else this.schedule(buffer, s, heard);
       });
     }
@@ -762,18 +850,19 @@ export class Player {
   }
 
   /**
-   * One sound heard faster or slower, or too long to decode: its file played by a media element at its rate, the pitch
-   * kept, through the mix.
-   * It is put where the film will be when it starts and started then; keepVoices keeps it there.
+   * One sound heard faster or slower, too long to decode, or not decoded yet: its file played by a media element at its
+   * rate, the pitch kept, through the mix.
+   * It is put where the film will be when it starts and started then; keepVoices keeps it there. Null when the sound
+   * has ended by then.
    */
-  private voice(s: Sound, heard: { t: number; at: number }) {
+  private voice(s: Sound, heard: { t: number; at: number }): Voice | null {
     const ctx = this.context();
     const r = this.rate;
     const ctxAt = (filmT: number) => heard.at + (filmT - heard.t) / r;
     const end = s.at + lengthOf(s);
     const soonest = ctx.currentTime + LEAD;
     const startFilm = Math.max(s.at, heard.t + Math.max(0, soonest - heard.at) * r);
-    if (startFilm >= end) return;
+    if (startFilm >= end) return null;
     const when = Math.max(soonest, ctxAt(startFilm));
     const el = new Audio();
     /* the film's origin is not the editor's: read across, so the mix hears it (its server says the editor may) */
@@ -809,6 +898,32 @@ export class Player {
       el.addEventListener('canplay', start);
     }, Math.max(0, (when - ctx.currentTime) * 1000));
     this.voices.push(voice);
+    return voice;
+  }
+
+  /**
+   * A sound streamed while it was decoded (`v`, see startDue), handed to its decoded sound: that one starts a moment
+   * from now where the film is then, sample-accurate as every decoded sound, and the stream fades out over HANDOVER
+   * from then. One not heard yet (its file not ready) is let go of at once.
+   */
+  private handOver(v: Voice, buffer: AudioBuffer, s: Sound, heard: { t: number; at: number }) {
+    const ctx = this.ctx;
+    const heardNow = Boolean(ctx) && this.voices.includes(v) && !v.el.paused;
+    if (!heardNow) {
+      if (this.voices.includes(v)) this.dropVoice(v);
+      this.schedule(buffer, s, heard);
+      return;
+    }
+    this.schedule(buffer, s, heard);
+    const when = ctx!.currentTime + LEAD;
+    const g = v.gain.gain;
+    /* its level at `when` held there (its fades and volume over time are ramps; without, its volume), then down */
+    if (!(s.fade || s.levels?.length)) { g.cancelScheduledValues(when); g.setValueAtTime(s.volume, when); }
+    else if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(when);
+    else { g.cancelScheduledValues(when); g.setValueAtTime(g.value, when); }
+    g.linearRampToValueAtTime(0, when + HANDOVER);
+    window.clearTimeout(v.timer);
+    v.timer = window.setTimeout(() => { if (this.voices.includes(v)) this.dropVoice(v); }, (when + HANDOVER - ctx!.currentTime) * 1000 + 50);
   }
 
   /** Each sound a media element plays, kept where the film is: put back when it drifts, let go when it has ended. */
@@ -871,7 +986,15 @@ export class Player {
   close() {
     this.closed = true;
     this.pause();
-    void this.ctx?.close();
+    const ctx = this.ctx;
+    if (ctx) {
+      if (this.onState) ctx.removeEventListener('statechange', this.onState);
+      /* the page's context goes on for the other players: this one's graph leaves it, its bus stopped for good */
+      this.bus?.port.postMessage({ end: true } satisfies BusMessage);
+      for (const node of [this.master, this.bus, this.mix, this.delivery]) { try { node?.disconnect(); } catch { /* already apart */ } }
+      giveAudio(ctx);
+    }
+    this.onState = null;
     this.ctx = null;
     this.decoder = null;
     this.master = null;

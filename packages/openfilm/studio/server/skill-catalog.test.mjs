@@ -6,14 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { approvedWords, trustKeysForTests, trustedWords } from '../../src/trust.mjs';
-import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, trustedNow, usableSkills } from '../../src/skills.mjs';
-import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, setSkillOn, skillsOff, trustedNow, usableSkills } from '../../src/skills.mjs';
+import { setSharedPref, sharedPref } from '../../src/locations.mjs';
+import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, replaceSkill, replacements, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, skillsReplaced, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
-/** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each. `repos[commit]` → { path: text } */
+/** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each, whatever the repository. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
-    const tree = /^\/repos\/openfilm\/skill-demo\/git\/trees\/([0-9a-f]{40})(?:%3A|:)(.+)$/.exec(url.pathname);
+    const tree = /^\/repos\/[\w.-]+\/[\w.-]+\/git\/trees\/([0-9a-f]{40})(?:%3A|:)(.+)$/.exec(url.pathname);
     if (tree) {
       const files = commits[tree[1]];
       const folder = decodeURIComponent(tree[2]);
@@ -22,7 +23,7 @@ async function github(/** @type {Record<string, Record<string, string>>} */ comm
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ tree: inside }));
       return;
     }
-    const raw = /^\/openfilm\/skill-demo\/([0-9a-f]{40})\/(.+)$/.exec(url.pathname);
+    const raw = /^\/[\w.-]+\/[\w.-]+\/([0-9a-f]{40})\/(.+)$/.exec(url.pathname);
     const text = raw ? commits[raw[1]]?.[decodeURIComponent(raw[2])] : undefined;
     if (text === undefined) { res.writeHead(404).end(); return; }
     res.writeHead(200).end(text);
@@ -87,6 +88,11 @@ test('one missing skill does not hide successful entries and a stalled index has
 
 test('a new user offline has an empty Discover: OpenFilm comes with no copy of the Community, and asks only its service', async (t) => {
   isolated(t); delete process.env.OPENFILM_SKILLS_INDEX;
+  /* its service at an address of this computer's, asked by fetch (never the network: the kept HTTP/2 connection
+     service-fetch.mjs opens is for https) */
+  const api = process.env.OPENFILM_API_URL;
+  process.env.OPENFILM_API_URL = 'http://127.0.0.1:1';
+  t.after(() => { if (api === undefined) delete process.env.OPENFILM_API_URL; else process.env.OPENFILM_API_URL = api; });
   const asked = /** @type {string[]} */ ([]);
   t.mock.method(globalThis, 'fetch', async (/** @type {unknown} */ url) => { asked.push(String(url)); throw new Error('offline'); });
   await assert.rejects(readDiscover(), /offline/);
@@ -138,9 +144,9 @@ test('Discover: the index read as it is now, each skill installed at its commit,
   const shown = catalogSkills();
   assert.deepEqual(shown.map((k) => [k.uid, k.version, k.shown?.title.en]), [['openfilm/demo', '1.0.0', 'Demo']], 'the malformed entry left out');
   assert.deepEqual(listSkills(), [], 'in Discover, not installed');
-  /* not installed, it can still be tried in a conversation: named, and found by its name */
+  /* not installed: its page finds it by its name, and no agent sees it, nor a message names it */
   assert.equal(findSkill('demo')?.uid, 'openfilm/demo');
-  assert.ok(offeredSkills().named.some((k) => k.uid === 'openfilm/demo') && !offeredSkills().given.some((k) => k.uid === 'openfilm/demo'));
+  assert.ok(!offeredSkills().named.some((k) => k.uid === 'openfilm/demo') && !offeredSkills().given.some((k) => k.uid === 'openfilm/demo'));
   /* read a moment ago: asked again within its freshness, what was read; one reading for many askers */
   const read = readCatalog()?.read;
   assert.equal((await readDiscover({ fresh: 60_000 })).read, read);
@@ -262,7 +268,7 @@ test('an update says what more it would take: scripts, hosts, a page, a program,
   const base = { uid: 'a/b', name: 'b', description: '', folder: '', source: 'official', file: '', scripts: ['scripts/a.mjs'] };
   assert.equal(updateAdds(/** @type {any} */ (base), /** @type {any} */ ({ ...base })), undefined);
   assert.deepEqual(updateAdds(/** @type {any} */ ({ ...base, network: { domains: ['a.com'] } }),
-    /** @type {any} */ ({ ...base, scripts: ['scripts/a.mjs', 'scripts/b.mjs'], network: { domains: ['a.com', 'b.com'] }, page: 'index.html', program: 'start' })),
+    /** @type {any} */ ({ ...base, scripts: ['scripts/a.mjs', 'scripts/b.mjs'], network: { domains: ['a.com', 'b.com'] }, page: 'index.html', program: 'server.mjs' })),
     { scripts: 1, network: ['b.com'], page: true, program: true });
 });
 
@@ -433,8 +439,138 @@ test('a version that runs outside a page\'s sandbox updates by itself only with 
   assert.equal(installed(), '1.1.0');
 });
 
+test('the index says what took the place of what: well-formed entries only, each old one once', () => {
+  assert.deepEqual(replacements([
+    { uid: 'openfilm/replicate', successor: 'openfilm/video-remake', date: '2026-12-03' },
+    { uid: 'openfilm/replicate', successor: 'openfilm/other' },
+    { uid: 'openfilm/same', successor: 'openfilm/same' },
+    { uid: 'not a uid', successor: 'openfilm/x' }, { uid: 'openfilm/x' }, null, 'openfilm/y',
+    { uid: 'webgrs/cut', successor: 'openfilm/cut', date: 'yesterday' },
+  ]), [{ uid: 'openfilm/replicate', successor: 'openfilm/video-remake', date: '2026-12-03' }, { uid: 'webgrs/cut', successor: 'openfilm/cut' }]);
+  assert.deepEqual(replacements(undefined), []);
+});
+
+test('a retired skill moves by itself to the one the index says takes its place, once, as it would update; otherwise it waits for the person', async (t) => {
+  const root = isolated(t);
+  const trash = join(root, 'trash');
+  mkdirSync(trash);
+  const was = process.env.OPENFILM_TRASH_DIR;
+  process.env.OPENFILM_TRASH_DIR = trash;
+  t.after(() => { if (was === undefined) delete process.env.OPENFILM_TRASH_DIR; else process.env.OPENFILM_TRASH_DIR = was; });
+  const named = (/** @type {string} */ name, /** @type {string} */ version, more = {}) => ({
+    [`skills/${name}/SKILL.md`]: `---\nname: ${name}\ndescription: Remake a video\n---\n\nRemake it.\n`,
+    [`skills/${name}/openfilm.json`]: JSON.stringify({ version, title: { en: name } }), ...more,
+  });
+  const C = 'c'.repeat(40), D = 'd'.repeat(40), E = 'e'.repeat(40);
+  const versions = { [A]: named('replicate', '0.1.4'), [B]: named('video-remake', '1.0.0'), [C]: named('cut', '1.0.0'), [D]: named('cut-pro', '2.0.0'), [E]: named('subs', '1.0.0') };
+  const F = 'f'.repeat(40), G = '1'.repeat(40), H = '2'.repeat(40);
+  versions[F] = named('subs-pro', '2.0.0', { 'skills/subs-pro/scripts/fit.sh': '#!/bin/sh\necho fit\n' });
+  versions[G] = named('notes', '1.0.0');
+  versions[H] = named('notes-two', '1.0.0');
+  const gh = await github(versions); t.after(gh.close);
+  const at = (/** @type {string} */ owner, /** @type {string} */ name, /** @type {string} */ commit) => ({ name, repo: `https://github.com/${owner}/skills`, path: `skills/${name}`, version: JSON.parse(versions[commit][`skills/${name}/openfilm.json`]).version, commit, files: manifest(versions[commit], `skills/${name}/`) });
+  const index = (/** @type {object[]} */ skills, /** @type {object[]} */ replaced = []) => writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills, replaced }));
+  const read = () => refreshCatalog({ hosts: { ...gh.hosts, api: 'http://127.0.0.1:1' } });
+  const installed = () => listSkills().filter((k) => k.source === 'official').map((k) => `${k.uid}@${k.version}`).sort();
+  /** @type {string[]} */
+  const counted = [];
+  const counting = { counted: (/** @type {string} */ uid) => { counted.push(uid); } };
+
+  index([at('openfilm', 'replicate', A), at('openfilm', 'cut', C), at('openfilm', 'subs', E), at('openfilm', 'notes', G)]);
+  await read();
+  for (const uid of ['openfilm/replicate', 'openfilm/cut', 'openfilm/subs', 'openfilm/notes']) await installSkill(uid);
+  setSkillOn('openfilm/replicate', false);
+  /* updating turned off for it: never moved by itself either */
+  setAutoUpdate('openfilm/notes', false);
+
+  /* withdrawn: replicate by its author's video-remake, cut by another author's, subs by one that runs a script more */
+  index([at('openfilm', 'video-remake', B), at('webgrs', 'cut-pro', D), at('openfilm', 'subs-pro', F), at('openfilm', 'notes-two', H)], [
+    { uid: 'openfilm/replicate', successor: 'openfilm/video-remake', date: '2026-12-03' },
+    { uid: 'openfilm/cut', successor: 'webgrs/cut-pro' }, { uid: 'openfilm/subs', successor: 'openfilm/subs-pro' },
+    { uid: 'openfilm/notes', successor: 'openfilm/notes-two' },
+  ]);
+  const catalog = await read();
+  assert.deepEqual(catalog.replaced?.map((r) => r.uid), ['openfilm/replicate', 'openfilm/cut', 'openfilm/subs', 'openfilm/notes']);
+  const standing = installedStanding(catalog);
+  assert.deepEqual(standing.get('openfilm/replicate'), { retired: true, replacedBy: { uid: 'openfilm/video-remake', version: '1.0.0' } });
+  assert.deepEqual(standing.get('openfilm/cut'), { retired: true, replacedBy: { uid: 'webgrs/cut-pro', version: '2.0.0', otherAuthor: true } });
+  assert.deepEqual(standing.get('openfilm/subs')?.replacedBy, { uid: 'openfilm/subs-pro', version: '2.0.0', adds: { scripts: 1 }, unsigned: true });
+
+  /* only its author's, taking nothing more, moves by itself: installed (counted once), off as the old one was, the old one to the trash */
+  const done = await autoUpdateSkills(catalog, counting);
+  assert.deepEqual(done.map((d) => [d.uid, d.version, d.replaced]), [['openfilm/video-remake', '1.0.0', { uid: 'openfilm/replicate', version: '0.1.4' }]]);
+  assert.deepEqual(counted, ['openfilm/video-remake']);
+  assert.deepEqual(installed(), ['openfilm/cut@1.0.0', 'openfilm/notes@1.0.0', 'openfilm/subs@1.0.0', 'openfilm/video-remake@1.0.0']);
+  assert.ok(skillsOff().includes('openfilm/video-remake'), 'off, as the old one was');
+  assert.deepEqual(readdirSync(trash).filter((n) => n.includes('replicate')).length, 1, 'the old one in the trash');
+  assert.deepEqual(skillsReplaced(), { 'openfilm/replicate': 'openfilm/video-remake' });
+  assert.deepEqual(/** @type {any[]} */ (sharedPref('skillUpdatedByItself'))[0].replaced, { uid: 'openfilm/replicate', version: '0.1.4' });
+
+  /* put back from the trash: it stays, said retired with the one in its place installed already, never moved again by itself */
+  const back = readdirSync(trash).find((n) => n.includes('replicate'));
+  await import('node:fs/promises').then(({ rename }) => rename(join(trash, /** @type {string} */ (back)), join(root, 'home', 'skills-installed', 'openfilm-replicate')));
+  assert.deepEqual(installedStanding(catalog).get('openfilm/replicate'), { retired: true, replacedBy: { uid: 'openfilm/video-remake', version: '1.0.0', installed: true } });
+  assert.deepEqual(await autoUpdateSkills(catalog, counting), []);
+  assert.ok(installed().includes('openfilm/replicate@0.1.4'));
+  /* the person moves it: only the old one goes, nothing counted again */
+  assert.deepEqual(await replaceSkill('openfilm/replicate', { catalog, ...counting }), { uid: 'openfilm/video-remake', version: '1.0.0', replaced: { uid: 'openfilm/replicate', version: '0.1.4' } });
+  assert.deepEqual(counted, ['openfilm/video-remake']);
+  assert.ok(!installed().includes('openfilm/replicate@0.1.4'));
+
+  /* another author's, or one taking more, waits for the person; moved when they say */
+  assert.deepEqual(await replaceSkill('openfilm/cut', { catalog, ...counting }), { uid: 'webgrs/cut-pro', version: '2.0.0', replaced: { uid: 'openfilm/cut', version: '1.0.0' } });
+  assert.deepEqual(counted, ['openfilm/video-remake', 'webgrs/cut-pro']);
+  assert.deepEqual(await autoUpdateSkills(catalog, counting), []);
+  assert.deepEqual(installed(), ['openfilm/notes@1.0.0', 'openfilm/subs@1.0.0', 'openfilm/video-remake@1.0.0', 'webgrs/cut-pro@2.0.0']);
+  /* nothing in its place: none to move to */
+  await assert.rejects(replaceSkill('openfilm/video-remake', counting), (e) => e.status === 404);
+});
+
 test('versions compare as numbers, a prerelease before its release', () => {
   assert.ok(compareVersions('1.10.0', '1.9.0') > 0);
   assert.ok(compareVersions('1.2.0', '1.2.0-beta.1') > 0);
   assert.equal(compareVersions('1.2.0+7', '1.2.0'), 0);
+});
+
+test("a skill's page as a plugin's: what to say to use it, its highlights, and a recording of it at work in its folder", (t) => {
+  const root = isolated(t);
+  const make = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ look, /** @type {string[]} */ files = []) => {
+    const folder = join(root, 'mine', name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: A demo film\n---\n\nWords.\n`);
+    for (const file of files) writeFileSync(join(folder, file), 'bytes');
+    writeFileSync(join(folder, 'openfilm.json'), JSON.stringify({ title: { en: 'Demo' }, summary: { en: 'One line.' }, ...look }));
+  };
+  make('demo', {
+    examples: { en: ['Make one like this.', { say: 'Break it down.', does: 'A report, shot by shot.' }, 7], not_a_language: ['No.'] },
+    showcase: { highlights: { en: [{ icon: 'film', title: 'Measured', text: 'Every shot.' }, { icon: 'film', title: 'No line' }] }, keys: ['split'], video: { src: 'at-work.mp4', poster: 'at-work.jpg' } },
+  }, ['at-work.mp4', 'at-work.jpg']);
+  /* a recording that is not in its folder is none; a workbench's keys are no skill's */
+  make('gone', { showcase: { keys: ['split'], video: { src: 'gone.mp4', poster: 'gone.jpg' } } });
+  const skills = listSkills();
+  const demo = skills.find((k) => k.name === 'demo');
+  assert.deepEqual(demo?.examples, { en: ['Make one like this.', { say: 'Break it down.', does: 'A report, shot by shot.' }] });
+  assert.deepEqual(demo?.showcase, { highlights: { en: [{ icon: 'film', title: 'Measured', text: 'Every shot.' }] }, video: { src: 'at-work.mp4', poster: 'at-work.jpg' } });
+  const gone = skills.find((k) => k.name === 'gone');
+  assert.ok(gone);
+  assert.equal(gone.showcase, undefined);
+  assert.equal(gone.examples, undefined);
+});
+
+test('a plugin the app shipped and moved to the Community, which the person had on, is installed from OpenFilm\'s entry of its name, once', async (t) => {
+  const root = isolated(t);
+  const versions = { [A]: skill('1.0.0', 'One.') };
+  const gh = await github(versions); t.after(gh.close);
+  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ ...entry(A, '1.0.0'), files: manifest(versions[A]) }] }));
+  const read = () => refreshCatalog({ hosts: { ...gh.hosts, api: 'http://127.0.0.1:1' } });
+  /* had on while the app shipped it (`demo`); turned off (`gone`): left as it is; shipped still (`cut`): not touched */
+  setSharedPref('plugins', { demo: true, gone: false, cut: false });
+  const done = await autoUpdateSkills(await read(), { counted: () => {} });
+  assert.deepEqual(done.map((d) => [d.uid, d.version]), [['openfilm/demo', '1.0.0']]);
+  assert.ok(listSkills().some((k) => k.uid === 'openfilm/demo'));
+  /* once: its word let go, so one removed later is not put back */
+  assert.deepEqual(sharedPref('plugins'), { gone: false, cut: false });
+  await uninstallSkill('openfilm/demo');
+  assert.deepEqual(await autoUpdateSkills(await read(), { counted: () => {} }), []);
+  assert.ok(!listSkills().some((k) => k.uid === 'openfilm/demo'));
 });

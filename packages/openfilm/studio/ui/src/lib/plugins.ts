@@ -24,14 +24,19 @@ export interface PluginTab { title?: Record<string, string>; icon?: string }
  */
 /** What a person could say to use a plugin, and what the agent then does (src/plugins.mjs exampleOf). */
 export type PluginExample = string | { say: string; does?: string };
-/** A plugin's page's highlights, keys and video (src/plugins.mjs showcaseOf). */
+/** A plugin's page's highlights, keys, video and pictures (src/plugins.mjs showcaseOf). */
 export interface PluginShowcase {
   highlights?: Record<string, { icon: string; title: string; text: string }[]>;
   /** a keymap action's id, or keys of its own with what they do by language */
   keys?: (string | { keys: string[]; label: Record<string, string> })[];
   /** a short recording of it at work and its poster, files in its folder (served at /api/plugin-preview/<id>/<file>) */
   video?: { src: string; poster?: string };
+  /** pictures of it at work (its interface), files in its folder served the same way: the store shows the first large */
+  pictures?: string[];
 }
+
+/** Where one of a plugin's own files its showcase names is served (a picture of it at work, its recording, the poster). */
+export const pluginFileUrl = (id: string, file: string): string => `/api/plugin-preview/${encodeURIComponent(id)}/${file.split('/').map(encodeURIComponent).join('/')}`;
 
 export interface Plugin {
   id: string; title?: Record<string, string>; summary?: Record<string, string>; details?: Record<string, string>; examples?: Record<string, PluginExample[]>; profile?: Profile; icon?: string; appIcon?: string;
@@ -51,9 +56,11 @@ export interface Plugin {
   extends?: readonly string[];
   /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
   opens?: readonly string[];
-  skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;
+  skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; runs?: boolean; inApp?: boolean; element?: string;
   /** a connector's MCP servers (src/plugins.mjs readMcpServers): given to the agent while it is on */
   mcpServers?: Record<string, { type: 'http'; url: string } | { type: 'stdio'; command: string }>;
+  /** a connector's id at the app's door when it is not the plugin's own (one from the Community or the person's: openfilm/src/connector-list.mjs connectorId) */
+  connector?: string;
   /** got (one OpenFilm comes with always is); not got, it is only in the Community's store */
   installed?: boolean;
   /**

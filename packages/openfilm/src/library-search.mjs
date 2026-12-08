@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The library's verbs of `openfilm get` (LIBRARY_VERBS: music-search, sfx-search, sticker): OpenFilm's own library
+ * The library's verbs of `openfilm media get` (LIBRARY_VERBS: music-search, sfx-search, sticker): OpenFilm's own library
  * (studio/server/library.mjs) searched, so a film uses a music bed, a sound or a sticker that is already there, free,
  * where it fits; and the one chosen taken into the project, as Studio's assets drawer takes it. The library's other
  * kinds (transitions, effects, filters, texts, templates) are the person's to pick in Studio, not an agent's: an
@@ -287,41 +287,41 @@ const takenBy = (item) => item.cid ?? `${BUILT_IN}/${item.id}`;
 /** The project `from` is in (it, or a folder above it: src/project-folder.mjs), if any. */
 export { projectAround };
 
-/** An option of a library verb, as `openfilm get` lists options. */
+/** An option of a library verb, as `openfilm media get` lists options. */
 const PROMPT = { value: 'text' };
 const TAKE = { value: 'id' };
 const LIMIT = { value: 'n', min: 1, max: 50, default: 8, alias: 'n' };
 const SEC = { value: 'seconds' };
 
 /**
- * The library's verbs of `openfilm get`: free and offline. `music-search` and `sfx-search` sit beside `music` and
+ * The library's verbs of `openfilm media get`: free and offline. `music-search` and `sfx-search` sit beside `music` and
  * `sfx` (what is there, or one made to the prompt: the agent chooses), as `image-search` sits beside `image`; what only the library has is a verb
  * of its own name. Each searches with --prompt, and takes one into the project with --take.
  * @type {Record<string, { kind: keyof typeof KINDS, makes?: string, help: string, options: Record<string, object> }>}
  */
 export const LIBRARY_VERBS = {
   'music-search': { kind: 'music', makes: 'music', options: { prompt: PROMPT, sec: SEC, limit: LIMIT, take: TAKE },
-    help: 'Free and offline: OpenFilm\'s own music (CC0), searched in any words and language. Returns the best matches: id, name, length, tempo, energy 1–5, whether it loops, what of the prompt it has and lacks, a file to hear it; --sec puts what is at least that long first. --take <id> copies one into assets/. Music of the film\'s own, made to the prompt and length: `get music`.' },
+    help: 'Free and offline: OpenFilm\'s own music (CC0), searched in any words and language. Returns the best matches: id, name, length, tempo, energy 1–5, whether it loops, what of the prompt it has and lacks, a file to hear it; --sec puts what is at least that long first. --take <id> copies one into assets/. Music of the film\'s own, made to the prompt and length: `openfilm media get music`.' },
   'sfx-search': { kind: 'sound', makes: 'sfx', options: { prompt: PROMPT, sec: SEC, limit: LIMIT, take: TAKE },
-    help: 'Free and offline: OpenFilm\'s own sound effects (CC0), about 5,400, searched in any words and language. Returns the best matches: id, name, length, what of the prompt it has and lacks, a file to hear it; --sec puts those near that long first. --take <id> copies one into assets/. A sound of the film\'s own, made to the prompt and length: `get sfx`.' },
+    help: 'Free and offline: OpenFilm\'s own sound effects (CC0), about 5,400, searched in any words and language. Returns the best matches: id, name, length, what of the prompt it has and lacks, a file to hear it; --sec puts those near that long first. --take <id> copies one into assets/. A sound of the film\'s own, made to the prompt and length: `openfilm media get sfx`.' },
   sticker: { kind: 'sticker', options: { prompt: PROMPT, limit: LIMIT, take: TAKE },
     help: 'Free and offline: OpenFilm\'s stickers: 1,587 emoji, and arrows, marks, buttons and badges that move. --take <id> copies one into the project.' },
 };
 
-/** The library's verbs as `openfilm get` lists them (`only`: that one). @param {string} [only] */
+/** The library's verbs as `openfilm media get` lists them (`only`: that one). @param {string} [only] */
 export const libraryVerbs = (only) => Object.entries(LIBRARY_VERBS).filter(([verb]) => !only || verb === only)
   .map(([verb, v]) => ({ verb, help: v.help, options: v.options }));
 
 /**
- * `openfilm get <library verb> --prompt <what>`: the best matches, each with its id, name, length, what it is like and
- * where to see or hear it; `--take <id>`: that one into the project (takeOne). `code` as `openfilm get` has it: 0 done,
+ * `openfilm media get <library verb> --prompt <what>`: the best matches, each with its id, name, length, what it is like and
+ * where to see or hear it; `--take <id>`: that one into the project (takeOne). `code` as `openfilm media get` has it: 0 done,
  * 1 it did not run, 2 a wrong command.
  * @param {string} verb @param {Record<string, string | true | (string | true)[]>} flags
  * @returns {Promise<{ code: number, lines: string[] }>}
  */
 export async function libraryGet(verb, flags) {
   const spec = LIBRARY_VERBS[verb];
-  const wrong = (/** @type {string} */ text) => ({ code: 2, lines: [`openfilm get ${verb}: ${text}`] });
+  const wrong = (/** @type {string} */ text) => ({ code: 2, lines: [`openfilm media get ${verb}: ${text}`] });
   const { n, ...given } = flags;
   if (n !== undefined && given.limit === undefined) given.limit = n;
   const unknown = Object.keys(given).find((name) => !(name in spec.options));
@@ -332,14 +332,14 @@ export async function libraryGet(verb, flags) {
     await refreshCommunity();
     return takeOne(verb, take);
   }
-  if (!prompt?.trim()) return wrong(`what to look for, please: \`openfilm get ${verb} --prompt "${EXAMPLES[verb]}"\``);
+  if (!prompt?.trim()) return wrong(`what to look for, please: \`openfilm media get ${verb} --prompt "${EXAMPLES[verb]}"\``);
   const seconds = sec === undefined ? undefined : Number(sec);
   if (seconds !== undefined && !(seconds > 0 && seconds <= 3600)) return wrong(`--sec is seconds, from 0 to 3600, not ${sec}`);
   const count = limit === undefined ? 8 : Number(limit);
   if (!(Number.isInteger(count) && count >= 1 && count <= 50)) return wrong(`--limit is a whole number from 1 to 50, not ${limit}`);
   const query = prompt.trim();
   const { found, worded } = await searchLibrary(spec.kind, query, { duration: seconds, limit: count });
-  const make = spec.makes ? `make one with \`openfilm get ${spec.makes}\`` : 'write it yourself, as a page or CSS';
+  const make = spec.makes ? `make one with \`openfilm media get ${spec.makes}\`` : 'write it yourself, as a page or CSS';
   if (!found.length) return { code: 0, lines: [`Nothing in OpenFilm's library for “${query}”: ${make}.`] };
   const lang = languageOf(query);
   const { vocab } = library();
@@ -369,7 +369,7 @@ export async function libraryGet(verb, flags) {
     const preview = previewOf(item);
     lines.push(`    ${preview ? `${item.kind === 'sound' ? 'hear' : 'see'} it: ${preview}` : item.kind === 'sound' ? 'its file is not on this computer' : 'no preview'}`);
   });
-  lines.push('', `Take one into the project: \`openfilm get ${verb} --take <id>\` (it says how to use it).`);
+  lines.push('', `Take one into the project: \`openfilm media get ${verb} --take <id>\` (it says how to use it).`);
   lines.push(spec.makes ? `None fits well enough, or the film needs its own? ${make[0].toUpperCase()}${make.slice(1)}, made to the prompt (it costs).` : `None fits? ${make[0].toUpperCase()}${make.slice(1)}.`);
   return { code: 0, lines };
 }
@@ -392,19 +392,19 @@ async function takeOne(verb, asked) {
   const id = library().items.has(given) ? given : resolveLibraryId(given) ?? given;
   const item = library().items.get(id);
   if (!item || item.cat !== KINDS[LIBRARY_VERBS[verb].kind]) {
-    return { code: 2, lines: [`openfilm get ${verb}: no ${asked} here; \`openfilm get ${verb} --prompt <what>\` says what there is`] };
+    return { code: 2, lines: [`openfilm media get ${verb}: no ${asked} here; \`openfilm media get ${verb} --prompt <what>\` says what there is`] };
   }
   const root = projectAround('.');
-  if (!root) return { code: 2, lines: [`openfilm get: ${resolve('.')} is not in a project; \`openfilm open\` makes one`] };
+  if (!root) return { code: 2, lines: [`openfilm media get: ${resolve('.')} is not in a project; \`openfilm open\` makes one`] };
   if (item.kind === 'sound' && !(await fetchLibrary(item.id))) {
     const make = LIBRARY_VERBS[verb].makes;
-    return { code: 1, lines: [`openfilm get ${verb}: ${item.name.en}'s file could not be fetched (the library's sounds and music come over the network the first time they are used). Try again online, or make one with \`openfilm get ${make}\`.`] };
+    return { code: 1, lines: [`openfilm media get ${verb}: ${item.name.en}'s file could not be fetched (the library's sounds and music come over the network the first time they are used). Try again online, or make one with \`openfilm media get ${make}\`.`] };
   }
   const { takeSaved } = await import('../studio/server/saved.mjs');
   const { fromPlugins } = await import('../studio/server/plugin-hooks.mjs');
   const taken = await takeSaved(root, `${BUILT_IN}/${item.id}`);
   /* a sticker is one page; a group of clips (a template) is never a verb's here */
-  if (!('path' in taken) && !('clip' in taken)) return { code: 1, lines: [`openfilm get ${verb}: ${item.name.en} is not one thing to use`] };
+  if (!('path' in taken) && !('clip' in taken)) return { code: 1, lines: [`openfilm media get ${verb}: ${item.name.en} is not one thing to use`] };
   const head = 'path' in taken ? [`${taken.path}  ${clock(item.durationMs ?? 0)}`] : [];
   for (const { value: using } of await fromPlugins('using')) {
     const said = typeof using === 'function' ? await using(root, taken, { music: item.cat === 'music' }) : null;

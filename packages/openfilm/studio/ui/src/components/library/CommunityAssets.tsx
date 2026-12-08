@@ -10,21 +10,28 @@
  *                Save or saved
  *   AudioRows    sounds and music, a row each: heard on a click, its waveform played through and pointed into, its pack
  *                and section, its length (and tempo), Save or saved
+ *   AssetsGallery  the assets' store front (River, 2026-12-07, the sub-stores): assets are chosen by how they look and
+ *                sound, so it is pictures before words: a wall of what Admin picked (moving while pointed at), each kind's
+ *                way in drawn as that kind is best seen, Admin's sets of several kinds saved at once, stickers lying
+ *                loose, music and sounds as players
  *
  * What it is to save a pack, open one or open a thing is the Community pane's (library/PluginsPane), handed in.
  */
 import * as React from 'react';
-import { Search } from 'lucide-react';
+import { Check, Download, Layers, Search, Sparkles, Upload } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
 import { fetchLibraryItem, isLibraryItemReady, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
+import { askPublishKind } from '@/lib/community-share';
 import { PLAIN } from '@/lib/plain-picture';
 import { type FeatureKind } from '../feature-kinds';
 import { MenuSelect } from '../MenuSelect';
 import { MiniPlayer, Tile, usePlayer, Wave } from './AudioList';
-import { AddButton, ASSET_GRID, AssetCover, AssetTile, CoverPicture, InMark, KindCover, opener, Own, shapeOf } from './CommunityViews';
+import { AddButton, ASSET_GRID, AssetCover, AssetTile, CoverPicture, InMark, KindCover, movingOf, opener, Own, shapeOf } from './CommunityViews';
+import { MakeBand, StoreBlock } from './CommunityStores';
 import { Pager } from './Store';
 import { GhostPacks, GhostThings } from './StorePlaceholders';
 import styles from './CommunityAssets.module.css';
+import stores from './CommunityStores.module.css';
 
 /** What the Community pane does for these places: saving and opening a pack, opening a thing among others. */
 export interface AssetsHands {
@@ -256,6 +263,13 @@ export function AudioRows({ items, hands, inPack = false }: { items: readonly Li
   const count = useCount();
   const library = useLibraryIndex();
   const player = usePlayer<LibraryItem>(() => {});
+  /* one heard at a time on a page of several lists (the store's music beside its sounds): starting one pauses the other's */
+  const self = React.useRef({ pause: player.pause });
+  const toggle = (it: LibraryItem) => {
+    if (heardLast && heardLast !== self.current) heardLast.pause();
+    heardLast = self.current;
+    player.toggle(it);
+  };
   const music = items.some((it) => it.cat === 'music');
   const ids = items.filter((it) => it.cat === 'sound').map((it) => it.id).join('\n');
   React.useEffect(() => {
@@ -275,7 +289,7 @@ export function AudioRows({ items, hands, inPack = false }: { items: readonly Li
   /* a press on the waveform: the one playing goes there; another starts */
   const into = (it: LibraryItem, e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
-    if (playing?.id !== it.id || !player.duration) { player.toggle(it); return; }
+    if (playing?.id !== it.id || !player.duration) { toggle(it); return; }
     const box = e.currentTarget.getBoundingClientRect();
     player.seek(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * player.duration);
   };
@@ -291,10 +305,10 @@ export function AudioRows({ items, hands, inPack = false }: { items: readonly Li
         const length = it.durationMs ? (it.cat === 'music' || it.durationMs >= 10_000 ? clock(it.durationMs) : t('assetDrawer.seconds').replace('{s}', String(Math.round(it.durationMs / 100) / 10))) : '';
         return (
           <div key={it.id} className={`${styles.row} ${mine ? styles.rowOn : ''} ${music ? styles.rowMusic : ''}`} data-library-audio={it.id} data-audio-preview={mine ? player.status : undefined}>
-            <button type="button" className={`group ${styles.rowPlay}`} onClick={() => player.toggle(it)} aria-label={name} aria-pressed={mine && player.playing}>
+            <button type="button" className={`group ${styles.rowPlay}`} onClick={() => toggle(it)} aria-label={name} aria-pressed={mine && player.playing}>
               <Tile item={it} playing={busy} loading={mine && player.loading} size={44} cover={it.cat === 'music'} />
             </button>
-            <button type="button" className={styles.rowWords} onClick={() => player.toggle(it)} tabIndex={-1}>
+            <button type="button" className={styles.rowWords} onClick={() => toggle(it)} tabIndex={-1}>
               <b className={mine ? styles.lit : ''}>{name}</b>
               {from ? <span>{from}</span> : null}
             </button>
@@ -318,6 +332,9 @@ export function AudioRows({ items, hands, inPack = false }: { items: readonly Li
     </div>
   );
 }
+
+/** The row list heard last: another starting pauses it. */
+let heardLast: { pause: () => void } | null = null;
 
 /** A part of a page, as the Community's home has its shelves: its name (the way to all of it), how many, what it holds. */
 function Part({ title, count, onAll, children, data }: { title: string; count?: string; onAll?: () => void; children: React.ReactNode; data?: string }) {
@@ -524,6 +541,215 @@ export function KindPlace({ kind, hands, query }: { kind: FeatureKind; hands: As
           <Pager page={at} pages={pages} onPage={go} />
         </Part>
       </div>
+    </div>
+  );
+}
+
+/* ---------- the assets' store front ---------- */
+
+/** One of the store's picks: a pack, or one thing alone (what is saved is its pack). */
+export type AssetPick = { key: string; pack: LibraryPack; item?: undefined } | { key: string; item: LibraryItem; pack?: undefined };
+
+/** Admin's set: several kinds that go together (a trip film's template, its looks, its transitions, its music), saved at once. */
+export interface AssetSet { key: string; title: string; text: string; picks: readonly AssetPick[] }
+
+/** How many the wall shows: one large and four, six where the page is wide. */
+const WALL = 7;
+
+/** What a pick is saved with: the pack itself, or the thing's. */
+const packOfPick = (library: ReturnType<typeof useLibraryIndex>, pick: AssetPick): LibraryPack | null => pick.pack ?? packOf(library, pick.item) ?? null;
+/** What a pick is, by kind: the thing's, else its pack's first. */
+const kindOfPick = (pick: AssetPick): string => pick.item?.cat ?? pick.pack?.cats[0] ?? '';
+
+/** Its pack saved, or the way to save it, drawn over a picture. */
+function SaveOver({ pack, hands }: { pack: LibraryPack | null; hands: AssetsHands }) {
+  const t = useT();
+  if (!pack) return null;
+  const name = nameOf(pack.name, hands.lang);
+  return (
+    <Own className={stores.saveOver}>
+      {hands.packIn(pack) ? <span className={stores.savedOver}><Check size={12} strokeWidth={3} aria-hidden />{t('assetDrawer.stateGot')}</span>
+        : <button type="button" className={stores.glass} aria-label={t('assetDrawer.getNamed').replace('{name}', name)} onClick={() => hands.onSave(pack)}><Download size={13} aria-hidden />{t('stores.save')}</button>}
+    </Own>
+  );
+}
+
+/**
+ * A pick on the wall: its picture filling the tile (a pack's face, a thing's picture), moving while pointed at when what
+ * it is moves; its kind and name at its foot; its Save at its corner; the first, Admin's pick, says so.
+ */
+function WallTile({ pick, big, pill, hands, list, at }: { pick: AssetPick; big: boolean; pill: string | null; hands: AssetsHands; list: readonly LibraryItem[]; at: number }) {
+  const library = useLibraryIndex();
+  const [near, setNear] = React.useState(false);
+  const [still, setStill] = React.useState(false);
+  const [playing, setPlaying] = React.useState(false);
+  const first = pick.item ?? (pick.pack ? packItems(library, pick.pack)[0] : undefined);
+  const cat = kindOfPick(pick);
+  const moving = near && !still && first ? movingOf(first) : null;
+  const name = nameOf((pick.pack ?? pick.item).name, hands.lang);
+  const open = () => (pick.pack ? hands.onPack(pick.pack) : hands.onItem(list, at));
+  const away = () => { setNear(false); setPlaying(false); };
+  return (
+    <div {...opener(open)} className={`${stores.wallTile} ${big ? stores.wallBig : ''}`} data-asset-wall={pick.key} aria-label={name}
+      onMouseEnter={() => setNear(true)} onMouseLeave={away} onFocus={() => setNear(true)} onBlur={away}>
+      {/* one picture filling the tile, as a gallery hangs one: a pack's own, else its first thing's; stickers and sounds
+          as their packs are drawn (cut out on a colour, a record or a waveform), one of them alone being too little */}
+      {pick.pack && (pick.pack.cover || !first || cat === 'sticker' || shapeOf(cat) === 'sound') ? <PackFace pack={pick.pack} lang={hands.lang} />
+        : first ? <AssetCover item={first} lang={hands.lang} live={near} /> : null}
+      {moving ? <video key={moving} src={moving} autoPlay muted loop playsInline onPlaying={() => setPlaying(true)} onError={() => setStill(true)}
+        className={stores.wallMoving} data-playing={playing || undefined} /> : null}
+      {pill ? <span className={stores.pill}><Sparkles size={12} aria-hidden />{pill}</span> : null}
+      <SaveOver pack={packOfPick(library, pick)} hands={hands} />
+      <span className={stores.wallName}><i>{hands.kindName(cat as FeatureKind)}</i><b>{name}</b></span>
+    </div>
+  );
+}
+
+/** Each kind's way in, drawn as that kind is best seen (its most saved pack's face), its name and how many there are. */
+function KindDoors({ kinds, hands, onKind }: { kinds: readonly FeatureKind[]; hands: AssetsHands; onKind: (kind: FeatureKind) => void }) {
+  const t = useT();
+  const library = useLibraryIndex();
+  const all = (library?.packs ?? []).filter((p) => !p.retired && !p.lone);
+  return (
+    <nav className={stores.doors} aria-label={t('communityAssets.title')} data-asset-doors="">
+      {kinds.map((kind) => {
+        const of = [...packsOfKind(all, kind)].sort((a, b) => (hands.saves(b) ?? 0) - (hands.saves(a) ?? 0));
+        const n = thingsOfKind(library, of, kind).length;
+        return (
+          <button key={kind} type="button" className={stores.door} onClick={() => onKind(kind)} data-asset-door={kind}>
+            <span className={stores.doorFace}>{of[0] ? <PackFace pack={of[0]} lang={hands.lang} /> : <KindCover cat={kind} />}</span>
+            <span className={stores.doorName}><b>{hands.kindName(kind)}</b>{n ? <i>{n.toLocaleString()}</i> : null}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Admin's set: what it is for, what kinds it holds, each of its things, and Save all (the packs not saved yet). */
+function SetBand({ set, hands }: { set: AssetSet; hands: AssetsHands }) {
+  const t = useT();
+  const library = useLibraryIndex();
+  const packs = [...new Map(set.picks.map((pick) => packOfPick(library, pick)).filter((p): p is LibraryPack => Boolean(p)).map((p) => [p.id, p])).values()];
+  const left = packs.filter((p) => !hands.packIn(p));
+  const kinds = [...new Set(set.picks.map(kindOfPick))].map((k) => hands.kindName(k as FeatureKind)).join(t('stores.listJoin'));
+  const items = set.picks.flatMap((pick) => (pick.item ? [pick.item] : []));
+  return (
+    <section className={stores.set} data-asset-set={set.key}>
+      <header className={stores.setHead}>
+        <span className={stores.kick}><Layers size={13} aria-hidden />{t('stores.assetSet')}</span>
+        <b>{set.title}</b>
+        <span className={stores.setNote}>{set.text || kinds}</span>
+        <Own className={stores.setSave}>
+          {left.length ? <button type="button" className={stores.quiet} onClick={() => left.forEach(hands.onSave)} data-asset-set-save=""><Download size={14} aria-hidden />{t('stores.saveAll')}</button>
+            : <span className={stores.savedQuiet}><Check size={13} strokeWidth={3} aria-hidden />{t('stores.allSaved')}</span>}
+        </Own>
+      </header>
+      <div className={stores.setRow}>
+        {set.picks.map((pick) => {
+          const name = nameOf((pick.pack ?? pick.item).name, hands.lang);
+          const pack = packOfPick(library, pick);
+          const open = () => (pick.pack ? hands.onPack(pick.pack) : hands.onItem(items, items.indexOf(pick.item)));
+          return (
+            <div key={pick.key} {...opener(open)} className={stores.setThing} data-asset-set-thing={pick.key} aria-label={name}>
+              <span className={stores.setFace}>
+                {pick.pack ? <PackFace pack={pick.pack} lang={hands.lang} /> : <AssetCover item={pick.item} lang={hands.lang} frame={16 / 10} />}
+                {pack && hands.packIn(pack) ? <span className={stores.tick} title={t('assetDrawer.stateGot')}><Check size={11} strokeWidth={3} aria-hidden /></span> : null}
+              </span>
+              <b>{name}</b>
+              <small>{hands.kindName(kindOfPick(pick) as FeatureKind)}</small>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Stickers as they are: cut out, lying loose on the page, no box round each; a click opens one among them. */
+function LooseStickers({ items, hands }: { items: readonly LibraryItem[]; hands: AssetsHands }) {
+  return (
+    <div className={stores.loose} data-asset-loose="">
+      {items.map((it, i) => {
+        const name = nameOf(it.name, hands.lang);
+        return (
+          <button key={it.id} type="button" className={stores.looseOne} onClick={() => hands.onItem(items, i)} aria-label={name}>
+            <span><AssetCover item={it} lang={hands.lang} /></span>
+            <small>{name}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The assets' store front. `picks`: what Admin put forward for it (its home picks, then its shelves' packs and things),
+ * filled up from the packs not saved yet, one of a kind; `sets`: Admin's shelves of several kinds. A part with too few
+ * to show is not drawn; its kind's page has them all.
+ */
+export function AssetsGallery({ hands, kinds, picks, sets, onKind, onGuide }: {
+  hands: AssetsHands; kinds: readonly FeatureKind[]; picks: readonly AssetPick[]; sets: readonly AssetSet[];
+  onKind: (kind: FeatureKind) => void; onGuide: () => void;
+}) {
+  const t = useT();
+  const library = useLibraryIndex();
+  const all = (library?.packs ?? []).filter((p) => !p.retired && !p.lone);
+  const picked = new Set(picks.flatMap((pick) => (pick.pack ? [pick.pack.id] : [])));
+  /* filled with the packs not saved yet, the most saved first, one of a kind: what is seen before what is heard (music and
+     sounds have their own players further down) */
+  const rest = all.filter((p) => !picked.has(p.id)).sort((a, b) => Number(hands.packIn(a)) - Number(hands.packIn(b)) || (hands.saves(b) ?? 0) - (hands.saves(a) ?? 0));
+  const heard = (p: LibraryPack) => shapeOf(p.cats[0] ?? '') === 'sound';
+  const fill = [...packsApart(rest.filter((p) => !heard(p)), WALL), ...packsApart(rest.filter(heard), WALL)]
+    .map((pack): AssetPick => ({ key: `pack:${pack.id}`, pack }));
+  const wall = [...picks, ...fill].slice(0, WALL);
+  const wallItems = wall.flatMap((pick) => (pick.item ? [pick.item] : []));
+  /* a kind's things, taken in turns from its packs, so the few shown show its range */
+  const some = (kind: FeatureKind, n: number, keep: (it: LibraryItem) => boolean = () => true) => {
+    const of = packsOfKind(all, kind);
+    const things = thingsOfKind(library, of, kind).filter(keep);
+    return { count: things.length, shown: inTurns(of.map((p) => things.filter((it) => packOf(library, it)?.id === p.id)), n) };
+  };
+  /* cut out: a picture of its own, not a page's poster on a ground */
+  const stickers = some('sticker', 8, (it) => !/\/poster\.jpe?g$/.test(it.poster ?? ''));
+  const music = some('music', 3);
+  const sounds = some('sound', 3);
+  return (
+    <div data-assets-gallery="">
+      {wall.length >= 3 ? (
+        <div className={stores.wall} data-asset-wall-count={wall.length}>
+          {wall.map((pick, i) => (
+            <WallTile key={pick.key} pick={pick} big={i === 0} pill={i === 0 && picks.length ? t('stores.wallPick') : null} hands={hands}
+              list={wallItems} at={pick.item ? wallItems.indexOf(pick.item) : 0} />
+          ))}
+        </div>
+      ) : null}
+      <KindDoors kinds={kinds} hands={hands} onKind={onKind} />
+      {sets.map((set) => <SetBand key={set.key} set={set} hands={hands} />)}
+      {stickers.shown.length >= 4 ? (
+        <StoreBlock title={hands.kindName('sticker')} note={t('stores.stickersNote')} data="stickers"
+          all={{ label: t('stores.allCount').replace('{n}', stickers.count.toLocaleString()), run: () => onKind('sticker') }}>
+          <LooseStickers items={stickers.shown} hands={hands} />
+        </StoreBlock>
+      ) : null}
+      {music.shown.length || sounds.shown.length ? (
+        <div className={stores.listen}>
+          {music.shown.length ? (
+            <StoreBlock title={hands.kindName('music')} note={t('stores.musicNote')} data="music"
+              all={{ label: t('stores.allCount').replace('{n}', music.count.toLocaleString()), run: () => onKind('music') }}>
+              <AudioRows items={music.shown} hands={hands} />
+            </StoreBlock>
+          ) : null}
+          {sounds.shown.length ? (
+            <StoreBlock title={hands.kindName('sound')} note={t('stores.soundsNote')} data="sounds"
+              all={{ label: t('stores.allCount').replace('{n}', sounds.count.toLocaleString()), run: () => onKind('sound') }}>
+              <AudioRows items={sounds.shown} hands={hands} />
+            </StoreBlock>
+          ) : null}
+        </div>
+      ) : null}
+      <MakeBand icon={<Upload size={18} aria-hidden />} title={t('stores.makeAssets')} text={t('stores.makeAssetsNote')}
+        docs={{ label: t('stores.guide'), run: onGuide }} publish={{ label: t('stores.publishAssets'), run: () => askPublishKind('pack') }} />
     </div>
   );
 }

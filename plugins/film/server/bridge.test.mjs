@@ -11,8 +11,10 @@ const EDITOR = 'http://127.0.0.1:4792';
  * and its screen's refreshes are the test's: `refresh(ms)` moves the clock on and runs the frame callbacks waiting.
  * `alone`: a web page on its own (the media pane's viewer), with no timeline in it: its own frame(t) draws.
  * `duration` null: a page without one. `unplayed`: the videos its timeline could not play before the bridge listened.
+ * `broken`: a page whose script stopped before it set window.film. `fire(type, event)`: the page's window has an event.
+ * `behindWait`: the bridge's BEHIND_WAIT_MS, shorter for a test.
  */
-function filmPage({ alone = false, duration = 10, unplayed = [] } = {}) {
+function filmPage({ alone = false, duration = 10, unplayed = [], broken = false, behindWait = null } = {}) {
   const listeners = new Map();
   const said = [];
   const drawn = [];
@@ -24,14 +26,22 @@ function filmPage({ alone = false, duration = 10, unplayed = [] } = {}) {
   const held = (t, play = null, exact = false, how = undefined) => new Promise((done) => drawn.push({ t, play, done, exact, scrub: Boolean(how?.scrub) }));
   const window = {
     addEventListener: (type, fn) => listeners.set(type, fn),
-    film: { ...(duration == null ? {} : { duration }), width: 320, height: 180, ready: Promise.resolve(), frame: (t) => held(t, null, true) },
+    ...(broken ? {} : { film: { ...(duration == null ? {} : { duration }), width: 320, height: 180, ready: Promise.resolve(), frame: (t) => held(t, null, true) } }),
     ...(alone ? {} : { __filmEditor: { watch: (t, play = null, how = undefined) => held(t, play, false, how), update: async () => true, unplayed: () => unplayed } }),
   };
   const parent = { postMessage: (m) => said.push(m) };
   const performance = { now: () => now, timeOrigin: 1_700_000_000_000 };
   const requestAnimationFrame = (fn) => { frames.set(++ids, fn); return ids; };
   const cancelAnimationFrame = (id) => frames.delete(id);
-  runInNewContext(BRIDGE.replaceAll('__EDITOR__', JSON.stringify(EDITOR)), { window, parent, location: { origin: 'http://localhost:4793' }, setTimeout, clearTimeout, Promise, performance, requestAnimationFrame, cancelAnimationFrame });
+  const document = { readyState: 'loading' };
+  const warned = [];
+  const console = { warn: (...args) => warned.push(args) };
+  const source = behindWait == null ? BRIDGE : BRIDGE.replace(/const BEHIND_WAIT_MS = [\d_]+;/, `const BEHIND_WAIT_MS = ${behindWait};`);
+  runInNewContext(source.replaceAll('__EDITOR__', JSON.stringify(EDITOR)), { window, document, console, parent, location: { origin: 'http://localhost:4793' }, setTimeout, clearTimeout, Promise, performance, requestAnimationFrame, cancelAnimationFrame });
+  const fire = (type, event = {}) => {
+    if (type === 'load') document.readyState = 'complete';
+    listeners.get(type)?.(event);
+  };
   const send = (data) => listeners.get('message')({ origin: EDITOR, data: { source: 'openfilm-studio', ...data } });
   const settle = () => new Promise((r) => setTimeout(r, 10));
   /** The screen refreshes `ms` from now: the frame callbacks waiting run, then the draws they start settle. */
@@ -42,8 +52,33 @@ function filmPage({ alone = false, duration = 10, unplayed = [] } = {}) {
     for (const fn of due) fn(now);
     await settle();
   };
-  return { send, said, drawn, settle, refresh, clock: () => now, window };
+  return { send, said, drawn, settle, refresh, clock: () => now, window, fire, warned };
 }
+
+test('an error of the page\'s own once the film is up is not the film failing: the picture it draws stays', async () => {
+  /* said as the film failing, the editor kept the version before on screen for it, as if the change was taken back */
+  const page = filmPage();
+  page.fire('load');
+  await page.settle();
+  page.fire('error', { error: new Error('a font it asked for did not come') });
+  page.fire('unhandledrejection', { reason: new Error('a promise nobody waited on') });
+  await page.settle();
+  assert.equal(page.said.filter((m) => m.type === 'error').length, 0);
+  assert.equal(page.warned.length, 2);
+});
+
+test('a page whose script stopped before the film was set says why, a moment after it loaded', async () => {
+  const page = filmPage({ broken: true });
+  page.fire('error', { error: new Error('film is not defined') });
+  page.fire('load');
+  await page.settle();
+  assert.equal(page.said.filter((m) => m.type === 'error').length, 0, 'a module that awaits something may set it yet');
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.deepEqual(page.said.filter((m) => m.type === 'error').map((m) => m.message), ['film is not defined']);
+  /* the bridge looks for window.film until it comes: given one, the test's page stops looking */
+  page.window.film = { width: 1, height: 1, ready: Promise.resolve(), frame: async () => {} };
+  await page.settle();
+});
 
 test('a video the timeline could not play is told to the editor, those from before the bridge listened too', async () => {
   const page = filmPage({ unplayed: ['media/a.mov'] });
@@ -256,6 +291,34 @@ test('a load of the film behind the picture shown says its first moment is drawn
   await new Promise((r) => setTimeout(r, 1300));
   assert.deepEqual(page.said.filter((m) => m.type === 'seeked').map((m) => m.t), [3, 4]);
   assert.equal(page.drawn[1].exact, false, 'shown, a moment is drawn for the person watching');
+});
+
+test('a load behind the picture of a page out of sight waits while nothing is drawn, and is shown once the page draws again', async () => {
+  /* the desktop app's tab behind the one in front draws nothing: its film's first frame neither (a video coming on
+     waits for the page to draw it). Counted on the clock, its load failed after 35 s, "did not draw its first frame in
+     time", and the tab came back to the version before under "this change could not be drawn" */
+  const page = filmPage({ behindWait: 300 });
+  await page.settle();
+  page.send({ type: 'seek', t: 3, seq: 1, behind: true, publish: true });
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.deepEqual(page.said.filter((m) => m.type === 'error' || m.type === 'seeked'), [], 'out of sight, no time passed for it');
+  /* in sight again: the page draws, and its first frame comes */
+  await page.refresh();
+  page.drawn[0].done();
+  await page.settle();
+  assert.deepEqual(page.said.filter((m) => m.type === 'seeked').map((m) => [m.t, m.drawn]), [[3, true]]);
+  assert.deepEqual(page.said.filter((m) => m.type === 'error'), []);
+});
+
+test('a load behind the picture whose first frame never comes while the page draws fails once it has been drawn that long', async () => {
+  const page = filmPage({ behindWait: 300 });
+  await page.settle();
+  page.send({ type: 'seek', t: 3, seq: 1, behind: true, publish: true });
+  for (let i = 0; i < 12 && !page.said.some((m) => m.type === 'error'); i++) {
+    await page.refresh();
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.deepEqual(page.said.filter((m) => m.type === 'error').map((m) => m.message), ['The new film did not draw its first frame in time.']);
 });
 
 test('a load shown over the one it replaces says when it is on screen: two refreshes on', async () => {

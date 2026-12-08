@@ -1,10 +1,11 @@
 /**
  * What the window looked like when it was last closed: where it was, how wide the chat was, whether it was shown,
- * which tabs were open, which language its page was in.
+ * which tabs were open, which language its page was in; and the editors in windows of their own (workbench-windows.mjs).
  * Kept in the app's data folder. Reads no Electron module, so `node --test` can use it.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { readBenchWindows } from './workbench-windows.mjs';
 
 export const CHAT_MIN = 340;
 export const CHAT_DEFAULT = 420;
@@ -30,6 +31,8 @@ export function readWindowState(dir) {
     tabs: raw.tabs && typeof raw.tabs === 'object' && Array.isArray(raw.tabs.tabs) ? { tabs: raw.tabs.tabs.slice(0, 50), active: Number(raw.tabs.active) || 0 } : null,
     /* the language Studio was last shown in, for what the app shows before a page is up */
     language: typeof raw.language === 'string' && raw.language.length <= 20 ? raw.language : null,
+    /* the editors in windows of their own, where each was and whether it was open (workbench-windows.mjs reads them with care) */
+    windows: readBenchWindows(raw.windows),
   };
 }
 

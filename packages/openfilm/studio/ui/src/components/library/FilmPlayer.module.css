@@ -47,7 +47,10 @@
 .row { display: flex; align-items: center; gap: 2px; height: 40px; margin-top: 2px; }
 .button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: #fff; transition: background .12s ease; }
 .button:hover { background: rgb(255 255 255 / .12); }
-.button:focus-visible, .chapter:focus-visible, .big:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.button:focus-visible, .chapter:focus-visible, .big:focus-visible, .word:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+/* its size and speed, said in words as B站's (1080P 高清, 倍速), each opening its menu above it */
+.word { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background .12s ease; }
+.word:hover, .word[aria-expanded='true'] { background: rgb(255 255 255 / .12); }
 .sound { display: inline-flex; align-items: center; }
 .volume { width: 0; height: 4px; margin: 0; opacity: 0; appearance: none; -webkit-appearance: none; border-radius: 2px; background: linear-gradient(to right, #fff var(--level), rgb(255 255 255 / .3) var(--level)); cursor: pointer; transition: width .18s ease, opacity .18s ease, margin .18s ease; }
 .sound:hover .volume, .volume:focus-visible { width: 64px; margin: 0 10px 0 4px; opacity: 1; }
@@ -62,3 +65,12 @@
   .chrome, .top, .stretch, .knob, .big, .volume { transition: none; }
   .spin { animation-duration: 2s; }
 }
+
+/* its captions beside its picture, drawn in the picture's own box (lib/film-captions), over it and under the controls;
+   raised over the controls while they show, as YouTube's */
+.captions { position: absolute; z-index: 1; pointer-events: none; transition: translate .2s ease; }
+/* CC on: a bar under it, as YouTube's */
+.button[data-film-cc] { position: relative; }
+.button[data-film-cc='on']::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: 5px; height: 2px; border-radius: 1px; background: #fff; }
+.button[data-film-cc='off'] { color: rgb(255 255 255 / .78); }
+@media (prefers-reduced-motion: reduce) { .captions { transition: none; } }

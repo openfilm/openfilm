@@ -203,6 +203,198 @@ export function readAnswers(raw) {
   return out;
 }
 
+/** The most bookmarks kept, and the most a bookmark's icon may weigh (a data: address: a site's icon at its tile's size, TILE_ICON px). */
+export const BOOKMARKS_KEPT = 200;
+const BOOKMARK_ICON_MAX = 64 * 1024;
+
+/**
+ * The person's bookmarks as kept on disk, newest first: read whatever is there, keep only what is one (a web page's
+ * address, a title, an icon that is an image), each address once.
+ * @param {unknown} raw @returns {Array<{ url: string, title: string, icon: string | null }>}
+ */
+export function readBookmarks(raw) {
+  /** @type {Array<{ url: string, title: string, icon: string | null }>} */
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  for (const b of raw) {
+    if (out.length >= BOOKMARKS_KEPT) break;
+    const url = typeof b?.url === 'string' ? b.url : '';
+    if (!bookmarkable(url) || out.some((o) => o.url === url)) continue;
+    out.push({ url, title: typeof b.title === 'string' ? b.title.slice(0, 300) : '', icon: bookmarkIcon(b.icon) });
+  }
+  return out;
+}
+
+/** Whether an address may be bookmarked: a web page's, over http or https, not too long. */
+export function bookmarkable(/** @type {string} */ url) {
+  return url.length <= 2000 && /^https?:\/\//i.test(url) && navigation(url) === 'load';
+}
+
+/** A site's icon as a bookmark keeps it: an image's data: address, not too heavy; else none. */
+export function bookmarkIcon(/** @type {unknown} */ icon) {
+  return typeof icon === 'string' && /^data:image\/[\w.+-]+;base64,/i.test(icon) && icon.length <= BOOKMARK_ICON_MAX ? icon : null;
+}
+
+/**
+ * The bookmarks with `page` added (first, as the newest; once) or, `on` false, taken out.
+ * @param {Array<{ url: string, title: string, icon: string | null }>} list
+ * @param {{ url: string, title?: string, icon?: string | null }} page @param {boolean} on
+ */
+export function withBookmark(list, page, on) {
+  const rest = list.filter((b) => b.url !== page.url);
+  if (!on || !bookmarkable(page.url)) return rest;
+  return [{ url: page.url, title: String(page.title ?? '').slice(0, 300), icon: bookmarkIcon(page.icon) }, ...rest].slice(0, BOOKMARKS_KEPT);
+}
+
+/**
+ * The bookmarks with the icon of the page at `url` (a site's, found after it was bookmarked): none that is not one an
+ * icon may be (bookmarkIcon) is put in. The same list when nothing changes.
+ * @param {Array<{ url: string, title: string, icon: string | null }>} list @param {string} url @param {unknown} icon
+ */
+export function withBookmarkIcon(list, url, icon) {
+  const kept = bookmarkIcon(icon);
+  if (!kept || !list.some((b) => b.url === url && b.icon !== kept)) return list;
+  return list.map((b) => (b.url === url ? { ...b, icon: kept } : b));
+}
+
+/**
+ * How large a site's icon is, in px (its larger side; the largest of those an .ico holds; an SVG any size it is drawn
+ * at: Infinity), read from the file itself, as its server's word for its type can be wrong; 0: not an image read here.
+ * @param {Uint8Array} b @param {string} [type]
+ */
+export function iconSize(b, type = '') {
+  const at = (i) => b[i] ?? 0;
+  const be16 = (i) => (at(i) << 8) | at(i + 1);
+  const le16 = (i) => at(i) | (at(i + 1) << 8);
+  const be32 = (i) => ((at(i) << 24) >>> 0) + (at(i + 1) << 16) + (at(i + 2) << 8) + at(i + 3);
+  /* PNG: its header's width and height */
+  if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return Math.max(be32(16), be32(20));
+  /* ICO: each picture it holds, 0 meaning 256 */
+  if (at(0) === 0 && at(1) === 0 && at(2) === 1 && at(3) === 0) {
+    let most = 0;
+    for (let i = 0, n = Math.min(le16(4), 64); i < n && 6 + 16 * i + 1 < b.length; i++) most = Math.max(most, at(6 + 16 * i) || 256, at(7 + 16 * i) || 256);
+    return most;
+  }
+  /* GIF */
+  if (at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46) return Math.max(le16(6), le16(8));
+  /* JPEG: the size its frame says */
+  if (at(0) === 0xff && at(1) === 0xd8) {
+    for (let i = 2; i + 9 < b.length;) {
+      if (at(i) !== 0xff) { i += 1; continue; }
+      const marker = at(i + 1);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return Math.max(be16(i + 5), be16(i + 7));
+      i += 2 + be16(i + 2);
+    }
+    return 0;
+  }
+  /* WebP: VP8X, VP8L or VP8 */
+  if (at(0) === 0x52 && at(1) === 0x49 && at(8) === 0x57 && at(9) === 0x45) {
+    const kind = String.fromCharCode(at(12), at(13), at(14), at(15));
+    if (kind === 'VP8X') return Math.max(1 + at(24) + (at(25) << 8) + (at(26) << 16), 1 + at(27) + (at(28) << 8) + (at(29) << 16));
+    if (kind === 'VP8L') { const v = at(21) | (at(22) << 8) | (at(23) << 16) | (at(24) << 24); return Math.max(1 + (v & 0x3fff), 1 + ((v >>> 14) & 0x3fff)); }
+    if (kind === 'VP8 ') return Math.max(le16(26) & 0x3fff, le16(28) & 0x3fff);
+    return 0;
+  }
+  /* SVG: drawn sharp at any size */
+  const head = new TextDecoder().decode(b.subarray(0, 512)).trimStart().toLowerCase();
+  if (/svg/.test(type) || head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) return Infinity;
+  return 0;
+}
+
+/** the px a bookmark's tile draws a site's icon at, on a screen of twice the density (its 56 px, a little more) */
+export const TILE_ICON = 128;
+
+/**
+ * The size an icon says it is: a `sizes` of "32x32 64x64" its largest, "any" (an SVG) Infinity; 0 when it says none.
+ * @param {unknown} sizes
+ */
+function saidSize(sizes) {
+  const text = String(sizes ?? '').trim().toLowerCase();
+  if (text === 'any') return Infinity;
+  let most = 0;
+  for (const [, w, h] of text.matchAll(/(\d{1,5})x(\d{1,5})/g)) most = Math.max(most, Number(w), Number(h));
+  return most;
+}
+
+/**
+ * Icons best first for a tile TILE_ICON px wide: the smallest at least that large (made the tile's size, sharp), an
+ * SVG, then the largest of the smaller, then those that say no size.
+ * @template {{ size: number }} T @param {T[]} icons @returns {T[]}
+ */
+function bestFirst(icons) {
+  const rank = (/** @type {number} */ size) => (size >= TILE_ICON && Number.isFinite(size) ? 0 : size === Infinity ? 1 : size > 0 ? 2 : 3);
+  return icons.map((icon, i) => ({ icon, i })).sort((a, b) => rank(a.icon.size) - rank(b.icon.size)
+    || (rank(a.icon.size) === 0 ? a.icon.size - b.icon.size : rank(a.icon.size) === 2 ? b.icon.size - a.icon.size : 0) || a.i - b.i).map(({ icon }) => icon);
+}
+
+/**
+ * The icons a page names in its head, best first (bestFirst), for its bookmark's tile: its `<link rel="icon">`s and touch
+ * icons (apple-touch-icon: 180 px when it says no size), and, on a site's home page, the picture it names as its image
+ * (`itemprop="image"`: Google's names its logo so), to be taken only if it is square. Each { url, size, square? },
+ * addresses read against `base`, http(s) only; and the address of its manifest, if it names one.
+ * @param {string} html @param {string} base
+ * @returns {{ icons: { url: string, size: number, square?: true }[], manifest: string | null }}
+ */
+export function pageIcons(html, base) {
+  const text = String(html ?? '');
+  const end = text.search(/<\/head\s*>/i);
+  const head = end >= 0 ? text.slice(0, end) : text.slice(0, 256 * 1024);
+  let home = false;
+  try { home = new URL(base).pathname === '/'; } catch { return { icons: [], manifest: null }; }
+  const address = (/** @type {string | undefined} */ href) => {
+    if (!href) return null;
+    try {
+      const url = new URL(href.trim().replace(/&(amp|#x2f|#47);/gi, (_, e) => (e.toLowerCase() === 'amp' ? '&' : '/')), base);
+      return LOADED.has(url.protocol) ? url.href : null;
+    } catch { return null; }
+  };
+  /** @type {{ url: string, size: number, square?: true }[]} */
+  const icons = [];
+  let manifest = null;
+  for (const [, tag, body] of head.matchAll(/<(link|meta)\b([^>]*)>/gi)) {
+    /** @type {Record<string, string>} */
+    const a = {};
+    for (const [, name, , d, s, bare] of body.matchAll(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) a[name.toLowerCase()] = d ?? s ?? bare ?? '';
+    if (tag.toLowerCase() === 'meta') {
+      const url = home && a.itemprop?.toLowerCase() === 'image' ? address(a.content) : null;
+      if (url) icons.push({ url, size: 0, square: true });
+      continue;
+    }
+    const rel = String(a.rel ?? '').toLowerCase().split(/\s+/);
+    const url = address(a.href);
+    if (!url) continue;
+    if (rel.includes('manifest')) { manifest ??= url; continue; }
+    const touch = rel.includes('apple-touch-icon') || rel.includes('apple-touch-icon-precomposed');
+    if (!touch && !rel.includes('icon')) continue;
+    const svg = /svg/i.test(a.type ?? '') || /\.svg(?:[?#]|$)/i.test(new URL(url).pathname);
+    icons.push({ url, size: saidSize(a.sizes) || (svg ? Infinity : touch ? 180 : 0) });
+  }
+  /* the home page's own picture last: a guess, where its icons say nothing larger */
+  const own = icons.filter((i) => i.square);
+  return { icons: [...bestFirst(icons.filter((i) => !i.square)), ...own], manifest };
+}
+
+/**
+ * The icons a web app's manifest names (those for any use: not a one-colour one, nor one only for masking), best first.
+ * @param {unknown} manifest @param {string} base the manifest's own address
+ * @returns {{ url: string, size: number }[]}
+ */
+export function manifestIcons(manifest, base) {
+  const list = manifest && typeof manifest === 'object' && Array.isArray(/** @type {any} */ (manifest).icons) ? /** @type {any[]} */ (/** @type {any} */ (manifest).icons) : [];
+  /** @type {{ url: string, size: number }[]} */
+  const icons = [];
+  for (const icon of list.slice(0, 40)) {
+    if (!icon || typeof icon.src !== 'string') continue;
+    const purpose = String(icon.purpose ?? 'any').toLowerCase().split(/\s+/);
+    if (!purpose.includes('any')) continue;
+    try {
+      const url = new URL(icon.src, base);
+      if (LOADED.has(url.protocol)) icons.push({ url: url.href, size: saidSize(icon.sizes) || (/svg/i.test(String(icon.type ?? '')) ? Infinity : 0) });
+    } catch { /* not an address */ }
+  }
+  return bestFirst(icons);
+}
+
 /** Files that run, or install, when opened: said to be so before they are kept. */
 const RUNS = new Set(['app', 'apk', 'appimage', 'bat', 'cmd', 'com', 'command', 'cpl', 'deb', 'dll', 'dmg', 'exe', 'hta', 'jar', 'js', 'jse', 'lnk', 'mpkg', 'msi', 'msix', 'msp', 'pif', 'pkg', 'ps1', 'reg', 'rpm', 'scr', 'sh', 'vb', 'vbe', 'vbs', 'workflow', 'wsf', 'zsh', 'terminal', 'action', 'scpt', 'iso', 'img']);
 

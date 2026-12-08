@@ -106,8 +106,15 @@ export const isFilterLayer = (src: string | undefined): boolean => /^saved\/open
 /** An effect of the library (its page laid over the whole picture). */
 export const isLibraryEffect = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/effects-`));
 
-/** Whether a clip is the text component, which a text style or motion goes on. */
-export const isTextClip = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(TEXT_IN_PROJECT));
+/**
+ * Whether a clip is the text component, which a text style or motion goes on: the project's copy, or one that came in
+ * with a thing of Saved (a preset: `saved/<its place>/saved/openfilm/text-text/…`) or that a compound clip's film names
+ * from its folder (`../../saved/…`).
+ */
+export const isTextClip = (src: string | undefined): boolean => {
+  const path = src?.split('#')[0] ?? '';
+  return path.startsWith(TEXT_IN_PROJECT) || path.includes(`/${TEXT_IN_PROJECT}`);
+};
 
 /** A clip's overrides with `vars` set in its `:root` entry (the page's CSS variables), the rest as they were. */
 export function withRootVars(overrides: readonly unknown[] | undefined, vars: Record<string, string>): Record<string, unknown>[] {

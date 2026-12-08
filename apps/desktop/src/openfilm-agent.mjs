@@ -169,6 +169,10 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
     switchAccount: () => action(async () => { closeSessions(); await cancelSignIn(); await signOut(); await signIn({ add: true }); }),
     async harness() {
       await refresh();
+      /* signed in, but its service did not answer as it should at the last ask (offline, unavailable): asked again now,
+         before a message is turned away, a moment's trouble being over by then as often as not (the chat stays with
+         this agent through it: chat/src/lib/conversation-agent staysWith) */
+      if (account?.key && !needsSignIn && !account.signingIn && !visibleModels().length) await refresh({ fresh: true });
       if (!account?.key || needsSignIn) throw Object.assign(new Error('Sign in to OpenFilm in Settings → Agents or Services.'), { code: 'sign-in' });
       if (!visibleModels().length) throw new Error(error || 'The OpenFilm agent has no visible models available.');
       return { home: join(dataDir, 'agents', 'openfilm', 'pi'), models: visibleModels(), model: firstModel(), env: { OPENFILM_ACCOUNT_KEY: account.key } };

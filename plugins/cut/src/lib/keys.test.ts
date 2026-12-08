@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  actionOf, conflictOf, hintOf, isCombo, keyTableOf, platformCombo, schemeKeymap, type DeclaredKeys, type KeyPress, type Keymap,
+  actionOf, conflictOf, customKeymap, hintOf, isCombo, keyTableOf, platformCombo, schemeKeymap, type DeclaredKeys, type KeyPress, type Keymap,
 } from 'openfilm/studio';
 
 const manifest = JSON.parse(readFileSync(new URL('../../plugin.json', import.meta.url), 'utf8')) as { extensions: { 'dev.openfilm': { shortcuts: DeclaredKeys; showcase?: { keys?: unknown[] } } } };
@@ -62,7 +62,7 @@ test('OpenFilm\'s keys are the keys Studio had', () => {
   assert.equal(mac('L', { shiftKey: true }), 'loop');
   assert.equal(mac('b', { metaKey: true }), 'split');
   assert.equal(mac('b', { metaKey: true, shiftKey: true }), 'split-all');
-  assert.equal(mac('k', { metaKey: true }), 'split-all');
+  assert.equal(mac('k', { metaKey: true }), null, '⌘K is the window\'s search');
   assert.equal(mac('x', { metaKey: true }), 'cut');
   assert.equal(mac('d', { metaKey: true }), 'duplicate');
   assert.equal(mac('l', { metaKey: true }), 'refer');
@@ -102,6 +102,10 @@ test('OpenFilm\'s keys are the keys Studio had', () => {
   assert.equal(mac('r', { metaKey: true }), 'speed');
   assert.equal(mac('C', { metaKey: true, shiftKey: true }), 'copy-attrs');
   assert.equal(mac('V', { metaKey: true, shiftKey: true }), 'paste-attrs');
+  /* ⌘⌥C / ⌘⌥V too, as hands used to other editors reach for them (⌥C types ç on a Mac) */
+  assert.equal(actionOf({ ...press('ç', { metaKey: true, altKey: true }), code: 'KeyC' }, OPENFILM_MAC, true), 'copy-attrs');
+  assert.equal(actionOf({ ...press('√', { metaKey: true, altKey: true }), code: 'KeyV' }, OPENFILM_MAC, true), 'paste-attrs');
+  assert.equal(win('c', { ctrlKey: true, altKey: true }), 'copy-attrs');
   assert.equal(actionOf({ ...press('['), code: 'BracketLeft' }, OPENFILM_MAC, true), 'select-left');
   assert.equal(actionOf({ ...press(']'), code: 'BracketRight' }, OPENFILM_MAC, true), 'select-right');
   /* zoom: ⌘= and ⌘+ (⇧= on a US keyboard, or the keypad's), ⌘-, ⌘0 */
@@ -176,9 +180,28 @@ test('the built-in schemes: each app\'s keys where Cut has the action, OpenFilm\
 });
 
 test('a key that another action has is a conflict', () => {
-  assert.equal(conflictOf(OPENFILM_MAC, 'split', 'mod+k', true), 'split-all');
+  assert.equal(conflictOf(OPENFILM_MAC, 'split', 'mod+shift+b', true), 'split-all');
   assert.equal(conflictOf(OPENFILM_MAC, 'split', 'mod+b', true), null, 'its own key');
   /* off a Mac, Control and the modifier are one key */
   assert.equal(conflictOf(OPENFILM_WIN, 'split', 'ctrl+shift+s', false), 'detach-audio');
   assert.equal(conflictOf(OPENFILM_MAC, 'split', 'mod+shift+s', true), null, 'on a Mac ⌘ is not ⌃');
+});
+
+test('a custom scheme copied from an earlier default follows the keys now: ~ is the preview\'s full screen, ⌘K the window\'s search', () => {
+  for (const isMac of [true, false]) {
+    const builtIn = { openfilm: schemeKeymap('openfilm', isMac, table), premiere: schemeKeymap('premiere', isMac, table) };
+    const copy = (base: 'openfilm' | 'premiere', drop: string[]) => Object.fromEntries(Object.entries(builtIn[base]).filter(([id]) => !drop.includes(id)).map(([id, keys]) => [id, [...keys]]));
+    /* OpenFilm's, copied before the preview had ~ (linkage had ~ and ⇧~, split all ⌘⇧B and ⌘K) */
+    const old = customKeymap({ base: 'openfilm', keys: { ...copy('openfilm', ['preview-fullscreen']), 'toggle-linkage': ['`', 'shift+`'], 'split-all': ['mod+shift+b', 'mod+k'] } }, isMac, table);
+    assert.deepEqual(old, builtIn.openfilm, isMac ? 'a Mac' : 'Windows');
+    assert.equal(actionOf(press('k', isMac ? { metaKey: true } : { ctrlKey: true }), old, isMac), null);
+    /* Premiere Pro's, kept again since with the preview keyless: ~ comes back, ⌘K stays Add Edit */
+    const premiere = customKeymap({ base: 'premiere', keys: { ...copy('premiere', []), 'toggle-linkage': ['`', 'shift+`'], 'preview-fullscreen': [] } }, isMac, table);
+    assert.deepEqual(premiere, builtIn.premiere);
+    assert.equal(actionOf({ ...press('`'), code: 'Backquote' }, premiere, isMac), 'preview-fullscreen');
+    assert.equal(actionOf(press('k', isMac ? { metaKey: true } : { ctrlKey: true }), premiere, isMac), 'split');
+    /* ~ set to linkage by hand: as set */
+    const set = customKeymap({ base: 'openfilm', keys: { ...copy('openfilm', []), 'toggle-linkage': ['`'], 'preview-fullscreen': [] } }, isMac, table);
+    assert.deepEqual([set['toggle-linkage'], set['preview-fullscreen']], [['`'], []]);
+  }
 });

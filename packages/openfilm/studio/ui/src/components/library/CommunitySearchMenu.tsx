@@ -28,7 +28,7 @@ export function CommunitySearchMenu({ anchor, term, groups, pending, failed, ret
       if (!box) return;
       const right = Math.max(10, window.innerWidth - box.right);
       const top = box.bottom + 7;
-      setPlace({ top, right, width: Math.min(Math.max(box.width, 220), window.innerWidth - right - 10),
+      setPlace({ top, right, width: Math.min(Math.max(box.width, 340), window.innerWidth - right - 10),
         maxHeight: Math.min(490, window.innerHeight - top - 12) });
     };
     measure();
@@ -36,7 +36,10 @@ export function CommunitySearchMenu({ anchor, term, groups, pending, failed, ret
     const field = anchor();
     if (field) resize.observe(field);
     window.addEventListener('resize', measure);
-    return () => { resize.disconnect(); window.removeEventListener('resize', measure); };
+    /* the field is in the page (the Community's first page): the results follow it as the page is scrolled */
+    const follow = (event: Event) => { if (!menu.current?.contains(event.target as Node)) measure(); };
+    document.addEventListener('scroll', follow, true);
+    return () => { resize.disconnect(); window.removeEventListener('resize', measure); document.removeEventListener('scroll', follow, true); };
   }, [anchor]);
   React.useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [term]);
   React.useEffect(() => {

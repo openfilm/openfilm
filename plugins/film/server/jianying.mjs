@@ -28,6 +28,10 @@
  *   · Each file is in the draft's media library (draft_meta_info.json `draft_materials`, group 0, what the app lists
  *     under its media panel), and each material names its entry there (`local_material_id`): without it the app
  *     lists none of them and finds a video by nothing but its path.
+ *   · Several timelines are one draft, as the app keeps its own since it has timelines (剪映 11.9, CapCut 9.9): each
+ *     timeline a whole draft_info.json in `Timelines/<its id>/`, listed in `Timelines/project.json` (the first the
+ *     main one, its id the draft's, and the draft_info.json beside the meta a copy of it) and docked side by side in
+ *     `timeline_layout.json`; the media library is the draft's, one entry a file whichever timelines use it.
  */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -55,6 +59,10 @@ import { captionPosition, jianyingCaptionStyle } from './jianying-captions.mjs';
  */
 
 /** @typedef {'jianying' | 'capcut'} DraftApp */
+/** @typedef {{ entries: Record<string, unknown>[], byPath: Map<string, string> }} DraftLibrary the media library of a draft, which its timelines share */
+
+/** An empty media library, for the timelines of one draft. @returns {DraftLibrary} */
+export const draftLibrary = () => ({ entries: [], byPath: new Map() });
 
 /** Each app's folder, in Movies on a Mac and in the local app data on Windows. */
 const APP_FOLDER = /** @type {Record<DraftApp, string>} */ ({ jianying: 'JianyingPro', capcut: 'CapCut' });
@@ -172,11 +180,12 @@ const round6 = (/** @type {number} */ n) => { const r = Math.round(n * 1e6) / 1e
 
 /**
  * The draft: `info` (draft_info.json) and `meta` (draft_meta_info.json), for the folder `folder` in the app's drafts
- * folder `root`.
+ * folder `root`. One of several timelines of a draft: `library`, the one they share (the meta of the last made lists
+ * every file), and `id`, the timeline's.
  * @param {NleTimeline} timeline
  * @param {{ app?: DraftApp, name: string, folder: string, root: string, cues?: readonly JianyingCue[], language?: string | null,
  *   fonts?: ReadonlyMap<string, import('./jianying-captions.mjs').DraftFont>, captionBackup?: boolean, now?: number,
- *   texts?: readonly JianyingText[] }} opts
+ *   texts?: readonly JianyingText[], library?: DraftLibrary, id?: string }} opts
  */
 export function jianyingDraft(timeline, opts) {
   const platform = PLATFORM[opts.app ?? 'jianying'];
@@ -189,10 +198,11 @@ export function jianyingDraft(timeline, opts) {
   const materials = Object.fromEntries(MATERIAL_KINDS.map((k) => [k, []]));
   /** @type {Map<string, string>} one material a file, however many clips use it */
   const materialOf = new Map();
-  /** @type {Record<string, unknown>[]} the media library: one entry a file */
-  const library = [];
-  /** @type {Map<string, string>} a file's entry in the library, by its path */
-  const entryOf = new Map();
+  const shared = opts.library ?? draftLibrary();
+  /** the media library: one entry a file */
+  const library = shared.entries;
+  /** a file's entry in the library, by its path */
+  const entryOf = shared.byPath;
   /** @param {NleFile} file */
   const draftMediaPath = (file) => {
     if (opts.app === 'capcut' || file.job.kind === 'link') return null;
@@ -300,16 +310,42 @@ export function jianyingDraft(timeline, opts) {
   };
 
   /**
-   * A sound's volume over its time as 剪映's own volume keyframes (KFTypeVolume: linear, 1 its file's level), its times
-   * from the segment's start on the timeline as its edges are: still there to drag in the editor. None without any.
+   * When a clip's keyframe falls, as 剪映 reads it: on its file's own clock, from the file's first frame and at the
+   * clip's speed (a clip 1 s into its file at 2×: its frame f at 1 s + 2f/fps), not from where the clip starts. Measured
+   * in 剪映 11.9.3 (2026-12-04): clips 1 s into their file at 1×, 2× and 0.5× moved by PositionX keyframes, and a sound
+   * 1 s into its file faded by KFTypeVolume ones; written from the clip's start, they all fell before it. A still's
+   * clock starts with its clip.
+   * @param {NleClip} c @param {number} frame from the clip's start, on the plan's rate as its edges are
+   * @param {boolean} [still]
+   */
+  const keyTime = (c, frame, still = false) => (still ? 0 : us(c.in))
+    + Math.round((us(c.start + frame) - us(c.start)) * (still ? 1 : c.speed ?? 1));
+
+  /**
+   * A sound's volume over its time as 剪映's own volume keyframes (KFTypeVolume: linear, 1 its file's level), on its
+   * file's clock (keyTime): still there to drag in the editor. None without any.
    */
   const volumeKeyframes = (/** @type {NleClip | undefined} */ c) => (c?.volumeKeys?.length ? [{
     id: hex(), material_id: '', property_type: 'KFTypeVolume',
     keyframe_list: c.volumeKeys.map((k) => ({
       curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
-      time_offset: us(c.start + k.when) - us(c.start), values: [round6(k.value)],
+      time_offset: keyTime(c, k.when), values: [round6(k.value)],
     })),
   }] : []);
+
+  /**
+   * A clip's place, size, turn and opacity over its time as the editor's keyframes (draft-texts.mjs, draft-pictures.mjs):
+   * linear, each at `when` its frame from the clip's start (a picture's on its file's clock, keyTime; a line of words,
+   * which has no file, from its start).
+   * @param {readonly import('./draft-texts.mjs').TextKeys[]} keys @param {(frame: number) => number} when
+   */
+  const motionKeyframes = (keys, when) => keys.map((k) => ({
+    id: hex(), material_id: '', property_type: k.property,
+    keyframe_list: k.points.map(([frame, value]) => ({
+      curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
+      time_offset: when(frame), values: [value],
+    })),
+  }));
 
   /* Only fold sound into a video that contains it on the same source clock. A linked external sound still needs
      its own segment; otherwise it could be dropped or played from the wrong trim after rendering. */
@@ -350,12 +386,17 @@ export function jianyingDraft(timeline, opts) {
         const refs = [speed(c.speed)];
         if (sound) audioFades(sound.clip, refs);
         if (c.draftLook?.rectangle) refs.push(mask(c.draftLook.rectangle));
+        /* a clip moved as the film moves it: its settings, and keyframes for what changes (draft-pictures.mjs) */
+        const moved = c.draftMotion;
+        const keys = [...(moved ? motionKeyframes(moved.keys, (frame) => keyTime(c, frame, Boolean(file.video?.still))) : []),
+          ...(level > 0 ? volumeKeyframes(sound?.clip) : [])];
         return segment({
           material_id: material(file, 'video'), target_timerange: span(c.start, c.end),
           source_timerange: file.video?.still ? { start: 0, duration: us(c.end) - us(c.start) } : span(c.in, c.out),
           visible: t.enabled && c.enabled, volume: level, last_nonzero_volume: sound?.kept || 1,
-          ...(level > 0 && sound?.clip.volumeKeys?.length ? { common_keyframes: volumeKeyframes(sound.clip) } : {}),
-          speed: c.speed ?? 1, extra_material_refs: refs, clip: clipSettings(scale, x, y, c.draftLook), uniform_scale: { on: true, value: 1 },
+          ...(keys.length ? { common_keyframes: keys } : {}),
+          speed: c.speed ?? 1, extra_material_refs: refs, uniform_scale: { on: true, value: 1 },
+          clip: moved ? clipSettings(moved.place.scale, moved.place.x, moved.place.y, { opacity: moved.place.alpha, rotation: moved.place.rotation }) : clipSettings(scale, x, y, c.draftLook),
           hdr_settings: { intensity: 1, mode: 1, nits: 1000 }, render_index: index,
         });
       }),
@@ -397,14 +438,7 @@ export function jianyingDraft(timeline, opts) {
             material_id: id, target_timerange: span(t.start, t.end), source_timerange: null, extra_material_refs: [],
             clip: clipSettings(t.place.scale, t.place.x, t.place.y, { opacity: t.place.alpha, rotation: t.place.rotation }), visible: t.visible,
             uniform_scale: { on: true, value: 1 }, render_index: index,
-            /* the keyframes' times from the clip's start, on the plan's rate as its edges are */
-            common_keyframes: t.keys.map((k) => ({
-              id: hex(), material_id: '', property_type: k.property,
-              keyframe_list: k.points.map(([frame, value]) => ({
-                curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
-                time_offset: us(t.start + frame) - us(t.start), values: [value],
-              })),
-            })),
+            common_keyframes: motionKeyframes(t.keys, (frame) => us(t.start + frame) - us(t.start)),
           });
         }),
       }) });
@@ -478,7 +512,7 @@ export function jianyingDraft(timeline, opts) {
   const duration = us(timeline.durationFrames);
   /* A processed clip can have an untouched original beside its rendered file, ready to replace it in the editor. */
   for (const file of timeline.files) if (file.video || !entryOf.has(file.path)) material(file, file.video ? 'video' : 'audio');
-  const draftId = randomUUID().toUpperCase();
+  const draftId = opts.id ?? randomUUID().toUpperCase();
   const now = opts.now ?? Date.now();
   const info = {
     canvas_config: { width: timeline.width, height: timeline.height, ratio: 'original' },
@@ -511,4 +545,26 @@ export function jianyingDraft(timeline, opts) {
     tm_draft_create: now * 1000, tm_draft_modified: now * 1000, tm_draft_removed: 0, tm_duration: duration,
   };
   return { info, meta };
+}
+
+/**
+ * What lists a draft's timelines (`{ id, name }`, the first the main one, its id the draft's): `project`
+ * (Timelines/project.json) and `layout` (timeline_layout.json, all of them docked side by side, the first shown).
+ * @param {readonly { id: string, name: string }[]} timelines @param {{ now?: number }} [opts]
+ */
+export function jianyingTimelines(timelines, opts = {}) {
+  const now = (opts.now ?? Date.now()) * 1000;
+  const main = timelines[0].id;
+  const project = {
+    config: { color_space: 0, hdr_vivid: false, mixed_track_mode_on: false, render_index_track_mode_on: false, use_float_render: false },
+    create_time: now, id: main, main_timeline_id: main,
+    timelines: timelines.map(({ id, name }) => ({ create_time: now, id, is_marked_delete: false, name, update_time: now })),
+    update_time: now, version: 0,
+  };
+  const layout = {
+    activeTimeline: main,
+    dockItems: [{ dockIndex: 0, ratio: 1, timelineIds: timelines.map((t) => t.id), timelineNames: timelines.map((t) => t.name) }],
+    layoutOrientation: 1,
+  };
+  return { project, layout };
 }

@@ -61,8 +61,8 @@
       "maxLength": 200
     },
     "details": {
-      "description": "A few lines: who it is for and what it does, by language.",
-      "$ref": "#/$defs/words"
+      "description": "Who it is for, what it does and how it is used, by language: a line each, as long as it needs.",
+      "$ref": "#/$defs/text"
     },
     "needs": {
       "description": "What it needs beyond OpenFilm, by language: \"FFmpeg 8\".",
@@ -193,7 +193,7 @@
       "const": true
     },
     "fixedLayout": {
-      "description": "Uses the workbench's declared panel positions and hides layout presets and editing. Panels can still be shown, hidden and resized.",
+      "description": "Uses the workbench's declared panel positions: its panels are never rearranged by hand. Its layout menu offers them as declared, laid out for vertical films, and the saved layouts; panels can still be shown, hidden and resized.",
       "const": true
     },
     "history": {
@@ -212,7 +212,7 @@
       "uniqueItems": true
     },
     "service": {
-      "description": "The service it brings: somewhere media is made, found or searched for with an account the person connects (a key they paste, or none for a free tier). Studio's Settings › Services shows it, and `openfilm get` and the canvas use it once it is connected. What it declares is what the person and Studio need before any of its code runs; the door holds its key to it (its key goes to `key.hosts` and nowhere else). OpenFilm's own run their code in Studio (`<id>.mjs` in the plugin's folder); one made by anyone else runs as its program. See packages/openfilm/src/service-manifest.mjs.",
+      "description": "The service it brings: somewhere media is made, found or searched for with an account the person connects (a key they paste, or none for a free tier). Studio's Settings › Services shows it, and `openfilm media get` and the canvas use it once it is connected. What it declares is what the person and Studio need before any of its code runs; the door holds its key to it (its key goes to `key.hosts` and nowhere else). Its code, OpenFilm's own and anyone's alike, is its plugin's server.mjs's `service` export (a Provider made with service() of openfilm/service), run in the plugin host with a door and never the key. See packages/openfilm/src/service-manifest.mjs.",
       "type": "object",
       "required": [
         "name",
@@ -226,7 +226,7 @@
           "maxLength": 60
         },
         "verbs": {
-          "description": "What it makes: the kinds of `openfilm get` it serves.",
+          "description": "What it makes: the kinds of `openfilm media get` it serves.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
@@ -250,7 +250,7 @@
           }
         },
         "models": {
-          "description": "What it makes each kind with, its default first, by kind: each an id and the name people know it by (`dialogue`: a voice-over model that speaks two voices taking turns).",
+          "description": "What it makes each kind with, its default first, by kind: each an id and the name people know it by (`spec`: what a picture or clip model makes, as the canvas offers it; `dialogue`: a voice-over model that speaks two voices taking turns; `clones`: it also speaks, or only speaks, in the voice of a recording sent with the run).",
           "type": "object",
           "additionalProperties": {
             "type": "array",
@@ -273,7 +273,14 @@
                 "dialogue": {
                   "const": true
                 },
+                "clones": {
+                  "enum": ["also", "only"]
+                },
                 "spec": {
+                  "type": "object"
+                },
+                "linkedSpec": {
+                  "description": "What it makes where the files it is given can be linked (OpenFilm's service runs it), where that differs from spec.",
                   "type": "object"
                 }
               }
@@ -386,8 +393,230 @@
         "comesWith": {
           "description": "One of the services Settings › Services shows first (OpenFilm's OpenAI, Google and ElevenLabs), the others behind \"N more\". Every service is listed there.",
           "const": true
+        },
+        "speechFormat": {
+          "description": "A recording it is asked to write down is sent to it as a small MP3 (else a WAV).",
+          "const": "mp3"
+        },
+        "clones": {
+          "description": "It makes a voice of a recording sent with a run (`--voice-sample`), and so changes a voice into one.",
+          "const": true
+        },
+        "checksAccount": {
+          "description": "What is pasted beside its key (`key.shape`: a region, a host) is held to its code's rules where it is pasted (its Provider's `checkAccount`, asked in the plugin host with that alone).",
+          "const": true
+        },
+        "libraryVoices": {
+          "description": "Voices of its own the resource library lists beside the stock ones, each as library/voices.json writes a voice (an id and a name at least).",
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["id", "name"]
+          }
+        },
+        "samples": {
+          "description": "The https folders its official recordings are in, each ending in /: the library plays a voice's recording only from a file right in one of them.",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "pattern": "^https://.+/$"
+          }
         }
       }
+    },
+    "userConfig": {
+      "description": "What a connector asks the person for in place of a sign-in in the browser: a key or a token its service gives them (a personal access token, an API key), as Claude Code plugins' `userConfig`. Its mcp.json puts each where it goes as `${user_config.<name>}`, in a remote server's `headers` (`\"Authorization\": \"Bearer ${user_config.token}\"`). The desktop app asks for it on the connector's page, checks it with the server, keeps it in the system's keychain and sends it to that server alone; it is never written into the plugin's files. See packages/openfilm/src/user-config.mjs.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$"
+      },
+      "maxProperties": 8,
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "$ref": "#/$defs/words",
+            "description": "What it is called on the connector's page (a short name)."
+          },
+          "description": {
+            "$ref": "#/$defs/words",
+            "description": "A line on what it is and what it should allow."
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://[^\\s]{4,300}$",
+            "description": "Where the person gets it, opened in their browser."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "default": true,
+            "description": "A secret: shown as dots."
+          },
+          "required": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "local": {
+      "description": "A connector on this computer: how Connect finds and readies the app whose own MCP server its mcp.json runs as a program (`\"type\": \"stdio\"`). The app found is `${APP}` in its mcp.json and its setup. Nothing runs until the person connects and says yes; the desktop app's door starts the program when an agent first uses it and stops it when idle. See packages/openfilm/src/local-connector.mjs.",
+      "type": "object",
+      "required": [
+        "app"
+      ],
+      "properties": {
+        "app": {
+          "description": "The app's name, as people know it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "find": {
+          "description": "Where the app is, by system: paths (`~` the person's home, `${ProgramFiles}` and the like the system's folders, one `*` in a segment any folder there, the highest version first), or a bare name on the PATH.",
+          "type": "object",
+          "properties": {
+            "darwin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "maxItems": 8
+            },
+            "win32": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "maxItems": 8
+            },
+            "linux": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "maxItems": 8
+            }
+          },
+          "additionalProperties": false
+        },
+        "bundle": {
+          "description": "macOS: its bundle id and its program inside it, so it is found wherever it was put.",
+          "type": "object",
+          "required": [
+            "id",
+            "program"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 155
+            },
+            "program": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
+        },
+        "version": {
+          "description": "The words that make the app print its version, and the least that serves.",
+          "type": "object",
+          "required": [
+            "min"
+          ],
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "maxItems": 4
+            },
+            "min": {
+              "type": "string",
+              "pattern": "^\\d{1,4}(\\.\\d{1,4}){0,2}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "download": {
+          "description": "Where people get the app.",
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "needs": {
+          "description": "Other programs its server runs on, looked for on the PATH.",
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "command": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "download": {
+                "type": "string",
+                "pattern": "^https://"
+              },
+              "install": {
+                "description": "Its maker's own installer, by system: a command and its words, run on Connect after the person's yes when it is not there.",
+                "type": "object",
+                "properties": {
+                  "darwin": { "$ref": "#/$defs/localStep" },
+                  "win32": { "$ref": "#/$defs/localStep" },
+                  "linux": { "$ref": "#/$defs/localStep" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "setup": {
+          "description": "What Connect runs first, once, after the person's yes: each a command and its words (`${APP}`, `${PLUGIN_ROOT}`). A step prints `OPENFILM-SETUP failed: <why>` to say why it failed.",
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "minItems": 1,
+            "maxItems": 24
+          }
+        },
+        "consent": {
+          "description": "What the person says yes to on Connect, by language: what the agent may then do in the app, and what connecting puts in.",
+          "$ref": "#/$defs/words"
+        },
+        "allow": {
+          "description": "The tools that yes covers, never asked again; any other tool that may change something is asked as a remote connector's is.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+          },
+          "maxItems": 32
+        }
+      },
+      "additionalProperties": false
     },
     "opens": {
       "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .openfilm/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
@@ -422,7 +651,7 @@
       }
     },
     "shortcuts": {
-      "description": "The plugin's keyboard shortcuts, listed in Settings › Keyboard shortcuts without loading its code (studio/ui lib/keymap). `tabs`: tabs of its own, listed by `order` beside the editor's (player 20, basic 30, other 40). `actions`: each an id (the editor's own and those declared first are not taken again), the tab it is listed in, its keys in OpenFilm's scheme as combinations (modifiers ctrl, mod, alt, shift in that order, then the key: mod+shift+b; mod is ⌘ on a Mac and Ctrl elsewhere), and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those apps have it, else OpenFilm's. `fixed`: keys that are always the same (`keys`, or `held`: one action's key held, then another's), listed after the actions of their tab (Other when none). Each named by language (`title`).",
+      "description": "The plugin's keyboard shortcuts, listed in Settings › Keyboard shortcuts without loading its code (studio/ui lib/keymap). `tabs`: tabs of its own, listed by `order` beside the editor's (player 20, basic 30, other 40). `actions`: each an id (the editor's own and those declared first are not taken again), the tab it is listed in, its keys in OpenFilm's scheme as combinations (modifiers ctrl, mod, alt, shift in that order, then the key: mod+shift+b; mod is ⌘ on a Mac and Ctrl elsewhere), and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those apps have it, else OpenFilm's; `formerly`, the keys it had in OpenFilm's scheme before. `fixed`: keys that are always the same (`keys`, or `held`: one action's key held, then another's), listed after the actions of their tab (Other when none). Each named by language (`title`).",
       "type": "object",
       "properties": {
         "tabs": {
@@ -475,6 +704,14 @@
               },
               "fcp": {
                 "$ref": "#/$defs/binding"
+              },
+              "formerly": {
+                "description": "Keys it had in OpenFilm's scheme before, each list as it was: a custom scheme copied then and still holding one follows OpenFilm's keys now, and a key that frees goes back to the action it belongs to now.",
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "$ref": "#/$defs/combos"
+                }
               },
               "title": {
                 "$ref": "#/$defs/keyWords"
@@ -673,7 +910,7 @@
       }
     },
     "showcase": {
-      "description": "Its page: up to four highlights in each language (a mark, a title, a line), up to twelve keys (an action's id, or keys and their label), and a recording of it at work (a video and its poster in its folder).",
+      "description": "Its page: up to four highlights in each language (a mark, a title, a line), up to twelve keys (an action's id, or keys and their label), a recording of it at work (a video and its poster in its folder), and up to six pictures of it at work (files in its folder; the store shows the first large).",
       "type": "object",
       "properties": {
         "highlights": {
@@ -760,6 +997,14 @@
             }
           },
           "additionalProperties": false
+        },
+        "pictures": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[\\w-]+(\\.[\\w-]+)*\\.(jpg|jpeg|png|webp)$"
+          }
         }
       },
       "additionalProperties": false
@@ -836,10 +1081,6 @@
             "type": "string",
             "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}\\.(mjs|js)(#[A-Za-z_$][\\w$]*)?$"
           },
-          "command": {
-            "description": "A word openfilm <word> runs it by too, while its plugin is on (the film's look). Never a word of OpenFilm's own; of two plugins on that say the same, the first in their order has it.",
-            "$ref": "#/$defs/name"
-          },
           "default": {
             "description": "openfilm <plugin> with no action named runs it.",
             "const": true
@@ -847,9 +1088,66 @@
         },
         "additionalProperties": false
       }
+    },
+    "hooks": {
+      "description": "The kernel's questions its server code answers (its server.mjs's exports, run in the plugin host), as OpenFilm's own plugins' answer them, JSON both ways, asked only while it is on and the person lets it run. One that does not answer in time is as if it said nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "merge": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+          },
+          "description": "Files it merges three ways when an agent's turn is undone, as patterns of paths in the project; each must be one of permissions.files.patterns (a file it may write). Its export history.merge[pattern](base, ours, theirs, path) → { text, clash } or null: base is the file as the turn left it, ours as it is now, theirs as the turn found it."
+        },
+        "summary": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+          },
+          "description": "Files whose changes it says in its own terms in a version's summary, as patterns. Its export history.summary({ paths, before(path), after(path) }) → an object merged into the summary (changed: true says it is worth a version of its own), or null."
+        },
+        "made": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+          },
+          "description": "The files it keeps its record of what it made in, as patterns: it says which files it made and how, asked only of a project holding one of them (a project it never worked in never starts the plugin host). Its export made(root) → [{ path, make, at, prompt?, via?, model? }]."
+        },
+        "notes": {
+          "description": "It tells an agent, with its next message, what the person did by hand in it since that agent last wrote; asked only once its server code is loaded for the project. Its exports notes.for(root, agent) → { line, id } or null, and notes.said(id) → true once told.",
+          "const": true
+        }
+      }
     }
   },
   "$defs": {
+    "localStep": {
+      "description": "A command and its words, run on this computer.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 400
+      },
+      "minItems": 1,
+      "maxItems": 12
+    },
     "language": {
       "type": "string",
       "pattern": "^[a-z]{2}(-[A-Za-z]{2,4})?$"
@@ -871,6 +1169,25 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1000
+          }
+        }
+      ]
+    },
+    "text": {
+      "description": "Words by language (en, zh-CN, ja, ko, es), or one string, read as English, of any length.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/language"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
           }
         }
       ]

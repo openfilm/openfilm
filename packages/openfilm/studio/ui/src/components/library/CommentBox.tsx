@@ -19,8 +19,8 @@ import styles from './CommentBox.module.css';
 
 const FORMAT_AT = 'openfilm.comment-format';
 
-/** The emoji, by kind, in a panel over the box. */
-function EmojiPanel({ anchor, onPick, onClose }: { anchor: DOMRect; onPick: (emoji: string) => void; onClose: () => void }) {
+/** The emoji, by kind, in a panel over the box (the reply window has it too, ReplyDialog). */
+export function EmojiPanel({ anchor, onPick, onClose }: { anchor: DOMRect; onPick: (emoji: string) => void; onClose: () => void }) {
   const t = useT();
   const [group, setGroup] = React.useState<EmojiGroup>('recent');
   const box = React.useRef<HTMLDivElement>(null);

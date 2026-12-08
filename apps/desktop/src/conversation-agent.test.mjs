@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conversationAgent, conversationAgentOverrides, conversationPrefs, conversationPrefsAfterTurn, keptPrefs } from '../chat/src/lib/conversation-agent.ts';
+import { conversationAgent, conversationAgentOverrides, conversationPrefs, conversationPrefsAfterTurn, keptPrefs, staysWith } from '../chat/src/lib/conversation-agent.ts';
 
 const roster = (...agents) => agents.map(([id, status, shown = true]) => ({ id, name: id, shown, status }));
 
@@ -46,6 +46,17 @@ test('a background turn keeps prior options only if the conversation still has t
   const agentPrefs = { codex: { model: 'original' } };
   assert.equal(conversationPrefsAfterTurn({ turns: 1, agentPrefs }, 'claude', undefined), agentPrefs);
   assert.equal(conversationPrefsAfterTurn({ turns: 0, agentPrefs }, 'claude', undefined), undefined);
+});
+
+test("a conversation stays with its agent while it is held up on its own side, as OpenFilm's while its service is not reached or turns it away", () => {
+  assert.equal(conversationAgent('openfilm', roster(['openfilm', 'offline'], ['codex', 'ready']), 'codex'), 'openfilm');
+  assert.equal(conversationAgent('openfilm', roster(['openfilm', 'unavailable'], ['codex', 'ready']), 'codex'), 'openfilm');
+  const agent = (status, shown = true) => ({ id: 'openfilm', name: 'OpenFilm', shown, status });
+  for (const status of ['ready', 'checking', 'waiting', 'offline', 'unavailable']) assert.equal(staysWith(agent(status)), true, status);
+  /* gone: signed out, switched off, not found, no key, out of the menu */
+  for (const status of ['sign-in', 'off', 'missing', 'key']) assert.equal(staysWith(agent(status)), false, status);
+  assert.equal(staysWith(agent('ready', false)), false);
+  assert.equal(staysWith(undefined), false);
 });
 
 test('a conversation falls back to the latest pick when its agent is missing, signed out or switched off', () => {

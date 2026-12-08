@@ -24,7 +24,9 @@ export type Project = { id: string; path: string; name: string; openedAt: number
  * revision, whether film.html is missing), by their names.
  */
 export type ProjectRead = { project: Project; folder: string; outer?: { id: string; name: string; folder: string; kind?: string }; [added: string]: unknown };
-export type MediaFile = { path: string; kind: 'video' | 'image' | 'audio' | 'page' | 'other'; size: number; mtime: number; added?: number };
+/** `facts`: what probing a video or sound found before, as Studio lists it (derived.mjs soundsOfVideoFiles). */
+export type MediaFile = { path: string; kind: 'video' | 'image' | 'audio' | 'page' | 'other'; size: number; mtime: number; added?: number;
+  facts?: { duration?: number; width?: number; height?: number; fps?: number; audio: boolean; sounds?: number } };
 /** `assets`: the media folder as the project names it (a part of a project, a timeline: `../../assets`). */
 export type Listing = { files: MediaFile[]; folders: string[]; pages: { path: string; size: number; mtime: number; part?: boolean }[]; links?: Record<string, { to: string; missing?: boolean }>; assets?: string;
   /** the project's other files (outside assets/, no page) and their folders, as the project names them */
@@ -98,7 +100,16 @@ export interface StudioPrefs {
 }
 /** Where the projects library is (src/locations.mjs): the folder, its default, whether the person chose it, the free space on its disk, how many projects are in it. */
 export interface StudioLocation { path: string; default: string; chosen: boolean; free: number | null; count: number }
-export interface StudioLocations { projects: StudioLocation; saved: { path: string; target: string; followsProjects: boolean } }
+export interface StudioLocations {
+  projects: StudioLocation;
+  /** `chosen`: a place the person gave it; `default`: where it goes with the projects; `fixed`: OPENFILM_SAVED sets it */
+  saved: { path: string; target: string; followsProjects: boolean; chosen?: boolean; default?: string; free?: number | null; fixed?: boolean };
+}
+export type AutoClean = { on: boolean; cacheDays: number; binDays: number; appCacheDays: number; last: { at: string; freed: number } | null };
+/** A part of what OpenFilm keeps for itself (studio/server/storage.mjs appParts). */
+export type AppPart = { key: string; bytes: number; paths: string[]; clearable?: number; items?: { name: string; bytes: number }[] };
+/** A project in OpenFilm's recycle bin (studio/server/recycle-bin.mjs). */
+export type RecycledProject = { id: string; name: string; from: string; at: string; size: number }
 interface StorageMove {
   moved: number;
   failed: { name: string; error: string }[];
@@ -136,7 +147,18 @@ export const api = {
   /** where new projects and personal assets go, and the free space on the projects disk */
   locations: () => call<StudioLocations>('locations'),
   /** the room every project takes and what of it is cache that can be cleared (studio/server/storage.mjs); cleared, the bytes that came back */
-  storage: () => call<StorageUsage>('storage'),
+  storage: (fresh = false) => call<StorageUsage>(fresh ? 'storage?fresh=1' : 'storage'),
+  /** cleaning by itself (studio/server/storage.mjs autoClean): on or off, its rules in days, what it freed last */
+  autoClean: () => call<AutoClean>('storage/auto'),
+  setAutoClean: (on: boolean) => call<AutoClean>('storage/auto', { method: 'PUT', json: { on } }),
+  appParts: () => call<{ parts: AppPart[] }>('storage/app').then((r) => r.parts),
+  clearAppCache: () => call<{ freed: number; parts: AppPart[] }>('storage/app/clear', { method: 'POST', json: {} }),
+  openAppPart: (key: string) => call<{ ok: true }>('storage/app/open', { method: 'POST', json: { key } }),
+  /** clear one project's cache (`id`) */
+  clearProjectCache: (id: string) => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: { id } }),
+  recycled: () => call<{ items: RecycledProject[] }>('recycle').then((r) => r.items),
+  restoreRecycled: (ids: string[]) => call<object>('recycle/restore', { method: 'POST', json: { ids } }).then((done) => { window.dispatchEvent(new Event(LIBRARY_EVENT)); return done; }),
+  deleteRecycled: (ids: string[] | null) => call<object>(ids ? 'recycle/delete' : 'recycle/empty', { method: 'POST', json: ids ? { ids } : {} }),
   clearStorage: () => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: {} }),
   /** move the library to `path` (null: the default); with `move`, its projects go too (those that could not are in `failed`) */
   /** `failed`: projects that stay where they were; `left`: moved across disks, their old folder left there (the trash would not take it) */
@@ -145,6 +167,8 @@ export const api = {
     return done;
   }),
   moveSaved: () => call<StorageMove>('locations/saved', { method: 'PUT' }),
+  /** give the asset library a place of its own (`path`, a folder: it goes in a Saved folder there, unless named Saved); null: back with the projects */
+  chooseSaved: (path: string | null) => call<StorageMove>('locations/saved', { method: 'PUT', json: { path } }),
   /** a project's folder, shown in the system's file manager */
   revealProject: (id: string) => call<object>(`projects/${encodeURIComponent(id)}/reveal`, { method: 'POST', json: {} }),
   /** one of them in the system's file manager */
@@ -238,7 +262,7 @@ export const api = {
     call<{ paths: string[]; times?: number[] }>(`${p(id)}/clip-tools`, { method: 'POST', json: body }),
   clearCover: (id: string) => call<{ cover: null }>(`${p(id)}/cover`, { method: 'DELETE' }).then(() => null),
   /**
-   * Something made with the person's services, as `openfilm get <verb>` makes it (studio/server/get.mjs): answered
+   * Something made with the person's services, as `openfilm media get <verb>` makes it (studio/server/get.mjs): answered
    * once it is made, with its receipt (JSON, as text), or why not. A video asks the person first (SpendAsks), unless
    * `yes`: the person asked for it themselves (a node's Make). Not a write a reload waits for: it may take minutes,
    * and aborting it (`signal`) stops it. A run the service's account had too little for throws with `reason: 'balance'`.
@@ -250,17 +274,17 @@ export const api = {
     if (!res.ok || !body.ok) throw Object.assign(new Error(body.text ?? body.error ?? `Studio answered ${res.status}`), body.reason ? { reason: body.reason } : {});
     return body.text ?? '';
   },
-  answerAsk: (askId: string, allow: boolean) => call<{ answered: boolean }>(`get/asks/${encodeURIComponent(askId)}`, { method: 'POST', json: { allow } }),
+  answerAsk: (askId: string, allow: boolean, feedback?: string) => call<{ answered: boolean }>(`get/asks/${encodeURIComponent(askId)}`, { method: 'POST', json: { allow, feedback } }),
   /** the provider's own page for its balance, opened in the person's browser */
   openBilling: (providerId: string) => call<Record<string, never>>(`providers/${encodeURIComponent(providerId)}/billing`, { method: 'POST' }),
   /** clips (by id), clips together (a group) and files (by path) of a project put in Saved (studio/server/saved.mjs):
       each one's place there */
-  save: (id: string, what: { clips?: SavedAsk[]; groups?: Array<SavedAsk & { ids: string[] }>; files?: Array<SavedAsk & { path: string }>; into?: string }) => (
+  save: (id: string, what: { clips?: SavedAsk[]; groups?: Array<SavedAsk & { ids: string[]; whole?: boolean }>; files?: Array<SavedAsk & { path: string }>; into?: string }) => (
     call<{ paths: string[] }>(`${p(id)}/saved`, { method: 'POST', json: what }).then((r) => r.paths)
   ),
   /** a thing of Saved (its `saved/` path) used in the project: a file imported (its place), or a bundle's files brought in
-      and the clip, a group's clips or the page to put on the timeline */
-  takeSaved: (id: string, path: string) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string> } | { path: string }>(
+      and the clip, a group's clips (`whole`: saved to go in as one, a preset) or the page to put on the timeline */
+  takeSaved: (id: string, path: string) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string>; whole?: boolean } | { path: string }>(
     `${p(id)}/saved/take`, { method: 'POST', json: { path } },
   ),
   /** a page of the project as text, with its rev (studio/server/page-text.mjs) */
@@ -279,9 +303,9 @@ export type SavedGroupClip = { track: number; at: number; clip: Record<string, u
 /** What is said of a thing put in Saved: a clip's id (a file's path beside it), a name, and how long and big it is. */
 export type SavedAsk = { id?: string; name?: string; durationMs?: number; w?: number; h?: number };
 
-/** What an agent's `openfilm get` asks the person before it spends (studio/server/get.mjs). */
+/** What an agent's `openfilm media get` asks the person before it spends (studio/server/get.mjs). */
 export type SpendAsk = {
-  id: string; kind: 'video'; provider: string; model?: string; seconds?: number; prompt?: string;
+  id: string; kind: 'video'; provider: string; model?: string; seconds?: number; resolution?: string; prompt?: string;
 };
 
 /** What the person is told without a question (studio/server/get.mjs): a provider with no balance left for a run. */
@@ -293,12 +317,16 @@ export type FolderEvent = { type: 'followed'; file: string | null; rev?: string;
   | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project }
   /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */
   | { type: 'restored'; paths: string[] }
+  /* files an agent's turns wrote while they ran, each by the turns that wrote it (studio/server turn-journal.mjs) */
+  | { type: 'writes'; writes: Array<{ path: string; turns: string[] }> }
   /* its folder is there but film.html is not (an agent writing it again, or it lost): the project stays open and
      says so, until a `film` event says it is back */
   /* the project was deleted, or its folder is missing: its pages leave it */
   | { type: 'gone' }
   /* what one of OpenFilm's own plugins told the pages, from its server code (lib/plugin-api `events`) */
-  | { type: 'plugin'; plugin: string; data: unknown };
+  | { type: 'plugin'; plugin: string; data: unknown }
+  /* what changed in the Community, or whether Studio hears it now (lib/community-live) */
+  | ({ type: 'community' } & import('./lib/community-live').CommunityEvent);
 
 /**
  * Listen to a stream of events (a WebSocket: a browser's six HTTP connections to Studio stay free for the page's

@@ -249,3 +249,24 @@ test('the articles an index lists: those well formed, their words, sort, languag
   ]);
   assert.deepEqual(readTutorials({}), []);
 });
+
+test('a post just published here is in the list at once, until the Community\'s index lists that version', async () => {
+  const { EXAMPLES_INDEX, addPostHere, listTutorials } = await import('../../../packages/openfilm/studio/server/examples.mjs?added');
+  const home = homeThatRead(['one-prompt']);
+  const post = (/** @type {string} */ name, /** @type {number} */ version) => ({ kind: 'tutorial', owner: 'mira', name, title: `${name} v${version}`, language: 'en', type: 'discussion', version });
+  let listed = [post('older', 1)];
+  const fetchImpl = /** @type {typeof fetch} */ (async () => Response.json({ version: 1, skills: [], examples: [hosted('one-prompt')], tutorials: listed }));
+  const shown = async () => (await listTutorials({ source: EXAMPLES_INDEX, fetchImpl, home })).map((t) => t.title);
+  await shown();
+  await new Promise((done) => setTimeout(done, 20));
+  addPostHere({ owner: 'mira', name: 'fresh', title: 'fresh v1', description: '', language: 'en', languages: ['en'], type: 'discussion', tags: [], license: 'CC0-1.0', version: 1, length: 5, pictures: 0, cover: false });
+  assert.deepEqual(await shown(), ['fresh v1', 'older v1'], 'first, before the index has it');
+  /* the index lists it now (with the service's own words): that one, once */
+  listed = [post('fresh', 1), post('older', 1)];
+  const { forgetIndex } = await import('../../../packages/openfilm/studio/server/examples.mjs?added');
+  forgetIndex();
+  assert.deepEqual(await shown(), ['fresh v1', 'older v1']);
+  /* a new version published here stands in for the one listed, until the index lists it */
+  addPostHere({ owner: 'mira', name: 'older', title: 'older v2', description: '', language: 'en', languages: ['en'], type: 'discussion', tags: [], license: 'CC0-1.0', version: 2, length: 5, pictures: 0, cover: false });
+  assert.deepEqual(await shown(), ['fresh v1', 'older v2']);
+});

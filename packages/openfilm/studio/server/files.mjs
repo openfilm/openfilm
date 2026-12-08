@@ -26,54 +26,14 @@ import { linkKind, rewriteLinks } from './page-links.mjs';
 import { ffmpeg } from '../../src/media-tools.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
+import { FileError, inside, readable } from './project-paths.mjs';
 
 export const ASSETS = 'assets';
+export { FileError, inside, readable } from './project-paths.mjs';
 /** Folders that hold tools and builds, not a film's pages. */
 /* folders that hold no pages of the film (a dot folder is a tool's, and never looked in; skills/ holds the project's
    skills, src/skills.mjs) */
 const SKIP = new Set(['node_modules', 'dist', 'build', 'lib', 'vendor', 'skills', ASSETS]);
-
-export class FileError extends Error {
-  /** @param {string} message @param {number} status */
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
-
-/**
- * The absolute path of a project-relative one, refused when it leaves the folder or reaches into `.openfilm/`: as written,
- * and as it is on disk (a folder in a downloaded project can be a link to anywhere). `read`: a link in assets/ to a
- * place the person linked is followed too (it is read, never written).
- * @param {string} root @param {string} rel @param {{ read?: boolean }} [how]
- */
-export function inside(root, rel, how = {}) {
-  if (typeof rel !== 'string' || !rel || rel.includes('\0')) throw new FileError('which file?');
-  const clean = normalize(rel.split('/').join(sep));
-  const abs = join(root, clean);
-  /* a compound clip's film names the files of the project it is in (`../../assets/a.mp4`): inside that one (parts.mjs) */
-  const base = outerProject(root);
-  const back = relative(base, abs);
-  const parts = back.split(sep);
-  const own = relative(root, abs).split(sep);
-  /* on Windows a `:` in a name is a stream of it (`.openfilm::$INDEX_ALLOCATION` is the folder itself) */
-  const streams = process.platform === 'win32' && parts.some((p) => p.includes(':'));
-  if (!back || !own[0] || parts[0] === '..' || isToolDir(parts[0]) || (own[0] !== '..' && isToolDir(own[0])) || streams
-    || /^[a-zA-Z]:/.test(clean) || clean.startsWith(sep)
-    || !(onDiskInside(base, abs) || (how.read === true && readableLink(base, abs)))) {
-    throw new FileError(`${rel} is not a path inside the project`);
-  }
-  if (mediaReference(base, abs) && !lstatSync(abs, { throwIfNoEntry: false })) {
-    if (!how.read) throw new FileError('Linked media is read-only. Collect it into the project before editing it.');
-    const source = referenceSource(base, abs);
-    if (!source) throw new FileError(`${rel} is not available at its linked location`, 404);
-    return source;
-  }
-  return abs;
-}
-
-/** {@link inside} to read: a linked file is followed to where it is kept. */
-export const readable = (/** @type {string} */ root, /** @type {string} */ rel) => inside(root, rel, { read: true });
 
 /** {@link readable}, or null where it would refuse: for paths a film names (a clip's src), not a person. */
 export function inProject(/** @type {string} */ root, /** @type {string} */ rel) {
@@ -105,50 +65,26 @@ function referenceEntry(/** @type {string} */ root, /** @type {string} */ rel) {
   return match.entry;
 }
 
-/**
- * Whether a name is Studio's own folder however it is spelt: case ignored (APFS, NTFS), the trailing dots and spaces
- * Windows drops, a stream of it, and its short 8.3 name on Windows (`FILM~1`).
- */
-function isToolDir(/** @type {string | undefined} */ name) {
-  let plain = String(name ?? '').split(':')[0].toLowerCase();
-  /* Windows drops a name's trailing dots and spaces */
-  while (plain.endsWith('.') || plain.endsWith(' ')) plain = plain.slice(0, -1);
-  return plain === TOOL_DIR.toLowerCase() || (process.platform === 'win32' && /^openfi~\d+$/.test(plain));
-}
 
-/**
- * Whether `abs` is inside `root` on disk: the nearest part of it that exists, its links followed, is the project
- * folder or under it, and not in `.openfilm/`. A link that leads nowhere is not followed either (a write would go where
- * it points).
- */
-function onDiskInside(/** @type {string} */ root, /** @type {string} */ abs) {
-  let home;
-  /* a folder not made yet has no links in it */
-  try { home = realpathSync.native(root); } catch { return true; }
-  let at = abs;
-  for (;;) {
-    let real;
-    try { real = realpathSync.native(at); } catch {
-      let there = null;
-      try { there = lstatSync(at, { throwIfNoEntry: false }); } catch { /* a file on the way (ENOTDIR): not there */ }
-      if (there) {
-        /* made just now (an import beside this one makes its folder), or a link that leads nowhere: look once more */
-        try { real = realpathSync.native(at); } catch { return false; }
-      } else {
-        const up = dirname(at);
-        if (up === at) return false;
-        at = up;
-        continue;
-      }
-    }
-    const back = relative(home, real);
-    if (!back) return true;
-    const first = back.split(sep)[0];
-    return first !== '..' && !isAbsolute(back) && !isToolDir(first);
-  }
-}
 
 const posix = (/** @type {string} */ p) => p.split(sep).join('/');
+
+/**
+ * Media asked into a part's assets/ (a timeline, a compound clip's film: src/project-folder.mjs outerProject) goes in
+ * its project's, which the project's films share and whose listing the editor checks its clips against: where it
+ * goes (`rel` under the project), and its path as the part names it (`../../assets/a.mp3`). Kept in the part's own
+ * folder, it played and was said missing. Asked as the part names the project's (`../../assets`), the same. Null for
+ * a project of its own, or a folder other than assets/.
+ * @param {string} root @param {string} rel @returns {{ root: string, rel: string, named: (at: string) => string } | null}
+ */
+function partMedia(root, rel) {
+  const outer = outerProject(root);
+  if (typeof rel !== 'string' || outer === resolve(root)) return null;
+  const up = posix(relative(root, outer));
+  const asked = rel === up || rel.startsWith(`${up}/`) ? rel.slice(up.length + 1) : rel;
+  if (asked !== ASSETS && !asked.startsWith(`${ASSETS}/`)) return null;
+  return { root: outer, rel: asked, named: (at) => `${up}/${at}` };
+}
 
 /**
  * A file or folder name as a person typed it, less only what file systems refuse: `/ \ : * ? " < > |` and control
@@ -367,6 +303,8 @@ async function discardImport(/** @type {string} */ path, /** @type {unknown} */ 
  * @returns {Promise<{ path: string, reused: boolean }>}
  */
 export async function importFile(root, rel, body) {
+  const shared = partMedia(root, rel);
+  if (shared) { const done = await importFile(shared.root, shared.rel, body); return { ...done, path: shared.named(done.path) }; }
   askedInside(root, rel);
   const asked = cleanLast(rel);
   const dir = dirname(inside(root, asked));
@@ -728,9 +666,16 @@ async function atLeast(/** @type {string} */ path, /** @type {number} */ limit) 
  * @param {string} root @param {string} into @param {string[]} paths @param {'copy' | 'link' | 'auto'} mode
  * @param {{ anywhere?: boolean, platform?: string, makeLink?: typeof symlink, onLinked?: (rel: string) => void,
  *   big?: number, clone?: (from: string, to: string, folder: boolean) => Promise<void>, sameFile?: typeof link, sourceName?: (source: string) => string }} [o]
+ * @returns {Promise<string[]>}
  */
 export async function bringIn(root, into, paths, mode, { anywhere = false, platform = process.platform, makeLink = symlink, onLinked, big = LEAVE_IN_PLACE,
   clone = cloneTo, sameFile = link, sourceName } = {}) {
+  const shared = anywhere ? null : partMedia(root, into);
+  if (shared) {
+    /** @type {string[]} */
+    const landed = await bringIn(shared.root, shared.rel, paths, mode, { platform, makeLink, onLinked: onLinked && ((rel) => onLinked(shared.named(rel))), big, clone, sameFile, sourceName });
+    return landed.map(shared.named);
+  }
   if (!anywhere && into !== ASSETS && !into.startsWith(`${ASSETS}/`)) throw new FileError('media goes in assets/');
   const dir = into ? inside(root, into) : root;
   await mkdir(dir, { recursive: true });

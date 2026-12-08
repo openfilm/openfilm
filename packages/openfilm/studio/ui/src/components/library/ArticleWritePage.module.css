@@ -1,11 +1,12 @@
-/* Writing an article (library/ArticleWritePage): Notion's page in the reading page's measures (a 740 column, the
-   cover across the top of the page behind its head), a thin bar of its tools held at the top, its settings in a panel
-   at the right that the page makes room for rather than covering. */
+/* Writing an article (library/ArticleWritePage): laid out as it will be read (a 740 column, its cover at the top of
+   it, then its title), a thin bar of its tools held at the top, and Publish's window over the page: the post as Posts
+   will show it beside where it goes and the rest, Publish at its foot. */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
 
 .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 18px; background: color-mix(in srgb, var(--bg-app) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
-.state { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--text-faint); font-size: 12.5px; white-space: nowrap; }
+.state { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--text-faint); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.state i { font-style: normal; }
 .tool, .go { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
 .tool:hover:not(:disabled), .tool[aria-pressed='true'] { background: var(--bg-hover); color: var(--text); }
 .tool:disabled { opacity: .5; }
@@ -15,31 +16,49 @@
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.sheet { position: relative; }
-.sheet.withPanel { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 .main { min-width: 0; }
 .column { width: 100%; max-width: 1060px; margin: 0 auto; padding: 32px 40px 160px; display: flex; flex-direction: column; align-items: center; }
 
-/* its cover: across the top of the page, edge to edge, fading into the page, its head over its faded foot, as it
-   will be read (ArticlePage); none yet, a quiet way to add one */
-.cover { position: relative; height: clamp(200px, 30vh, 340px); margin: 0; overflow: hidden; background: var(--bg-field); }
-.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cover::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 42%, color-mix(in srgb, var(--bg-panel) 62%, transparent) 76%, var(--bg-panel) 100%); }
-.cover + .column { position: relative; margin-top: -64px; }
-.coverTools { position: absolute; z-index: 1; top: 14px; right: 18px; display: flex; gap: 6px; opacity: 0; transition: opacity .15s ease; }
+/* its cover at the top of the column, in its own shape (set where it is drawn, lib/cover-shape) and rounded, as the post
+   page shows it (ArticlePage .coverFrame): whole over itself blurred where it is taller than the page lets it be;
+   none yet, its place to add one: quiet, dashed, a picture dropped on it taken */
+.cover { position: relative; width: 100%; max-width: 740px; aspect-ratio: 16 / 9; max-height: min(620px, 72vh); margin: 0 0 8px; overflow: hidden; border-radius: 16px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.cover img, .cardCover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.coverFill { position: absolute; inset: 0; overflow: hidden; }
+.coverFill img { filter: blur(18px) brightness(.72) saturate(1.1); transform: scale(1.15); }
+.cover .coverWhole, .cardCover .coverWhole { object-fit: contain; }
+.coverSlot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; max-width: 740px; height: 148px; margin: 0 0 8px; border: 1.5px dashed color-mix(in srgb, var(--text) 18%, transparent); border-radius: 16px; color: var(--text-faint); transition: border-color .12s ease, background .12s ease, color .12s ease; }
+.coverSlot svg { margin-bottom: 4px; }
+.coverSlot b { color: var(--text-muted); font-size: 14px; font-weight: 600; }
+.coverSlot small { font-size: 12.5px; }
+.coverSlot:hover:not(:disabled), .coverSlot[data-over] { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); color: var(--accent); }
+.coverSlot:hover:not(:disabled) b, .coverSlot[data-over] b { color: var(--text); }
+.coverTools { position: absolute; z-index: 1; top: 12px; right: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity .15s ease; }
 .cover:hover .coverTools, .coverTools:focus-within, .coverTools[data-open] { opacity: 1; }
 .coverTools button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; background: rgb(0 0 0 / .55); color: #fff; font-size: 12.5px; backdrop-filter: blur(8px); box-shadow: 0 0 0 1px rgb(255 255 255 / .14); }
-.addCover { align-self: center; display: inline-flex; align-items: center; gap: 6px; width: 100%; max-width: 740px; height: 30px; margin: 4px 0 18px; padding: 0; color: var(--text-faint); font-size: 13px; opacity: .8; }
-.addCover:hover { color: var(--text-muted); opacity: 1; }
 
-/* its languages: the original first, the others after, then the way to add one (over its head) */
+/* its languages: the original first, the others after (each its × to take it away), then the way to add one (over its head) */
 .langs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; max-width: 740px; margin: 0 0 14px; }
-.langs button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
-.langs button:hover { color: var(--text); }
-.langs button[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.langTab { display: inline-flex; align-items: center; height: 28px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); transition: color .12s ease; }
+.langTab:hover { color: var(--text); }
+.langTab[data-on] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.langTab > button[role='tab'] { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 99px; color: inherit; font-size: 12.5px; font-weight: 600; }
+.langTab > button[role='tab']:has(+ .langRemove) { padding-right: 3px; }
+.langRemove { display: grid; place-items: center; width: 22px; height: 22px; margin-right: 3px; border-radius: 50%; color: inherit; opacity: .55; transition: opacity .12s ease, background .12s ease; }
+.langRemove:hover { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
 .langs i { font-style: normal; font-weight: 500; opacity: .7; }
-.langs .langAdd { background: transparent; box-shadow: inset 0 0 0 1px var(--border); font-weight: 500; }
-.langNote { width: 100%; max-width: 740px; margin: 18px 0 0; color: var(--text-faint); font-size: 13px; line-height: 1.55; }
+.langs .langAdd { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 99px; background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
+.langs .langAdd:hover { color: var(--text); }
+/* a language with no words yet: what its readers read, and the way to have the agent put the original in it */
+.langNote { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; max-width: 740px; margin: 18px 0 0; color: var(--text-faint); font-size: 13px; line-height: 1.55; }
+.langNote p { margin: 0; }
+.langTranslate { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 13px; font-weight: 650; transition: background .12s ease; }
+.langTranslate:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.langTranslate:disabled { opacity: .5; }
+/* the agent at it: how far, and Stop (in the bar, which is never held) */
+.translatingNow { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); font-weight: 600; }
+.translatingNow button { margin-left: 4px; color: var(--text-muted); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.translatingNow button:hover { color: var(--text); }
 .langList { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .langList li { display: flex; align-items: center; gap: 4px; }
 .langList li button:first-child { display: flex; flex: 1; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--bg-field); text-align: start; }
@@ -50,17 +69,12 @@
 .langMore { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; color: var(--accent); font-size: 13px; font-weight: 600; }
 .hint { margin: 0; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
 
-/* its head: as the reading page's, written in place */
+/* its head: as the reading page's, written in place, under its cover */
 .head { width: 100%; max-width: 740px; }
-.type:disabled { opacity: 1; }
-/* its board: the board's flair with a chevron, as Reddit's Create post's community picker */
-.type { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 4px; margin-left: -4px; border-radius: 99px; color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
-.type:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
-.type [data-board] { height: 24px; padding: 0 10px; font-size: 12.5px; }
-.title, .titleRead { display: block; width: 100%; margin: 14px 0 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text); font: inherit; font-size: 40px; font-weight: 700; line-height: 1.22; letter-spacing: -.015em; }
+.title, .titleRead { display: block; width: 100%; margin: 18px 0 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text); font: inherit; font-size: 36px; font-weight: 800; line-height: 1.22; letter-spacing: -.02em; }
 .title::placeholder, .about::placeholder { color: color-mix(in srgb, var(--text) 24%, transparent); }
-.about, .aboutRead { display: block; width: 100%; margin: 12px 0 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text-muted); font: inherit; font-size: 18px; line-height: 1.7; }
-.byline { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
+.about, .aboutRead { display: block; width: 100%; margin: 12px 0 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text-muted); font: inherit; font-size: 17px; line-height: 1.65; }
+.byline { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 740px; margin: 0 0 18px; }
 .nobody { width: 36px; height: 36px; border-radius: 50%; background: var(--bg-field); }
 .who { display: flex; flex-direction: column; line-height: 1.35; }
 .who b { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 14.5px; font-weight: 600; }
@@ -73,13 +87,47 @@
 .opening { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 60vh; color: var(--text-muted); font-size: 13.5px; }
 .opening p { margin: 0; }
 
-/* its settings: a panel at the right, the page moved over for it */
-.panel { position: sticky; top: 48px; z-index: 15; display: flex; flex-direction: column; gap: 18px; width: 320px; max-height: calc(100vh - 120px); min-height: 420px; padding: 18px; overflow-y: auto; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); border-bottom-left-radius: 12px; background: var(--bg-panel); font-size: 13px; }
-.panelHead { display: flex; align-items: center; justify-content: space-between; }
-.panelHead h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 650; }
-.panelHead button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--text-muted); }
-.panelHead button:hover { background: var(--bg-hover); color: var(--text); }
-.field { display: flex; flex-direction: column; gap: 7px; }
+/* Publish's window, over the page, closed by its × or Esc: the post as Posts will show it at the left; its cover and
+   More options at the right; the word that it is theirs, what still stops it, and Publish at its foot */
+.back { position: fixed; inset: 0; z-index: 10050; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); animation: fade .14s ease-out; }
+@keyframes fade { from { opacity: 0; } }
+.box { display: flex; flex-direction: column; width: 760px; max-width: 100%; max-height: min(88vh, 780px); overflow: hidden; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); container-type: inline-size; font-size: 13px; }
+.boxHead { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 4px 22px; }
+.boxHead h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; }
+.close { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text-muted); }
+.close:hover { background: var(--bg-hover); color: var(--text); }
+.box > [data-publish-steps] { margin: 10px 22px 0; }
+.boxBody { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; min-height: 0; padding: 14px 22px 18px; overflow-y: auto; }
+.boxBody > [data-publish-locked], .boxBody > div:last-child { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.preview { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.preview h3 { margin: 0; color: var(--text-faint); font-size: 12px; font-weight: 500; }
+
+/* the post as Posts will show it (ArticlesPage FeedPost): its author, then an article's card or a post's words */
+.card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
+.cardHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cardNobody { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--bg-field); }
+.cardWho { display: flex; flex: 1; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.cardWho b { overflow: hidden; color: var(--text); font-size: 14px; font-weight: 700; text-overflow: ellipsis; }
+.cardWho small { overflow: hidden; color: var(--text-faint); font-size: 13px; text-overflow: ellipsis; }
+.card b[data-empty] { color: var(--text-faint); }
+.cardArticle { display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+.cardCover { position: relative; display: block; aspect-ratio: 16 / 9; max-height: 340px; overflow: hidden; background: var(--bg-field); }
+.cardPicture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cardBadge { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; background: rgb(0 0 0 / .62); color: #fff; font-size: 11.5px; font-weight: 650; backdrop-filter: blur(6px); }
+.cardWords { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 12px; }
+.cardMark { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 2px; color: var(--text-muted); font-size: 11.5px; font-weight: 650; }
+.cardWords b, .cardPost b { color: var(--text); font-size: 14.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cardLine { color: var(--text-muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cardPost { display: flex; flex-direction: column; gap: 4px; }
+.cardPost .cardLine { color: color-mix(in srgb, var(--text) 82%, transparent); -webkit-line-clamp: 4; }
+.cardPicture { position: relative; display: block; margin-top: 6px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: inset 0 0 0 1px var(--border); }
+
+.more { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; height: 28px; margin: -4px 0 -6px -2px; padding: 0 2px; color: var(--text-muted); font-size: 13px; font-weight: 600; }
+.more:hover { color: var(--text); }
+.more svg { transition: transform .15s ease; }
+.more[aria-expanded='true'] svg { transform: rotate(180deg); }
+
+.field { display: flex; flex-direction: column; gap: 8px; }
 .field > span { color: var(--text-faint); font-size: 12px; }
 .field input { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; }
 .field input:focus { box-shadow: 0 0 0 1.5px var(--accent); }
@@ -88,30 +136,74 @@
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .seg button { height: 28px; padding: 0 11px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); }
 .seg button[aria-pressed='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
+
+/* its foot: the word that it is theirs (remembered once said), then what still stops it and Publish */
+.boxFoot { display: flex; flex: none; flex-direction: column; gap: 10px; padding: 14px 22px 18px; border-top: 1px solid var(--border); }
+.agree { display: flex; gap: 8px; align-items: flex-start; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; cursor: pointer; }
+.agree input { margin-top: 3px; accent-color: var(--accent); }
+.goRow { display: flex; align-items: center; gap: 12px; }
+.reason { flex: 1; min-width: 0; color: var(--warn, #ff8a4c); font-size: 13px; line-height: 1.4; }
+.boxFoot .go { flex: none; justify-content: center; height: 38px; padding: 0 22px; border-radius: 999px; font-size: 14px; }
+.error { margin: 0; color: var(--warn, #ff8a4c); font-size: 13px; line-height: 1.5; }
+
+@container (max-width: 760px) {
+  .column { padding-inline: 20px; }
+  .title, .titleRead { font-size: 28px; }
+  .blocks { width: calc(100% + 40px); }
+}
+/* a narrow window: the preview over the rest */
+@container (max-width: 640px) {
+  .boxBody { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* the window's cover: the one on, or none, and the way to choose */
+.coverField { display: flex; align-items: center; gap: 12px; }
+.coverField img { flex: none; width: auto; max-width: 140px; height: 63px; object-fit: cover; border-radius: 6px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.coverField p { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.coverField button { margin-top: 4px; color: var(--accent); font-size: 13px; font-weight: 600; }
+.coverField button:hover { text-decoration: underline; }
+/* how many drafts wait, beside the Drafts button */
+.toolCount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Import's window (library/ArticleImportDialog): what it takes, a card each; a place to drop a file; what happens to it */
+.importBox { width: 560px; }
+.importBody { display: flex; flex-direction: column; gap: 16px; min-height: 0; padding: 6px 22px 22px; overflow-y: auto; }
+.importIntro { margin: 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.6; }
+.importKinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.importKind { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--bg-field); text-align: start; transition: background .12s ease, box-shadow .12s ease; }
+.importKind:hover:not(:disabled) { background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border); }
+.importKind:disabled { opacity: .5; }
+.importMark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.importMark[data-kind='word'] { background: color-mix(in srgb, #2b7cd3 22%, transparent); color: #6aa8f0; }
+.importMark[data-kind='html'] { background: color-mix(in srgb, #e8833a 20%, transparent); color: #f0a065; }
+.importMark[data-kind='markdown'] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.importWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.importWords b { color: var(--text); font-size: 13.5px; font-weight: 650; }
+.importWords small { color: var(--text-faint); font-size: 12px; line-height: 1.45; }
+.importDrop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 120px; padding: 16px; border: 1.5px dashed color-mix(in srgb, var(--text) 18%, transparent); border-radius: 14px; color: var(--text-faint); text-align: center; transition: border-color .12s ease, background .12s ease, color .12s ease; }
+.importDrop b { color: var(--text-muted); font-size: 13.5px; font-weight: 600; }
+.importDrop button { color: var(--accent); font-size: 13px; font-weight: 650; }
+.importDrop button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.importDrop[data-over] { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); color: var(--accent); }
+.importRules { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0 0 0 18px; list-style: disc; color: var(--text-faint); font-size: 12.5px; line-height: 1.55; }
+
+/* ── the publish pages' settings at the right (FilmPublishPage, PackPublishPage, CodePublishPage): kept when the
+   article editor stopped using them (46d3018d5), as they were ── */
+.sheet { position: relative; }
+.sheet.withPanel { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.panel { position: sticky; top: 48px; z-index: 15; display: flex; flex-direction: column; gap: 18px; width: 320px; max-height: calc(100vh - 120px); min-height: 420px; padding: 18px; overflow-y: auto; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); border-bottom-left-radius: 12px; background: var(--bg-panel); font-size: 13px; }
+.panelHead { display: flex; align-items: center; justify-content: space-between; }
+.panelHead h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 650; }
+.panelHead button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--text-muted); }
+.panelHead button:hover { background: var(--bg-hover); color: var(--text); }
 .checks { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 12px; list-style: none; border-radius: 10px; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); }
 .checks li { display: flex; align-items: flex-start; gap: 8px; color: var(--warn, #ff8a4c); line-height: 1.45; }
 .checks li[data-ok] { color: var(--text-muted); }
 .checks li[data-ok] svg { color: #59d98e; }
 .checks svg { flex: none; margin-top: 2px; }
 .signIn { align-self: flex-start; color: var(--accent); font-size: 13px; }
-.agree { display: flex; gap: 8px; align-items: flex-start; color: var(--text-muted); line-height: 1.5; }
-.agree input { margin-top: 3px; }
-.error { margin: 0; color: var(--warn, #ff8a4c); line-height: 1.5; }
 .panel .go { justify-content: center; height: 36px; }
-
 @container (max-width: 760px) {
-  .column { padding-inline: 20px; }
-  .title, .titleRead { font-size: 32px; }
-  .blocks { width: calc(100% + 40px); }
   .sheet.withPanel { grid-template-columns: minmax(0, 1fr); }
   .panel { position: static; width: auto; max-height: none; border-left: 0; }
 }
-
-/* the settings' cover: the one on, or the one it will get, and the way to choose */
-.coverField { display: flex; align-items: center; gap: 12px; }
-.coverField img { flex: none; width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
-.coverField p { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
-.coverField button { margin-top: 4px; color: var(--accent); font-size: 13px; font-weight: 600; }
-.coverField button:hover { text-decoration: underline; }
-/* how many drafts wait, beside the Drafts button */
-.toolCount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }

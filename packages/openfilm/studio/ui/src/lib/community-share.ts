@@ -8,6 +8,7 @@ import React from 'react';
 import { openPlugins } from './plugins-window.ts';
 import { SourceError } from './project-sources.ts';
 import { requireAccount } from './sign-in-gate.ts';
+import { byOwner } from './community-feed.ts';
 
 /** A person's page in the Community; `id` is their account's UID (a number anyone may see, never changed). */
 /**
@@ -58,7 +59,7 @@ export interface Submission {
  * files only they show), each chosen or not.
  */
 export type FilmPart = string;
-export type FilmProblem = 'no-film' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
+export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
@@ -68,8 +69,14 @@ export interface FilmShareable {
   limits: { files: number; bytes: number; fileBytes: number };
   /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
   left: { path: string; why: 'empty' | 'name' | 'too-big'; part: FilmPart }[];
-  /** its render beside film.html (the film its Community page plays): when it was made, and whether the film changed since */
-  render: { name: string; bytes: number; at: string; stale: boolean } | null;
+  /**
+   * its render beside film.html (the film its Community page plays): when it was made, and whether the film changed
+   * since; `captions`, the caption tracks the film shows, when it was made here without them (they go beside it, and
+   * its page draws them)
+   */
+  render: { name: string; bytes: number; at: string; stale: boolean; captions?: { src: string; srclang?: string; label?: string }[] } | null;
+  /** videos of it exported before that can be its render, newest first: each with whether the film changed after it began */
+  exported?: { id: string; name: string; bytes: number; at: string; stale: boolean }[];
   /** the name it was shared under before (kept in the project): shared again under it, its next version */
   shared: { name: string } | null;
   /** its chapters as its timeline gives them (its named markers, or its picture track's clips), known once its length is */
@@ -80,8 +87,20 @@ export interface FilmRequest {
   language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
   /** its chapters as the person left them (none: an empty list); what to find it by; what is spoken in it (`none`: no words) */
   chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
+  /** its render made first, within the share, when it has none that is current (the person need not wait for it) */
+  makeRender?: boolean;
 }
-export interface ShareJob { state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string }
+/**
+ * How far a share is (Studio's community-share.mjs ShareJob): preparing (`doing`: making a film's render, `rendering`
+ * 0 to 1; reading its files, `read` of `files`; cutting a film's render for streaming, `encoding` 0 to 1; asking the
+ * service which files it lacks), uploading (`sent` of `total` bytes), handing over, done, failed, or cancelled by the
+ * person. `kind` and `title`: what is shared; `began`, `ended`: when (ms).
+ */
+export interface ShareJob {
+  state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string;
+  kind?: ShareKind; title?: string; doing?: 'rendering' | 'reading' | 'encoding' | 'asking'; rendering?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
+}
+export type ShareKind = 'pack' | 'code' | 'tutorial' | 'film';
 
 async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
   const res = await fetch(`/api/${path}`, { method, ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }) });
@@ -107,12 +126,25 @@ export const shareApi = {
   /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
   author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
   /** anyone's page, and whether OpenFilm's service was reached (`unreached`: not known now, which is not a name with no account) */
-  authorRead: (name: string) => call<{ profile: CommunityProfile | null; unreached?: true }>(`community/profiles/${encodeURIComponent(name)}`)
-    .catch((): { profile: CommunityProfile | null; unreached?: true } => ({ profile: null, unreached: true })),
+  authorRead: (name: string) => {
+    /* their films and posts past what the Community's index carries, read beside (lib/community-feed) */
+    void byOwner('films', name);
+    void byOwner('posts', name);
+    return call<{ profile: CommunityProfile | null; unreached?: true }>(`community/profiles/${encodeURIComponent(name)}`)
+      .catch((): { profile: CommunityProfile | null; unreached?: true } => ({ profile: null, unreached: true }));
+  },
   /** what would go, and for a folder shared before, the pack's name it went out under (`pack`) */
   check: (paths: string[]) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths }),
   share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),
   job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`),
+  /** every share Studio knows, newest first: on its way, failed until put away, done in the last two minutes */
+  jobs: () => call<{ shares: Array<ShareJob & { id: string }> }>('community/share').then((r) => r.shares),
+  /** one that failed begun again as it was asked: only what the service still lacks is sent */
+  again: (id: string) => call<{ job: string }>(`community/share/${encodeURIComponent(id)}/again`, 'POST'),
+  /** one that ended put out of the list (its card closed) */
+  putAway: (id: string) => call<ShareJob & { id: string }>(`community/share/${encodeURIComponent(id)}`, 'DELETE'),
+  /** one on its way stopped, and what the service was told of it taken back; refused (409) once it is being handed over */
+  cancel: (id: string) => call<ShareJob & { id: string }>(`community/share/${encodeURIComponent(id)}/cancel`, 'POST'),
   /** One of the person's own skills shared: its folder uploaded, or read from a public GitHub repository. */
   shareSkill: (uid: string, request: CodeShareRequest) => call<{ job: string }>(`skills/${encodeURIComponent(uid)}/share`, 'POST', request),
   /** A skill, workbench or connector shared from a public GitHub repository, with none of it here. */

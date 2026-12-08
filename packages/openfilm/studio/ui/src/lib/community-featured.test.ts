@@ -1,8 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetNamed, makersShown, shelfThings, shelvesShown, thingKey, type Featured, type FeaturedShelf } from './community-featured.ts';
+import { assetNamed, featuredFirst, homeFirst, makersShown, orderedHomeSections, shelfThings, shelvesShown, thingKey, type Featured, type FeaturedShelf } from './community-featured.ts';
 
 const HEX = 'a'.repeat(64);
+
+test('the homepage uses the published order and keeps sections older indexes do not name', () => {
+  const defaults = ['hero', 'posts', 'films', 'plugins'];
+  assert.deepEqual(orderedHomeSections(defaults), defaults);
+  assert.deepEqual(orderedHomeSections(defaults, ['films', 'future', 'hero', 'films']), ['films', 'hero', 'posts', 'plugins']);
+});
+
+test('direct home selections take precedence and only existing recommendations fill the remaining places', () => {
+  const fallback = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const extra = [{ id: 'selected' }, { id: 'unselected' }];
+  const key = (item: { id: string }) => item.id;
+  assert.deepEqual(homeFirst(fallback, key, ['c', 'missing', 'selected', 'c'], extra).map(key), ['c', 'selected', 'a', 'b']);
+  assert.deepEqual(homeFirst(fallback, key, [], extra), fallback);
+});
 const HERE = {
   skills: [{ uid: 'openfilm/replicate' }, { uid: 'someone/board' }],
   examples: [{ id: 'one-prompt' }, { id: 'mira.rain-night' }],
@@ -47,4 +61,16 @@ test('the makers put forward, each with how many things of theirs are here', () 
   const featured: Featured = { shelves: [], makers: ['mira', 'someone', 'quiet'] };
   assert.deepEqual(makersShown(featured, ['mira', 'openfilm', 'mira', 'someone', 'mira']), [{ name: 'mira', count: 3 }, { name: 'someone', count: 1 }, { name: 'quiet', count: 0 }]);
   assert.deepEqual(makersShown(null, ['mira']), []);
+});
+
+test('the shelves name things first in their order, a thing on two shelves where it first is; the rest keep theirs', () => {
+  const films = [{ id: 'openfilm.one-prompt' }, { id: 'openfilm.openfilm-intro' }, { id: 'msqq.garden' }, { id: 'pic.011' }, { id: 'recreation.intelligence-age' }];
+  const shown = [
+    { things: [{ key: 'example:recreation.intelligence-age' }, { key: 'example:openfilm.one-prompt' }, { key: 'example:pic.011' }, { key: 'example:openfilm.openfilm-intro' }] },
+    { things: [{ key: 'example:pic.011' }, { key: 'skill:openfilm/replicate' }] },
+  ];
+  assert.deepEqual(featuredFirst(films, (f) => `example:${f.id}`, shown).map((f) => f.id),
+    ['recreation.intelligence-age', 'openfilm.one-prompt', 'pic.011', 'openfilm.openfilm-intro', 'msqq.garden']);
+  /* no shelves: as they were */
+  assert.deepEqual(featuredFirst(films, (f) => `example:${f.id}`, []), films);
 });

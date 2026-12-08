@@ -90,7 +90,8 @@ function tableRows(b: DocBlock): string[][] {
 
 /* words as Markdown: its marks, its links; `<` written so no HTML is read into it */
 const escape = (text: string) => text.replace(/\\/g, '\\\\').replace(/</g, '&lt;').replace(/([*_`~\[\]])/g, '\\$1');
-function inlineMarkdown(content: unknown): string {
+/** A block's words as Markdown, its marks and links with them (an article put in another language, lib/article-translate). */
+export function inlineMarkdown(content: unknown): string {
   return inlineList(content).map((c) => {
     if (c.type === 'link') {
       const parts = [(c as { content: Styled[] | Styled }).content].flat();

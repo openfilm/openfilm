@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "make",
+  "description": "Your Make scenarios: the agent runs the automations you built in Make, across thousands of apps.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/make",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 48,
+      "icon": "plug",
+      "title": {
+        "en": "Make",
+        "zh-CN": "Make",
+        "ja": "Make",
+        "ko": "Make",
+        "es": "Make"
+      },
+      "summary": {
+        "en": "Your Make scenarios: the agent runs the automations you built in Make, across thousands of apps.",
+        "zh-CN": "用你的 Make 场景：智能体运行你在 Make 里搭好的自动化，连到上千个应用。",
+        "ja": "Make のシナリオ：Make で組んだ自動化を、何千ものアプリにまたがって実行します。",
+        "ko": "Make 시나리오: Make에서 만든 자동화를 수천 개 앱에 걸쳐 실행합니다.",
+        "es": "Tus escenarios de Make: el agente ejecuta las automatizaciones que creaste en Make, con miles de apps."
+      },
+      "details": {
+        "en": "When to use it: you automate work with Make scenarios. Choose which scenarios the agent may run in Make.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Run my \"Publish video\" scenario in Make with this film\". The agent asks you before it changes anything in Make.",
+        "zh-CN": "什么时候用：你用 Make 的场景做自动化。在 Make 里选好智能体能运行哪些场景。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用这部片子运行我在 Make 里的「发布视频」场景」。智能体改动 Make 里的东西前会先问你。",
+        "ja": "使うとき：Make のシナリオで作業を自動化しているとき。エージェントが実行できるシナリオは Make で選びます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像で Make の「動画を公開」シナリオを実行して」。Make の中を変える前には確認されます。",
+        "ko": "언제: Make 시나리오로 일을 자동화할 때. 에이전트가 실행할 시나리오는 Make에서 고릅니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상으로 Make의 「영상 게시」 시나리오를 실행해 줘\". Make의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: automatizas el trabajo con escenarios de Make. Elige en Make qué escenarios puede ejecutar el agente.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Ejecuta mi escenario «Publicar vídeo» de Make con esta película». El agente te pregunta antes de cambiar algo en Make."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用这部片子运行我在 Make 里的「发布视频」场景",
+            "does": "把片子的标题和链接交给那个场景运行。"
+          },
+          {
+            "say": "你能帮我运行哪些 Make 场景？",
+            "does": "列出你开放的场景，以及各自需要什么。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Run my \"Publish video\" scenario in Make with this film",
+            "does": "Runs that scenario with the film's title and link."
+          },
+          {
+            "say": "Which Make scenarios can you run for me?",
+            "does": "Lists the scenarios you made available and what each needs."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像で Make の「動画を公開」シナリオを実行して",
+            "does": "映像のタイトルとリンクを渡してそのシナリオを実行します。"
+          },
+          {
+            "say": "どの Make シナリオを実行できる？",
+            "does": "使えるようにしたシナリオと、それぞれに要るものを挙げます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상으로 Make의 「영상 게시」 시나리오를 실행해 줘",
+            "does": "영상 제목과 링크를 넘겨 그 시나리오를 실행합니다."
+          },
+          {
+            "say": "어떤 Make 시나리오를 실행할 수 있어?",
+            "does": "열어 둔 시나리오와 각각 필요한 것을 나열합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Ejecuta mi escenario «Publicar vídeo» de Make con esta película",
+            "does": "Ejecuta ese escenario con el título y el enlace de la película."
+          },
+          {
+            "say": "¿Qué escenarios de Make puedes ejecutar por mí?",
+            "does": "Lista los escenarios que dejaste disponibles y lo que necesita cada uno."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "workflow",
+              "title": "你的场景",
+              "text": "运行你搭好的自动化。"
+            },
+            {
+              "icon": "list",
+              "title": "各要什么",
+              "text": "读每个场景的输入。"
+            },
+            {
+              "icon": "send",
+              "title": "往下传",
+              "text": "把片子的信息交给下一步。"
+            },
+            {
+              "icon": "share",
+              "title": "上千个应用",
+              "text": "Make 连得上的都行。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "workflow",
+              "title": "Your scenarios",
+              "text": "Runs the automations you built."
+            },
+            {
+              "icon": "list",
+              "title": "What each needs",
+              "text": "Reads each scenario's inputs."
+            },
+            {
+              "icon": "send",
+              "title": "Send it on",
+              "text": "Hands the film's details to the next step."
+            },
+            {
+              "icon": "share",
+              "title": "Thousands of apps",
+              "text": "Anything Make connects to."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "workflow",
+              "title": "シナリオ",
+              "text": "組んだ自動化を実行。"
+            },
+            {
+              "icon": "list",
+              "title": "要るもの",
+              "text": "各シナリオの入力を読みます。"
+            },
+            {
+              "icon": "send",
+              "title": "次へ渡す",
+              "text": "映像の情報を次の手順へ。"
+            },
+            {
+              "icon": "share",
+              "title": "何千ものアプリ",
+              "text": "Make がつなぐものならどれでも。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "workflow",
+              "title": "내 시나리오",
+              "text": "만든 자동화를 실행합니다."
+            },
+            {
+              "icon": "list",
+              "title": "필요한 것",
+              "text": "시나리오마다 입력을 읽습니다."
+            },
+            {
+              "icon": "send",
+              "title": "다음으로",
+              "text": "영상 정보를 다음 단계로 넘깁니다."
+            },
+            {
+              "icon": "share",
+              "title": "수천 개 앱",
+              "text": "Make가 잇는 것이라면 무엇이든."
+            }
+          ],
+          "es": [
+            {
+              "icon": "workflow",
+              "title": "Tus escenarios",
+              "text": "Ejecuta las automatizaciones que creaste."
+            },
+            {
+              "icon": "list",
+              "title": "Lo que necesita",
+              "text": "Lee las entradas de cada escenario."
+            },
+            {
+              "icon": "send",
+              "title": "Pásalo",
+              "text": "Lleva los datos de la película al siguiente paso."
+            },
+            {
+              "icon": "share",
+              "title": "Miles de apps",
+              "text": "Todo lo que conecta Make."
+            }
+          ]
+        }
+      },
+      "about": "runs the person's Make scenarios as tools, across thousands of apps (Make's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who automates with Make",
+        "zh-CN": "用 Make 做自动化的人",
+        "ja": "Make で自動化する人",
+        "ko": "Make로 자동화하는 사람",
+        "es": "Quien automatiza con Make"
+      },
+      "on": false
+    }
+  }
+}

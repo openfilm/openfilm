@@ -8,13 +8,16 @@ import { PLUGINS } from './plugins.mjs';
 import { readManifest } from './plugin-manifest.mjs';
 import { pluginsDir } from './plugins-dir.mjs';
 
-test('the system prompt is a few lines: where the agent is, that skills say how, and in the app how to be with the person', () => {
+test('the system prompt is a few lines: where the agent is, that skills say how, and in the app how to be with the person and spend their requests', () => {
   for (const where of ['terminal', 'app']) {
     const prompt = systemPrompt(where);
-    assert.ok(prompt.split(/\s+/).length < (where === 'app' ? 250 : 140), `${where}: ${prompt.split(/\s+/).length} words`);
+    /* in the app it also says how to work (act once you know enough, calls in one step, a change looked at once), as an
+       agent harness's own prompt does: the app's own agent has no other */
+    assert.ok(prompt.split(/\s+/).length < (where === 'app' ? 500 : 140), `${where}: ${prompt.split(/\s+/).length} words`);
     /* an agent in a terminal is someone's own: how it talks with them is not OpenFilm's to say */
     assert.equal(prompt.split('Reply in the language').length - 1, where === 'app' ? 1 : 0);
-    assert.match(prompt, /`openfilm skill <name>` prints one\./);
+    assert.match(prompt, /`openfilm skill <name>…` prints them, several at once\. A skill's folder/);
+    assert.ok(!prompt.includes('openfilm skills'), 'no search: every skill on is listed');
     assert.ok(!prompt.includes('<!--'), 'the marks of the file are not part of it');
   }
 });
@@ -22,14 +25,14 @@ test('the system prompt is a few lines: where the agent is, that skills say how,
 test('it holds nothing of any one kind of work: no plugin\'s file, command or name, no command but the ones that reach the skills and Studio', () => {
   /* what the plugins here declare (their manifests): the files they open, their actions' command words, their ids */
   const said = PLUGINS.flatMap((p) => [`\`${p.id}\``, `openfilm ${p.id}`, ...(p.opens ?? []).filter((f) => !/[*?]/.test(f)),
-    ...Object.entries(readManifest(join(pluginsDir(), p.id))?.manifest?.openfilm?.actions ?? {}).flatMap(([name, a]) => [`openfilm ${a?.command ?? name}`])]);
+    ...Object.entries(readManifest(join(pluginsDir(), p.id))?.manifest?.openfilm?.actions ?? {}).flatMap(([name]) => [`openfilm ${p.id} ${name}`])]);
   for (const where of ['terminal', 'app']) {
     const prompt = systemPrompt(where);
     for (const word of said) {
       assert.ok(!prompt.includes(word), `${where}: ${word}`);
     }
     assert.deepEqual([...new Set(prompt.match(/`openfilm[^`]*`/g))].sort(), [
-      ...(where === 'terminal' ? ['`openfilm <command> --help`', '`openfilm open <folder>`'] : []), '`openfilm skill <name>`',
+      ...(where === 'terminal' ? ['`openfilm <command> --help`', '`openfilm open <folder>`'] : []), '`openfilm skill <name>…`',
     ].sort());
   }
 });
@@ -63,9 +66,10 @@ test("`openfilm --help` in the app leaves out what is never run there: opening S
     assert.ok(!app.includes(command), `app: ${command}`);
   }
   for (const text of [app, terminal]) {
-    /* the film's and the media's words, theirs while a plugin on uses them (their actions' `command`) */
-    assert.match(text, /openfilm look \[target\] +look at the film \(the film's\)/);
-    assert.match(text, /openfilm get \[what\] +get media \(the media's\)/);
-    assert.ok(!/openfilm canvas|transition/.test(text), 'a plugin\'s actions are its own to say; no transitions');
+    /* each plugin's actions under its name, from the manifests */
+    assert.match(text, /^ {2}openfilm film <action> … +look, render$/m);
+    assert.match(text, /^ {2}openfilm media <action> … +get$/m);
+    assert.match(text, /^ {2}openfilm <plugin> <action> --help /m);
+    assert.ok(!/openfilm (look|render|get)\b|transition/.test(text), 'no old words (they are gone), no transitions');
   }
 });

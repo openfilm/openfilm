@@ -18,7 +18,9 @@
  */
 import { askToConnect } from '@/lib/service-connect';
 import { openPlugins } from '@/lib/plugins-window';
-import { api, type MediaMade } from '@/api';
+import { api, projectEvents, type MediaMade } from '@/api';
+import { refreshSaved } from '@/lib/saved';
+import { connectPartTabs } from '@/lib/part-tabs';
 import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
@@ -49,7 +51,7 @@ export { parseLink };
 export type { ImportProgress, MediaSources, PluginApi, SettingsSection, TopBarTool, Workbench, WorkbenchCommand };
 /** A file of the project, as Studio lists it: its path in the project's folder, its kind, and what is known of it. */
 export type ProjectFile = WorkspaceResource;
-/** How a file of the project was made by a service (`openfilm get`): the words it was asked with, who made it. */
+/** How a file of the project was made by a service (`openfilm media get`): the words it was asked with, who made it. */
 export type FileMade = MediaMade;
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection };
 /** A part of the picture, in the stage's pixels (x, y, width, height). */
@@ -96,6 +98,11 @@ export interface Project {
   fileFrom(from: string, path: string): Promise<string>;
   /** A thing of Saved (its `saved/` path) used here: a file imported (its place), or a bundle's files brought in. */
   takeSaved(path: string): ReturnType<typeof api.takeSaved>;
+  /**
+   * Its clips (by id), clips together (a group; `whole`: to go in as one where taken, a preset) or files put in Saved,
+   * `into` a place of it (a `saved/` path); resolves with where each landed. Every place showing Saved reads it again.
+   */
+  save(what: Parameters<typeof api.save>[1]): Promise<string[]>;
   /**
    * One of its clips worked on, on this computer (studio/server/clip-tools.mjs): trimmed (`trim`), its sound taken out
    * (`audio`), cropped (`crop`), cut at its shots (`shots`), joined to the clip that continues it (`join`); resolves
@@ -160,6 +167,7 @@ export function project(id: string): Project {
     removeFile: async (path) => { await api.removeFile(id, path); },
     fileFrom: (from, path) => api.fromProject(id, from, path),
     takeSaved: (path) => api.takeSaved(id, path),
+    save: async (what) => { const paths = await api.save(id, what); refreshSaved(); return paths; },
     clipTool: (body) => api.clipTool(id, body),
   };
   projects.set(id, made);
@@ -363,7 +371,7 @@ export const agentWriteStream = api.agentWriteStream;
 export { WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../../../src/writing-attachments.mjs';
 
 /**
- * Something made with the person's services in the project at `folder`, as `openfilm get <verb>` makes it: answered
+ * Something made with the person's services in the project at `folder`, as `openfilm media get <verb>` makes it: answered
  * once it is made with its receipt (`receiptOf`, `openfilm/make`, reads it), or why not; `pick` its service and model,
  * `yes` when the person asked for it themselves (a video asks them first otherwise); `signal` stops it.
  */
@@ -419,9 +427,20 @@ export {
  * picked on this computer (`pickFolder`, in the desktop app).
  */
 export { keepPages, openProject, showProjectHere } from '@/lib/navigate';
+/* a project's parts as tabs (a film's timelines): which is in front, what an agent's turn does to them (lib/part-tabs) */
+export {
+  askChat, partsSwapped, setPartTabs, showPart, type PartAgentMark, type PartAim, type PartAimBy, type PartTab, type PartTabShown, type PartTabState, type PartTabWords, type PartTabsShown, type PartTurn,
+} from '@/lib/part-tabs';
+/* what the parts' record watches and says with: the turns' writes as Studio's journal tells them, and the page's toast */
+connectPartTabs({
+  watch: (owner, wrote) => projectEvents(owner, (event) => { if (event.type === 'writes' && event.writes.length) wrote(event.writes); }),
+  say: (text, action) => frameStore.get()?.toast.show(text, action),
+});
 export { pageInFront } from '@/lib/page-front';
 export { historyMoved } from '@/lib/project-history';
 export { savedSources } from '@/lib/saved';
+export { presetsPack } from '@/lib/own-packs';
+export { revealInLibrary } from '@/lib/library-reveal';
 export { saveToEntry } from '@/lib/library-places';
 export const pickFolder = api.pickFolder;
 /**

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The graphics chip's encoders and decoders, for everything that writes video: Studio's exports, `openfilm render`,
+ * The graphics chip's encoders and decoders, for everything that writes video: Studio's exports, `openfilm film render`,
  * the fast-seeking copies a render makes (seekable.mjs) and the preview's proxies. Which ones this machine's ffmpeg
  * has, whether each works here (a moment of video goes through it first, once a launch), and the options each takes.
  * A caller uses the processor's own encoder when the chip has none, and when the chip's fails partway (`broken`).
@@ -334,6 +334,15 @@ const TRANSFERS = /** @type {Record<string, number>} */ ({ bt709: 1, gamma22: 4,
 const MATRICES = /** @type {Record<string, number>} */ ({ gbr: 0, bt709: 1, fcc: 4, bt470bg: 5, smpte170m: 6, smpte240m: 7, ycgco: 8, bt2020nc: 9, bt2020c: 10, smpte2085: 11, 'chroma-derived-nc': 12, 'chroma-derived-c': 13, ictcp: 14 });
 
 /**
+ * The H.273 codes of a video's color tags as ffprobe names them, each null when it says none (or one H.273 has not).
+ * @param {{ color_primaries?: string, color_transfer?: string, color_space?: string }} tags
+ */
+export function colorCodes(tags) {
+  const code = (/** @type {Record<string, number>} */ table, /** @type {string | undefined} */ name) => (name && Object.hasOwn(table, name) ? table[name] : null);
+  return { primaries: code(PRIMARIES, tags.color_primaries), transfer: code(TRANSFERS, tags.color_transfer), matrix: code(MATRICES, tags.color_space) };
+}
+
+/**
  * A source's color tags written into the H.264 stream of its copy (`h264_metadata`): a chip's encoder drops the ones
  * it has no key for (the sRGB transfer screen recordings carry), and a copy must show as its source does. Empty when
  * the source says nothing.
@@ -341,8 +350,7 @@ const MATRICES = /** @type {Record<string, number>} */ ({ gbr: 0, bt709: 1, fcc:
  */
 export function h264ColorTags(tags) {
   const parts = [];
-  const code = (/** @type {Record<string, number>} */ table, /** @type {string | undefined} */ name) => (name && Object.hasOwn(table, name) ? table[name] : null);
-  const primaries = code(PRIMARIES, tags.color_primaries), transfer = code(TRANSFERS, tags.color_transfer), matrix = code(MATRICES, tags.color_space);
+  const { primaries, transfer, matrix } = colorCodes(tags);
   if (primaries != null) parts.push(`colour_primaries=${primaries}`);
   if (transfer != null) parts.push(`transfer_characteristics=${transfer}`);
   if (matrix != null) parts.push(`matrix_coefficients=${matrix}`);

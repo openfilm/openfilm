@@ -66,7 +66,7 @@ export interface OtherAccount {
 
 /**
  * One of the person's custom services (studio/server/custom-services.mjs): any service at an address, reached by their
- * agent with `openfilm get call`. `auth`: the header its key goes in when the agent does not place it ({key}).
+ * agent with `openfilm media get call`. `auth`: the header its key goes in when the agent does not place it ({key}).
  */
 export interface OwnService {
   id: string;
@@ -98,6 +98,8 @@ export interface ProvidersState {
   librarySearch: string | null;
   /** the agent, model and thinking that translate (subtitles, posts, comments); none: the agent the chat is on (a Studio of before says nothing) */
   translateWith?: { agent: string; options: Record<string, string | number | boolean> } | null;
+  /** translating turned off (None): nothing translates subtitles, posts or comments */
+  translateOff?: boolean;
 }
 
 /**
@@ -232,15 +234,55 @@ const current = () => snapshot;
 const announce = () => channel?.postMessage('changed');
 const refresh = () => { void readProviders().catch(() => {}); };
 const invalidate = () => { revision++; refresh(); };
-const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+const refreshVisible = () => { if (document.visibilityState === 'visible') refreshNow(); };
+/* back in the window (from the browser a sign-in opened): read again, and a sign-in waiting asked of at once */
+const refreshNow = () => { refresh(); if (snapshot?.signingIn?.provider) void checkSignIn(); };
 
 function followSignIn() {
   if (subscribers.size && snapshot?.signingIn?.provider) {
-    poll ??= window.setInterval(refresh, 2000);
+    poll ??= window.setInterval(() => void checkSignIn(), 1000);
   } else if (poll !== undefined) {
     window.clearInterval(poll);
     poll = undefined;
   }
+}
+
+/* A sign-in waiting in the browser, asked of Studio's own account every second: what Studio keeps, no network. The
+   moment it ended, the account signed in shows, and everything is read again under it. The whole state reaches
+   OpenFilm's service and others, seconds that read as the app not noticing the browser said yes; it is still read
+   every few seconds meanwhile, as before. */
+let checkingSignIn = false;
+let signInChecks = 0;
+async function checkSignIn() {
+  if (checkingSignIn) return;
+  checkingSignIn = true;
+  try {
+    const local = await call<LocalAccount>('/openfilm/account', { signal: AbortSignal.timeout(4000) });
+    const was = snapshot;
+    if (!was?.signingIn?.provider) return;
+    if (!local.account || !local.signingIn || local.signingIn.provider) {
+      if (++signInChecks % 3 === 0) refresh();
+      return;
+    }
+    /* a read begun before it ended does not put the waiting back */
+    revision++;
+    publish(withAccount(was, local));
+    refresh();
+  } catch { refresh(); }
+  finally { checkingSignIn = false; }
+}
+
+/** The state with OpenFilm's account as Studio keeps it now, and how its sign-in ended. */
+function withAccount(state: ProvidersState, local: LocalAccount): ProvidersState {
+  return {
+    ...state,
+    signingIn: local.signingIn,
+    providers: state.providers.map((p) => {
+      if (p.id !== 'openfilm') return p;
+      const { profile: _profile, others: _others, connectionError: _error, ...rest } = p;
+      return { ...rest, ...local.account };
+    }),
+  };
 }
 
 /**
@@ -281,7 +323,7 @@ function readProviders() {
 function subscribe(notify: () => void) {
   subscribers.add(notify);
   if (subscribers.size === 1) {
-    window.addEventListener('focus', refresh);
+    window.addEventListener('focus', refreshNow);
     document.addEventListener('visibilitychange', refreshVisible);
     try {
       channel = new BroadcastChannel('openfilm.providers');
@@ -302,7 +344,7 @@ function subscribe(notify: () => void) {
     subscribers.delete(notify);
     if (subscribers.size) return;
     followSignIn();
-    window.removeEventListener('focus', refresh);
+    window.removeEventListener('focus', refreshNow);
     document.removeEventListener('visibilitychange', refreshVisible);
     channel?.close();
     channel = undefined;
@@ -332,14 +374,18 @@ export interface ProvidersHook {
   switchAccount: (id: string, account: string) => Promise<boolean>;
   /** sign out of another account and report whether it succeeded */
   signOutAccount: (id: string, account: string) => Promise<boolean>;
-  /** who makes that kind of media: a provider id with its model, or '' (none) */
+  /** who makes that kind of media: a provider id with its model, or '' (none chosen: what can run) */
   choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
+  /** that kind of media turned off (None): nothing makes it until a model is chosen again */
+  turnOff: (verb: ProviderVerb) => Promise<void>;
   /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
   chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
   /** the library searched by meaning at OpenFilm's service, or by its words alone */
   setLibrarySearch: (on: boolean) => Promise<void>;
   /** the agent, model and thinking that translate; null: the agent the chat is on */
   setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
+  /** translating turned off (None): nothing translates until an agent's model is chosen again */
+  turnTranslateOff: () => Promise<void>;
   /** the state asked again (what Local services makes changed) */
   reload: () => Promise<void>;
   /** one of the person's own services added (id null) or changed; resolves whether it was kept */
@@ -413,9 +459,11 @@ export function useProviders(): ProvidersHook {
     signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
     cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
     choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
+    turnOff: async (verb) => { await change(verb, '/use', { method: 'PUT', json: { verb, off: true } }); },
     chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
     setTranslateWith: async (model) => { await change('translate-with', '/translate-with', { method: 'PUT', json: { model } }); },
+    turnTranslateOff: async () => { await change('translate-with', '/translate-with', { method: 'PUT', json: { off: true } }); },
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
     removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
     /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */

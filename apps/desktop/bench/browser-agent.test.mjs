@@ -13,11 +13,11 @@ import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
-const dir = join(DESKTOP, '.dev', `browser-agent-${Date.now()}`);
+const dir = benchDir('browser-agent');
 prepare(dir);
 writeFileSync(join(dir, 'home/prefs.json'), JSON.stringify({ plugins: { browser: true } }));
 for (const name of ['film-a', 'film-b']) {

@@ -352,6 +352,8 @@ export interface TimelineBlock {
   words?: string;
   /** A caption track's cue (lib/caption-blocks): its file and its id there. No clip of film.html, edited as one. */
   cue?: { src: string; id: string };
+  /** Its title is the name the person gave it (ownName), shown over its words or the library's name for it. */
+  named?: boolean;
   startMs: number;
   endMs: number;
   kind: TimelineBlockKind;
@@ -505,6 +507,8 @@ export interface TimelineFilm {
     sourceDurMs?: number;
     /** The element millisecond the clip starts at. */
     inMs?: number;
+    /** A page's speed: its seconds per film second (absent = 1). */
+    speed?: number;
     box?: TimelineBlock['box'];
     size?: TimelineBlock['size'];
     z?: number;
@@ -570,6 +574,7 @@ export interface TimelineFilm {
 interface Block {
   id: string;
   title: string;
+  named?: boolean;
   words?: string;
   startMs: number;
   endMs: number;
@@ -675,8 +680,14 @@ function withDocTimes(film: TimelineFilm): TimelineFilm {
 
 /** Where a project keeps a text of the library once taken (server takeSaved: `saved/openfilm/text-<name>/`). */
 const LIBRARY_TEXT = 'saved/openfilm/text-';
-/** Whether a clip is one of the library's texts (a line of words, a name card, a callout…). */
-export const isLibraryText = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(LIBRARY_TEXT));
+/**
+ * Whether a clip is one of the library's texts (a line of words, a name card, a callout…): the project's copy, or one
+ * that came in with a thing of Saved (a preset) or that a compound clip's film names from its folder (`../../saved/…`).
+ */
+export const isLibraryText = (src: string | undefined): boolean => {
+  const path = src?.split('#')[0] ?? '';
+  return path.startsWith(LIBRARY_TEXT) || path.includes(`/${LIBRARY_TEXT}`);
+};
 
 /** The words a clip's overrides give its page (each part's text), joined; null when none. */
 function overrideWords(clip: Record<string, unknown> | undefined): string | null {
@@ -916,25 +927,34 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
 
   const docClips = new Map(docTracksOf(film.doc).flatMap((t) => (Array.isArray(t.clips) ? t.clips as Record<string, unknown>[] : []))
     .filter((c) => typeof c?.id === 'string').map((c) => [c.id as string, c]));
+  /* a clip called by the name the person gave it, not its file's */
+  const named = (b: Block): Block => {
+    const own = ownName(b.clipId ? docClips.get(b.clipId) : undefined);
+    return own ? { ...b, title: own, named: true } : b;
+  };
   for (const s of film.scenes) {
     if (!s.track || s.durMs <= 0 || (s.loc != null && videoLocs.has(s.loc))) continue;
     claim(s.track.index, s.clipId);
     const words = isLibraryText(s.src) ? overrideWords(s.clipId ? docClips.get(s.clipId) : undefined) ?? fileStem(s.src ?? '') : null;
+    const own = ownName(s.clipId ? docClips.get(s.clipId) : undefined);
     take(s.track).blocks.push({
       id: s.key,
       ...(words != null ? { words } : {}),
       /* a clip is called by its file, as in any editor (its id is film.html's, shown in the inspector); a page's
          file name drops the extension: `.html` says what it is written in, not what the clip is */
-      title: fileStem(s.src ?? '') || s.clipId || fileStem(s.label),
+      title: own ?? (fileStem(s.src ?? '') || s.clipId || fileStem(s.label)),
+      ...(own ? { named: true } : {}),
       startMs: s.startMs,
       endMs: s.startMs + s.durMs,
       kind: 'mg',
       ...(s.loc ? { loc: s.loc } : {}),
       ...(s.anchor ? { anchor: s.anchor } : {}),
       /* an MG's right edge is unlimited (past its end it holds the last frame); its left edge stops at its start,
-         with or without a duration of its own (without the limit a left edge past 0 only slid the page along). A
-         thing of the library's is pulled out as far as there is room: it lengthens (film-shape: as a still) */
-      ...(filmSrcIsLibrary(s.src) ? {} : { room: { headMs: Math.max(0, s.inMs ?? 0) } }),
+         with or without a duration of its own (without the limit a left edge past 0 only slid the page along), at
+         its speed. A thing of the library's is pulled out as far as there is room: it lengthens (film-shape: as a
+         still) */
+      ...(filmSrcIsLibrary(s.src) ? {} : { room: { headMs: Math.max(0, s.inMs ?? 0) / (s.speed && s.speed > 0 ? s.speed : 1) } }),
+      ...speedOf(s.speed),
       ...visualExtras(s),
       ...(s.ownAudio ? { ownAudio: true } : {}),
       ...audioExtras(s),
@@ -975,18 +995,18 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
     if (!v.track || v.durMs <= 0) continue;
     claim(v.track.index, v.clipId);
     const size = v.loc ? sceneSize.get(v.loc) : undefined;
-    take(v.track).blocks.push(videoBlockOf(
+    take(v.track).blocks.push(named(videoBlockOf(
       size ? { ...v, size } : v,
       v.loc ? sceneAnchor.get(v.loc) : undefined,
       videoHasOwnAudio.has(`${v.src}@${Math.round(v.startMs)}`),
-    ));
+    )));
   }
 
   for (const s of film.sounds) {
     if (!s.track || !Number.isFinite(s.durMs) || s.durMs <= 0) continue;
     if (ownAudioOf(s)) continue;
     claim(s.track.index, s.clipId);
-    take(s.track).blocks.push(soundBlockOf(s));
+    take(s.track).blocks.push(named(soundBlockOf(s)));
   }
 
   /*
@@ -1124,6 +1144,19 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
  * The name shown on a clip without an id (a row not on film.html): the file name with its extension
  * (`assets/videos/opening.mp4` → `opening.mp4`). A clip on film.html is shown by its id, which names it in the film.
  */
+/**
+ * The name a clip was given in Studio (`data-name`, the timeline's Rename), else the preset of the person's own it came
+ * in as (`data-preset`, a compound clip); null when it is called by its file.
+ */
+export function ownName(clip: Record<string, unknown> | undefined): string | null {
+  const attrs = clip?.attrs as Record<string, unknown> | undefined;
+  for (const key of ['data-name', 'data-preset']) {
+    const v = attrs?.[key];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
 function nameOf(path: string): string {
   return path.split('/').pop() ?? path;
 }

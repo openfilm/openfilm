@@ -1,0 +1,114 @@
+/*
+ * A README laid out as GitHub lays one out (its markdown-body: sizes, spacing, rules, tables, alerts, footnotes), in the
+ * app's own colours and type, light and dark (library/GithubMarkdown).
+ */
+.body {
+  --gh-line: color-mix(in srgb, var(--text) 14%, transparent);
+  --gh-soft: color-mix(in srgb, var(--text) 6%, transparent);
+  --gh-note: #0969da; --gh-tip: #1a7f37; --gh-important: #8250df; --gh-warning: #9a6700; --gh-caution: #d1242f;
+  min-width: 0; color: var(--text); font-size: 15px; line-height: 1.6; overflow-wrap: break-word;
+}
+:global([data-theme='dark']) .body { --gh-note: #4493f8; --gh-tip: #3fb950; --gh-important: #ab7df8; --gh-warning: #d29922; --gh-caution: #f85149; }
+.body > :first-child { margin-top: 0 !important; }
+.body > :last-child { margin-bottom: 0 !important; }
+
+.body :where(p, blockquote, ul, ol, dl, table, pre, details, :global(.markdown-alert), .pre) { margin: 0 0 16px; }
+
+/* headings: the first two ruled under, as GitHub's */
+.body :where(h1, h2, h3, h4, h5, h6) { position: relative; margin: 24px 0 16px; color: var(--text); font-weight: 600; line-height: 1.25; }
+.body h1 { padding-bottom: .3em; border-bottom: 1px solid var(--gh-line); font-size: 2em; }
+.body h2 { padding-bottom: .3em; border-bottom: 1px solid var(--gh-line); font-size: 1.5em; }
+.body h3 { font-size: 1.25em; }
+.body h4 { font-size: 1em; }
+.body h5 { font-size: .875em; }
+.body h6 { color: var(--text-muted); font-size: .85em; }
+.body :global(.gh-anchor) { position: absolute; top: 50%; left: -24px; display: grid; place-items: center; width: 20px; height: 20px; margin-top: -10px; border-radius: 4px; color: var(--text-muted); opacity: 0; }
+.body :where(h1, h2) :global(.gh-anchor) { margin-top: calc(-10px - .15em); }
+.body :where(h1, h2, h3, h4, h5, h6):hover :global(.gh-anchor), .body :global(.gh-anchor):focus-visible { opacity: 1; }
+
+.body a { color: var(--accent); text-decoration: none; }
+.body a:hover { text-decoration: underline; text-underline-offset: .2rem; }
+.body a:not([href]) { color: inherit; text-decoration: none; }
+.body strong, .body b { font-weight: 600; }
+.body hr { height: .25em; margin: 24px 0; padding: 0; border: 0; background: var(--gh-line); }
+.body img { display: inline; max-width: 100%; box-sizing: content-box; vertical-align: middle; }
+.body video { display: block; max-width: 100%; max-height: 640px; margin: 0 0 16px; border-radius: 6px; }
+.body :where(sup, sub) { font-size: 75%; line-height: 0; }
+.body mark { border-radius: 3px; background: color-mix(in srgb, #d4a72c 40%, transparent); color: inherit; }
+.body abbr[title] { text-decoration: underline dotted; cursor: help; }
+.body kbd { display: inline-block; padding: 3px 5px; border: 1px solid var(--gh-line); border-bottom-width: 2px; border-radius: 6px; background: var(--gh-soft); color: var(--text); font: 11px/10px ui-monospace, SFMono-Regular, Menlo, monospace; vertical-align: middle; }
+
+/* lists, and task lists' boxes */
+.body :where(ul, ol) { padding-left: 2em; }
+.body ul { list-style: disc; }
+.body ol { list-style: decimal; }
+.body :where(ul, ol) :where(ul, ol) { margin-top: 0; margin-bottom: 0; }
+.body ul ul { list-style: circle; }
+.body ul ul ul { list-style: square; }
+.body ol ol { list-style: lower-roman; }
+.body li + li { margin-top: .25em; }
+.body li > p { margin-top: 16px; }
+.body li:has(> input[type='checkbox']), .body :global(.task-list-item) { list-style: none; }
+.body li > input[type='checkbox'] { margin: 0 .3em .25em -1.4em; vertical-align: middle; accent-color: var(--accent); }
+.body dl { padding: 0; }
+.body dt { margin-top: 16px; font-style: italic; font-weight: 600; }
+.body dd { margin-bottom: 16px; padding: 0 16px; }
+
+.body blockquote { padding: 0 1em; border-left: .25em solid var(--gh-line); color: var(--text-muted); }
+.body blockquote > :last-child { margin-bottom: 0; }
+
+/* code: inline in a tint, blocks in a panel with GitHub's own colours and a copy button in the corner */
+.body :where(code, tt, samp) { padding: .2em .4em; border-radius: 6px; background: var(--gh-soft); font: 85%/1.45 ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; white-space: break-spaces; }
+.body pre { margin: 0 0 16px; padding: 16px; overflow: auto; border-radius: 6px; background: color-mix(in srgb, var(--text) 5%, var(--bg-panel)); font: 85%/1.45 ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; word-wrap: normal; }
+.body pre code { padding: 0; border-radius: 0; background: transparent; font-size: 100%; white-space: pre; }
+.body pre:global(.shiki) { background: color-mix(in srgb, var(--text) 5%, var(--bg-panel)) !important; }
+.body :global(.shiki) span { color: var(--shiki-light); }
+:global([data-theme='dark']) .body :global(.shiki) span { color: var(--shiki-dark); }
+.pre { position: relative; }
+.pre > pre { margin: 0; }
+.copy { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--gh-line); border-radius: 6px; background: var(--bg-panel); color: var(--text-muted); opacity: 0; transition: opacity .12s ease; }
+.pre:hover .copy, .copy:focus-visible { opacity: 1; }
+.copy:hover { color: var(--text); }
+.copy[data-done] { color: var(--gh-tip); opacity: 1; }
+
+/* tables, striped */
+.body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; border-spacing: 0; font-variant: tabular-nums; }
+.body :where(th, td) { padding: 6px 13px; border: 1px solid var(--gh-line); }
+.body th { font-weight: 600; }
+.body tr:nth-child(2n) { background: var(--gh-soft); }
+.body td > :last-child { margin-bottom: 0; }
+
+/* what folds away */
+.body summary { cursor: pointer; }
+.body details > :not(summary) { margin-top: 8px; }
+
+/* alerts: a rule in the alert's colour, its name with its mark over what it says */
+.body :global(.markdown-alert) { padding: .5rem 1rem; border-left: .25em solid var(--gh-line); color: inherit; }
+.body :global(.markdown-alert) > :last-child { margin-bottom: 0; }
+.body :global(.markdown-alert-title) { display: flex; align-items: center; gap: 8px; font-weight: 500; line-height: 1; }
+.body :global(.markdown-alert-title) svg { flex: none; fill: currentColor; }
+.body :global(.markdown-alert-note) { border-left-color: var(--gh-note); }
+.body :global(.markdown-alert-note .markdown-alert-title) { color: var(--gh-note); }
+.body :global(.markdown-alert-tip) { border-left-color: var(--gh-tip); }
+.body :global(.markdown-alert-tip .markdown-alert-title) { color: var(--gh-tip); }
+.body :global(.markdown-alert-important) { border-left-color: var(--gh-important); }
+.body :global(.markdown-alert-important .markdown-alert-title) { color: var(--gh-important); }
+.body :global(.markdown-alert-warning) { border-left-color: var(--gh-warning); }
+.body :global(.markdown-alert-warning .markdown-alert-title) { color: var(--gh-warning); }
+.body :global(.markdown-alert-caution) { border-left-color: var(--gh-caution); }
+.body :global(.markdown-alert-caution .markdown-alert-title) { color: var(--gh-caution); }
+
+/* footnotes, small and ruled off at the foot */
+.body :global(.footnotes) { margin-top: 32px; padding-top: 8px; border-top: 1px solid var(--gh-line); color: var(--text-muted); font-size: 12px; }
+.body :global(.footnotes) ol { padding-left: 16px; }
+.body :global(.footnotes) li { position: relative; }
+.body :global(.footnotes) li:target { color: var(--text); }
+.body [data-footnote-ref]::before { content: '['; }
+.body [data-footnote-ref]::after { content: ']'; }
+.body :global(.sr-only) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* math and diagrams */
+.body :global(.gh-math-display) { display: block; margin: 0 0 16px; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.body :global(.gh-math) :global(.katex-display) { margin: 0; }
+.body :global(.gh-mermaid) { display: flex; justify-content: center; margin: 0 0 16px; overflow-x: auto; }
+.body :global(.gh-mermaid) svg { max-width: 100%; height: auto; }

@@ -83,6 +83,35 @@ test('undoing keeps the person\'s edits made since: the turn\'s lines go, theirs
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('two writers at once: the turn shows and undoes its own lines alone, and a file only the other wrote is not its', async () => {
+  const dir = filled();
+  try {
+    const TITLE = readFileSync(join(dir, 'title.html'), 'utf8');
+    const agent = TITLE.replace('<p>one</p>', '<p>one, the agent\'s</p>');
+    const both = agent.replace('<p>five</p>', '<p>five, the person\'s</p>');
+    const told = [];
+    /* Studio's journal (turn-journal.mjs) said who wrote what: title.html's line five and end.html are someone else's */
+    const journal = {
+      ...studio,
+      start: async (_dir, turnId) => { told.push(['start', turnId]); },
+      end: async (_dir, turnId) => { told.push(['end', turnId]); },
+      keep: (d, turnId, body) => keepTurn(d, turnId, { ...body, own: async (path) => (path === 'end.html' ? { as: 'none' } : path === 'title.html' ? { as: 'part', text: agent } : { as: 'all' }) }),
+    };
+    const invoke = chatIpc(dir, journal);
+    await invoke('desktop:chat:snapshot', { project: dir, turnId: 'local:t3' });
+    assert.deepEqual(told, [['start', 'local:t3']], 'the journal told the turn began');
+    writeFileSync(join(dir, 'title.html'), both);
+    writeFileSync(join(dir, 'end.html'), '<h1>Another conversation\'s</h1>');
+    const found = await invoke('desktop:chat:changes', { project: dir, turnId: 'local:t3' });
+    assert.equal(found.undoable, true);
+    assert.deepEqual(found.files.map((f) => [f.path, f.change, f.added, f.removed]), [['title.html', 'changed', 1, 1]], 'its own line alone');
+    assert.deepEqual(found.files[0].hunks.flatMap((h) => h.lines.filter((l) => l[0] !== ' ')), ['-<p>one</p>', '+<p>one, the agent\'s</p>']);
+    assert.deepEqual(await invoke('desktop:chat:undo', { project: dir, turnId: 'local:t3' }), { ok: true, restored: 1, missed: [], kept: [] });
+    assert.equal(readFileSync(join(dir, 'title.html'), 'utf8'), TITLE.replace('<p>five</p>', '<p>five, the person\'s</p>'), 'the other\'s line stays');
+    assert.equal(readFileSync(join(dir, 'end.html'), 'utf8'), '<h1>Another conversation\'s</h1>', 'the other\'s file stays');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a turn that changed nothing keeps nothing; one Studio could not keep is not offered; Studio failing is said', async () => {
   const dir = filled();
   try {

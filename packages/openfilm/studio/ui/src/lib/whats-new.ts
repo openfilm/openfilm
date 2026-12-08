@@ -18,497 +18,497 @@ export interface ReleaseNote { kind: NoteKind; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.5.3",
-  "date": "2026-12-02",
+  "version": "0.5.4",
+  "date": "2026-12-07",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "A project can hold several timelines from the same media, a 16:9 cut and a 9:16 one or a teaser, as tabs: + makes one, each tab's menu renames, duplicates, deletes or makes it the main timeline, and going from one to another is instant, each as you left it."
+        "text": "Several conversations can change one project at once while you edit it: undoing a conversation's turn takes back only what it wrote and keeps your changes and the other conversations'."
       },
       {
         "kind": "new",
-        "text": "A timeline goes into another as a clip: drag its tab onto the timeline or pick Insert into this timeline, and double-click the clip to open that timeline."
+        "text": "Change the timeline while an agent works and it is told what you changed and fits its work around it; your edit lands only on what you saw."
       },
       {
         "kind": "new",
-        "text": "Your agent works on the timeline shown, and the clips and moments you point at there are named in that timeline."
+        "text": "A message you send while a task runs waits its turn instead of stopping it; Stop and send sends it at once."
       },
       {
         "kind": "new",
-        "text": "Volume keyframes: ⌘-click (or ⌥-click) a clip's volume line to add a point and drag it, or use the stopwatch beside Volume in the inspector's Sound tab."
+        "text": "The timeline tabs show which agent works on which timeline, and the chat says which timeline your message changes."
       },
       {
         "kind": "new",
-        "text": "Reselect part: right-click a video or sound clip to play another part of its file, keeping its place and length on the timeline."
+        "text": "Open an editor in a window of its own: right-click its tab and choose Open in New Window, or drag the tab out of the window."
       },
       {
         "kind": "new",
-        "text": "Some characters of a text can have their own font, size, weight and color: select them in the Text inspector's box."
+        "text": "Titles, motion graphics, the Library's animations and compound clips have a speed, as videos and sounds do."
       },
       {
         "kind": "new",
-        "text": "Reverse is in a video clip's right-click menu, beside Freeze frame."
+        "text": "Add to my presets: right-click words, a caption or clips on the timeline to keep them in My presets."
       },
       {
         "kind": "new",
-        "text": "The source viewer has buttons for Mark in, Mark out, Insert and Overwrite at the playhead, and pictures and videos crop to 3:4 as well."
+        "text": "Export › Editing project takes every timeline of a project, or the ones you tick, in one export, and can make an OpenTimelineIO (.otio) project."
       },
       {
         "kind": "new",
-        "text": "The media library's Project files switch lists the project's other files, such as what an agent made beside the film, and the chat's @ finds every file."
+        "text": "Community films play as on video sites: a billboard of picks, collections that play in order, captions you can turn off, and play counts."
       },
       {
         "kind": "new",
-        "text": "On Windows, × keeps OpenFilm at the right end of the taskbar, where agents and exports carry on; Settings › General › Window turns it off."
+        "text": "Community posts read as a timeline, For you and Following, and Reply answers a post where it is."
       },
       {
         "kind": "new",
-        "text": "Posts and comments translate into your own language (Settings › Services › Translate to), and faster; Translation picks its agent, model and reasoning effort as the other services do."
+        "text": "Publishing runs in the background: keep working while the card at the bottom left shows how far it has got, and cancel it there."
+      },
+      {
+        "kind": "new",
+        "text": "Every service in Settings › Services can be set to None."
+      },
+      {
+        "kind": "new",
+        "text": "Settings › General › Storage lists what each area holds, to show, clear, restore or delete, and cleans old cache and the recycle bin by itself unless you turn that off."
+      },
+      {
+        "kind": "new",
+        "text": "Connect Blender and DaVinci Resolve Studio on your computer, 23 services such as Figma, GitHub, Linear and Zapier, or any MCP server by its address, and every agent can work with them."
       },
       {
         "kind": "improved",
-        "text": "A project's card shows its film's first frame until you choose a cover, and the projects' recycle bin no longer looks like a Delete button."
+        "text": "OpenFilm's own agent starts lighter, takes fewer steps, answers in your language from its first line, and stops once what you asked for works."
       },
       {
         "kind": "improved",
-        "text": "The Community answers sooner, and a post's comments open with it and keep the lines they were typed in."
+        "text": "The Export window is redesigned around the picture, with a strip of the film to choose the part."
       },
       {
         "kind": "improved",
-        "text": "A plugin's settings end with a link to OpenFilm's own settings, where storage, agents and models are."
+        "text": "剪映 and CapCut drafts export much faster, and so do moving pictures and AV1 or VP9 footage."
+      },
+      {
+        "kind": "improved",
+        "text": "The Community opens at once and keeps up as it changes."
+      },
+      {
+        "kind": "improved",
+        "text": "The Browser is now got from its page in the Community (Community › Plugins), and a new tab shows your bookmarks."
+      },
+      {
+        "kind": "improved",
+        "text": "Cut's layout is kept for each conversation and each timeline, and custom layouts are back in the Layout menu."
+      },
+      {
+        "kind": "improved",
+        "text": "Cut's keyframes work as in a mainstream editor: ‹ ◇ › beside each property sets one at the playhead, and on the timeline you drag them or right-click one for its curve."
       },
       {
         "kind": "fixed",
-        "text": "Show inspector opens the panel in narrow layouts, and a layout box picked in Layers stays selected after it is aligned or moved."
+        "text": "A Windows update can no longer leave OpenFilm uninstalled, and closing the window on Windows asks whether to keep it running or quit."
       },
       {
         "kind": "fixed",
-        "text": "Portuguese and Spanish subtitles no longer end a sentence after a title such as Sra. or Dra., and a short Portuguese line keeps its \"um\"."
+        "text": "A film that plays another of its timelines as a clip, and phone screen recordings, export again."
       },
       {
         "kind": "fixed",
-        "text": "A page saved to the library no longer shows \"Media not found\" in another project, and a timeline's media library shows the project's files."
-      },
-      {
-        "kind": "fixed",
-        "text": "The preview follows files changed in another app even when the system misses the change, and a film whose web font never arrives still updates."
-      },
-      {
-        "kind": "fixed",
-        "text": "A film shared from Windows plays in the Community, and the Community's banner no longer flickers on computers set to reduce motion."
-      },
-      {
-        "kind": "fixed",
-        "text": "On Windows, OpenFilm's folder stays where it was first put, so projects no longer seem lost after reopening the app."
-      },
-      {
-        "kind": "fixed",
-        "text": "On Windows, the path at the top of a page beside the sidebar takes clicks again, and a window left black when memory runs short draws again."
-      },
-      {
-        "kind": "fixed",
-        "text": "An installation missing files says so and offers the installer, instead of \"A JavaScript error occurred in the main process\"."
-      },
-      {
-        "kind": "fixed",
-        "text": "The Generate audio dialog closes only by its × or Cancel, so a click beside it no longer loses what you wrote."
-      },
-      {
-        "kind": "fixed",
-        "text": "DeepSeek Harness runs with full access, as every other agent does, and no longer refuses to write outside the project."
+        "text": "A filter from the Community goes onto the timeline again, and markers added in another workbench show at once."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "一个项目可以有多条时间线，共用同一批素材（16:9 一版、9:16 一版、再剪个预告），以标签显示：点 + 新建，每个标签的菜单可以重命名、复制、删除或设为主时间线；切换瞬间完成，每条都保持你离开时的样子。"
+        "text": "多个对话可以同时修改同一个项目，你也可以同时在 Studio 里编辑：撤销某个对话的一轮，只撤回它写的内容，你和其他对话的修改都会保留。"
       },
       {
         "kind": "new",
-        "text": "时间线可以作为片段放进另一条时间线：把它的标签拖到时间线上，或选「插入到当前时间线」；双击这个片段就打开那条时间线。"
+        "text": "agent 工作时你改了时间线，它会知道你改了什么，并接着你的修改继续做；你的修改只会落在你看到的版本上。"
       },
       {
         "kind": "new",
-        "text": "智能体在当前显示的时间线上工作，你在这里指给它的片段和时刻也按这条时间线来认。"
+        "text": "任务运行时发出的消息会排队，等任务做完再发，不再打断它；点「停止并发送」可以立刻发出。"
       },
       {
         "kind": "new",
-        "text": "音量关键帧：按住 ⌘（或 ⌥）点击片段的音量线加一个点，再拖动它；也可以用检查器「声音」页里音量旁的秒表。"
+        "text": "时间线标签页上能看到哪个 agent 在改哪条时间线，聊天框也会说明这条消息改的是哪条时间线。"
       },
       {
         "kind": "new",
-        "text": "重选时段：右键视频或声音片段，换素材里的另一段来播，片段在时间线上的位置和长度不变。"
+        "text": "编辑器可以在独立窗口中打开：右键标签页选「在新窗口中打开」，或把标签页拖出窗口。"
       },
       {
         "kind": "new",
-        "text": "一段文字里的部分字可以单独设字体、字号、粗细和颜色：在文字检查器的输入框里选中它们就行。"
+        "text": "标题、动态图形、资源库动画和复合片段也能调速了，和视频、音频一样。"
       },
       {
         "kind": "new",
-        "text": "倒放加进了视频片段的右键菜单，就在「定格帧」旁边。"
+        "text": "添加到我的预设：在时间线上右键文字、字幕或片段，就能存进「我的预设」。"
       },
       {
         "kind": "new",
-        "text": "源素材预览加了「设入点」「设出点」「插入到播放头处」「覆盖到播放头处」按钮；图片和视频也能裁成 3:4。"
+        "text": "导出 › 剪辑工程可以一次导出项目的全部时间线或勾选的几条，还能导出 OpenTimelineIO（.otio）工程。"
       },
       {
         "kind": "new",
-        "text": "素材面板的「项目文件」开关能列出项目里的其他文件，比如智能体在影片旁边做的东西；对话里的 @ 也能找到所有文件。"
+        "text": "社区影片像视频网站一样观看：精选大屏、按顺序播放的合集、可以关闭的字幕，还有播放次数。"
       },
       {
         "kind": "new",
-        "text": "Windows 上点 × 后 OpenFilm 留在任务栏右下角，智能体和导出继续进行；在「设置 › 通用 › 窗口」里可以关掉。"
+        "text": "社区帖子以时间线呈现，分「推荐」和「关注」，回复直接在原处进行。"
       },
       {
         "kind": "new",
-        "text": "帖子和评论会翻译成你自己的语言（设置 › 服务 › 翻译成），也更快了；「翻译」和其他服务一样，可以选智能体、模型和思考强度。"
+        "text": "发布在后台进行：可以继续做别的，进度显示在左下角的卡片上，也能在那里取消。"
+      },
+      {
+        "kind": "new",
+        "text": "设置 › 服务里的每一项服务都可以设为「无」。"
+      },
+      {
+        "kind": "new",
+        "text": "设置 › 通用 › 存储会列出每个区域里有什么，可以查看、清理、恢复或删除；旧缓存和回收站会自动清理，也可以关掉。"
+      },
+      {
+        "kind": "new",
+        "text": "可连接本机的 Blender 和 DaVinci Resolve Studio、Figma、GitHub、Linear、Zapier 等 23 项服务，或按地址添加任意 MCP 服务器，所有 agent 都能使用。"
       },
       {
         "kind": "improved",
-        "text": "没选封面时，项目卡片显示影片的第一帧；项目的回收站按钮不再像删除键。"
+        "text": "OpenFilm 自带的 agent 启动更轻、步骤更少，从第一句起就用你的语言回复，做好你要的就停下。"
       },
       {
         "kind": "improved",
-        "text": "社区响应更快；帖子的评论随帖子一起打开，并保留原来的换行。"
+        "text": "导出窗口围绕画面重新设计，用下方的影片条选择要导出的部分。"
       },
       {
         "kind": "improved",
-        "text": "插件设置的末尾有一个通往 OpenFilm 设置的链接，存储、智能体和模型都在那里。"
+        "text": "剪映和 CapCut 草稿导出快了很多，带动画的画面和 AV1、VP9 素材也导出得更快。"
+      },
+      {
+        "kind": "improved",
+        "text": "社区打开即显示，内容有变化时实时更新。"
+      },
+      {
+        "kind": "improved",
+        "text": "浏览器改为在社区的插件页获取（社区 › 插件），新标签页会显示你的书签。"
+      },
+      {
+        "kind": "improved",
+        "text": "剪辑布局按每个对话、每条时间线分别保存，自定义布局也回到了布局菜单里。"
+      },
+      {
+        "kind": "improved",
+        "text": "Cut 的关键帧与主流剪辑软件一致：属性旁的 ‹ ◇ › 在播放头处打关键帧，时间线上可拖动关键帧，右键设置缓入、缓出等曲线。"
       },
       {
         "kind": "fixed",
-        "text": "窄布局下「显示检查器」能打开面板了；在图层里选中的布局容器，对齐或移动后不再被取消选中。"
+        "text": "Windows 更新不会再把 OpenFilm 卸载掉；在 Windows 上关闭窗口时会询问是保持运行还是退出。"
       },
       {
         "kind": "fixed",
-        "text": "葡萄牙语和西班牙语字幕不再在 Sra.、Dra. 这类称谓后断句；葡萄牙语的短句也会保留「um」。"
+        "text": "把另一条时间线当作片段的影片和手机录屏，都能正常导出了。"
       },
       {
         "kind": "fixed",
-        "text": "存进资源库的页面放到别的项目里，不再显示「找不到媒体」；时间线的素材面板显示的就是项目的文件。"
-      },
-      {
-        "kind": "fixed",
-        "text": "在其他应用里改了文件，即使系统漏报，预览也能跟上；网页字体一直加载不到的影片也能正常更新。"
-      },
-      {
-        "kind": "fixed",
-        "text": "从 Windows 分享的影片能在社区里播放了；系统开了减少动态效果时，社区顶部的横幅不再闪烁。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows 上 OpenFilm 的文件夹固定在第一次放的位置，重开应用后项目不会再像丢了一样。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows 上，侧边栏旁页面顶部的路径又能点了；内存不足时变黑的窗口会重新绘制。"
-      },
-      {
-        "kind": "fixed",
-        "text": "安装缺了文件时会直接说明，并提供安装包下载，不再弹出「A JavaScript error occurred in the main process」。"
-      },
-      {
-        "kind": "fixed",
-        "text": "「生成音频」对话框只能用 × 或「取消」关闭，误点旁边不会再丢掉写好的内容。"
-      },
-      {
-        "kind": "fixed",
-        "text": "DeepSeek Harness 和其他智能体一样以完全权限运行，不再拒绝写入项目以外的文件。"
+        "text": "社区里的滤镜又能加到时间线上了，其他工作台添加的标记也会立刻显示。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "1 つのプロジェクトに、同じ素材から複数のタイムライン（16:9 版と 9:16 版、予告編など）を持てます。タブで表示され、+ で作成、各タブのメニューで名前の変更・複製・削除・メインタイムラインにする、ができます。切り替えは一瞬で、どれも離れたときのままです。"
+        "text": "複数の会話で1つのプロジェクトを同時に変更でき、その間も Studio で編集できます。会話のターンを取り消すと、その会話が書いた内容だけが戻り、あなたや他の会話の変更は残ります。"
       },
       {
         "kind": "new",
-        "text": "タイムラインを別のタイムラインにクリップとして入れられます。タブをタイムラインにドラッグするか「このタイムラインに挿入」を選び、クリップをダブルクリックするとそのタイムラインが開きます。"
+        "text": "エージェントの作業中にタイムラインを変更すると、何を変えたかがエージェントに伝わり、それに合わせて作業を続けます。あなたの編集は、見ていた内容にだけ反映されます。"
       },
       {
         "kind": "new",
-        "text": "エージェントは表示中のタイムラインで作業し、そこで指し示したクリップや時点もそのタイムラインのものとして伝わります。"
+        "text": "タスクの実行中に送ったメッセージは、タスクを止めずに順番を待ちます。「停止して送信」ですぐに送ることもできます。"
       },
       {
         "kind": "new",
-        "text": "音量のキーフレーム：クリップの音量ラインを ⌘ クリック（または ⌥ クリック）して点を追加し、ドラッグします。インスペクターの「サウンド」タブで、音量の横のストップウォッチも使えます。"
+        "text": "タイムラインのタブに、どのエージェントがどのタイムラインで作業しているかが表示され、チャットではメッセージがどのタイムラインを変えるかが示されます。"
       },
       {
         "kind": "new",
-        "text": "区間を選び直す：ビデオやサウンドのクリップを右クリックすると、タイムライン上の位置と長さはそのままで、素材の別の部分を再生できます。"
+        "text": "エディタを専用のウインドウで開けます。タブを右クリックして「新しいウインドウで開く」を選ぶか、タブをウインドウの外へドラッグします。"
       },
       {
         "kind": "new",
-        "text": "テキストの一部の文字だけ、フォント・サイズ・太さ・色を変えられます。テキストのインスペクターの入力欄でその文字を選択してください。"
+        "text": "タイトル、モーショングラフィックス、ライブラリのアニメーション、複合クリップにも、動画や音声と同じように速度を設定できます。"
       },
       {
         "kind": "new",
-        "text": "逆再生が、ビデオクリップの右クリックメニューの「フリーズフレーム」の隣に入りました。"
+        "text": "マイプリセットに追加：タイムライン上の文字、字幕、クリップを右クリックして「マイプリセット」に保存できます。"
       },
       {
         "kind": "new",
-        "text": "ソースビューアに「イン点を設定」「アウト点を設定」「再生ヘッドに挿入」「再生ヘッドに上書き」のボタンが付きました。画像とビデオは 3:4 にも切り抜けます。"
+        "text": "書き出し › 編集プロジェクトで、プロジェクトのすべてのタイムライン、またはチェックしたものを一度に書き出せます。OpenTimelineIO（.otio）にも対応しました。"
       },
       {
         "kind": "new",
-        "text": "素材パネルの「プロジェクトファイル」スイッチで、エージェントが映像の横に作ったものなど、プロジェクトのほかのファイルも表示できます。チャットの @ ではすべてのファイルが見つかります。"
+        "text": "コミュニティの作品を動画サイトのように観られます。ピックアップの大きな表示、順番に再生されるコレクション、オフにできる字幕、再生回数。"
       },
       {
         "kind": "new",
-        "text": "Windows では × を押すと OpenFilm がタスクバーの右端に残り、エージェントと書き出しは続きます。「設定 › 一般 › ウィンドウ」でオフにできます。"
+        "text": "コミュニティの投稿は「おすすめ」と「フォロー中」のタイムラインで読め、返信はその場でできます。"
       },
       {
         "kind": "new",
-        "text": "投稿とコメントが自分の言語に翻訳されます（設定 › サービス › 翻訳先の言語）。翻訳は速くなり、「翻訳」もほかのサービスと同じくエージェント、モデル、思考の深さを選べます。"
+        "text": "公開はバックグラウンドで進みます。作業を続けながら左下のカードで進み具合を確認でき、そこから取り消すこともできます。"
+      },
+      {
+        "kind": "new",
+        "text": "設定 › サービスのどのサービスも「なし」にできます。"
+      },
+      {
+        "kind": "new",
+        "text": "設定 › 一般 › ストレージで各領域の中身を一覧し、表示、消去、復元、削除ができます。古いキャッシュとごみ箱は、オフにしない限り自動で片付きます。"
+      },
+      {
+        "kind": "new",
+        "text": "このコンピュータの Blender と DaVinci Resolve Studio、Figma・GitHub・Linear・Zapier など 23 のサービス、またはアドレスで任意の MCP サーバーを接続すると、すべてのエージェントが使えます。"
       },
       {
         "kind": "improved",
-        "text": "カバーを選ぶまで、プロジェクトのカードには映像の最初のフレームが表示されます。プロジェクトのごみ箱ボタンは削除ボタンに見えなくなりました。"
+        "text": "OpenFilm 自身のエージェントは起動が軽く、手順が少なくなり、最初の一文からあなたの言語で答え、頼んだことができた時点で止まります。"
       },
       {
         "kind": "improved",
-        "text": "コミュニティの応答が速くなりました。投稿のコメントは投稿と一緒に開き、入力したときの改行が保たれます。"
+        "text": "書き出しウインドウを画面中心に作り直し、下の作品ストリップで書き出す範囲を選べるようにしました。"
       },
       {
         "kind": "improved",
-        "text": "プラグインの設定の最後に、OpenFilm 自体の設定（ストレージ、エージェント、モデル）へのリンクが付きました。"
+        "text": "剪映と CapCut の下書きの書き出しが大幅に速くなり、動きのある画像や AV1・VP9 の映像も速く書き出せます。"
+      },
+      {
+        "kind": "improved",
+        "text": "コミュニティはすぐに開き、変化があればその場で更新されます。"
+      },
+      {
+        "kind": "improved",
+        "text": "ブラウザはコミュニティのプラグインページ（コミュニティ › プラグイン）から入手するようになり、新しいタブにはブックマークが表示されます。"
+      },
+      {
+        "kind": "improved",
+        "text": "Cut の配置は会話ごと、タイムラインごとに保存され、カスタム配置も配置メニューに戻りました。"
+      },
+      {
+        "kind": "improved",
+        "text": "Cut のキーフレームが一般的な編集ソフトと同じ操作になりました。各プロパティの ‹ ◇ › で再生ヘッドにキーフレームを追加し、タイムラインでドラッグしたり、右クリックでイーズインなどのカーブを選べます。"
       },
       {
         "kind": "fixed",
-        "text": "狭いレイアウトでも「インスペクターを表示」でパネルが開きます。レイヤーで選んだレイアウトボックスは、整列や移動のあとも選択されたままです。"
+        "text": "Windows の更新で OpenFilm がアンインストールされたままになることはなくなりました。Windows でウインドウを閉じると、動かし続けるか終了するかを尋ねます。"
       },
       {
         "kind": "fixed",
-        "text": "ポルトガル語とスペイン語の字幕が、Sra. や Dra. などの敬称の後で文を区切らなくなりました。ポルトガル語の短い行は「um」を保ちます。"
+        "text": "別のタイムラインをクリップとして使う作品と、スマートフォンの画面収録を、再び書き出せるようになりました。"
       },
       {
         "kind": "fixed",
-        "text": "ライブラリに保存したページを別のプロジェクトで使っても「メディアが見つかりません」と表示されなくなりました。タイムラインの素材パネルにはプロジェクトのファイルが表示されます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "ほかのアプリで変更したファイルを、システムが知らせなくてもプレビューが反映します。Web フォントが届かない映像も更新されます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows から共有した映像がコミュニティで再生できるようになりました。動きを減らす設定のコンピュータで、コミュニティのバナーがちらつかなくなりました。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows で OpenFilm のフォルダが最初に置いた場所に固定され、アプリを開き直してもプロジェクトが消えたように見えなくなりました。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows で、サイドバーの横に表示したページ上部のパスが再びクリックできます。メモリ不足で黒くなったウィンドウも描き直されます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "ファイルが欠けたインストールでは、「A JavaScript error occurred in the main process」の代わりにその旨を伝え、インストーラーのダウンロードを案内します。"
-      },
-      {
-        "kind": "fixed",
-        "text": "「音声を生成」ダイアログは × か「キャンセル」でのみ閉じ、横をクリックしても書いた内容が消えなくなりました。"
-      },
-      {
-        "kind": "fixed",
-        "text": "DeepSeek Harness はほかのエージェントと同じくフルアクセスで動き、プロジェクト外への書き込みを拒まなくなりました。"
+        "text": "コミュニティのフィルターを再びタイムラインに追加でき、別のワークベンチで追加したマーカーもすぐに表示されます。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "한 프로젝트에 같은 소재로 여러 타임라인(16:9 버전, 9:16 버전, 예고편 등)을 둘 수 있습니다. 탭으로 표시되며 +로 만들고, 각 탭의 메뉴에서 이름 바꾸기, 복제, 삭제, 메인 타임라인으로 설정을 할 수 있습니다. 전환은 즉시 되고, 각각 떠날 때 그대로입니다."
+        "text": "여러 대화가 한 프로젝트를 동시에 바꿀 수 있고, 그동안 Studio에서 직접 편집할 수도 있습니다. 대화의 한 턴을 취소하면 그 대화가 쓴 것만 되돌리고, 내 변경과 다른 대화의 변경은 그대로 둡니다."
       },
       {
         "kind": "new",
-        "text": "타임라인을 다른 타임라인에 클립으로 넣을 수 있습니다. 탭을 타임라인으로 드래그하거나 '현재 타임라인에 삽입'을 고르고, 클립을 두 번 클릭하면 그 타임라인이 열립니다."
+        "text": "에이전트가 작업하는 동안 타임라인을 바꾸면, 무엇을 바꿨는지 에이전트에게 전달되고 그에 맞춰 작업을 이어갑니다. 내 편집은 내가 보던 내용에만 적용됩니다."
       },
       {
         "kind": "new",
-        "text": "에이전트는 표시된 타임라인에서 작업하고, 거기서 가리킨 클립과 시점도 그 타임라인 기준으로 전달됩니다."
+        "text": "작업이 실행 중일 때 보낸 메시지는 작업을 멈추지 않고 차례를 기다립니다. '중지하고 보내기'로 바로 보낼 수도 있습니다."
       },
       {
         "kind": "new",
-        "text": "볼륨 키프레임: 클립의 볼륨 선을 ⌘ 클릭(또는 ⌥ 클릭)해 점을 추가하고 드래그하세요. 인스펙터의 사운드 탭에서 볼륨 옆 스톱워치를 써도 됩니다."
+        "text": "타임라인 탭에 어떤 에이전트가 어떤 타임라인에서 작업 중인지 표시되고, 채팅은 메시지가 어느 타임라인을 바꾸는지 알려 줍니다."
       },
       {
         "kind": "new",
-        "text": "구간 다시 선택: 비디오나 사운드 클립을 오른쪽 클릭하면 타임라인에서의 위치와 길이는 그대로 두고 소재의 다른 부분을 재생할 수 있습니다."
+        "text": "편집기를 별도 창에서 열 수 있습니다. 탭을 오른쪽 클릭해 '새 창에서 열기'를 고르거나, 탭을 창 밖으로 끌어내세요."
       },
       {
         "kind": "new",
-        "text": "텍스트의 일부 글자만 글꼴, 크기, 굵기, 색을 따로 정할 수 있습니다. 텍스트 인스펙터의 입력란에서 그 글자를 선택하세요."
+        "text": "제목, 모션 그래픽, 라이브러리 애니메이션, 복합 클립도 영상과 소리처럼 속도를 바꿀 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "역재생이 비디오 클립의 오른쪽 클릭 메뉴, 프레임 고정 옆에 들어갔습니다."
+        "text": "내 프리셋에 추가: 타임라인의 글자, 자막, 클립을 오른쪽 클릭해 '내 프리셋'에 저장할 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "소스 뷰어에 시작점 지정, 끝점 지정, 재생 헤드에 삽입, 재생 헤드에 덮어쓰기 버튼이 생겼습니다. 이미지와 비디오를 3:4로도 자를 수 있습니다."
+        "text": "내보내기 › 편집 프로젝트로 프로젝트의 모든 타임라인이나 선택한 타임라인을 한 번에 내보낼 수 있고, OpenTimelineIO(.otio) 프로젝트도 만들 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "소재 패널의 '프로젝트 파일' 스위치로 에이전트가 영상 옆에 만든 것 등 프로젝트의 다른 파일도 볼 수 있습니다. 채팅의 @로 모든 파일을 찾을 수 있습니다."
+        "text": "커뮤니티 작품을 동영상 사이트처럼 볼 수 있습니다: 추천작 대형 배너, 순서대로 재생되는 컬렉션, 끌 수 있는 자막, 재생 수."
       },
       {
         "kind": "new",
-        "text": "Windows에서 ×를 누르면 OpenFilm이 작업 표시줄 오른쪽 끝에 남아 에이전트와 내보내기가 계속됩니다. 설정 › 일반 › 창에서 끌 수 있습니다."
+        "text": "커뮤니티 게시물은 '추천'과 '팔로잉' 타임라인으로 읽고, 답글은 그 자리에서 답니다."
       },
       {
         "kind": "new",
-        "text": "게시물과 댓글이 내 언어로 번역되고(설정 › 서비스 › 번역할 언어) 더 빨라졌습니다. 번역도 다른 서비스처럼 에이전트, 모델, 사고 수준을 고를 수 있습니다."
+        "text": "게시는 백그라운드에서 진행됩니다. 다른 작업을 계속하는 동안 왼쪽 아래 카드에서 진행 상황을 보고, 거기서 취소할 수도 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "설정 › 서비스의 모든 서비스를 '없음'으로 둘 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "설정 › 일반 › 저장 공간에서 각 영역에 무엇이 있는지 보고, 표시·비우기·복원·삭제를 할 수 있습니다. 오래된 캐시와 휴지통은 끄지 않는 한 자동으로 정리됩니다."
+      },
+      {
+        "kind": "new",
+        "text": "이 컴퓨터의 Blender와 DaVinci Resolve Studio, Figma·GitHub·Linear·Zapier 등 23개 서비스, 또는 주소로 추가한 MCP 서버를 연결하면 모든 에이전트가 함께 쓸 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "표지를 고르기 전까지 프로젝트 카드에 영상의 첫 프레임이 보입니다. 프로젝트 휴지통 버튼이 더 이상 삭제 버튼처럼 보이지 않습니다."
+        "text": "OpenFilm 자체 에이전트는 더 가볍게 시작하고 단계가 줄었으며, 첫 문장부터 내 언어로 답하고 요청한 것이 되면 멈춥니다."
       },
       {
         "kind": "improved",
-        "text": "커뮤니티 응답이 빨라졌습니다. 게시물의 댓글은 게시물과 함께 열리고 입력한 줄바꿈을 유지합니다."
+        "text": "내보내기 창을 화면 중심으로 다시 설계했고, 아래의 작품 스트립으로 내보낼 부분을 고릅니다."
       },
       {
         "kind": "improved",
-        "text": "플러그인 설정 끝에 OpenFilm 자체 설정(저장 공간, 에이전트, 모델)으로 가는 링크가 생겼습니다."
+        "text": "剪映(Jianying)과 CapCut 초안 내보내기가 훨씬 빨라졌고, 움직이는 이미지와 AV1·VP9 영상도 더 빨리 내보냅니다."
+      },
+      {
+        "kind": "improved",
+        "text": "커뮤니티가 바로 열리고, 바뀌는 내용이 즉시 반영됩니다."
+      },
+      {
+        "kind": "improved",
+        "text": "브라우저는 이제 커뮤니티의 플러그인 페이지(커뮤니티 › 플러그인)에서 받고, 새 탭에는 북마크가 표시됩니다."
+      },
+      {
+        "kind": "improved",
+        "text": "Cut의 레이아웃은 대화마다, 타임라인마다 따로 저장되고, 사용자 레이아웃도 레이아웃 메뉴로 돌아왔습니다."
+      },
+      {
+        "kind": "improved",
+        "text": "Cut의 키프레임이 일반적인 편집 프로그램처럼 동작합니다. 각 속성 옆의 ‹ ◇ ›로 재생 헤드에 키프레임을 추가하고, 타임라인에서 끌어 옮기거나 오른쪽 클릭으로 이즈 인 등 커브를 고를 수 있습니다."
       },
       {
         "kind": "fixed",
-        "text": "좁은 레이아웃에서도 인스펙터 표시로 패널이 열립니다. 레이어에서 고른 레이아웃 상자는 정렬하거나 옮긴 뒤에도 선택된 채로 남습니다."
+        "text": "Windows 업데이트 때문에 OpenFilm이 제거된 채 남는 일은 더 이상 없습니다. Windows에서 창을 닫으면 계속 실행할지 종료할지 묻습니다."
       },
       {
         "kind": "fixed",
-        "text": "포르투갈어와 스페인어 자막이 Sra.나 Dra. 같은 호칭 뒤에서 문장을 끊지 않습니다. 포르투갈어의 짧은 줄은 'um'을 유지합니다."
+        "text": "다른 타임라인을 클립으로 쓰는 작품과 휴대폰 화면 녹화를 다시 내보낼 수 있습니다."
       },
       {
         "kind": "fixed",
-        "text": "라이브러리에 저장한 페이지를 다른 프로젝트에서 써도 '미디어를 찾을 수 없음'이 뜨지 않습니다. 타임라인의 소재 패널에는 프로젝트의 파일이 표시됩니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "다른 앱에서 바꾼 파일을 시스템이 알려 주지 않아도 미리보기가 따라갑니다. 웹 글꼴이 끝내 오지 않는 영상도 업데이트됩니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows에서 공유한 영상이 커뮤니티에서 재생됩니다. 동작 줄이기를 켠 컴퓨터에서 커뮤니티 배너가 깜박이지 않습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows에서 OpenFilm 폴더가 처음 둔 곳에 고정되어, 앱을 다시 열어도 프로젝트가 사라진 것처럼 보이지 않습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows에서 사이드바 옆에 표시한 페이지 위쪽의 경로를 다시 클릭할 수 있고, 메모리가 부족해 검게 변한 창도 다시 그려집니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "파일이 빠진 설치에서는 'A JavaScript error occurred in the main process' 대신 그 사실을 알리고 설치 프로그램 다운로드를 안내합니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "'오디오 생성' 대화상자는 ×나 취소로만 닫혀, 옆을 클릭해도 쓴 내용이 사라지지 않습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "DeepSeek Harness가 다른 에이전트처럼 전체 권한으로 실행되어 프로젝트 밖 쓰기를 거부하지 않습니다."
+        "text": "커뮤니티의 필터를 다시 타임라인에 넣을 수 있고, 다른 워크벤치에서 추가한 마커도 바로 보입니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Un proyecto puede tener varias líneas de tiempo con el mismo material (un corte 16:9 y otro 9:16, un avance), en pestañas: + crea una y el menú de cada pestaña la renombra, la duplica, la elimina o la hace línea de tiempo principal; pasar de una a otra es instantáneo y cada una queda como la dejaste."
+        "text": "Varias conversaciones pueden cambiar un mismo proyecto a la vez mientras lo editas: deshacer un turno de una conversación quita solo lo que ella escribió y conserva tus cambios y los de las demás."
       },
       {
         "kind": "new",
-        "text": "Una línea de tiempo entra en otra como un clip: arrastra su pestaña a la línea de tiempo o elige Insertar en esta línea de tiempo, y haz doble clic en el clip para abrirla."
+        "text": "Si cambias la línea de tiempo mientras un agente trabaja, se le dice qué cambiaste y ajusta su trabajo a ello; tu edición se aplica solo a lo que estabas viendo."
       },
       {
         "kind": "new",
-        "text": "Tu agente trabaja en la línea de tiempo que se muestra, y los clips y momentos que señalas ahí se nombran en esa línea de tiempo."
+        "text": "Un mensaje enviado mientras una tarea se ejecuta espera su turno en vez de detenerla; Detener y enviar lo manda al momento."
       },
       {
         "kind": "new",
-        "text": "Fotogramas clave de volumen: haz ⌘-clic (o ⌥-clic) en la línea de volumen de un clip para añadir un punto y arrástralo, o usa el cronómetro junto a Volumen en la pestaña Sonido del inspector."
+        "text": "Las pestañas de la línea de tiempo muestran qué agente trabaja en cada línea de tiempo, y el chat dice qué línea de tiempo cambia tu mensaje."
       },
       {
         "kind": "new",
-        "text": "Elegir otra parte: haz clic derecho en un clip de vídeo o sonido para reproducir otra parte de su archivo, con el mismo lugar y la misma duración en la línea de tiempo."
+        "text": "Abre un editor en una ventana propia: haz clic derecho en su pestaña y elige Abrir en una ventana nueva, o arrastra la pestaña fuera de la ventana."
       },
       {
         "kind": "new",
-        "text": "Algunos caracteres de un texto pueden tener su propia fuente, tamaño, grosor y color: selecciónalos en el cuadro del inspector de Texto."
+        "text": "Los títulos, los gráficos animados, las animaciones de la biblioteca y los clips compuestos tienen velocidad, como los vídeos y los sonidos."
       },
       {
         "kind": "new",
-        "text": "Reproducir al revés está en el menú contextual de un clip de vídeo, junto a Congelar fotograma."
+        "text": "Añadir a mis ajustes: haz clic derecho en textos, subtítulos o clips de la línea de tiempo para guardarlos en Mis ajustes."
       },
       {
         "kind": "new",
-        "text": "El visor de origen tiene botones para Marcar entrada, Marcar salida, Insertar y Sobrescribir en el cabezal, y las imágenes y los vídeos también se recortan a 3:4."
+        "text": "Exportar › Proyecto de edición exporta de una vez todas las líneas de tiempo de un proyecto, o las que marques, y puede crear un proyecto OpenTimelineIO (.otio)."
       },
       {
         "kind": "new",
-        "text": "El interruptor Archivos del proyecto del panel de medios muestra los demás archivos del proyecto, como lo que un agente hizo junto a la película, y la @ del chat encuentra todos los archivos."
+        "text": "Las películas de la comunidad se ven como en los sitios de vídeo: una cartelera de destacados, colecciones que se reproducen en orden, subtítulos que se pueden quitar y número de reproducciones."
       },
       {
         "kind": "new",
-        "text": "En Windows, × deja OpenFilm en el extremo derecho de la barra de tareas, donde los agentes y las exportaciones siguen; Ajustes › General › Ventana lo desactiva."
+        "text": "Las publicaciones de la comunidad se leen como una cronología, Para ti y Siguiendo, y Responder contesta en el mismo sitio."
       },
       {
         "kind": "new",
-        "text": "Las publicaciones y los comentarios se traducen a tu idioma (Ajustes › Servicios › Traducir a), y más rápido; Traducción elige su agente, modelo y nivel de razonamiento como los demás servicios."
+        "text": "Publicar sigue en segundo plano: sigue trabajando mientras la tarjeta de abajo a la izquierda muestra el avance, y cancélalo desde ahí."
+      },
+      {
+        "kind": "new",
+        "text": "Cada servicio de Ajustes › Servicios se puede poner en Ninguno."
+      },
+      {
+        "kind": "new",
+        "text": "Ajustes › General › Almacenamiento muestra qué hay en cada zona para verlo, vaciarlo, restaurarlo o borrarlo, y limpia por sí solo la caché antigua y la papelera salvo que lo desactives."
+      },
+      {
+        "kind": "new",
+        "text": "Conecta Blender y DaVinci Resolve Studio de tu ordenador, 23 servicios como Figma, GitHub, Linear y Zapier, o cualquier servidor MCP por su dirección, y todos los agentes podrán usarlos."
       },
       {
         "kind": "improved",
-        "text": "La tarjeta de un proyecto muestra el primer fotograma de su película hasta que eliges una portada, y la papelera de los proyectos ya no parece un botón de eliminar."
+        "text": "El agente propio de OpenFilm arranca más ligero, da menos pasos, responde en tu idioma desde la primera frase y se detiene en cuanto lo que pediste funciona."
       },
       {
         "kind": "improved",
-        "text": "La Comunidad responde antes, y los comentarios de una publicación se abren con ella y conservan sus saltos de línea."
+        "text": "La ventana Exportar se ha rediseñado en torno a la imagen, con una tira de la película para elegir la parte."
       },
       {
         "kind": "improved",
-        "text": "Los ajustes de un plugin terminan con un enlace a los ajustes de OpenFilm, donde están el almacenamiento, los agentes y los modelos."
+        "text": "Los borradores de 剪映 (Jianying) y CapCut se exportan mucho más rápido, y también las imágenes en movimiento y el metraje AV1 o VP9."
+      },
+      {
+        "kind": "improved",
+        "text": "La comunidad se abre al instante y se mantiene al día a medida que cambia."
+      },
+      {
+        "kind": "improved",
+        "text": "El Navegador se consigue ahora en su página de la comunidad (Comunidad › Plugins), y una pestaña nueva muestra tus marcadores."
+      },
+      {
+        "kind": "improved",
+        "text": "La disposición de Cut se guarda para cada conversación y cada línea de tiempo, y los diseños personalizados vuelven al menú Disposición."
+      },
+      {
+        "kind": "improved",
+        "text": "Los fotogramas clave de Cut funcionan como en un editor habitual: ‹ ◇ › junto a cada propiedad pone uno en el cabezal, y en la línea de tiempo se arrastran o, con clic derecho, se elige su curva."
       },
       {
         "kind": "fixed",
-        "text": "Mostrar inspector abre el panel en diseños estrechos, y una caja de diseño elegida en Capas sigue seleccionada después de alinearla o moverla."
+        "text": "Una actualización de Windows ya no puede dejar OpenFilm desinstalado, y al cerrar la ventana en Windows se pregunta si seguir en marcha o salir."
       },
       {
         "kind": "fixed",
-        "text": "Los subtítulos en portugués y español ya no terminan una frase tras un tratamiento como Sra. o Dra., y una línea corta en portugués conserva su «um»."
+        "text": "Las películas que reproducen otra de sus líneas de tiempo como clip, y las grabaciones de pantalla del móvil, se exportan de nuevo."
       },
       {
         "kind": "fixed",
-        "text": "Una página guardada en la biblioteca ya no muestra «Medio no encontrado» en otro proyecto, y el panel de medios de una línea de tiempo muestra los archivos del proyecto."
-      },
-      {
-        "kind": "fixed",
-        "text": "La vista previa sigue los archivos cambiados en otra app aunque el sistema no avise, y una película cuya fuente web nunca llega se actualiza igual."
-      },
-      {
-        "kind": "fixed",
-        "text": "Una película compartida desde Windows se reproduce en la Comunidad, y el banner de la Comunidad ya no parpadea en ordenadores con el movimiento reducido."
-      },
-      {
-        "kind": "fixed",
-        "text": "En Windows, la carpeta de OpenFilm se queda donde se puso al principio, así que los proyectos ya no parecen perdidos al volver a abrir la app."
-      },
-      {
-        "kind": "fixed",
-        "text": "En Windows, la ruta en lo alto de una página junto a la barra lateral vuelve a recibir clics, y una ventana que quedaba negra por falta de memoria se vuelve a dibujar."
-      },
-      {
-        "kind": "fixed",
-        "text": "Una instalación a la que le faltan archivos lo dice y ofrece el instalador, en lugar de «A JavaScript error occurred in the main process»."
-      },
-      {
-        "kind": "fixed",
-        "text": "El diálogo Generar audio solo se cierra con su × o Cancelar, así que un clic al lado ya no pierde lo que escribiste."
-      },
-      {
-        "kind": "fixed",
-        "text": "DeepSeek Harness funciona con acceso completo, como los demás agentes, y ya no se niega a escribir fuera del proyecto."
+        "text": "Un filtro de la comunidad vuelve a entrar en la línea de tiempo, y los marcadores añadidos en otro espacio de trabajo aparecen al momento."
       }
     ]
   }

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "miro",
+  "description": "Storyboards and mood boards in Miro: the agent reads your board and puts shot plans back on it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/miro",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 29,
+      "icon": "plug",
+      "title": {
+        "en": "Miro",
+        "zh-CN": "Miro",
+        "ja": "Miro",
+        "ko": "Miro",
+        "es": "Miro"
+      },
+      "summary": {
+        "en": "Storyboards and mood boards in Miro: the agent reads your board and puts shot plans back on it.",
+        "zh-CN": "用 Miro 里的故事板和情绪板：智能体读你的白板，也能把分镜计划贴回去。",
+        "ja": "Miro の絵コンテやムードボード：ボードを読み、カット割りをボードに書き戻します。",
+        "ko": "Miro의 스토리보드와 무드보드: 보드를 읽고 샷 계획을 다시 보드에 올립니다.",
+        "es": "Storyboards y moodboards en Miro: el agente lee tu tablero y vuelve a colocar en él el plan de planos."
+      },
+      "details": {
+        "en": "When to use it: you plan shots, references or a storyboard on a Miro board.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a first cut from the storyboard on my \"Spring ad\" Miro board\". The agent asks you before it changes anything in Miro.",
+        "zh-CN": "什么时候用：你在 Miro 白板上排镜头、放参考或画故事板。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按我 Miro「春季广告」白板上的故事板剪个初版」。智能体改动 Miro 里的东西前会先问你。",
+        "ja": "使うとき：Miro のボードでカット割りや参考資料、絵コンテを作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Miro の「春の広告」ボードの絵コンテから初稿を作って」。Miro の中を変える前には確認されます。",
+        "ko": "언제: Miro 보드에서 샷, 레퍼런스, 스토리보드를 짤 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Miro 「봄 광고」 보드의 스토리보드로 초안을 만들어 줘\". Miro의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: planificas planos, referencias o un storyboard en un tablero de Miro.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un primer montaje con el storyboard de mi tablero «Anuncio de primavera» en Miro». El agente te pregunta antes de cambiar algo en Miro."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按我 Miro「春季广告」白板上的故事板剪个初版",
+            "does": "按顺序读画框和便签，配旁白和字幕剪出各个镜头。"
+          },
+          {
+            "say": "把这部片子的分镜表做成便签贴到 Miro 白板上",
+            "does": "每个镜头一张便签，写上时长和画面内容。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a first cut from the storyboard on my \"Spring ad\" Miro board",
+            "does": "Reads the frames and notes in order and cuts the shots with voice-over and captions."
+          },
+          {
+            "say": "Put this film's shot list on the Miro board as sticky notes",
+            "does": "Adds one note per shot with its length and what is on screen."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Miro の「春の広告」ボードの絵コンテから初稿を作って",
+            "does": "フレームと付箋を順に読み、ナレーションと字幕付きでカットをつなぎます。"
+          },
+          {
+            "say": "この映像のカット表を付箋で Miro ボードに貼って",
+            "does": "カットごとに 1 枚、長さと画面の内容を書いて貼ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 Miro 「봄 광고」 보드의 스토리보드로 초안을 만들어 줘",
+            "does": "프레임과 메모를 순서대로 읽고 내레이션과 자막을 붙여 샷을 잇습니다."
+          },
+          {
+            "say": "이 영상의 샷 리스트를 Miro 보드에 메모로 붙여 줘",
+            "does": "샷마다 메모 한 장에 길이와 화면 내용을 적습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un primer montaje con el storyboard de mi tablero «Anuncio de primavera» en Miro",
+            "does": "Lee los marcos y notas en orden y monta los planos con voz y subtítulos."
+          },
+          {
+            "say": "Pon la lista de planos de esta película en el tablero de Miro como notas",
+            "does": "Añade una nota por plano con su duración y lo que se ve."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "按顺序读故事板",
+              "text": "画框和便签按你排的顺序读。"
+            },
+            {
+              "icon": "image",
+              "title": "情绪板",
+              "text": "从你贴的图里取颜色和参考。"
+            },
+            {
+              "icon": "pen",
+              "title": "写回白板",
+              "text": "把分镜表、笔记和图表加到白板上。"
+            },
+            {
+              "icon": "search",
+              "title": "找白板",
+              "text": "贴链接或说白板名字。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Storyboards in order",
+              "text": "Reads frames and notes in the order you set."
+            },
+            {
+              "icon": "image",
+              "title": "Mood boards",
+              "text": "Takes colours and references from what you pinned."
+            },
+            {
+              "icon": "pen",
+              "title": "Write back",
+              "text": "Adds shot lists, notes and diagrams to the board."
+            },
+            {
+              "icon": "search",
+              "title": "Find the board",
+              "text": "Paste its link or say its name."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "順番どおりに",
+              "text": "フレームと付箋を並べた順に読みます。"
+            },
+            {
+              "icon": "image",
+              "title": "ムードボード",
+              "text": "貼った画像から色と参考を拾います。"
+            },
+            {
+              "icon": "pen",
+              "title": "書き戻す",
+              "text": "カット表・メモ・図をボードに追加。"
+            },
+            {
+              "icon": "search",
+              "title": "ボードを探す",
+              "text": "リンクを貼るか名前を言うだけ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "순서대로",
+              "text": "프레임과 메모를 정한 순서대로 읽습니다."
+            },
+            {
+              "icon": "image",
+              "title": "무드보드",
+              "text": "붙인 이미지에서 색과 레퍼런스를 가져옵니다."
+            },
+            {
+              "icon": "pen",
+              "title": "다시 쓰기",
+              "text": "샷 리스트·메모·도표를 보드에 추가합니다."
+            },
+            {
+              "icon": "search",
+              "title": "보드 찾기",
+              "text": "링크를 붙이거나 이름을 말하세요."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Storyboards en orden",
+              "text": "Lee marcos y notas en el orden que pusiste."
+            },
+            {
+              "icon": "image",
+              "title": "Moodboards",
+              "text": "Toma colores y referencias de lo que fijaste."
+            },
+            {
+              "icon": "pen",
+              "title": "Escribe de vuelta",
+              "text": "Añade listas de planos, notas y diagramas."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra el tablero",
+              "text": "Pega su enlace o di su nombre."
+            }
+          ]
+        }
+      },
+      "about": "reads and adds to the person's Miro boards: storyboards, mood boards, notes (Miro's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who storyboards on Miro",
+        "zh-CN": "在 Miro 上画故事板的人",
+        "ja": "Miro で絵コンテを描く人",
+        "ko": "Miro에서 스토리보드를 그리는 사람",
+        "es": "Quien hace storyboards en Miro"
+      },
+      "on": false
+    }
+  }
+}

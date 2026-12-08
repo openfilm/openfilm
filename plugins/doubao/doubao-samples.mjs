@@ -1,10 +1,11 @@
 // @ts-check
-/** Static recordings published by Volcengine and BytePlus for their stock TTS voices. */
+/** Static recordings published by Volcengine and BytePlus for their stock TTS voices: the folders they are in. */
 export const DOUBAO_SAMPLES = 'https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_hz_ihsph/ljhwZthlaukjlkulzlp/portal/bigtts/';
+export const BYTEPLUS_SAMPLES = 'https://sf-bpcms.bytepluscdn.com/obj/byteplus-public-aiso/cloud-universal-doc/';
+/** Where its official recordings are (contract.mjs `samples`): the library plays one only from a file right in one. */
+export const SAMPLE_FOLDERS = Object.freeze([DOUBAO_SAMPLES, BYTEPLUS_SAMPLES]);
 
-/** @param {string} source */
+/** An official recording's address as it is, or null: a file right in one of the folders, named as theirs are. @param {string} source */
 export function doubaoSampleUrl(source) {
-  if (source.startsWith(DOUBAO_SAMPLES) && /^[\w-]+\.(?:mp3|wav)$/.test(source.slice(DOUBAO_SAMPLES.length))) return source;
-  if (/^https:\/\/sf-bpcms\.bytepluscdn\.com\/obj\/byteplus-public-aiso\/cloud-universal-doc\/[\w-]+\.(?:mp3|wav)$/.test(source)) return source;
-  return null;
+  return SAMPLE_FOLDERS.some((folder) => source.startsWith(folder) && /^[\w-]+\.(?:mp3|wav)$/.test(source.slice(folder.length))) ? source : null;
 }

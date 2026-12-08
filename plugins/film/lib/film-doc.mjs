@@ -22,7 +22,7 @@ export { clipKind, hasPicture, isPage, isStill, soundOnly } from './media-kind.m
 export const FILM_FILE = 'film.html';
 /** The stage of a film that says none. */
 export const DEFAULT_STAGE = Object.freeze({ w: 1920, h: 1080 });
-/** A video's or a sound's `speed`: 0.1× to 100×, the range people expect of an editor; the export plays any of it. */
+/** A video's, a sound's or a page's `speed`: 0.1× to 100×, the range people expect of an editor; the export plays any of it. */
 export const SPEED_MIN = 0.1;
 export const SPEED_MAX = 100;
 /**
@@ -39,7 +39,7 @@ const TRIM_EPS = 1e-6;
 const PAST_END_EPS = 0.001 + TRIM_EPS;
 
 /**
- * What a sound is for: `sfx`, `music` and `voice` by a folder it is in (where openfilm get saves them:
+ * What a sound is for: `sfx`, `music` and `voice` by a folder it is in (where openfilm media get saves them:
  * assets/audio/sfx/, music/, vo/; an agent's own assets/sfx/ alike), the nearest one deciding; elsewhere a name that
  * says music (bed, music, song, loop…) or an effect (sfx, hit, whoosh…) decides; anything else (a video's own sound
  * among them) is a voice.
@@ -93,7 +93,7 @@ const pair = (v, ok) => Array.isArray(v) && v.length === 2 && ok(v[0]) && ok(v[1
 
 /** The fields each kind of clip takes, in the order they are written back. */
 const CLIP_FIELDS = {
-  page: ['src', 'id', 'at', 'time', 'disabled', 'box', 'size', 'class', 'style', 'overrides', 'attrs'],
+  page: ['src', 'id', 'at', 'time', 'disabled', 'box', 'speed', 'size', 'class', 'style', 'overrides', 'attrs'],
   video: ['src', 'id', 'at', 'time', 'disabled', 'box', 'volume', 'speed', 'reverse', 'class', 'style', 'overrides', 'attrs'],
   still: ['src', 'id', 'at', 'time', 'disabled', 'box', 'class', 'style', 'overrides', 'attrs'],
   sound: ['src', 'id', 'sound', 'stream', 'at', 'time', 'disabled', 'volume', 'speed', 'overrides', 'attrs'],
@@ -147,10 +147,10 @@ function checkBox(v, where, problems) {
   if (v.r !== undefined && !isFinite(v.r)) problems.push(`${where}rotate has to be a number of degrees.`);
 }
 
-/** A clip's volume over its time: points of [second of its file, level], in order of time (SPEC §1). */
+/** A clip's volume over its time: points of [second of its file, level, curve?], in order of time (SPEC §1). */
 function checkVolumeKeys(v, where, problems) {
-  if (!Array.isArray(v) || !v.length || v.length > VOLUME_KEYS_MAX || !v.every((p) => pair(p, isFinite) && p[0] >= 0 && p[1] >= 0)) {
-    problems.push(`${where}volume is its level over its time, [[second of its file, level], …]: from 1 to ${VOLUME_KEYS_MAX} points, seconds 0 or more as #t= counts them, levels 0 or more (1 the file's own level).`);
+  if (!Array.isArray(v) || !v.length || v.length > VOLUME_KEYS_MAX || !v.every(isVolumePoint)) {
+    problems.push(`${where}volume is its level over its time, [[second of its file, level], …]: from 1 to ${VOLUME_KEYS_MAX} points, seconds 0 or more as #t= counts them, levels 0 or more (1 the file's own level); a point may name the curve to the next as a third: ${VOLUME_EASES.filter((e) => e !== 'linear').map((e) => `"${e}"`).join(', ')} (none: linear).`);
     return;
   }
   for (let i = 1; i < v.length; i++) {
@@ -288,11 +288,12 @@ function readClip(raw, where, problems) {
     /* no count: a page may have as many layers as it draws, and each the person changed is an entry */
     if (!Array.isArray(raw.overrides)) problems.push(`${at}overrides has to be a list.`);
     else {
-      /* fades to the millisecond, as every time is; a volume's points too, their levels to a ten-thousandth */
+      /* fades to the millisecond, as every time is; a volume's points too, their levels to a ten-thousandth (a curve
+         kept, linear's name dropped: it is none) */
       for (const o of raw.overrides) if (isObject(o) && Array.isArray(o.fade)) o.fade = o.fade.map((v) => (typeof v === 'number' && isFinite(v) ? toMs(v) : v));
       for (const o of raw.overrides) {
         if (!isObject(o) || o.at !== undefined || !Array.isArray(o.volume)) continue;
-        o.volume = o.volume.map((p) => (pair(p, isFinite) ? [toMs(p[0]), roundLevel(p[1])] : p));
+        o.volume = o.volume.map((p) => (volumeShaped(p) ? volumePoint(toMs(p[0]), roundLevel(p[1]), p[2]) : p));
       }
       raw.overrides.forEach((o, i) => checkOverride(o, `${at}overrides[${i}]: `, problems, kind));
       const own = raw.overrides.filter((o) => isObject(o) && o.at === undefined);
@@ -488,10 +489,12 @@ export function parseFilm(value) {
 
 /* ── timing ──────────────────────────────────────────────────────────────── */
 
-/** The rate a clip plays its source at: 1 for web pages and stills, which have no `speed`. */
+/**
+ * The rate a clip plays its source at: a video's, a sound's or a page's `speed` (a page's frame(t) asked for its
+ * seconds that much faster, a film in the film heard so too); 1 for stills, which have no time of their own.
+ */
 export function clipSpeed(clip) {
-  const kind = kindOf(clip);
-  if (kind === 'page' || kind === 'still') return 1;
+  if (kindOf(clip) === 'still') return 1;
   const v = clip.speed;
   return isFinite(v) && v >= SPEED_MIN && v <= SPEED_MAX ? v : 1;
 }
@@ -581,33 +584,95 @@ export function fadeGain(local, length, fade) {
   return Math.max(0, Math.min(1, g));
 }
 
+/* ── easings ──────────────────────────────────────────────────────────────── */
+
+/** The easings a keyframe offers, by name, as CSS (clip-motion.mjs; a volume point takes all but hold, VOLUME_EASES). */
+export const EASES = {
+  linear: 'linear',
+  'ease-in': 'cubic-bezier(0.42, 0, 1, 1)',
+  'ease-out': 'cubic-bezier(0, 0, 0.58, 1)',
+  'ease-in-out': 'cubic-bezier(0.42, 0, 0.58, 1)',
+  hold: 'steps(1, end)',
+};
+
+/** A cubic bezier easing at x (0–1). */
+function bezier(/** @type {number[]} */ [x1, y1, x2, y2], /** @type {number} */ x) {
+  const at = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < x) lo = mid; else hi = mid; }
+  return at(y1, y2, (lo + hi) / 2);
+}
+/** How far an easing (a name of EASES, or CSS) has gone at x (0–1). */
+export function eased(/** @type {string | undefined} */ ease, /** @type {number} */ x) {
+  const name = ease && ease in EASES ? EASES[/** @type {keyof EASES} */ (ease)] : ease ?? 'linear';
+  if (name === 'linear') return x;
+  if (name.startsWith('steps')) return x < 1 ? 0 : 1;
+  const args = bezierArgs(name);
+  return args ? bezier(args.split(',').map(Number), x) : x;
+}
+/**
+ * What the first `cubic-bezier(…)` with something in it says, as `/cubic-bezier\(([^)]+)\)/` finds it, in one pass
+ * (null: none, or none closed).
+ */
+function bezierArgs(/** @type {string} */ name) {
+  for (let at = name.indexOf('cubic-bezier('); at >= 0; at = name.indexOf('cubic-bezier(', at + 1)) {
+    const from = at + 'cubic-bezier('.length, close = name.indexOf(')', from);
+    if (close < 0) return null;
+    if (close > from) return name.slice(from, close);
+  }
+  return null;
+}
+
 /* ── volume over time ────────────────────────────────────────────────────── */
 
 /**
+ * The curves a volume point's stretch to the next takes (SPEC §1), by name as EASES has them: linear (written as
+ * nothing), ease-in (starts slow), ease-out (ends slow), ease-in-out (both).
+ */
+export const VOLUME_EASES = Object.freeze(/** @type {const} */ (['linear', 'ease-in', 'ease-out', 'ease-in-out']));
+/** A curve heard backwards (a reversed clip plays its stretches from their end): slow start and slow end trade places. */
+const BACKWARDS = /** @type {Record<string, string>} */ ({ 'ease-in': 'ease-out', 'ease-out': 'ease-in', 'ease-in-out': 'ease-in-out' });
+export const backwardsEase = (/** @type {string | undefined} */ ease) => (ease ? BACKWARDS[ease] : undefined);
+/** Shaped as a volume point: `[second, level]`, or `[second, level, curve]`. */
+function volumeShaped(/** @type {unknown} */ p) {
+  return Array.isArray(p) && (p.length === 2 || (p.length === 3 && VOLUME_EASES.includes(p[2]))) && isFinite(p[0]) && isFinite(p[1]);
+}
+/** A volume point as film.html writes it: shaped as one, each number 0 or more. */
+function isVolumePoint(/** @type {unknown} */ p) {
+  return volumeShaped(p) && p[0] >= 0 && p[1] >= 0;
+}
+/** A point with its curve when it has one (linear: none). */
+const volumePoint = (/** @type {number} */ x, /** @type {number} */ v, /** @type {unknown} */ ease) => (
+  /** @type {[number, number] | [number, number, string]} */ (typeof ease === 'string' && ease !== 'linear' && BACKWARDS[ease] ? [x, v, ease] : [x, v]));
+
+/**
  * A video's or a sound's volume over its time (its overrides' entry without `at`, `volume`): its points, each
- * `[second of its file, level]` in order of time, or null when it has none (SPEC §1).
- * @returns {[number, number][] | null}
+ * `[second of its file, level]` in order of time, and the curve of its stretch to the next as a third when it is not
+ * linear, or null when it has none (SPEC §1).
+ * @returns {([number, number] | [number, number, string])[] | null}
  */
 export function clipVolumeKeys(clip) {
   const own = Array.isArray(clip?.overrides) ? clip.overrides.find((o) => isObject(o) && o.at === undefined) : null;
   const keys = own?.volume;
-  if (!Array.isArray(keys) || !keys.length || !keys.every((p) => pair(p, (v) => isFinite(v) && v >= 0))) return null;
-  return keys.map((p) => [p[0], p[1]]);
+  if (!Array.isArray(keys) || !keys.length || !keys.every(isVolumePoint)) return null;
+  return keys.map((p) => volumePoint(p[0], p[1], p[2]));
 }
 
 /**
- * The level of a line of points `[x, level]` (in order of x) at `x`: the first point's before it, the last one's after
- * it, and between two from one to the next with its cube root changing at a steady rate, as the volume line is drawn
- * (close to a steady change in decibels, and reaching silence). SPEC §1.
- * @param {readonly (readonly [number, number])[] | null | undefined} points @param {number} x
+ * The level of a line of points `[x, level, curve?]` (in order of x) at `x`: the first point's before it, the last
+ * one's after it, and between two from one to the next with its cube root changing at a steady rate, as the volume
+ * line is drawn (close to a steady change in decibels, and reaching silence); or, when the first of the two names a
+ * curve (ease-in, ease-out, ease-in-out), at the rate that curve gives, as a keyframe's easing does. SPEC §1.
+ * @param {readonly (readonly [number, number, string?])[] | null | undefined} points @param {number} x
  */
 export function levelAt(points, x) {
   if (!points?.length) return 1;
   if (!(x > points[0][0])) return points[0][1];
   for (let i = 1; i < points.length; i++) {
     if (x < points[i][0]) {
-      const [a, va] = points[i - 1], [b, vb] = points[i];
+      const [a, va, ease] = points[i - 1], [b, vb] = points[i];
       const ca = Math.cbrt(va), cb = Math.cbrt(vb);
+      if (ease && ease !== 'linear') return (ca + (cb - ca) * eased(ease, (x - a) / (b - a))) ** 3;
       return (ca + ((cb - ca) * (x - a)) / (b - a)) ** 3;
     }
   }
@@ -615,19 +680,25 @@ export function levelAt(points, x) {
 }
 
 /**
- * A clip's volume points as its sound plays them: `[seconds into the clip on the film, level]`, in order of that time,
- * from its file's seconds (`span` its clipSpan: from its `#t=` start, at its speed, backwards when reversed). Points
- * outside the part it plays are kept: the line through its edges is theirs. Null without any.
+ * A clip's volume points as its sound plays them: `[seconds into the clip on the film, level, curve?]`, in order of
+ * that time, from its file's seconds (`span` its clipSpan: from its `#t=` start, at its speed, backwards when
+ * reversed: then each stretch's curve is the one of the stretch it plays backwards, its slow start its slow end).
+ * Points outside the part it plays are kept: the line through its edges is theirs. Null without any.
  * @param {{ overrides?: readonly unknown[], reverse?: boolean } | null | undefined} clip
  * @param {{ from: number, to: number, speed: number }} span
- * @returns {[number, number][] | null}
+ * @returns {([number, number] | [number, number, string])[] | null}
  */
 export function clipLevels(clip, span) {
   const keys = clipVolumeKeys(clip);
   if (!keys) return null;
   const speed = span.speed > 0 ? span.speed : 1;
-  const local = keys.map(([s, v]) => /** @type {[number, number]} */ ([Math.round((clip?.reverse ? (span.to - s) / speed : (s - span.from) / speed) * 1e6) / 1e6, v]));
-  return clip?.reverse ? local.reverse() : local;
+  const u = (/** @type {number} */ x) => Math.round(x * 1e6) / 1e6;
+  if (!clip?.reverse) return keys.map(([s, v, ease]) => volumePoint(u((s - span.from) / speed), v, ease));
+  const n = keys.length;
+  return keys.map((_, j) => {
+    const [s, v] = keys[n - 1 - j];
+    return volumePoint(u((span.to - s) / speed), v, backwardsEase(keys[n - 2 - j]?.[2]));
+  });
 }
 
 /** A clip's fades fitted to its `length` (see fadeGain), or null. @returns {[number, number] | null} */
@@ -748,7 +819,7 @@ export const CLIP_ATTRIBUTES = new Set(['id', 'src', 'at', 'disabled', 'speed', 
 const NO_SOUND = 'has no sound: a sound is a clip of its own, an <audio> (or a <video>\'s own sound)';
 const PAGE_ONLY = 'size is the px a web page is laid out at: a file has its own size.';
 const NOT_OF_KIND = {
-  page: { volume: `a page ${NO_SOUND}.`, muted: `a page ${NO_SOUND}.`, speed: 'a page has no speed: its own frame(t) decides how fast it moves.' },
+  page: { volume: `a page ${NO_SOUND}.`, muted: `a page ${NO_SOUND}.` },
   video: { size: PAGE_ONLY },
   still: { volume: `a still ${NO_SOUND}.`, muted: `a still ${NO_SOUND}.`, speed: 'a still has no speed: it holds for as long as its #t=0,length.', size: PAGE_ONLY },
   sound: { style: 'a sound has no look: it is heard, not seen.', size: PAGE_ONLY },

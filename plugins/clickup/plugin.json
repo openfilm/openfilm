@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "clickup",
+  "description": "Tasks and docs in ClickUp: the agent reads briefs and scripts and updates tasks as videos are done.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/clickup",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 33,
+      "icon": "plug",
+      "title": {
+        "en": "ClickUp",
+        "zh-CN": "ClickUp",
+        "ja": "ClickUp",
+        "ko": "ClickUp",
+        "es": "ClickUp"
+      },
+      "summary": {
+        "en": "Tasks and docs in ClickUp: the agent reads briefs and scripts and updates tasks as videos are done.",
+        "zh-CN": "用 ClickUp 里的任务和文档：智能体读需求和脚本，片子做完更新任务。",
+        "ja": "ClickUp のタスクとドキュメント：要件と台本を読み、映像ができたらタスクを更新します。",
+        "ko": "ClickUp의 작업과 문서: 요청과 대본을 읽고 영상이 끝나면 작업을 업데이트합니다.",
+        "es": "Tareas y documentos en ClickUp: el agente lee encargos y guiones y actualiza las tareas al terminar los vídeos."
+      },
+      "details": {
+        "en": "When to use it: your video tasks, briefs or scripts are in ClickUp.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the video from the brief in the ClickUp task \"Q1 recap\"\". The agent asks you before it changes anything in ClickUp.",
+        "zh-CN": "什么时候用：视频任务、需求或脚本放在 ClickUp 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 ClickUp 任务「一季度回顾」里的需求做视频」。智能体改动 ClickUp 里的东西前会先问你。",
+        "ja": "使うとき：映像のタスク・要件・台本が ClickUp にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「ClickUp のタスク「第 1 四半期のまとめ」の要件で映像を作って」。ClickUp の中を変える前には確認されます。",
+        "ko": "언제: 영상 작업, 요청, 대본이 ClickUp에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"ClickUp 작업 「1분기 리뷰」의 요청대로 영상을 만들어 줘\". ClickUp의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus tareas, encargos o guiones de vídeo están en ClickUp.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz el vídeo con el encargo de la tarea «Resumen T1» de ClickUp». El agente te pregunta antes de cambiar algo en ClickUp."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按 ClickUp 任务「一季度回顾」里的需求做视频",
+            "does": "读这个任务、它的文档和附件，做出初剪。"
+          },
+          {
+            "say": "还缺素材的镜头，每个在 ClickUp 里建一个任务",
+            "does": "每个缺的镜头建一个任务，写清需要什么。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make the video from the brief in the ClickUp task \"Q1 recap\"",
+            "does": "Reads the task, its doc and attachments and makes a first cut."
+          },
+          {
+            "say": "Add a ClickUp task for each shot that still has no footage",
+            "does": "Creates one task per missing shot with what it needs."
+          }
+        ],
+        "ja": [
+          {
+            "say": "ClickUp のタスク「第 1 四半期のまとめ」の要件で映像を作って",
+            "does": "タスクとドキュメント、添付を読んで初稿を作ります。"
+          },
+          {
+            "say": "素材がまだないカットごとに ClickUp のタスクを作って",
+            "does": "足りないカットごとに、必要なものを書いたタスクを作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "ClickUp 작업 「1분기 리뷰」의 요청대로 영상을 만들어 줘",
+            "does": "작업과 문서, 첨부를 읽고 초안을 만듭니다."
+          },
+          {
+            "say": "아직 소스가 없는 샷마다 ClickUp 작업을 만들어 줘",
+            "does": "빠진 샷마다 필요한 것을 적은 작업을 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz el vídeo con el encargo de la tarea «Resumen T1» de ClickUp",
+            "does": "Lee la tarea, su documento y adjuntos y hace un primer montaje."
+          },
+          {
+            "say": "Crea una tarea de ClickUp por cada plano que aún no tiene material",
+            "does": "Crea una tarea por plano que falta con lo que necesita."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "需求和文档",
+              "text": "读任务、文档和评论。"
+            },
+            {
+              "icon": "list",
+              "title": "任务写回去",
+              "text": "边做边建、边更新任务。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "在任务下回复团队。"
+            },
+            {
+              "icon": "search",
+              "title": "找工作",
+              "text": "搜空间、列表和文档。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Briefs and docs",
+              "text": "Reads tasks, docs and comments."
+            },
+            {
+              "icon": "list",
+              "title": "Tasks back",
+              "text": "Creates and updates tasks as work goes."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Replies on tasks for the team."
+            },
+            {
+              "icon": "search",
+              "title": "Find work",
+              "text": "Searches spaces, lists and docs."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "要件とドキュメント",
+              "text": "タスク・ドキュメント・コメントを読みます。"
+            },
+            {
+              "icon": "list",
+              "title": "タスクに返す",
+              "text": "進みに合わせて作成・更新。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "タスクでチームに返信。"
+            },
+            {
+              "icon": "search",
+              "title": "仕事を探す",
+              "text": "スペース・リスト・ドキュメントを検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "요청과 문서",
+              "text": "작업·문서·댓글을 읽습니다."
+            },
+            {
+              "icon": "list",
+              "title": "작업에 반영",
+              "text": "진행에 맞춰 만들고 업데이트합니다."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "작업에서 팀에게 답합니다."
+            },
+            {
+              "icon": "search",
+              "title": "일 찾기",
+              "text": "스페이스·목록·문서를 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Encargos y documentos",
+              "text": "Lee tareas, documentos y comentarios."
+            },
+            {
+              "icon": "list",
+              "title": "Tareas de vuelta",
+              "text": "Crea y actualiza tareas al avanzar."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Responde al equipo en las tareas."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra trabajo",
+              "text": "Busca en espacios, listas y documentos."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's ClickUp tasks, docs and comments (ClickUp's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who work in ClickUp",
+        "zh-CN": "在 ClickUp 里协作的团队",
+        "ja": "ClickUp で仕事をするチーム",
+        "ko": "ClickUp에서 일하는 팀",
+        "es": "Equipos que trabajan en ClickUp"
+      },
+      "on": false
+    }
+  }
+}

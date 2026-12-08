@@ -19,16 +19,21 @@ import { Popover } from './Popover';
 import { Tooltip } from './Tooltip';
 import menu from './WorkspaceMenu.module.css';
 
+/* the tabs as this page last heard them: what shows them drawn again (the top bar, the sidebar: the page in front's alone,
+   drawn again as another of the project's timelines comes to the front) starts from them, never from none, so the
+   projects are never put in another order for a moment */
+let heard: { tabs: HostTab[]; self: string | null } = { tabs: [], self: null };
+
 /** The app's open projects, live, and which is this page's. */
 export function useHostTabs() {
-  const [tabs, setTabs] = React.useState<HostTab[]>([]);
-  const [self, setSelf] = React.useState<string | null>(null);
+  const [tabs, setTabs] = React.useState<HostTab[]>(() => heard.tabs);
+  const [self, setSelf] = React.useState<string | null>(() => heard.self);
   React.useEffect(() => {
     const host = studioHost?.tabs;
     if (!host) return undefined;
     let alive = true;
-    void host.list().then((r) => { if (alive) { setTabs(r.tabs); setSelf(r.self); } });
-    const stop = host.onChange((next) => setTabs(next));
+    void host.list().then((r) => { heard = { tabs: r.tabs, self: r.self }; if (alive) { setTabs(r.tabs); setSelf(r.self); } });
+    const stop = host.onChange((next) => { heard = { ...heard, tabs: next }; setTabs(next); });
     return () => { alive = false; stop(); };
   }, []);
   return { tabs, self };

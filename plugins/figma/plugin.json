@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "figma",
+  "description": "Designs from Figma: the agent reads your frames, colours and type to make titles, covers and graphics that match.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/figma",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 28,
+      "icon": "plug",
+      "title": {
+        "en": "Figma",
+        "zh-CN": "Figma",
+        "ja": "Figma",
+        "ko": "Figma",
+        "es": "Figma"
+      },
+      "summary": {
+        "en": "Designs from Figma: the agent reads your frames, colours and type to make titles, covers and graphics that match.",
+        "zh-CN": "从 Figma 拿设计：智能体读你的画框、颜色和字体，做出一致的标题、封面和图形。",
+        "ja": "Figma のデザインから：フレーム・色・書体を読み、そろったタイトル・カバー・グラフィックを作ります。",
+        "ko": "Figma 디자인에서: 프레임·색·글꼴을 읽어 같은 느낌의 타이틀·커버·그래픽을 만듭니다.",
+        "es": "Diseños de Figma: el agente lee tus marcos, colores y tipografía para hacer títulos, portadas y gráficos a juego."
+      },
+      "details": {
+        "en": "When to use it: your title cards, covers or brand look are designed in Figma.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the opening titles from the \"Launch\" frame in Figma\". The agent asks you before it changes anything in Figma.",
+        "zh-CN": "什么时候用：标题卡、封面或品牌视觉是在 Figma 里设计的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Figma 里「发布会」那个画框做片头标题」。智能体改动 Figma 里的东西前会先问你。",
+        "ja": "使うとき：タイトルカードやカバー、ブランドの見た目を Figma でデザインしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Figma の「発表会」フレームからオープニングタイトルを作って」。Figma の中を変える前には確認されます。",
+        "ko": "언제: 타이틀 카드, 커버, 브랜드 디자인을 Figma에서 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Figma의 「런칭」 프레임으로 오프닝 타이틀을 만들어 줘\". Figma의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus rótulos, portadas o la imagen de marca están diseñados en Figma.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz los títulos de apertura con el marco «Lanzamiento» de Figma». El agente te pregunta antes de cambiar algo en Figma."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按 Figma 里「发布会」那个画框做片头标题",
+            "does": "读那个画框的排版、字体和颜色，做出一样的动态标题。"
+          },
+          {
+            "say": "字幕用我们 Figma 样式里的颜色和字体",
+            "does": "读文件里的颜色和文字样式，按它改字幕。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make the opening titles from the \"Launch\" frame in Figma",
+            "does": "Reads that frame's layout, type and colours and builds animated titles that match."
+          },
+          {
+            "say": "Use the colours and fonts of our Figma styles for the captions",
+            "does": "Reads the file's colour and text styles and restyles the captions with them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Figma の「発表会」フレームからオープニングタイトルを作って",
+            "does": "そのフレームのレイアウト・書体・色を読み、同じ見た目の動くタイトルを作ります。"
+          },
+          {
+            "say": "字幕は Figma のスタイルの色とフォントで",
+            "does": "ファイルの色とテキストスタイルを読み、字幕をそれに合わせます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Figma의 「런칭」 프레임으로 오프닝 타이틀을 만들어 줘",
+            "does": "그 프레임의 레이아웃·글꼴·색을 읽고 같은 느낌의 움직이는 타이틀을 만듭니다."
+          },
+          {
+            "say": "자막은 Figma 스타일의 색과 글꼴로 해 줘",
+            "does": "파일의 색과 텍스트 스타일을 읽고 자막을 거기에 맞춥니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz los títulos de apertura con el marco «Lanzamiento» de Figma",
+            "does": "Lee la composición, tipografía y colores de ese marco y crea títulos animados a juego."
+          },
+          {
+            "say": "Usa los colores y fuentes de nuestros estilos de Figma en los subtítulos",
+            "does": "Lee los estilos de color y texto del archivo y adapta los subtítulos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "画框变镜头",
+              "text": "把一个画框的排版做成标题或封面。"
+            },
+            {
+              "icon": "palette",
+              "title": "你的样式",
+              "text": "颜色、字体和间距取自你的变量。"
+            },
+            {
+              "icon": "layers",
+              "title": "分层拿来",
+              "text": "文字、形状和图片各自分开。"
+            },
+            {
+              "icon": "search",
+              "title": "找画框",
+              "text": "说画框名字或贴它的链接。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Frames into shots",
+              "text": "Turns a frame's layout into a title or a cover."
+            },
+            {
+              "icon": "palette",
+              "title": "Your styles",
+              "text": "Colours, type and spacing from your variables."
+            },
+            {
+              "icon": "layers",
+              "title": "Pieces apart",
+              "text": "Text, shapes and pictures come in as separate pieces."
+            },
+            {
+              "icon": "search",
+              "title": "Find the frame",
+              "text": "Name a frame or paste its link."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "フレームをカットに",
+              "text": "フレームのレイアウトをタイトルやカバーに。"
+            },
+            {
+              "icon": "palette",
+              "title": "あなたのスタイル",
+              "text": "色・書体・余白を変数から。"
+            },
+            {
+              "icon": "layers",
+              "title": "要素ごとに",
+              "text": "文字・図形・画像を別々に取り込みます。"
+            },
+            {
+              "icon": "search",
+              "title": "フレームを探す",
+              "text": "名前を言うかリンクを貼るだけ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "프레임을 장면으로",
+              "text": "프레임 레이아웃을 타이틀이나 커버로."
+            },
+            {
+              "icon": "palette",
+              "title": "나만의 스타일",
+              "text": "색·글꼴·간격을 변수에서."
+            },
+            {
+              "icon": "layers",
+              "title": "요소별로",
+              "text": "글자·도형·이미지를 따로 가져옵니다."
+            },
+            {
+              "icon": "search",
+              "title": "프레임 찾기",
+              "text": "이름을 말하거나 링크를 붙여 넣으세요."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Marcos a planos",
+              "text": "Convierte la composición de un marco en título o portada."
+            },
+            {
+              "icon": "palette",
+              "title": "Tus estilos",
+              "text": "Colores, tipografía y espacios de tus variables."
+            },
+            {
+              "icon": "layers",
+              "title": "Por piezas",
+              "text": "Texto, formas e imágenes llegan por separado."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra el marco",
+              "text": "Di su nombre o pega su enlace."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Figma designs: frames, styles and variables (Figma's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams whose designs live in Figma",
+        "zh-CN": "设计稿在 Figma 里的团队",
+        "ja": "デザインが Figma にあるチーム",
+        "ko": "디자인이 Figma에 있는 팀",
+        "es": "Equipos que diseñan en Figma"
+      },
+      "on": false
+    }
+  }
+}

@@ -34,8 +34,9 @@
 .header[data-chat-right] .chatHeader { order: 1; padding-inline-end: var(--titlebar-right-x); }
 .header[data-chat-right] .chatHeader[data-edge]::after { left: var(--edge-offset, 0px); right: auto; }
 .editorHeader { flex: 1; gap: 4px; padding-inline-end: 6px; }
-/* With the chat and sidebar closed, separate the first workbench tab from the navigation controls. */
-.header:not([data-sidebar-docked], :has(> .chatHeader)) .editorHeader > [data-workbench-tabs] {
+/* With the sidebar put away and no chat on the left (closed, or on the right), the first workbench tab is the bar's
+   first: a line separates it from the navigation controls, as the one after it does from the next tab */
+.header:not([data-sidebar-docked]):is(:not(:has(> .chatHeader)), [data-chat-right]) .editorHeader > [data-workbench-tabs] {
   border-inline-start: 1px solid var(--frame-line);
 }
 .header[data-editor-hidden] .chatHeader { flex: 1; max-width: none; }

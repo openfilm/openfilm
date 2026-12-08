@@ -1,0 +1,240 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "epidemic-sound",
+  "description": "Music for your film from Epidemic Sound: the agent finds tracks and sound effects that fit, cuts a track to length and adds voiceovers.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/epidemic-sound",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 50,
+      "icon": "plug",
+      "title": {
+        "en": "Epidemic Sound",
+        "zh-CN": "Epidemic Sound",
+        "ja": "Epidemic Sound",
+        "ko": "Epidemic Sound",
+        "es": "Epidemic Sound"
+      },
+      "summary": {
+        "en": "Music for your film from Epidemic Sound: the agent finds tracks and sound effects that fit, cuts a track to length and adds voiceovers.",
+        "zh-CN": "用 Epidemic Sound 给片子配乐：智能体找合适的音乐和音效，把曲子剪到片长，还能配旁白。",
+        "ja": "Epidemic Sound で映像に音楽を：合う曲と効果音を探し、曲を尺に合わせて編集し、ナレーションも付けます。",
+        "ko": "Epidemic Sound로 영상에 음악을: 어울리는 곡과 효과음을 찾고, 곡을 길이에 맞게 자르고, 내레이션도 넣습니다.",
+        "es": "Música para tu película con Epidemic Sound: el agente encuentra temas y efectos que encajan, ajusta un tema a la duración y añade locuciones."
+      },
+      "details": {
+        "en": "When to use it: you score films with Epidemic Sound (searching and previews work on a free account, downloads need a paid plan; in beta).\nHow: Connect and paste your Epidemic Sound MCP key once, then just ask in the chat, for example \"Find calm piano music for this 30-second ending and cut it to length\". The agent asks you before it changes anything in Epidemic Sound.",
+        "zh-CN": "什么时候用：你用 Epidemic Sound 给片子配乐（免费账户能搜索和试听，下载要付费订阅；测试中）。\n怎么用：点「连接」，粘贴一次 Epidemic Sound 的 MCP 密钥，之后在对话里直接说，比如「给这 30 秒的结尾找段舒缓的钢琴曲，剪到合适长度」。智能体改动 Epidemic Sound 里的东西前会先问你。",
+        "ja": "使うとき：Epidemic Sound で映像に音を付けているとき（検索と試聴は無料アカウントでも可、ダウンロードは有料プラン；ベータ）。\n使い方：「接続」で Epidemic Sound の MCP キーを一度貼り付け、あとはチャットで頼むだけ。例：「この 30 秒のラストに落ち着いたピアノ曲を探して、尺に合わせて」。Epidemic Sound の中を変える前には確認されます。",
+        "ko": "언제: Epidemic Sound로 영상 음악을 쓸 때(검색과 미리 듣기는 무료 계정도 가능, 다운로드는 유료 요금제; 베타).\n사용법: 「연결」을 눌러 Epidemic Sound MCP 키를 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"이 30초 엔딩에 잔잔한 피아노 곡을 찾아서 길이에 맞춰 줘\". Epidemic Sound의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: pones música a tus películas con Epidemic Sound (buscar y escuchar funciona con una cuenta gratis; descargar requiere un plan de pago; en beta).\nCómo: conecta y pega tu clave MCP de Epidemic Sound una vez; luego pídelo en el chat, por ejemplo «Busca música de piano tranquila para este final de 30 segundos y ajústala». El agente te pregunta antes de cambiar algo en Epidemic Sound."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这 30 秒的结尾找段舒缓的钢琴曲，剪到合适长度",
+            "does": "在 Epidemic Sound 里找合适的曲子，把你选的剪成 30 秒放进项目。"
+          },
+          {
+            "say": "每个转场加一个嗖的音效",
+            "does": "找嗖声音效，下载下来，在每个剪辑点放一个。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find calm piano music for this 30-second ending and cut it to length",
+            "does": "Searches Epidemic Sound for tracks that fit, cuts the one you pick to 30 seconds and puts it in the project."
+          },
+          {
+            "say": "Add a whoosh at every scene change",
+            "does": "Finds whoosh effects, downloads them and lays one at each cut."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この 30 秒のラストに落ち着いたピアノ曲を探して、尺に合わせて",
+            "does": "合う曲を Epidemic Sound で探し、選んだ曲を 30 秒に編集してプロジェクトに入れます。"
+          },
+          {
+            "say": "シーンが変わるたびにシュッという音を入れて",
+            "does": "効果音を探してダウンロードし、各カットに置きます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 30초 엔딩에 잔잔한 피아노 곡을 찾아서 길이에 맞춰 줘",
+            "does": "Epidemic Sound에서 어울리는 곡을 찾고, 고른 곡을 30초로 편집해 프로젝트에 넣습니다."
+          },
+          {
+            "say": "장면이 바뀔 때마다 휙 소리를 넣어 줘",
+            "does": "효과음을 찾아 내려받고 컷마다 하나씩 놓습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca música de piano tranquila para este final de 30 segundos y ajústala",
+            "does": "Busca temas que encajen en Epidemic Sound, ajusta el que elijas a 30 segundos y lo pone en el proyecto."
+          },
+          {
+            "say": "Pon un whoosh en cada cambio de escena",
+            "does": "Encuentra efectos de whoosh, los descarga y coloca uno en cada corte."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "music",
+              "title": "找对的音乐",
+              "text": "按情绪、风格、速度找，或者找像某首曲子的。"
+            },
+            {
+              "icon": "audio",
+              "title": "音效",
+              "text": "为每个时刻找音效并下载。"
+            },
+            {
+              "icon": "scissors",
+              "title": "剪到片长",
+              "text": "把曲子剪成片子的长度。"
+            },
+            {
+              "icon": "message",
+              "title": "旁白",
+              "text": "用 AI 声音读你的稿子。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "music",
+              "title": "Music that fits",
+              "text": "Searches by mood, genre and tempo, or like a track you name."
+            },
+            {
+              "icon": "audio",
+              "title": "Sound effects",
+              "text": "Finds and downloads effects for each moment."
+            },
+            {
+              "icon": "scissors",
+              "title": "Cut to length",
+              "text": "Edits a track to your film's length."
+            },
+            {
+              "icon": "message",
+              "title": "Voiceovers",
+              "text": "Reads your script in an AI voice."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "music",
+              "title": "合う音楽",
+              "text": "ムード・ジャンル・テンポで、または似た曲で探します。"
+            },
+            {
+              "icon": "audio",
+              "title": "効果音",
+              "text": "場面ごとの効果音を探してダウンロード。"
+            },
+            {
+              "icon": "scissors",
+              "title": "尺に合わせる",
+              "text": "曲を映像の長さに編集します。"
+            },
+            {
+              "icon": "message",
+              "title": "ナレーション",
+              "text": "原稿を AI ボイスで読み上げます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "music",
+              "title": "어울리는 음악",
+              "text": "분위기·장르·템포로, 또는 비슷한 곡으로 찾습니다."
+            },
+            {
+              "icon": "audio",
+              "title": "효과음",
+              "text": "순간마다 효과음을 찾아 내려받습니다."
+            },
+            {
+              "icon": "scissors",
+              "title": "길이에 맞추기",
+              "text": "곡을 영상 길이에 맞게 편집합니다."
+            },
+            {
+              "icon": "message",
+              "title": "내레이션",
+              "text": "원고를 AI 목소리로 읽습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "music",
+              "title": "Música que encaja",
+              "text": "Busca por ánimo, género y tempo, o parecida a un tema."
+            },
+            {
+              "icon": "audio",
+              "title": "Efectos de sonido",
+              "text": "Encuentra y descarga efectos para cada momento."
+            },
+            {
+              "icon": "scissors",
+              "title": "A la duración",
+              "text": "Ajusta un tema a la duración de tu película."
+            },
+            {
+              "icon": "message",
+              "title": "Locuciones",
+              "text": "Lee tu guion con una voz de IA."
+            }
+          ]
+        }
+      },
+      "about": "finds, cuts to length and downloads music and sound effects from the person's Epidemic Sound, and makes voiceovers (Epidemic Sound's own MCP server, beta, with their MCP key)",
+      "category": "sound",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who score their films with Epidemic Sound",
+        "zh-CN": "用 Epidemic Sound 配乐的创作者",
+        "ja": "Epidemic Sound で映像に音楽を付けるクリエイター",
+        "ko": "Epidemic Sound로 영상 음악을 넣는 크리에이터",
+        "es": "Creadores que musicalizan sus películas con Epidemic Sound"
+      },
+      "userConfig": {
+        "key": {
+          "title": {
+            "en": "MCP key",
+            "zh-CN": "MCP 密钥",
+            "ja": "MCP キー",
+            "ko": "MCP 키",
+            "es": "Clave MCP"
+          },
+          "description": {
+            "en": "An MCP Server API key from your Epidemic Sound account (Account › API keys). It lasts a year.",
+            "zh-CN": "在你的 Epidemic Sound 账户里生成的 MCP 服务器密钥（账户 › API 密钥），有效期一年。",
+            "ja": "Epidemic Sound のアカウントで作る MCP サーバー用 API キー（アカウント › API キー）。有効期間は 1 年です。",
+            "ko": "Epidemic Sound 계정에서 만드는 MCP 서버 API 키(계정 › API 키). 1년 동안 유효합니다.",
+            "es": "Una clave de API del servidor MCP de tu cuenta de Epidemic Sound (Cuenta › Claves de API). Dura un año."
+          },
+          "url": "https://www.epidemicsound.com/account/api-keys",
+          "sensitive": true,
+          "required": true
+        }
+      },
+      "on": false,
+      "beta": true
+    }
+  }
+}

@@ -1,5 +1,7 @@
 /* a Community picture on a card (CardPicture.tsx): its look at once, blurred, then the picture faded in over it */
 .look { position: absolute; inset: -16px; background-position: center; background-size: cover; filter: blur(14px) saturate(1.1); transform: scale(1.06); }
-.picture { opacity: 0; transition: opacity .28s ease, transform .45s cubic-bezier(.2, .7, .2, 1) !important; }
+.picture { opacity: 0; transition: transform .45s cubic-bezier(.2, .7, .2, 1) !important; }
 .picture[data-loaded] { opacity: 1; }
+/* faded in only when it came late; one at hand is there at once */
+.picture[data-fade] { transition: opacity .28s ease, transform .45s cubic-bezier(.2, .7, .2, 1) !important; }
 @media (prefers-reduced-motion: reduce) { .picture { transition: none !important; } }

@@ -107,7 +107,7 @@
     "previewBrowser": "这个页面用到了当前浏览器不支持的功能。影片是用 Chromium 绘制和导出的，请在 Chrome 或 Edge 里打开 Studio。",
     "previewDetails": "详情",
     "previewFailed": "影片里有内容此刻画不出来。",
-    "previewPrevious": "当前显示上一可用版本",
+    "previewPrevious": "这次改动没画出来，画面还是改动前的",
     "previewStageMount": "正在绘制第一帧"
   },
   "settings": {

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -206,6 +206,18 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   assert.deepEqual(await socialMine({ fetch: cloud.get }), { signedIn: true, liked: [id], saved: [id] });
   assert.deepEqual(await setLike(id, true, { fetch: cloud.get }), { liked: true, likes: 3 });
   assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 1000 }))[id], { likes: 3, comments: 1 }, 'the kept count says what was just said');
+  /* the Community told the counts now: put in what is kept, nothing asked; one nought, gone as the service lists them */
+  const asked = cloud.calls.length;
+  socialChanged({ [id]: { likes: 4, comments: 2 }, 'example:openfilm/other': { likes: 0, comments: 0 } });
+  assert.deepEqual(await socialCounts({ fetch: cloud.get, now: 1e12 + 2000 }), { [id]: { likes: 4, comments: 2 } });
+  assert.equal(cloud.calls.length, asked);
+  /* any entry's may have changed: read again */
+  socialChanged(null);
+  assert.deepEqual(await socialCounts({ fetch: cloud.get, now: 1e12 + 3000 }), { [id]: { likes: 2, comments: 1 } });
+  assert.equal(cloud.calls.length, asked + 1);
+  /* how many times it was played or seen, told with them, kept with them */
+  socialChanged({ [id]: { likes: 2, comments: 1, views: 9 } });
+  assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 3500 }))[id], { likes: 2, comments: 1, views: 9 });
   assert.deepEqual(await setSave(id, true, { fetch: cloud.get }), { saved: true });
   assert.deepEqual(await entryComments(id, { fetch: cloud.get }), { comments: [comment], count: 1 });
   assert.deepEqual(await addComment({ id, body: 'Lovely.', extra: 1 }, { fetch: cloud.get }), { comment });
@@ -341,15 +353,17 @@ test('what the person shared is read with their key; signed out, there is none',
   assert.deepEqual(await mySubmissions({ fetch: async () => { throw new Error('not asked'); } }), { signedIn: false, submissions: [] });
 });
 
-test('publishing under the person\'s name is the person\'s to say: an agent reads, and neither takes a name nor shares', () => {
-  assert.equal(personsSay(['community', 'profile'], 'PUT'), true);
-  assert.equal(personsSay(['community', 'share'], 'POST'), true);
-  assert.equal(personsSay(['community', 'tutorials'], 'POST'), true);
-  assert.equal(personsSay(['community', 'tutorial-pictures'], 'PUT'), false);
-  assert.equal(personsSay(['community', 'share', 'check'], 'POST'), true);
-  assert.equal(personsSay(['community', 'profile'], 'GET'), false);
-  assert.equal(personsSay(['community', 'submissions'], 'GET'), false);
-  assert.equal(personsSay(['community', 'stats'], 'GET'), false);
+test('the Community is open to agents beside the person: an agent shares, posts, comments, likes, follows and names the account', () => {
+  const comment = '0c6e3b1e-4d5a-4f6b-9a1c-2d3e4f5a6b7c';
+  for (const [parts, method] of /** @type {[string[], string][]} */ ([
+    [['community', 'profile'], 'PUT'], [['community', 'profile', 'avatar'], 'PUT'], [['community', 'share'], 'POST'],
+    [['community', 'share', 'check'], 'POST'], [['community', 'code'], 'POST'], [['community', 'tutorials'], 'POST'],
+    [['community', 'submissions', 'sub-1', 'withdraw'], 'POST'], [['community', 'submissions', 'sub-1'], 'DELETE'],
+    [['community', 'works', 'words'], 'PUT'], [['community', 'comments'], 'POST'], [['community', 'comments', comment], 'DELETE'],
+    [['community', 'comment-pictures'], 'PUT'], [['community', 'comment-likes'], 'PUT'], [['community', 'likes'], 'PUT'],
+    [['community', 'saves'], 'DELETE'], [['community', 'follows', 'someone'], 'PUT'], [['community', 'reports'], 'POST'],
+    [['community', 'sources'], 'PUT'], [['community', 'notifications', 'read'], 'POST'], [['projects', 'p1', 'community', 'share'], 'POST'],
+  ])) assert.equal(personsSay(parts, method), false, `${method} ${parts.join('/')}`);
 });
 
 test('a skill shared from its folder: every file but dotfiles listed, those the service lacks uploaded, then in review; from GitHub, named', async (t) => {
@@ -573,4 +587,21 @@ test('a picture for the account: made square and small, uploaded when the Commun
   assert.deepEqual([sent[0], sent[1], sha(sent), sent.length, profile.avatar.endsWith(asked.sha256)], [0xff, 0xd8, asked.sha256, asked.bytes, true]);
   assert.equal((await removeAvatar({ fetch: cloud.get })).avatar, null);
   await assert.rejects(setAvatar(new Uint8Array([1, 2, 3]), { fetch: cloud.get }), (e) => e.status === 422);
+});
+
+test('views of films and posts are sent on with the entries alone, no key; anything else is not; OPENFILM_NO_STATS sends none', async (t) => {
+  const before = process.env.OPENFILM_API_URL;
+  t.after(() => { if (before === undefined) delete process.env.OPENFILM_API_URL; else process.env.OPENFILM_API_URL = before; });
+  process.env.OPENFILM_API_URL = 'https://service.test';
+  const cloud = service({ 'POST /v1/community/views': new Response(null, { status: 204 }) });
+  await sendViews({ ids: ['example:openfilm/one-prompt', 'tutorial:mika/hello', 'skill:openfilm/replicate', 'not an entry', 7] }, { fetch: cloud.get });
+  assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization, c.body]), [['POST /v1/community/views', null, { ids: ['example:openfilm/one-prompt', 'tutorial:mika/hello'] }]]);
+  await sendViews({ ids: ['skill:openfilm/replicate'] }, { fetch: cloud.get });
+  await sendViews(null, { fetch: cloud.get });
+  assert.equal(cloud.calls.length, 1, 'nothing to count: nothing sent');
+  /* a service from before views: let go, nothing thrown */
+  await sendViews({ ids: ['tutorial:mika/hello'] }, { fetch: service({}).get });
+  process.env.OPENFILM_NO_STATS = '1';
+  try { await sendViews({ ids: ['tutorial:mika/hello'] }, { fetch: cloud.get }); } finally { delete process.env.OPENFILM_NO_STATS; }
+  assert.equal(cloud.calls.length, 1);
 });

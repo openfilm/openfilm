@@ -15,6 +15,7 @@ import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUpdateController } from './update-controller.mjs';
+import { failedUpdate, readInstallResult } from './install-log.mjs';
 import { clearPendingUpdate, installLanguage, installWords, pendingUpdate, readyToInstall, writePendingUpdate } from './update-launch.mjs';
 import { UPDATE_CHANNELS, readUpdateChannel, useUpdateChannel, writeUpdateChannel } from './update-channel.mjs';
 import { createManualUpdateCheck } from './update-menu.mjs';
@@ -47,6 +48,9 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
 
   const logFile = join(dataDir, 'logs', 'updates.log');
   let logged = '';
+  /* Windows: an update the installer could not install, which left this version in place; why is in the same folder's
+     install.log (build/installer.nsh), and this log says install-failed once that update is ready again */
+  const failedVersion = process.platform === 'win32' ? failedUpdate(readInstallResult(dataDir), app.getVersion()) : null;
   /** who else is told of each change (a launch that installs waits on it) */
   const listeners = new Set();
   const controller = createUpdateController({
@@ -55,6 +59,7 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
     nativeUpdater: process.platform === 'darwin' ? nativeUpdater : null,
     version: app.getVersion(),
     channel,
+    failedVersion,
     onChange: (state) => {
       onState(state);
       for (const listener of listeners) listener(state);
@@ -71,6 +76,8 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
     install: async () => {
       await beforeInstall();
       try {
+        /* Windows: the installer's window shows its progress and opens the new version when it is done
+           (build/installer.nsh customFinishPage), or the version still installed when it could not install it */
         autoUpdater.quitAndInstall();
       } catch {
         /* Studio and the agents are already stopped: a plain quit, which installs the update if it can (autoInstallOnAppQuit) */

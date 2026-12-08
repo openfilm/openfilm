@@ -12,7 +12,9 @@ import { showWorkbench } from '../../packages/openfilm/studio/show-workbench.mjs
 
 const output = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
 /* `plugins`: the person's choices of plugins before Studio starts (prefs.json), Screening got for one */
-async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launcher=false}={}) {
+/* `conversations`: the app's chat as the desktop's is, showing conversation c1 of the project, another shown with
+   window.testConversation(id); `timelines`: the project's other timelines, each an empty film */
+async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launcher=false, conversations=false, timelines=[]}={}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-workspaces-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -23,6 +25,10 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
     await mkdir(join(root, '.openfilm'), { recursive: true });
     await mkdir(join(root, 'assets'), { recursive: true });
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: clips.length ? [{ clips }] : [] }));
+    for (const name of timelines) {
+      await mkdir(join(root, 'timelines', name), { recursive: true });
+      await writeFile(join(root, 'timelines', name, 'film.html'), filmHtml({ stage: { w: 1080, h: 1920 }, tracks: [] }));
+    }
     await writeFile(join(root, 'assets', 'sample.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#13b9b2"/></svg>');
     await writeFile(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'note', x: 0, y: 0, w: 350, h: 200, text: 'Keep this canvas' }], edges: [] }));
     await mkdir(process.env.OPENFILM_SAVED, { recursive: true });
@@ -36,7 +42,7 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/library', route => route.fulfill({ json: { items: [], groups: {} } }));
-    if(hasChat)await page.addInitScript((launcher) => {
+    if(hasChat)await page.addInitScript(({ launcher, conversations }) => {
       if (window.top !== window) return;
       const state = { bounds: null, open: true, preferredWidth: 420, side: 'left', libraryDock: 'left', assetsTop: 0, assets: { open: false, bottom: 120 } };
       const listeners = new Set();
@@ -66,10 +72,20 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
           open: async (url) => { window.testOpenedUrls.push(url); return 'web-tab'; },
         };
       }
+      if (conversations) {
+        let current = 'c1', shown = null;
+        const told = new Set();
+        window.openfilmHost.conversations = {
+          get: () => (shown ??= { projectId: location.pathname.split('/')[2], current, sessions: [] }),
+          subscribe: listener => { told.add(listener); return () => told.delete(listener); },
+          list: async () => ({ current, sessions: [] }), open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {},
+        };
+        window.testConversation = id => { current = id; shown = null; for (const listener of [...told]) listener(); };
+      }
       addEventListener('DOMContentLoaded', place); addEventListener('resize', place);
-    }, launcher);
+    }, { launcher, conversations });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
-    await page.locator(launcher ? '[data-workbench-tab="cut"][aria-selected="true"]' : '[data-work-mode="cut"]').waitFor();
+    await page.locator(launcher || conversations ? '[data-workbench-tab="cut"][aria-selected="true"]' : '[data-work-mode="cut"]').waitFor();
     await waitForEditDock(page);
     try { await run(page); assert.deepEqual(errors, []); }
     catch (error) {
@@ -233,7 +249,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     assert.deepEqual(await modes(), ['canvas', 'cut', 'browser']);
     await launcher.locator('[data-mode-option="cut"]').click();
     await history.waitFor();
-  }, { launcher: true });
+  }, { launcher: true, plugins: { browser: true } });
 });
 
 test('dragging the chat edge with its library open keeps the library and active workspace aligned, the chat as wide in every workbench', { timeout: 45_000 }, async () => {
@@ -283,10 +299,96 @@ test('Cut keeps its docked panels with an older custom layout saved', { timeout:
     await page.reload();
     await waitForEditDock(page);
     assert.equal(await editor(page).count(), 0);
-    /* its layouts (as declared, or for vertical films) are offered, never a rearranging: the tree it kept is not used */
-    assert.equal(await page.locator('[data-titlebar] [data-layout-trigger][aria-haspopup="menu"]').count(), 1);
+    /* its layouts (as declared, or for vertical films) and the saved ones are offered, never a rearranging: the tree it
+       kept is not used */
+    assert.equal(await page.locator('[data-titlebar] [data-layout-trigger][aria-haspopup="dialog"]').count(), 1);
+    const layout = await openLayout(page);
+    assert.deepEqual(await layout.locator('[data-layout-preset]').evaluateAll(cards => cards.map(card => card.dataset.layoutPreset)), ['standard', 'portrait-right', 'portrait-left']);
+    assert.equal(await layout.getByRole('button', { name: 'Edit layout', exact: true }).count(), 0);
+    assert.equal(await layout.locator('[data-saved-layouts]').count(), 1);
+    await closeLayout(page);
     assert.equal(await page.locator('[data-workspace-seam]').count(), 0);
   });
+});
+
+/* River, 2026-12-07: "剪辑布局是每个会话每个时间线独立的，而不是全局共享的。然后恢复之前自定义布局的功能，避免每次新建都是默认的" */
+test('each conversation keeps its own Cut layout, and a new one opens in the saved layout marked for new ones', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const shape = async (expected) => {
+      const layout = await openLayout(page);
+      await page.waitForFunction(id => document.querySelector(`[data-layout-menu] [data-layout-preset="${id}"]`)?.getAttribute('aria-pressed') === 'true', expected);
+      await closeLayout(page);
+      return layout;
+    };
+    const pick = async (id) => { const layout = await openLayout(page); await layout.locator(`[data-layout-preset="${id}"]`).click(); await closeLayout(page); await shape(id); };
+    const talk = (id) => page.evaluate(id => window.testConversation(id), id);
+    await shape('standard');
+    await pick('portrait-right');
+    /* a conversation never shown opens as the layout just in front, then keeps its own */
+    await talk('c2');
+    await shape('portrait-right');
+    await pick('standard');
+    await talk('c1');
+    await shape('portrait-right');
+    /* a layout saved is the one new ones open in, the first one marked so */
+    let layout = await openLayout(page);
+    await layout.getByRole('button', { name: 'Save current layout', exact: true }).click();
+    await layout.getByRole('textbox', { name: 'Layout name' }).fill('Vertical');
+    await layout.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.equal(await layout.locator('[data-saved-layout="Vertical"] [data-start-layout]').count(), 1);
+    assert.equal(await layout.getByRole('button', { name: 'Vertical', exact: true }).getAttribute('aria-pressed'), 'true');
+    await closeLayout(page);
+    await talk('c2');
+    await shape('standard');
+    await talk('c3');
+    await shape('portrait-right');
+    /* not marked: a new one opens as the one in front */
+    await talk('c2');
+    layout = await openLayout(page);
+    await layout.getByRole('button', { name: 'Options for Vertical' }).click();
+    await layout.getByRole('button', { name: "Don't use for new ones", exact: true }).click();
+    assert.equal(await layout.locator('[data-start-layout]').count(), 0);
+    await closeLayout(page);
+    await talk('c4');
+    await shape('standard');
+    /* a saved one put on the conversation shown */
+    layout = await openLayout(page);
+    await layout.getByRole('button', { name: 'Vertical', exact: true }).click();
+    await closeLayout(page);
+    await shape('portrait-right');
+    /* kept: the page opened again shows c1 as it was left, and c2 */
+    await page.reload();
+    await page.locator('[data-workbench-tab="cut"][aria-selected="true"]').waitFor();
+    /* the viewer a full-height column beside the timeline, not above it */
+    await page.waitForFunction(() => document.querySelector('[data-workspace-timeline]')?.getBoundingClientRect().height > 0);
+    await shape('portrait-right');
+    await talk('c2');
+    await shape('standard');
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.workspace.contexts.v1')));
+    assert.deepEqual(Object.keys(kept.contexts).map(key => key.split('#')[1]).sort(), ['c1', 'c2', 'c3', 'c4']);
+  }, { conversations: true });
+});
+
+test('each timeline keeps its own Cut layout, one never shown opening as the one in front', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const tabs = page.locator('[data-page-front] [data-timeline-tabs]');
+    const shape = async (expected) => {
+      await openLayout(page);
+      await page.waitForFunction(id => document.querySelector(`[data-layout-menu] [data-layout-preset="${id}"]`)?.getAttribute('aria-pressed') === 'true', expected);
+      await closeLayout(page);
+    };
+    const pick = async (id) => { const layout = await openLayout(page); await layout.locator(`[data-layout-preset="${id}"]`).click(); await closeLayout(page); await shape(id); };
+    const show = async (name) => { await tabs.getByRole('tab', { name, exact: true }).click(); await tabs.getByRole('tab', { name, selected: true }).waitFor(); };
+    await shape('standard');
+    await pick('portrait-left');
+    await show('Vertical');
+    await shape('portrait-left');
+    await pick('standard');
+    await show('Timeline 01');
+    await shape('portrait-left');
+    await show('Vertical');
+    await shape('standard');
+  }, { timelines: ['Vertical'] });
 });
 
 test('Cut playback statistics are configured in Developer and visible only while playing', { timeout: 60_000 }, async () => {

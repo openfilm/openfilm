@@ -113,8 +113,8 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
     { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },
   ] satisfies Line[]).filter(line => matches(line.label));
   const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;
-  const pluginLines: Line[] = pluginActions.filter((a) => matches(titleOf(a), a.plugin, a.command)).map((a) => ({
-    key: `action:${a.id}`, kind: 'actions', icon: <Search size={16} strokeWidth={1.7} />, label: titleOf(a), note: a.command ? `openfilm ${a.command}` : `openfilm ${a.plugin} ${a.name}`,
+  const pluginLines: Line[] = pluginActions.filter((a) => matches(titleOf(a), a.plugin, a.name)).map((a) => ({
+    key: `action:${a.id}`, kind: 'actions', icon: <Search size={16} strokeWidth={1.7} />, label: titleOf(a), note: `openfilm ${a.plugin} ${a.name}`,
     run: () => close(() => {
       void actions.run(projectId, a.id).then((answer) => {
         const said = answer.lines.find((line) => line.trim()) ?? '';
@@ -158,9 +158,9 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
   let index = -1;
   const key = (text: string) => <kbd className="min-w-[20px] rounded-[5px] border border-[var(--frame-line)] px-1.5 text-center text-[11px] leading-[18px] text-[var(--text-muted)]">{text}</kbd>;
   return (
-    <div className="fixed inset-0 z-[10060] flex items-start justify-center bg-black/45 px-4 pt-[14vh]" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-[10060] flex items-start justify-center bg-[var(--dialog-shade)] px-4 pt-[14vh]" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
       <div role="dialog" aria-modal="true" aria-label={t('desktopNavigation.search')} data-search-palette onKeyDown={onKey}
-        className="flex max-h-[min(640px,76vh)] w-full max-w-[680px] flex-col overflow-hidden rounded-[16px] border border-[var(--frame-line)] bg-[var(--bg-raised)] text-[var(--text)] shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]">
+        className="flex max-h-[min(640px,76vh)] w-full max-w-[680px] flex-col overflow-hidden rounded-[16px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] text-[var(--text)] shadow-[var(--dialog-shadow)]">
         <div className="flex items-center gap-3 px-5 pt-4">
           <Search size={17} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
           <input ref={input} type="search" value={query} placeholder={t('searchPalette.placeholder')} aria-label={t('searchPalette.placeholder')}

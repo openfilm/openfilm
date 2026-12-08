@@ -37,6 +37,14 @@ test('a still in a video\'s place lasts the clip\'s length, with no speed or vol
   assert.deepEqual(clip, { id: 'shot', src: 'assets/still.png', at: 4, time: [0, 2], class: 'graded', box: { x: 10, y: 20, w: 640 } });
 });
 
+test('a page in a sped clip\'s place plays at its speed: one with an end as far as it goes, one without as long as the clip', () => {
+  const shot: Clip = { id: 'shot', src: 'a.mp4', time: [1, 5], speed: 2, volume: 0.5 };
+  const timed = replaced(shot, 2000, { path: 'scenes/b.html', kind: 'page', durationMs: 3000 });
+  assert.deepEqual([timed.clip.time, timed.clip.speed, timed.clip.volume, timed.shortMs], [[0, 3], 2, undefined, 500]);
+  const endless = replaced(shot, 2000, { path: 'scenes/c.html', kind: 'page', endless: true });
+  assert.deepEqual([endless.clip.time, endless.clip.speed, endless.shortMs], [[0, 4], 2, 0]);
+});
+
 test('a page in a page\'s place loses the old page\'s tweaks', () => {
   const card: Clip = { id: 'card', src: 'scenes/a.html', time: [0, 3], overrides: [{ at: 'h1', text: 'Hi' }] };
   const { clip } = replaced(card, 3000, { path: 'scenes/b.html', kind: 'page', endless: true });

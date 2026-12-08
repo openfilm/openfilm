@@ -65,6 +65,7 @@
           "billing": "https://platform.xiaomimimo.com/console/recharge",
           "pricing": "https://mimo.mi.com/docs/price"
         },
+        "speechFormat": "mp3",
         "site": "platform.xiaomimimo.com"
       }
     }

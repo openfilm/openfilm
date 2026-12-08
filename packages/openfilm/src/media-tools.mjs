@@ -93,9 +93,10 @@ export function checkSound(c) {
   if (c.reverse != null && typeof c.reverse !== 'boolean') throw new Error(`sound ${c.src}: reverse must be a boolean`);
   if (c.reverse && !finite(c.to)) throw new Error(`sound ${c.src}: reverse needs a source end`);
   if (c.fade != null && !(Array.isArray(c.fade) && c.fade.length === 2 && c.fade.every(finite))) throw new Error(`sound ${c.src}: fade must be two numbers`);
-  if (c.levels != null && !(Array.isArray(c.levels) && c.levels.every((p) => Array.isArray(p) && p.length === 2 && p.every(finite) && p[1] >= 0)
+  if (c.levels != null && !(Array.isArray(c.levels) && c.levels.every((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]) && p[1] >= 0
+    && (p.length === 2 || (p.length === 3 && LEVEL_CURVES.includes(p[2]))))
     && c.levels.every((p, i) => i === 0 || p[0] > c.levels[i - 1][0]))) {
-    throw new Error(`sound ${c.src}: levels must be [seconds into it, level] pairs in order of time, levels 0 or more`);
+    throw new Error(`sound ${c.src}: levels must be [seconds into it, level] pairs in order of time, levels 0 or more, each with the curve to the next as a third when it has one (${LEVEL_CURVES.join(', ')})`);
   }
   if (c.stream != null && !(Number.isInteger(c.stream) && c.stream >= 1)) throw new Error(`sound ${c.src}: stream must be which of the file's sounds, a whole number from 1`);
   return c;
@@ -103,7 +104,7 @@ export function checkSound(c) {
 
 /**
  * The film's sounds that exist on disk, moved so that `from` is film time 0. A sound's fades (`fade: [in, out]`,
- * film seconds) and its volume over its time (`levels: [[seconds into it, level], …]`) go along as its ramps
+ * film seconds) and its volume over its time (`levels: [[seconds into it, level, curve?], …]`) go along as its ramps
  * (`fade`: `in`, `out`, `levels`): `length` its seconds on the film, `skip` how many of them were cut off its start by
  * `from`.
  */
@@ -120,7 +121,7 @@ export function soundSources(root, entry, clips, from) {
     const start = (c.from ?? 0) + (c.reverse ? 0 : skip * speed);
     const to = c.reverse ? c.to - skip * speed : c.to;
     const fades = Array.isArray(c.fade) && c.to != null && (c.fade[0] > 0 || c.fade[1] > 0);
-    const levels = Array.isArray(c.levels) && c.levels.length ? c.levels.map((p) => [p[0], p[1]]) : null;
+    const levels = Array.isArray(c.levels) && c.levels.length ? c.levels.map((p) => (p[2] && p[2] !== 'linear' ? [p[0], p[1], p[2]] : [p[0], p[1]])) : null;
     const fade = fades || levels
       ? { in: fades ? c.fade[0] : 0, out: fades ? c.fade[1] : 0, length: c.to != null ? (c.to - (c.from ?? 0)) / speed : Infinity, skip, ...(levels ? { levels } : {}) }
       : undefined;
@@ -216,15 +217,60 @@ export function fadeFilter(fade) {
 const num = (/** @type {number} */ v) => String(Number(v.toFixed(6)));
 
 /**
- * A volume over time, `[[seconds into the sound, level], …]` in order, as an ffmpeg expression of `u` (its seconds):
- * the first level before the first point, the last after the last, and between two the level's cube root straight
- * from one to the next (film-doc.mjs levelAt), written as a sum of clamped ramps so a hundred points nest nothing.
+ * The curves a stretch between two volume points may take (film-doc.mjs VOLUME_EASES), each a CSS easing's handles:
+ * how far it has gone at a share of its time. Linear is none.
+ */
+const CURVES = { 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
+const LEVEL_CURVES = ['linear', ...Object.keys(CURVES)];
+/** How many straight steps a curved stretch is heard as (within a tenth of a dB of the curve). */
+const CURVE_STEPS = 16;
+/** @type {WeakMap<object, [number, number][]>} */
+const straightened = new WeakMap();
+
+/** A cubic bezier easing's progress at x (0–1), as CSS's cubic-bezier (film-doc.mjs eased). */
+function curved(/** @type {number[]} */ [x1, y1, x2, y2], /** @type {number} */ x) {
+  const at = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < x) lo = mid; else hi = mid; }
+  return at(y1, y2, (lo + hi) / 2);
+}
+
+/**
+ * A volume over time with every curved stretch as CURVE_STEPS straight ones, points on its curve (its level's cube
+ * root going the curve's way from one point's to the next's): what levelsExpression and levelOf hear, both alike.
+ * @param {([number, number] | [number, number, string])[]} levels @returns {[number, number][]}
+ */
+function straightLevels(levels) {
+  if (!levels.some((p) => p[2] && CURVES[/** @type {keyof CURVES} */ (p[2])])) return /** @type {[number, number][]} */ (levels);
+  /* levelOf asks sample by sample: each line's steps worked out once */
+  const known = straightened.get(levels);
+  if (known) return known;
+  /** @type {[number, number][]} */
+  const out = [];
+  straightened.set(levels, out);
+  for (let i = 0; i < levels.length; i++) {
+    const [a, va, ease] = levels[i];
+    out.push([a, va]);
+    const next = levels[i + 1];
+    const handles = ease ? CURVES[/** @type {keyof CURVES} */ (ease)] : null;
+    if (!next || !handles || next[1] === va) continue;
+    const ca = Math.cbrt(va), cb = Math.cbrt(next[1]);
+    for (let k = 1; k < CURVE_STEPS; k++) out.push([a + ((next[0] - a) * k) / CURVE_STEPS, (ca + (cb - ca) * curved(handles, k / CURVE_STEPS)) ** 3]);
+  }
+  return out;
+}
+
+/**
+ * A volume over time, `[[seconds into the sound, level, curve?], …]` in order, as an ffmpeg expression of `u` (its
+ * seconds): the first level before the first point, the last after the last, and between two the level's cube root
+ * straight from one to the next, or its curve's way when the first names one (film-doc.mjs levelAt), heard as
+ * straight steps on it (straightLevels), written as a sum of clamped ramps so a hundred points nest nothing.
  * Empty without points.
- * @param {[number, number][] | undefined} levels @param {string} u
+ * @param {([number, number] | [number, number, string])[] | undefined} levels @param {string} u
  */
 export function levelsExpression(levels, u) {
   if (!levels?.length) return '';
-  const roots = levels.map(([x, v]) => [x, Math.cbrt(v)]);
+  const roots = straightLevels(levels).map(([x, v]) => [x, Math.cbrt(v)]);
   const terms = [];
   for (let i = 1; i < roots.length; i++) {
     const dy = roots[i][1] - roots[i - 1][1];
@@ -238,6 +284,7 @@ export function levelsExpression(levels, u) {
 /** A volume over time's level at `u` seconds into its sound: as levelsExpression says it (film-doc.mjs levelAt). */
 export function levelOf(levels, u) {
   if (!levels?.length) return 1;
+  levels = straightLevels(levels);
   if (!(u > levels[0][0])) return levels[0][1];
   for (let i = 1; i < levels.length; i++) {
     if (u < levels[i][0]) {

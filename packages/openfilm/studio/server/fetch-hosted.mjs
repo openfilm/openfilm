@@ -11,7 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -81,18 +81,20 @@ function freeFolder(/** @type {string} */ root, /** @type {string} */ name) {
   return candidate;
 }
 
+/* what the service listed of a film, kept a few minutes (its addresses are good for an hour): its README's pictures
+   are fetched one by one as its page shows them, each without asking again */
+const LISTED_FOR = 10 * 60 * 1000;
+/** @type {Map<string, { at: number, read: Promise<{ listed: any, files: { path: string, bytes: number, sha256: string, url: string }[] }> }>} */
+const listings = new Map();
+
 /**
- * Fetch a listed film into `library`, as a folder of its own named after its title. Resolves to that folder; a film
- * that cannot be had whole leaves nothing behind.
+ * What the service lists of a film, checked as fetchHostedProject checks it: its files but its render, each with its
+ * size, SHA-256 and the address to fetch it from.
  * @param {{ owner: string, name: string, manifest: string | null }} film
- * @param {{ library: string, onProgress?: (p: { phase: 'lookup' | 'download', percent: number | null, bytes: number, total: number | null }) => void,
- *   signal?: AbortSignal, maxBytes?: number, fetch?: typeof fetch }} options
+ * @param {{ signal?: AbortSignal, fetch?: typeof fetch }} [options]
  */
-export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 1100 * 1024 * 1024, fetch: get = fetch }) {
-  try { requireOutsideInstallation(library); }
-  catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
+async function listHosted(film, { signal, fetch: get = fetch } = {}) {
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
-  onProgress({ phase: 'lookup', percent: null, bytes: 0, total: null });
   let listed;
   try {
     const res = await get(`${service()}/v1/community/films/${film.owner}/${film.name}`, { redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) });
@@ -118,6 +120,58 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
   /* its render is not fetched: the film plays and renders again in the project, and it is up to a gigabyte more to wait for */
   const render = typeof listed.render === 'string' && /^[^/]+\.(mp4|webm|mov|m4v)$/i.test(listed.render) ? listed.render : null;
   if (render) files.splice(files.findIndex((f) => f.path === render) >>> 0, files.some((f) => f.path === render) ? 1 : 0);
+  return { listed, files };
+}
+
+/** listHosted, its answer kept a few minutes (only as the service answers it: a `fetch` of one's own asks each time) */
+function listHostedKept(/** @type {{ owner: string, name: string, manifest: string | null }} */ film, /** @type {{ signal?: AbortSignal, fetch?: typeof fetch }} */ options = {}) {
+  if (options.fetch && options.fetch !== fetch) return listHosted(film, options);
+  const key = `${film.owner}/${film.name}#${film.manifest ?? ''}`;
+  const kept = listings.get(key);
+  if (kept && Date.now() - kept.at < LISTED_FOR) return kept.read;
+  const read = listHosted(film, { ...options, signal: undefined });
+  listings.set(key, { at: Date.now(), read });
+  read.catch(() => { if (listings.get(key)?.read === read) listings.delete(key); });
+  return read;
+}
+
+/**
+ * One listed file fetched to `to`, checked against its size and SHA-256 as it comes; `onBytes`, told of each piece.
+ * @param {typeof fetch} get @param {{ path: string, bytes: number, sha256: string, url: string }} file @param {string} to
+ * @param {AbortSignal | undefined} signal @param {(n: number) => void} onBytes
+ */
+async function fetchListed(get, file, to, signal, onBytes) {
+  const res = await get(file.url, { signal: signal ?? null });
+  if (!res.ok || !res.body) throw new FetchError(`A file of the film could not be fetched (${res.status}).`, 502, 'network');
+  const hash = createHash('sha256');
+  let bytes = 0;
+  await pipeline(Readable.fromWeb(/** @type {import('node:stream/web').ReadableStream<Uint8Array>} */ (res.body)), async function* check(source) {
+    for await (const chunk of source) {
+      bytes += chunk.length;
+      if (bytes > file.bytes) throw new FetchError('A file of the film is not what the Community lists. It was not opened.', 502, 'failed');
+      hash.update(chunk);
+      onBytes(chunk.length);
+      yield chunk;
+    }
+  }, createWriteStream(to));
+  if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw new FetchError('A file of the film is not what the Community lists. It was not opened.', 502, 'failed');
+}
+
+/**
+ * Fetch a listed film into `library`, as a folder of its own named after its title. Resolves to that folder; a film
+ * that cannot be had whole leaves nothing behind. `only`: just the files whose paths it takes (a film's page reads its
+ * README, not the whole project), as checked as all of them.
+ * @param {{ owner: string, name: string, manifest: string | null }} film
+ * @param {{ library: string, onProgress?: (p: { phase: 'lookup' | 'download', percent: number | null, bytes: number, total: number | null }) => void,
+ *   signal?: AbortSignal, maxBytes?: number, fetch?: typeof fetch, only?: (file: { path: string, bytes: number }) => boolean }} options
+ */
+export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 1100 * 1024 * 1024, fetch: get = fetch, only }) {
+  try { requireOutsideInstallation(library); }
+  catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
+  const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
+  onProgress({ phase: 'lookup', percent: null, bytes: 0, total: null });
+  const { listed, files: all } = await listHosted(film, { signal, fetch: get });
+  const files = only ? all.filter((f) => only(f)) : all;
   const total = files.reduce((n, f) => n + f.bytes, 0);
   if (total > maxBytes) throw new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
 
@@ -126,29 +180,18 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
   const pending = [...files];
   try {
     await mkdir(folder, { recursive: true });
-    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
+    /* three at a time; a few small ones (`only`: a page waits for them) all at once */
+    await Promise.all(Array.from({ length: Math.min(only ? 8 : 3, pending.length) }, async () => {
       for (let file = pending.shift(); file; file = pending.shift()) {
         stopped();
         /* a film shared before Studio's folder in a project was `.openfilm` keeps what it holds there in `.film`: put where Studio reads it now */
         const to = join(folder, ...file.path.replace(/^\.film\//, `${PROJECT_DIR}/`).split('/'));
         if (!to.startsWith(folder + sep)) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
         await mkdir(dirname(to), { recursive: true });
-        const res = await get(file.url, { signal: signal ?? null });
-        if (!res.ok || !res.body) throw new FetchError(`A file of the film could not be fetched (${res.status}).`, 502, 'network');
-        const hash = createHash('sha256');
-        let bytes = 0;
-        const expected = file;
-        await pipeline(Readable.fromWeb(/** @type {import('node:stream/web').ReadableStream<Uint8Array>} */ (res.body)), async function* check(source) {
-          for await (const chunk of source) {
-            bytes += chunk.length;
-            if (bytes > expected.bytes) throw new FetchError('A file of the film is not what the Community lists. It was not opened.', 502, 'failed');
-            hash.update(chunk);
-            got += chunk.length;
-            onProgress({ phase: 'download', percent: Math.min(100, Math.round((got / total) * 100)), bytes: got, total });
-            yield chunk;
-          }
-        }, createWriteStream(to));
-        if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw new FetchError('A file of the film is not what the Community lists. It was not opened.', 502, 'failed');
+        await fetchListed(get, file, to, signal, (n) => {
+          got += n;
+          onProgress({ phase: 'download', percent: Math.min(100, Math.round((got / total) * 100)), bytes: got, total });
+        });
       }
     }));
     return folder;
@@ -157,5 +200,34 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
     if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled');
     if (e instanceof FetchError) throw e;
     throw new FetchError('The film could not be fetched. Check your connection and try again.', 502, 'network');
+  }
+}
+
+/**
+ * One file of a listed film (by its path in the film) fetched into `folder` at that path, checked as fetchHostedProject
+ * checks each: a picture its README shows, fetched as its page shows it rather than with the whole project. Resolves
+ * to where it is; one the film does not list, or bigger than `maxBytes`, is refused (404, 413).
+ * @param {{ owner: string, name: string, manifest: string | null }} film @param {string} path @param {string} folder
+ * @param {{ signal?: AbortSignal, fetch?: typeof fetch, maxBytes?: number }} [options]
+ */
+export async function fetchHostedFile(film, path, folder, { signal, fetch: get = fetch, maxBytes = 64 * 1024 * 1024 } = {}) {
+  const { files } = await listHostedKept(film, { signal, fetch: get });
+  const file = files.find((f) => f.path === path);
+  if (!file) throw new FetchError('The film has no such file.', 404, 'access');
+  if (file.bytes > maxBytes) throw new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB.`, 413, 'too-big');
+  const to = join(folder, ...file.path.replace(/^\.film\//, `${PROJECT_DIR}/`).split('/'));
+  if (!to.startsWith(folder + sep)) throw new FetchError('The film has no such file.', 404, 'access');
+  await mkdir(dirname(to), { recursive: true });
+  /* written beside it and put in place whole, so a half-fetched file is never read */
+  const part = `${to}.part-${process.pid}-${Math.random().toString(36).slice(2)}`;
+  try {
+    await fetchListed(get, file, part, signal, () => {});
+    await rename(part, to);
+    return to;
+  } catch (e) {
+    await rm(part, { force: true }).catch(() => {});
+    if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled');
+    if (e instanceof FetchError) throw e;
+    throw new FetchError('The file could not be fetched. Check your connection and try again.', 502, 'network');
   }
 }

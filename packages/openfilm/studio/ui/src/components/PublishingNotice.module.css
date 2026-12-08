@@ -1,0 +1,26 @@
+/* a share on its way, in the sidebar above the account: as the update's card (UpdateNotice) is */
+.card { display: grid; gap: 9px; margin: 0 10px 10px; padding: 10px 10px 11px 11px; border: 1px solid var(--frame-line); border-radius: 10px; background: color-mix(in srgb, var(--text) 3%, transparent); color: var(--text); }
+.card[data-publishing-card='failed'] { border-color: color-mix(in srgb, var(--err) 40%, var(--frame-line)); }
+.row { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.head { display: flex; flex: 1; align-items: flex-start; gap: 9px; min-width: 0; margin: -3px; padding: 3px; border-radius: 7px; text-align: left; color: inherit; }
+button.head:hover { background: var(--bg-hover); }
+.mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.mark[data-failed] { background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--err); }
+.text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.text strong { overflow: hidden; font-size: 12.5px; font-weight: 600; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.text small { overflow: hidden; color: var(--text-muted); font-size: 11.5px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.close { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 5px; color: var(--text-faint); }
+.close:hover { background: var(--bg-hover); color: var(--text); }
+.again { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border-radius: 7px; background: var(--text); color: var(--bg-panel); font-size: 12px; font-weight: 600; }
+.again:hover { opacity: .9; }
+.again:disabled { opacity: .5; }
+.card button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+/* cancelling one on its way, asked once more */
+.ask { display: grid; gap: 6px; }
+.ask small { color: var(--text); font-size: 11.5px; line-height: 16px; }
+.ask span { display: flex; gap: 6px; }
+.stop, .keep { display: inline-flex; flex: 1; align-items: center; justify-content: center; height: 26px; border-radius: 7px; font-size: 12px; font-weight: 600; }
+.stop { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
+.stop:hover { background: color-mix(in srgb, var(--err) 24%, transparent); }
+.keep { color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--frame-line); }
+.keep:hover { color: var(--text); }

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "linear",
+  "description": "Issues and projects in Linear: the agent reads what shipped to make release videos, and tracks video work as issues.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/linear",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 34,
+      "icon": "plug",
+      "title": {
+        "en": "Linear",
+        "zh-CN": "Linear",
+        "ja": "Linear",
+        "ko": "Linear",
+        "es": "Linear"
+      },
+      "summary": {
+        "en": "Issues and projects in Linear: the agent reads what shipped to make release videos, and tracks video work as issues.",
+        "zh-CN": "用 Linear 里的任务和项目：智能体读上线了什么来做发布视频，也把视频的活记成任务。",
+        "ja": "Linear の課題とプロジェクト：出したものを読んでリリース映像を作り、映像の作業を課題で管理します。",
+        "ko": "Linear의 이슈와 프로젝트: 출시한 내용을 읽어 릴리스 영상을 만들고, 영상 작업을 이슈로 관리합니다.",
+        "es": "Incidencias y proyectos en Linear: el agente lee lo que salió para hacer vídeos de lanzamiento y lleva el trabajo de vídeo como incidencias."
+      },
+      "details": {
+        "en": "When to use it: your team ships product from Linear and needs launch or changelog videos.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a one-minute changelog video from what we shipped this cycle in Linear\". The agent asks you before it changes anything in Linear.",
+        "zh-CN": "什么时候用：团队用 Linear 做产品，需要发布视频或更新日志视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Linear 里这个周期上线的内容做一条 1 分钟更新视频」。智能体改动 Linear 里的东西前会先问你。",
+        "ja": "使うとき：チームが Linear で製品を出していて、リリースや更新履歴の映像が要るとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Linear の今のサイクルで出したものから 1 分の更新映像を作って」。Linear の中を変える前には確認されます。",
+        "ko": "언제: 팀이 Linear로 제품을 내고 출시나 변경 내역 영상이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Linear에서 이번 사이클에 출시한 내용으로 1분짜리 변경 내역 영상을 만들어 줘\". Linear의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo lanza producto desde Linear y necesita vídeos de lanzamiento o de novedades.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de novedades de un minuto con lo que lanzamos este ciclo en Linear». El agente te pregunta antes de cambiar algo en Linear."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按 Linear 里这个周期上线的内容做一条 1 分钟更新视频",
+            "does": "读这个周期完成的任务，把主要的做成带字幕的镜头。"
+          },
+          {
+            "say": "这部片子要改的地方，每处在 Linear 里开一个任务",
+            "does": "每处建一个任务，写清哪里有问题、在片子的哪一段。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a one-minute changelog video from what we shipped this cycle in Linear",
+            "does": "Reads the cycle's done issues and turns the main ones into shots with captions."
+          },
+          {
+            "say": "Open a Linear issue for each fix this film needs",
+            "does": "Creates issues saying what is wrong and where in the film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Linear の今のサイクルで出したものから 1 分の更新映像を作って",
+            "does": "サイクルで完了した課題を読み、主なものを字幕付きのカットにします。"
+          },
+          {
+            "say": "この映像の直しを 1 つずつ Linear の課題にして",
+            "does": "どこがどう違うか、映像のどの位置かを書いた課題を作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Linear에서 이번 사이클에 출시한 내용으로 1분짜리 변경 내역 영상을 만들어 줘",
+            "does": "사이클에서 끝난 이슈를 읽고 주요한 것을 자막 붙은 샷으로 만듭니다."
+          },
+          {
+            "say": "이 영상에서 고칠 곳마다 Linear 이슈를 열어 줘",
+            "does": "무엇이 문제인지, 영상의 어디인지 적은 이슈를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un vídeo de novedades de un minuto con lo que lanzamos este ciclo en Linear",
+            "does": "Lee las incidencias cerradas del ciclo y convierte las principales en planos con subtítulos."
+          },
+          {
+            "say": "Abre una incidencia en Linear por cada arreglo que necesita esta película",
+            "does": "Crea incidencias con qué falla y en qué parte de la película."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "sparkles",
+              "title": "上线了什么",
+              "text": "读项目、周期和完成的任务。"
+            },
+            {
+              "icon": "video",
+              "title": "发布视频",
+              "text": "把更新做成发布和更新日志视频。"
+            },
+            {
+              "icon": "list",
+              "title": "任务写回去",
+              "text": "为视频的活建任务、更新任务。"
+            },
+            {
+              "icon": "search",
+              "title": "找工作",
+              "text": "搜任务、项目和文档。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "What shipped",
+              "text": "Reads projects, cycles and done issues."
+            },
+            {
+              "icon": "video",
+              "title": "Release videos",
+              "text": "Turns changes into launch and changelog videos."
+            },
+            {
+              "icon": "list",
+              "title": "Issues back",
+              "text": "Creates and updates issues for video work."
+            },
+            {
+              "icon": "search",
+              "title": "Find work",
+              "text": "Searches issues, projects and docs."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "sparkles",
+              "title": "出したもの",
+              "text": "プロジェクト・サイクル・完了した課題を読みます。"
+            },
+            {
+              "icon": "video",
+              "title": "リリース映像",
+              "text": "変更をローンチや更新履歴の映像に。"
+            },
+            {
+              "icon": "list",
+              "title": "課題に返す",
+              "text": "映像の作業を課題で作成・更新。"
+            },
+            {
+              "icon": "search",
+              "title": "仕事を探す",
+              "text": "課題・プロジェクト・ドキュメントを検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "sparkles",
+              "title": "출시한 것",
+              "text": "프로젝트·사이클·완료 이슈를 읽습니다."
+            },
+            {
+              "icon": "video",
+              "title": "릴리스 영상",
+              "text": "변경을 출시·변경 내역 영상으로."
+            },
+            {
+              "icon": "list",
+              "title": "이슈로",
+              "text": "영상 작업을 이슈로 만들고 업데이트합니다."
+            },
+            {
+              "icon": "search",
+              "title": "일 찾기",
+              "text": "이슈·프로젝트·문서를 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "sparkles",
+              "title": "Lo que salió",
+              "text": "Lee proyectos, ciclos e incidencias cerradas."
+            },
+            {
+              "icon": "video",
+              "title": "Vídeos de lanzamiento",
+              "text": "Convierte cambios en vídeos de lanzamiento y novedades."
+            },
+            {
+              "icon": "list",
+              "title": "Incidencias",
+              "text": "Crea y actualiza incidencias del trabajo de vídeo."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra trabajo",
+              "text": "Busca incidencias, proyectos y documentos."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's Linear issues, projects and cycles (Linear's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Product teams who ship from Linear",
+        "zh-CN": "用 Linear 做产品的团队",
+        "ja": "Linear で製品を出すチーム",
+        "ko": "Linear로 제품을 내는 팀",
+        "es": "Equipos de producto que trabajan en Linear"
+      },
+      "on": false
+    }
+  }
+}

@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sharedHome } from 'openfilm/kernel/locations';
 import { encoders } from 'openfilm/kernel/encoders';
+import { guessedColors } from 'openfilm/kernel/seekable';
 import { hash } from './shared.mjs';
 
 /** Changing how tables are learned makes new ones (2: 33 colors a side, not 17). */
@@ -40,14 +41,20 @@ const PER_PIXEL = new Set(['brightness', 'contrast', 'saturate', 'grayscale', 's
 
 /**
  * The kind of picture a file holds, as its colors go, from ffprobe's first video stream (codec_name, pix_fmt,
- * color_space, color_primaries, color_transfer, color_range) or, for a still, its format: what a table is learned
- * for. Null for one whose patches cannot be written as it is (another codec, 4:2:2, alpha, H.264 of 10 bits). AV1
- * (screen recorders', OBS's among them) and VP9 are learned in their own codec: the browser may decode each its own
- * way, and the patches must go the way the footage goes.
- * @param {Record<string, any> | null} stream @param {'video' | 'image'} [source]
+ * color_space, color_primaries, color_transfer, color_range, and its size) or, for a still, its format: what a table is
+ * learned for. Null for one whose patches cannot be written as it is (another codec, 4:2:2, alpha, H.264 of 10 bits).
+ * AV1 (screen recorders', OBS's among them) and VP9 are learned in their own codec: the browser may decode each its
+ * own way, and the patches must go the way the footage goes.
+ *
+ * A video that says none of its colors is shown in those its decoder guesses by its codec and size, which the patches
+ * (1536×1504) would not be: on a Mac its kind says them, all three (guessedColors, and BT.709's transfer, which a
+ * transfer left unsaid is read as), and its patches are shown as the footage is. Leaving them unsaid, an 854×480 H.264
+ * was learned in BT.601's colors where the Mac's decoder shows it in BT.709's, and an HEVC below 720 high in BT.709's
+ * for its BT.601's (the decoder takes an HEVC's colors from its height, and a matrix said alone it does not follow).
+ * @param {Record<string, any> | null} stream @param {'video' | 'image'} [source] @param {string} [platform]
  * @returns {Kind | null}
  */
-export function lookKind(stream, source = 'video') {
+export function lookKind(stream, source = 'video', platform = process.platform) {
   const said = (/** @type {unknown} */ v) => (typeof v === 'string' && v && v !== 'unknown' ? v : null);
   if (source === 'image') {
     /* a still's colors as its file says them: a PNG of 16 bits, and one that says it is HDR (its cICP: a frame taken
@@ -59,10 +66,14 @@ export function lookKind(stream, source = 'video') {
   const codec = String(stream.codec_name);
   const depth = /^yuvj?420p$/.test(stream.pix_fmt) ? 8 : stream.pix_fmt === 'yuv420p10le' ? 10 : 0;
   if (!depth || !['hevc', 'h264', 'av1', 'vp9'].includes(codec) || (codec === 'h264' && depth !== 8)) return null;
+  const range = stream.color_range === 'pc' || stream.pix_fmt === 'yuvj420p' ? 'pc' : 'tv';
+  if (platform === 'darwin' && !said(stream.color_space) && !said(stream.color_primaries) && !said(stream.color_transfer)) {
+    const { primaries, matrix } = guessedColors(stream, platform);
+    return { source: 'video', codec, depth, matrix, primaries, transfer: 'bt709', range };
+  }
   const matrix = said(stream.color_space) ?? (stream.height < 720 ? 'smpte170m' : 'bt709');
   if (!(matrix in MATRICES)) return null;
-  return { source: 'video', codec, depth, matrix, primaries: said(stream.color_primaries), transfer: said(stream.color_transfer),
-    range: stream.color_range === 'pc' || stream.pix_fmt === 'yuvj420p' ? 'pc' : 'tv' };
+  return { source: 'video', codec, depth, matrix, primaries: said(stream.color_primaries), transfer: said(stream.color_transfer), range };
 }
 
 /**

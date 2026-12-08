@@ -5,7 +5,7 @@
  * (https://elevenlabs.io/docs/api-reference), key in `xi-api-key`. Audio comes as constant 128 kbps MP3, so its length
  * is known from its size; a changed voice as PCM, so it is as long as what it was made from, to the sample.
  */
-import { billedBy, call, clamp, fitPcm, landing, modelOf, mp3Seconds, needed, notes, number, pcmBytes, round, sampleVoice, service, serviceUrl, speechPieces, speechUpload, STS_SPEECH_RATE, text, wav, wavPcm, wordsFromCharacters } from 'openfilm/service';
+import { billedBy, call, clamp, fitPcm, isSampleVoice, landing, modelOf, mp3Seconds, needed, notes, number, pcmBytes, round, sampleVoice, service, serviceUrl, speechPieces, speechUpload, STS_SPEECH_RATE, text, wav, wavPcm, wordsFromCharacters } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
@@ -226,7 +226,9 @@ export function withSilence(mp3) {
 
 /**
  * The account's voices (its own and the premade ones), searched by the prompt, then by language and gender. Each as
- * `openfilm get voice` gives it: { voiceId, name, language, gender, description }.
+ * `openfilm media get voice` gives it: { voiceId, name, language, gender, description }. The recordings' clones
+ * (`isSampleVoice`) are left out: they are spoken by sending the recording again, and on an account that speaks for
+ * many people they are other people's voices.
  * @param {Record<string, unknown>} args @param {(path: string) => Promise<Response>} send
  */
 async function voices(args, send) {
@@ -237,7 +239,7 @@ async function voices(args, send) {
   const page = async (/** @type {string} */ search) => {
     const query = new URLSearchParams({ page_size: '100', ...(search ? { search } : {}) });
     const body = await (await send(`/v2/voices?${query}`)).json();
-    return /** @type {any[]} */ (Array.isArray(body?.voices) ? body.voices : []);
+    return /** @type {any[]} */ (Array.isArray(body?.voices) ? body.voices : []).filter((v) => !isSampleVoice(text(v?.name)));
   };
   const said = [];
   let found = await page(prompt);

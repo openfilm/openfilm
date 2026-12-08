@@ -33,7 +33,9 @@ async function connection(key, baseUrl, { fresh = false, fetch: fetchImpl = fetc
     } catch {
       result = { status: 0, catalog: null, error: 'OpenFilm could not be reached. Try connecting again.' };
     }
-    cached = { key, baseUrl, result, until: Date.now() + (result.status === 200 ? 5 * 60_000 : 30_000) };
+    /* not reached (status 0) asked again sooner than an answer that was an error: a first connection just after the
+       app starts can take longer than its 5 s, and the desktop agent reads as offline until it is asked again */
+    cached = { key, baseUrl, result, until: Date.now() + (result.status === 200 ? 5 * 60_000 : result.status === 0 ? 10_000 : 30_000) };
     return result;
   })().finally(() => { if (checking?.promise === promise) checking = null; });
   checking = { key, baseUrl, promise };

@@ -49,51 +49,79 @@ import { cssRules } from '../lib/captions.mjs';
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
  *   from: number, to?: number, speed: number, reverse?: boolean, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean,
- *   facts: SourceFacts | null, draftLook?: DraftClipLook, animationTiming?: { durations: number[], delays: number[] },
- *   fit?: string, position?: string }} NlePicture
+ *   facts: SourceFacts | null, draftLook?: DraftClipLook, draftMotion?: DraftMotion, animationTiming?: { durations: number[], delays: number[] },
+ *   fit?: string, position?: string, nested?: NestedTimeline }} NlePicture
  *   A picture clip: its film seconds [at, end), its source from `from` at `speed`; `facts` its file's (w × h as the
  *   browser shows it), null for a page; `fit` and `position` its `object-fit` and `object-position` as the browser
- *   computes them (contain, centered, when not said)
+ *   computes them (contain, centered, when not said); `draftMotion` its place, size, turn and opacity as a draft's
+ *   editor has them (draft-pictures.mjs), taken where it would otherwise be drawn; `nested`: a page that is another of
+ *   the project's timelines, which the editor holds as a sequence of its own (see planNleTimeline)
+ * @typedef {{ key: string, w: number, h: number, sound: boolean, heard?: boolean, volume?: number }} NestedTimeline
+ *   Another timeline of the same export played as a clip: its plan's `key`, its stage, whether it has sound of its own
+ *   (a clip of it then plays that sound too), and whether the clip is heard and how loud
+ * @typedef {{ names: Set<string>, sources: Map<string, NleFile>, measured: Set<string>, seq: { file: number, clip: number } }} NleShared
+ *   What the plans of one export's timelines share (nleShared): the media folder's names, its sources (one file however
+ *   many timelines use it) and the ids of files and clips, unique in the export
+ * @typedef {{ place: import('./draft-texts.mjs').TextPlace, keys: import('./draft-texts.mjs').TextKeys[], layer?: DraftLayer }} DraftMotion
+ *   A clip's settings in a draft's editor, and keyframes for what changes, frames from its first; `layer`: the clip is
+ *   a picture drawn for it (draft-pictures.mjs), not its file
+ * @typedef {{ rect: { x: number, y: number, w: number, h: number }, w: number, h: number, motion: import('./draft-pictures.mjs').PictureMotion, look?: string }} DraftLayer
+ *   The part `rect` of a footage clip's file (in the browser's px of it) as the browser draws it (its vision effects,
+ *   its grade), still, `w` × `h`, drawn as the film plays it; `motion` how the file lands on the film's picture; `look`
+ *   what draws it besides its file and that part (draft-pictures.mjs): clips of one file alike in it can share a layer
+ *   (sharedLayers)
+ * @typedef {{ from: number, to: number, w: number, h: number, file?: NleFile, audio?: { path: string, from: number, to: number, speed: number }, channels?: number }} SharedLayer
+ *   A layer several footage clips play (sharedLayers): its file's frames [from, to) on the draft's rate, drawn at its
+ *   own speed, `w` × `h`; `file` once planned, with the sound recorded with any of them (`audio`, `channels`)
  * @typedef {'voice' | 'music' | 'sfx' | 'footage'} SoundRole
  *   A sound's stem (see soundStem)
  * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, volume: number,
  *   enabled: boolean, reverse?: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
- *   levels?: [number, number][], extracted?: string }} NleSound
+ *   levels?: [number, number, string?][], extracted?: string, within?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
  *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
- *   `[seconds into it on the film, level]` (film-doc clipLevels); `extracted`: a file made for the
+ *   `[seconds into it on the film, level, curve to the next?]` (film-doc clipLevels); `extracted`: a file made for the
  *   export (another than the first of a file's sounds, taken out of it), by the name its media file gets (`rec - sound
- *   2`), copied into the media folder even when the others are linked
+ *   2`), copied into the media folder even when the others are linked; `within`: a sound of another timeline the
+ *   picture `within` plays, left out where that picture is a clip of its sequence (whose sound it is then)
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
  * @typedef {{ title: string, fps: number, audio: 'clips' | 'stems', media: 'copy' | 'link', mediaDir: string,
  *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, footage?: 'auto' | 'source' | 'render',
- *   originals?: boolean }} NlePlanOptions
- *   `originals`: footage drawn with its look also comes as itself, on a track switched off under it (with complete sources kept)
+ *   originals?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
+ *   `originals`: footage drawn with its look also comes as itself, on a track switched off under it (with complete sources kept);
+ *   `shared`: what this plan shares with the other timelines of its export; `key`: the timeline's own, which a clip of
+ *   it in another one names; `nestedSound`: where the sound of a clip of another timeline's sequence is heard: as an
+ *   audio clip of that sequence (`sequence`, the default), or as its own sounds pulled out onto this timeline (`out`,
+ *   as when it is drawn: DaVinci Resolve takes an XML's nested sequence apart and drops its audio clips)
  * @typedef {'png' | 'prores4444'} NleAlpha How a picture with alpha is written, in a MOV (default ProRes 4444)
  * @typedef {{ timebase: number, ntsc: boolean, fps: number }} NleRate
  * @typedef {{ value: string, rate: NleRate }} NleTimecode
- * @typedef {{ kind: 'render', clip: string, frames: number, fullSource?: boolean, audio?: { path: string, from: number, to: number, speed: number, reverse?: boolean } }
+ * @typedef {{ kind: 'render', clip: string, frames: number, fullSource?: boolean, audio?: { path: string, from: number, to: number, speed: number, reverse?: boolean },
+ *     layer?: { rect: { x: number, y: number, w: number, h: number }, w: number, h: number, nw: number, nh: number }, time?: [number, number] }
  *   | { kind: 'copy', from: string }
  *   | { kind: 'link', from: string }
  *   | { kind: 'raster', from: string, src: string, w: number, h: number }
  *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number, reverse?: boolean } }
  *   | { kind: 'stem', role: SoundRole }} NleMediaJob
- *   How a file is made: a clip rendered, a source cloned or pointed at, a still drawn to PNG, a source converted
- *   (`segment`: only those source seconds, at that speed, `seconds` long), a mixed stem
+ *   How a file is made: a clip rendered (`time`: a layer several clips play, its file's seconds [from, to) at their own
+ *   speed), a source cloned or pointed at, a still drawn to PNG, a source converted (`segment`: only those source
+ *   seconds, at that speed, `seconds` long), a mixed stem
  * @typedef {{ id: string, name: string, path: string, job: NleMediaJob, durationFrames: number,
  *   video?: { w: number, h: number, alpha: boolean, still: boolean, fps?: number }, audio?: { channels: number, sampleRate: number }, timecode?: NleTimecode,
  *   nativeRate?: NleRate }} NleFile
  * @typedef {{ id: string, name: string, fileId: string, start: number, end: number, in: number, out: number, enabled: boolean,
- *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, gain?: number, speed?: number,
+ *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, draftMotion?: DraftMotion, gain?: number, speed?: number,
  *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
- *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number} }} NleClip
+ *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number}, sequence?: string }} NleClip
  *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
  *   volume over its time), frames from the clip's first; `fadeFrames` its fades in and out, frames; `volumeKeys` its
- *   volume over its time alone (its gain times its level, no fades), keyframes as `levels` are
+ *   volume over its time alone (its gain times its level, no fades), keyframes as `levels` are; `sequence`: the clip
+ *   plays another timeline of the export (its plan's `key`), [in, out) its frames, and has no file (`fileId` '')
  * @typedef {{ name: string, enabled: boolean, clips: NleClip[], sourceTrack?: number, role?: SoundRole }} NleTrack
  *   a role's track (or a stem's) names its `role`; FCPXML maps it to its own roles and the .otio keeps it in metadata
  * @typedef {{ name: string, rate: NleRate, width: number, height: number, durationFrames: number, video: NleTrack[],
- *   audio: NleTrack[], files: NleFile[] }} NleTimeline
+ *   audio: NleTrack[], files: NleFile[], key?: string }} NleTimeline
+ *   `files`: those its clips use (a file several timelines use is one object in each one's list)
  */
 
 /** The frame rates editors take. 23.976, 29.97 and 59.94 are xmeml's `ntsc` kind. */
@@ -303,7 +331,7 @@ const safeStem = (/** @type {string} */ name) => name.replace(/[\\/:*?"<>|\u0000
 const stemOf = (/** @type {string} */ src) => (src.split(/[\\/]/).pop() ?? src).replace(/\.[^.]+$/, '');
 
 /** Stable source-row identity, independent of file names and export formats.
- * @param {readonly NleSound[]} sounds
+ * @param {readonly { id: string, track?: number }[]} sounds
  */
 function sourceAudioGroups(sounds) {
   const tracks = new Set();
@@ -316,8 +344,72 @@ function sourceAudioGroups(sounds) {
 }
 
 /**
+ * Footage drawn as layers of their own (DraftLayer) that can be one: clips of one file drawn alike (the same part of
+ * it, the same `look`) playing parts of it that meet, as a take used again and again at other speeds. Their layer is
+ * the part of the file they play in all, drawn at its own speed, as large as the largest of theirs; each clip plays it
+ * from its own point at its own speed, as an editor plays a file (it times their keyframes on the file's clock:
+ * jianying.mjs keyTime). Only where that is no more frames than their own layers would be: a clip sped past the others
+ * keeps its own. → the layer of each clip that shares one (SharedLayer, one object to all of them).
+ * @param {{ p: NlePicture, layer: DraftLayer }[]} items @param {NleRate} rate @returns {Map<string, SharedLayer>}
+ */
+export function sharedLayers(items, rate) {
+  /** @type {Map<string, { p: NlePicture, layer: DraftLayer, from: number, to: number, frames: number }[]>} */
+  const alike = new Map();
+  for (const { p, layer } of items) {
+    if (layer.look === undefined || p.kind !== 'video' || p.reverse) continue;
+    const span = frameSpan(p.at, p.end, rate);
+    const frames = span.end - span.start;
+    const from = toFrame(p.from, rate);
+    const to = Math.min(p.facts?.duration ? toFrame(p.facts.duration, rate) : Infinity, from + Math.round(frames * p.speed));
+    if (frames <= 0 || to <= from) continue;
+    const r = layer.rect;
+    const key = JSON.stringify([p.path, [r.x, r.y, r.w, r.h].map((v) => Math.round(v * 64) / 64), layer.look]);
+    alike.set(key, [...(alike.get(key) ?? []), { p, layer, from, to, frames }]);
+  }
+  /** @type {Map<string, SharedLayer>} */
+  const shared = new Map();
+  for (const list of alike.values()) {
+    list.sort((a, b) => a.from - b.from);
+    for (let i = 0; i < list.length;) {
+      /* the clips whose parts meet: each starts before (or where) those before it end */
+      let j = i + 1, to = list[i].to;
+      while (j < list.length && list[j].from <= to) to = Math.max(to, list[j++].to);
+      const run = list.slice(i, j);
+      i = j;
+      if (run.length < 2 || to - run[0].from > run.reduce((n, x) => n + x.frames, 0)) continue;
+      const largest = run.reduce((a, b) => (b.layer.w * b.layer.h > a.layer.w * a.layer.h ? b : a)).layer;
+      /** @type {SharedLayer} */
+      const layer = { from: run[0].from, to, w: largest.w, h: largest.h };
+      for (const x of run) shared.set(x.p.id, layer);
+    }
+  }
+  return shared;
+}
+
+/** What the plans of one export's timelines share (NleShared): nothing yet. @returns {NleShared} */
+export const nleShared = () => ({ names: new Set(), sources: new Map(), measured: new Set(), seq: { file: 0, clip: 0 } });
+
+/**
+ * Where a page of its own size `own` (another timeline's stage) lands in the film, as Basic Motion: fitted whole in its
+ * box (film-doc pictureRect, as the film draws a page), its scale over its own pixels and its middle; `bake` when it
+ * is turned.
+ * @param {{ w: number, h: number }} own @param {{ w: number, h: number }} stage @param {FilmBox | undefined} box
+ * @returns {{ kind: 'bake' } | { kind: 'none' } | { kind: 'motion', motion: { scale: number, center: { h: number, v: number } } }}
+ */
+export function pageMotion(own, stage, box) {
+  if (!(own.w > 0 && own.h > 0) || Math.abs(box?.r ?? 0) > 1e-6) return { kind: 'bake' };
+  const rect = pictureRect('page', own, stage, box);
+  const scale = round6((rect.w / own.w) * 100);
+  const center = { h: round6((rect.x + rect.w / 2 - stage.w / 2) / stage.w), v: round6((rect.y + rect.h / 2 - stage.h / 2) / stage.h) };
+  if (Math.abs(scale - 100) < 1e-4 && center.h === 0 && center.v === 0) return { kind: 'none' };
+  return { kind: 'motion', motion: { scale, center } };
+}
+
+/**
  * The timeline, planned: tracks, each clip's frames, the file each points at and how that file is made.
  * Audio clips group by role by default; `audioTracks: 'source'` retains source rows and requires their indices.
+ * Planned with the other timelines of its export (`shared`), a source they use too is the one file they have, and a
+ * picture that is one of them (`nested`, placed as Basic Motion can say) is a clip of its sequence, with its sound.
  * @param {NleFilm} film @param {NlePlanOptions} opts @returns {NleTimeline}
  */
 export function planNleTimeline(film, opts) {
@@ -327,13 +419,14 @@ export function planNleTimeline(film, opts) {
   const editable = keepSources || opts.editable;
   const sourceTracks = opts.audioTracks === 'source';
   const embeddedAudio = opts.embeddedAudio && opts.audio === 'clips';
+  const soundOut = opts.nestedSound === 'out';
   const { stage } = film;
+  const shared = opts.shared ?? nleShared();
   /** @type {NleFile[]} */
   const files = [];
   /** @type {Map<string, NleFile>} */
   const bySource = new Map();
-  const names = new Set();
-  let fileSeq = 0, clipSeq = 0;
+  const names = shared.names;
   const total = Math.max(1, toFrame(film.duration, rate));
 
   /* one name to a disk that takes upper and lower case, or a letter written whole or as letter and accent (macOS:
@@ -346,11 +439,11 @@ export function planNleTimeline(film, opts) {
     /* the system's own separators: a draft on Windows names its files with backslashes, as 剪映 does */
     return { name, path: join(opts.mediaDir, name) };
   };
-  const addFile = (/** @type {Omit<NleFile, 'id'>} */ f) => { const file = { id: `file-${++fileSeq}`, ...f }; files.push(file); return file; };
-  const clipId = () => `clipitem-${++clipSeq}`;
+  const addFile = (/** @type {Omit<NleFile, 'id'>} */ f) => { const file = { id: `file-${++shared.seq.file}`, ...f }; files.push(file); return file; };
+  const clipId = () => `clipitem-${++shared.seq.clip}`;
 
   /** Files whose length was measured; the others grow to what is used of them (a still has no length). */
-  const measured = new Set();
+  const measured = shared.measured;
   /** The clip needs the file up to frame `needed`: a measured file allows a frame of rounding, no more. */
   const reach = (/** @type {NleFile} */ file, /** @type {number} */ needed) => {
     if (!measured.has(file.id) || needed - file.durationFrames <= 1) file.durationFrames = Math.max(file.durationFrames, needed);
@@ -361,6 +454,14 @@ export function planNleTimeline(film, opts) {
   const sourceFile = (/** @type {{ src: string, path: string, facts: SourceFacts | null, extracted?: string }} */ s, /** @type {'video' | 'still' | 'audio'} */ want, /** @type {number} */ minFrames) => {
     const hit = bySource.get(s.src);
     if (hit) return hit;
+    /* one another timeline of the export has already: that file (a file made for the export is its own) */
+    const key = s.extracted ? null : s.path;
+    const theirs = key ? shared.sources.get(key) : undefined;
+    if (theirs) {
+      if (!files.includes(theirs)) files.push(theirs);
+      bySource.set(s.src, theirs);
+      return theirs;
+    }
     const facts = s.facts ?? {};
     const ext = extOf(s.path);
     const stem = s.extracted ?? stemOf(s.src);
@@ -394,6 +495,7 @@ export function planNleTimeline(film, opts) {
       if (facts.duration) measured.add(file.id);
     }
     bySource.set(s.src, file);
+    if (key) shared.sources.set(key, file);
     return file;
   };
 
@@ -403,11 +505,52 @@ export function planNleTimeline(film, opts) {
   /** Footage with its original sound, including rendered footage when the draft keeps sound in its video. */
   /** @type {Map<string, { clip: NleClip, file: NleFile, picture: NlePicture }>} */
   const footage = new Map();
+  /* the sound recorded with footage, on its clock: in a picture drawn of it, so the draft keeps the two together */
+  const recordedOf = (/** @type {NlePicture} */ p) => (embeddedAudio && p.kind === 'video' ? film.sounds.find((s) => s.picture === p.id && s.path === p.path
+    && Math.abs(s.at - p.at) < 0.002 && Math.abs(s.from - p.from) < 0.002 && Math.abs(s.speed - p.speed) < 1e-6
+    && Math.abs((s.to - s.from) / s.speed - (p.end - p.at)) < 0.002) : undefined);
+  /* a clip with a look of its own (the film's CSS: a crop, round corners) is drawn as the film draws it; one a draft's
+     editor moves as the film does (its motion read from the browser) is the editor's own clip there */
+  const placementOf = (/** @type {NlePicture} */ p) => {
+    const drawn = p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || p.faded || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6);
+    const placement = drawn ? /** @type {const} */ ({ kind: 'bake' }) : containMotion(/** @type {SourceFacts} */ (p.facts), stage, p.draftLook && p.box ? { ...p.box, r: 0 } : p.box, { fit: p.fit, position: p.position });
+    const moved = placement.kind === 'bake' && p.draftMotion && p.facts && p.kind !== 'page' && !p.reverse && editable ? p.draftMotion : null;
+    return { placement, moved };
+  };
+  /* footage drawn as layers of their own that can share one; the sound recorded with any of them in it */
+  const layers = sharedLayers(film.pictures.flatMap((p) => {
+    const layer = placementOf(p).moved?.layer;
+    return layer ? [{ p, layer }] : [];
+  }), rate);
+  for (const layer of new Set(layers.values())) {
+    const sound = film.pictures.filter((p) => layers.get(p.id) === layer).map(recordedOf).find(Boolean);
+    if (sound) Object.assign(layer, { audio: { path: sound.path, from: layer.from / rate.fps, to: layer.to / rate.fps, speed: 1 }, channels: sound.facts?.channels ?? 2 });
+  }
+  /** Clips of another timeline of the export (`nested`) with their sound: an audio clip of its sequence each. */
+  /** @type {{ clip: NleClip, picture: NlePicture, nested: NestedTimeline }[]} */
+  const nestedClips = [];
+  /** the pictures that are clips of their timeline's sequence: what they play is heard there */
+  const sequenced = new Set();
   for (const p of film.pictures) {
     const span = frameSpan(p.at, p.end, rate);
     const len = span.end - span.start;
     if (len <= 0) continue;
+    /* another of the export's timelines: a clip of its sequence, where Basic Motion places it as the film does (else
+       drawn, as any page) */
+    const nest = p.nested && !p.reverse && !p.styled && !p.faded && (editable || Math.abs(p.speed - 1) < 1e-6) ? pageMotion(p.nested, stage, p.box) : null;
+    if (p.nested && nest && nest.kind !== 'bake') {
+      const inFrame = toFrame(p.from, rate);
+      /** @type {NleClip} */
+      const clip = { id: clipId(), name: p.id, fileId: '', sequence: p.nested.key, start: span.start, end: span.end, in: inFrame,
+        out: inFrame + Math.round(len * p.speed), enabled: !p.hidden, ...(Math.abs(p.speed - 1) > 1e-6 ? { speed: p.speed } : {}),
+        ...(nest.kind === 'motion' ? { motion: nest.motion } : {}) };
+      visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
+      sequenced.add(p.id);
+      if (p.nested.sound && opts.audio !== 'stems' && !soundOut) nestedClips.push({ clip, picture: p, nested: p.nested });
+      continue;
+    }
     const link = sourceTracks && p.kind === 'video' ? { linkGroup: `footage-${p.id}` } : {};
+    const recorded = recordedOf(p);
     const bake = () => {
       const native = p.facts?.duration ?? 0;
       const full = !p.reverse && editable && !keepSources && p.kind === 'video' && native > 0;
@@ -416,9 +559,7 @@ export function planNleTimeline(film, opts) {
         /* Keep the complete original even when the timeline uses a rendered picture. */
         sourceFile(p, 'video', toFrame(p.from, rate) + Math.round(len * p.speed));
       }
-      const sound = embeddedAudio && p.kind === 'video' ? film.sounds.find((s) => s.picture === p.id && s.path === p.path
-        && Math.abs(s.at - p.at) < 0.002 && Math.abs(s.from - p.from) < 0.002 && Math.abs(s.speed - p.speed) < 1e-6
-        && Math.abs((s.to - s.from) / s.speed - (p.end - p.at)) < 0.002) : undefined;
+      const sound = recorded;
       const audio = sound ? {
         path: sound.path, from: full ? 0 : sound.reverse ? Math.max(sound.from, sound.to - (frames / rate.fps) * sound.speed) : sound.from,
         to: full ? frames / rate.fps : sound.to, speed: full ? 1 : sound.speed, ...(sound.reverse ? { reverse: true } : {}),
@@ -447,10 +588,42 @@ export function planNleTimeline(film, opts) {
         }
       }
     };
-    /* a clip with a look of its own (the film's CSS: a crop, round corners) is drawn as the film draws it */
-    if (p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || p.faded || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6)) { bake(); continue; }
-    const placement = containMotion(p.facts, stage, p.draftLook && p.box ? { ...p.box, r: 0 } : p.box, { fit: p.fit, position: p.position });
-    if (placement.kind === 'bake') { bake(); continue; }
+    const { placement, moved } = placementOf(p);
+    if (placement.kind === 'bake' && !moved) { bake(); continue; }
+    if (moved?.layer) {
+      /* a layer of its own: the part of its file it shows, as the browser draws it, still, drawn as the film plays it
+         and moved by the editor's keyframes; as a drawn clip's, its file kept beside it and its sound in it */
+      const { rect, w, h, motion } = moved.layer;
+      if (keepSources) sourceFile(p, 'video', toFrame(p.from, rate) + Math.round(len * p.speed));
+      const shared = layers.get(p.id);
+      if (shared) {
+        /* one the clips of its file drawn alike share: drawn at the file's own speed over the part they play, where
+           the first of them is; this clip plays it from its own point at its own speed */
+        shared.file ??= addFile({ ...mediaPath(p.id, 'mov'),
+          job: { kind: 'render', clip: p.id, frames: shared.to - shared.from, layer: { rect, w: shared.w, h: shared.h, nw: motion.nw, nh: motion.nh },
+            time: [shared.from / rate.fps, shared.to / rate.fps], ...(shared.audio ? { audio: shared.audio } : {}) },
+          durationFrames: shared.to - shared.from, video: { w: shared.w, h: shared.h, alpha: true, still: false },
+          ...(shared.audio ? { audio: { channels: shared.channels ?? 2, sampleRate: 48_000 } } : {}) });
+        /* as far as it plays, the layer's end at most (it holds what all of them play, the file's end at most) */
+        const inFrame = toFrame(p.from, rate) - shared.from;
+        const out = Math.min(shared.to - shared.from, inFrame + Math.round(len * p.speed));
+        if (out <= inFrame) continue;
+        /** @type {NleClip} */
+        const clip = { id: clipId(), name: p.id, fileId: shared.file.id, start: span.start, end: span.start + Math.round((out - inFrame) / p.speed), in: inFrame, out,
+          enabled: !p.hidden, ...(p.speed !== 1 ? { speed: p.speed } : {}), draftMotion: { ...moved, layer: { ...moved.layer, w: shared.w, h: shared.h } }, ...link };
+        if (recorded) footage.set(p.id, { clip, file: shared.file, picture: p });
+        visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
+        continue;
+      }
+      const audio = recorded ? { path: recorded.path, from: recorded.from, to: recorded.to, speed: recorded.speed } : undefined;
+      const file = addFile({ ...mediaPath(p.id, 'mov'), job: { kind: 'render', clip: p.id, frames: len, layer: { rect, w, h, nw: motion.nw, nh: motion.nh }, ...(audio ? { audio } : {}) },
+        durationFrames: len, video: { w, h, alpha: true, still: false }, ...(recorded ? { audio: { channels: recorded.facts?.channels ?? 2, sampleRate: 48_000 } } : {}) });
+      /** @type {NleClip} */
+      const clip = { id: clipId(), name: p.id, fileId: file.id, ...span, in: 0, out: len, enabled: !p.hidden, draftMotion: moved, ...link };
+      if (recorded) footage.set(p.id, { clip, file, picture: p });
+      visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
+      continue;
+    }
     const inFrame = p.kind === 'still' ? 0 : toFrame(p.from, rate);
     const speed = editable && p.kind === 'video' ? p.speed : 1;
     const sourceLength = Math.round(len * speed);
@@ -463,7 +636,8 @@ export function planNleTimeline(film, opts) {
       ...(speed !== 1 ? { speed } : {}),
       ...link,
       ...(placement.kind === 'motion' ? { motion: placement.motion } : {}),
-      ...(p.draftLook ? { draftLook: p.draftLook } : {}),
+      ...(p.draftLook && !moved ? { draftLook: p.draftLook } : {}),
+      ...(moved ? { draftMotion: moved } : {}),
     };
     if (p.kind === 'video') footage.set(p.id, { clip, file, picture: p });
     visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
@@ -496,11 +670,12 @@ export function planNleTimeline(film, opts) {
   } else {
     /** @type {{ key: string, name: string, sourceTrack?: number }[]} */
     const groups = sourceTracks
-      ? sourceAudioGroups(film.sounds)
+      ? sourceAudioGroups([...film.sounds, ...nestedClips.map(({ picture }) => ({ id: picture.id, track: picture.track }))])
       : ROLE_ORDER.map((role) => ({ key: role, name: ROLE_NAME[role] }));
     /** @type {Map<string, { start: number, end: number, clip: NleClip }[]>} */
     const byGroup = new Map();
     for (const s of film.sounds) {
+      if (s.within !== undefined && sequenced.has(s.within) && !soundOut) continue;
       const length = (s.to - s.from) / s.speed;
       if (!(length > 0)) continue;
       const span = frameSpan(s.at, s.at + length, rate);
@@ -564,6 +739,18 @@ export function planNleTimeline(film, opts) {
       list.push({ start: clip.start, end: clip.end, clip });
       byGroup.set(group, list);
     }
+    /* a clip of another timeline: its sequence's sound as well, linked to its picture, as an editor nests a sequence */
+    for (const { clip: picture, picture: p, nested } of nestedClips) {
+      const volume = nested.volume ?? 1;
+      /** @type {NleClip} */
+      const clip = { id: clipId(), name: p.id, fileId: '', sequence: nested.key, start: picture.start, end: picture.end, in: picture.in, out: picture.out,
+        enabled: picture.enabled && nested.heard !== false, ...(picture.speed ? { speed: picture.speed } : {}),
+        ...(Math.abs(volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, volume)) } : {}) };
+      picture.linkGroup = `link-${picture.id}`;
+      clip.linkGroup = picture.linkGroup;
+      const group = sourceTracks ? `track-${p.track}` : 'footage';
+      byGroup.set(group, [...(byGroup.get(group) ?? []), { start: clip.start, end: clip.end, clip }]);
+    }
     for (const group of groups) {
       const items = (byGroup.get(group.key) ?? []).sort((a, b) => a.start - b.start);
       if (!items.length) continue;
@@ -581,7 +768,7 @@ export function planNleTimeline(film, opts) {
   }
 
   const end = Math.max(total, ...video.flatMap((t) => t.clips.map((c) => c.end)), ...audio.flatMap((t) => t.clips.map((c) => c.end)));
-  return { name: opts.title || 'OpenFilm', rate, width: stage.w, height: stage.h, durationFrames: end, video, audio, files };
+  return { name: opts.title || 'OpenFilm', rate, width: stage.w, height: stage.h, durationFrames: end, video, audio, files, ...(opts.key !== undefined ? { key: opts.key } : {}) };
 }
 
 /**
@@ -611,12 +798,15 @@ export function fadeFrames(fade, frames, rate) {
 
 /** How many straight steps a stretch between two volume points goes in, as keyframes (an editor goes straight between them). */
 const LEVEL_STEPS = 8;
+/** As many for a stretch with a curve of its own (ease-in, ease-out, ease-in-out): within a tenth of a dB of it. */
+const CURVE_STEPS = 16;
 
 /**
  * A sound's gain as keyframes over its `frames`: its level `gain` times its volume over its time (`levels`, film seconds
- * into it) and its fades when given (ramps as fadeKeyframes'): at its first and last frame, at each corner of its fades,
- * at each of its volume's points and LEVEL_STEPS steps between two, a keyframe where the gain stops going straight.
- * @param {[number, number] | null} fade film seconds @param {[number, number][]} levels @param {number} frames
+ * into it, each point's curve to the next as film-doc levelAt hears it) and its fades when given (ramps as
+ * fadeKeyframes'): at its first and last frame, at each corner of its fades, at each of its volume's points and
+ * LEVEL_STEPS steps between two (CURVE_STEPS where the stretch curves), a keyframe where the gain stops going straight.
+ * @param {[number, number] | null} fade film seconds @param {[number, number, string?][]} levels @param {number} frames
  * @param {number} gain @param {NleRate} rate @returns {{ when: number, value: number }[]}
  */
 export function levelKeyframes(fade, levels, frames, gain, rate) {
@@ -629,7 +819,8 @@ export function levelKeyframes(fade, levels, frames, gain, rate) {
     at.add(Math.round(from));
     const next = levels[i + 1];
     if (!next || next[1] === levels[i][1]) continue;
-    for (let k = 1; k < LEVEL_STEPS; k++) at.add(Math.round(from + ((next[0] * rate.fps - from) * k) / LEVEL_STEPS));
+    const steps = levels[i][2] ? CURVE_STEPS : LEVEL_STEPS;
+    for (let k = 1; k < steps; k++) at.add(Math.round(from + ((next[0] * rate.fps - from) * k) / steps));
   }
   const ramp = (/** @type {number} */ f) => {
     let g = 1;
@@ -729,101 +920,154 @@ const speedXml = (/** @type {number} */ speed, /** @type {'video' | 'audio'} */ 
 ].join('\n');
 
 /**
- * The timeline as an xmeml v4 document. A file is written whole the first time a clip uses it and referred to after
- * (one source used three times is one source in the editor, not three); links name the other clip's track and place
- * (both from 1), so audio channels must be laid out before any clips are written.
- * @param {NleTimeline} timeline
+ * The timelines of an export each after those it plays as a clip (`sequence`): an editor reads a nested sequence whole
+ * before a clip refers to it. Otherwise in their order. @param {readonly NleTimeline[]} timelines
  */
-export function xmemlDocument(timeline) {
-  const files = new Map(timeline.files.map((f) => [f.id, f]));
-  const channelsOf = (/** @type {NleClip} */ clip) => files.get(clip.fileId)?.audio?.channels ?? 1;
-  /** @typedef {{ index: number, count: number }} AudioChannel */
-  /** @type {{ track: NleTrack, channel?: AudioChannel }[]} */
-  const audioTracks = timeline.audio.flatMap((track) => {
-    const count = track.clips.reduce((max, clip) => Math.max(max, channelsOf(clip)), 1);
-    if (count > 2) return [{ track }];
-    /* Premiere stores a stereo track as two adjacent XML tracks. Each half reads its own source channel.
-       In a mixed track, the mono clips appear only once. */
-    return Array.from({ length: count }, (_, offset) => {
-      const index = offset + 1;
-      const clips = track.clips.filter((clip) => channelsOf(clip) >= index).map((clip) => channelsOf(clip) === 2 ? {
-        ...clip, id: index === 1 ? clip.id : `${clip.id}-ch2`, linkGroup: clip.linkGroup ?? clip.id,
-      } : clip);
-      return { track: { ...track, clips }, channel: { index, count } };
-    });
-  });
-  const written = new Set();
-  /** @type {Map<string, { clip: NleClip, media: 'video' | 'audio', track: number, index: number }[]>} */
-  const groups = new Map();
-  const place = (/** @type {NleTrack[]} */ tracks, /** @type {'video' | 'audio'} */ media) => tracks.forEach((t, ti) => t.clips.forEach((clip, ci) => {
-    if (clip.linkGroup) groups.set(clip.linkGroup, [...(groups.get(clip.linkGroup) ?? []), { clip, media, track: ti + 1, index: ci + 1 }]);
-  }));
-  place(timeline.video, 'video');
-  place(audioTracks.map(({ track }) => track), 'audio');
-  const rate = timeline.rate;
-
-  const clipXml = (/** @type {NleClip} */ clip, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => {
-    const file = files.get(clip.fileId);
-    if (!file) throw new Error(`clip ${clip.id} points at a missing file ${clip.fileId}`);
-    /* Sequence placement uses sequence frames; original-media cuts use that file's native frame clock. */
-    const native = file.nativeRate ?? rate;
-    const sourceFrame = (/** @type {number} */ frame) => Math.round(frame / rate.fps * native.fps);
-    const channelType = channel ? ` premiereChannelType="${channelsOf(clip) === 1 ? 'mono' : 'stereo'}"` : '';
-    const lines = [
-      `${pad}<clipitem id="${xmlEscape(clip.id)}"${channelType}>`, `${pad}  <name>${xmlEscape(clip.name)}</name>`,
-      `${pad}  <enabled>${bool(clip.enabled)}</enabled>`, `${pad}  <duration>${sourceFrame(file.durationFrames)}</duration>`,
-      rateXml(native, `${pad}  `),
-      `${pad}  <start>${clip.start}</start>`, `${pad}  <end>${clip.end}</end>`, `${pad}  <in>${sourceFrame(clip.in)}</in>`, `${pad}  <out>${sourceFrame(clip.out)}</out>`,
-    ];
-    if (media === 'video') {
-      lines.push(`${pad}  <alphatype>${file.video?.alpha ? 'straight' : 'none'}</alphatype>`, `${pad}  <pixelaspectratio>square</pixelaspectratio>`, `${pad}  <anamorphic>FALSE</anamorphic>`);
+export function nestedFirst(timelines) {
+  const byKey = new Map(timelines.flatMap((t) => (t.key !== undefined ? [[t.key, t]] : [])));
+  /** @type {NleTimeline[]} */
+  const out = [];
+  const visit = (/** @type {NleTimeline} */ t, /** @type {Set<NleTimeline>} */ path) => {
+    if (out.includes(t) || path.has(t)) return;
+    path.add(t);
+    for (const track of [...t.video, ...t.audio]) for (const clip of track.clips) {
+      const inner = clip.sequence !== undefined ? byKey.get(clip.sequence) : undefined;
+      if (inner) visit(inner, path);
     }
-    if (written.has(file.id)) lines.push(`${pad}  <file id="${xmlEscape(file.id)}"/>`);
-    else { written.add(file.id); lines.push(fileXml(file, rate, `${pad}  `)); }
-    if (media === 'audio') {
-      lines.push(`${pad}  <sourcetrack>`, `${pad}    <mediatype>audio</mediatype>`, `${pad}    <trackindex>${channel?.index ?? 1}</trackindex>`, `${pad}  </sourcetrack>`);
-      if (clip.gain != null || clip.levels) lines.push(levelXml(clip.gain ?? 1, `${pad}  `,
-        clip.levels?.map((key) => ({ ...key, when: sourceFrame(clip.in + key.when * (clip.speed ?? 1)) }))));
-    } else if (clip.motion) lines.push(motionXml(clip.motion, `${pad}  `));
-    if (clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6) lines.push(speedXml(clip.speed, media, `${pad}  `));
-    const group = clip.linkGroup ? groups.get(clip.linkGroup) : undefined;
-    if (group && group.length > 1) {
-      for (const p of group) {
-        lines.push(`${pad}  <link>`, `${pad}    <linkclipref>${xmlEscape(p.clip.id)}</linkclipref>`, `${pad}    <mediatype>${p.media}</mediatype>`,
-          `${pad}    <trackindex>${p.track}</trackindex>`, `${pad}    <clipindex>${p.index}</clipindex>`,
-          ...(p.media === 'audio' ? [`${pad}    <groupindex>1</groupindex>`] : []), `${pad}  </link>`);
-      }
-    }
-    lines.push(`${pad}</clipitem>`);
-    return lines.join('\n');
+    out.push(t);
   };
+  for (const t of timelines) visit(t, new Set());
+  return out;
+}
 
-  const trackXml = (/** @type {NleTrack} */ track, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => [
-    channel ? `${pad}<track currentExplodedTrackIndex="${channel.index - 1}" totalExplodedTrackCount="${channel.count}" premiereTrackType="${channel.count === 1 ? 'Mono' : 'Stereo'}">`
-      : media === 'audio' ? `${pad}<track premiereTrackType="Stereo">` : `${pad}<track>`,
-    ...(channel ? [`${pad}  <outputchannelindex>${channel.index}</outputchannelindex>`] : []),
-    ...track.clips.map((c) => clipXml(c, media, `${pad}  `, channel)),
-    `${pad}  <enabled>${bool(track.enabled)}</enabled>`, `${pad}  <locked>FALSE</locked>`, `${pad}</track>`,
-  ].join('\n');
+/**
+ * The timeline as an xmeml v4 document, or several timelines as one project of sequences (`name` its name). A file is
+ * written whole the first time a clip uses it and referred to after, in whichever sequence (one source used three
+ * times is one source in the editor, not three). A timeline another plays is a nested sequence written whole in the
+ * clip that first plays it in each sequence of the project, and referred to by its id after, as Premiere Pro and Final
+ * Cut Pro 7 write one: DaVinci Resolve imports one sequence of a project at a time and drops a clip whose sequence is
+ * written elsewhere (seen in Resolve 21, 2026-12-07); its own row in the project would only list it twice in
+ * Resolve's choice of sequence, which lists the nested ones too. Links name the other clip's track and place (both
+ * from 1), so audio channels must be laid out before any clips are written.
+ * @param {NleTimeline | readonly NleTimeline[]} timelines @param {{ name?: string }} [opts]
+ */
+export function xmemlDocument(timelines, opts = {}) {
+  /** @type {readonly NleTimeline[]} */
+  const list = Array.isArray(timelines) ? timelines : [/** @type {NleTimeline} */ (timelines)];
+  const files = new Map(list.flatMap((t) => t.files.map((f) => [f.id, f])));
+  const byKey = new Map(list.flatMap((t) => (t.key !== undefined ? [[t.key, t]] : [])));
+  const sequenceIds = new Map(list.map((t, i) => [t, `sequence-${i + 1}`]));
+  /** the timelines another of them plays: nested in it, not a row of the project of their own */
+  const played = new Set(list.flatMap((t) => [...t.video, ...t.audio].flatMap((track) => track.clips.flatMap((clip) => {
+    const inner = clip.sequence !== undefined ? byKey.get(clip.sequence) : undefined;
+    return inner && inner !== t ? [inner] : [];
+  }))));
+  const top = list.filter((t) => !played.has(t));
+  /* a nested sequence is heard as its mix, in stereo */
+  const channelsOf = (/** @type {NleClip} */ clip) => (clip.sequence !== undefined ? 2 : files.get(clip.fileId)?.audio?.channels ?? 1);
+  const written = new Set();
+  /** @param {NleTimeline} timeline @param {Set<NleTimeline>} whole the nested sequences written whole so far in the project's sequence it is in @returns {string[]} */
+  const sequenceXml = (timeline, whole) => {
+    /** @typedef {{ index: number, count: number }} AudioChannel */
+    /** @type {{ track: NleTrack, channel?: AudioChannel }[]} */
+    const audioTracks = timeline.audio.flatMap((track) => {
+      const count = track.clips.reduce((max, clip) => Math.max(max, channelsOf(clip)), 1);
+      if (count > 2) return [{ track }];
+      /* Premiere stores a stereo track as two adjacent XML tracks. Each half reads its own source channel.
+         In a mixed track, the mono clips appear only once. */
+      return Array.from({ length: count }, (_, offset) => {
+        const index = offset + 1;
+        const clips = track.clips.filter((clip) => channelsOf(clip) >= index).map((clip) => channelsOf(clip) === 2 ? {
+          ...clip, id: index === 1 ? clip.id : `${clip.id}-ch2`, linkGroup: clip.linkGroup ?? clip.id,
+        } : clip);
+        return { track: { ...track, clips }, channel: { index, count } };
+      });
+    });
+    /** @type {Map<string, { clip: NleClip, media: 'video' | 'audio', track: number, index: number }[]>} */
+    const groups = new Map();
+    const place = (/** @type {NleTrack[]} */ tracks, /** @type {'video' | 'audio'} */ media) => tracks.forEach((t, ti) => t.clips.forEach((clip, ci) => {
+      if (clip.linkGroup) groups.set(clip.linkGroup, [...(groups.get(clip.linkGroup) ?? []), { clip, media, track: ti + 1, index: ci + 1 }]);
+    }));
+    place(timeline.video, 'video');
+    place(audioTracks.map(({ track }) => track), 'audio');
+    const rate = timeline.rate;
 
-  const p = '        ';
-  const exploded = audioTracks.some(({ channel }) => channel) ? ' explodedTracks="true"' : '';
-  const outputs = [1, 2].map((index) => `${p}  <group><index>${index}</index><numchannels>1</numchannels><downmix>0</downmix><channel><index>${index}</index></channel></group>`);
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE xmeml>', '<xmeml version="4">', `  <sequence id="sequence-1"${exploded}>`,
-    `    <name>${xmlEscape(timeline.name)}</name>`, `    <duration>${timeline.durationFrames}</duration>`,
-    rateXml(rate, '    '), timecodeXml(rate, '    '), '    <in>-1</in>', '    <out>-1</out>', '    <media>', '      <video>',
-    `${p}<format>`, `${p}  <samplecharacteristics>`, rateXml(rate, `${p}    `),
-    `${p}    <width>${timeline.width}</width>`, `${p}    <height>${timeline.height}</height>`,
-    `${p}    <anamorphic>FALSE</anamorphic>`, `${p}    <pixelaspectratio>square</pixelaspectratio>`, `${p}    <fielddominance>none</fielddominance>`,
-    `${p}  </samplecharacteristics>`, `${p}</format>`,
-    ...timeline.video.map((t) => trackXml(t, 'video', p, undefined)),
-    '      </video>', '      <audio>', `${p}<numOutputChannels>2</numOutputChannels>`,
-    `${p}<format>`, `${p}  <samplecharacteristics>`, `${p}    <depth>16</depth>`, `${p}    <samplerate>48000</samplerate>`, `${p}  </samplecharacteristics>`, `${p}</format>`,
-    ...(exploded ? [`${p}<outputs>`, ...outputs, `${p}</outputs>`] : []),
-    ...audioTracks.map(({ track, channel }) => trackXml(track, 'audio', p, channel)),
-    '      </audio>', '    </media>', '  </sequence>', '</xmeml>', '',
-  ].join('\n');
+    const clipXml = (/** @type {NleClip} */ clip, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => {
+      const nested = clip.sequence !== undefined ? byKey.get(clip.sequence) : undefined;
+      const file = nested ? null : files.get(clip.fileId);
+      if (!file && !nested) throw new Error(`clip ${clip.id} points at a missing ${clip.sequence !== undefined ? `sequence ${clip.sequence}` : `file ${clip.fileId}`}`);
+      /* Sequence placement uses sequence frames; original-media cuts use that file's native frame clock (a nested
+         sequence's, its own) */
+      const native = (nested ? nested.rate : file?.nativeRate) ?? rate;
+      const sourceFrame = (/** @type {number} */ frame) => Math.round(frame / rate.fps * native.fps);
+      const channelType = channel ? ` premiereChannelType="${channelsOf(clip) === 1 ? 'mono' : 'stereo'}"` : '';
+      const lines = [
+        `${pad}<clipitem id="${xmlEscape(clip.id)}"${channelType}>`, `${pad}  <name>${xmlEscape(clip.name)}</name>`,
+        `${pad}  <enabled>${bool(clip.enabled)}</enabled>`, `${pad}  <duration>${sourceFrame(nested ? nested.durationFrames : /** @type {NleFile} */ (file).durationFrames)}</duration>`,
+        rateXml(native, `${pad}  `),
+        `${pad}  <start>${clip.start}</start>`, `${pad}  <end>${clip.end}</end>`, `${pad}  <in>${sourceFrame(clip.in)}</in>`, `${pad}  <out>${sourceFrame(clip.out)}</out>`,
+      ];
+      if (media === 'video' && file) {
+        lines.push(`${pad}  <alphatype>${file.video?.alpha ? 'straight' : 'none'}</alphatype>`, `${pad}  <pixelaspectratio>square</pixelaspectratio>`, `${pad}  <anamorphic>FALSE</anamorphic>`);
+      }
+      if (nested && whole.has(nested)) lines.push(`${pad}  <sequence id="${xmlEscape(/** @type {string} */ (sequenceIds.get(nested)))}"/>`);
+      else if (nested) {
+        whole.add(nested);
+        lines.push(...sequenceXml(nested, whole).join('\n').split('\n').map((line) => `${pad}  ${line.slice(2)}`));
+      }
+      else if (written.has(/** @type {NleFile} */ (file).id)) lines.push(`${pad}  <file id="${xmlEscape(/** @type {NleFile} */ (file).id)}"/>`);
+      else { written.add(/** @type {NleFile} */ (file).id); lines.push(fileXml(/** @type {NleFile} */ (file), rate, `${pad}  `)); }
+      if (media === 'audio') {
+        lines.push(`${pad}  <sourcetrack>`, `${pad}    <mediatype>audio</mediatype>`, `${pad}    <trackindex>${channel?.index ?? 1}</trackindex>`, `${pad}  </sourcetrack>`);
+        if (clip.gain != null || clip.levels) lines.push(levelXml(clip.gain ?? 1, `${pad}  `,
+          clip.levels?.map((key) => ({ ...key, when: sourceFrame(clip.in + key.when * (clip.speed ?? 1)) }))));
+      } else if (clip.motion) lines.push(motionXml(clip.motion, `${pad}  `));
+      if (clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6) lines.push(speedXml(clip.speed, media, `${pad}  `));
+      const group = clip.linkGroup ? groups.get(clip.linkGroup) : undefined;
+      if (group && group.length > 1) {
+        for (const p of group) {
+          lines.push(`${pad}  <link>`, `${pad}    <linkclipref>${xmlEscape(p.clip.id)}</linkclipref>`, `${pad}    <mediatype>${p.media}</mediatype>`,
+            `${pad}    <trackindex>${p.track}</trackindex>`, `${pad}    <clipindex>${p.index}</clipindex>`,
+            ...(p.media === 'audio' ? [`${pad}    <groupindex>1</groupindex>`] : []), `${pad}  </link>`);
+        }
+      }
+      lines.push(`${pad}</clipitem>`);
+      return lines.join('\n');
+    };
+
+    const trackXml = (/** @type {NleTrack} */ track, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => [
+      channel ? `${pad}<track currentExplodedTrackIndex="${channel.index - 1}" totalExplodedTrackCount="${channel.count}" premiereTrackType="${channel.count === 1 ? 'Mono' : 'Stereo'}">`
+        : media === 'audio' ? `${pad}<track premiereTrackType="Stereo">` : `${pad}<track>`,
+      ...(channel ? [`${pad}  <outputchannelindex>${channel.index}</outputchannelindex>`] : []),
+      ...track.clips.map((c) => clipXml(c, media, `${pad}  `, channel)),
+      `${pad}  <enabled>${bool(track.enabled)}</enabled>`, `${pad}  <locked>FALSE</locked>`, `${pad}</track>`,
+    ].join('\n');
+
+    const p = '        ';
+    const exploded = audioTracks.some(({ channel }) => channel) ? ' explodedTracks="true"' : '';
+    const outputs = [1, 2].map((index) => `${p}  <group><index>${index}</index><numchannels>1</numchannels><downmix>0</downmix><channel><index>${index}</index></channel></group>`);
+    return [
+      `  <sequence id="${sequenceIds.get(timeline)}"${exploded}>`,
+      `    <name>${xmlEscape(timeline.name)}</name>`, `    <duration>${timeline.durationFrames}</duration>`,
+      rateXml(rate, '    '), timecodeXml(rate, '    '), '    <in>-1</in>', '    <out>-1</out>', '    <media>', '      <video>',
+      `${p}<format>`, `${p}  <samplecharacteristics>`, rateXml(rate, `${p}    `),
+      `${p}    <width>${timeline.width}</width>`, `${p}    <height>${timeline.height}</height>`,
+      `${p}    <anamorphic>FALSE</anamorphic>`, `${p}    <pixelaspectratio>square</pixelaspectratio>`, `${p}    <fielddominance>none</fielddominance>`,
+      `${p}  </samplecharacteristics>`, `${p}</format>`,
+      ...timeline.video.map((t) => trackXml(t, 'video', p, undefined)),
+      '      </video>', '      <audio>', `${p}<numOutputChannels>2</numOutputChannels>`,
+      `${p}<format>`, `${p}  <samplecharacteristics>`, `${p}    <depth>16</depth>`, `${p}    <samplerate>48000</samplerate>`, `${p}  </samplecharacteristics>`, `${p}</format>`,
+      ...(exploded ? [`${p}<outputs>`, ...outputs, `${p}</outputs>`] : []),
+      ...audioTracks.map(({ track, channel }) => trackXml(track, 'audio', p, channel)),
+      '      </audio>', '    </media>', '  </sequence>',
+    ];
+  };
+  const head = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE xmeml>', '<xmeml version="4">'];
+  if (list.length === 1) return [...head, ...sequenceXml(list[0], new Set()), '</xmeml>', ''].join('\n');
+  /* several: one project, its sequences side by side in its bin (each line of them moved in two levels) */
+  const inside = top.flatMap((t) => sequenceXml(t, new Set())).join('\n').split('\n').map((line) => `    ${line}`);
+  return [...head, '  <project>', `    <name>${xmlEscape(opts.name || top[top.length - 1].name)}</name>`, '    <children>', ...inside,
+    '    </children>', '  </project>', '</xmeml>', ''].join('\n');
 }
 
 /* ── the sources ────────────────────────────────────────────────────────── */

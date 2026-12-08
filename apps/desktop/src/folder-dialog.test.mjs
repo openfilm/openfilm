@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
+import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 
 test('with no options the dialog opens a project', () => {
   const o = folderDialogOptions(undefined);
@@ -43,4 +43,12 @@ test('choosing an agent installation folder opens a directory picker without fil
 
 test('the installation-folder picker accepts macOS app bundles as directories', () => {
   assert.deepEqual(programDialogOptions({ kind: 'folder' }, 'darwin').properties, ['openDirectory', 'showHiddenFiles', 'treatPackageAsDirectory']);
+});
+
+test('media files: several at once, with Studio\'s words, and no folder', () => {
+  const o = filesDialogOptions({ title: '  Import media  ' });
+  assert.equal(o.title, 'Import media');
+  assert.equal(o.message, 'Import media');
+  assert.deepEqual(o.properties, ['openFile', 'multiSelections']);
+  assert.equal(filesDialogOptions(null).title, 'Choose files');
 });

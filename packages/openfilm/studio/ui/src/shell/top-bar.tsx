@@ -16,7 +16,7 @@
 import * as React from 'react';
 import { FrontContext } from '@/lib/page-front';
 import { createPortal } from 'react-dom';
-import { MonitorDown, Puzzle, Settings } from 'lucide-react';
+import { MonitorDown, Puzzle, Settings, SquareArrowDownLeft } from 'lucide-react';
 import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -25,7 +25,8 @@ import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/
 import { renameProjectError } from '@/lib/rename-error';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { pageFront } from '@/lib/page-front';
-import { setSidePageHost, setSidePageShown, useSidePageHost } from '@/lib/side-page';
+import { ownWindow } from '@/lib/workbench-windows';
+import { setSidePageShown, sidePageHostRef, useSidePageHost } from '@/lib/side-page';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
@@ -56,7 +57,7 @@ import { Tooltip } from '@/components/Tooltip';
 import { shortcutHint } from '@/lib/shortcut-hint';
 import { UpdateButton, WebUpdateButton } from '@/components/UpdateButton';
 import type { useProjectFrame } from './ProjectFrame';
-import { useWiring } from './frame';
+import { useWiring, useWiringsOf } from './frame';
 import { useHistoryWindow } from './history';
 import { LayoutMenu } from './layout';
 
@@ -78,14 +79,14 @@ export function usePageWindows(loaded: ProjectRead | null, front = true) {
   React.useEffect(() => { if (front && title) studioHost?.tabs?.report({ title }); }, [title, front]);
   /* the projects (the desktop's Projects page, the browser's projects window): open or not */
   const [projectsOpen, setProjectsOpen] = React.useState(false);
-  const [settingsOpen, setSettingsOpen] = useSettings();
+  const [settingsOpen, setSettingsOpen] = useSettings(front);
   const [desktopOpen, setDesktopOpen] = React.useState(false);
   /* Studio in a browser has no Community: every way into it says what the desktop app adds (lib/plugins-window) */
   React.useEffect(() => {
-    if (studioHost) return undefined;
+    if (studioHost || !front) return undefined;
     setDesktopOffer(() => setDesktopOpen(true));
     return () => setDesktopOffer(null);
-  }, []);
+  }, [front]);
   return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, desktopOpen, setDesktopOpen };
 }
 
@@ -99,6 +100,7 @@ export function TopBar({ frame }: { frame: ReturnType<typeof useProjectFrame> })
 function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loaded: ProjectRead }) {
   const t = useT();
   const bar = useWiring('topBar')?.topBar;
+  const bars = useWiringsOf('topBar');
   const {
     projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen, desktopOpen, setDesktopOpen,
     nowShown, showWorkbench, benchPlugins, pickBench, toggleBench,
@@ -136,7 +138,11 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
      layout menu draws nothing for one whose layout is fixed */
   const shownPlugin = benchPlugins.find((p) => p.workbench === nowShown);
   const history = useHistoryWindow(projectId, { available: shownPlugin?.history === true && !picking, projectName: title, onError: toast.showError, className: TOP_BTN });
-  const layoutButton = <LayoutMenu frame={frame} className={TOP_BTN} />;
+  /* a plugin whose surface takes the panes' place whole (the Browser): the panes laid out are hidden under it, so the
+     bar has neither their layout menu nor the buttons of the workbenches among them (Cut's export), only its own */
+  const whole = frame.surface != null && frame.surfaceArrangement == null ? frame.surface : null;
+  const tools = whole != null ? bars.get(whole)?.tools : bar?.tools;
+  const layoutButton = whole != null ? null : <LayoutMenu frame={frame} className={TOP_BTN} />;
   const historyButton = history.button;
   const chat = frame.chat;
   const fullscreenLabel = t(chat?.open ? 'canvas.editorFullscreen' : 'canvas.exitEditorFullscreen');
@@ -188,27 +194,66 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     actions={{ onRename: startRename, onReveal: () => reveal('') }}
     onAll={() => setProjectsOpen(true)} />;
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
+  /* an editor's own window (lib/workbench-windows): its workbench and the project, named on its bar and to the system */
+  const own = ownWindow();
+  const ownPlugin = own ? benchPlugins.find((p) => p.workbench === own.workbench) ?? null : null;
+  const ownName = ownPlugin ? words(ownPlugin).title : '';
+  React.useEffect(() => { if (own && ownName) studioHost?.windows?.setTitle(title ? `${ownName} — ${title}` : ownName); }, [own, ownName, title]);
   const dialogs = <>
     {history.over}
     {settingsPlugin ? <PluginSettingsDialog key={settingsPlugin.id} plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
   </>;
+  if (own) {
+    const OwnIcon = ownPlugin ? PLUGIN_ICONS[ownPlugin.icon ?? ''] ?? Puzzle : null;
+    const dockLabel = t('canvas.backToWindow');
+    return <>
+      {/* the window's bar: its controls' room, the workbench and its project in the middle, the workbench's own buttons,
+          and the way back into the main window */}
+      <div data-titlebar data-own-window={own.workbench} className="relative flex min-w-0 items-center gap-1 border-b border-[var(--frame-line)] bg-[var(--bg-titlebar)] px-[6px]"
+        style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} onContextMenu={(event) => event.preventDefault()}>
+        {bar?.menu}
+        <div aria-hidden className="shrink-0 self-stretch" style={{ width: 'var(--titlebar-logo-x)' }} />
+        <div className="pointer-events-none absolute inset-y-0 left-1/2 flex max-w-[40%] -translate-x-1/2 items-center gap-1.5 text-[12.5px]">
+          {OwnIcon ? <OwnIcon size={13} aria-hidden className="shrink-0 text-[var(--text-muted)]" /> : null}
+          <span className="shrink-0 font-medium text-[var(--text)]">{ownName}</span>
+          {title ? <span className="min-w-0 truncate text-[var(--text-muted)]">{`· ${title}`}</span> : null}
+        </div>
+        <div className="min-w-0 flex-1" />
+        <div data-workbench-actions className="relative flex shrink-0 items-center gap-1">
+          {layoutButton}
+          {historyButton}
+          {tools}
+          {pluginSettingsButton}
+          <PluginTools />
+          <Tooltip label={dockLabel} side="bottom">
+            <button type="button" aria-label={dockLabel} data-window-dock="" className={TOP_BTN} onClick={() => studioHost?.windows?.dock()}>
+              <SquareArrowDownLeft size={16} aria-hidden />
+            </button>
+          </Tooltip>
+        </div>
+        <div aria-hidden className="shrink-0 self-stretch" style={{ width: 'var(--titlebar-right-x)' }} />
+      </div>
+      {front ? dialogs : null}
+    </>;
+  }
   if (navigation) {
     return <>
       <DesktopHeader frame={frame} navigation={navigation} menu={bar?.menu}>
         {/* each conversation of the chat its own tabs (lib/workbench-start) */}
-        {nowShown && <DesktopWorkbenchTabs key={`${projectId}:${frame.conversation ?? ''}`} projectId={projectId} conversation={frame.conversation} now={nowShown} initialWorkbench={frame.initialWorkbench} plugins={benchPlugins}
+        {/* a project's timelines (pages of their own: lib/page-front) share its tabs, as they share its chat */}
+        {nowShown && <DesktopWorkbenchTabs key={`${frame.windowProjectId}:${frame.conversation ?? ''}`} projectId={frame.windowProjectId} pageProjectId={frame.projectId} conversation={frame.conversation} now={nowShown} initialWorkbench={frame.initialWorkbench} plugins={benchPlugins}
           onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
-          onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
+          onCloseNewTab={frame.closeNewWorkbenchTab} onChatAlone={frame.chatAlone} disabled={layoutEditing} />}
         <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
           {fullscreenButton}
           {!picking && layoutButton}
           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
           {historyButton}
-          {!picking && <>{bar?.tools}{pluginSettingsButton}<PluginTools /></>}
+          {!picking && <>{tools}{pluginSettingsButton}<PluginTools /></>}
         </div>
       </DesktopHeader>
-      {dialogs}
+      {front ? dialogs : null}
     </>;
   }
   const desktopTabs = Boolean(studioHost?.tabs);
@@ -241,7 +286,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
         {layoutButton}
         {historyButton}
         {/* the workbench's own: for the edit its export (the canvas has its own bars) */}
-        {bar?.tools}
+        {tools}
         {/* the shown plugin's own settings, beside its buttons */}
         {pluginSettingsButton}
         {/* the buttons plugins put on the bar (openfilm/studio topBar) */}
@@ -258,8 +303,8 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       </div>
       <div aria-hidden className="shrink-0 self-stretch" style={{ width: 'var(--titlebar-right-x)' }} />
     </div>
-    {/* the version history's window, put over the page (on the document's body) */}
-    {dialogs}
+    {/* the version history's window, put over the page (on the document's body); a page behind draws none */}
+    {front ? dialogs : null}
   </>);
 }
 
@@ -291,6 +336,8 @@ type ProjectFrameState = ReturnType<typeof useProjectFrame>;
  */
 export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar' | 'workspaceLeft' | 'layoutEditing' | 'projectsOpen' | 'setProjectsOpen'
   | 'setLoaded' | 'toast' | 'settingsOpen' | 'setSettingsOpen'> & {
+  /** the project the window's tab and its chat are of: one of its timelines shown, still that project (none: `projectId`) */
+  windowProjectId?: string;
   chat?: Pick<NonNullable<ProjectFrameState['chat']>, 'open'> | null | undefined;
   editorHidden?: boolean;
   freeGeometry: ProjectFrameState['freeGeometry'] | null;
@@ -306,15 +353,32 @@ export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar
  * project behind them to go back to, or, after New chat, the home's chat alone in their place, where a new
  * conversation starts a new project. A page never has the chat beside it.
  */
-export function DesktopHeader({ frame, navigation, menu, home = false, children }: {
+type DesktopHeaderProps = {
   frame: DesktopFrame;
   navigation: NonNullable<StudioHost['conversations']>;
   menu?: React.ReactNode;
   home?: boolean;
   children: React.ReactNode;
-}) {
+};
+
+/*
+ * The window's chrome is the page in front's alone: of a project's timelines kept in the window (lib/page-front), one
+ * behind draws no title bar, no sidebar and none of the sidebar's pages, and takes none of the window's places (the
+ * pages' host, the history, the chat's title). Drawn on the document's body, out of the layer that hides that page,
+ * they showed over the one in front: its sidebar still docked after it was put away, the Community twice, one under
+ * the other (River, 2026-12-04).
+ */
+export function DesktopHeader(props: DesktopHeaderProps) {
+  const front = React.useContext(FrontContext);
+  if (!front) return <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />;
+  return <FrontDesktopHeader {...props} />;
+}
+
+function FrontDesktopHeader({ frame, navigation, menu, home = false, children }: DesktopHeaderProps) {
   const t = useT();
   const { projectSidebar: sidebar, workspaceLeft } = frame;
+  /* the project of the window's tab and its chat: the one whose timeline is shown, not the timeline */
+  const windowProject = frame.windowProjectId ?? frame.projectId;
   const id = React.useId();
   const { open, docked, dismissPreview } = sidebar;
   const chatOpen = Boolean(frame.chat?.open);
@@ -333,7 +397,10 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
   const { setProjectsOpen, setLoaded, setHomeChat } = frame;
   /* a page over the editor makes it inert (shell/ProjectFrame): its workbench's keys are not the page's */
-  React.useEffect(() => { setSidePageShown(page !== null); return () => setSidePageShown(false); }, [page]);
+  /* this header's own say (another going away takes nothing from it) */
+  const [pageToken] = React.useState(() => ({}));
+  React.useEffect(() => { setSidePageShown(page !== null, pageToken); return () => setSidePageShown(false, pageToken); }, [page, pageToken]);
+  const pageHostRef = React.useMemo(sidePageHostRef, []);
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {
@@ -358,29 +425,30 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   React.useEffect(() => {
     sideHistory.attach({
       show: (to) => showRef.current(to),
-      project: frame.projectId,
+      project: windowProject,
       openChat: (project, session) => {
-        if (project === frame.projectId && navigation.get()?.current === session) return;
+        if (project === windowProject && navigation.get()?.current === session) return;
         void navigation.open(project, session);
       },
     });
     return () => sideHistory.attach(null);
-  }, [frame.projectId, navigation]);
+  }, [windowProject, navigation]);
   /* the conversation shown, with no page over it: where this page is, a step of the history (not known yet: undefined) */
   const [session, setSession] = React.useState<string | null | undefined>(() => {
     const now = navigation.get();
-    return now && now.projectId === frame.projectId ? now.current : undefined;
+    return now && now.projectId === windowProject ? now.current : undefined;
   });
   React.useEffect(() => navigation.subscribe(() => {
     const now = navigation.get();
-    if (now && now.projectId === frame.projectId) setSession(now.current);
-  }), [navigation, frame.projectId]);
+    if (now && now.projectId === windowProject) setSession(now.current);
+  }), [navigation, windowProject]);
   React.useEffect(() => {
-    if (!home && page === null && frame.projectId && session !== undefined) sideHistory.here({ page: 'chat', project: frame.projectId, session });
-  }, [home, page, frame.projectId, session]);
+    if (!home && page === null && windowProject && session !== undefined) sideHistory.here({ page: 'chat', project: windowProject, session });
+  }, [home, page, windowProject, session]);
   /* the person's Community page read as the window opens: it is there at once when they open it */
   React.useEffect(() => { prefetchOwnProfile(); }, []);
-  /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window; ⌘[ and ⌘] back and on (as Codex
+  /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window the page does not take it (an editor
+     whose keys give ⌘K an action, as Premiere Pro's split, has it while it is shown); ⌘[ and ⌘] back and on (as Codex
      and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
   const [searching, setSearching] = React.useState(false);
   const toggleSidebar = React.useRef(() => {});
@@ -390,17 +458,38 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const headerFrontRef = React.useRef(headerFront);
   headerFrontRef.current = headerFront;
   React.useEffect(() => {
+    /* ⌘K is the search's once the page has had it: a listener added to the window while the press is at it on its way
+       down runs after every other on its way back up, and opens the search unless one took the key */
+    let pressed: KeyboardEvent | null = null;
+    const after = (event: KeyboardEvent) => {
+      window.removeEventListener('keydown', after);
+      if (event !== pressed) return;
+      pressed = null;
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      setSearching(open => !open);
+    };
+    const first = (event: KeyboardEvent) => {
+      window.removeEventListener('keydown', after);
+      pressed = null;
+      if (!headerFrontRef.current || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      if (event.key.toLowerCase() !== 'k') return;
+      pressed = event;
+      window.addEventListener('keydown', after);
+    };
     const press = (event: KeyboardEvent) => {
       if (!headerFrontRef.current || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
       const steps = event.code === 'BracketLeft' || event.key === '[' ? sideHistory.back : event.code === 'BracketRight' || event.key === ']' ? sideHistory.forward : null;
       if (steps) { event.preventDefault(); steps(); return; }
-      if (event.code === 'Backslash' || event.key === '\\') { event.preventDefault(); toggleSidebar.current(); return; }
-      if (event.key.toLowerCase() !== 'k') return;
-      event.preventDefault();
-      setSearching(open => !open);
+      if (event.code === 'Backslash' || event.key === '\\') { event.preventDefault(); toggleSidebar.current(); }
     };
+    window.addEventListener('keydown', first, true);
     window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
+    return () => {
+      window.removeEventListener('keydown', first, true);
+      window.removeEventListener('keydown', after);
+      window.removeEventListener('keydown', press);
+    };
   }, []);
   const newProject = async () => {
     try {
@@ -425,12 +514,14 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       return;
     }
     showPage(null);
-    void navigation.open(frame.projectId, null);
+    void navigation.open(windowProject, null);
   };
   /* a project renamed from the sidebar: the one open here through its page's own state, so its title and folder follow */
   const renameProject = async (id: string, name: string) => {
     const project = await api.rename(id, name);
     if (id === frame.projectId) setLoaded(l => (l ? { ...l, project } : l));
+    /* the project whose timeline is shown: the window's title is its name */
+    else setLoaded(l => (l?.outer?.id === id ? { ...l, outer: { ...l.outer, name: project.name } } : l));
     return project;
   };
 
@@ -438,7 +529,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     if (frame.layoutEditing || page || frame.settingsOpen !== null) dismissPreview();
   }, [frame.layoutEditing, page, frame.settingsOpen, dismissPreview]);
 
-  React.useEffect(() => { dismissPreview(); }, [frame.projectId, dismissPreview]);
+  React.useEffect(() => { dismissPreview(); }, [windowProject, dismissPreview]);
 
   /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
   const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
@@ -465,7 +556,9 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     </Tooltip>
     <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
-  const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
+  /* `data-project-navigation-ready`: the app waits for its tab's project here as it shows the tab again (main.mjs
+     frameOptions), the project's, whichever of its timelines is shown */
+  const header = <header data-titlebar data-project-navigation-ready={windowProject} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
@@ -485,7 +578,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     {open && <aside id={id} ref={sidebar.drawer} data-project-sidebar data-docked={docked || undefined}
       data-studio-host-panel aria-label={t('projectBrowser.sidebar')} className={tabStyles.sidebar}
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
-      <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
+      <ProjectNavigator projectId={windowProject} onDismiss={dismissPreview} page={page}
         onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
         footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
@@ -502,7 +595,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the
      editor (the home's chat too: a page never has the chat beside it. River: "switched to a project, the Community or the library, the chat is surely not shown");
      Esc not taken in the page closes it */
-  const pageHost = <div ref={setSidePageHost} data-side-page-host={page ?? undefined} data-docked={docked || undefined} aria-hidden={!page || undefined}
+  const pageHost = <div ref={pageHostRef} data-side-page-host={page ?? undefined} data-docked={docked || undefined} aria-hidden={!page || undefined}
     className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"
     style={{ left: workspaceLeft, right: 0, top: 0, display: page ? undefined : 'none' }}
     onKeyDown={event => {
@@ -516,8 +609,8 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
     {createPortal(<>{pageHost}{header}</>, document.body)}
-    <SearchPalette open={searching} projectId={frame.projectId} onClose={() => setSearching(false)}
-      onOpenProject={id => { showPage(null); if (id !== frame.projectId) openProject(id); }}
+    <SearchPalette open={searching} projectId={windowProject} onClose={() => setSearching(false)}
+      onOpenProject={id => { showPage(null); if (id !== windowProject) openProject(id); }}
       onOpenChat={(id, session) => { showPage(null); void navigation.open(id, session); }}
       onNewChat={newChat} onNewProject={() => void newProject()} onPage={showPage} />
   </>;
@@ -528,7 +621,9 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   const { projectId, loaded, failure, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen } = frame;
   /* the desktop window shows the projects as a page right of its sidebar (lib/side-page) */
   const host = useSidePageHost();
-  if (!loaded || failure) return null;
+  /* the window's, drawn by the page in front only (lib/page-front): one behind would put a second over it */
+  const front = React.useContext(FrontContext);
+  if (!loaded || failure || !front) return null;
   const projects = (
       <ProjectsPopover open={projectsOpen} currentProjectId={projectId} embedded={Boolean(host)}
         onOpen={(id) => {
@@ -550,7 +645,8 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
 /** The desktop app's dialog, and what an agent asks before it spends: over the page, after everything else on it. */
 export function PageAsks({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
   const { projectId, loaded, failure, desktopOpen, setDesktopOpen } = frame;
-  if (!loaded || failure) return null;
+  const front = React.useContext(FrontContext);
+  if (!loaded || failure || !front) return null;
   return (
     <>
       <DesktopDialog open={desktopOpen} onClose={() => setDesktopOpen(false)} />

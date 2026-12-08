@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyOps } from '@openfilm/film';
-import { readVtt } from '@openfilm/film/page';
+import { readVtt, retimedStyle } from '@openfilm/film/page';
 import type { Op } from '@openfilm/film/page';
 import {
-  planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, retimedStyle, slowestSpeeds,
+  planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, slowestSpeeds,
 } from './clip-retime.ts';
 import type { EditClip, EditModel, EditTrack } from '@openfilm/film/page';
 
@@ -32,9 +32,10 @@ function filmOf(m: EditModel, extra: Record<string, Partial<FilmClip>> = {}): Fi
       ...(t.locked ? { locked: true } : {}),
       clips: t.clips.map((c) => ({
         id: c.id,
-        src: c.still ? `${c.id}.png` : `${c.id}.mp4`,
+        /* a thing of the library's: a page held as a still, with a time of its own */
+        src: c.paced ? `${c.id}.html` : c.still ? `${c.id}.png` : `${c.id}.mp4`,
         ...(c.startMs ? { at: c.startMs / 1000 } : {}),
-        time: c.still ? [0, (c.endMs - c.startMs) / 1000] : [c.inMs / 1000, (c.inMs + (c.endMs - c.startMs) * c.speed) / 1000],
+        time: c.still && !c.paced ? [0, (c.endMs - c.startMs) / 1000] : [c.inMs / 1000, (c.inMs + (c.endMs - c.startMs) * c.speed) / 1000],
         ...(c.speed !== 1 ? { speed: c.speed } : {}),
         ...(c.link ? { attrs: { 'data-link': c.link } } : {}),
         ...extra[c.id],
@@ -140,6 +141,26 @@ test('the whole film at 1.1×: 110 s becomes 100 s, every cut point scaled and l
   /* a picture has no speed: it is shorter */
   assert.equal(clipIn(film, 'title').speed, undefined);
   assert.deepEqual(clipIn(film, 'title').time, [0, 10]);
+});
+
+test('pages take a speed: one, many, or the whole film\'s, a thing of the library\'s held as a still too', () => {
+  const m = model(
+    [['shot', 0, 4], ['title', 4, 6, { still: true, paced: true }], ['card', 6, 8, { inMs: 1000 }]],
+    [['pic', 0, 2, { still: true }]],
+  );
+  /* one speed for all of them: each keeps its seconds, a picture stays as it is */
+  const many = planSpeeds(m, ['title', 'card', 'pic'], 2, { ripple: true });
+  assert.deepEqual(after(m, many), [[['shot', 0, 4], ['title', 4, 5], ['card', 5, 6]], [['pic', 0, 2]]]);
+  const sped = filmAfter(m, many);
+  assert.deepEqual([clipIn(sped, 'title').time, clipIn(sped, 'title').speed], [[0, 2], 2]);
+  assert.deepEqual([clipIn(sped, 'card').time, clipIn(sped, 'card').speed], [[1, 3], 2]);
+  assert.equal(clipIn(sped, 'pic').speed, undefined);
+  /* the whole film at 2×: pages twice as fast too, as everything else */
+  const whole = planRetime(m, 2, { speedable: new Set(['shot', 'title', 'card']) });
+  assert.deepEqual(after(m, whole), [[['shot', 0, 2], ['title', 2, 3], ['card', 3, 4]], [['pic', 0, 1]]]);
+  const film = filmAfter(m, whole);
+  assert.deepEqual([clipIn(film, 'title').time, clipIn(film, 'title').speed], [[0, 2], 2]);
+  assert.deepEqual([clipIn(film, 'pic').time, clipIn(film, 'pic').speed], [[0, 1], undefined]);
 });
 
 test('the whole film slowed down, a factor below 1, makes it longer in proportion', () => {

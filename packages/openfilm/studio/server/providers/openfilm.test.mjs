@@ -78,7 +78,7 @@ test('what it offers is what the service says now: the kinds it knows, voices wi
   /* what a model makes is what the provider it is run at says */
   assert.deepEqual(openfilm.models.video, [
     { id: 'openrouter/bytedance/seedance-2.0-fast', name: 'Seedance 2.0 Fast',
-      spec: { ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], seconds: [4, 15], refs: 9, frames: true, voice: true, voiceNeedsVisual: true, clip: true, sizes: ['480p', '720p'] } },
+      spec: { ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], seconds: [4, 15], refs: 9, frames: true, voice: true, voiceNeedsVisual: true, clip: true, sizes: ['480p', '720p'], defaultResolution: '720p' } },
     { id: 'openrouter/alibaba/wan-3.0', name: 'Wan 3.0', spec: { refs: 10, clip: 5, voice: 5, frames: true } },
   ]);
   assert.equal(openfilm.models.tts[0].spec, undefined, 'a voice has none');

@@ -49,22 +49,22 @@ const RETRY_MS = 30_000;
 const MODELS = /** @type {Partial<Record<Verb, { id: string, name: string, spec?: import('./contract.mjs').ModelSpec, clones?: 'also' | 'only', dialogue?: boolean }[]>>} */ ({});
 /**
  * The services it runs models of, whose own models say what each makes where the service says nothing of it: OpenFilm's
- * own, from their plugins, given by the registry once they are loaded (index.mjs servicesReady).
+ * own, as their plugins' manifests declare them (index.mjs).
  * @type {readonly Provider[]}
  */
 let runs = [];
-/** The services the registry loaded, for what their models make. @param {readonly Provider[]} services */
+/** The services the registry has, for what their models make. @param {readonly Provider[]} services */
 export const runsAt = (services) => { runs = services; };
 /**
  * What a model of the service makes: as the service it is run at says for it (`openrouter/bytedance/seedance-2.0`), by
- * its `modelSpec` (contract.mjs) or its models' own.
+ * its `modelSpec` (contract.mjs; where its code is at hand) or its models' own.
  */
 function specOf(/** @type {Verb} */ kind, /** @type {string} */ id) {
   const at = id.indexOf('/');
   const provider = runs.find((p) => p.id === id.slice(0, at));
   const model = id.slice(at + 1);
   if (kind === 'video' && provider?.id === 'openrouter') {
-    const spec = provider.modelSpec?.(kind, model);
+    const spec = provider.modelSpec?.(kind, model) ?? provider.models?.[kind]?.find((m) => m.id === model)?.spec;
     if (!spec) return undefined;
     // Older servers publish no specs. Keep the input contract those servers shipped.
     if (model.startsWith('alibaba/wan-3.0') || model === 'minimax/hailuo-3') {

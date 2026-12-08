@@ -6,6 +6,7 @@
  * cannot be read or sent is let go (none shows).
  */
 import { UID as RULED_UID } from '../../src/plugin-rules.mjs';
+import { serviceFetch } from './service-fetch.mjs';
 
 const STATS_URL = () => process.env.OPENFILM_COMMUNITY_STATS || 'https://openfilm.dev/v1/community/stats';
 const INSTALLS_URL = () => process.env.OPENFILM_COMMUNITY_INSTALLS || 'https://openfilm.dev/v1/community/installs';
@@ -17,7 +18,7 @@ const UID = RULED_UID;
 let seen = { at: 0, stats: {} };
 
 /** The counts by uid (what was read last when it cannot be read now; none: nothing). @param {{ fetch?: typeof fetch }} [options] */
-export async function communityStats({ fetch: get = fetch } = {}) {
+export async function communityStats({ fetch: get = serviceFetch } = {}) {
   if (process.env.OPENFILM_NO_STATS) return {};
   if (Date.now() - seen.at < FRESH_MS) return seen.stats;
   seen = { ...seen, at: Date.now() };
@@ -34,7 +35,7 @@ export async function communityStats({ fetch: get = fetch } = {}) {
 }
 
 /** One more install of an item counted, sent and not waited on. @param {string} uid @param {{ fetch?: typeof fetch }} [options] */
-export function countInstall(uid, { fetch: get = fetch } = {}) {
+export function countInstall(uid, { fetch: get = serviceFetch } = {}) {
   if (process.env.OPENFILM_NO_STATS || !UID.test(uid)) return;
   void get(INSTALLS_URL(), { method: 'POST', signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid }) }).catch(() => {});
 }

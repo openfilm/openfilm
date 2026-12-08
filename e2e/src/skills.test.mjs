@@ -104,7 +104,7 @@ test('a SKILL.md front matter: plain, quoted and block values; the body after it
   assert.deepEqual(parseSkillFile('---\r\n---\r\nBody'), { fields: {}, body: 'Body' });
 });
 
-test('skills are listed from the project, yours and the official ones, each by its uid: the first holding a uid winning, two of a name both there', () => {
+test('skills are listed from yours, the project and the official ones, each by its uid: the first holding a uid winning, two of a name both there', () => {
   const root = mkdtempSync(join(tmpdir(), 'of-skills-'));
   const project = join(root, 'film');
   const mine = join(root, 'mine');
@@ -120,7 +120,7 @@ test('skills are listed from the project, yours and the official ones, each by i
   mkdirSync(join(mine, 'not-a-skill'), { recursive: true });
   const all = listSkills({ project, mine, official });
   assert.deepEqual(all.map((s) => [s.uid, s.source, s.description]), [
-    ['project/brand', 'project', 'This film\'s brand'], ['local/brand', 'mine', 'My brand'], ['openfilm/brand', 'official', 'Official brand'],
+    ['local/brand', 'mine', 'My brand'], ['project/brand', 'project', 'This film\'s brand'], ['openfilm/brand', 'official', 'Official brand'],
     ['openfilm/kinetic', 'mine', 'Kinetic from OpenFilm'], ['local/lyric-pv', 'mine', 'Lyric videos'],
   ]);
   assert.deepEqual(all[3].over, ['official']);
@@ -134,7 +134,7 @@ test('skills are listed from the project, yours and the official ones, each by i
   assert.equal(findSkill('openfilm/brand', { mine, official }).description, 'Official brand', 'by uid: that one');
   assert.equal(findSkill('nothing', { mine, official }), null);
   const text = skillText(lyric);
-  assert.match(text, /^<skill name="local-lyric-pv" full-name="local\/lyric-pv" folder=".*mine[\\/]lyric-pv">\n(?!---)/, 'its front matter left out: the tag names it');
+  assert.match(text, /^<skill name="local\/lyric-pv" folder=".*mine[\\/]lyric-pv">\n(?!---)/, 'its front matter left out: the tag names it by its uid, as the catalogue does');
   assert.match(text, /Use the engine\.\n<\/skill>$/);
 });
 
@@ -161,11 +161,22 @@ test('openfilm skill by a name two owners share names neither, and lists each by
   mkdirSync(film);
   writeFileSync(join(film, 'film.html'), '<!doctype html>');
   skill(join(film, 'skills', 'brand'), 'brand', 'This film\'s');
-  const both = await skillCommand(['brand'], 'openfilm', { cwd: film, mine });
-  assert.equal(both.ok, false);
-  assert.deepEqual(both.lines.slice(1), ['  openfilm skill project/brand', '  openfilm skill local/brand']);
-  const one = await skillCommand(['local/brand'], 'openfilm', { cwd: film, mine });
-  assert.ok(one.ok && /full-name="local\/brand"/.test(one.lines[0]));
+  const beforeShared = process.env.OPENFILM_SHARED_HOME;
+  process.env.OPENFILM_SHARED_HOME = join(root, 'shared');
+  mkdirSync(join(root, 'shared'));
+  try {
+    /* the project's own is read by no agent until allowed there: the name is the person's alone */
+    const before = await skillCommand(['brand'], 'openfilm', { cwd: film, mine });
+    assert.ok(before.ok && /^<skill name="local\/brand" /.test(before.lines[0]));
+    allowProjectSkill(listSkills({ project: film }).find((k) => k.uid === 'project/brand'), film, true);
+    const both = await skillCommand(['brand'], 'openfilm', { cwd: film, mine });
+    assert.equal(both.ok, false);
+    assert.deepEqual(both.lines, ['openfilm skill: 2 skills are named brand. Name one by its full name: `local/brand`, `project/brand`.'], 'the person\'s own first');
+    const one = await skillCommand(['local/brand'], 'openfilm', { cwd: film, mine });
+    assert.ok(one.ok && /^<skill name="local\/brand" /.test(one.lines[0]));
+  } finally {
+    if (beforeShared === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = beforeShared;
+  }
 });
 
 test('a skill is named by its front matter, else its folder', () => {
@@ -283,23 +294,45 @@ test('openfilm skills and skill: the list, one printed whole, one added from an 
     const listed = skillsCommand('openfilm', { cwd: film });
     assert.ok(listed.lines.some((l) => /project\/brand\s+this project/.test(l)));
     assert.ok(listed.lines.some((l) => l.includes('This film\'s brand')));
-    /* outside a project: none of this film's; OpenFilm's own once installed, and not while off */
-    assert.match(skillsCommand('openfilm', { cwd: root }).lines[0], /^No skills installed\./);
+    /* outside a project: none of this film's; OpenFilm's own its plugins on bring, those installed once installed, and
+       not while off */
+    const plain = skillsCommand('openfilm', { cwd: root }).lines;
+    assert.match(plain[0], /^Skills given here\. /);
+    assert.ok(plain.some((l) => /^ {2}openfilm\/film\s+OpenFilm's, with its plugin/.test(l)) && !plain.some((l) => /project\/brand/.test(l)));
+    /* no search: words are refused, the list is the whole of it */
+    const worded = skillsCommand('openfilm', { cwd: film, words: ['brand'] });
+    assert.deepEqual([worded.ok, worded.usage], [false, true]);
+    /* however many there are, every one is listed, whole */
+    const many = join(root, 'many');
+    for (let i = 0; i < 60; i++) skill(join(many, `kind-${i}`), `kind-${i}`, `Makes kind ${i} of film from a brief, cut to the beat with titles and music. Read it when the person asks for that kind.`);
+    const crowded = skillsCommand('openfilm', { cwd: root, mine: many }).lines;
+    for (let i = 0; i < 60; i++) assert.ok(crowded.some((l) => new RegExp(`^ {2}local/kind-${i}\\s`).test(l)), `kind-${i} listed`);
+    assert.ok(!crowded.some((l) => /more given here/.test(l)));
     /* one installed from Discover (studio/server/skill-catalog.mjs): its folder, with where it came from */
     const installed = skill(join(root, 'studio-home', 'skills-installed', 'openfilm-replicate'), 'replicate', 'Remake a video');
     writeFileSync(join(installed, '.source.json'), JSON.stringify({ repo: 'https://github.com/openfilm/skill-replicate', path: 'skills/replicate', commit: 'a'.repeat(40), version: '0.1.0' }));
     const outside = skillsCommand('openfilm', { cwd: root }).lines;
-    assert.match(outside[0], /^Skills\. /);
+    assert.match(outside[0], /^Skills given here\. /);
     assert.ok(!outside.some((l) => /this project/.test(l)) && outside.some((l) => /openfilm\/replicate\s+installed/.test(l)));
     setSkillOn('openfilm/replicate', false);
     assert.ok(!skillsCommand('openfilm', { cwd: root }).lines.some((l) => /replicate/.test(l)), 'off: offered to no agent');
+    const off = await skillCommand(['openfilm/replicate'], 'openfilm', { cwd: root });
+    assert.deepEqual([off.ok, off.lines], [false, ['openfilm skill: no skill openfilm/replicate is given here. `openfilm skills` lists those that are.']], 'off: read by no agent');
     setSkillOn('openfilm/replicate', true);
 
     const printed = await skillCommand(['brand'], 'openfilm', { cwd: film });
     assert.ok(printed.ok);
-    assert.match(printed.lines[0], /^<skill name="project-brand" full-name="project\/brand"/);
+    assert.match(printed.lines[0], /^<skill name="project\/brand" folder=/);
     const missing = await skillCommand(['nope'], 'openfilm', { cwd: film });
     assert.deepEqual([missing.ok, missing.usage], [false, true]);
+    /* several at once, each once, as named; one no skill has said so, the rest still printed */
+    const both = await skillCommand(['brand', 'openfilm/film', 'project/brand'], 'openfilm', { cwd: film });
+    assert.ok(both.ok);
+    assert.deepEqual([...both.lines[0].matchAll(/^<skill name="([^"]+)"/gm)].map((m) => m[1]), ['project/brand', 'openfilm/film']);
+    const near = await skillCommand(['brand-kit', 'openfilm/film'], 'openfilm', { cwd: film });
+    assert.deepEqual([near.ok, near.usage], [false, true]);
+    assert.match(near.lines[0], /^<skill name="openfilm\/film"/);
+    assert.match(near.lines[1], /^openfilm skill: no skill brand-kit is given here\. `openfilm skills` lists those that are\.$/);
 
     /* an address: fetched (here, made) into a folder of the one it is given */
     const fetched = await skillCommand(['add', 'https://github.com/someone/skills/tree/main/lyric-pv'], 'openfilm', {
@@ -388,13 +421,16 @@ test("a cover's format is what its bytes are, and a cover chosen before goes whe
 });
 
 test("OpenFilm's own skills: in order, each listed after the system prompt, printed with the command as run here, never in the library", async () => {
-  const manual = promptSkills(mkdtempSync(join(tmpdir(), 'of-prompt-skills-')));
+  const scratch = mkdtempSync(join(tmpdir(), 'of-prompt-skills-'));
+  const manual = promptSkills({ home: scratch, mine: join(scratch, 'mine'), official: join(scratch, 'official') });
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/media', 'openfilm/canvas'], 'in the order they are listed');
+  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/cut', 'openfilm/media', 'openfilm/canvas', 'openfilm/browser', 'openfilm/blender', 'openfilm/davinci-resolve'], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title['zh-CN'] && s.shown.summary.en, `${s.name} has a title and a summary for people`);
-    const name = `- \`${s.name}\`${s.requires ? ` (after ${s.requires.map((n) => `\`${n}\``).join(', ')})` : ''}: ${s.description}`;
-    assert.ok(manual.includes(name), `the prompt lists ${s.name}: the plugins OpenFilm comes with are on, and need it`);
+    const name = `- \`${s.uid}\`${s.requires ? ` (after ${s.requires.map((n) => `\`openfilm/${n}\``).join(', ')})` : ''}: ${s.description}`;
+    /* the browser and the connectors on this computer ship not got: a skill is given once the person gets its plugin */
+    if (['browser', 'blender', 'davinci-resolve'].includes(s.name)) assert.ok(!manual.includes(name), `${s.name} is not got here: its skill not given`);
+    else assert.ok(manual.includes(name), `the prompt lists ${s.name}: the plugins OpenFilm comes with are on, and need it`);
     assert.ok(s.description.length > 40, `${s.name} says when it is read`);
   }
   assert.ok(manual.split(/\s+/).length < 400, 'a line for each: how a film is made is in the skill');
@@ -404,16 +440,21 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   assert.match(text('canvas'), /canvas apply/);
   /* read from their files, they say the command on the PATH (the app's own, or the one installed) */
   for (const s of core) assert.ok(!readFileSync(s.file, 'utf8').includes('npx openfilm'), `${s.name} says \`openfilm\``);
-  assert.equal(asRun('`openfilm-film`: `openfilm look`, and `openfilm skill <name>`', 'npx -y openfilm@latest'),
-    '`openfilm-film`: `npx -y openfilm@latest look`, and `npx -y openfilm@latest skill <name>`', 'a skill\'s name stays');
+  assert.equal(asRun('`openfilm-film`: `openfilm film look`, and `openfilm skill <name>`', 'npx -y openfilm@latest'),
+    '`openfilm-film`: `npx -y openfilm@latest film look`, and `npx -y openfilm@latest skill <name>`', 'a skill\'s name stays');
+  /* a skill written for a terminal, `npx openfilm` in any of its forms, says the app's own instead */
+  for (const said of ['npx openfilm', 'npx -y openfilm', 'npx openfilm@latest', 'npx -y openfilm@latest']) {
+    assert.equal(asRun(`run \`${said} film look\`, then ${said} skill film`, '/app/openfilm'), 'run `/app/openfilm film look`, then /app/openfilm skill film', said);
+  }
+  assert.equal(asRun('npx openfilmic', '/app/openfilm'), 'npx openfilmic', 'another package');
   const printed = await skillCommand(['openfilm/film'], 'npx -y openfilm@latest', { cwd: tmpdir() });
   assert.ok(printed.ok);
-  assert.ok(printed.lines[0].includes('`npx -y openfilm@latest look`') && !/npx openfilm /.test(printed.lines[0]));
+  assert.ok(printed.lines[0].includes('`npx -y openfilm@latest film look`') && !/npx openfilm /.test(printed.lines[0]));
   assert.equal(findSkill('openfilm-media')?.uid, 'openfilm/media', 'as an agent is given it');
   assert.equal(agentName(core[0]), 'openfilm-film');
   /* printed, it says what it builds on: read those first */
   const canvas = await skillCommand(['canvas'], 'openfilm', { cwd: tmpdir() });
-  assert.match(canvas.lines[0], /^<skill name="openfilm-canvas" [^>]* requires="media">/);
+  assert.match(canvas.lines[0], /^<skill name="openfilm\/canvas" [^>]* requires="openfilm\/media">/, 'by the names the catalogue gives');
   assert.ok(!listSkills().some((s) => core.some((c) => c.name === s.name)), 'in no library');
 });
 
@@ -431,7 +472,7 @@ test("a skill's uid, owner/name: whose it is read from where it came from, never
   assert.ok(SKILL_UID.test('openfilm/edit') && !SKILL_UID.test('openfilm') && !SKILL_UID.test('a/b/c'));
 });
 
-test('two skills of a name are both had, each by its uid; an agent is given the second as owner-name', async () => {
+test('two skills of a name are both had, each by its uid, and each one word by whose it is (owner-name), as the composer names it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-skill-uids-'));
   const mine = join(root, 'mine'), official = join(root, 'official'), project = join(root, 'project');
   const write = (dir, name, body = 'Steps.') => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${body}\n---\n${body}`); };
@@ -442,7 +483,7 @@ test('two skills of a name are both had, each by its uid; an agent is given the 
   await addSkills(join(root, 'from-river', 'keynote'), { mine, origin: { from: 'link', address: 'https://github.com/river/film-skills' } });
   await addSkills(join(root, 'from-ana', 'keynote'), { mine, origin: { from: 'link', address: 'https://github.com/ana/skills' } });
   const listed = listSkills({ project, mine, official });
-  assert.deepEqual(listed.map((s) => s.uid), ['project/keynote', 'ana/keynote', 'river/keynote', 'openfilm/keynote'], 'the project\'s, the person\'s, the official one');
+  assert.deepEqual(listed.map((s) => s.uid), ['ana/keynote', 'river/keynote', 'project/keynote', 'openfilm/keynote'], 'the person\'s, the project\'s, the official one');
   assert.notEqual(listed.find((s) => s.uid === 'ana/keynote').folder, listed.find((s) => s.uid === 'river/keynote').folder, 'each in a folder of its own');
   /* the same skill again replaces it */
   write(join(root, 'from-river', 'keynote'), 'keynote', 'River, again');
@@ -451,7 +492,7 @@ test('two skills of a name are both had, each by its uid; an agent is given the 
   assert.equal(again.length, 1);
   assert.equal(again[0].description, 'River, again');
   assert.equal(findSkill('ana/keynote', { project, mine, official }).description, 'Ana');
-  assert.deepEqual(agentNames(listed).map((s) => s.as), ['project-keynote', 'ana-keynote', 'river-keynote', 'openfilm-keynote'], 'every one by whose it is, not only the second');
+  assert.deepEqual(agentNames(listed).map((s) => s.as), ['ana-keynote', 'river-keynote', 'project-keynote', 'openfilm-keynote'], 'every one by whose it is, not only the second');
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -523,15 +564,14 @@ test('a skill whose package.json has a bin brings commands: it is a plugin someo
   rmSync(root, { recursive: true, force: true });
 });
 
-test('a skill whose package.json has scripts.start brings a program: it is a plugin someone made', () => {
-  const root = mkdtempSync(join(tmpdir(), 'of-skill-start-'));
-  const made = (name, pkg) => readSkill(skill(join(root, name), name, 'A bench', 'Steps', { 'package.json': typeof pkg === 'string' ? pkg : JSON.stringify(pkg) }), 'mine');
-  assert.equal(made('bench', { scripts: { start: ' node server.mjs ' } }).program, 'node server.mjs');
-  /* none: no start, an empty one, one that is no command line, a package.json that cannot be read */
-  assert.equal(made('built', { scripts: { build: 'tsc' } }).program, undefined);
-  assert.equal(made('empty', { scripts: { start: '  ' } }).program, undefined);
-  assert.equal(made('odd', { scripts: { start: ['node'] } }).program, undefined);
-  assert.equal(made('broken', '{').program, undefined);
+test('a skill with a server.mjs brings server code, run in the plugin host: it is a plugin someone made', () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-skill-server-'));
+  const made = (name, files) => readSkill(skill(join(root, name), name, 'A bench', 'Steps', files), 'mine');
+  assert.equal(made('bench', { 'server.mjs': 'export default () => ({});' }).program, 'server.mjs');
+  assert.equal(isPlugin(made('quiet', { 'server.mjs': 'export const made = () => [];' })), true);
+  /* none: a package.json's start (a program of its own is no longer run), or none at all */
+  assert.equal(made('started', { 'package.json': JSON.stringify({ scripts: { start: 'node server.js' } }) }).program, undefined);
+  assert.equal(made('plain', {}).program, undefined);
   rmSync(root, { recursive: true, force: true });
 });
 

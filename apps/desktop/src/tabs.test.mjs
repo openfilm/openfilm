@@ -74,27 +74,36 @@ test('the pages shown most lately behind the front are kept, however long ago', 
   assert.deepEqual(tabs.idle(30 * 60_000, 9), []);
 });
 
-test('projects gone take their tabs together: the front to the nearest that stays, none kept to open again', () => {
+test('projects gone take their tabs together: the one in front among them, none in front after, none kept to open again', () => {
   let n = 0;
   const tabs = createTabs({ newId: () => `t${++n}` });
   for (const projectId of ['a', 'b', 'c', 'd']) tabs.open({ projectId });
   tabs.activate(tabs.byProject('b').id);
-  /* b in front, and c (where the front would go) gone too: d comes forward, never c */
+  /* b in front, gone with c: the projects shown (none in front), never a neighbour's page brought forward */
   const { closed, front } = tabs.closeProjects(['b', 'c']);
   assert.deepEqual(closed.sort(), ['t2', 't3']);
-  assert.equal(front.projectId, 'd');
+  assert.equal(front, null);
+  assert.equal(tabs.activeId(), null);
   assert.deepEqual(tabs.list().map((t) => t.projectId), ['a', 'd']);
+  assert.ok(tabs.list().every((t) => !t.active));
+  /* one behind gone: the one in front stays in front */
+  tabs.activate(tabs.byProject('d').id);
+  assert.equal(tabs.closeProjects(['a']).front.projectId, 'd');
   /* the last ones gone: none in front; nothing of theirs to open again, nor a tab of them closed before */
+  tabs.open({ projectId: 'a' });
   tabs.close(tabs.byProject('a').id);
   assert.equal(tabs.closeProjects(['a', 'd']).front, null);
   assert.equal(tabs.list().length, 0);
   assert.equal(tabs.reopen(), null);
-  /* the front at the right end, gone: the one to its left */
+  /* the projects shown (none in front), one gone: still none in front */
   for (const projectId of ['x', 'y', 'z']) tabs.open({ projectId });
-  assert.equal(tabs.closeProjects(['z']).front.projectId, 'y');
+  tabs.activate(null);
+  assert.equal(tabs.closeProjects(['y']).front, null);
+  assert.equal(tabs.activeId(), null);
   /* a project with no tab changes nothing */
+  tabs.activate(tabs.byProject('z').id);
   assert.deepEqual(tabs.closeProjects(['nope']).closed, []);
-  assert.equal(tabs.get(tabs.activeId()).projectId, 'y');
+  assert.equal(tabs.get(tabs.activeId()).projectId, 'z');
 });
 
 test('projects deleted from the projects page: the front goes to the projects, not to the next project (#570)', () => {

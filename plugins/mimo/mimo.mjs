@@ -182,7 +182,7 @@ const definition = {
       return {
         files: [{ path, bytes }],
         index: [{ src: path, kind: 'audio', ...(dur !== null ? { dur } : {}), text: said, voice, from: { mode: 'synth', text: said, provider: 'mimo', model } }],
-        receipt: { provider: 'mimo', model, src: path, dur, voice, notes: ['MiMo gives no word timings: `get asr` on the file makes timed subtitles'] },
+        receipt: { provider: 'mimo', model, src: path, dur, voice, notes: ['MiMo gives no word timings: `openfilm media get asr` on the file makes timed subtitles'] },
         cost: billedBy(NAME),
       };
     }

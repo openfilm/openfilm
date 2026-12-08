@@ -159,9 +159,9 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }} data-profile-settings="">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[var(--dialog-shade)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }} data-profile-settings="">
       <div role="dialog" aria-modal="true" aria-label={t(view === 'backgrounds' ? 'communityHome.backgroundTitle' : 'communityHome.settingsTitle')}
-        className="flex max-h-[min(820px,92vh)] w-full max-w-[600px] flex-col overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--bg-raised)] shadow-[0_24px_64px_rgba(0,0,0,0.45)]">
+        className="flex max-h-[min(820px,92vh)] w-full max-w-[600px] flex-col overflow-hidden rounded-[16px] border border-[var(--dialog-line)] bg-[var(--dialog-bg)] shadow-[var(--dialog-shadow)]">
         <header className="flex items-center gap-2 border-b border-[var(--border)] px-5 py-3.5">
           {view === 'backgrounds' && !choosing ? (
             <button type="button" onClick={() => setView('form')} aria-label={t('works.back')} className="-ml-1.5 rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]"><ArrowLeft size={18} aria-hidden /></button>

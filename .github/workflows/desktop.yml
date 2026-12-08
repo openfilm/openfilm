@@ -67,6 +67,10 @@ jobs:
     name: build (${{ matrix.target }})
     runs-on: macos-15
     environment: desktop-release
+    env:
+      # Studio's editor is built in pnpm install's prepare and again by release.mjs, and needs about 2.5 GB of heap;
+      # Node's default is a quarter of the memory, about 1.75 GB on this 7 GB runner, where it ran out
+      NODE_OPTIONS: --max-old-space-size=4096
     strategy:
       fail-fast: true
       matrix:

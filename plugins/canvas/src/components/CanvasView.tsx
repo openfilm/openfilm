@@ -4,7 +4,7 @@
  * timeline, in its order. Nothing on it is in the film until it is put there. Kept in `.openfilm/canvas.json` (lib/canvas,
  * studio/server/canvas.mjs), written a moment after each change.
  *
- * A node that makes something does it with the person's own services (`openfilm get`, as their agent does), asked its
+ * A node that makes something does it with the person's own services (`openfilm media get`, as their agent does), asked its
  * words and what is wired into it, in the wires' order. Each time it makes one, that is a new file in assets/ and a
  * new version of the node; when what goes into it changes, it says so. Being made goes on with the board closed.
  *
@@ -31,7 +31,7 @@ import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
   CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
-  nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
+  mergeCanvasDocs, nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
   type CanvasDoc, type CanvasHistory, type MediaOf,
 } from '../lib/canvas';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
@@ -174,6 +174,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   boardRef.current = boardId;
   const switchingBoards = React.useRef(false);
   const saved = React.useRef('');
+  /* the board as last read or written here, with its revision: what a write goes over, and what a change made
+     elsewhere since (an agent's steps, another window) is merged from (lib/canvas mergeCanvasDocs) */
+  const base = React.useRef<{ board: string; doc: CanvasDoc; rev?: string } | null>(null);
+  /* the board's writes, one after the other */
+  const saving = React.useRef<Promise<unknown>>(Promise.resolve());
   const rootRef = React.useRef<HTMLDivElement>(null);
   const lastViewSize = React.useRef<{ board: string; width: number; height: number } | null>(null);
   /* A dock can shrink or move the canvas. Keep the same world point in its center, without refitting or touching nodes. */
@@ -239,6 +244,33 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     show(moved.doc);
   };
 
+  /**
+   * `doc` written as `board` over the revision last read or written here. Changed since (an agent's steps, another
+   * window): what is there now and `doc` are merged (what both changed, `doc`'s) and written over it, again until it
+   * lands. What was written, and whether that is `doc` or a merge.
+   */
+  const putBoard = async (board: string, doc: CanvasDoc): Promise<{ doc: CanvasDoc; merged: boolean }> => {
+    let mine = doc;
+    for (let tries = 0; tries < 5; tries++) {
+      const had = base.current?.board === board ? base.current : null;
+      const r = await canvasApi.putCanvas(projectId, mine, board, had?.rev);
+      if (!r.stale) {
+        base.current = { board, doc: readCanvasDoc(r), ...(r.rev === undefined ? {} : { rev: r.rev }) };
+        return { doc: mine, merged: mine !== doc };
+      }
+      const theirs = readCanvasDoc(r.canvas);
+      mine = mergeCanvasDocs(had?.doc ?? theirs, mine, theirs);
+      base.current = { board, doc: theirs, rev: r.rev };
+    }
+    throw new Error('the canvas kept changing as it was written');
+  };
+  /** the board shown written now, after any write on its way (a board left, copied or deleted: all of it first) */
+  const writeNow = (board: string, doc: CanvasDoc) => {
+    const next = saving.current.then(() => putBoard(board, doc)).then(({ doc: written }) => { if (boardRef.current === board) saved.current = canvasKey(written); });
+    saving.current = next.catch(() => {});
+    return next;
+  };
+
   /* the project's boards; one gone (deleted elsewhere): the first */
   const loadBoards = React.useCallback(() => canvasApi.canvasBoards(projectId).then((list) => {
     setBoards(list);
@@ -251,7 +283,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (id === boardRef.current || switchingBoards.current) return;
     switchingBoards.current = true;
     const doc = docNow();
-    if (ready && canvasKey(doc) !== saved.current) await canvasApi.putCanvas(projectId, doc, boardRef.current).catch(() => {});
+    if (ready && canvasKey(doc) !== saved.current) await writeNow(boardRef.current, doc).catch(() => {});
     setReady(false);
     setEditing(null);
     setBoardId(id);
@@ -262,7 +294,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     try {
       const list = await loadBoards();
       const name = from ? t('plugin.canvas.canvas.boards.copyName').replace('{name}', boardName(list, from, t)) : nextBoardName(list, t);
-      if (from === boardRef.current) await canvasApi.putCanvas(projectId, docNow(), from).catch(() => {});
+      if (from === boardRef.current) await writeNow(from, docNow()).catch(() => {});
       const made = await canvasApi.newCanvasBoard(projectId, { name, ...(from ? { from } : {}) });
       await loadBoards();
       await showBoard(made.id);
@@ -276,7 +308,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const removeBoard = async (id: string) => {
     try {
       /* the one shown: written first, so what goes into the trash is all of it */
-      if (id === boardRef.current) await canvasApi.putCanvas(projectId, docNow(), id).catch(() => {});
+      if (id === boardRef.current) await writeNow(id, docNow()).catch(() => {});
       const list = await canvasApi.removeCanvasBoard(projectId, id);
       setBoards(list);
       /* the first one deleted: the next one is the first now, under its id */
@@ -310,6 +342,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     void pendingBoard.current.promise.then((raw) => {
       if (!live) return;
       const doc = readCanvasDoc(raw);
+      base.current = { board: boardId, doc, ...(raw.rev === undefined ? {} : { rev: raw.rev }) };
       saved.current = canvasKey(doc);
       history.current = emptyHistory();
       show(doc);
@@ -343,9 +376,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const toldBoard = React.useRef(onBoard);
   toldBoard.current = onBoard;
   React.useEffect(() => { toldBoard.current?.(boardId); }, [boardId]);
-  /* what an agent changed (`openfilm canvas apply`, the plugin's `{ changed: true }`) comes onto the board at once, and
-     ⌘Z takes it back as any change; the canvas is shown on it (`onAgentChange`). A board put back (a version restored,
-     the folder moved, an agent's turn undone: `restored`) is only read again, its undo starting there */
+  /* what an agent changed (`openfilm canvas apply`, the plugin's `{ changed: true, board }`) comes onto the board at
+     once, merged with what the person did here since it was last read or written (the person's stands where both
+     changed a node), and ⌘Z takes it back as any change; the canvas is shown on it (`onAgentChange`). A change of another board
+     (another conversation's) only updates the list. A board put back (a version restored, the folder moved, an agent's
+     turn undone: `restored`) is only read again, as it is, its undo starting there */
   const agentChanged = React.useRef(onAgentChange);
   agentChanged.current = onAgentChange;
   const readAgain = React.useRef((_reset: boolean) => {});
@@ -355,11 +390,16 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       history.current = emptyHistory();
       void loadBoards();
     }
-    void canvasApi.canvas(projectId, boardRef.current).then((raw) => {
-      const doc = readCanvasDoc(raw);
-      const key = canvasKey(doc);
-      saved.current = key;
-      if (key === canvasKey(docNow())) return;
+    const board = boardRef.current;
+    void canvasApi.canvas(projectId, board).then((raw) => {
+      if (boardRef.current !== board) return;
+      const theirs = readCanvasDoc(raw);
+      const had = base.current?.board === board ? base.current : null;
+      base.current = { board, doc: theirs, ...(raw.rev === undefined ? {} : { rev: raw.rev }) };
+      saved.current = canvasKey(theirs);
+      /* the person's own since: kept over it (written once shown, the save below finding it is not what is there) */
+      const doc = reset || !had ? theirs : mergeCanvasDocs(had.doc, docNow(), theirs);
+      if (canvasKey(doc) === canvasKey(docNow())) return;
       if (!reset) willChange();
       const before = new Set(now.current.nodes.map((n) => n.id));
       show(doc, selectedIds());
@@ -369,8 +409,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     }, () => {});
   };
   React.useEffect(() => canvasApi.events(projectId, (data) => {
-    if ((data as { changed?: unknown } | null)?.changed === true) readAgain.current(false);
-  }), [projectId]);
+    const told = data as { changed?: unknown; board?: unknown } | null;
+    if (told?.changed !== true) return;
+    if (typeof told.board !== 'string' || told.board === boardRef.current) readAgain.current(false);
+    else void loadBoards();
+  }), [projectId, loadBoards]);
   const restoredSeen = React.useRef(restored);
   React.useEffect(() => {
     if (restored === restoredSeen.current) return;
@@ -385,8 +428,22 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const key = canvasKey(doc);
     if (key === saved.current) return undefined;
     const write = setTimeout(() => {
-      void canvasApi.putCanvas(projectId, doc, boardId).then(() => { saved.current = key; },
-        (e: unknown) => onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
+      const next = saving.current.then(async () => {
+        if (boardRef.current !== boardId) return;
+        const sent = docNow();
+        if (canvasKey(sent) === saved.current) return;
+        const { doc: written, merged } = await putBoard(boardId, sent);
+        if (boardRef.current !== boardId) return;
+        saved.current = canvasKey(written);
+        /* merged with a change made elsewhere meanwhile: shown, with what was done here since it was sent on top */
+        if (!merged) return;
+        const shownNow = mergeCanvasDocs(sent, docNow(), written);
+        if (canvasKey(shownNow) === canvasKey(docNow())) return;
+        willChange();
+        show(shownNow, selectedIds());
+      });
+      saving.current = next.catch(() => {});
+      next.catch((e: unknown) => onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
     }, SAVE_AFTER_MS);
     return () => clearTimeout(write);
   }, [nodes, edges, ready, projectId, boardId, shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -981,7 +1038,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       setNodes((list) => list.map((n) => (n.id === into.id && n.type === 'make' ? { ...n, data: { ...n.data, opts: { ...n.data.opts, [kind === 'styles' ? 'style' : 'effect']: item.id } } } : n)));
       return;
     }
-    const text = `${t(`plugin.canvas.canvas.library.tag.${kind}`)} · ${t(`canvas.${kind}.names.${item.id}`)} — ${item.words}`;
+    const text = `${t(`plugin.canvas.canvas.library.tag.${kind}`)} · ${t(`plugin.canvas.canvas.${kind}.names.${item.id}`)} — ${item.words}`;
     const target = modalFor && now.current.nodes.some((n) => n.id === modalFor) ? modalFor : null;
     const at = target ? spotBeside(target, 'target', NOTE_W) : middle();
     place({ id: canvasId('n'), type: 'note', position: target ? at : { x: at.x - NOTE_W / 2, y: at.y - NOTE_H / 2 }, width: NOTE_W, height: NOTE_H, data: { text } },

@@ -3,7 +3,8 @@
  * many, its language), every line of it numbered, to find, correct, add after or delete, the one playing lit; lines
  * ticked cut out of the film with their picture and sound; the track translated. Text: Basic (the words of the caption
  * picked, font, size, bold / underline / italic, color, spacing, alignment, edge, box, shadow, where it sits, its words
- * lit as said, and preset looks, the person's own saved too) or Word art; Animation: in, loop and out (TextInspector's).
+ * lit as said, and preset looks, the person's own saved too, with their motions) or Word art; Animation: in, loop and out
+ * (TextInspector's).
  *
  * A look is written in the file's STYLE (the caption renderer styles a cue's words by the library text's variables,
  * plugins/film/lib/captions.mjs; underline and line height are WebVTT's own `::cue` CSS): with "Apply to all captions" on (as
@@ -13,7 +14,7 @@
  */
 import React from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
-import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
+import { CAPTION_DEFAULTS, captionLookSet, captionPresetOf, captionPresetSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, splitCueAtWords, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
 import { captionLookVars, CaptionPresets, useSavedLooks } from '@openfilm/film/page';
 import { appHost as studioHost } from 'openfilm/studio';
 import { useLanguage, useT } from 'openfilm/studio/react';
@@ -81,6 +82,8 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   ];
   const vttRef = React.useRef(vtt);
   vttRef.current = vtt;
+  /* the Text tab's words box, to be typed in again once Enter cut its caption in two (the second half picked) */
+  const [wordsAgain, setWordsAgain] = React.useState(false);
   /* the look now: the track's, under the first picked cue's own when only they change */
   const trackRule = vtt ? cueRule(vtt, '::cue') : {};
   const ownRule = vtt && scope === 'selected' && ids[0] ? cueRule(vtt, `::cue(#${ids[0]})`) : {};
@@ -95,6 +98,16 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     return { overrides: () => [{ at: ':root', style }, ...words], preview: () => {}, point: () => {} } as unknown as PropsHost;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vtt, sel, scope, ids]);
+  /* Enter in a caption's words: cut in two there (lib/caption-edits splitCueAtWords), the second half picked. Its id,
+     or null (the place at an end of the words, or the caption too short) */
+  const splitAt = (id: string, words: string, at: number): string | null => {
+    const now = vttRef.current;
+    const cut = now && sel ? splitCueAtWords(now, id, words, at) : null;
+    if (!cut?.id || !sel) return null;
+    void write(cut.vtt, 'plugin.cut.captionTrack.stepSplit');
+    setCaptionSelection({ src: sel.src, ids: new Set([cut.id]) });
+    return cut.id;
+  };
   if (!sel || !vtt || !host) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><p className="mt-3 text-[11.5px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.pickHint')}</p></InspectorPanel>;
 
   /**
@@ -129,7 +142,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
 
   /* a preset: its look on every caption (they take it, their own look given up) or on the picked ones; none: no look */
   const preset = (vars: Record<string, string> | null) => {
-    if (vars) { apply(captionLookSet(vars)); return; }
+    if (vars) { apply(captionPresetSet(vars)); return; }
     const off = Object.fromEntries([...LOOK_VARS, ...PLAIN].map((k) => [k, null]));
     let out: Vtt = vtt;
     if (scope === 'all') { out = setCueRule(out, '::cue', off); for (const c of out.cues) out = setCueRule(out, `::cue(#${c.id})`, off); }
@@ -189,7 +202,9 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const basic = (
     <div data-caption-basic="" className="flex flex-col gap-2.5">
       <Words key={`${sel.src}:${ids.join(',')}`} text={ids.length === 1 && first ? cuePlain(first.text) : ''} many={ids.length > 1 ? ids.length : 0}
-        onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'plugin.cut.captionTrack.stepText'); }} />
+        onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'plugin.cut.captionTrack.stepText'); }}
+        onSplit={(words, at) => { const cut = ids.length === 1 ? splitAt(ids[0]!, words, at) : null; if (cut) setWordsAgain(true); return Boolean(cut); }}
+        typeAgain={wordsAgain} onTyping={() => setWordsAgain(false)} />
       <Line label={t('plugin.cut.textInspector.font')}>
         <FontFamilyPicker label={t('plugin.cut.textInspector.font')} value={family} sample={first ? cuePlain(first.text) : 'Aa'}
           onPreview={() => {}} onRevert={() => {}} onCommit={(f) => setVar('--font', withFont(f))} className={FIELD} />
@@ -243,7 +258,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
       <div className="mt-1 border-t border-[var(--border)] pt-2.5">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[11.5px] font-semibold text-[var(--text)]">{t('plugin.cut.captionTrack.presets')}</span>
-          <button type="button" data-caption-save-look="" onClick={() => saveLook(captionLookSet(look))}
+          <button type="button" data-caption-save-look="" onClick={() => saveLook(captionPresetOf(look))}
             className="h-6 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('plugin.cut.captionTrack.saveLook')}</button>
         </div>
         <CaptionPresets on={presetOn} saved={saved} onDrop={dropLook} onPick={(_, vars) => preset(vars)} />
@@ -256,6 +271,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
       {tab === 'lines' ? (
         <Lines key={sel.src} projectId={projectId} vtt={vtt} src={sel.src} ids={ids} timeMs={timeMs} info={infoOf(sel.src)} onSeek={onSeek}
           onEdit={(id, words) => void write(setCueText(vtt, id, words), 'plugin.cut.captionTrack.stepText')}
+          onSplit={splitAt}
           onRemove={(gone) => { setCaptionSelection(null); void write(removeCues(vtt, gone), 'plugin.cut.captionTrack.stepRemove'); }}
           onAdd={onAdd} onCut={onCut} onTranslated={onTranslated} />
       ) : (
@@ -289,14 +305,44 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** The words of the caption picked, kept on leaving the field (several picked: none to type). */
-function Words({ text, many, onEdit }: { text: string; many: number; onEdit: (words: string) => void }) {
+/**
+ * Enter in a caption's words cuts it in two at the caret (`split`: whether it could; where it could not, at an end of
+ * them, the words are done with and kept); Shift+Enter is a new line in it. An input method's Enter (picking the
+ * characters being composed) is its own.
+ */
+function enterSplits(e: React.KeyboardEvent<HTMLTextAreaElement>, split: (words: string, at: number) => boolean) {
+  if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  const box = e.currentTarget;
+  if (!split(box.value, box.selectionStart)) box.blur();
+}
+
+/** A caption's words box, typed in again at its start (the second half of a caption Enter cut in two). */
+function useTypeAgain(box: React.RefObject<HTMLTextAreaElement | null>, again: boolean, onTyping?: () => void) {
+  React.useEffect(() => {
+    if (!again || !box.current) return;
+    box.current.focus();
+    box.current.setSelectionRange(0, 0);
+    onTyping?.();
+  }, [again]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** The words of the caption picked, kept on leaving the field (several picked: none to type); Enter cuts it in two. */
+function Words({ text, many, onEdit, onSplit, typeAgain, onTyping }: {
+  text: string; many: number; onEdit: (words: string) => void; onSplit: (words: string, at: number) => boolean;
+  typeAgain: boolean; onTyping: () => void;
+}) {
   const t = useT();
   const [draft, setDraft] = React.useState(text);
   React.useEffect(() => setDraft(text), [text]);
+  const box = React.useRef<HTMLTextAreaElement | null>(null);
+  useTypeAgain(box, typeAgain, onTyping);
+  /* cut in two: what was typed went with the cut, not to be written back on leaving */
+  const cut = React.useRef(false);
   return (
-    <textarea data-caption-words="" value={draft} disabled={many > 0} rows={3} onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
+    <textarea ref={box} data-caption-words="" value={draft} disabled={many > 0} rows={3} onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => enterSplits(e, (words, at) => { cut.current = onSplit(words, at); return cut.current; })}
+      onBlur={() => { if (cut.current) { cut.current = false; return; } if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
       placeholder={many ? t('plugin.cut.captionTrack.manyPicked').replace('{n}', String(many)) : t('plugin.cut.textInspector.wordsHint')}
       className="w-full resize-none rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2 text-[12px] leading-[1.5] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent placeholder:text-[var(--text-faint)] focus:ring-[var(--accent)] disabled:opacity-70" />
   );
@@ -306,9 +352,11 @@ function Words({ text, many, onEdit }: { text: string; many: number; onEdit: (wo
  * The Captions tab: the track at a glance; its lines numbered, found by a search, each corrected in place, a caption
  * added after it or deleted; with Cut by captions on, lines ticked are cut out of the film; the track translated.
  */
-function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onRemove, onAdd, onCut, onTranslated }: {
+function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onSplit, onRemove, onAdd, onCut, onTranslated }: {
   projectId: string; vtt: Vtt; src: string; ids: readonly string[]; timeMs: number; info: CaptionTrackInfo;
   onSeek: (ms: number) => void; onEdit: (id: string, words: string) => void; onRemove: (ids: ReadonlySet<string>) => void;
+  /** Enter in a line's words: it cut in two there, the new one's id (null: it could not be) */
+  onSplit: (id: string, words: string, at: number) => string | null;
   onAdd: (src: string, atMs: number) => Promise<string | null>;
   onCut: (ranges: readonly { startMs: number; endMs: number }[]) => Promise<string | null>;
   onTranslated: (from: string, src: string, language: string) => Promise<string | null>;
@@ -317,6 +365,8 @@ function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onRemov
   const [q, setQ] = React.useState('');
   const [cutting, setCutting] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  /* the line Enter just cut off: typed in next, at its start */
+  const [next, setNext] = React.useState<string | null>(null);
   const lastEnd = vtt.cues.reduce((end, c) => Math.max(end, c.end), 0);
   const query = q.trim().toLowerCase();
   const rows = vtt.cues.map((c, i) => ({ c, n: i + 1, text: cuePlain(c.text) })).filter((r) => !query || r.text.toLowerCase().includes(query));
@@ -352,6 +402,8 @@ function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onRemov
           <CueLine key={c.id} n={n} text={text} on={c.start * 1000 <= timeMs && timeMs < c.end * 1000} picked={ids.includes(c.id)}
             onGo={() => { onSeek(Math.round(c.start * 1000)); setCaptionSelection({ src, ids: new Set([c.id]) }); }}
             onEdit={(words) => onEdit(c.id, words)}
+            onSplit={(words, at) => { const cut = onSplit(c.id, words, at); if (cut) setNext(cut); return Boolean(cut); }}
+            typeAgain={next === c.id} onTyping={() => setNext(null)}
             onAdd={() => { setProblem(null); void onAdd(src, Math.round(c.end * 1000)).then((why) => setProblem(why)); }}
             onRemove={() => onRemove(new Set([c.id]))} />
         ))}
@@ -364,21 +416,27 @@ function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onRemov
 }
 
 /** One line of the track: its number, its words to correct (kept on leaving the field), lit while it plays. */
-function CueLine({ n, text, on, picked, onGo, onEdit, onAdd, onRemove }: {
+function CueLine({ n, text, on, picked, onGo, onEdit, onSplit, typeAgain, onTyping, onAdd, onRemove }: {
   n: number; text: string; on: boolean; picked: boolean; onGo: () => void;
-  onEdit: (words: string) => void; onAdd: () => void; onRemove: () => void;
+  onEdit: (words: string) => void; onSplit: (words: string, at: number) => boolean; typeAgain: boolean; onTyping: () => void;
+  onAdd: () => void; onRemove: () => void;
 }) {
   const t = useT();
   const [draft, setDraft] = React.useState(text);
   React.useEffect(() => setDraft(text), [text]);
+  const box = React.useRef<HTMLTextAreaElement | null>(null);
+  useTypeAgain(box, typeAgain, onTyping);
+  /* cut in two: its words are its first half now, not what was typed before (leaving it must not write them back) */
+  const cut = React.useRef(false);
   const line = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => { if (on) line.current?.scrollIntoView({ block: 'nearest' }); }, [on]);
   const lit = on || picked;
   return (
     <div ref={line} data-caption-line="" className="group flex items-start gap-1.5 border-b border-[var(--border)] px-1 py-1.5">
       <button type="button" onClick={onGo} className={`mt-[4px] w-6 shrink-0 text-right text-[11px] tabular-nums ${lit ? 'text-[var(--accent)]' : 'text-[var(--text-faint)]'}`}>{n}</button>
-      <textarea value={draft} rows={1} onChange={(e) => setDraft(e.target.value)} onFocus={onGo}
-        onBlur={() => { if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
+      <textarea ref={box} value={draft} rows={1} onChange={(e) => setDraft(e.target.value)} onFocus={onGo}
+        onKeyDown={(e) => enterSplits(e, (words, at) => { cut.current = onSplit(words, at); return cut.current; })}
+        onBlur={() => { if (cut.current) { cut.current = false; return; } if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
         className={`min-w-0 flex-1 resize-none rounded-[5px] bg-transparent px-1.5 py-0.5 text-[12px] leading-snug outline-none [field-sizing:content] focus:bg-[var(--bg-field)] focus:ring-1 focus:ring-[var(--accent)] ${lit ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`} />
       <span className="mt-px flex shrink-0 gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         <button type="button" data-caption-add-after="" aria-label={t('plugin.cut.captionTrack.addAfter')} title={t('plugin.cut.captionTrack.addAfter')} onClick={onAdd}

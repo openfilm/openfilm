@@ -1,0 +1,316 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "blender",
+  "description": "Blender on this computer for the agent: 3D titles, product shots and scenes, rendered into your project.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/blender",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 26,
+      "icon": "plug",
+      "title": {
+        "en": "Blender",
+        "zh-CN": "Blender",
+        "ja": "Blender",
+        "ko": "Blender",
+        "es": "Blender"
+      },
+      "summary": {
+        "en": "Blender on this computer for the agent: 3D titles, product shots and scenes, rendered into your project.",
+        "zh-CN": "让智能体用这台电脑上的 Blender：3D 标题、产品镜头和场景，直接渲染进你的项目。",
+        "ja": "このコンピュータの Blender をエージェントが使います：3D タイトル、商品ショット、シーンをプロジェクトにレンダリング。",
+        "ko": "에이전트가 이 컴퓨터의 Blender를 씁니다: 3D 타이틀, 제품 샷, 장면을 프로젝트에 바로 렌더링합니다.",
+        "es": "Blender en este ordenador para el agente: títulos 3D, planos de producto y escenas, renderizados en tu proyecto."
+      },
+      "details": {
+        "en": "When to use it: your shots, titles or product renders are made in Blender, or you want the agent to make 3D pieces for the film.\nHow: Blender 5.1 or later and uv must be on this computer. Connect once: OpenFilm puts Blender Lab's official MCP add-on into Blender (restart Blender if it was open). Then just ask in the chat. Keep Blender open for work in your scene; renders the agent makes for the film run in the background without it. The agent asks you before it runs code in Blender.",
+        "zh-CN": "什么时候用：镜头、标题或产品渲染在 Blender 里做，或者想让智能体给片子做 3D 的部分。\n怎么用：这台电脑上要有 Blender 5.1 或更新版本和 uv。点一次「连接」：OpenFilm 会把 Blender Lab 官方的 MCP 插件装进 Blender（如果 Blender 开着，重启一下它）。之后在对话里直接说。要在你的场景里改东西时让 Blender 开着；智能体给片子做的渲染在后台跑，不用开 Blender。智能体在 Blender 里运行代码前会先问你。",
+        "ja": "使うとき：ショットやタイトル、商品レンダリングを Blender で作るとき、またはエージェントに映像用の 3D を作らせたいとき。\n使い方：このコンピュータに Blender 5.1 以降と uv が必要です。一度「接続」すると、OpenFilm が Blender Lab 公式の MCP アドオンを Blender に入れます（Blender を開いていたら再起動してください）。あとはチャットで頼むだけ。シーンでの作業中は Blender を開いたままに。映像用のレンダリングは Blender を開かずバックグラウンドで動きます。Blender でコードを実行する前には確認されます。",
+        "ko": "언제: 샷, 타이틀, 제품 렌더를 Blender에서 만들거나, 에이전트에게 영상에 쓸 3D를 맡기고 싶을 때.\n사용법: 이 컴퓨터에 Blender 5.1 이상과 uv가 있어야 합니다. 「연결」을 한 번 누르면 OpenFilm이 Blender Lab 공식 MCP 애드온을 Blender에 설치합니다(Blender가 열려 있었다면 다시 시작하세요). 그다음 대화에서 말하면 됩니다. 장면에서 작업할 때는 Blender를 열어 두세요. 영상용 렌더는 Blender 없이 백그라운드에서 돌아갑니다. Blender에서 코드를 실행하기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus planos, títulos o renders de producto se hacen en Blender, o quieres que el agente haga piezas 3D para la película.\nCómo: necesitas Blender 5.1 o posterior y uv en este ordenador. Conecta una vez: OpenFilm instala en Blender el complemento MCP oficial de Blender Lab (reinicia Blender si estaba abierto). Luego pídelo en el chat. Deja Blender abierto para trabajar en tu escena; los renders que el agente hace para la película van en segundo plano sin él. El agente te pregunta antes de ejecutar código en Blender."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Make a 3D title of \"OpenFilm\" in Blender and put it at the start of the film",
+            "does": "Models the title as 3D text, lights it, renders three seconds at the film's size and frame rate into the project and puts it at the start."
+          },
+          {
+            "say": "Render the camera of my open Blender scene as a five-second clip and add it after the second shot",
+            "does": "Renders your scene's camera into the project in the background and cuts it in after the second shot."
+          },
+          {
+            "say": "What's in this .blend file?",
+            "does": "Reads its objects, materials, missing files and linked libraries, and tells you."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "在 Blender 里做一个「OpenFilm」的 3D 标题，放到片头",
+            "does": "把标题做成 3D 文字、打光，按片子的尺寸和帧率渲染三秒进项目，放到开头。"
+          },
+          {
+            "say": "把我开着的 Blender 场景的镜头渲染成五秒片段，接在第二个镜头后面",
+            "does": "在后台把场景的摄像机画面渲染进项目，剪到第二个镜头后面。"
+          },
+          {
+            "say": "这个 .blend 文件里有什么？",
+            "does": "读出它的物体、材质、缺失的文件和链接的库，告诉你。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "Blender で「OpenFilm」の 3D タイトルを作って冒頭に置いて",
+            "does": "タイトルを 3D テキストにしてライティングし、映像のサイズとフレームレートで 3 秒をプロジェクトにレンダリングして冒頭に置きます。"
+          },
+          {
+            "say": "開いている Blender シーンのカメラを 5 秒のクリップにして 2 番目のショットの後に入れて",
+            "does": "シーンのカメラをバックグラウンドでプロジェクトにレンダリングし、2 番目のショットの後に入れます。"
+          },
+          {
+            "say": "この .blend ファイルには何が入ってる？",
+            "does": "オブジェクト、マテリアル、見つからないファイル、リンクされたライブラリを読んで伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Blender로 「OpenFilm」 3D 타이틀을 만들어 영상 처음에 넣어 줘",
+            "does": "타이틀을 3D 텍스트로 만들고 조명을 넣은 뒤 영상 크기와 프레임레이트로 3초를 프로젝트에 렌더링해 처음에 넣습니다."
+          },
+          {
+            "say": "열려 있는 Blender 장면의 카메라를 5초 클립으로 렌더링해서 두 번째 샷 뒤에 넣어 줘",
+            "does": "장면의 카메라를 백그라운드에서 프로젝트에 렌더링하고 두 번째 샷 뒤에 넣습니다."
+          },
+          {
+            "say": "이 .blend 파일에 뭐가 들어 있어?",
+            "does": "오브젝트, 머티리얼, 없는 파일, 링크된 라이브러리를 읽고 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz en Blender un título 3D de «OpenFilm» y ponlo al principio de la película",
+            "does": "Modela el título como texto 3D, lo ilumina, renderiza tres segundos al tamaño y la cadencia de la película en el proyecto y lo pone al principio."
+          },
+          {
+            "say": "Renderiza la cámara de mi escena de Blender abierta como un clip de cinco segundos y añádelo tras el segundo plano",
+            "does": "Renderiza la cámara de tu escena en el proyecto en segundo plano y la monta tras el segundo plano."
+          },
+          {
+            "say": "¿Qué hay en este archivo .blend?",
+            "does": "Lee sus objetos, materiales, archivos que faltan y bibliotecas enlazadas, y te lo cuenta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "3D titles and shots",
+              "text": "Logos, titles and product shots modelled, lit and rendered in Blender."
+            },
+            {
+              "icon": "video",
+              "title": "Renders into the film",
+              "text": "At the film's size and frame rate, into the project, then cut onto the timeline."
+            },
+            {
+              "icon": "layers",
+              "title": "Works in your scene",
+              "text": "Reads your open scene and changes objects, materials and cameras."
+            },
+            {
+              "icon": "search",
+              "title": "Blender's own docs",
+              "text": "Answers from Blender's manual and Python API, for the version you have."
+            }
+          ],
+          "zh-CN": [
+            {
+              "icon": "sparkles",
+              "title": "3D 标题和镜头",
+              "text": "Logo、标题和产品镜头，在 Blender 里建模、打光、渲染。"
+            },
+            {
+              "icon": "video",
+              "title": "渲染进片子",
+              "text": "按片子的尺寸和帧率渲染进项目，再剪到时间线上。"
+            },
+            {
+              "icon": "layers",
+              "title": "在你的场景里干活",
+              "text": "读你开着的场景，改物体、材质和摄像机。"
+            },
+            {
+              "icon": "search",
+              "title": "Blender 官方文档",
+              "text": "按你装的版本，从 Blender 手册和 Python API 里找答案。"
+            }
+          ],
+          "ja": [
+            {
+              "icon": "sparkles",
+              "title": "3D タイトルとショット",
+              "text": "ロゴ、タイトル、商品ショットを Blender でモデリング・ライティング・レンダリング。"
+            },
+            {
+              "icon": "video",
+              "title": "映像にレンダリング",
+              "text": "映像のサイズとフレームレートでプロジェクトに出力し、タイムラインへ。"
+            },
+            {
+              "icon": "layers",
+              "title": "あなたのシーンで作業",
+              "text": "開いているシーンを読み、オブジェクト・マテリアル・カメラを変えます。"
+            },
+            {
+              "icon": "search",
+              "title": "Blender 公式ドキュメント",
+              "text": "お使いのバージョンのマニュアルと Python API から答えます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "sparkles",
+              "title": "3D 타이틀과 샷",
+              "text": "로고, 타이틀, 제품 샷을 Blender에서 모델링하고 조명을 넣어 렌더링합니다."
+            },
+            {
+              "icon": "video",
+              "title": "영상으로 렌더링",
+              "text": "영상 크기와 프레임레이트로 프로젝트에 렌더링하고 타임라인에 넣습니다."
+            },
+            {
+              "icon": "layers",
+              "title": "내 장면에서 작업",
+              "text": "열린 장면을 읽고 오브젝트, 머티리얼, 카메라를 바꿉니다."
+            },
+            {
+              "icon": "search",
+              "title": "Blender 공식 문서",
+              "text": "설치된 버전의 매뉴얼과 Python API에서 답을 찾습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "sparkles",
+              "title": "Títulos y planos 3D",
+              "text": "Logos, títulos y planos de producto modelados, iluminados y renderizados en Blender."
+            },
+            {
+              "icon": "video",
+              "title": "Renders para la película",
+              "text": "Al tamaño y la cadencia de la película, en el proyecto y luego en la línea de tiempo."
+            },
+            {
+              "icon": "layers",
+              "title": "Trabaja en tu escena",
+              "text": "Lee tu escena abierta y cambia objetos, materiales y cámaras."
+            },
+            {
+              "icon": "search",
+              "title": "La documentación de Blender",
+              "text": "Responde desde el manual y la API de Python de tu versión."
+            }
+          ]
+        }
+      },
+      "about": "Blender on this computer, through Blender Lab's official MCP server (local connector)",
+      "category": "material",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make 3D in Blender",
+        "zh-CN": "用 Blender 做 3D 的创作者",
+        "ja": "Blender で 3D を作るクリエイター",
+        "ko": "Blender로 3D를 만드는 크리에이터",
+        "es": "Creadores que hacen 3D en Blender"
+      },
+      "on": false,
+      "local": {
+        "app": "Blender",
+        "find": {
+          "darwin": [
+            "/Applications/Blender.app/Contents/MacOS/Blender",
+            "~/Applications/Blender.app/Contents/MacOS/Blender"
+          ],
+          "win32": [
+            "${ProgramFiles}/Blender Foundation/Blender */blender.exe",
+            "${ProgramFiles(x86)}/Steam/steamapps/common/Blender/blender.exe"
+          ],
+          "linux": [
+            "blender",
+            "/snap/bin/blender",
+            "/opt/blender*/blender"
+          ]
+        },
+        "bundle": {
+          "id": "org.blenderfoundation.blender",
+          "program": "Contents/MacOS/Blender"
+        },
+        "version": {
+          "args": [
+            "--version"
+          ],
+          "min": "5.1"
+        },
+        "download": "https://www.blender.org/download/",
+        "needs": [
+          {
+            "command": "uvx",
+            "name": "uv",
+            "download": "https://docs.astral.sh/uv/getting-started/installation/",
+            "install": {
+              "darwin": [
+                "/bin/sh",
+                "-c",
+                "curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh"
+              ],
+              "linux": [
+                "/bin/sh",
+                "-c",
+                "curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh"
+              ],
+              "win32": [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "ByPass",
+                "-Command",
+                "$env:UV_NO_MODIFY_PATH=1; irm https://astral.sh/uv/install.ps1 | iex"
+              ]
+            }
+          }
+        ],
+        "setup": [
+          [
+            "${APP}",
+            "--background",
+            "--online-mode",
+            "--python",
+            "${PLUGIN_ROOT}/setup.py"
+          ]
+        ],
+        "consent": {
+          "en": "The agent can then work in Blender through Blender Lab's official MCP server: read your scenes, run Python in Blender to make and change them, and render into your project. It asks you before each change, unless you allow it while OpenFilm is open.\n\nConnecting puts Blender Lab's MCP add-on into Blender, from Blender Lab's extensions site, and turns on Blender's Allow Online Access, which the add-on needs.",
+          "zh-CN": "之后智能体能通过 Blender Lab 官方的 MCP 服务在 Blender 里工作：读你的场景，在 Blender 里运行 Python 来做和改场景，把渲染放进你的项目。每次改动前它都会先问你，除非你选择在 OpenFilm 打开期间都允许。\n\n连接时会从 Blender Lab 的扩展站把它的 MCP 插件装进 Blender，并打开 Blender 的「允许联网访问」，这个插件需要它。",
+          "ja": "エージェントは Blender Lab 公式の MCP サーバーを通じて Blender で作業できるようになります：シーンを読み、Blender で Python を実行してシーンを作ったり変えたりし、プロジェクトにレンダリングします。変更の前には毎回確認します（OpenFilm を開いている間は許可、も選べます）。\n\n接続すると、Blender Lab の拡張機能サイトから MCP アドオンを Blender に入れ、アドオンに必要な「オンラインアクセスを許可」をオンにします。",
+          "ko": "이후 에이전트는 Blender Lab 공식 MCP 서버를 통해 Blender에서 작업할 수 있습니다: 장면을 읽고, Blender에서 Python을 실행해 장면을 만들고 바꾸며, 프로젝트에 렌더링합니다. 바꾸기 전에는 매번 묻습니다(OpenFilm이 열려 있는 동안 허용도 고를 수 있습니다).\n\n연결하면 Blender Lab 확장 사이트에서 MCP 애드온을 Blender에 설치하고, 애드온에 필요한 「온라인 액세스 허용」을 켭니다.",
+          "es": "El agente podrá trabajar en Blender con el servidor MCP oficial de Blender Lab: leer tus escenas, ejecutar Python en Blender para crearlas y cambiarlas, y renderizar en tu proyecto. Te pregunta antes de cada cambio, salvo que lo permitas mientras OpenFilm esté abierto.\n\nAl conectar se instala en Blender el complemento MCP de Blender Lab, desde su sitio de extensiones, y se activa «Permitir acceso en línea» de Blender, que el complemento necesita."
+        },
+        "allow": [
+          "jump_to_tab_by_name",
+          "jump_to_tab_by_space_type",
+          "jump_to_view3d_object_by_name",
+          "jump_to_view3d_object_data_by_name"
+        ]
+      }
+    }
+  }
+}

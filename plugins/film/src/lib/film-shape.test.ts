@@ -84,3 +84,18 @@ test('a <video> of a song kept as an .mp4 (a sound, no picture) is drawn as a so
   const both = layoutTracks(filmShape(mixed, [spans[0]!, { ...spans[1]!, at: 4, end: 34 }], media));
   assert.deepEqual(both.map((row) => [row.role, ...row.blocks.map((b) => `${b.clipId}:${b.kind}`)]), [['video', 'shot:video', 'song:music']]);
 });
+
+test('a page at a speed is an MG block at that speed: its head room in film ms, a thing of the library\'s held as a still', () => {
+  const film = doc([
+    { src: 'scenes/title.html', id: 'title', time: [2, 6], speed: 2 },
+    { src: 'saved/openfilm/rise.html', id: 'rise', at: 2, time: [0, 3], speed: 1.5 },
+  ]);
+  const spans: ClipSpan[] = [
+    { id: 'title', src: 'scenes/title.html', at: 0, end: 2, native: 8 },
+    { id: 'rise', src: 'saved/openfilm/rise.html', at: 2, end: 4 },
+  ];
+  const rows = layoutTracks(filmShape(film, spans, new Map()));
+  const [title, rise] = rows.flatMap((row) => row.blocks);
+  assert.deepEqual([title!.kind, title!.speed, title!.room], ['mg', 2, { headMs: 1000 }], '2 s of it before its in point, at 2×');
+  assert.deepEqual([rise!.kind, rise!.speed, rise!.anchor?.still], ['mg', 1.5, true]);
+});

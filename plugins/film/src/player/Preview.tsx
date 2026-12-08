@@ -16,7 +16,7 @@ import type { Film } from '../lib/records.ts';
 import { useT } from 'openfilm/studio/base';
 import type { ClipSpan } from '../lib/film-shape';
 import type { Anchor, Sound } from './player';
-import { heldNext, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
+import { failsQuietly, heldNext, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
 import { usePreviewPrefs } from '../lib/preview-prefs';
 import { chromiumBased } from 'openfilm/studio/base';
 import { PictureZoom } from '../lib/viewer-zoom';
@@ -165,6 +165,8 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   const busyRef = useRef(zoom.busy);
   busyRef.current = zoom.busy;
   const scaleOf = useRef(new Map<number, number | null>());
+  /** the version shown loaded again for a scale, and failed (failsQuietly): not made again for that scale */
+  const quietFailure = useRef<{ rev?: string; scale?: number | null } | null>(null);
   const framesRef = useRef(frames);
   framesRef.current = frames;
   const shown = shownOf(frames);
@@ -595,6 +597,13 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
           });
         }
       } else if (m.type === 'error') {
+        /* a load of the version shown (failsQuietly) goes, and is not made again for the same scale */
+        if (failsQuietly(framesRef.current, key)) {
+          console.warn('film: loading the version shown again failed behind the picture:', m.message);
+          quietFailure.current = { rev: frame.rev, scale: scaleOf.current.get(key) };
+          setFrames((list) => list.filter((f) => f.key !== key));
+          return;
+        }
         setFrames((list) => list.map((f) => (f.key === key ? { ...f, error: String(m.message) } : f)));
       }
     };
@@ -630,6 +639,8 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   useEffect(() => { drawnFor.current = zoom.drawn; }, [zoom.drawn]);
   useEffect(() => {
     if (!shown || shownScale === undefined || scaleServes(shownScale, pageScale) || frames.some((f) => !f.ready)) return undefined;
+    const tried = quietFailure.current;
+    if (tried && tried.rev === (shown as PreviewFrame).rev && tried.scale === pageScale) return undefined;
     const timer = setTimeout(reload, zoomSettled ? 0 : RESCALE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,4 +1,4 @@
-// openfilm look --full: a rendered film watched frame by frame, for what a look at a dozen frames misses. White
+// openfilm film look --full: a rendered film watched frame by frame, for what a look at a dozen frames misses. White
 // flashes, frames unlike those on both sides, stretches where the picture stands still, and near-black frames, each
 // with its time. One decode by ffmpeg at the film's rate, the picture at two small sizes, gray, in one stream.
 import { spawn } from 'node:child_process';

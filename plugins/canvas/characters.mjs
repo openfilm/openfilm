@@ -6,7 +6,7 @@
  * looks the same in every picture and clip made of it. Kept in the shared Studio home (`canvas-characters/<id>/`), as
  * the canvas templates are: `character.json` and `files/`. One kept before kinds is a character.
  *
- * The canvas plugin's routes (server.mjs), under `/api/plugins/canvas/`:
+ * The canvas plugin's routes (server.mjs, in the plugin host), under `/api/plugins/canvas/`:
  *
  *   GET    characters                        → { characters: [{ id, name, kind, about?, created, pictures: [{ role, url }] }] }
  *   GET    characters/:id/files/:file         → the picture

@@ -15,8 +15,9 @@
  *                                    sent after the text to an agent that takes pictures (the text names their files
  *                                    either way); `model` beside the stopReason: the model that answered, for an
  *                                    agent whose session names none (Copilot's, from its record)
- *   desktop:local-agents:steer       { key, text, images? } → { ok, outcome }   a message sent while a turn runs,
- *                                    into that turn (ok: it joined it); the page sends it as a turn of its own if not
+ *   desktop:local-agents:steer       { key, text, images?, turnId? } → { ok, outcome }   a message sent while a turn
+ *                                    runs, into that turn (ok: it joined it); the page sends it as a turn of its own if
+ *                                    not. `turnId`: the message's own turn, whose the files its tools change are then
  *   desktop:local-agents:adopt       { key, turnId | null, meta? }   what the agent does with nobody having written (a
  *                                    background task of its own came back) is the page's turn `turnId`: written in its
  *                                    log from the first of it (kept since the last turn), until null
@@ -57,6 +58,7 @@ import { loginShellVariables } from './environment.mjs';
 import { quickAsk } from './agent-quick-ask.mjs';
 import { lightestEffort } from './effort-levels.mjs';
 import { turnOutcome } from './turn-notices.mjs';
+import { readOnlyCommand } from './read-only-command.mjs';
 
 const TURN_LOG_MAX = 5000;
 /** how long a question or permission waits for an answer before the system tells the person (noticeAsking) */
@@ -142,6 +144,45 @@ export function sentError(e) {
  * is.
  * @param {{ agent: string, cwd: string, session?: any }} entry @param {string} step @param {any} e @param {string | null} [turnId]
  */
+/**
+ * The files an agent's tool call says it changes, as Studio's turn journal is told them (turn-journal.mjs `touch`): an
+ * edit's, a removal's or a move's (ACP's locations, the paths of its diffs, its input's path), and '*' for a command,
+ * which may change any, but for one known to change none (read-only-command.mjs: `ls`, `cat`, `rg`, …). Each is said
+ * as the call first names it and again as it ends (the journal takes a write to be the turn's whose call was running
+ * then); the updates between, which stream its progress, say nothing. `calls`: what is known of each call by its id
+ * (its kind and whether its command only reads, as its first update said them: later ones may not).
+ * @param {any} update @param {Map<string, { kind?: string, readOnly?: boolean, said: Set<string> }>} calls @returns {string[]}
+ */
+export function toolTouches(update, calls) {
+  if (update?.sessionUpdate !== 'tool_call' && update?.sessionUpdate !== 'tool_call_update') return [];
+  const id = update.toolCallId == null ? '' : String(update.toolCallId);
+  let call = calls.get(id);
+  if (!call) {
+    call = { said: new Set() };
+    calls.set(id, call);
+    if (calls.size > 500) calls.delete(calls.keys().next().value);
+  }
+  if (typeof update.kind === 'string') call.kind = update.kind;
+  const command = update.rawInput && typeof update.rawInput === 'object' ? update.rawInput.command : undefined;
+  if (call.kind === 'execute' && call.readOnly === undefined && command != null) call.readOnly = readOnlyCommand(command);
+  /** @type {string[]} */
+  const named = [];
+  const add = (/** @type {unknown} */ value) => { if (typeof value === 'string' && value && !named.includes(value)) named.push(value); };
+  if (call.kind === 'execute') { if (!call.readOnly) add('*'); }
+  else {
+    for (const c of Array.isArray(update.content) ? update.content : []) if (c?.type === 'diff') add(c.path);
+    if (call.kind === 'edit' || call.kind === 'delete' || call.kind === 'move') {
+      if (Array.isArray(update.locations)) for (const loc of update.locations) add(loc?.path);
+      const input = update.rawInput && typeof update.rawInput === 'object' ? update.rawInput : {};
+      add(input.path); add(input.file_path); add(input.filePath);
+    }
+  }
+  const ends = update.status === 'completed' || update.status === 'failed';
+  const out = ends ? [...new Set([...call.said, ...named])] : named.filter((p) => !call.said.has(p));
+  for (const p of named) call.said.add(p);
+  return out;
+}
+
 export function agentProblem(entry, step, e, turnId = null) {
   const failure = entry.session?.failure?.() ?? {};
   const stderr = String(failure.stderr ?? entry.session?.stderr ?? '').trim().split(/\r?\n/).slice(-5).join('\n');
@@ -165,14 +206,16 @@ export function agentProblem(entry, step, e, turnId = null) {
  * the person stopped) and each time an agent asks the person something, for the system's notifications (turn-notices.mjs).
  * `logDir()`, as each session starts: the folder for the logs an agent is started with (Developer mode on), or null.
  * `skills`: where the app keeps its record of skills (`dataDir`) and the person's own skills (`mine`): each session has its maker's skills and MCP servers, OpenFilm's skills, and of the person's own those let
- * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`) and OpenFilm's own tools there, the
- * plugins' actions (`actionsDoorFor`).
+ * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`), where its `openfilm browser …`
+ * commands go.
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
- *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
- *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
+ *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string, conversation?: string) => Promise<{ name: string, type: string, url: string } | null> } | null, isAgentUpdating?: (id: string) => boolean,
+ *           onTouch?: (touch: { cwd: string, turnId: string, paths: string[], call: string, ends: boolean, at: number }) => void }} opts
+ *   `onTouch`: the files a turn's agent says a tool call of its changes (toolTouches), for Studio's journal of who wrote
+ *   what: the call's id, whether it ended, and when the agent said it.
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
@@ -180,10 +223,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   const noteProblem = (entry, step, e, turnId = null) => recordProblem(agentProblem(entry, step, e, turnId), { file: problems });
   /** a session's skills and MCP servers: OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
   /* and the browser's door of the project of the page that starts it (browser-door.mjs), where there is one */
-  const skillsFor = (agent, sender = null) => (skills && skillRecord ? {
+  /* the browser's door is the conversation's own: each conversation drives its own tab (browser-door.mjs) */
+  const skillsFor = (agent, sender = null, conversation = undefined) => (skills && skillRecord ? {
     ...skills, allowed: skillRecord.allowed(agent), mcpAllowed: skillRecord.mcpAllowed(agent),
-    ...(skills.browserDoorFor && sender ? { browserFor: () => skills.browserDoorFor(sender, agent) } : {}),
-    ...(skills.actionsDoorFor && sender ? { actionsFor: () => skills.actionsDoorFor(sender) } : {}),
+    ...(skills.browserDoorFor && sender ? { browserFor: () => skills.browserDoorFor(sender, agent, conversation) } : {}),
   } : null);
   /** @type {Map<string, { session: AgentSession, sender: import('electron').WebContents, pending: Map<string, (answer: any) => void>, agent: string, cwd: string, turn: any }>} */
   const sessions = new Map();
@@ -295,6 +338,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const key = randomUUID();
     const pending = new Map();
     const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
+    /** @type {Map<string, { kind?: string, said: Set<string> }>} each tool call's, by its id (toolTouches) */
+    const toolCalls = new Map();
     try {
       entry.session = new AgentSession({
         agent,
@@ -306,11 +351,17 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
         env: { ...env, OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
-        skills: skillsFor(agent, event.sender),
+        skills: skillsFor(agent, event.sender, typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key),
         harness: await harnessFor(agent),
         onUpdate: (update) => {
           if (entry.info && update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
             entry.info.configOptions = update.configOptions;
+          }
+          /* the files its tools change, said to Studio for the turn running (who wrote what: turn-journal.mjs) */
+          const turnId = entry.turn && !entry.turn.done ? entry.turn.touches ?? entry.turn.meta?.turnId : null;
+          const paths = typeof turnId === 'string' ? toolTouches(update, toolCalls) : [];
+          if (paths.length) {
+            onTouch({ cwd, turnId, paths, call: String(update.toolCallId ?? ''), ends: update.status === 'completed' || update.status === 'failed', at: Date.now() });
           }
           send(entry, key, { kind: 'update', update });
         },
@@ -468,6 +519,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     noted(opts, 'steer', { text, images: images.length, prompt: loggedBlocks(entry.cwd, [{ type: 'text', text }, ...images]) });
     const outcome = await entry.session.steer([{ type: 'text', text }, ...images]);
     noted(opts, 'steer-answer', { outcome });
+    /* what its tools change from now on is the joined message's turn's (onTouch) */
+    if (outcome === 'injected' && entry.turn && typeof opts?.turnId === 'string' && opts.turnId) entry.turn.touches = opts.turnId;
     return { ok: outcome === 'injected', outcome };
   });
 

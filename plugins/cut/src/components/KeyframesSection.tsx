@@ -1,21 +1,24 @@
 /**
- * A clip's Transform, as an animation editor shows it: position, scale, rotation and opacity, each with its stopwatch
- * and, once it moves, its keyframe navigator. The numbers are where the picture is at the playhead (the box's place,
- * size and turn with the clip's keyframes on top: plugins/film/lib/clip-motion.mjs), the same numbers as its Position & size.
+ * A clip's keyframes as Cut keeps them, the plain way an everyday editor has them: position, size (its scale),
+ * rotation and opacity, each with ‹ ◇ › at the end of its own row (Position & size, Appearance), and the same on a
+ * section's head for every property in it. The numbers are where the picture is at the playhead (the box's place, size
+ * and turn with the clip's keyframes on top: plugins/film/lib/clip-motion.mjs).
  *
- * The stopwatch off, a value is the clip's own (its box, its opacity), for all of it; a click on the stopwatch sets the
- * first keyframe at the playhead, and from then on a value changed sets a keyframe there (or changes the one there).
- * The stopwatch clicked off takes every keyframe of that property away and keeps the value at the playhead.
+ * ◇ sets a keyframe at the playhead at the value there; ◆ (the playhead on one) takes it away (the last one taken away
+ * leaves its value as the clip's own). A property that does not move: its value is the clip's own, for all of it. Once
+ * it moves, a value changed (typed, or dragged on the picture) sets a keyframe at the playhead or changes the one
+ * there. ‹ and › go to the keyframe before and after, dim where there is none. More (curves, effects' keyframes, each
+ * property's row on the timeline) is the Keyframes plugin's.
  */
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
 import { MOTION_PROPS, valueAt, type Key, type Motion, type MotionProp, type MotionValue } from '@openfilm/film/page';
-import { NumField, Row, Section } from './inspector-fields';
 
 type T = ReturnType<typeof useT>;
 
 import type { StaticTransform } from '../lib/clip-transform';
+import type { ClipEdit } from '../lib/film-clip-edits';
 
 export type { StaticTransform };
 
@@ -115,93 +118,128 @@ export function transformModel(motion: Motion, base: StaticTransform, local: num
   return { on, at, now, set, stopwatch, toggleHere };
 }
 
-export function KeyframesSection({ t, motion, base, local, length, frame, onCommit, onSeek }: TransformSectionProps) {
-  const model = transformModel(motion, base, local, length, frame);
-  const { on, at, now } = model;
-  const commit = (c: TransformCommit | null) => { if (c) onCommit(c.motion, c.base); };
-  const set = (prop: MotionProp, n: number | [number, number]) => commit(model.set(prop, n));
-  const stopwatch = (prop: MotionProp) => commit(model.stopwatch(prop));
-  const toggleHere = (prop: MotionProp) => commit(model.toggleHere(prop));
+/** A clip's keyframes for its Transform's fields: the model, and what a diamond, an arrow or a section's head does. */
+export interface TransformKeys {
+  model: ReturnType<typeof transformModel>;
+  motion: Motion;
+  frame: number;
+  commit: (c: TransformCommit | null) => void;
+  /** What a change writes, to go with others in one step (a section's reset: its box and its keyframes). */
+  edits: (c: TransformCommit) => ClipEdit[];
+  onSeek: (s: number) => void;
+}
 
-  const row = (prop: MotionProp, label: string, field: React.ReactNode) => {
-    const keys = motion[prop] ?? [];
-    const moving = keys.length > 0;
-    const here = moving && on && keys.some((k) => near(k.t, at, frame));
-    const prev = moving && on ? [...keys].reverse().find((k) => k.t < at - frame / 2) : undefined;
-    const next = moving && on ? keys.find((k) => k.t > at + frame / 2) : undefined;
-    return (
-      <div className="grid grid-cols-[50px_18px_minmax(0,1fr)] items-center gap-1" data-motion-prop={prop}>
-        {/* the navigator, once it moves: before, here, after */}
-        <span className="flex items-center justify-start">
-          {moving ? (
-            <>
-              <NavButton label={t('plugin.cut.inspector.keyPrev')} disabled={!prev} onClick={() => prev && onSeek(prev.t)}><ChevronLeft size={11} /></NavButton>
-              <NavButton label={t(here ? 'plugin.cut.inspector.keyRemove' : 'plugin.cut.inspector.keyAdd')} disabled={!on} onClick={() => toggleHere(prop)}>
-                <KeyDiamond filled={here} />
-              </NavButton>
-              <NavButton label={t('plugin.cut.inspector.keyNext')} disabled={!next} onClick={() => next && onSeek(next.t)}><ChevronRight size={11} /></NavButton>
-            </>
-          ) : null}
-        </span>
-        <Stopwatch on={moving} label={t(moving ? 'plugin.cut.inspector.stopwatchOff' : 'plugin.cut.inspector.stopwatchOn')} disabled={!moving && !on} onClick={() => stopwatch(prop)} />
-        <div className="grid min-w-0 grid-cols-[58px_minmax(0,1fr)] items-center gap-1">
-          <span className={`truncate text-[11px] ${moving ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{label}</span>
-          <div className="min-w-0">{field}</div>
-        </div>
-      </div>
-    );
-  };
-  const pos = now('translate') as [number, number];
+/** Each of `props`' keyframe at the playhead, at the value each has there (those there already kept). */
+export function keyAllHere(motion: Motion, model: ReturnType<typeof transformModel>, frame: number, base: StaticTransform, props: readonly MotionProp[] = MOTION_PROPS): TransformCommit | null {
+  if (!model.on) return null;
+  let next = motion;
+  for (const prop of props) {
+    if ((motion[prop] ?? []).some((k) => near(k.t, model.at, frame))) continue;
+    const v = motion[prop]?.length ? valueAt(prop, motion[prop], model.at)
+      : (keyed[prop] as (n: never, b: StaticTransform) => MotionValue)(model.now(prop) as never, base);
+    next = withKey(next, prop, model.at, v, frame);
+  }
+  return next === motion ? null : { motion: next };
+}
+
+/**
+ * Each of `props`' keyframe at the playhead taken away; a property left without any keeps the value it has there as
+ * the clip's own.
+ */
+export function unkeyHere(motion: Motion, model: ReturnType<typeof transformModel>, frame: number, props: readonly MotionProp[]): TransformCommit | null {
+  if (!model.on) return null;
+  let next = motion;
+  let own: Partial<StaticTransform> | undefined;
+  for (const prop of props) {
+    if (!(motion[prop] ?? []).some((k) => near(k.t, model.at, frame))) continue;
+    next = withKey(next, prop, model.at, null, frame);
+    if (!next[prop]?.length) own = { ...own, ...(asBase[prop] as (n: never) => Partial<StaticTransform>)(model.now(prop) as never) };
+  }
+  return next === motion ? null : { motion: next, ...(own ? { base: own } : {}) };
+}
+
+/** Every one of `props`' keyframes taken away (a section's reset), each keeping the clip's own value. */
+export function withoutProps(motion: Motion, props: readonly MotionProp[]): Motion {
+  const next = { ...motion };
+  for (const prop of props) delete next[prop];
+  return next;
+}
+
+/**
+ * ‹ ◇ ›, at the end of a property's row (or a section's head, for all of its properties): ◇ sets a keyframe at the
+ * playhead, ◆ (the playhead on one) takes it away; ‹ and › go to the keyframe before and after, dim where there is
+ * none. Hovered, ◇ shows a + (what a click does). All of it waits while the playhead is off the clip.
+ */
+export function KeyNav({ t, keys, on, at, frame, here: hereGiven, label: labelGiven, onDiamond, onSeek }: {
+  t: T;
+  keys: readonly Key[];
+  /** The playhead on the clip. */
+  on: boolean;
+  /** The playhead, s of the clip. */
+  at: number;
+  frame: number;
+  /** ◆: given for a section's head (each of its properties keyed here), else any of `keys` here. */
+  here?: boolean;
+  /** What ◇ says (a section's: which properties it keys). */
+  label?: string;
+  onDiamond: () => void;
+  onSeek: (s: number) => void;
+}) {
+  const here = on && (hereGiven ?? keys.some((k) => near(k.t, at, frame)));
+  const prev = on ? [...keys].reverse().find((k) => k.t < at - frame / 2) : undefined;
+  const next = on ? keys.find((k) => k.t > at + frame / 2) : undefined;
+  const label = !on ? t('plugin.cut.inspector.keyOutside') : here ? t('plugin.cut.inspector.keyRemove') : labelGiven ?? t('plugin.cut.inspector.keyAdd');
   return (
-    <Section id="keyframes" title={t('plugin.cut.inspector.transform')}>
-      {row('translate', t('plugin.cut.inspector.keyPosition'), (
-        <Row>
-          <NumField label="X" value={Math.round(pos[0])} unit="px" onCommit={(n) => set('translate', [n, pos[1]])} />
-          <NumField label="Y" value={Math.round(pos[1])} unit="px" onCommit={(n) => set('translate', [pos[0], n])} />
-        </Row>
-      ))}
-      {row('scale', t('plugin.cut.inspector.keyScale'), (
-        <NumField label={t('plugin.cut.inspector.keyScale')} value={Math.round((now('scale') as number) * 10) / 10} unit="%" step={1} min={0} max={2000} onCommit={(n) => set('scale', n)} />
-      ))}
-      {row('rotate', t('plugin.cut.inspector.keyRotate'), (
-        <NumField label={t('plugin.cut.inspector.keyRotate')} value={Math.round((now('rotate') as number) * 10) / 10} unit="°" step={1} onCommit={(n) => set('rotate', n)} />
-      ))}
-      {row('opacity', t('plugin.cut.inspector.keyOpacity'), (
-        <NumField label={t('plugin.cut.inspector.keyOpacity')} value={Math.round(now('opacity') as number)} unit="%" step={1} min={0} max={100} onCommit={(n) => set('opacity', n)} />
-      ))}
-      {!on && MOTION_PROPS.some((p) => motion[p]?.length) ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.keyOutside')}</p> : null}
-    </Section>
+    <span className="flex w-[48px] shrink-0 items-center justify-end" data-key-nav={keys.length ? (here ? 'here' : 'moving') : 'still'}>
+      <NavButton label={t('plugin.cut.inspector.keyPrev')} disabled={!prev} onClick={() => prev && onSeek(prev.t)}><ChevronLeft size={12} strokeWidth={1.75} /></NavButton>
+      <NavButton label={label} disabled={!on} onClick={onDiamond} diamond><KeyDiamond filled={here} /></NavButton>
+      <NavButton label={t('plugin.cut.inspector.keyNext')} disabled={!next} onClick={() => next && onSeek(next.t)}><ChevronRight size={12} strokeWidth={1.75} /></NavButton>
+    </span>
   );
 }
 
-function NavButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+/** A property's diamond in a Transform's field row (TransformKeys): what a click does, by whether it moves. */
+export function PropKeyNav({ t, keys: k, prop }: { t: T; keys: TransformKeys; prop: MotionProp }) {
+  const list = k.motion[prop] ?? [];
+  const diamond = () => {
+    const here = list.some((x) => near(x.t, k.model.at, k.frame));
+    /* not moving yet, or its last keyframe taken away: as a stopwatch, its value kept as the clip's own */
+    if (!list.length || (here && list.length === 1)) { k.commit(k.model.stopwatch(prop)); return; }
+    k.commit(k.model.toggleHere(prop));
+  };
+  return <KeyNav t={t} keys={list} on={k.model.on} at={k.model.at} frame={k.frame} onDiamond={diamond} onSeek={k.onSeek} />;
+}
+
+/**
+ * A section head's ‹ ◇ › for its properties (`props`): ◇ keys each of them at the playhead, at the value it has there;
+ * ◆, each keyed here, takes those keyframes away; ‹ › go to the nearest keyframe of any of them.
+ */
+export function GroupKeyNav({ t, keys: k, base, props, label }: { t: T; keys: TransformKeys; base: StaticTransform; props: readonly MotionProp[]; label: string }) {
+  const all = props.flatMap((p) => k.motion[p] ?? []).sort((a, b) => a.t - b.t);
+  const here = k.model.on && props.every((p) => (k.motion[p] ?? []).some((x) => near(x.t, k.model.at, k.frame)));
+  return (
+    <KeyNav t={t} keys={all} on={k.model.on} at={k.model.at} frame={k.frame} here={here} label={label}
+      onDiamond={() => k.commit(here ? unkeyHere(k.motion, k.model, k.frame, props) : keyAllHere(k.motion, k.model, k.frame, base, props))}
+      onSeek={k.onSeek} />
+  );
+}
+
+function NavButton({ label, disabled, diamond, onClick, children }: { label: string; disabled?: boolean; diamond?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
-      className="grid h-[18px] w-[15px] place-items-center rounded-[3px] text-[var(--text-muted)] hover:bg-[var(--fill-tsp)] hover:text-[var(--text)] disabled:opacity-35">
+      className={`group/key grid h-[20px] place-items-center rounded-[3px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:pointer-events-none disabled:opacity-30 ${diamond ? 'w-[18px]' : 'w-[15px]'}`}>
       {children}
     </button>
   );
 }
 
-function KeyDiamond({ filled }: { filled: boolean }) {
+/** ◇, or ◆ in the accent (on a keyframe); hollow and hovered, a + in it. */
+export function KeyDiamond({ filled }: { filled: boolean }) {
   return (
-    <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M6 1 11 6 6 11 1 6Z" fill={filled ? 'var(--tl-accent)' : 'none'} stroke={filled ? 'var(--tl-accent)' : 'currentColor'} strokeWidth="1.4" strokeLinejoin="round" />
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M6 1 11 6 6 11 1 6Z" fill={filled ? 'var(--accent)' : 'none'} stroke={filled ? 'var(--accent)' : 'currentColor'} strokeWidth="1.3" strokeLinejoin="round" />
+      {filled ? null : <path d="M6 4v4M4 6h4" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" className="opacity-0 group-hover/key:opacity-100" />}
     </svg>
-  );
-}
-
-/** A property's stopwatch: lit while it moves. */
-export function Stopwatch({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
-  const color = on ? 'var(--tl-accent)' : 'var(--text-faint)';
-  return (
-    <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={disabled} onClick={onClick}
-      className="grid h-[18px] w-[18px] place-items-center rounded-[4px] hover:bg-[var(--fill-tsp)] disabled:opacity-35">
-      <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round">
-        <circle cx="7" cy="8" r="5" />
-        <path d="M7 8V5.4M5.6 1.6h2.8M11 3.6l.9-.9" />
-      </svg>
-    </button>
   );
 }
 

@@ -74,6 +74,11 @@ export const EXAMPLE_PAGE = 'example:';
  */
 export function openExample(id: string): void { openPlugins({ line: 'examples', page: `${EXAMPLE_PAGE}${id}` }); }
 
+/** The page of a maker's collection of films: `collection:` and its id (library/FilmCollections CollectionPage). */
+export const COLLECTION_PAGE = 'collection:';
+/** A collection opened (its card, its name beside a film it holds): its page, among the films. */
+export function openCollection(id: string): void { openPlugins({ line: 'examples', page: `${COLLECTION_PAGE}${id}` }); }
+
 /**
  * A film's notes (作品说明, the Community's document naming it) opened on their own: read in the Tutorials place
  * (library/CommunityHome TutorialsPage), by their maker and name as the place's sub-level; the place lists none.

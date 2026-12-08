@@ -171,10 +171,23 @@ export declare function clipFade(clip: { overrides?: readonly unknown[] } | null
 export declare function fadeGain(local: number, length: number, fade: readonly [number, number] | null | undefined): number;
 /** Fades shortened alike to fit in `length`, or null. */
 export declare function fittedFade(fade: readonly [number, number] | null | undefined, length: number): [number, number] | null;
+/** The easings a keyframe offers, by name, as CSS. */
+export declare const EASES: { linear: string; 'ease-in': string; 'ease-out': string; 'ease-in-out': string; hold: string };
+/** How far an easing (a name of EASES, or CSS) has gone at x (0–1). */
+export declare function eased(ease: string | undefined, x: number): number;
 export declare const VOLUME_KEYS_MAX: number;
-export declare function clipVolumeKeys(clip: { overrides?: readonly unknown[] } | null | undefined): [number, number][] | null;
-export declare function levelAt(points: readonly (readonly [number, number])[] | null | undefined, x: number): number;
-export declare function clipLevels(clip: { overrides?: readonly unknown[]; reverse?: boolean } | null | undefined, span: { from: number; to: number; speed: number }): [number, number][] | null;
+/** The curves a volume point's stretch to the next takes: linear (written as nothing), ease-in, ease-out, ease-in-out. */
+export declare const VOLUME_EASES: readonly ['linear', 'ease-in', 'ease-out', 'ease-in-out'];
+/** A curve a volume point names (linear is none). */
+export type VolumeEase = 'ease-in' | 'ease-out' | 'ease-in-out';
+/** A volume point: `[second, level]`, and the curve of its stretch to the next when it is not linear. */
+export type VolumePoint = [number, number, VolumeEase?];
+/** A curve heard backwards: ease-in and ease-out trade places. */
+export declare function backwardsEase(ease: VolumeEase | undefined): VolumeEase | undefined;
+export declare function backwardsEase(ease: string | undefined): string | undefined;
+export declare function clipVolumeKeys(clip: { overrides?: readonly unknown[] } | null | undefined): VolumePoint[] | null;
+export declare function levelAt(points: readonly (readonly [number, number, (string | undefined)?])[] | null | undefined, x: number): number;
+export declare function clipLevels(clip: { overrides?: readonly unknown[]; reverse?: boolean } | null | undefined, span: { from: number; to: number; speed: number }): VolumePoint[] | null;
 
 export declare function pictureRect(kind: FilmClipKind | null, own: { w: number; h: number } | null | undefined, stage: { w: number; h: number }, box?: FilmBox | null): { x: number; y: number; w: number; h: number; r: number };
 /** A style attribute's declarations, in order: `[property, value]`, the property in lower case. */

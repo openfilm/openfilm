@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "granola",
+  "description": "Meeting notes in Granola: the agent reads what was said in your calls to write scripts, briefs and edit lists.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/granola",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 37,
+      "icon": "plug",
+      "title": {
+        "en": "Granola",
+        "zh-CN": "Granola",
+        "ja": "Granola",
+        "ko": "Granola",
+        "es": "Granola"
+      },
+      "summary": {
+        "en": "Meeting notes in Granola: the agent reads what was said in your calls to write scripts, briefs and edit lists.",
+        "zh-CN": "用 Granola 的会议笔记：智能体读你开会说过的话，写脚本、需求和修改清单。",
+        "ja": "Granola の会議メモ：通話で話した内容を読み、台本・要件・修正リストを書きます。",
+        "ko": "Granola의 회의 노트: 통화에서 나온 말을 읽고 대본·요청서·수정 목록을 씁니다.",
+        "es": "Notas de reuniones en Granola: el agente lee lo que se dijo en tus llamadas para escribir guiones, encargos y listas de cambios."
+      },
+      "details": {
+        "en": "When to use it: the brief, an interview or feedback on a video came up in a call Granola took notes on.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a script from what the client asked for in yesterday's call\". The agent asks you before it changes anything in Granola.",
+        "zh-CN": "什么时候用：需求、采访或对片子的反馈是在 Granola 记过笔记的会上说的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按昨天会上客户提的要求写个脚本」。智能体改动 Granola 里的东西前会先问你。",
+        "ja": "使うとき：要件やインタビュー、映像へのフィードバックが Granola でメモした会議で出たとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「昨日の通話でクライアントが言った要望から台本を書いて」。Granola の中を変える前には確認されます。",
+        "ko": "언제: 요청, 인터뷰, 영상 피드백이 Granola로 기록한 회의에서 나왔을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 통화에서 고객이 요청한 대로 대본을 써 줘\". Granola의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: el encargo, una entrevista o comentarios sobre un vídeo salieron en una llamada de la que Granola tomó notas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un guion con lo que pidió el cliente en la llamada de ayer». El agente te pregunta antes de cambiar algo en Granola."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按昨天会上客户提的要求写个脚本",
+            "does": "读那场会的笔记和逐字稿，写出能直接剪的脚本。"
+          },
+          {
+            "say": "把今天审片会上大家要改的地方列出来",
+            "does": "把那场会的反馈整理成这部片子的修改清单。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write a script from what the client asked for in yesterday's call",
+            "does": "Reads that meeting's notes and transcript and writes a script to cut to."
+          },
+          {
+            "say": "List the changes the team asked for in today's review call",
+            "does": "Turns the feedback from that meeting into a list of edits for this film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "昨日の通話でクライアントが言った要望から台本を書いて",
+            "does": "その会議のメモと文字起こしを読み、そのまま編集できる台本を書きます。"
+          },
+          {
+            "say": "今日のレビュー会議で出た修正点を一覧にして",
+            "does": "その会議のフィードバックをこの映像の修正リストにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "어제 통화에서 고객이 요청한 대로 대본을 써 줘",
+            "does": "그 회의의 노트와 녹취를 읽고 바로 편집할 수 있는 대본을 씁니다."
+          },
+          {
+            "say": "오늘 검토 회의에서 팀이 고쳐 달라고 한 것을 정리해 줘",
+            "does": "그 회의의 피드백을 이 영상의 수정 목록으로 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe un guion con lo que pidió el cliente en la llamada de ayer",
+            "does": "Lee las notas y la transcripción de esa reunión y escribe un guion para montar."
+          },
+          {
+            "say": "Haz la lista de cambios que pidió el equipo en la revisión de hoy",
+            "does": "Convierte los comentarios de esa reunión en una lista de cambios para esta película."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "message",
+              "title": "会上说了什么",
+              "text": "读会议笔记和逐字稿。"
+            },
+            {
+              "icon": "pen",
+              "title": "从会写脚本",
+              "text": "据此写脚本和需求。"
+            },
+            {
+              "icon": "list",
+              "title": "反馈",
+              "text": "审片会变成修改清单。"
+            },
+            {
+              "icon": "search",
+              "title": "找会议",
+              "text": "按人或主题搜会议。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "message",
+              "title": "What was said",
+              "text": "Reads notes and transcripts of your calls."
+            },
+            {
+              "icon": "pen",
+              "title": "Scripts from calls",
+              "text": "Writes scripts and briefs from them."
+            },
+            {
+              "icon": "list",
+              "title": "Feedback",
+              "text": "Turns review calls into edit lists."
+            },
+            {
+              "icon": "search",
+              "title": "Find a call",
+              "text": "Searches meetings by person or topic."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "message",
+              "title": "話したこと",
+              "text": "会議のメモと文字起こしを読みます。"
+            },
+            {
+              "icon": "pen",
+              "title": "会議から台本",
+              "text": "台本と要件を書きます。"
+            },
+            {
+              "icon": "list",
+              "title": "フィードバック",
+              "text": "レビュー会議を修正リストに。"
+            },
+            {
+              "icon": "search",
+              "title": "会議を探す",
+              "text": "人やテーマで検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "message",
+              "title": "오간 말",
+              "text": "회의 노트와 녹취를 읽습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "회의에서 대본",
+              "text": "대본과 요청서를 씁니다."
+            },
+            {
+              "icon": "list",
+              "title": "피드백",
+              "text": "검토 회의를 수정 목록으로."
+            },
+            {
+              "icon": "search",
+              "title": "회의 찾기",
+              "text": "사람이나 주제로 검색합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "message",
+              "title": "Lo que se dijo",
+              "text": "Lee notas y transcripciones de tus llamadas."
+            },
+            {
+              "icon": "pen",
+              "title": "Guiones de llamadas",
+              "text": "Escribe guiones y encargos con ellas."
+            },
+            {
+              "icon": "list",
+              "title": "Comentarios",
+              "text": "Revisiones convertidas en listas de cambios."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra una llamada",
+              "text": "Busca reuniones por persona o tema."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Granola meeting notes and transcripts (Granola's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone whose briefs come up in calls",
+        "zh-CN": "需求常在会上定的人",
+        "ja": "要件が会議で決まる人",
+        "ko": "요청이 회의에서 정해지는 사람",
+        "es": "Quien recibe sus encargos en llamadas"
+      },
+      "on": false
+    }
+  }
+}

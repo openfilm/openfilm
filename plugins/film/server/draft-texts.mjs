@@ -23,8 +23,15 @@ import { jianyingShadow } from './jianying-captions.mjs';
 /** Where a project keeps the library's text component (as the editor's isTextClip has it). */
 const TEXT_IN_PROJECT = `${LIBRARY}/${BUILT_IN}/${TEXT_COMPONENT.replace('/', '-')}/`;
 
-/** Whether a clip is the library's line of words. @param {string | undefined} src */
-export const isTextClipSrc = (src) => Boolean(src?.split('#')[0]?.startsWith(TEXT_IN_PROJECT));
+/**
+ * Whether a clip is the library's line of words: the project's copy, or one that came in with a thing of Saved (a
+ * preset) or that a compound clip's film names from its folder (`../../saved/…`), as the editor's isTextClip has it.
+ * @param {string | undefined} src
+ */
+export const isTextClipSrc = (src) => {
+  const path = src?.split('#')[0] ?? '';
+  return path.startsWith(TEXT_IN_PROJECT) || path.includes(`/${TEXT_IN_PROJECT}`);
+};
 
 /**
  * @typedef {{ x: number, y: number, a: number, b: number, c: number, d: number, o: number }} TextSample

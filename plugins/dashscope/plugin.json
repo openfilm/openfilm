@@ -61,7 +61,13 @@
           "music": [
             {
               "id": "qwen-audio-3.1-tts-next",
-              "name": "Qwen Audio 3.1 TTS Next"
+              "name": "Qwen Audio 3.1 TTS Next",
+              "spec": {
+                "seconds": [
+                  3,
+                  120
+                ]
+              }
             }
           ],
           "sfx": [
@@ -93,6 +99,8 @@
           "billing": "https://bailian.console.aliyun.com/",
           "pricing": "https://help.aliyun.com/en/model-studio/model-pricing"
         },
+        "speechFormat": "mp3",
+        "checksAccount": true,
         "site": "alibabacloud.com"
       }
     }

@@ -43,6 +43,16 @@ const CONTEXT = 128_000;
 const MAX_OUTPUT = 32_000;
 
 /**
+ * Each picture as a model is sent it, by Pi's own setting for a model (`inputLimits.images.resize`), at the values
+ * Pi's documentation gives a model that sees pictures: at most 1568 px on a side (as Claude sees one) and 512 KB as
+ * sent (base64), a JPEG at quality 75 when it has to be one; Claude Code's are close (2000 px, 500 KB). Pi encodes a
+ * picture once, as it enters the conversation (attached to a message, read, or given by a tool), notes beside one it
+ * made smaller the size of the original, and never encodes it again: what was sent stays as it was, so a service's
+ * cache of the conversation holds.
+ */
+export const PICTURE_LIMIT = { maxWidth: 1568, maxHeight: 1568, maxBytes: 512 * 1024, jpegQuality: 75 };
+
+/**
  * The desktop's request-size guard, including base64 pictures. Gateways may accept less than the model's own API;
  * a 413 lowers the session's picture budget. Leave room for the provider's envelope and tool serialization too.
  */
@@ -150,6 +160,7 @@ export function modelsJson(models) {
       id: m.model,
       name: m.name,
       input: ['text', 'image'],
+      inputLimits: { images: { resize: PICTURE_LIMIT } },
       contextWindow: context,
       maxTokens: Math.min(Math.floor(context / 4), MAX_OUTPUT),
       reasoning: Boolean(levels),
@@ -192,11 +203,8 @@ export function agentTools(platform = process.platform) {
 }
 
 /** A tool call as the chat reads it (ACP): its kind, its title, and what it was run with. */
-export function toolCall(name, args, connectorLabels) {
+export function toolCall(name, args) {
   const a = args && typeof args === 'object' ? args : {};
-  /* a connector's tool (pi-connectors.mjs): its service and its own title */
-  const connector = connectorLabels?.get(name);
-  if (connector) return { kind: connector.readOnly ? 'fetch' : 'other', title: connector.title, rawInput: a };
   const path = typeof a.path === 'string' ? a.path : typeof a.file_path === 'string' ? a.file_path : '';
   switch (name) {
     case 'bash': case 'powershell': return { kind: 'execute', title: String(a.command ?? name), rawInput: { command: String(a.command ?? '') } };

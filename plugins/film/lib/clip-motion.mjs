@@ -11,10 +11,11 @@
  * Animations of other names (a preset's, an agent's own) are the clip's too, kept as they are. Pure: no DOM, so the
  * server's edits and the editor read and write keyframes alike.
  */
-import { EFFECTS, declarations } from './film-doc.mjs';
+import { EASES, EFFECTS, declarations, eased } from './film-doc.mjs';
 import { braceBlocks } from './text-scan.mjs';
 
-export { EFFECTS };
+/* the easings a keyframe offers, and how far one has gone: film-doc's, which a volume point's curve shares */
+export { EASES, EFFECTS, eased };
 
 /** What Studio keys of a clip's Transform, and how a value of each is written. */
 export const MOTION_PROPS = /** @type {const} */ (['translate', 'scale', 'rotate', 'opacity']);
@@ -31,15 +32,6 @@ export const cssProp = (/** @type {KeyedProp} */ prop) => (isEffect(prop) ? `--f
 /** @typedef {number | [number, number]} MotionValue */
 /** @typedef {{ t: number, v: MotionValue, ease?: string }} Key */
 /** @typedef {Partial<Record<KeyedProp, Key[]>>} Motion */
-
-/** The easings a keyframe offers, by name, as CSS. */
-export const EASES = {
-  linear: 'linear',
-  'ease-in': 'cubic-bezier(0.42, 0, 1, 1)',
-  'ease-out': 'cubic-bezier(0, 0, 0.58, 1)',
-  'ease-in-out': 'cubic-bezier(0.42, 0, 0.58, 1)',
-  hold: 'steps(1, end)',
-};
 
 /** What each property is when it has no keyframes. */
 export const MOTION_REST = /** @type {Record<KeyedProp, MotionValue>} */ ({
@@ -93,6 +85,26 @@ export function withAnimations(/** @type {string | undefined} */ style, /** @typ
   const parts = decls(style ?? '').filter(([p]) => p !== 'animation').map(([p, v]) => `${p}: ${v}`);
   if (entries.length) parts.push(`animation: ${entries.join(', ')}`);
   return parts.join('; ');
+}
+
+/** A time in CSS (`.5s`, `250ms`), with what stands before it: not a part of a name (`fade2s`) or of a bracket's word. */
+const CSS_TIME = /(^|[\s,(])(-?(?:\d+\.?\d*|\.\d+))(ms|s)(?=$|[\s,)])/g;
+
+/**
+ * A clip's style with every duration and delay of its `animation` divided by `factor` (its keyframes, at percentages
+ * of a duration, follow; a delay from its end, `calc(var(--clip-length) - .6s)`, keeps to its end, the length being the
+ * clip's own): the clip's own motion `factor` times as fast, as the whole film retimed (Cut's clip-retime) or a compound
+ * clip at a speed taken apart (server/compound.mjs) has it. Null when it has no animation, or nothing in it is timed.
+ * @param {string} style @param {number} factor @returns {string | null}
+ */
+export function retimedStyle(style, factor) {
+  const entries = animationsOf(style);
+  if (!entries.length) return null;
+  const next = entries.map((e) => e.replace(CSS_TIME, (/** @type {string} */ _all, /** @type {string} */ before, /** @type {string} */ n, /** @type {string} */ unit) => {
+    const v = Number(n) / factor;
+    return `${before}${unit === 'ms' ? Math.round(v * 10) / 10 : Math.round(v * 1e4) / 1e4}${unit}`;
+  }));
+  return next.some((e, i) => e !== entries[i]) ? withAnimations(style, next) : null;
 }
 
 /** A keyframes body's stops: each percentage (`from` 0, `to` 100) with its declarations. */
@@ -177,34 +189,6 @@ export function writeMotion(clip, motion) {
     entries.push(`${name} ${round(d, 3)}s linear both`);
   }
   return { style: withAnimations(clip.style, [...others, ...entries]), keyframes };
-}
-
-/** A cubic bezier easing at x (0–1). */
-function bezier(/** @type {number[]} */ [x1, y1, x2, y2], /** @type {number} */ x) {
-  const at = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < x) lo = mid; else hi = mid; }
-  return at(y1, y2, (lo + hi) / 2);
-}
-/** How far an easing has gone at x. */
-export function eased(/** @type {string | undefined} */ ease, /** @type {number} */ x) {
-  const name = ease && ease in EASES ? EASES[/** @type {keyof EASES} */ (ease)] : ease ?? 'linear';
-  if (name === 'linear') return x;
-  if (name.startsWith('steps')) return x < 1 ? 0 : 1;
-  const args = bezierArgs(name);
-  return args ? bezier(args.split(',').map(Number), x) : x;
-}
-/**
- * What the first `cubic-bezier(…)` with something in it says, as `/cubic-bezier\(([^)]+)\)/` finds it, in one pass
- * (null: none, or none closed).
- */
-function bezierArgs(/** @type {string} */ name) {
-  for (let at = name.indexOf('cubic-bezier('); at >= 0; at = name.indexOf('cubic-bezier(', at + 1)) {
-    const from = at + 'cubic-bezier('.length, close = name.indexOf(')', from);
-    if (close < 0) return null;
-    if (close > from) return name.slice(from, close);
-  }
-  return null;
 }
 
 /** A property's value at a clip's second `t`, as its keyframes have it (none: its rest). */

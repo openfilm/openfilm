@@ -1,13 +1,12 @@
 // @ts-check
 /**
- * Plugins' actions as commands (src/actions.mjs): `openfilm <plugin> <action> …`, `openfilm <plugin> …` (its default
- * action), or a word of an action's own (`openfilm look …`, the film's). Its words are its input (actionHelp says
- * which); `--help` says what it does and takes; one that spends or sends runs once the person says yes (asked here at a
+ * Plugins' actions as commands (src/actions.mjs): `openfilm <plugin> <action> …`, or `openfilm <plugin> …` (its
+ * default action). Its words are its input (actionHelp says which); `--help` says what it does and takes; one that spends or sends runs once the person says yes (asked here at a
  * terminal, else `--confirm` after they did). What it says meanwhile goes to standard error, its answer to standard
  * output; its exit status is 0 done, 1 it failed, 2 a wrong command or no project.
  */
 import { createInterface } from 'node:readline/promises';
-import { actionHelp, actionNamed, actionTable, InputError, inputFromWords, runAction } from './actions.mjs';
+import { actionHelp, actionNamed, actionTable, InputError, inputFromWords, runAction, tellWritten } from './actions.mjs';
 import { projectAround } from './project-folder.mjs';
 
 /**
@@ -26,23 +25,29 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
     const off = actionNamed(PLUGINS.flatMap((p) => p.actions ?? []), words);
     if (!off) return null;
     const plugin = PLUGINS.find((p) => p.id === ('action' in off ? off.action.plugin : off.plugin));
-    const word = words[0];
+    /* as it was asked for: `film look`, or `film` */
+    const said = words.slice(0, 'action' in off && words[1] === off.action.name ? 2 : 1).join(' ');
     say(plugin?.library
-      ? `${run} ${word}: ${word} is the ${plugin.id} library's, and no plugin on uses it now: the person turns one on under Mine in Community (Cut, for one), the button beside the chat's "+".`
-      : `${run} ${word}: the ${plugin?.id} plugin is off: the person turns it on under Mine in Community (the button beside the chat's "+").`);
+      ? `${run} ${said}: it is the ${plugin.id} library's, and no plugin on uses it now: the person turns one on under Mine in Community (Cut, for one), the button beside the chat's "+".`
+      : `${run} ${said}: the ${plugin?.id} plugin is off: the person turns it on under Mine in Community (the button beside the chat's "+").`);
     return 1;
   }
-  if ('plugin' in named) {
-    const help = words.includes('--help') || words.includes('-h');
-    (help ? out : say)([`${run} ${named.plugin} <action> …`, '', ...named.actions.map((a) => `  ${a.name.padEnd(12)} ${a.title.en ?? a.name}`),
-      '', `  \`${run} ${named.plugin} <action> --help\` says what one does and takes.`].join('\n'));
+  /* `openfilm <plugin> --help`: the plugin's actions, its default's too (whose own help is `<plugin> <name> --help`) */
+  const helpFirst = words[1] === '--help' || words[1] === '-h';
+  if ('plugin' in named || helpFirst) {
+    const plugin = 'plugin' in named ? named.plugin : named.action.plugin;
+    const actions = 'plugin' in named ? named.actions : table.filter((a) => a.plugin === plugin);
+    const help = helpFirst || words.includes('--help') || words.includes('-h');
+    const fallback = actions.find((a) => a.default);
+    (help ? out : say)([`${run} ${plugin} <action> …`, '', ...actions.map((a) => `  ${a.name.padEnd(12)} ${a.title.en ?? a.name}${a === fallback ? `  (\`${run} ${plugin}\` alone)` : ''}`),
+      '', `  \`${run} ${plugin} <action> --help\` says what one does and takes.`].join('\n'));
     return help ? 0 : 2;
   }
   const { action } = named;
   const rest = named.rest.filter((w) => w !== '--confirm');
   const help = rest.findIndex((w) => w === '--help' || w === '-h');
   /* after a word, an action that takes options of its own (an open input) answers `--help` itself, for what the word
-     names (`openfilm get image --help`: the image's options); else it is the action's own help */
+     names (`openfilm media get image --help`: the image's options); else it is the action's own help */
   const itsOwn = help > 0 && action.input.additionalProperties !== false && action.input.additionalProperties !== undefined
     && rest.slice(0, help).some((w) => !w.startsWith('-'));
   if (help >= 0 && !itsOwn) { out(actionHelp(action, run)); return 0; }
@@ -51,7 +56,7 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
   try { input = inputFromWords(action, rest, { cwd }); }
   catch (e) {
     if (!(e instanceof InputError)) throw e;
-    say(`${run} ${action.command ?? `${action.plugin} ${action.name}`}: ${e.message}\n\n${actionHelp(action, run)}`);
+    say(`${run} ${action.plugin} ${action.name}: ${e.message}\n\n${actionHelp(action, run)}`);
     return 2;
   }
   let confirmed = named.rest.includes('--confirm');
@@ -61,6 +66,8 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
     ask.close();
   }
   const answer = await runAction(action, input, { project, cwd, run, say, confirmed });
+  /* what it wrote is its agent's conversation's, told to Studio's turn journal */
+  await tellWritten(answer, project);
   /* a wrong command (no project, a word it does not take) is said on standard error; what it found, failed or not, on
      standard output, as the commands did */
   for (const line of answer.lines) (answer.usage ? say : out)(line);
@@ -68,18 +75,17 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
 }
 
 /**
- * The lines the help gives the actions there are now that have a word of their own (`openfilm look`), each with what
- * it does, and how the others are run.
+ * The lines the help gives the plugins on that do something: each as `openfilm <plugin> <action>`, with its actions'
+ * names, and how one is asked what it does.
  * @param {string} run @param {{ cwd?: string, home?: string }} [o] @returns {Promise<string[]>}
  */
 export async function actionUsage(run, { cwd = process.cwd(), home } = {}) {
   const table = await actionTable({ home, project: projectAround(cwd) });
-  const own = table.filter((a) => a.command);
-  /* as the kernel's own lines are laid out: the command and its words in 28 columns, then what it does */
-  const words = (/** @type {import('./actions.mjs').Action} */ a) => a.args.map((f) => `[${f}]`).join(' ');
+  const plugins = [...new Set(table.map((a) => a.plugin))];
+  /* as the kernel's own lines are laid out: the command and its words in 36 columns, then what it does */
   return [
-    ...own.map((a) => `  ${run} ${`${a.command} ${words(a)}`.padEnd(27)} ${(a.title.en ?? a.name).toLowerCase()} (the ${a.plugin}'s)`),
-    `  ${run} ${'<plugin> <action> …'.padEnd(27)} what a plugin on does: \`${run} actions\` lists them all`,
+    ...plugins.map((p) => `  ${`${run} ${p} <action> …`.padEnd(36)} ${table.filter((a) => a.plugin === p).map((a) => a.name).join(', ')}`),
+    ...(plugins.length ? [`  ${`${run} <plugin> <action> --help`.padEnd(36)} what an action does and takes; \`${run} actions\` lists them all`] : []),
   ];
 }
 
@@ -90,5 +96,5 @@ export async function actionUsage(run, { cwd = process.cwd(), home } = {}) {
 export async function actionsList(run, { cwd = process.cwd(), home } = {}) {
   const table = await actionTable({ home, project: projectAround(cwd) });
   if (!table.length) return ['No plugin on does anything for others now: the person turns plugins on under Mine in Community.'];
-  return table.map((a) => `  ${(a.command ? `${run} ${a.command}` : `${run} ${a.plugin} ${a.name}`).padEnd(28)} ${a.title.en ?? a.name}  [${a.effects}]`);
+  return table.map((a) => `  ${`${run} ${a.plugin} ${a.name}`.padEnd(28)} ${a.title.en ?? a.name}  [${a.effects}]`);
 }

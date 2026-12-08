@@ -24,6 +24,20 @@ export function folderDialogOptions(options) {
 }
 
 /**
+ * The system's file dialog for media (the media pane's and the library's Import), several at once, with Studio's own
+ * words. Opened by the app itself: Studio's own dialog for a page in a browser (folder-picker.mjs) runs a script that
+ * brings Finder forward, a pause of a second or more each time.
+ * @param {unknown} options
+ * @returns {import('electron').OpenDialogOptions}
+ */
+export function filesDialogOptions(options) {
+  const o = options && typeof options === 'object' ? /** @type {Record<string, unknown>} */ (options) : {};
+  const text = (/** @type {unknown} */ v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null);
+  const title = text(o.title) ?? 'Choose files';
+  return { title, message: title, ...(text(o.button) ? { buttonLabel: text(o.button) } : {}), properties: ['openFile', 'multiSelections'] };
+}
+
+/**
  * The system's file dialog for the program of one of the person's agents (Settings → Agents → Locate), with Studio's
  * own words. On Windows only programs and the shims installers leave are offered; on a Mac an app can be chosen too
  * (Codex.app: the Codex inside it is used).

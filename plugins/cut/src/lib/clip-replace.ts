@@ -37,17 +37,20 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): Repla
   const edits: { prop: string; value: PropValue }[] = [{ prop: 'src', value: file.path }];
   const secs = (ms: number) => Math.round(ms) / 1000;
   let shortMs = 0;
-  if (endless) {
+  if (endless && !page) {
     /* a still has no length of its own: it lasts the clip's; it has no speed, and no sound */
     edits.push({ prop: 'time', value: [0, secs(durMs)] }, { prop: 'speed', value: null }, { prop: 'volume', value: null });
+  } else if (endless) {
+    /* a page without an end lasts the clip's length, at its speed (as many of its seconds as that takes); no sound */
+    edits.push({ prop: 'time', value: [0, secs(durMs * (clip.speed ?? 1))] }, { prop: 'volume', value: null });
   } else {
-    const speed = page ? 1 : clip.speed ?? 1;
+    const speed = clip.speed ?? 1;
     const wanted = durMs * speed;
     const has = file.durationMs && file.durationMs > 0 ? file.durationMs : wanted;
     const plays = Math.min(wanted, has);
     shortMs = Math.max(0, Math.round((wanted - plays) / speed));
     edits.push({ prop: 'time', value: [0, secs(plays)] });
-    if (page) edits.push({ prop: 'speed', value: null }, { prop: 'volume', value: null });
+    if (page) edits.push({ prop: 'volume', value: null });
   }
   /* a page's tweaks are of that page's elements: another file has none of them. Its fades (the entry without `at`) are
      the clip's own, and stay */

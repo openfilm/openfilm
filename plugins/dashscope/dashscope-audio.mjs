@@ -5,6 +5,8 @@ import { billedBy, download, landing, needed, number, text, wavSeconds } from 'o
 export const QWEN_AUDIO_MODEL = { id: 'qwen-audio-3.1-tts-next', name: 'Qwen Audio 3.1 TTS Next' };
 export const QWEN_AUDIO_PATH = '/api/v1/services/audio/tts/SpeechSynthesizer';
 export const QWEN_AUDIO_MAX_SECONDS = 120;
+/** Music is offered from this many seconds (the manifest's `spec.seconds`); a sound effect from any length. */
+export const QWEN_AUDIO_MIN_MUSIC_SECONDS = 3;
 
 /** @typedef {import('openfilm/service').RunContext} RunContext */
 
@@ -57,8 +59,11 @@ export function finalizeQwenWav(bytes) {
 export async function qwenAudioGeneration(verb, args, ctx, { provider, name, submit }) {
   const prompt = needed(args, 'prompt');
   const sec = number(args.sec);
-  if (sec !== null && (sec <= 0 || sec > QWEN_AUDIO_MAX_SECONDS)) {
-    throw Object.assign(new Error(`${QWEN_AUDIO_MODEL.name} makes up to ${QWEN_AUDIO_MAX_SECONDS} seconds of ${verb === 'music' ? 'music' : 'sound effects'}.`), { rejected: true });
+  const tooShort = sec !== null && (verb === 'music' ? sec < QWEN_AUDIO_MIN_MUSIC_SECONDS : sec <= 0);
+  if (sec !== null && (tooShort || sec > QWEN_AUDIO_MAX_SECONDS)) {
+    throw Object.assign(new Error(verb === 'music'
+      ? `${QWEN_AUDIO_MODEL.name} makes ${QWEN_AUDIO_MIN_MUSIC_SECONDS} to ${QWEN_AUDIO_MAX_SECONDS} seconds of music.`
+      : `${QWEN_AUDIO_MODEL.name} makes up to ${QWEN_AUDIO_MAX_SECONDS} seconds of sound effects.`), { rejected: true });
   }
   const asked = sec === null ? prompt : `${prompt}\n\nAim for a total length of ${sec} seconds.`;
   if ([...asked].length > 3000) throw Object.assign(new Error(`${name} accepts at most 3000 characters, including the requested duration.`), { rejected: true });

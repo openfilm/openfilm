@@ -66,6 +66,29 @@ test('a compound clip taken apart: its clips back where it plays them, cut to it
   ]);
 });
 
+test('a compound clip at a speed taken apart: its clips play as it played them', () => {
+  const inner = { stage: { w: 1920, h: 1080 }, tracks: [
+    { clips: [{ id: 'title', src: '../../title.html', at: 1, time: [0, 3], style: 'animation: title--scale 1s linear .5s both' }] },
+    { clips: [{ id: 'a', src: '../../assets/a.mp4', time: [0, 4], speed: 1.5, overrides: [{ fade: [0.5, 0], volume: [[1, 1], [2, 0.5]] }] }] },
+    { clips: [{ id: 'shot', src: '../../shot.png', at: 2, time: [0, 2] }] },
+  ] };
+  /* at 2× from 10: its 4 s in 2 */
+  const held = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'compound-1', src: 'parts/compound-1/film.html', at: 10, speed: 2 }] }] };
+  const back = applyOps(structuredClone(held), dissolvedOf(held, 'compound-1', inner, 'parts/compound-1'));
+  const [title, a, shot] = back.tracks.map((t) => t.clips[0]);
+  assert.deepEqual([title.at, title.time, title.speed, title.style], [10.5, [0, 3], 2, 'animation: title--scale 0.5s linear 0.25s both']);
+  /* its fades in this film's seconds; its volume line on its file's */
+  assert.deepEqual([a.at ?? 0, a.time, a.speed, a.overrides], [10, [0, 4], 3, [{ fade: [0.25, 0], volume: [[1, 1], [2, 0.5]] }]]);
+  assert.deepEqual([shot.at, shot.time, shot.speed], [11, [0, 1], undefined], 'a still: half as long');
+  /* a clip at 1× after it: no speed written */
+  held.tracks[0].clips[0].speed = 1 / 1.5;
+  const slow = applyOps(structuredClone(held), dissolvedOf(held, 'compound-1', inner, 'parts/compound-1'));
+  assert.equal(slow.tracks[1].clips[0].speed, undefined);
+  /* one that would be faster than a clip can be: said, nothing changed */
+  held.tracks[0].clips[0].speed = 80;
+  assert.throws(() => dissolvedOf(held, 'compound-1', inner, 'parts/compound-1'), /"a" would play at 120×, and a clip plays at 0.1× to 100×/);
+});
+
 test('a clip of its film whose name is taken here gets another, its keyframes renamed with it', () => {
   const value = film();
   const made = compoundOf(value, ['title'], ends, 'parts/compound-1');

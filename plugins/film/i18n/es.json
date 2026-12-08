@@ -107,7 +107,7 @@
     "previewBrowser": "Esta página usa algo que tu navegador no tiene. Las películas se dibujan y exportan con Chromium: abre Studio en Chrome o Edge.",
     "previewDetails": "Detalles",
     "previewFailed": "Algo de la película no se puede mostrar en este momento.",
-    "previewPrevious": "Se muestra la última versión disponible",
+    "previewPrevious": "Este cambio no se pudo dibujar; la imagen es la de antes",
     "previewStageMount": "Dibujando el primer fotograma"
   },
   "settings": {

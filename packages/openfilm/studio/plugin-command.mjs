@@ -16,8 +16,8 @@
  *   library(id)                a library the plugin requires (its manifest's `requires`): what its package exports, the
  *                              film's (`library('film')`: reading, writing and changing a project's film) or the media's
  *   launch                     a browser launched as OpenFilm launches its own (browser.mjs)
- *   getMedia(words, say)       media got as `openfilm get` gets it: the person's own, OpenFilm's library, a service
- *   keptNote(from)             what the person changed in Studio while an agent worked, to say once (`line`, `said()`)
+ *   getMedia(words, say)       media got as `openfilm media get` gets it: the person's own, OpenFilm's library, a service
+ *   keptNote(from)             what the person changed in Studio since an agent last had it, to say once (`line`, `said()`)
  *   ffmpeg(args, opts), kill   ffmpeg run (a time limit, a folder, its frames counted), a process stopped with its children
  *   OPENFILM_BIN               the `openfilm` command's own file: run with Node (`process.execPath`), it is this
  *                              OpenFilm's command, whichever way `openfilm` is typed here

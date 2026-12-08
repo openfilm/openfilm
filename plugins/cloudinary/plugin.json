@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cloudinary",
+  "description": "Your Cloudinary media library: the agent finds pictures and videos to use and uploads what it made.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/cloudinary",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 39,
+      "icon": "plug",
+      "title": {
+        "en": "Cloudinary",
+        "zh-CN": "Cloudinary",
+        "ja": "Cloudinary",
+        "ko": "Cloudinary",
+        "es": "Cloudinary"
+      },
+      "summary": {
+        "en": "Your Cloudinary media library: the agent finds pictures and videos to use and uploads what it made.",
+        "zh-CN": "用你的 Cloudinary 媒体库：智能体找能用的图片和视频，做好的再传上去。",
+        "ja": "Cloudinary のメディアライブラリ：使える画像や動画を見つけ、作ったものをアップロードします。",
+        "ko": "Cloudinary 미디어 라이브러리: 쓸 이미지와 영상을 찾고 만든 결과를 올립니다.",
+        "es": "Tu biblioteca de Cloudinary: el agente encuentra imágenes y vídeos para usar y sube lo que hizo."
+      },
+      "details": {
+        "en": "When to use it: your brand's pictures, videos and logos are kept in Cloudinary.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Use the product shots tagged \"spring\" in Cloudinary for this ad\". The agent asks you before it changes anything in Cloudinary.",
+        "zh-CN": "什么时候用：品牌的图片、视频和 logo 存在 Cloudinary 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这条广告用 Cloudinary 里标了「春季」的产品图」。智能体改动 Cloudinary 里的东西前会先问你。",
+        "ja": "使うとき：ブランドの画像・動画・ロゴを Cloudinary で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この広告には Cloudinary の「春」タグの製品写真を使って」。Cloudinary の中を変える前には確認されます。",
+        "ko": "언제: 브랜드 이미지, 영상, 로고를 Cloudinary에 보관할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 광고에는 Cloudinary에서 「봄」 태그가 붙은 제품 사진을 써 줘\". Cloudinary의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: las imágenes, vídeos y logos de tu marca están en Cloudinary.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Usa en este anuncio las fotos de producto con la etiqueta «primavera» de Cloudinary». El agente te pregunta antes de cambiar algo en Cloudinary."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "这条广告用 Cloudinary 里标了「春季」的产品图",
+            "does": "找到这些素材，拿进项目里剪。"
+          },
+          {
+            "say": "把做好的片子传到 Cloudinary 的「活动」文件夹",
+            "does": "把导出的片子传到那里，给你链接。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Use the product shots tagged \"spring\" in Cloudinary for this ad",
+            "does": "Finds those assets and brings them into the project to cut with."
+          },
+          {
+            "say": "Upload the finished film to the \"Campaigns\" folder in Cloudinary",
+            "does": "Uploads the export there and gives you its link."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この広告には Cloudinary の「春」タグの製品写真を使って",
+            "does": "その素材を見つけてプロジェクトに取り込みます。"
+          },
+          {
+            "say": "完成した映像を Cloudinary の「キャンペーン」フォルダにアップして",
+            "does": "書き出した映像をそこに上げ、リンクを渡します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 광고에는 Cloudinary에서 「봄」 태그가 붙은 제품 사진을 써 줘",
+            "does": "그 소스를 찾아 프로젝트로 가져옵니다."
+          },
+          {
+            "say": "완성된 영상을 Cloudinary 「캠페인」 폴더에 올려 줘",
+            "does": "내보낸 영상을 거기에 올리고 링크를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Usa en este anuncio las fotos de producto con la etiqueta «primavera» de Cloudinary",
+            "does": "Encuentra esos recursos y los trae al proyecto para montar."
+          },
+          {
+            "say": "Sube la película terminada a la carpeta «Campañas» de Cloudinary",
+            "does": "Sube la exportación allí y te da su enlace."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找素材",
+              "text": "按标签、文件夹和名字搜。"
+            },
+            {
+              "icon": "folder",
+              "title": "拿进项目",
+              "text": "把图片和视频拿进来剪。"
+            },
+            {
+              "icon": "upload",
+              "title": "上传",
+              "text": "成片和截图放进你的媒体库。"
+            },
+            {
+              "icon": "layers",
+              "title": "井井有条",
+              "text": "标签和文件夹照团队的习惯。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Find assets",
+              "text": "Searches by tag, folder and name."
+            },
+            {
+              "icon": "folder",
+              "title": "Into the project",
+              "text": "Brings pictures and videos in to cut with."
+            },
+            {
+              "icon": "upload",
+              "title": "Upload",
+              "text": "Puts finished films and stills in your library."
+            },
+            {
+              "icon": "layers",
+              "title": "Kept in order",
+              "text": "Tags and folders as your team keeps them."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "素材を探す",
+              "text": "タグ・フォルダ・名前で検索。"
+            },
+            {
+              "icon": "folder",
+              "title": "プロジェクトへ",
+              "text": "画像と動画を取り込んで編集。"
+            },
+            {
+              "icon": "upload",
+              "title": "アップロード",
+              "text": "完成映像と静止画をライブラリへ。"
+            },
+            {
+              "icon": "layers",
+              "title": "整理されたまま",
+              "text": "タグとフォルダはチームのやり方で。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "소스 찾기",
+              "text": "태그·폴더·이름으로 검색합니다."
+            },
+            {
+              "icon": "folder",
+              "title": "프로젝트로",
+              "text": "이미지와 영상을 가져와 편집합니다."
+            },
+            {
+              "icon": "upload",
+              "title": "업로드",
+              "text": "완성본과 스틸을 라이브러리에."
+            },
+            {
+              "icon": "layers",
+              "title": "정리된 그대로",
+              "text": "태그와 폴더는 팀 방식대로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Encuentra recursos",
+              "text": "Busca por etiqueta, carpeta y nombre."
+            },
+            {
+              "icon": "folder",
+              "title": "Al proyecto",
+              "text": "Trae imágenes y vídeos para montar."
+            },
+            {
+              "icon": "upload",
+              "title": "Sube",
+              "text": "Lleva películas y fotogramas a tu biblioteca."
+            },
+            {
+              "icon": "layers",
+              "title": "En orden",
+              "text": "Etiquetas y carpetas como las tiene tu equipo."
+            }
+          ]
+        }
+      },
+      "about": "searches, reads and uploads to the person's Cloudinary media library (Cloudinary's own MCP server)",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams whose media lives in Cloudinary",
+        "zh-CN": "媒体存在 Cloudinary 的团队",
+        "ja": "メディアを Cloudinary に置くチーム",
+        "ko": "미디어를 Cloudinary에 두는 팀",
+        "es": "Equipos que guardan sus medios en Cloudinary"
+      },
+      "on": false
+    }
+  }
+}

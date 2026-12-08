@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mux",
+  "description": "Host videos on Mux: the agent uploads your film, gets its playback link and reads how it is watched.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mux",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 42,
+      "icon": "plug",
+      "title": {
+        "en": "Mux",
+        "zh-CN": "Mux",
+        "ja": "Mux",
+        "ko": "Mux",
+        "es": "Mux"
+      },
+      "summary": {
+        "en": "Host videos on Mux: the agent uploads your film, gets its playback link and reads how it is watched.",
+        "zh-CN": "把视频放到 Mux：智能体上传你的片子，拿到播放链接，也能看观看数据。",
+        "ja": "Mux で動画をホスト：映像をアップロードし、再生リンクを受け取り、視聴データを読みます。",
+        "ko": "Mux로 영상 호스팅: 영상을 올리고 재생 링크를 받고 시청 데이터를 읽습니다.",
+        "es": "Aloja vídeos en Mux: el agente sube tu película, obtiene su enlace de reproducción y lee cómo se ve."
+      },
+      "details": {
+        "en": "When to use it: your site or app plays video through Mux.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upload this film to Mux and give me the playback link\". The agent asks you before it changes anything in Mux.",
+        "zh-CN": "什么时候用：你的网站或应用用 Mux 播视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子传到 Mux，给我播放链接」。智能体改动 Mux 里的东西前会先问你。",
+        "ja": "使うとき：サイトやアプリで Mux を使って動画を再生しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を Mux に上げて再生リンクをちょうだい」。Mux の中を変える前には確認されます。",
+        "ko": "언제: 사이트나 앱에서 Mux로 영상을 재생할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 Mux에 올리고 재생 링크를 줘\". Mux의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu web o tu app reproduce vídeo con Mux.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Sube esta película a Mux y dame el enlace de reproducción». El agente te pregunta antes de cambiar algo en Mux."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这部片子传到 Mux，给我播放链接",
+            "does": "把导出的片子作为 Mux 资源上传，给你播放 ID 和链接。"
+          },
+          {
+            "say": "上周的发布视频在 Mux 上表现怎么样？",
+            "does": "从 Mux Data 读播放量和观看时长，给你总结。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Upload this film to Mux and give me the playback link",
+            "does": "Uploads the export as a Mux asset and gives you its playback ID and link."
+          },
+          {
+            "say": "How did last week's launch video do on Mux?",
+            "does": "Reads views and watch time from Mux Data and sums them up."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像を Mux に上げて再生リンクをちょうだい",
+            "does": "書き出した映像を Mux のアセットとして上げ、再生 ID とリンクを渡します。"
+          },
+          {
+            "say": "先週のローンチ映像は Mux でどうだった？",
+            "does": "Mux Data から再生数と視聴時間を読み、まとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 Mux에 올리고 재생 링크를 줘",
+            "does": "내보낸 영상을 Mux 애셋으로 올리고 재생 ID와 링크를 줍니다."
+          },
+          {
+            "say": "지난주 출시 영상은 Mux에서 어땠어?",
+            "does": "Mux Data에서 조회수와 시청 시간을 읽고 요약합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Sube esta película a Mux y dame el enlace de reproducción",
+            "does": "Sube la exportación como recurso de Mux y te da su ID y enlace de reproducción."
+          },
+          {
+            "say": "¿Qué tal le fue en Mux al vídeo de lanzamiento de la semana pasada?",
+            "does": "Lee las vistas y el tiempo de visionado de Mux Data y los resume."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "upload",
+              "title": "上传",
+              "text": "把片子作为资源传到 Mux。"
+            },
+            {
+              "icon": "share",
+              "title": "播放链接",
+              "text": "给你可嵌入的 ID 和链接。"
+            },
+            {
+              "icon": "gauge",
+              "title": "播放数据",
+              "text": "看视频被怎么看。"
+            },
+            {
+              "icon": "video",
+              "title": "你的视频库",
+              "text": "列出、整理你的资源。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "upload",
+              "title": "Upload",
+              "text": "Puts films on Mux as assets."
+            },
+            {
+              "icon": "share",
+              "title": "Playback links",
+              "text": "Gives you IDs and links to embed."
+            },
+            {
+              "icon": "gauge",
+              "title": "Views",
+              "text": "Reads how your videos are watched."
+            },
+            {
+              "icon": "video",
+              "title": "Your library",
+              "text": "Lists and tidies your assets."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "upload",
+              "title": "アップロード",
+              "text": "映像を Mux のアセットに。"
+            },
+            {
+              "icon": "share",
+              "title": "再生リンク",
+              "text": "埋め込み用の ID とリンク。"
+            },
+            {
+              "icon": "gauge",
+              "title": "視聴データ",
+              "text": "どう見られているかを読みます。"
+            },
+            {
+              "icon": "video",
+              "title": "ライブラリ",
+              "text": "アセットの一覧と整理。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "upload",
+              "title": "업로드",
+              "text": "영상을 Mux 애셋으로."
+            },
+            {
+              "icon": "share",
+              "title": "재생 링크",
+              "text": "임베드용 ID와 링크."
+            },
+            {
+              "icon": "gauge",
+              "title": "시청 데이터",
+              "text": "영상이 어떻게 보였는지."
+            },
+            {
+              "icon": "video",
+              "title": "라이브러리",
+              "text": "애셋 목록과 정리."
+            }
+          ],
+          "es": [
+            {
+              "icon": "upload",
+              "title": "Sube",
+              "text": "Lleva películas a Mux como recursos."
+            },
+            {
+              "icon": "share",
+              "title": "Enlaces de reproducción",
+              "text": "IDs y enlaces para insertar."
+            },
+            {
+              "icon": "gauge",
+              "title": "Vistas",
+              "text": "Lee cómo se ven tus vídeos."
+            },
+            {
+              "icon": "video",
+              "title": "Tu biblioteca",
+              "text": "Lista y ordena tus recursos."
+            }
+          ]
+        }
+      },
+      "about": "uploads to and reads the person's Mux video assets and viewing data (Mux's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams whose site or app streams with Mux",
+        "zh-CN": "网站或应用用 Mux 播视频的团队",
+        "ja": "Mux で配信するチーム",
+        "ko": "Mux로 스트리밍하는 팀",
+        "es": "Equipos que emiten con Mux"
+      },
+      "on": false
+    }
+  }
+}

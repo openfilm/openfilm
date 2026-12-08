@@ -4,31 +4,45 @@
  * Video files share one page: Default and platform presets fill the same editable encoding settings. Other
  * destinations cover editing projects, transparent assets, GIFs, sound, stills and project files.
  *
+ * The window is a picture and an inspector, drawn as direction A of the export canvas is, to its sizes and words
+ * (River, 2026-12-07: A picked, then: name things as the design does): the kinds of export down the side in groups, what
+ * comes out in the middle (the film at one moment in the export's frame, or the files, or what to pick), under it the
+ * range and the film as a strip with the stretches exported framed on it (FilmStrip: one strip in every kind, the
+ * range edited on it, never in a second view), the kind's settings on the right in sections of label + control rows,
+ * and where it goes, its name and the button along the foot. What most exports change is in the sections; the rest is
+ * under Advanced at the inspector's foot, closed until opened, what it holds said beside its heading.
+ *
  * Everything renders on this machine, in Studio's server (see lib/export-jobs): the dialog closes as soon as the
  * exports are queued, and the export tray follows them.
  *
  * What was chosen last time for each destination is kept in this browser (localStorage) and comes back next time.
  */
 import {
-  AlertTriangle, AudioLines, Captions, ChevronDown, Clapperboard, Film, FolderArchive, FolderOpen, Images, Layers, Loader2,
-  Sparkles, Upload, X,
+  AlertTriangle, AudioLines, Captions, Check, ChevronRight, ChevronsUpDown, Clapperboard, Film, FolderArchive, FolderOpen, Images,
+  Layers, Loader2, Minus, MoreHorizontal, Plus, Sparkles, X,
 } from 'lucide-react';
 import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
+import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, snapToFrame, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
-import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
+import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
 import { CustomFrame } from '../FramePicker';
-import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
+import { applyRangeDelivery, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
-import { cleanMoments, loadSharedMoments, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
+import { cleanMoments, filmFrameUrl, loadSharedMoments, momentAt, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
+import capcutIcon from '../../assets/editors/capcut.png';
+import finalcutIcon from '../../assets/editors/finalcut.png';
+import jianyingIcon from '../../assets/editors/jianying.png';
+import otioIcon from '../../assets/editors/otio.svg';
+import premiereIcon from '../../assets/editors/premiere.png';
+import resolveIcon from '../../assets/editors/resolve.png';
+import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill, type StripPart } from './FilmStrip';
 import { MomentPicker } from './MomentPicker';
-import { RangePicker } from './RangePicker';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
 type ExportScope = 'all' | 'timeline' | 'custom';
@@ -38,16 +52,27 @@ function supportsRange(dest: Dest, alphaClip: boolean): boolean {
 type ImageOutput = 'files' | 'zip' | 'pdf' | 'pptx';
 const IMAGE_OUTPUTS: readonly ImageOutput[] = ['files', 'zip', 'pdf', 'pptx'];
 
-const DESTS: readonly { id: Dest; icon: React.ReactNode }[] = [
-  { id: 'video', icon: <Film size={16} /> },
-  { id: 'nle', icon: <Clapperboard size={16} /> },
-  { id: 'alpha', icon: <Layers size={16} /> },
-  { id: 'gif', icon: <Sparkles size={16} /> },
-  { id: 'audio', icon: <AudioLines size={16} /> },
-  { id: 'subtitles', icon: <Captions size={16} /> },
-  { id: 'images', icon: <Images size={16} /> },
-  { id: 'project', icon: <FolderArchive size={16} /> },
+/**
+ * The side's groups: what is delivered as a film first, an editing project second in it (River, 2026-12-07:
+ * the editing project second among films, the second most used export); then the parts of a film; then the project itself,
+ * on its own under a line.
+ */
+const DEST_GROUPS: readonly { key: 'film' | 'assets' | null; ids: readonly Dest[] }[] = [
+  { key: 'film', ids: ['video', 'nle', 'gif', 'images'] },
+  { key: 'assets', ids: ['alpha', 'audio', 'subtitles'] },
+  { key: null, ids: ['project'] },
 ];
+const DESTS: readonly Dest[] = DEST_GROUPS.flatMap((g) => g.ids);
+const DEST_ICON: Record<Dest, React.ReactNode> = {
+  video: <Film size={16} strokeWidth={1.7} />,
+  nle: <Clapperboard size={16} strokeWidth={1.7} />,
+  gif: <Sparkles size={16} strokeWidth={1.7} />,
+  images: <Images size={16} strokeWidth={1.7} />,
+  alpha: <Layers size={16} strokeWidth={1.7} />,
+  audio: <AudioLines size={16} strokeWidth={1.7} />,
+  subtitles: <Captions size={16} strokeWidth={1.7} />,
+  project: <FolderArchive size={16} strokeWidth={1.7} />,
+};
 
 /** The editing programs' names, formats and units live with their reading (lib/nle-settings); the hint each one shows
  *  is this dialog's own words. */
@@ -59,6 +84,14 @@ const NLE_HINTS = {
 } as const;
 
 const DRAFT_APP_NAME = { jianying: '剪映', capcut: 'CapCut' } as const;
+/**
+ * Each editor by its own app icon (River, 2026-12-07: each app with its logo): the icons the apps install (剪映,
+ * CapCut, DaVinci Resolve), Premiere Pro's and Final Cut Pro's as their makers draw them, each on the same grid at
+ * 128 px; each is its owner's trademark, shown to say which app the project opens in. OpenTimelineIO is a file format
+ * with no app: its own mark, cut from the logo in its repository (docs/_static/OpenTimelineIO_Logo.svg, the Academy
+ * Software Foundation's) and set on a light tile of the same set.
+ */
+const EDITOR_ICON = { jianying: jianyingIcon, capcut: capcutIcon, premiere: premiereIcon, resolve: resolveIcon, finalcut: finalcutIcon, otio: otioIcon } as const;
 
 /** "As now" in a frame choice: the delivery frame picked beside the player. */
 type FrameChoice = FilmFrameId | 'current';
@@ -92,6 +125,8 @@ interface Settings {
   project: { as: 'zip' | 'folder' } & Record<ProjectPart, boolean>;
   /** Where exports are written. Empty = the default folder. */
   folder: string;
+  /** Advanced open: what most exports leave as it is, under its heading (kept as it was left). */
+  advanced: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -106,6 +141,7 @@ const DEFAULTS: Settings = {
   images: { as: 'files', format: 'png', shortEdge: 1080, frame: 'current', fill: 'contain', burn: false },
   project: { as: 'zip', history: false, chat: false, logs: false },
   folder: '',
+  advanced: false,
 };
 
 const STORE_KEY = 'openfilm.exportCenter.v1';
@@ -154,6 +190,7 @@ function loadSettings(language: string, projectFps: number): Settings {
       /* the parts besides the work start off each time (history, chat and logs are the person's own): only zip or
          folder is kept */
       project: { ...DEFAULTS.project, ...(raw.project?.as === 'folder' ? { as: 'folder' } : {}) },
+      advanced: raw.advanced === true,
     };
   } catch {
     return first;
@@ -238,7 +275,16 @@ export interface ExportCenterProps {
   projectFps?: number;
   /** Media files the film uses that are gone: an export that draws or plays the film stops at them, so it is held back. */
   missingFiles?: readonly string[];
+  /**
+   * The project's timelines, in the tabs' order, while there are two or more: which of them to export, the one shown
+   * (`projectId`) ticked to begin with, each a file named for it (River, 2026-12-04: what is exported is the one in
+   * front unless another is picked, with no "main" one).
+   */
+  timelines?: ReadonlyArray<{ id: string; label: string }>;
 }
+
+/** Delivery types that a timeline picked beside the one shown is exported in too: a whole film, the same settings. */
+const EACH_TIMELINE: ReadonlySet<Dest> = new Set(['video', 'gif', 'audio', 'subtitles']);
 
 /** Delivery types that draw the project's picture. */
 const PICTURE_EXPORTS: ReadonlySet<Dest> = new Set(['video', 'alpha', 'gif', 'images']);
@@ -258,11 +304,25 @@ export function ExportCenter(props: ExportCenterProps) {
   const [hydrated, setHydrated] = React.useState(false);
   const [scope, setScope] = React.useState<ExportScope>('all');
   const range = scope !== 'all';
+  /* the timelines ticked (the one shown to begin with, each time it opens) */
+  const [picked, setPicked] = React.useState<ReadonlySet<string>>(() => new Set([props.projectId]));
+  React.useEffect(() => { if (open) setPicked(new Set([props.projectId])); }, [open, props.projectId]);
+  /* an editing program's project: every timeline (to begin with, each time it opens), or those chosen, in one project */
+  const [nleAll, setNleAll] = React.useState(true);
+  const [nlePicked, setNlePicked] = React.useState<ReadonlySet<string>>(() => new Set((props.timelines ?? []).map((x) => x.id)));
+  const timelineIds = (props.timelines ?? []).map((x) => x.id).join('\n');
+  React.useEffect(() => {
+    if (!open) return;
+    setNleAll(true);
+    setNlePicked(new Set(timelineIds ? timelineIds.split('\n') : []));
+  }, [open, timelineIds]);
   const timelineDraft: ExportRangeDraft | null = timelineRange
     ? { id: 'timeline', from: String(timelineRange.startMs / 1000), to: String(timelineRange.endMs / 1000) }
     : null;
   const [rangeParts, setRangeParts] = React.useState<ExportRangeDraft[]>([]);
   const [rangeDelivery, setRangeDelivery] = React.useState<RangeDelivery>('separate');
+  /** which stretch of a range of one's own the strip and the time fields edit */
+  const [activePart, setActivePart] = React.useState(0);
   const [working, setWorking] = React.useState<string | null>(null);
   /* the covers exported as pictures with a video: the main one, until others are ticked */
   const [coverPick, setCoverPick] = React.useState<readonly string[] | null>(null);
@@ -286,6 +346,8 @@ export function ExportCenter(props: ExportCenterProps) {
   /** Whether that name was typed over: only then is it sent, so a dialog left alone exports as it always did. */
   const [nameTyped, setNameTyped] = React.useState(false);
   const dialogRef = React.useRef<HTMLDivElement>(null);
+  /** the inspector scrolled: a line under its heading */
+  const [scrolled, setScrolled] = React.useState(false);
 
   React.useLayoutEffect(() => {
     if (!open) return;
@@ -311,7 +373,9 @@ export function ExportCenter(props: ExportCenterProps) {
     setExportName(props.title);
     setNameTyped(false);
     setScope(timelineDraft ? 'timeline' : 'all');
-    setRangeParts([timelineDraft ?? { id: 'initial', from: '0', to: String(Math.min(3000, totalMs) / 1000) }]);
+    /* a range of one's own starts as the one marked on the timeline, else is made when asked for (pickCustom) */
+    setRangeParts(timelineDraft ? [timelineDraft] : []);
+    setActivePart(0);
     setRangeDelivery('separate');
     setCaptionCount(null);
     setCaptionTracks(false);
@@ -374,6 +438,8 @@ export function ExportCenter(props: ExportCenterProps) {
 
   /* Clip edges remain shortcuts; the time fields can name any point in the film. */
   const boundaries = React.useMemo(() => rangeMarks(film?.scenes ?? [], totalMs), [film, totalMs]);
+  /* the clip edges, which pull a range's end on the strip */
+  const boundaryMs = React.useMemo(() => [...boundaries.starts, ...boundaries.ends].map((b) => b.ms), [boundaries]);
 
   const projectFps = props.projectFps ?? 30;
   const activeParts = scope === 'timeline' ? (timelineDraft ? [timelineDraft] : []) : rangeParts;
@@ -409,7 +475,7 @@ export function ExportCenter(props: ExportCenterProps) {
     }));
   };
 
-  const dest: Dest = DESTS.some((d) => d.id === s.dest) ? s.dest : 'video';
+  const dest: Dest = DESTS.includes(s.dest) ? s.dest : 'video';
   React.useEffect(() => {
     if (!open || dest !== 'project') return undefined;
     const life = new AbortController();
@@ -573,15 +639,28 @@ export function ExportCenter(props: ExportCenterProps) {
     }
     return [low, high];
   }, [0, 0]), [requests, stage, totalMs, soundKinds, knownSilent, projectSizes, can]);
-  /* "about 0.8 MB–8 MB"; one size when both ends read the same */
-  const estText = estBytes[1] > 0 ? [...new Set(estBytes.map((b) => formatBytes(b)))].join('–') : '';
+  /* one figure, as the canvas has it ("约 84 MB"): the middle of what it may come to, between the two ends */
+  const estText = estBytes[1] > 0 ? formatBytes(Math.sqrt(Math.max(1, estBytes[0]) * estBytes[1])) : '';
   /* a size asked is what the file stays under, said in its own words (formatBytes counts in 1024s) */
   const sizeCap = dest === 'video' && videoTarget === 'size' && requests.length === 1 ? `≤ ${Number(s.video.targetMB.toFixed(2))} MB` : '';
 
   const folder = s.folder || defaultFolder;
-  const folderLabel = folderName(folder) || t('plugin.cut.exportCenter.defaultFolder');
+  /* where it goes, in two names as the canvas has it ("日出 › 导出"): the folder in what holds it; one of the person's
+     own folders (the Desktop, where exports go unless one is picked) by the name this language gives it, alone */
+  const [folderIn, folderOwn] = folder ? placeNames(folder, t) : ['', t('plugin.cut.exportCenter.defaultFolder')];
+  const folderLabel = [folderIn, folderOwn].filter(Boolean).join(' › ');
 
-  const fileCount = requests.reduce((n, r) => {
+  /* which timelines go out: with two or more and a whole film of a kind each can be, those ticked; a stretch is the
+     one shown's only */
+  const timelineChoice = (props.timelines?.length ?? 0) > 1 && EACH_TIMELINE.has(dest);
+  const otherTimelines = timelineChoice && !range ? (props.timelines ?? []).filter((x) => x.id !== props.projectId && picked.has(x.id)) : [];
+  const thisTimeline = !timelineChoice || range || picked.has(props.projectId);
+  /* an editing program's: one project holding every timeline chosen (each a sequence of it), in the tabs' order */
+  const nleTimelines = (props.timelines?.length ?? 0) > 1 && dest === 'nle' && nleApp !== 'otio';
+  const nleChosen = nleTimelines ? (props.timelines ?? []).filter((x) => nleAll || nlePicked.has(x.id)).map((x) => x.id) : [];
+  const timelineCount = nleTimelines ? Math.min(1, nleChosen.length) : (thisTimeline ? 1 : 0) + otherTimelines.length;
+  const timelineLabel = (id: string) => props.timelines?.find((x) => x.id === id)?.label ?? '';
+  const fileCount = Math.max(1, timelineCount) * requests.reduce((n, r) => {
     if (r.kind === 'stills' && r.as === 'files') return n + (r.at?.length ?? 1);
     if (r.kind === 'audio') return n + (r.mix ? 1 : 0) + (r.stems ? Math.max(1, soundKinds.size) : 0);
     if (r.kind === 'video' && r.sidecar) return n + 2;
@@ -610,6 +689,7 @@ export function ExportCenter(props: ExportCenterProps) {
     if (dest === 'images' && imageDocument && moments.length > MOMENTS_MAX.slides) return t('plugin.cut.exportCenter.imagePageLimit').replace('{n}', String(MOMENTS_MAX.slides));
     if (dest === 'subtitles' && captionCount != null && captions === 0) return t('plugin.cut.exportCenter.noCaptions');
     if (dest === 'audio' && knownSilent) return t('plugin.cut.exportCenter.noAudio');
+    if (timelineCount === 0) return t('plugin.cut.exportCenter.pickTimeline');
     return null;
   })();
 
@@ -623,11 +703,26 @@ export function ExportCenter(props: ExportCenterProps) {
          of this screen comes through here */
       const typed = nameTyped && !toDrafts ? exportName.trim() : '';
       const named = typed ? jobs.map((job, index) => ({ ...job, name: typed + (canRange && range && rangeDelivery === 'separate' && (parsedRanges?.length ?? 0) > 1 ? ` - ${String(index + 1).padStart(2, '0')}` : '') })) : jobs;
-      const revision = named.some((job) => job.kind !== 'project') ? await props.savedRevision?.() : undefined;
-      const queued = await startExports(props.projectId, named, s.folder || undefined, revision);
+      /* several timelines: each file named for its timeline (after the name typed, if one was) */
+      const forTimeline = (label: string) => jobs.map((job) => ({ ...job, name: typed ? `${typed} - ${label}` : label }));
+      /* an editing program's project of several timelines: one export of them all; of one, that one's own */
+      if (nleTimelines && nleChosen.length) {
+        const [only] = nleChosen;
+        const shown = nleChosen.length > 1 || only === props.projectId;
+        const asks = nleChosen.length > 1 ? named.map((job) => (job.kind === 'nle' ? { ...job, timelines: nleChosen } : job)) : named;
+        const revision = shown ? await props.savedRevision?.() : undefined;
+        props.onQueued?.(await startExports(nleChosen.length > 1 ? props.projectId : only, asks, s.folder || undefined, revision));
+        onClose();
+        return;
+      }
+      const own = !thisTimeline ? [] : otherTimelines.length ? forTimeline(timelineLabel(props.projectId)) : named;
+      const revision = own.some((job) => job.kind !== 'project') ? await props.savedRevision?.() : undefined;
+      const queued = own.length ? await startExports(props.projectId, own, s.folder || undefined, revision) : [];
+      /* the others as their files are now (their pages save as they are edited) */
+      for (const other of otherTimelines) queued.push(...await startExports(other.id, forTimeline(other.label), s.folder || undefined));
       props.onQueued?.(queued);
       /* the ticked covers, as pictures beside the video */
-      if (dest === 'video' && scope !== 'timeline' && props.covers && coversTicked.length) {
+      if (dest === 'video' && scope !== 'timeline' && thisTimeline && props.covers && coversTicked.length) {
         void coversApi.draw(props.covers.projectId, [...coversTicked], 'jpg', { folder: folder || undefined, reveal: false }).catch(() => {});
       }
       onClose();
@@ -668,736 +763,1079 @@ export function ExportCenter(props: ExportCenterProps) {
     }
   };
 
+  /* ── what the stage shows: the film at one moment in the export's frame, the film as a strip under it ── */
+  /** the moment picked on the strip (null: the playhead, the stretch marked, or the film's middle) */
+  const [peekMs, setPeekMs] = React.useState<number | null>(null);
+  React.useEffect(() => { if (open) setPeekMs(null); }, [open]);
+  /** the moments the strip's frames show (it says, as its width changes) */
+  const [stripCells, setStripCells] = React.useState<readonly number[]>([]);
+  const restMs = scope === 'timeline' && timelineRange
+    ? (timelineRange.startMs + timelineRange.endMs) / 2
+    : props.playheadMs != null && props.playheadMs >= 0 && props.playheadMs < totalMs ? props.playheadMs : totalMs / 2;
+  const stillMs = totalMs > 0 ? momentAt(peekMs ?? restMs, totalMs, projectFps) : 0;
+  const stillUrl = filmFrameUrl(props.projectId, stillMs, STILL_W);
+  const thumbUrl = (ms: number) => filmFrameUrl(props.projectId, ms, THUMB_W);
+  const stripShown = canRange;
+  const alphaCards = React.useMemo(
+    () => [{ clipId: WHOLE_FILM, label: t('plugin.cut.exportCenter.alphaWhole'), startMs: 0, durMs: totalMs }, ...blocks],
+    [blocks, totalMs, t],
+  );
+  const cardMs = (b: { clipId: string; startMs: number; durMs: number }) =>
+    momentAt(b.clipId === WHOLE_FILM ? restMs : b.startMs + b.durMs / 2, totalMs, projectFps);
+  const frames = useFilmFrames(!open || !(totalMs > 0) ? [] : [
+    ...(dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length) ? [stillUrl] : []),
+    ...(dest === 'alpha' && blocks.length ? alphaCards.map((b) => thumbUrl(cardMs(b))) : []),
+    ...(stripShown ? stripCells.map(thumbUrl) : []),
+  ]);
+  /* while the picked moment's picture loads, its strip frame's (or the last one shown) stands in */
+  const stillSrc = useStill(frames, stillUrl, () => (stripCells.length
+    ? frames.get(thumbUrl(stripCells.reduce((a, b) => (Math.abs(b - stillMs) < Math.abs(a - stillMs) ? b : a))))
+    : undefined));
+  const advancedRef = React.useRef<HTMLElement>(null);
+
+  /* ── the range: the stretches exported, as the strip draws them and the time fields say them ── */
+  const frameGap = 1000 / projectFps;
+  const partOf = (d: ExportRangeDraft): StripPart => {
+    const r = readExportRange(d.from, d.to, totalMs, projectFps);
+    return r ? { from: r.fromMs, to: r.toMs } : { from: 0, to: totalMs };
+  };
+  const draftOf = (p: StripPart, id: string): ExportRangeDraft => ({ id, from: String(p.from / 1000), to: String(p.to / 1000) });
+  const customParts = rangeParts.map(partOf);
+  const editing = Math.min(activePart, Math.max(0, customParts.length - 1));
+  const stripParts: StripPart[] = scope === 'custom' ? customParts
+    : scope === 'timeline' && timelineRange ? [{ from: timelineRange.startMs, to: timelineRange.endMs }]
+      : [{ from: 0, to: totalMs }];
+  /** the stretch edited, moved on the strip or typed: from the whole film or the timeline's, it becomes one's own */
+  const editPart = (p: StripPart) => {
+    if (scope === 'custom' && rangeParts.length) setRangeParts((was) => was.map((d, i) => (i === editing ? draftOf(p, d.id) : d)));
+    else { setRangeParts([draftOf(p, 'strip')]); setActivePart(0); setScope('custom'); }
+    setResult(null);
+  };
+  /** a range of one's own asked for: the last one made, else the middle half of the film */
+  const pickCustom = () => {
+    if (!rangeParts.length) {
+      setRangeParts([draftOf({ from: snapToFrame(totalMs * 0.25, projectFps), to: snapToFrame(totalMs * 0.75, projectFps) }, 'part')]);
+      setActivePart(0);
+    }
+    setScope('custom');
+    setResult(null);
+  };
+  /** another stretch: the middle of the widest stretch not taken yet */
+  const freeGap = (() => {
+    const spans = [...customParts].sort((a, b) => a.from - b.from);
+    let best = { from: 0, to: 0 };
+    let at = 0;
+    for (const p of [...spans, { from: totalMs, to: totalMs }]) {
+      if (p.from - at > best.to - best.from) best = { from: at, to: p.from };
+      at = Math.max(at, p.to);
+    }
+    return best.to - best.from >= 2 * frameGap ? best : null;
+  })();
+  const addPart = () => {
+    if (!freeGap || rangeParts.length >= EXPORT_RANGE_MAX) return;
+    const len = freeGap.to - freeGap.from;
+    const part = len > 2000
+      ? { from: snapToFrame(freeGap.from + len / 4, projectFps), to: snapToFrame(freeGap.to - len / 4, projectFps) }
+      : { from: snapToFrame(freeGap.from, projectFps), to: snapToFrame(freeGap.to, projectFps) };
+    const list = [...rangeParts, draftOf(part, `part-${Date.now()}`)].sort((a, b) => partOf(a).from - partOf(b).from);
+    setRangeParts(list);
+    setActivePart(list.findIndex((d) => partOf(d).from === part.from));
+    setPeekMs(momentAt(part.from, totalMs, projectFps));
+    setResult(null);
+  };
+  const removePart = () => {
+    if (rangeParts.length < 2) return;
+    setRangeParts((was) => was.filter((_, i) => i !== editing));
+    setActivePart(Math.max(0, editing - 1));
+    setResult(null);
+  };
+  /** one end typed: the other kept at least a frame away */
+  const typeEdge = (edge: 'from' | 'to', ms: number) => {
+    const p = customParts[editing];
+    if (!p) return;
+    const at = Math.min(totalMs, Math.max(0, snapToFrame(ms, projectFps)));
+    editPart(edge === 'from' ? { from: Math.min(at, p.to - frameGap), to: p.to } : { from: p.from, to: Math.max(at, p.from + frameGap) });
+    setPeekMs(momentAt(at, totalMs, projectFps));
+  };
+
   if (!open || typeof document === 'undefined') return null;
 
+  /** this dialog's own words */
+  const x = (key: string) => t(`plugin.cut.exportCenter.${key}`);
   const primaryLabel = working
-    ?? (fileCount > 1 ? t('plugin.cut.exportCenter.exportN').replace('{n}', String(fileCount)) : t('plugin.cut.exportCenter.export'));
+    ?? (fileCount > 1 ? x('exportN').replace('{n}', String(fileCount)) : x('export'));
   const disabled = Boolean(working) || Boolean(emptyReason) || (dest === 'nle' && s.nle.app === 'auto' && !can);
+  const frameName = (f: FilmFrameId) => (f === 'native' ? shapeOf(stage).ratio : f);
+  const edgeName = (p: number) => (p === 2160 ? '4K' : `${p}p`);
+
+  /* ── the inspector of the kind picked: what most exports change in sections, the rest under Advanced at its foot
+        (closed until opened, what it holds said beside it); the stage beside it shows what comes out ── */
+  const sections: React.ReactNode[] = [];
+  const advanced: React.ReactNode[] = [];
+  const summary: string[] = [];
+  let footnote: React.ReactNode = null;
+  let stageBody: React.ReactNode = null;
+  let stageInfo = '';
+  const loudnessChoices: MenuChoice[] = [
+    { value: 'mixed', label: x('loudnessAsMixed') },
+    ...LOUDNESS_TARGETS.map((n) => ({ value: String(n), label: `${n} LUFS` })),
+  ];
+  const timelineCheck = (id: string, label: string, checked: boolean, off: boolean, onChange: (on: boolean) => void) => (
+    <label key={id} className={`flex h-8 min-w-0 items-center gap-2.5 rounded-[7px] px-2 text-[13px] text-[var(--text)] ${off ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--bg-hover)]'}`}>
+      <input type="checkbox" className="h-[15px] w-[15px] shrink-0 accent-[var(--accent)]" disabled={off} checked={checked}
+        onChange={(e) => { onChange(e.currentTarget.checked); setResult(null); }} />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {id === props.projectId ? <span className="shrink-0 rounded-[5px] bg-[var(--bg-field)] px-1.5 py-px text-[11px] text-[var(--text-muted)]">{x('timelineShown')}</span> : null}
+    </label>
+  );
+  const toggleIn = (set: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>, id: string) => (on: boolean) =>
+    set((was) => { const next = new Set(was); if (on) next.add(id); else next.delete(id); return next; });
+  const workersField = (
+    <Field key="workers" label={x('workers')}>
+      <Popup
+        label={x('workers')}
+        value={String(s.workers)}
+        choices={[
+          { value: 'auto', label: renderAuto == null ? x('workersAuto') : x('workersAutoCount').replace('{n}', String(renderAuto)) },
+          ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) })),
+        ]}
+        onPick={(v) => setS((current) => ({ ...current, workers: v === 'auto' ? 'auto' : Number(v) }))}
+      />
+    </Field>
+  );
+  /** subtitles drawn into the picture: a switch, or (a film whose captions are its tracks) a line saying they are */
+  const burnRow = (on: boolean, set: (burn: boolean) => void) => (captionTracks
+    ? <p key="burn" className="text-[12.5px] leading-[1.5] text-[var(--text-muted)]">{x('captionTracksDrawn')}</p>
+    : <Toggle key="burn" label={x('burnIn')} checked={on} onChange={set} />);
+  /** the picture's frame and how the film goes in it; while the frame is the film's own shape there is nothing to fit,
+      so the choice is not shown (River, 2026-12-07: no Fit when there is nothing to choose) */
+  const frameFields = (value: FrameChoice, fill: FilmFrameFill, onFrame: (f: FrameChoice) => void, onFill: (f: FilmFrameFill) => void) => {
+    const f = resolveFrame(value);
+    const same = f === 'native' || Math.abs(filmFrameRatio(f, stage) - stage.w / Math.max(1, stage.h)) < 0.01;
+    const frameField = (
+      <Field key="frame" label={x('frame')}>
+        <FrameTiles value={value} current={props.frame} stage={stage} language={language} onChange={onFrame} t={t} />
+      </Field>
+    );
+    if (same) return [frameField];
+    return [
+      frameField,
+      <Field key="fill" label={x('fill')}>
+        <Segmented
+          label={x('fill')}
+          value={fill}
+          options={[
+            { value: 'contain', label: x('fillContain') },
+            { value: 'cover', label: x('fillCover') },
+          ]}
+          onChange={onFill}
+        />
+      </Field>,
+    ];
+  };
+  /* what the stage shows: the picture in this frame (video, GIF), else `stageBody`, taking the room (`stageGrow`) or
+     not; the images' picker lays out the stage itself */
+  let stagePicture: FilmFrameBox | null = null;
+  let stageGrow = false;
+  let stageOwn = false;
+  /** where an editing program's timelines or a film's are listed */
+  const timelinesNote = (text: string | undefined) => (text ? <p className="px-2 pt-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{text}</p> : null);
+
+  if (dest === 'video') {
+    const v = s.video;
+    const frame = resolveFrame(v.frame);
+    const dims = exportFramedDims(stage, frame, v.fill, v.shortEdge);
+    const tooLong = selectedVideoPreset?.maxDurationSec != null && rangeMs / 1000 > selectedVideoPreset.maxDurationSec;
+    const qualityShown = !(videoCodec.startsWith('prores') || videoCodec === 'png');
+    const coverable = videoCodec === 'h264' || videoCodec === 'hevc';
+    stageInfo = `${frameName(frame)} · ${dims.w} × ${dims.h} · ${fpsFor(v.fps)} fps`;
+    stagePicture = filmFrameBox(stage, frame, v.fill);
+    sections.push(
+      <Section key="preset">
+        <Field
+          label={x('videoPreset')}
+          note={(
+            <>
+              {v.preset === 'custom' ? x('presetCustomHint') : x('presetChangeHint')}
+              {tooLong ? <span className="block text-[var(--warn)]">{x('tooLong').replace('{max}', formatFilmTime(selectedVideoPreset!.maxDurationSec! * 1000))}</span> : null}
+            </>
+          )}
+        >
+          <Popup
+            label={x('videoPreset')}
+            value={v.preset}
+            detail={v.preset === 'custom' ? undefined : selectedVideoPreset ? `${selectedVideoPreset.frame} · ${edgeName(v.shortEdge)}` : x('presetFollowFrame')}
+            groups={[
+              { choices: [{ value: 'default', label: x('presetDefault') }] },
+              { label: x('platformPresets'), choices: presets.map((p) => ({ value: p.id, label: p.name, sub: p.frame })) },
+              ...(v.preset === 'custom' ? [{ choices: [{ value: 'custom', label: x('presetCustom') }] }] : []),
+            ]}
+            onPick={(id) => { if (id !== 'custom') patch('video', videoExportPreset(id, projectFps)); }}
+          />
+        </Field>
+      </Section>,
+      <Section key="picture" title={x('sectionPicture')}>
+        {frameFields(v.frame, v.fill, (f) => patch('video', { frame: f }), (fill) => patch('video', { fill }))}
+        <Field label={x('resolution')}>
+          <Popup
+            label={x('resolution')}
+            value={String(v.shortEdge)}
+            detail={`${dims.w} × ${dims.h}`}
+            choices={SHORT_EDGES.map((p) => {
+              const d = exportFramedDims(stage, frame, v.fill, p);
+              return { value: String(p), label: edgeName(p), sub: `${d.w} × ${d.h}` };
+            })}
+            onPick={(p) => patch('video', { shortEdge: Number(p) })}
+          />
+        </Field>
+        {qualityShown ? (
+          <Field label={x('quality')} note={videoTarget ? x('qualityTarget').replace('{what}', x(videoTarget === 'bitrate' ? 'qBitrate' : 'qSize')) : undefined}>
+            <Segmented<ExportQuality>
+              label={x('quality')}
+              value={videoTarget ? null : v.quality}
+              options={[
+                { value: 'standard', label: x('qStandard') },
+                { value: 'high', label: x('qHigh') },
+                { value: 'master', label: x('qMaster') },
+              ]}
+              onChange={(quality) => patch('video', { quality, target: null })}
+            />
+          </Field>
+        ) : null}
+      </Section>,
+    );
+    if (videoCodec !== 'png' || captions > 0) {
+      sections.push(
+        <Section key="sound" title={videoCodec !== 'png' && captions > 0 ? x('sectionSound') : videoCodec !== 'png' ? x('audio') : x('subtitles')}>
+          {videoCodec !== 'png' ? <Toggle label={x('includeAudio')} checked={v.audio} onChange={(audio) => patch('video', { audio })} /> : null}
+          {captions > 0 ? burnRow(v.burn, (burn) => patch('video', { burn })) : null}
+        </Section>,
+      );
+    }
+    /* the covers, made already: ticked ones come out as pictures beside the video */
+    if (props.covers && scope !== 'timeline' && props.covers.list.length) {
+      const covers = props.covers;
+      sections.push(
+        <Section key="covers" title={t('plugin.cut.covers.exportField')} action={(
+          <LinkButton onClick={() => { onClose(); covers.edit(); }}>{t('plugin.cut.covers.exportEdit')}</LinkButton>
+        )}>
+          <div className="flex flex-wrap items-end gap-2.5" data-export-covers="">
+            {covers.list.map((c) => {
+              const on = coversTicked.includes(c.folder);
+              const shape = shapeOf(c.stage);
+              return (
+                <button key={c.folder} type="button" role="checkbox" aria-checked={on} data-export-cover={c.folder}
+                  onClick={() => setCoverPick(on ? coversTicked.filter((f) => f !== c.folder) : [...coversTicked, c.folder])}
+                  className="flex flex-col items-center gap-1">
+                  <img src={coverThumb(covers.projectId, c, 200)} alt="" draggable={false}
+                    className={`max-h-[64px] max-w-[96px] rounded-[5px] transition ${on ? 'ring-2 ring-[var(--accent)]' : 'opacity-45 ring-1 ring-[var(--border)]'}`} />
+                  <span className="text-[11px] text-[var(--text-muted)]">{on ? '✓ ' : ''}{shape.ratio}{c.folder === covers.main ? ` · ${t('plugin.cut.covers.mainBadge')}` : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{t('plugin.cut.covers.exportHint')}</p>
+        </Section>,
+      );
+    }
+
+    advanced.push(
+      <Field key="codec" label={x('codec')}>
+        <Popup
+          label={x('codec')}
+          value={videoCodec}
+          choices={VIDEO_CODECS.map((c) => {
+            const unavailable = !codecAvailable(c, can);
+            return { value: c, label: codecName(c), sub: unavailable ? x('notOnThisComputer') : x(`codecShort.${c}`), disabled: unavailable };
+          })}
+          onPick={(codec) => patch('video', { codec: codec as ExportVideoCodec })}
+        />
+      </Field>,
+      <Field key="fps" label={x('fps')}>
+        <FpsPopup label={x('fps')} value={fpsFor(v.fps)} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }}
+          onPick={(fps) => patch('video', { fps: fps === projectFps ? 'source' : fps })} />
+      </Field>,
+    );
+    if (qualityShown && targetable) {
+      advanced.push(
+        <Field key="rate" label={x('rateControl')}>
+          <Segmented<'quality' | 'bitrate' | 'size'>
+            label={x('rateControl')}
+            value={videoTarget ?? 'quality'}
+            options={[
+              { value: 'quality', label: x('rateByQuality') },
+              { value: 'bitrate', label: x('qBitrate') },
+              { value: 'size', label: x('qSize') },
+            ]}
+            onChange={(q) => patch('video', { target: q === 'quality' ? null : q })}
+          />
+        </Field>,
+      );
+      if (videoTarget) {
+        advanced.push(
+          <Field
+            key="target"
+            label={x(videoTarget === 'bitrate' ? 'qBitrate' : 'qSize')}
+            note={videoTarget === 'bitrate' ? x('targetBitrateHint')
+              : x('targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity)))))}
+          >
+            <TargetInput
+              key={videoTarget}
+              value={videoTarget === 'bitrate' ? v.targetMbps : v.targetMB}
+              unit={videoTarget === 'bitrate' ? 'Mb/s' : 'MB'}
+              label={x(videoTarget === 'bitrate' ? 'qBitrate' : 'qSize')}
+              onChange={(n) => patch('video', videoTarget === 'bitrate' ? { targetMbps: n } : { targetMB: n })}
+            />
+          </Field>,
+        );
+      }
+    }
+    if (videoCodec !== 'png' && v.audio) {
+      advanced.push(
+        <Field key="loudness" label={x('loudness')} note={x('loudnessHint')}>
+          <Popup label={x('loudness')} value={v.loudness == null ? 'mixed' : String(v.loudness)} choices={loudnessChoices}
+            onPick={(value) => patch('video', { loudness: value === 'mixed' ? null : Number(value), loudnessChosen: true })} />
+        </Field>,
+      );
+    }
+    if (captions > 0 && videoCodec !== 'png') {
+      advanced.push(
+        <Field key="sidecar" label={x('sidecar')} note={x('sidecarHint')}>
+          <Segmented
+            label={x('sidecar')}
+            value={v.sidecar}
+            options={[
+              { value: 'none', label: x('noSidecar') },
+              { value: 'srt', label: 'SRT' },
+              { value: 'vtt', label: 'VTT' },
+            ]}
+            onChange={(sidecar) => patch('video', { sidecar })}
+          />
+        </Field>,
+      );
+    }
+    if (props.covers && scope !== 'timeline') {
+      const covers = props.covers;
+      advanced.push(covers.list.length ? (
+        <Toggle key="cover-first" label={t('plugin.cut.covers.exportFirst')} checked={coverFirst && coverable} disabled={!coverable} onChange={setCoverFirst}
+          note={coverable ? t('plugin.cut.covers.exportFirstNote').replace('{ratio}', firstCoverRatio) : t('plugin.cut.covers.exportFirstCodec')} />
+      ) : (
+        <Field key="cover-make" label={t('plugin.cut.covers.exportField')} note={t('plugin.cut.covers.exportNone')}>
+          <LinkButton onClick={() => { onClose(); covers.edit(); }}>{t('plugin.cut.covers.exportMake')}</LinkButton>
+        </Field>
+      ));
+    }
+    advanced.push(workersField);
+    summary.push(codecName(videoCodec), `${fpsFor(v.fps)} fps`);
+    if (qualityShown && videoTarget === 'bitrate') summary.push(`${Number(v.targetMbps.toFixed(2))} Mb/s`);
+    if (qualityShown && videoTarget === 'size') summary.push(`≤ ${Number(v.targetMB.toFixed(2))} MB`);
+    if (videoCodec !== 'png' && v.audio && v.loudness != null) summary.push(`${v.loudness} LUFS`);
+  }
+
+  if (dest === 'gif') {
+    const frame = resolveFrame(s.gif.frame);
+    const dims = exportGifDims(filmFrameBox(stage, frame, s.gif.fill), s.gif.width);
+    stageInfo = `${frameName(frame)} · ${dims.w} × ${dims.h} · ${s.gif.fps} fps`;
+    stagePicture = filmFrameBox(stage, frame, s.gif.fill);
+    sections.push(
+      <Section key="picture" title={x('sectionPicture')}>
+        {frameFields(s.gif.frame, s.gif.fill, (f) => patch('gif', { frame: f }), (fill) => patch('gif', { fill }))}
+        <Field label={x('gifWidth')}>
+          <Popup label={x('gifWidth')} value={String(s.gif.width)} detail={`${dims.w} × ${dims.h}`}
+            choices={GIF_WIDTHS.map((w) => ({ value: String(w), label: `${w}px` }))} onPick={(w) => patch('gif', { width: Number(w) })} />
+        </Field>
+      </Section>,
+    );
+    if (captions > 0) sections.push(<Section key="subs" title={x('subtitles')}>{burnRow(s.gif.burn, (burn) => patch('gif', { burn }))}</Section>);
+    footnote = x('gifHint');
+    advanced.push(
+      <Field key="fps" label={x('fps')}>
+        <Popup label={x('fps')} value={String(s.gif.fps)} choices={GIF_FPS.map((f) => ({ value: String(f), label: `${f} fps` }))} onPick={(f) => patch('gif', { fps: Number(f) })} />
+      </Field>,
+      workersField,
+    );
+    summary.push(`${s.gif.fps} fps`);
+  }
+
+  if (dest === 'alpha') {
+    const a = s.alpha;
+    const chosen = alphaBlock ? alphaBlock.clipId : WHOLE_FILM;
+    stageInfo = `${codecName(alphaCodec)} · ${alphaBlock ? `${a.scale}×` : edgeName(a.shortEdge)} · ${a.fps} fps`;
+    /* the whole film only (no page of its own to take out): the stage as a video's, the picture and the strip under it;
+       with pages, each a card to pick from */
+    if (!blocks.length) stagePicture = filmFrameBox(stage, 'native', 'contain');
+    else stageGrow = true;
+    if (blocks.length) stageBody = (
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <h4 className="text-[12px] font-semibold text-[var(--text)]">{x('alphaSource')}</h4>
+        {/* 4 px all round, given back by -m-1: room for the chosen card's ring (2 px off it, 2 px wide), which the
+            scrolling grid would otherwise cut at its top and left */}
+        <div role="group" aria-label={x('alphaSource')} className="-m-1 grid min-h-0 content-start gap-3 overflow-y-auto overscroll-contain p-1"
+          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}>
+          {alphaCards.map((b) => {
+            const on = chosen === b.clipId;
+            return (
+              <button key={b.clipId} type="button" aria-pressed={on} aria-label={b.label} onClick={() => patch('alpha', { source: b.clipId })}
+                className="group flex min-w-0 flex-col gap-1.5 text-left">
+                <span className={`relative block w-full overflow-hidden rounded-[7px] bg-black transition ${on ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--stage-bg)]' : 'ring-1 ring-[var(--border)] group-hover:ring-[var(--border-strong)]'}`}
+                  style={{ aspectRatio: `${stage.w} / ${stage.h}` }}>
+                  {frames.get(thumbUrl(cardMs(b))) ? <img src={frames.get(thumbUrl(cardMs(b)))} alt="" draggable={false} className="h-full w-full object-contain" /> : null}
+                </span>
+                <span className="flex min-w-0 items-baseline gap-2 px-0.5">
+                  <span className={`min-w-0 flex-1 truncate text-[12.5px] ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{b.label}</span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-faint)]">
+                    {b.clipId === WHOLE_FILM ? x('alphaWholeHint') : formatFilmTime(b.durMs)}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+    sections.push(
+      <Section key="format">
+        {blocks.length ? null : (
+          <Field label={x('alphaSource')} note={x('alphaNoBlocks')}>
+            <span className="flex min-h-[26px] items-center text-[13px] text-[var(--text)]">{x('alphaWhole')}</span>
+          </Field>
+        )}
+        <Field label={x('format')}>
+          <Popup
+            label={x('format')}
+            value={alphaCodec}
+            choices={EXPORT_ALPHA_CODECS.map((c) => {
+              const unavailable = !codecAvailable(c, can);
+              return { value: c, label: codecName(c), sub: unavailable ? x('notOnThisComputer') : x(`alphaCodecHint.${c}`), disabled: unavailable };
+            })}
+            onPick={(codec) => patch('alpha', { codec: codec as ExportVideoCodec })}
+          />
+        </Field>
+        {alphaBlock ? (
+          <Field label={x('alphaScale')}>
+            <Segmented label={x('alphaScale')} value={a.scale} options={ALPHA_SCALES.map((k) => ({ value: k, label: `${k}×` }))} onChange={(scale) => patch('alpha', { scale })} />
+          </Field>
+        ) : (
+          <Field label={x('resolution')}>
+            <Popup label={x('resolution')} value={String(a.shortEdge)} choices={SHORT_EDGES.map((p) => ({ value: String(p), label: edgeName(p) }))}
+              onPick={(p) => patch('alpha', { shortEdge: Number(p) })} />
+          </Field>
+        )}
+        {alphaCodec !== 'png' ? <Toggle label={x('includeAudio')} checked={a.audio} onChange={(audio) => patch('alpha', { audio })} /> : null}
+      </Section>,
+    );
+    footnote = x('alphaHint');
+    advanced.push(
+      <Field key="fps" label={x('fps')}>
+        <FpsPopup label={x('fps')} value={a.fps} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }} onPick={(fps) => patch('alpha', { fps })} />
+      </Field>,
+      workersField,
+    );
+    summary.push(`${a.fps} fps`);
+  }
+
+  if (dest === 'nle') {
+    const apps = [
+      { value: 'draft' as const, label: DRAFT_APP_NAME[draftApp], icon: EDITOR_ICON[draftApp] },
+      { value: 'premiere' as const, label: NLE_APPS.premiere.name, icon: EDITOR_ICON.premiere },
+      { value: 'resolve' as const, label: NLE_APPS.resolve.name, icon: EDITOR_ICON.resolve },
+      { value: 'finalcut' as const, label: NLE_APPS.finalcut.name, icon: EDITOR_ICON.finalcut },
+      { value: 'otio' as const, label: NLE_APPS.otio.name, icon: EDITOR_ICON.otio },
+    ];
+    const nleFps = s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps;
+    stageInfo = `${shapeOf(stage).ratio} · ${stage.w} × ${stage.h} · ${nleFps} fps`;
+    /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after */
+    stageBody = (
+      <div className="mx-auto flex w-full max-w-[680px] flex-col items-center">
+        <div role="group" aria-label={x('nleFor')} className="flex flex-wrap justify-center gap-1.5">
+          {apps.map((app) => {
+            const on = nleApp === app.value;
+            return (
+              <button key={app.value} type="button" aria-pressed={on} aria-label={app.label} onClick={() => { if (!on) patch('nle', { app: app.value }); }}
+                className={`group flex w-[118px] flex-col items-center gap-2 rounded-[14px] px-2 pb-3 pt-3.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)] ${
+                  on ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'hover:bg-[var(--bg-hover)]'
+                }`}>
+                <img src={app.icon} alt="" draggable={false}
+                  className="h-[60px] w-[60px] select-none drop-shadow-[0_3px_8px_rgba(0,0,0,0.22)] transition-transform duration-150 group-active:scale-95 motion-reduce:transition-none" />
+                <span className={`max-w-full text-center text-[12.5px] leading-[1.3] ${on ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{app.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-4 max-w-[540px] text-center text-[12.5px] leading-[1.55] text-[var(--text-muted)]">
+          {tApp(nleApp === 'draft' ? draftHere ? 'plugin.cut.exportCenter.nleHintDraft' : 'plugin.cut.exportCenter.nleHintDraftNone' : NLE_HINTS[nleApp])}
+        </p>
+        {nleTimelines ? (
+          <div className="mt-6 w-full max-w-[520px] rounded-[12px] bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-3 shadow-[inset_0_0_0_0.5px_var(--border)]">
+            <div className="flex items-center gap-3 pl-1">
+              <h4 className="min-w-0 flex-1 text-[13px] text-[var(--text)]">{x('timelines')}</h4>
+              <div className="w-[200px]">
+                <Segmented<'all' | 'some'>
+                  label={x('timelines')}
+                  value={nleAll ? 'all' : 'some'}
+                  options={[
+                    { value: 'all', label: x('timelinesAll').replace('{n}', String(props.timelines!.length)) },
+                    { value: 'some', label: x('timelinesSome') },
+                  ]}
+                  onChange={(next) => { setNleAll(next === 'all'); setResult(null); }}
+                />
+              </div>
+            </div>
+            {!nleAll ? (
+              <div data-export-nle-timelines="" className="mt-2 flex flex-col">
+                {props.timelines!.map((tl) => timelineCheck(tl.id, tl.label, nlePicked.has(tl.id), false, toggleIn(setNlePicked, tl.id)))}
+              </div>
+            ) : null}
+            {nleChosen.length > 1 ? <p className="mt-2 pl-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('timelinesNle')}</p> : null}
+          </div>
+        ) : null}
+      </div>
+    );
+    sections.push(
+      <Section key="media" title={x('nleMedia')}>
+        <Choices
+          label={x('nleMedia')}
+          value={s.nle.media}
+          options={[
+            { value: 'copy', label: x('nleMediaCopy'), sub: x('nleMediaCopyHint') },
+            { value: 'link', label: x('nleMediaLink'), sub: x('nleMediaLinkHint') },
+          ]}
+          onChange={(media) => patch('nle', { media })}
+        />
+      </Section>,
+    );
+    if (nleAlphaKind) {
+      const kind = nleAlphaKind;
+      advanced.push(
+        <Field key="pages" label={x('nleAlpha')} note={x(`nleAlphaHint.${nleAlpha}`)}>
+          <Segmented
+            label={x('nleAlpha')}
+            value={nleAlpha}
+            options={NLE_ALPHA[kind].map((c) => {
+              const unavailable = c.startsWith('prores') && !codecAvailable('prores4444', can);
+              return { value: c, label: c === 'auto' ? x('nleAlphaAuto') : NLE_ALPHA_NAME[c], disabled: unavailable, title: unavailable ? x('notOnThisComputer') : undefined };
+            })}
+            onChange={(c) => patch('nle', kind === 'draft' ? { alphaDraft: c } : { alphaXml: c })}
+          />
+        </Field>,
+      );
+      summary.push(nleAlpha === 'auto' ? x('nleAlphaAuto') : NLE_ALPHA_NAME[nleAlpha]);
+    }
+    advanced.push(
+      <Field key="fps" label={x('fps')}>
+        <FpsPopup label={x('fps')} value={nleFps} rates={NLE_FPS}
+          own={nleSourceFps ? { fps: nleSourceFps, note: x('fpsSource') } : null}
+          onPick={(fps) => patch('nle', { fps: fps === nleSourceFps ? 'source' : fps })} />
+      </Field>,
+      <Field key="sound" label={x('nleAudio')}>
+        <Segmented
+          label={x('nleAudio')}
+          value={s.nle.audio}
+          options={[
+            { value: 'clips', label: x('nleAudioClips') },
+            { value: 'stems', label: x('nleAudioStems') },
+          ]}
+          onChange={(audio) => patch('nle', { audio })}
+        />
+      </Field>,
+      workersField,
+    );
+    summary.push(`${nleFps} fps`, x(s.nle.audio === 'stems' ? 'nleAudioStems' : 'nleAudioClips'));
+  }
+
+  /* several stretches of one's own: each a file, or one file of them all in time order */
+  if (canRange && scope === 'custom' && rangeParts.length > 1) {
+    sections.unshift(
+      <Section key="delivery">
+        <Field label={x('rangeDelivery')} note={x(rangeDelivery === 'merged' ? 'rangeMergedHint' : 'rangeSeparateHint')}>
+          <Popup
+            label={x('rangeDelivery')}
+            value={rangeDelivery}
+            choices={[{ value: 'separate', label: x('rangeSeparate') }, { value: 'merged', label: x('rangeMerged') }]}
+            onPick={(next) => { setRangeDelivery(next as RangeDelivery); setResult(null); }}
+          />
+        </Field>
+      </Section>,
+    );
+  }
+
+  /** the name the files take (the field's, else the project's) */
+  const baseName = (nameTyped ? exportName.trim() : '') || props.title;
+
+  if (dest === 'audio') {
+    const mixed = s.audio.mix || !s.audio.stems;
+    const stems = STEM_KINDS.filter((k) => soundKinds.has(k));
+    stageBody = (
+      <FilesOut title={x('filesOut')} files={[
+        ...(mixed ? [{ key: 'mix', icon: <AudioLines size={15} />, name: `${baseName}.${audioFormat}`, meta: x('audioMix') }] : []),
+        ...(s.audio.stems ? (stems.length ? stems : [null]).map((k) => ({
+          key: k ?? 'stems', icon: <AudioLines size={15} />, name: k ? `${baseName} - ${x(`stem.${k}`)}.${audioFormat}` : `${baseName} - ….${audioFormat}`, meta: k ? x(`stem.${k}`) : x('audioStems'),
+        })) : []),
+      ]} />
+    );
+    stageInfo = `${audioFormat.toUpperCase()}`;
+    sections.push(
+      <Section key="format">
+        <Field label={x('format')} note={x(`audioHint.${audioFormat}`)}>
+          <Segmented
+            label={x('format')}
+            value={audioFormat}
+            options={(['wav', 'm4a', 'mp3'] as const).map((f) => {
+              const unavailable = f === 'mp3' && can != null && !can.mp3;
+              return { value: f, label: f.toUpperCase(), disabled: unavailable, title: unavailable ? x('notOnThisComputer') : undefined };
+            })}
+            onChange={(format) => patch('audio', { format })}
+          />
+        </Field>
+      </Section>,
+      <Section key="what" title={x('contents')}>
+        <Toggle label={x('audioMix')} checked={mixed} locked={!s.audio.stems} onChange={(mix) => patch('audio', { mix })} />
+        <Toggle label={x('audioStems')} checked={s.audio.stems} onChange={(on) => patch('audio', { stems: on })} note={(
+          <>
+            {s.audio.stems && film ? <span className="block text-[var(--text-muted)]">{stems.map((k) => x(`stem.${k}`)).join(' · ') || x('noAudio')}</span> : null}
+            {x('stemsHint')}
+          </>
+        )} />
+      </Section>,
+    );
+    if (mixed) {
+      advanced.push(
+        <Field key="loudness" label={x('loudness')} note={x('loudnessHint')}>
+          <Popup label={x('loudness')} value={s.audio.loudness == null ? 'mixed' : String(s.audio.loudness)} choices={loudnessChoices}
+            onPick={(value) => patch('audio', { loudness: value === 'mixed' ? null : Number(value), loudnessChosen: true })} />
+        </Field>,
+      );
+      summary.push(s.audio.loudness == null ? x('loudnessAsMixed') : `${s.audio.loudness} LUFS`);
+    }
+  }
+
+  if (dest === 'subtitles') {
+    const ext = s.subtitles.format;
+    stageBody = (
+      <FilesOut title={x('filesOut')} files={[{ key: 'subs', icon: <Captions size={15} />, name: `${baseName}.${ext}`, meta: captionCount == null ? '' : x('captionCount').replace('{n}', String(captions)) }]} />
+    );
+    sections.push(
+      <Section key="format">
+        <Field label={x('format')} note={x(`subsHint.${s.subtitles.format}`)}>
+          <Segmented
+            label={x('format')}
+            value={s.subtitles.format}
+            options={(['srt', 'vtt', 'txt'] as const).map((f) => ({ value: f, label: f === 'txt' ? x('transcript') : f.toUpperCase() }))}
+            onChange={(format) => patch('subtitles', { format })}
+          />
+        </Field>
+      </Section>,
+    );
+  }
+
+  /* One set of frames, delivered as picture files, a zip, PDF or PPTX. */
+  if (dest === 'images') {
+    stageOwn = true;
+    stageBody = (
+      <MomentPicker
+        projectId={props.projectId}
+        totalMs={totalMs}
+        fps={projectFps}
+        stage={stage}
+        frame={resolveFrame(s.images.frame)}
+        fill={s.images.fill}
+        scenes={film?.scenes ?? []}
+        markersMs={props.markersMs ?? []}
+        playheadMs={props.playheadMs}
+        value={moments}
+        onChange={pickMoments}
+        max={imageDocument ? MOMENTS_MAX.slides : MOMENTS_MAX.frames}
+        note={captions > 0 && s.images.burn && !captionTracks ? x('moments.noSubtitles') : undefined}
+      />
+    );
+    sections.push(
+      <Section key="output">
+        <Field label={x('imageOutput')} note={x(s.images.as === 'files' ? 'imageFilesHint' : s.images.as === 'zip' ? 'imageZipHint' : `slidesHint.${s.images.as}`)}>
+          <Popup label={x('imageOutput')} value={s.images.as}
+            choices={IMAGE_OUTPUTS.map((output) => ({ value: output, label: output === 'files' ? x('imageFiles') : output.toUpperCase() }))}
+            onPick={(as) => patch('images', { as: as as ImageOutput })} />
+        </Field>
+        {!imageDocument ? (
+          <Field label={x('imageFormat')}>
+            <Segmented label={x('imageFormat')} value={s.images.format} options={[{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }]} onChange={(format) => patch('images', { format })} />
+          </Field>
+        ) : null}
+        <Field label={x('resolution')}>
+          <Popup label={x('resolution')} value={String(s.images.shortEdge)} choices={STILL_EDGES.map((p) => ({ value: String(p), label: edgeName(p) }))}
+            onPick={(p) => patch('images', { shortEdge: Number(p) })} />
+        </Field>
+        {captions > 0 ? burnRow(s.images.burn, (burn) => patch('images', { burn })) : null}
+      </Section>,
+    );
+    const frame = resolveFrame(s.images.frame);
+    advanced.push(...frameFields(s.images.frame, s.images.fill, (f) => patch('images', { frame: f }), (fill) => patch('images', { fill })));
+    summary.push(frameName(frame));
+  }
+
+  if (dest === 'project') {
+    const sizeBadge = (bytes: number | null | undefined) => (bytes != null && projectSizes
+      ? <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-faint)]">{formatBytes(bytes)}</span> : null);
+    stageBody = (
+      <FilesOut title={x('filesOut')} files={[{
+        key: 'project', icon: <FolderArchive size={15} />, name: s.project.as === 'zip' ? `${baseName}.zip` : `${baseName}/`,
+        meta: estText,
+      }]} />
+    );
+    sections.push(
+      <Section key="format">
+        <Field label={x('format')} note={x(s.project.as === 'zip' ? 'projectZipHint' : 'projectFolderHint')}>
+          <Segmented
+            label={x('format')}
+            value={s.project.as}
+            options={[{ value: 'zip', label: x('projectZip') }, { value: 'folder', label: x('projectFolder') }]}
+            onChange={(as) => patch('project', { as })}
+          />
+        </Field>
+      </Section>,
+      <Section key="contents" title={x('contents')}>
+        <Toggle label={x('projectPart.work')} badge={sizeBadge(projectSizes?.work)} note={x('projectPartHint.work')} checked locked onChange={() => {}} />
+        {PROJECT_PARTS.map((part) => {
+          const none = projectSizes != null && projectSizes[part] == null;
+          return (
+            <Toggle key={part} label={x(`projectPart.${part}`)} badge={none ? null : sizeBadge(projectSizes?.[part] ?? 0)}
+              note={none ? x('projectPartNone') : x(`projectPartHint.${part}`)}
+              checked={s.project[part] && !none} disabled={none} onChange={(on) => patch('project', { [part]: on })} />
+          );
+        })}
+      </Section>,
+    );
+    footnote = x('projectHint');
+  }
+
+  /* which of the project's timelines, while it has two or more: the one shown ticked to begin with */
+  const pickedLabels = timelineChoice ? props.timelines!.filter((tl) => (tl.id === props.projectId ? thisTimeline : !range && picked.has(tl.id))).map((tl) => tl.label) : [];
+  const timelinePicker = timelineChoice ? (
+    <TimelinesButton
+      label={x('timelines')}
+      text={pickedLabels.length ? `${pickedLabels[0]}${pickedLabels.length > 1 ? ` +${pickedLabels.length - 1}` : ''}` : x('pickTimeline')}
+    >
+      <div data-export-timelines="" className="flex flex-col p-1">
+        {props.timelines!.map((tl) => {
+          const here = tl.id === props.projectId;
+          const off = range && !here;
+          return timelineCheck(tl.id, tl.label, here ? thisTimeline : !off && picked.has(tl.id), off || (here && range), toggleIn(setPicked, tl.id));
+        })}
+        {timelinesNote(range ? x('timelinesRange') : undefined)}
+      </div>
+    </TimelinesButton>
+  ) : null;
+
+  /* the stretch exported: the whole film, the one marked on the timeline, or a range of one's own (its ends typed in
+     place, a stretch added or taken away beside them) */
+  const partLength = (ms: number) => (ms < 60_000 ? x('lengthSeconds').replace('{n}', String(Math.round(ms / 100) / 10)) : formatFilmTime(ms));
+  const edited = customParts[editing];
+  const rangeSide = scope === 'timeline' && timelineRange ? (
+    <span className="min-w-0 truncate text-[13px] tabular-nums text-[var(--text)]">
+      {`${formatFilmTime(timelineRange.startMs)} – ${formatFilmTime(timelineRange.endMs)}`}
+    </span>
+  ) : scope === 'custom' && edited ? (
+    <div className="flex min-w-0 items-center gap-1">
+      {customParts.length > 1 ? <span className="mr-1 shrink-0 text-[12px] text-[var(--text-faint)]">{x('rangeSegment').replace('{n}', String(editing + 1))}</span> : null}
+      <TimeField ms={edited.from} fps={projectFps} label={x('rangeFrom')} onCommit={(ms) => typeEdge('from', ms)} />
+      <span aria-hidden className="text-[13px] text-[var(--text-faint)]">–</span>
+      <TimeField ms={edited.to} fps={projectFps} label={x('rangeTo')} onCommit={(ms) => typeEdge('to', ms)} />
+      <span className="ml-1.5 shrink-0 text-[12px] tabular-nums text-[var(--text-faint)]">{partLength(edited.to - edited.from)}</span>
+      <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-[var(--border)]" />
+      <IconButton label={x('rangeAdd')} onClick={addPart} disabled={!freeGap || rangeParts.length >= EXPORT_RANGE_MAX}><Plus size={14} /></IconButton>
+      <IconButton label={x('rangeRemove').replace('{n}', String(editing + 1))} onClick={removePart} disabled={rangeParts.length < 2}><Minus size={14} /></IconButton>
+    </div>
+  ) : (
+    <span className="min-w-0 truncate text-[13px] tabular-nums text-[var(--text)]">{`0:00 – ${formatFilmTime(totalMs)}`}</span>
+  );
+  const scopeChoice = (
+    <Segmented<ExportScope>
+      fit
+      label={x('range')}
+      value={scope}
+      options={[
+        { value: 'all', label: x('rangeAll') },
+        ...(timelineRange ? [{ value: 'timeline' as const, label: x('rangeTimeline') }] : []),
+        { value: 'custom', label: x('rangePart') },
+      ]}
+      onChange={(next) => { if (next === 'custom') pickCustom(); else { setScope(next); setResult(null); } }}
+    />
+  );
+  /* under the picture: the range and the strip, in every kind a range is exported of */
+  const below = stripShown ? (
+    <>
+      <div className="flex h-[26px] min-w-0 items-center gap-3">
+        {scopeChoice}
+        <div className="ml-auto flex min-w-0 items-center justify-end">{rangeSide}</div>
+      </div>
+      <FilmStrip
+        totalMs={totalMs}
+        fps={projectFps}
+        ratio={stage.w / Math.max(1, stage.h)}
+        frameSrc={(ms) => frames.get(thumbUrl(ms))}
+        onCells={setStripCells}
+        playhead={stillMs}
+        onPlayhead={setPeekMs}
+        parts={stripParts}
+        active={scope === 'custom' ? editing : 0}
+        onActive={setActivePart}
+        onPart={editPart}
+        snaps={boundaryMs}
+        label={x('stripHint')}
+        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom') }}
+      />
+    </>
+  ) : null;
+  /* a range asked of a kind that takes none: said, with the way back to the whole film */
+  const rangeRefused = !canRange && range && dest !== 'project' ? scopeChoice : null;
+
+  /* the kind of file after the name, the same with one file or several of one kind (parts, timelines, pictures); none
+     where they differ (a video with its subtitles beside it) or a draft is named by its app */
+  const ext = toDrafts || requests.some((r) => r.kind === 'video' && r.sidecar) ? '' : (() => {
+    switch (dest) {
+      case 'video': return CODEC_EXT[videoCodec];
+      case 'alpha': return CODEC_EXT[alphaCodec];
+      case 'gif': return '.gif';
+      case 'audio': return s.audio.stems ? '' : `.${audioFormat}`;
+      case 'subtitles': return `.${s.subtitles.format}`;
+      case 'project': return s.project.as === 'zip' ? '.zip' : '';
+      case 'images': return imageDocument ? `.${s.images.as}` : s.images.as === 'zip' ? '.zip' : `.${s.images.format}`;
+      default: return '';
+    }
+  })();
+  /* under the kind's name: what it is made as (a video: its container and its codec's mark), else what it is for */
+  const caption = dest === 'video' ? `${CODEC_EXT[videoCodec].slice(1).toUpperCase()} · ${x(`codecShort.${videoCodec}`)}`
+    : dest === 'alpha' ? `${codecName(alphaCodec)} · ${x(`codecShort.${alphaCodec}`)}`
+      /* an editing project: the app it opens in and what it is made as ("剪映草稿", "Final Cut Pro · FCPXML") */
+      : dest === 'nle' ? (nleApp === 'draft' ? tApp('plugin.cut.exportCenter.nleDraftTitle') : `${NLE_APPS[nleApp].name} · ${NLE_APPS[nleApp].format === 'otio' ? '.otio' : NLE_APPS[nleApp].format.toUpperCase()}`)
+        : tApp(`plugin.cut.exportCenter.destHint.${dest}`);
+  /* the labels' column: as wide as the language's labels need, the same in every section */
+  const labelW = language === 'zh-CN' ? 60 : language === 'ja' || language === 'ko' ? 72 : 84;
 
   return createPortal(
-    <div
-      /* a plain dim, no backdrop blur: a blur over the whole window is drawn again on every frame of a wheel scroll in
-         the dialog, and the window flickered on macOS */
-      className={LARGE_DIALOG_BACKDROP}
-      onClick={() => { if (!working) onClose(); }}
-    >
+    /* a plain dim, no backdrop blur: a blur over the whole window is drawn again on every frame of a wheel scroll in
+       the dialog, and the window flickered on macOS. A press beside it does nothing: it closes by its × (or Esc) */
+    <div data-export-backdrop="" className={LARGE_DIALOG_BACKDROP}>
       <div
         ref={dialogRef}
         role="dialog"
         tabIndex={-1}
         aria-modal="true"
-        aria-label={t('plugin.cut.exportCenter.title')}
-        className={`${LARGE_DIALOG} outline-none`}
-        style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
-        onClick={(e) => e.stopPropagation()}
+        aria-label={x('title')}
+        className={`${LARGE_DIALOG_SURFACE} relative flex h-[min(720px,calc(100dvh-48px))] w-[min(1200px,calc(100vw-48px))] min-w-0 overflow-hidden outline-none [--stage-bg:#efeff1] dark:[--stage-bg:#151516]`}
+        style={{ animation: 'openfilm-rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both' }}
       >
-        {/* left: destinations */}
-        {/* the list scrolls when the window is short; the note under it stays whole */}
-        <nav className={LARGE_DIALOG_SIDE}>
-          <h2 className="shrink-0 px-5 pb-2 pt-4 text-[15px] font-semibold tracking-tight text-[var(--text)]">{t('plugin.cut.exportCenter.title')}</h2>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-3 pb-2">
-          {DESTS.map((d) => {
-            const on = dest === d.id;
-            return (
-              <button
-                key={d.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => { patch('dest', d.id); setResult(null); }}
-                className={`flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
-                  on ? 'bg-[var(--bg-pressed)]' : 'hover:bg-[var(--bg-hover)]'
-                }`}
-              >
-                <span className={`mt-0.5 shrink-0 ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{d.icon}</span>
-                <span className="min-w-0">
-                  <span className={`block text-[13px] font-medium ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
-                    {t(`plugin.cut.exportCenter.dest.${d.id}`)}
-                  </span>
-                  <span className="block text-[11px] leading-snug text-[var(--text-faint)]">{tApp(`plugin.cut.exportCenter.destHint.${d.id}`)}</span>
-                </span>
-              </button>
-            );
-          })}
+        {/* left: the kinds of export, in groups: what is delivered as a film (an editing project second, the next
+            most wanted), the parts of one, then the project itself */}
+        <nav aria-label={x('title')} className="flex w-[184px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--dialog-side)] px-2.5 pb-4 pt-[18px]">
+          <h2 className="shrink-0 px-2.5 text-[17px] font-semibold leading-[22px] tracking-[-0.015em] text-[var(--text)]">{x('title')}</h2>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+            {DEST_GROUPS.map((group) => (
+              <div key={group.key ?? 'rest'}>
+                {group.key
+                  ? <div className="px-2.5 pb-1.5 pt-4 text-[11px] font-semibold leading-[14px] text-[var(--text-faint)]">{x(`group.${group.key}`)}</div>
+                  : <div aria-hidden className="mx-2.5 mb-1.5 mt-2.5 h-px bg-[var(--border)]" />}
+                <div className="flex flex-col gap-px">
+                  {group.ids.map((id) => {
+                    const on = dest === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={on}
+                        title={tApp(`plugin.cut.exportCenter.destDesc.${id}`)}
+                        onClick={() => { if (!on) { patch('dest', id); setResult(null); } }}
+                        className={`flex h-[30px] min-w-0 shrink-0 items-center gap-[9px] rounded-[7px] px-2.5 text-left text-[13px] text-[var(--text)] transition-colors ${
+                          on ? 'bg-[var(--bg-pressed)]' : 'hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <span className="shrink-0 text-[var(--accent)]">{DEST_ICON[id]}</span>
+                        <span className="min-w-0 flex-1 truncate">{x(`dest.${id}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="shrink-0 border-t border-[var(--border)] px-5 py-3 text-[10.5px] leading-relaxed text-[var(--text-faint)]">
-            {t('plugin.cut.exportCenter.engineDesktop')}
-          </div>
+          <p className="shrink-0 px-2.5 pt-3 text-[11.5px] leading-[15px] text-[var(--text-faint)]">{x('engineDesktop')}</p>
         </nav>
 
-        {/* right: settings and summary */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center gap-2 px-5 pb-1 pt-4">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-[14px] font-semibold text-[var(--text)]">{t(`plugin.cut.exportCenter.dest.${dest}`)}</h3>
-              <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-muted)]">{tApp(`plugin.cut.exportCenter.destDesc.${dest}`)}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={Boolean(working)}
-              aria-label={t('plugin.cut.exportDialog.close')}
-              className="self-start rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 pt-3">
-            <div className="flex flex-col gap-5">
-              {(canRange || timelineRange || range) && (
-                <Field label={t('plugin.cut.exportCenter.range')}>
-                  <Segmented<ExportScope>
-                    value={scope}
-                    options={[
-                      { value: 'all', label: `${t('plugin.cut.exportCenter.rangeAll')} · ${formatFilmTime(totalMs)}` },
-                      ...(timelineRange ? [{ value: 'timeline' as const, label: t('plugin.cut.exportCenter.rangeTimeline') }] : []),
-                      { value: 'custom', label: t('plugin.cut.exportCenter.rangePart') },
-                    ]}
-                    onChange={(next) => { setScope(next); setResult(null); }}
-                  />
-                  {scope === 'timeline' && timelineRange ? (
-                    <p className="text-[12px] text-[var(--text-muted)] tabular-nums">
-                      {formatTimecode(timelineRange.startMs, { fps: projectFps })} – {formatTimecode(timelineRange.endMs, { fps: projectFps })}
-                    </p>
-                  ) : null}
-                  {scope === 'custom' && canRange ? (
-                    <RangePicker
-                      projectId={props.projectId}
-                      totalMs={totalMs}
-                      fps={projectFps}
-                      stage={stage}
-                      boundaries={boundaries}
-                      value={rangeParts}
-                      onChange={setRangeParts}
-                      delivery={rangeDelivery}
-                      onDelivery={setRangeDelivery}
-                      error={rangeInvalid ? rangeError : null}
-                    />
-                  ) : null}
-                </Field>
-              )}
-              {dest === 'video' && props.covers && scope !== 'timeline' ? (
-                <Field label={t('plugin.cut.covers.exportField')}>
-                  {props.covers.list.length ? (
-                    <div className="flex flex-wrap items-end gap-2.5" data-export-covers="">
-                      {props.covers.list.map((c) => {
-                        const on = coversTicked.includes(c.folder);
-                        const shape = shapeOf(c.stage);
-                        return (
-                          <button key={c.folder} type="button" role="checkbox" aria-checked={on} data-export-cover={c.folder}
-                            onClick={() => setCoverPick(on ? coversTicked.filter((f) => f !== c.folder) : [...coversTicked, c.folder])}
-                            className="flex flex-col items-center gap-1">
-                            <img src={coverThumb(props.covers!.projectId, c, 200)} alt="" draggable={false}
-                              className={`max-h-[84px] max-w-[120px] rounded-[5px] transition ${on ? 'ring-2 ring-[var(--accent)]' : 'opacity-45 ring-1 ring-[var(--border)]'}`} />
-                            <span className="text-[11px] text-[var(--text-muted)]">{on ? '✓ ' : ''}{shape.ratio}{c.folder === props.covers!.main ? ` · ${t('plugin.cut.covers.mainBadge')}` : ''}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : <p className="text-[12px] text-[var(--text-faint)]">{t('plugin.cut.covers.exportNone')}</p>}
-                  <button type="button" onClick={() => { onClose(); props.covers!.edit(); }} className="mt-2 self-start text-[12px] text-[var(--accent)] hover:underline">
-                    {props.covers.list.length ? t('plugin.cut.covers.exportEdit') : t('plugin.cut.covers.exportMake')} ›
-                  </button>
-                  <Hint>{t('plugin.cut.covers.exportHint')}</Hint>
-                  {props.covers.list.length ? (
-                    <label className={`mt-2 flex items-start gap-2 text-[12px] ${videoCodec === 'h264' || videoCodec === 'hevc' ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>
-                      <input type="checkbox" data-export-cover-first="" className="mt-0.5" checked={coverFirst} disabled={!(videoCodec === 'h264' || videoCodec === 'hevc')}
-                        onChange={(e) => setCoverFirst(e.target.checked)} />
-                      <span>{t('plugin.cut.covers.exportFirst')}<span className="block text-[11px] text-[var(--text-faint)]">
-                        {videoCodec === 'h264' || videoCodec === 'hevc' ? t('plugin.cut.covers.exportFirstNote').replace('{ratio}', firstCoverRatio) : t('plugin.cut.covers.exportFirstCodec')}
-                      </span></span>
-                    </label>
-                  ) : null}
-                </Field>
-              ) : null}
-              {['video', 'alpha', 'gif', 'nle'].includes(dest) && (
-                <Field label={t('plugin.cut.exportCenter.workers')}>
-                  <Segmented<number | 'auto'> value={s.workers} options={[
-                    { value: 'auto', label: renderAuto == null ? t('plugin.cut.exportCenter.workersAuto') : t('plugin.cut.exportCenter.workersAutoCount').replace('{n}', String(renderAuto)) },
-                    ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: n, label: String(n) })),
-                  ]} onChange={(workers) => setS((current) => ({ ...current, workers }))} />
-                  <Hint>{t('plugin.cut.exportCenter.workersHint')}</Hint>
-                </Field>
-              )}
-              {dest === 'video' && (
-                <>
-                  <Field label={t('plugin.cut.exportCenter.videoPreset')}>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <div className="inline-flex w-fit min-w-[128px] max-w-full">
-                        <MenuSelect
-                          className="max-w-[280px]"
-                          menuWidth="content"
-                          label={t('plugin.cut.exportCenter.videoPreset')}
-                          value={s.video.preset}
-                          size="md"
-                          groups={[
-                            { choices: [{ value: 'default', label: t('plugin.cut.exportCenter.presetDefault') }] },
-                            { label: t('plugin.cut.exportCenter.platformPresets'), choices: presets.map((p) => ({ value: p.id, label: `${p.name} · ${p.frame}` })) },
-                            ...(s.video.preset === 'custom' ? [{ choices: [{ value: 'custom', label: t('plugin.cut.exportCenter.presetCustom') }] }] : []),
-                          ]}
-                          onPick={(id) => { if (id !== 'custom') patch('video', videoExportPreset(id, projectFps)); }}
-                        />
-                      </div>
-                      <span className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                        {s.video.preset === 'custom' ? t('plugin.cut.exportCenter.presetCustomHint') : selectedVideoPreset
-                          ? `${selectedVideoPreset.frame} · ${s.video.shortEdge === 2160 ? '4K' : `${s.video.shortEdge}p`} · ${fpsFor(s.video.fps)} fps`
-                          : t('plugin.cut.exportCenter.presetDefaultHint')}
-                      </span>
-                    </div>
-                    {selectedVideoPreset?.maxDurationSec != null && rangeMs / 1000 > selectedVideoPreset.maxDurationSec ? <p className="mt-2 text-[11px] text-[var(--warn)]">{t('plugin.cut.exportCenter.tooLong').replace('{max}', formatFilmTime(selectedVideoPreset.maxDurationSec * 1000))}</p> : null}
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.codec')}>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {VIDEO_CODECS.map((c) => {
-                        const unavailable = !codecAvailable(c, can);
-                        return (
-                          <OptionCard
-                            key={c}
-                            on={videoCodec === c}
-                            disabled={unavailable}
-                            title={codecName(c)}
-                            desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.codecHint.${c}`)}
-                            onClick={() => patch('video', { codec: c })}
-                          />
-                        );
-                      })}
-                    </div>
-                  </Field>
-                  <FrameField
-                    value={s.video.frame}
-                    fill={s.video.fill}
-                    current={props.frame}
-                    stage={stage}
-                    onChange={(frame) => patch('video', { frame })}
-                    onFill={(fill) => patch('video', { fill })}
-                    t={t}
-                  />
-                  <Field label={t('plugin.cut.exportCenter.resolution')}>
-                    <Chips
-                      value={s.video.shortEdge}
-                      options={SHORT_EDGES.map((p) => {
-                        const d = exportFramedDims(stage, resolveFrame(s.video.frame), s.video.fill, p);
-                        return { value: p, label: p === 2160 ? '4K' : `${p}p`, sub: `${d.w}×${d.h}` };
-                      })}
-                      onChange={(shortEdge) => patch('video', { shortEdge })}
-                    />
-                  </Field>
-                  <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-                    <Field label={t('plugin.cut.exportCenter.fps')}>
-                      <FpsSelect
-                        label={t('plugin.cut.exportCenter.fps')}
-                        value={fpsFor(s.video.fps)}
-                        rates={FPS_CHOICES}
-                        own={{ fps: projectFps, note: t('plugin.cut.exportCenter.fpsProject') }}
-                        onPick={(fps) => patch('video', { fps: fps === projectFps ? 'source' : fps })}
-                      />
-                    </Field>
-                    {!(videoCodec.startsWith('prores') || videoCodec === 'png') && (
-                      <Field label={t('plugin.cut.exportCenter.quality')}>
-                        <QualityPicker
-                          value={videoTarget ?? s.video.quality}
-                          targets={targetable}
-                          onChange={(q) => patch('video', q === 'bitrate' || q === 'size' ? { target: q } : { quality: q, target: null })}
-                          t={t}
-                        />
-                        {videoTarget && (
-                          <div className="mt-1 flex max-w-[360px] flex-col gap-1.5">
-                            <TargetInput
-                              key={videoTarget}
-                              value={videoTarget === 'bitrate' ? s.video.targetMbps : s.video.targetMB}
-                              unit={videoTarget === 'bitrate' ? 'Mb/s' : 'MB'}
-                              label={t(videoTarget === 'bitrate' ? 'plugin.cut.exportCenter.qBitrate' : 'plugin.cut.exportCenter.qSize')}
-                              onChange={(n) => patch('video', videoTarget === 'bitrate' ? { targetMbps: n } : { targetMB: n })}
-                            />
-                            <span className="text-[11px] leading-snug text-[var(--text-faint)]">
-                              {videoTarget === 'bitrate'
-                                ? t('plugin.cut.exportCenter.targetBitrateHint')
-                                : t('plugin.cut.exportCenter.targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity)))))}
-                            </span>
-                          </div>
-                        )}
-                      </Field>
-                    )}
-                  </div>
-                  {videoCodec !== 'png' && (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <Field label={t('plugin.cut.exportCenter.audio')}>
-                        <Toggle checked={s.video.audio} onChange={(audio) => patch('video', { audio })} label={t('plugin.cut.exportCenter.includeAudio')} />
-                        {s.video.audio && (
-                          <div className="mt-2">
-                            <Segmented
-                              value={s.video.loudness == null ? 'mixed' : String(s.video.loudness)}
-                              options={[
-                                { value: 'mixed', label: t('plugin.cut.exportCenter.loudnessAsMixed') },
-                                ...LOUDNESS_TARGETS.map((n) => ({ value: String(n), label: `${n} LUFS` })),
-                              ]}
-                              onChange={(v) => patch('video', { loudness: v === 'mixed' ? null : Number(v), loudnessChosen: true })}
-                            />
-                            <span className="mt-1 block text-[11px] leading-snug text-[var(--text-faint)]">{t('plugin.cut.exportCenter.loudnessHint')}</span>
-                          </div>
-                        )}
-                      </Field>
-                      {captions > 0 && (
-                        <Field label={t('plugin.cut.exportCenter.subtitles')}>
-                          {captionTracks ? <Hint>{t('plugin.cut.exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.video.burn} onChange={(burn) => patch('video', { burn })} label={t('plugin.cut.exportCenter.burnIn')} />}
-                          <div className="mt-2">
-                            <Segmented
-                              value={s.video.sidecar}
-                              options={[
-                                { value: 'none', label: t('plugin.cut.exportCenter.noSidecar') },
-                                { value: 'srt', label: '+ SRT' },
-                                { value: 'vtt', label: '+ VTT' },
-                              ]}
-                              onChange={(sidecar) => patch('video', { sidecar })}
-                            />
-                          </div>
-                        </Field>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {dest === 'alpha' && (
-                <>
-                  <Field label={t('plugin.cut.exportCenter.alphaSource')}>
-                    <div className="flex max-h-[200px] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1">
-                      {[{ clipId: WHOLE_FILM, label: t('plugin.cut.exportCenter.alphaWhole'), startMs: 0, durMs: totalMs }, ...blocks].map((b) => {
-                        const on = (alphaBlock ? alphaBlock.clipId : WHOLE_FILM) === b.clipId;
-                        return (
-                          <button
-                            key={b.clipId}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => patch('alpha', { source: b.clipId })}
-                            className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
-                              on ? 'border-[var(--text)] bg-[var(--bg-hover)]' : 'border-[var(--border)] hover:border-[var(--text-faint)]'
-                            }`}
-                          >
-                            <span className={`h-3.5 w-3.5 shrink-0 rounded-full border ${on ? 'border-[4px] border-[var(--text)]' : 'border-[var(--text-faint)]'}`} />
-                            <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text)]">{b.label}</span>
-                            <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-faint)]">
-                              {b.clipId === WHOLE_FILM ? t('plugin.cut.exportCenter.alphaWholeHint') : `${formatFilmTime(b.startMs)} · ${formatFilmTime(b.durMs)}`}
-                            </span>
-                          </button>
-                        );
-                      })}
-                      {blocks.length === 0 && <Hint>{t('plugin.cut.exportCenter.alphaNoBlocks')}</Hint>}
-                    </div>
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.format')}>
-                    <div className="grid grid-cols-2 gap-2">
-                      {EXPORT_ALPHA_CODECS.map((c) => {
-                        const unavailable = !codecAvailable(c, can);
-                        return (
-                          <OptionCard
-                            key={c}
-                            on={alphaCodec === c}
-                            disabled={unavailable}
-                            title={codecName(c)}
-                            desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.alphaCodecHint.${c}`)}
-                            onClick={() => patch('alpha', { codec: c })}
-                          />
-                        );
-                      })}
-                    </div>
-                  </Field>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    {alphaBlock ? (
-                      <Field label={t('plugin.cut.exportCenter.alphaScale')}>
-                        <Chips value={s.alpha.scale} options={ALPHA_SCALES.map((k) => ({ value: k, label: `${k}×` }))} onChange={(scale) => patch('alpha', { scale })} />
-                      </Field>
-                    ) : (
-                      <Field label={t('plugin.cut.exportCenter.resolution')}>
-                        <Chips
-                          value={s.alpha.shortEdge}
-                          options={SHORT_EDGES.map((p) => ({ value: p, label: p === 2160 ? '4K' : `${p}p` }))}
-                          onChange={(shortEdge) => patch('alpha', { shortEdge })}
-                        />
-                      </Field>
-                    )}
-                    <Field label={t('plugin.cut.exportCenter.fps')}>
-                      <FpsSelect
-                        label={t('plugin.cut.exportCenter.fps')}
-                        value={s.alpha.fps}
-                        rates={FPS_CHOICES}
-                        own={{ fps: projectFps, note: t('plugin.cut.exportCenter.fpsProject') }}
-                        onPick={(fps) => patch('alpha', { fps })}
-                      />
-                    </Field>
-                  </div>
-                  {alphaCodec !== 'png' && (
-                    <Toggle checked={s.alpha.audio} onChange={(audio) => patch('alpha', { audio })} label={t('plugin.cut.exportCenter.includeAudio')} />
-                  )}
-                  <Callout>{t('plugin.cut.exportCenter.alphaHint')}</Callout>
-                </>
-              )}
-
-              {dest === 'nle' && (
-                <>
-                  <Field label={t('plugin.cut.exportCenter.nleFor')}>
-                    <Segmented
-                      value={nleApp}
-                      options={[
-                        { value: 'draft', label: DRAFT_APP_NAME[draftApp] },
-                        { value: 'premiere', label: NLE_APPS.premiere.name },
-                        { value: 'resolve', label: NLE_APPS.resolve.name },
-                        { value: 'finalcut', label: NLE_APPS.finalcut.name },
-                        { value: 'otio', label: NLE_APPS.otio.name },
-                      ]}
-                      onChange={(app) => patch('nle', { app })}
-                    />
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.nleMedia')}>
-                    <Segmented value={s.nle.media} options={[
-                      { value: 'link', label: t('plugin.cut.exportCenter.nleMediaLink') },
-                      { value: 'copy', label: t('plugin.cut.exportCenter.nleMediaCopy') },
-                    ]} onChange={(media) => patch('nle', { media })} />
-                    <Hint>{t(s.nle.media === 'link' ? 'plugin.cut.exportCenter.nleMediaLinkHint' : 'plugin.cut.exportCenter.nleMediaCopyHint')}</Hint>
-                  </Field>
-                  {nleAlphaKind && (
-                    <Field label={t('plugin.cut.exportCenter.nleAlpha')}>
-                      <div className="grid grid-cols-2 gap-2">
-                        {NLE_ALPHA[nleAlphaKind].map((c) => {
-                          const unavailable = c.startsWith('prores') && !codecAvailable('prores4444', can);
-                          return (
-                            <OptionCard
-                              key={c}
-                              on={nleAlpha === c}
-                              disabled={unavailable}
-                              title={c === 'auto' ? t('plugin.cut.exportCenter.nleAlphaAuto') : NLE_ALPHA_NAME[c]}
-                              desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.nleAlphaHint.${c}`)}
-                              onClick={() => patch('nle', nleAlphaKind === 'draft' ? { alphaDraft: c } : { alphaXml: c })}
-                            />
-                          );
-                        })}
-                      </div>
-                    </Field>
-                  )}
-                  <Field label={t('plugin.cut.exportCenter.fps')}>
-                    <FpsSelect
-                      label={t('plugin.cut.exportCenter.fps')}
-                      value={s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps}
-                      rates={NLE_FPS}
-                      own={nleSourceFps ? { fps: nleSourceFps, note: t('plugin.cut.exportCenter.fpsSource') } : null}
-                      onPick={(fps) => patch('nle', { fps: fps === nleSourceFps ? 'source' : fps })}
-                    />
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.nleAudio')}>
-                    <Segmented
-                      value={s.nle.audio}
-                      options={[
-                        { value: 'clips', label: t('plugin.cut.exportCenter.nleAudioClips') },
-                        { value: 'stems', label: t('plugin.cut.exportCenter.nleAudioStems') },
-                      ]}
-                      onChange={(audio) => patch('nle', { audio })}
-                    />
-                  </Field>
-                  <Hint>{tApp(nleApp === 'draft'
-                    ? draftHere ? 'plugin.cut.exportCenter.nleHintDraft' : 'plugin.cut.exportCenter.nleHintDraftNone'
-                    : NLE_HINTS[nleApp])}</Hint>
-                </>
-              )}
-
-              {dest === 'gif' && (
-                <>
-                  <FrameField
-                    value={s.gif.frame}
-                    fill={s.gif.fill}
-                    current={props.frame}
-                    stage={stage}
-                    onChange={(frame) => patch('gif', { frame })}
-                    onFill={(fill) => patch('gif', { fill })}
-                    t={t}
-                  />
-                  <Field label={t('plugin.cut.exportCenter.gifWidth')}>
-                    <Chips value={s.gif.width} options={GIF_WIDTHS.map((w) => ({ value: w, label: `${w}px` }))} onChange={(width) => patch('gif', { width })} />
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.fps')}>
-                    <Chips value={s.gif.fps} options={GIF_FPS.map((f) => ({ value: f, label: `${f}` }))} onChange={(fps) => patch('gif', { fps })} />
-                  </Field>
-                  {captions > 0 && (
-                    captionTracks ? <Hint>{t('plugin.cut.exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.gif.burn} onChange={(burn) => patch('gif', { burn })} label={t('plugin.cut.exportCenter.burnIn')} />
-                  )}
-                  <Hint>{t('plugin.cut.exportCenter.gifHint')}</Hint>
-                </>
-              )}
-
-              {dest === 'audio' && (
-                <>
-                  <Field label={t('plugin.cut.exportCenter.format')}>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['wav', 'm4a', 'mp3'] as const).map((f) => {
-                        const unavailable = f === 'mp3' && can != null && !can.mp3;
-                        return (
-                          <OptionCard
-                            key={f}
-                            on={audioFormat === f}
-                            disabled={unavailable}
-                            title={f.toUpperCase()}
-                            desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.audioHint.${f}`)}
-                            onClick={() => patch('audio', { format: f })}
-                          />
-                        );
-                      })}
-                    </div>
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.contents')}>
-                    <div className="flex flex-col gap-2">
-                      <Toggle checked={s.audio.mix || !s.audio.stems} onChange={(mix) => patch('audio', { mix })} label={t('plugin.cut.exportCenter.audioMix')} disabled={!s.audio.stems} />
-                      <Toggle checked={s.audio.stems} onChange={(stems) => patch('audio', { stems })} label={t('plugin.cut.exportCenter.audioStems')} />
-                      {s.audio.stems && film && (
-                        <p className="pl-6 text-[11.5px] text-[var(--text-faint)]">
-                          {STEM_KINDS.filter((k) => soundKinds.has(k)).map((k) => t(`plugin.cut.exportCenter.stem.${k}`)).join(' · ') || t('plugin.cut.exportCenter.noAudio')}
-                        </p>
-                      )}
-                    </div>
-                  </Field>
-                  {(s.audio.mix || !s.audio.stems) && (
-                    <Field label={t('plugin.cut.exportCenter.loudness')}>
-                      <Segmented
-                        value={s.audio.loudness == null ? 'mixed' : String(s.audio.loudness)}
-                        options={[
-                          { value: 'mixed', label: t('plugin.cut.exportCenter.loudnessAsMixed') },
-                          ...LOUDNESS_TARGETS.map((n) => ({ value: String(n), label: `${n} LUFS` })),
-                        ]}
-                        onChange={(v) => patch('audio', { loudness: v === 'mixed' ? null : Number(v), loudnessChosen: true })}
-                      />
-                      <span className="mt-1 block text-[11px] leading-snug text-[var(--text-faint)]">{t('plugin.cut.exportCenter.loudnessHint')}</span>
-                    </Field>
-                  )}
-                  <Hint>{t('plugin.cut.exportCenter.stemsHint')}</Hint>
-                </>
-              )}
-
-              {dest === 'subtitles' && (
-                <>
-                  <Field label={t('plugin.cut.exportCenter.format')}>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['srt', 'vtt', 'txt'] as const).map((f) => (
-                        <OptionCard
-                          key={f}
-                          on={s.subtitles.format === f}
-                          title={f === 'txt' ? t('plugin.cut.exportCenter.transcript') : f.toUpperCase()}
-                          desc={t(`plugin.cut.exportCenter.subsHint.${f}`)}
-                          onClick={() => patch('subtitles', { format: f })}
-                        />
-                      ))}
-                    </div>
-                  </Field>
-                  <Hint>{t('plugin.cut.exportCenter.captionCount').replace('{n}', String(captions))}</Hint>
-                </>
-              )}
-
-              {dest === 'project' && (
-                <>
-                  <Field label={t('plugin.cut.exportCenter.format')}>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(['zip', 'folder'] as const).map((as) => (
-                        <OptionCard
-                          key={as}
-                          on={s.project.as === as}
-                          title={t(as === 'zip' ? 'plugin.cut.exportCenter.projectZip' : 'plugin.cut.exportCenter.projectFolder')}
-                          desc={t(as === 'zip' ? 'plugin.cut.exportCenter.projectZipHint' : 'plugin.cut.exportCenter.projectFolderHint')}
-                          onClick={() => patch('project', { as })}
-                        />
-                      ))}
-                    </div>
-                  </Field>
-                  <Field label={t('plugin.cut.exportCenter.contents')}>
-                    <div className="flex flex-col gap-2.5">
-                      <PartToggle
-                        checked
-                        locked
-                        onChange={() => {}}
-                        label={t('plugin.cut.exportCenter.projectPart.work')}
-                        hint={t('plugin.cut.exportCenter.projectPartHint.work')}
-                        size={projectSizes ? formatBytes(projectSizes.work) : ''}
-                      />
-                      {PROJECT_PARTS.map((part) => {
-                        const none = projectSizes != null && projectSizes[part] == null;
-                        return (
-                          <PartToggle
-                            key={part}
-                            checked={s.project[part] && !none}
-                            disabled={none}
-                            onChange={(on) => patch('project', { [part]: on })}
-                            label={t(`plugin.cut.exportCenter.projectPart.${part}`)}
-                            hint={none ? t('plugin.cut.exportCenter.projectPartNone') : t(`plugin.cut.exportCenter.projectPartHint.${part}`)}
-                            size={!none && projectSizes ? formatBytes(projectSizes[part] ?? 0) : ''}
-                          />
-                        );
-                      })}
-                    </div>
-                  </Field>
-                  <Hint>{t('plugin.cut.exportCenter.projectHint')}</Hint>
-                </>
-              )}
-
-              {/* One set of frames, delivered as picture files, a zip, PDF or PPTX. */}
-              {dest === 'images' && (
-                <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_272px]">
-                  <MomentPicker
-                    projectId={props.projectId}
-                    totalMs={totalMs}
-                    fps={projectFps}
-                    stage={stage}
-                    frame={resolveFrame(s.images.frame)}
-                    fill={s.images.fill}
-                    scenes={film?.scenes ?? []}
-                    markersMs={props.markersMs ?? []}
-                    playheadMs={props.playheadMs}
-                    value={moments}
-                    onChange={pickMoments}
-                    max={imageDocument ? MOMENTS_MAX.slides : MOMENTS_MAX.frames}
-                    note={captions > 0 && s.images.burn && !captionTracks ? t('plugin.cut.exportCenter.moments.noSubtitles') : undefined}
-                  />
-                  <div className="flex min-w-0 flex-col gap-5">
-                    <Field label={t('plugin.cut.exportCenter.imageOutput')}>
-                      <div className="grid grid-cols-2 gap-2">
-                        {IMAGE_OUTPUTS.map((output) => (
-                          <OptionCard
-                            key={output}
-                            on={s.images.as === output}
-                            title={output === 'files' ? t('plugin.cut.exportCenter.imageFiles') : output.toUpperCase()}
-                            desc={t(output === 'files' ? 'plugin.cut.exportCenter.imageFilesHint' : output === 'zip' ? 'plugin.cut.exportCenter.imageZipHint' : `plugin.cut.exportCenter.slidesHint.${output}`)}
-                            onClick={() => patch('images', { as: output })}
-                          />
-                        ))}
-                      </div>
-                    </Field>
-                    {!imageDocument && (
-                      <Field label={t('plugin.cut.exportCenter.imageFormat')}>
-                        <Segmented
-                          value={s.images.format}
-                          options={[{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }]}
-                          onChange={(format) => patch('images', { format })}
-                        />
-                      </Field>
-                    )}
-                    <FrameField
-                      value={s.images.frame}
-                      fill={s.images.fill}
-                      current={props.frame}
-                      stage={stage}
-                      onChange={(frame) => patch('images', { frame })}
-                      onFill={(fill) => patch('images', { fill })}
-                      t={t}
-                    />
-                    <Field label={t('plugin.cut.exportCenter.resolution')}>
-                      <Chips
-                        value={s.images.shortEdge}
-                        options={STILL_EDGES.map((p) => ({ value: p, label: p === 2160 ? '4K' : `${p}p` }))}
-                        onChange={(shortEdge) => patch('images', { shortEdge })}
-                      />
-                    </Field>
-                    {captions > 0 && (
-                      captionTracks ? <Hint>{t('plugin.cut.exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.images.burn} onChange={(burn) => patch('images', { burn })} label={t('plugin.cut.exportCenter.burnIn')} />
-                    )}
-                  </div>
-                </div>
-              )}
-
-            </div>
-          </div>
-
-          {/* bottom: where it goes (a button like the dialog's other pickers: a click picks another folder), what it is
-              called, what comes out, and the primary button */}
-          <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 border-t border-[var(--border)] px-5 py-3.5">
-            <div className="flex min-w-[280px] max-w-[560px] flex-1 items-center gap-2">
-              {toDrafts ? (
-                <span className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-[13px] text-[var(--text-muted)]">
-                  <Clapperboard size={15} className="shrink-0" />
-                  <span className="truncate">{tApp('plugin.cut.exportCenter.nleDraftTitle')}</span>
-                </span>
-              ) : folderDraft != null ? (
-                <input
-                  autoFocus
-                  value={folderDraft}
-                  spellCheck={false}
-                  aria-label={t('plugin.cut.exportCenter.saveTo')}
-                  onChange={(e) => setFolderDraft(e.target.value)}
-                  onFocus={(e) => e.currentTarget.select()}
-                  onBlur={commitFolder}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') { e.preventDefault(); commitFolder(); }
-                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setFolderDraft(null); }
-                  }}
-                  className="h-10 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 font-mono text-[12px] text-[var(--text)] outline-none focus:border-[var(--text-faint)]"
+          <div className="flex min-h-0 flex-1">
+            {/* middle: what comes out — the picture as it will look, or the files, or what to pick — the range and the
+                strip under it */}
+            <section aria-label={x('stagePreview')} className="flex min-w-0 flex-1 flex-col bg-[var(--stage-bg)] px-6 pb-5 pt-4">
+              <div className="flex h-7 shrink-0 items-center gap-2.5">
+                {timelinePicker}
+                {rangeRefused}
+                <span className="ml-auto min-w-0 truncate text-[11.5px] tabular-nums text-[var(--text-faint)]">{stageInfo}</span>
+              </div>
+              {stageOwn ? <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-4">{stageBody}</div> : (
+                <StageColumn
+                  ratio={stagePicture ? stagePicture.w / Math.max(1, stagePicture.h) : undefined}
+                  still={stagePicture ? (size) => <StageStill box={stagePicture!} size={size} src={stillSrc} label={x('stagePreview')} /> : undefined}
+                  body={stageBody}
+                  grow={stageGrow}
+                  below={below}
                 />
-              ) : (
+              )}
+            </section>
+
+            {/* right: the kind's settings */}
+            <aside aria-label={x(`dest.${dest}`)} className="flex w-[316px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--dialog-main)]"
+              style={{ ['--label-w' as string]: `${labelW}px` }}>
+              <header className={`relative z-[1] flex shrink-0 items-start gap-3 pb-1.5 pl-5 pr-3.5 pt-[18px] transition-shadow ${scrolled ? 'shadow-[0_0.5px_0_var(--border)]' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-[17px] font-semibold leading-[22px] tracking-[-0.015em] text-[var(--text)]">{x(`dest.${dest}`)}</h3>
+                  <p className="mt-[3px] truncate text-[11.5px] leading-[15px] text-[var(--text-faint)]" title={caption}>{caption}</p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => void changeFolder()}
-                  disabled={picking}
-                  title={folder}
-                  aria-label={`${t('plugin.cut.exportCenter.saveTo')}: ${folder || folderLabel}. ${t('plugin.cut.exportCenter.change')}`}
-                  className="flex h-10 min-w-0 max-w-[45%] shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] pl-3 pr-2.5 text-[13px] text-[var(--text)] outline-none transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] focus-visible:border-[var(--accent)] disabled:opacity-60"
+                  onClick={onClose}
+                  disabled={Boolean(working)}
+                  aria-label={t('plugin.cut.exportDialog.close')}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-40"
                 >
-                  {picking ? <Loader2 size={15} className="shrink-0 animate-spin text-[var(--text-muted)]" /> : <FolderOpen size={15} className="shrink-0 text-[var(--text-muted)]" />}
-                  <span className="min-w-0 truncate">{folderLabel}</span>
-                  <ChevronDown size={12} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
+                  <X size={15} strokeWidth={1.8} />
                 </button>
-              )}
-              {/* what the files are called: the project's own name unless typed over (a draft is named by its app) */}
-              {!toDrafts && folderDraft == null && (
+              </header>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+                {sections}
+                {footnote ? <p className="border-t border-[var(--border)] py-3.5 text-[11.5px] leading-[1.5] text-[var(--text-faint)]">{footnote}</p> : null}
+                {/* the rest, closed until opened (kept as it was left), what it holds said beside it */}
+                {advanced.length ? (
+                  <section ref={advancedRef} data-export-advanced="">
+                    <button
+                      type="button"
+                      aria-expanded={s.advanced}
+                      onClick={() => {
+                        const opening = !s.advanced;
+                        patch('advanced', opening);
+                        if (opening) requestAnimationFrame(() => advancedRef.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' }));
+                      }}
+                      className="group flex h-[42px] w-full items-center gap-1.5 border-t border-[var(--border)] text-left"
+                    >
+                      <ChevronRight size={12} strokeWidth={2.2} aria-hidden className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 motion-reduce:transition-none ${s.advanced ? 'rotate-90' : ''}`} />
+                      <span className="shrink-0 text-[13px] font-semibold text-[var(--text)]">{x('advanced')}</span>
+                      {!s.advanced && summary.length ? (
+                        <span className="ml-auto min-w-0 truncate pl-3 text-[12px] tabular-nums text-[var(--text-faint)]">{summary.join(' · ')}</span>
+                      ) : null}
+                    </button>
+                    {s.advanced ? (
+                      <div className="flex flex-col gap-2.5 pb-3 pt-1" style={{ animation: 'openfilm-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>{advanced}</div>
+                    ) : null}
+                  </section>
+                ) : null}
+              </div>
+            </aside>
+          </div>
+
+          {/* bottom: where it goes (a click picks another folder), what it is called, what comes out, and the button */}
+          <footer className="flex h-[60px] shrink-0 items-center gap-3 border-t border-[var(--border)] bg-[var(--dialog-main)] px-5">
+            {toDrafts ? (
+              <span className="flex h-[26px] min-w-0 items-center gap-1.5 rounded-[7px] bg-[var(--bg-field)] px-2.5 text-[13px] text-[var(--text-muted)]">
+                <Clapperboard size={14} className="shrink-0 text-[var(--accent)]" />
+                <span className="truncate">{tApp('plugin.cut.exportCenter.nleDraftTitle')}</span>
+              </span>
+            ) : folderDraft != null ? (
+              <input
+                autoFocus
+                value={folderDraft}
+                spellCheck={false}
+                aria-label={x('saveTo')}
+                onChange={(e) => setFolderDraft(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={commitFolder}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); commitFolder(); }
+                  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setFolderDraft(null); }
+                }}
+                className={`h-7 min-w-0 flex-1 rounded-[7px] px-2.5 font-mono text-[12.5px] text-[var(--text)] ${FIELD_LOOK}`}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => void changeFolder()}
+                disabled={picking}
+                title={folder}
+                aria-label={`${x('saveTo')}: ${folder || folderLabel}. ${x('change')}`}
+                className="flex h-[26px] w-[158px] min-w-0 shrink items-center gap-1.5 rounded-[7px] bg-[var(--bg-field)] pl-2 pr-1.5 text-left text-[13px] text-[var(--text)] shadow-[0_0_0_0.5px_rgba(0,0,0,0.1),0_1px_1.5px_rgba(0,0,0,0.06)] outline-none transition-colors hover:bg-[var(--bg-pressed)] focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)] disabled:opacity-60 dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.09),0_0_0_0.5px_rgba(0,0,0,0.5),0_1px_1.5px_rgba(0,0,0,0.3)]"
+              >
+                {picking ? <Loader2 size={14} className="shrink-0 animate-spin text-[var(--text-muted)]" /> : <FolderOpen size={14} className="shrink-0 text-[var(--accent)]" />}
+                {/* the folder's own name stays whole as long as it can; what holds it gives way first */}
+                <span className="flex min-w-0 flex-1 items-center overflow-hidden">
+                  {folderIn && <span className="min-w-[1.5em] shrink truncate text-[var(--text-muted)]">{folderIn}</span>}
+                  {folderIn && <span aria-hidden className="shrink-0 px-1 text-[var(--text-faint)]">›</span>}
+                  <span className="max-w-full shrink-0 truncate">{folderOwn}</span>
+                </span>
+                <ChevronsUpDown size={12} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
+              </button>
+            )}
+            {/* what the files are called: the project's own name unless typed over (a draft is named by its app) */}
+            {!toDrafts && folderDraft == null && (
+              <label className={`flex h-7 w-[196px] min-w-[120px] shrink cursor-text items-center gap-0.5 rounded-[7px] px-2.5 text-[13px] ${FIELD_LOOK}`}>
                 <input
                   value={exportName}
                   spellCheck={false}
                   placeholder={props.title}
-                  aria-label={t('plugin.cut.exportCenter.fileName')}
-                  title={t('plugin.cut.exportCenter.fileName')}
+                  aria-label={x('fileName')}
+                  title={x('fileName')}
                   onChange={(e) => { setExportName(e.target.value); setNameTyped(true); }}
                   onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing && !disabled) { e.preventDefault(); void queue(requests); }
                   }}
-                  className="h-10 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 text-[13px] text-[var(--text)] outline-none transition focus:border-[var(--text-faint)]"
+                  className="h-full min-w-0 flex-1 bg-transparent text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
                 />
+                {ext ? <span aria-hidden className="shrink-0 text-[var(--text-faint)]">{ext}</span> : null}
+              </label>
+            )}
+            <div className="min-w-0 flex-1" />
+            <div className="min-w-0 max-w-[380px] text-right">
+              {result ? (
+                <span className={`flex items-center justify-end gap-1.5 text-[12.5px] leading-[1.35] ${result.ok ? 'text-[var(--ok)]' : 'text-[var(--text)]'}`}>
+                  {result.ok ? null : <AlertTriangle size={15} className="shrink-0 text-[var(--warn)]" />}
+                  <span className="min-w-0">{result.text}</span>
+                </span>
+              ) : emptyReason ? (
+                <span data-export-reason="" className="block text-[12px] leading-[1.4] text-[var(--text-faint)]">{emptyReason}</span>
+              ) : missingReason ? (
+                <span className="flex items-center justify-end gap-1.5 text-[12px] leading-[1.4] text-[var(--text-muted)]">
+                  <AlertTriangle size={14} className="shrink-0 text-[var(--warn)]" />
+                  <span className="min-w-0">{missingReason}</span>
+                </span>
+              ) : (
+                <>
+                  {sizeCap ? <span className="block text-[13px] font-semibold leading-4 tabular-nums text-[var(--text)]">{sizeCap}</span>
+                    : estText ? <span className="block text-[13px] font-semibold leading-4 tabular-nums text-[var(--text)]">{`${x('approx')} ${estText}`}</span> : null}
+                  {/* pictures are counted, not timed; a project is not a length of film: its size only */}
+                  {dest === 'images' ? (
+                    <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-faint)]">{momentsSummary(s.images.as, moments.length, t)}</span>
+                  ) : dest !== 'project' ? (
+                    <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-faint)]">
+                      {x('summary').replace('{n}', String(fileCount)).replace('{dur}', formatFilmTime(outMs))}
+                    </span>
+                  ) : null}
+                </>
               )}
             </div>
-            <div className="ml-auto flex min-w-0 items-center gap-4">
-              <div className="min-w-0 text-right text-[12px] leading-snug">
-                {result ? (
-                  <span className={result.ok ? 'text-[var(--ok)]' : 'text-[var(--err)]'}>{result.text}</span>
-                ) : emptyReason ? (
-                  <span data-export-reason="" className="text-[var(--text-faint)]">{emptyReason}</span>
-                ) : missingReason ? (
-                  <span className="text-[var(--warn)]">{missingReason}</span>
-                ) : (
-                  <>
-                    {/* a project is not a length of film: its size only */}
-                    {/* pictures are counted, not timed */}
-                    {dest === 'images' ? (
-                      <span className="block text-[var(--text-muted)] tabular-nums">{momentsSummary(s.images.as, moments.length, t)}</span>
-                    ) : dest !== 'project' ? (
-                      <span className="block text-[var(--text-muted)] tabular-nums">
-                        {t('plugin.cut.exportCenter.summary').replace('{n}', String(fileCount)).replace('{dur}', formatFilmTime(outMs))}
-                      </span>
-                    ) : null}
-                    {sizeCap ? <span className="block text-[11px] text-[var(--text-faint)] tabular-nums">{sizeCap}</span>
-                      : estText ? <span className="block text-[11px] text-[var(--text-faint)] tabular-nums">{`${t('plugin.cut.exportCenter.approx')} ${estText}`}</span> : null}
-                  </>
-                )}
-              </div>
-              {communityFilm && !props.focusClipId ? (
-                <button type="button" disabled={Boolean(working)} onClick={() => { onClose(); shareFilm(props.projectId); }}
-                  className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-[13px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40">
-                  <Upload size={14} />
-                  {t('assetDrawer.shareFilm')}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => void queue(requests)}
-                disabled={disabled}
-                className="flex h-10 shrink-0 items-center gap-2 rounded-xl bg-[var(--primary)] px-6 text-[13.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {working ? <Loader2 size={14} className="animate-spin" /> : null}
-                {primaryLabel}
+            <span aria-hidden className="h-[22px] w-px shrink-0 bg-[var(--border)]" />
+            {communityFilm && !props.focusClipId ? (
+              <button type="button" disabled={Boolean(working)} onClick={() => { onClose(); shareFilm(props.projectId); }}
+                className="flex h-[30px] shrink-0 items-center rounded-full bg-[var(--bg-field)] px-4 text-[13px] font-medium text-[var(--text)] shadow-[0_0_0_0.5px_rgba(0,0,0,0.08)] transition-colors hover:bg-[var(--bg-pressed)] disabled:opacity-40 dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.1),0_0_0_0.5px_rgba(0,0,0,0.45)]">
+                {t('assetDrawer.shareFilm')}
               </button>
-            </div>
-          </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void queue(requests)}
+              disabled={disabled}
+              className="flex h-[30px] min-w-[72px] shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--primary)] px-4 text-[13px] font-semibold text-[var(--on-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-colors hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+            >
+              {working ? <Loader2 size={14} className="animate-spin" /> : null}
+              {primaryLabel}
+            </button>
+          </footer>
         </div>
       </div>
     </div>,
@@ -1405,7 +1843,14 @@ export function ExportCenter(props: ExportCenterProps) {
   );
 }
 
-/* ── small parts ────────────────────────────────────────────────────────── */
+/* ── small parts, one kit for every kind: an inspector's sections of label + control rows (a few choices a segmented
+      control, on/off a switch, a longer list a popup), quiet fills, one accent for what is chosen ───────────────── */
+
+/** The stage's picture and the strip's frames, in pixels wide. */
+/** What a file of each codec ends in (exports.mjs CODEC_EXT). */
+const CODEC_EXT: Record<ExportVideoCodec, string> = { h264: '.mp4', hevc: '.mp4', vp9: '.webm', prores422hq: '.mov', prores4444: '.mov', hevc_alpha: '.mov', png: '.zip' };
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** What the picked moments come out as: one picture, pictures in a zip, or pages. */
 function momentsSummary(output: ImageOutput, n: number, t: (k: string) => string): string {
@@ -1413,57 +1858,137 @@ function momentsSummary(output: ImageOutput, n: number, t: (k: string) => string
   return t(output === 'zip' ? 'plugin.cut.exportCenter.summaryImagesZip' : n === 1 ? 'plugin.cut.exportCenter.summaryImage' : 'plugin.cut.exportCenter.summaryImages').replace('{n}', String(n));
 }
 
-/** A folder's own name, the last part of its path (the whole path is the button's tooltip). */
-function folderName(path: string): string {
-  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+/** The person's own folders, right in their home folder, as each language names them. */
+const HOME_FOLDERS: Record<string, string> = { desktop: 'Desktop', downloads: 'Downloads', movies: 'Movies', videos: 'Videos', documents: 'Documents', pictures: 'Pictures' };
+
+/**
+ * A place in a word or two: the Desktop (or Downloads, Movies…) in the home folder by its name in this language, alone;
+ * any other folder with what holds it ("日出 › 导出"). The whole path is the button's tooltip.
+ */
+function placeNames(path: string, t: (k: string) => string): [string, string] {
+  const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean);
+  const own = parts.length >= 3 && /^(users|home)$/i.test(parts[parts.length - 3]!) ? HOME_FOLDERS[parts[parts.length - 1]!.toLowerCase()] : undefined;
+  if (own) return ['', t(`plugin.cut.exportCenter.folder${own}`)];
+  return [parts.length > 1 ? parts[parts.length - 2]! : '', parts[parts.length - 1] || path];
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/** A field's look: a well a little darker than the window, a hairline round it, the accent's ring when typed in. */
+const FIELD_LOOK = 'bg-[var(--bg-field)] shadow-[inset_0_0_0_0.5px_var(--border)] outline-none transition-shadow focus-within:shadow-[inset_0_0_0_0.5px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_32%,transparent)] focus:shadow-[inset_0_0_0_0.5px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_32%,transparent)] dark:bg-[rgba(0,0,0,0.22)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.15),inset_0_1px_1.5px_rgba(0,0,0,0.25)]';
+
+/** A small round button with a mark, said by its label. */
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[11.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{label}</span>
+    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled}
+      className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent">
       {children}
-    </div>
-  );
-}
-
-function Hint({ children }: { children: React.ReactNode }) {
-  return <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">{children}</p>;
-}
-
-function Callout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-field)] px-3 py-2.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
-      <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[var(--warn)]" />
-      <span>{children}</span>
-    </div>
-  );
-}
-
-function OptionCard({ on, disabled, title, desc, onClick }: {
-  on: boolean; disabled?: boolean; title: string; desc: string; onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={disabled}
-      onClick={onClick}
-      className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
-        on ? 'border-[var(--border-strong)] bg-[var(--bg-pressed)]' : 'border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
-      }`}
-    >
-      <span className="text-[12.5px] font-medium text-[var(--text)]">{title}</span>
-      <span className="text-[11px] leading-snug text-[var(--text-muted)]">{desc}</span>
     </button>
   );
+}
+
+/**
+ * A moment of the film as plain text ("0:04.8") that is typed over in place: seconds, a clock or a timecode
+ * (lib/export-range parseExportTime), kept on Return or when left, put back on Escape or when it reads as no time.
+ */
+function TimeField({ ms, fps, label, onCommit }: { ms: number; fps: number; label: string; onCommit: (ms: number) => void }) {
+  const [text, setText] = React.useState<string | null>(null);
+  const keep = (el: HTMLInputElement) => {
+    if (text == null) return;
+    const at = parseExportTime(text, fps);
+    setText(null);
+    if (at != null) onCommit(at);
+    el.blur();
+  };
+  return (
+    <input
+      value={text ?? formatFilmTime(ms)}
+      aria-label={`${label}: ${formatTimecode(ms, { fps })}`}
+      title={formatTimecode(ms, { fps })}
+      spellCheck={false}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={(e) => keep(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); keep(e.currentTarget); }
+        if (e.key === 'Escape') { e.preventDefault(); setText(null); e.currentTarget.blur(); }
+      }}
+      className="h-[24px] min-w-[3.5ch] rounded-[6px] bg-transparent px-1.5 text-center text-[13px] tabular-nums text-[var(--text)] outline-none transition-colors [field-sizing:content] hover:bg-[var(--bg-field)] focus:bg-[var(--bg-field)] focus:shadow-[inset_0_0_0_0.5px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_32%,transparent)]"
+    />
+  );
+}
+
+/** One of the inspector's sections: a small heading (and what it can open beside it), its rows; hairlines between. */
+function Section({ title, action, children }: { title?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5 border-t border-[var(--border)] py-4 first:border-t-0 first:pt-2.5">
+      {title || action ? (
+        <div className="flex min-h-4 items-center gap-2">
+          <h4 className="min-w-0 flex-1 text-[12px] font-semibold leading-4 text-[var(--text-muted)]">{title}</h4>
+          {action}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** A label and its control on one line (the labels one column, `--label-w` wide), what it does under the control. */
+function Field({ label, note, children }: { label: React.ReactNode; note?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="grid min-h-[26px] grid-cols-[var(--label-w)_minmax(0,1fr)] items-center gap-x-3">
+        <span className="text-[13px] leading-[1.25] text-[var(--text-muted)]">{label}</span>
+        <div className="flex min-w-0 items-center gap-2">{children}</div>
+      </div>
+      {note ? <div className="pl-[calc(var(--label-w)+12px)] text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{note}</div> : null}
+    </div>
+  );
+}
+
+/** On or off: what it is, the switch at the end of its line. `locked`: always on (a part always taken). */
+function Toggle({ label, badge, note, checked, onChange, disabled, locked }: {
+  label: string; badge?: React.ReactNode; note?: React.ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; locked?: boolean;
+}) {
+  return (
+    <div className={`flex flex-col gap-0.5 ${disabled ? 'opacity-60' : ''}`}>
+      <div className="flex min-h-[26px] items-center gap-3">
+        <span className="flex min-w-0 flex-1 items-baseline gap-2 text-[13px] text-[var(--text)]">
+          <span className="min-w-0 truncate">{label}</span>
+          {badge}
+        </span>
+        <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} locked={locked} />
+      </div>
+      {note ? <div className="pr-12 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{note}</div> : null}
+    </div>
+  );
+}
+
+/** A quiet text button in a section's heading (edit the covers, make one). */
+function LinkButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[12px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--bg-hover)]">
+      {children}
+    </button>
+  );
+}
+
+/** A longer list: a popup the width of its column, the choice (and `detail`, what it makes) on its face. */
+function Popup({ label, value, choices, groups, onPick, detail }: {
+  label: string;
+  value: string;
+  choices?: MenuChoice[];
+  groups?: MenuGroup[];
+  onPick: (value: string) => void;
+  detail?: string;
+}) {
+  return <MenuSelect size="field" menuWidth="content" label={label} value={value} detail={detail} groups={groups ?? [{ choices: choices ?? [] }]} onPick={onPick} />;
 }
 
 /**
  * A frame rate, from an editor's list: the film's own (or its footage's) is in it whatever it is, said beside its
  * number ("30 fps · project").
  */
-function FpsSelect({ label, value, rates, own, onPick }: {
+function FpsPopup({ label, value, rates, own, onPick }: {
   label: string;
   value: number;
   rates: readonly number[];
@@ -1472,41 +1997,63 @@ function FpsSelect({ label, value, rates, own, onPick }: {
 }) {
   const all = [...new Set([...rates, ...(own ? [own.fps] : [])])].sort((a, b) => a - b);
   const name = (f: number) => `${f} fps${own && f === own.fps ? ` · ${own.note}` : ''}`;
-  return (
-    <div className="inline-flex w-fit min-w-[132px] max-w-full">
-      <MenuSelect
-        size="md"
-        className="max-w-[180px]"
-        label={label}
-        value={String(value)}
-        groups={[{ choices: all.map((f) => ({ value: String(f), label: name(f) })) }]}
-        onPick={(v) => onPick(Number(v))}
-      />
-    </div>
-  );
+  return <Popup label={label} value={String(value)} choices={all.map((f) => ({ value: String(f), label: name(f) }))} onPick={(v) => onPick(Number(v))} />;
 }
 
-function Chips<V extends string | number>({ value, options, onChange }: {
-  value: V;
-  options: readonly { value: V; label: string; sub?: string }[];
+/**
+ * One of a few, all in view: a raised thumb slides to the chosen one (none raised: `value` null). It fills its column
+ * in equal parts, or (`fit`) takes the width of its words.
+ */
+function Segmented<V extends string | number>({ value, options, onChange, label, title, fit }: {
+  value: V | null;
+  options: readonly { value: V; label: string; disabled?: boolean; title?: string }[];
   onChange: (v: V) => void;
+  label: string;
+  title?: string;
+  fit?: boolean;
 }) {
+  const track = React.useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = React.useState<{ left: number; width: number } | null>(null);
+  /* the thumb slides only once it has been placed: opening the dialog does not slide it in from the left */
+  const placed = React.useRef(false);
+  const index = options.findIndex((o) => o.value === value);
+  const words = options.map((o) => o.label).join('\n');
+  React.useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const button = el.querySelectorAll<HTMLElement>('[data-seg]')[index];
+      setThumb(button ? { left: button.offsetLeft, width: button.offsetWidth } : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [index, words]);
+  React.useEffect(() => { if (thumb) placed.current = true; }, [thumb]);
   return (
-    <div className="flex flex-wrap items-start gap-1.5">
+    <div ref={track} role="group" aria-label={label} title={title}
+      className={`relative flex h-[26px] min-w-0 gap-[2px] rounded-[8px] bg-[var(--bg-field)] p-[2px] dark:bg-[rgba(255,255,255,0.065)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.05)] ${fit ? 'w-fit shrink-0' : 'w-full'}`}>
+      {thumb ? (
+        <span aria-hidden className={`absolute bottom-[2px] top-[2px] rounded-[6px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.14),0_0_0_0.5px_rgba(0,0,0,0.06)] dark:bg-[#4d4d52] dark:shadow-[0_1px_2px_rgba(0,0,0,0.35),inset_0_0.5px_0_rgba(255,255,255,0.14)] ${placed.current ? 'transition-[left,width] duration-[180ms] ease-out motion-reduce:transition-none' : ''}`}
+          style={{ left: thumb.left, width: thumb.width }} />
+      ) : null}
       {options.map((o) => {
         const on = o.value === value;
         return (
           <button
             key={String(o.value)}
+            data-seg=""
             type="button"
             aria-pressed={on}
-            onClick={() => onChange(o.value)}
-            className={`flex min-w-[56px] flex-col items-center rounded-lg border px-2.5 py-1.5 transition ${
-              on ? 'border-[var(--text)] bg-[var(--bg-hover)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--text-faint)]'
+            disabled={o.disabled}
+            title={o.title}
+            onClick={() => { if (!on) onChange(o.value); }}
+            className={`relative z-[1] flex h-full min-w-0 items-center justify-center whitespace-nowrap rounded-[6px] px-3 text-[12.5px] tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${fit ? 'shrink-0' : 'flex-auto'} ${
+              on ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)] enabled:hover:text-[var(--text)]'
             }`}
           >
-            <span className="text-[12.5px] font-medium tabular-nums">{o.label}</span>
-            {o.sub ? <span className="text-[10px] tabular-nums text-[var(--text-faint)]">{o.sub}</span> : null}
+            <span className="truncate">{o.label}</span>
           </button>
         );
       })}
@@ -1514,83 +2061,26 @@ function Chips<V extends string | number>({ value, options, onChange }: {
   );
 }
 
-function Segmented<V extends string | number>({ value, options, onChange }: {
-  value: V;
-  options: readonly { value: V; label: string }[];
-  onChange: (v: V) => void;
-}) {
-  return (
-    /* a capsule in a capsule: the same even gap all round, so their curves run side by side */
-    <div className="inline-flex max-w-full self-start overflow-x-auto rounded-full bg-[var(--bg-field)] p-[3px]">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-medium transition ${
-            o.value === value ? 'bg-[var(--bg-panel)] text-[var(--text)] ring-1 ring-[var(--border)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * A switch and its words: lit when on, quieter when off, faint when it can't be had. `locked`: always on (a part that
- * is always taken), shown on in full, not to be switched.
- */
-function Toggle({ checked, onChange, label, disabled, locked }: {
+/** On or off. `locked`: always on (a part always taken), shown on in full, not to be switched. */
+function Switch({ checked, onChange, label, disabled, locked }: {
   checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; locked?: boolean;
 }) {
-  const tone = disabled ? 'text-[var(--text-faint)]' : checked || locked ? 'text-[var(--text)]' : 'text-[var(--text-muted)]';
+  const on = checked || Boolean(locked);
   return (
-    <label className={`flex select-none items-center gap-2.5 text-[12.5px] ${tone} ${disabled || locked ? 'cursor-default' : 'cursor-pointer'}`}>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked || Boolean(locked)}
-        aria-readonly={locked || undefined}
-        disabled={disabled}
-        onClick={() => { if (!locked) onChange(!checked); }}
-        className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition ${checked || locked ? 'bg-[var(--switch-on)]' : 'bg-[var(--border-strong)]'} ${locked ? 'cursor-default' : ''} disabled:opacity-50`}
-      >
-        <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-[left] ${checked || locked ? 'left-[14px]' : 'left-[2px]'}`} />
-      </button>
-      {label}
-    </label>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      aria-readonly={locked || undefined}
+      title={label}
+      disabled={disabled}
+      onClick={() => { if (!locked) onChange(!checked); }}
+      className={`relative h-5 w-[34px] shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none disabled:cursor-not-allowed ${on ? 'bg-[var(--switch-on)]' : 'bg-[var(--bg-pressed)]'} ${locked ? 'cursor-default opacity-70' : ''}`}
+    >
+      <span className={`absolute top-[2px] h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-[left] duration-200 ease-out motion-reduce:transition-none ${on ? 'left-4' : 'left-[2px]'}`} />
+    </button>
   );
-}
-
-/** A part of the project to take or leave: the switch, what the part is, and how big. */
-function PartToggle({ checked, onChange, label, hint, size, disabled, locked }: {
-  checked: boolean; onChange: (v: boolean) => void; label: string; hint: string; size: string; disabled?: boolean; locked?: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <div className="flex items-center gap-2">
-        <Toggle checked={checked} onChange={onChange} label={label} disabled={disabled} locked={locked} />
-        {size && <span className="ml-auto font-mono text-[11px] tabular-nums text-[var(--text-faint)]">{size}</span>}
-      </div>
-      <p className="pl-[40px] text-[11.5px] leading-snug text-[var(--text-faint)]">{hint}</p>
-    </div>
-  );
-}
-
-/** A quality, or (`targets`: a codec held to one) a delivery's bitrate or file size in its place. */
-function QualityPicker<Q extends ExportQuality | 'bitrate' | 'size'>({ value, onChange, targets = false, t }: {
-  value: Q; onChange: (q: Q) => void; targets?: boolean; t: (k: string) => string;
-}) {
-  const options = [
-    { value: 'standard', label: t('plugin.cut.exportCenter.qStandard') },
-    { value: 'high', label: t('plugin.cut.exportCenter.qHigh') },
-    { value: 'master', label: t('plugin.cut.exportCenter.qMaster') },
-    ...(targets ? [{ value: 'bitrate', label: t('plugin.cut.exportCenter.qBitrate') }, { value: 'size', label: t('plugin.cut.exportCenter.qSize') }] : []),
-  ] as { value: Q; label: string }[];
-  return <Segmented value={value} options={options} onChange={onChange} />;
 }
 
 /** A bitrate in Mb/s, as the dialog says it. @param bits a second */
@@ -1602,7 +2092,9 @@ function TargetInput({ value, unit, label, onChange }: { value: number; unit: st
   const n = Number(draft.trim());
   const valid = draft.trim() !== '' && Number.isFinite(n) && n > 0;
   return (
-    <label className={`flex h-8 w-[160px] items-center gap-1.5 rounded-lg border bg-[var(--bg-panel)] px-2.5 text-[12.5px] focus-within:border-[var(--text-faint)] ${valid ? 'border-[var(--border)]' : 'border-[var(--warn)]'}`}>
+    <label className={`flex h-7 w-full items-center gap-1.5 rounded-[7px] bg-[var(--bg-field)] px-2.5 text-[13px] transition-shadow focus-within:ring-2 ${
+      valid ? 'focus-within:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)]' : 'ring-1 ring-[var(--warn)]'
+    }`}>
       <input
         value={draft}
         inputMode="decimal"
@@ -1614,77 +2106,150 @@ function TargetInput({ value, unit, label, onChange }: { value: number; unit: st
           if (e.target.value.trim() !== '' && Number.isFinite(next) && next > 0) onChange(next);
         }}
         onBlur={() => { if (!valid) setDraft(String(value)); }}
-        className="min-w-0 flex-1 bg-transparent font-mono tabular-nums text-[var(--text)] outline-none"
+        className="min-w-0 flex-1 bg-transparent tabular-nums text-[var(--text)] outline-none"
       />
-      <span className="shrink-0 text-[var(--text-muted)]">{unit}</span>
+      <span className="shrink-0 text-[12px] text-[var(--text-muted)]">{unit}</span>
     </label>
   );
 }
 
-/** A small glyph: the frame's shape, and inside it the film as it lands. */
-function AspectGlyph({ frame, stage, fill = 'contain' }: { frame: FilmFrameId; stage: { w: number; h: number }; fill?: FilmFrameFill }) {
-  const box = filmFrameBox(stage, frame, fill);
-  const k = 14 / Math.max(box.w, box.h);
-  const w = Math.max(6, box.w * k);
-  const h = Math.max(6, box.h * k);
+/**
+ * A small glyph: the frame's shape drawn as an outline, all of one weight (about the same area whatever the shape, no
+ * side past 21 by 18), in the accent when it is the one picked. It sits in a box of that size, so the names under the
+ * tiles line up whatever the shapes above them.
+ */
+function AspectGlyph({ frame, stage, on = false, scale = 1 }: { frame: FilmFrameId; stage: { w: number; h: number }; on?: boolean; scale?: number }) {
+  const r = Math.max(0.05, filmFrameRatio(frame, stage));
+  let w = 15 * Math.sqrt(r);
+  let h = 15 / Math.sqrt(r);
+  const k = Math.min(1, 21 / w, 18 / h);
+  w = Math.max(5, w * k) * scale;
+  h = Math.max(5, h * k) * scale;
   return (
-    <span className="relative inline-block shrink-0 overflow-hidden rounded-[2px] border border-[var(--text-faint)]" style={{ width: w, height: h }}>
-      <span
-        className="absolute bg-[var(--text-muted)] opacity-50"
-        style={{
-          left: box.inner.left * k,
-          top: box.inner.top * k,
-          width: box.inner.w * k,
-          height: box.inner.h * k,
-        }}
-      />
+    <span aria-hidden className="flex shrink-0 items-center justify-center" style={{ width: 21 * scale, height: 18 * scale }}>
+      <span className={`block rounded-[2.5px] border-[1.5px] ${on ? 'border-[var(--accent)]' : 'border-current'}`} style={{ width: w, height: h }} />
     </span>
   );
 }
 
-function FrameField({ value, fill, current, stage, onChange, onFill, t }: {
+/**
+ * The frame a delivery is cut to: the film's own shape and three common ones as tiles, the rest (and a ratio typed)
+ * under "More". The 4th is 3:4 in Chinese (Xiaohongshu's) and 4:5 elsewhere (Instagram's).
+ */
+function FrameTiles({ value, current, stage, language, onChange, t }: {
   value: FrameChoice;
-  fill: FilmFrameFill;
   current: FilmFrameId;
   stage: { w: number; h: number };
+  language: string;
   onChange: (f: FrameChoice) => void;
-  onFill: (f: FilmFrameFill) => void;
   t: (k: string) => string;
 }) {
+  const [open, setOpen] = React.useState(false);
   const resolved = value === 'current' ? current : value;
-  const differs = resolved !== 'native' && Math.abs(filmFrameRatio(resolved, stage) - stage.w / Math.max(1, stage.h)) > 0.01;
+  const own = stage.w / Math.max(1, stage.h);
+  const sameShape = (f: FilmFrameId) => f === 'native' || Math.abs(filmFrameRatio(f, stage) - own) < 0.01;
+  const common: FilmFrameId[] = ['16:9', '9:16', language === 'zh-CN' ? '3:4' : '4:5', '1:1'];
+  const tiles: FilmFrameId[] = (['native', ...common.filter((f) => !sameShape(f))] as FilmFrameId[]).slice(0, 4);
+  const lit = tiles.includes(resolved) ? resolved : sameShape(resolved) ? 'native' : null;
+  const name = (f: FilmFrameId) => (f === 'native' ? shapeOf(stage).ratio : f);
+  const pick = (f: FilmFrameId) => { setOpen(false); if (f !== resolved) onChange(f === current ? 'current' : f); };
+  const tile = (on: boolean) => `flex h-[46px] w-full min-w-0 flex-col items-center justify-center gap-[5px] rounded-[8px] text-[11px] leading-3 tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)] ${
+    on ? 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--accent)]'
+      : 'bg-[var(--bg-field)] text-[var(--text-muted)] shadow-[inset_0_0_0_0.5px_var(--border)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)] dark:bg-[rgba(255,255,255,0.07)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.07)] dark:hover:bg-[rgba(255,255,255,0.11)]'
+  }`;
   return (
-    <Field label={t('plugin.cut.exportCenter.frame')}>
-      <div className="flex flex-wrap gap-1.5">
-        {[...FILM_FRAME_IDS, ...(FILM_FRAME_IDS.includes(resolved) ? [] : [resolved])].map((f) => {
-          const on = resolved === f;
-          return (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onChange(f === current ? 'current' : f)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition ${
-                on ? 'border-[var(--text)] bg-[var(--bg-hover)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--text-faint)]'
-              }`}
-            >
-              <AspectGlyph frame={f} stage={stage} fill={fill} />
-              {f === 'native' ? t('plugin.cut.exportCenter.frameNative') : f}
+    <div role="group" aria-label={t('plugin.cut.exportCenter.frame')} className="grid min-w-0 flex-1 grid-cols-5 gap-[5px]">
+      {tiles.map((f) => (
+        <button key={f} type="button" aria-pressed={lit === f} title={f === 'native' ? `${t('plugin.cut.exportCenter.frameNative')} · ${name(f)}` : f}
+          onClick={() => pick(f)} className={tile(lit === f)}>
+          <AspectGlyph frame={f} stage={stage} on={lit === f} />
+          <span className="max-w-full truncate px-0.5">{name(f)}</span>
+        </button>
+      ))}
+      <Popover open={open} onOpenChange={setOpen} placement="auto" align="end" clampToViewport block trigger={(
+        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-pressed={lit === null}
+          title={t('plugin.cut.exportCenter.frameMore')} className={tile(lit === null)}>
+          {lit === null ? <AspectGlyph frame={resolved} stage={stage} on /> : <MoreHorizontal size={18} strokeWidth={1.6} aria-hidden className="h-[18px]" />}
+          <span className="max-w-full truncate px-0.5">{lit === null ? name(resolved) : t('plugin.cut.exportCenter.frameMore')}</span>
+        </button>
+      )}>
+        <div role="listbox" aria-label={t('plugin.cut.exportCenter.frame')} className="of-menu max-h-[min(440px,var(--popover-max-h))] overflow-y-auto" style={{ minWidth: 220 }}>
+          {[...FILM_FRAME_IDS, ...(FILM_FRAME_IDS.includes(resolved) ? [] : [resolved])].map((f) => (
+            <button key={f} type="button" role="option" aria-selected={f === resolved} onClick={() => pick(f)} className="of-menu-item">
+              <span className="of-menu-icon"><AspectGlyph frame={f} stage={stage} scale={0.76} /></span>
+              <span className="min-w-0 flex-1 truncate">{f === 'native' ? `${t('plugin.cut.exportCenter.frameNative')} · ${name(f)}` : f}</span>
+              {f === resolved ? <Check aria-hidden /> : null}
             </button>
-          );
-        })}
-        <CustomFrame chip value={resolved} onPick={(f) => onChange(f === current ? 'current' : f)} />
+          ))}
+          <div aria-hidden className="of-menu-sep" />
+          <CustomFrame value={resolved} onPick={pick} />
+        </div>
+      </Popover>
+    </div>
+  );
+}
+
+/** One of a few, each with a line on what it does: a list of radio rows (the media an editing project takes). */
+function Choices<V extends string>({ value, options, onChange, label }: {
+  value: V;
+  options: readonly { value: V; label: string; sub?: string }[];
+  onChange: (v: V) => void;
+  label: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className="-mx-2 flex flex-col gap-0.5">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button key={o.value} type="button" aria-pressed={on} aria-label={o.label} onClick={() => { if (!on) onChange(o.value); }}
+            className="flex w-full items-start gap-2.5 rounded-[8px] px-2 py-2 text-left outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)]">
+            <span aria-hidden className={`mt-[2px] flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full ${on ? 'bg-[var(--accent)]' : 'border border-[var(--text-faint)]'}`}>
+              {on ? <span className="h-[5px] w-[5px] rounded-full bg-white" /> : null}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] text-[var(--text)]">{o.label}</span>
+              {o.sub ? <span className="mt-0.5 block text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{o.sub}</span> : null}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Which timelines go out: a button saying which, a list of them to tick under it. */
+function TimelinesButton({ label, text, children }: { label: string; text: string; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen} placement="bottom" align="start" clampToViewport trigger={(
+      <button type="button" aria-label={`${label}: ${text}`} aria-haspopup="dialog" aria-expanded={open}
+        className="flex h-7 max-w-[260px] items-center gap-1.5 rounded-[7px] bg-[var(--bg-field)] pl-2.5 pr-1.5 text-[13px] text-[var(--text)] transition-colors hover:bg-[var(--bg-pressed)]">
+        <Clapperboard size={13} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
+        <span className="min-w-0 truncate">{text}</span>
+        <ChevronsUpDown size={12} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
+      </button>
+    )}>
+      <div className="of-menu w-[280px]">{children}</div>
+    </Popover>
+  );
+}
+
+/** What comes out, as files: each one's name and what it is. */
+function FilesOut({ title, files }: { title: string; files: readonly { key: string; icon: React.ReactNode; name: string; meta: string }[] }) {
+  return (
+    <div className="flex justify-center">
+      <div className="w-full max-w-[460px]">
+        <h4 className="mb-2 px-1 text-[12px] font-semibold text-[var(--text-muted)]">{title}</h4>
+        <ul className="overflow-hidden rounded-[10px] bg-[var(--dialog-main)] shadow-[0_1px_2px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--border)]">
+          {files.map((f) => (
+            <li key={f.key} className="flex h-11 items-center gap-3 border-b border-[var(--border)] px-3.5 last:border-b-0">
+              <span className="shrink-0 text-[var(--accent)]">{f.icon}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text)]">{f.name}</span>
+              {f.meta ? <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-faint)]">{f.meta}</span> : null}
+            </li>
+          ))}
+        </ul>
       </div>
-      {differs && (
-        <Segmented
-          value={fill}
-          options={[
-            { value: 'contain', label: t('plugin.cut.exportCenter.fillContain') },
-            { value: 'cover', label: t('plugin.cut.exportCenter.fillCover') },
-          ]}
-          onChange={onFill}
-        />
-      )}
-    </Field>
+    </div>
   );
 }

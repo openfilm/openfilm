@@ -35,12 +35,19 @@
  * A conversation deleted takes its own files of these to the system's trash, and leaves those another may share
  * (conversationFiles says which).
  *
+ * The list is never lost to a read or a write (River, 2026-12-05, on a person's report that their chat history went
+ * missing now and then): a list that is there and cannot be read throws (`code` 'unreadable'), and is never taken for
+ * "no conversations", which the next write would make so; one that is not a list (cut short by a crash) is kept aside
+ * as `sessions.json.broken-<time>` and made again from the turns; the page's list joins the one on disk (keepSessions:
+ * only a delete takes a conversation off it); a conversation whose turns are there and which is not on the list comes
+ * back on it (loadChat); and the list and the turns are on the disk before they take the place of what was there.
+ *
  * `.openfilm/` is Studio's own (its projects.mjs says what else is there): a film never reads it, and nothing in it is
  * served. Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { closeSync, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { PROJECT_DIR, settleEarlierDir } from 'openfilm/kernel/project-folder';
 
 /** a turn's id (`local:…`) and the file it names (no `:`, which Windows does not allow in a name) */
@@ -72,26 +79,125 @@ const REF_MAX = 64;
 /** where the app's own agent keeps its sessions of conversations in this project */
 export const agentSessionsDir = (project) => join(chatDir(project), 'agent');
 
-function writeAtomic(file, text) {
+/**
+ * `text` in place of `file`, whole or not at all. `sync`: on the disk before it takes the place of what was there (the
+ * chat's own record: a crash of the computer leaves the old list or the new one, never an empty file).
+ */
+function writeAtomic(file, text, { sync = false } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
+  if (!sync) {
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+    return;
+  }
+  try {
+    const fd = openSync(tmp, 'w');
+    try {
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+  /* the new name too (a folder cannot be opened to sync on Windows, where the rename is kept as it is made) */
+  if (process.platform === 'win32') return;
+  try {
+    const fd = openSync(dirname(file), 'r');
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+  } catch { /* the file is whole; only its name may wait */ }
 }
 
 function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
-/** The navigation needs only this small index, even for a project with many large transcripts. */
-export function readSessions(project) {
-  const kept = readJson(join(chatDir(project), 'sessions.json'), {}) ?? {};
-  const sessions = Array.isArray(kept.sessions) ? kept.sessions.filter((s) => s && typeof s.id === 'string') : [];
-  return { sessions, last: typeof kept.last === 'string' ? kept.last : null };
+const sessionsFile = (project) => join(chatDir(project), 'sessions.json');
+const conversations = (list) => (Array.isArray(list) ? list.filter((s) => s && typeof s === 'object' && typeof s.id === 'string' && s.id) : []);
+
+/**
+ * The list as kept: { sessions, last }. No file: none yet. A file there that cannot be read (another program holding
+ * it, too many files open, a disk gone) throws, `code` 'unreadable': what it holds is not known, so it is never
+ * written over. A file that is not a list (cut short, written over with something else) is kept aside beside it
+ * (`sessions.json.broken-<time>`) and the list is empty, made again from the turns by loadChat (`broken`).
+ */
+function readList(project) {
+  const file = sessionsFile(project);
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch (e) {
+    if (e?.code === 'ENOENT') return { sessions: [], last: null, broken: false };
+    throw Object.assign(new Error(`The project's conversations could not be read (${e?.code ?? e?.message ?? e}).`), { code: 'unreadable' });
+  }
+  let kept = null;
+  try { kept = JSON.parse(text); } catch { /* not a list */ }
+  if (!kept || typeof kept !== 'object' || !Array.isArray(kept.sessions)) {
+    const aside = `${file}.broken-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    try { renameSync(file, aside); } catch (e) {
+      throw Object.assign(new Error(`The project's conversations could not be read (${e?.code ?? e?.message ?? e}).`), { code: 'unreadable' });
+    }
+    return { sessions: [], last: null, broken: true };
+  }
+  return { sessions: conversations(kept.sessions), last: typeof kept.last === 'string' ? kept.last : null, broken: false };
 }
 
-/** The project's conversations and finished turns, as the chat shows them. */
+/**
+ * The navigation needs only this small index, even for a project with many large transcripts. Throws as readList; a
+ * list that was not one is made again from the turns at once (loadChat).
+ */
+export function readSessions(project) {
+  const list = readList(project);
+  const { sessions, last } = list.broken ? loadChat(project) : list;
+  return { sessions, last };
+}
+
+/** A conversation's title made from what was said in its first turn, as the chat makes one (App.tsx) */
+const titleFrom = (prompt) => String(prompt ?? '').replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
+/** a turn the conversation shows: not undone, nor one the agent started by itself that ended with nothing (unprompted.ts) */
+const shownTurn = ({ turn, items }) => turn.undone !== true
+  && !(turn.origin === 'background' && (turn.status === 'ready' || turn.status === 'cancelled') && !turn.error && items.length === 0);
+
+/**
+ * The list with every conversation whose turns are there: one not on it (its line lost) comes back, named from its
+ * first message, at the time of its last; one on it that counts no turns though it shows some (the sidebar leaves
+ * those out) counts them. → { sessions, healed }
+ */
+function withTheirTurns(sessions, turns) {
+  const shown = new Map();
+  for (const entry of turns) {
+    const id = entry.turn.sessionId;
+    if (typeof id !== 'string' || !id || !shownTurn(entry)) continue;
+    shown.set(id, [...(shown.get(id) ?? []), entry.turn]);
+  }
+  let healed = false;
+  const listed = new Set(sessions.map((s) => s.id));
+  const out = sessions.map((s) => {
+    const count = shown.get(s.id)?.length ?? 0;
+    if (!count || (typeof s.turns === 'number' && s.turns > 0)) return s;
+    healed = true;
+    return { ...s, turns: count };
+  });
+  for (const [id, own] of shown) {
+    if (listed.has(id)) continue;
+    healed = true;
+    const first = own[0];
+    const latest = own.at(-1);
+    const agent = [...own].reverse().map((t) => t.localAgent?.id).find((a) => typeof a === 'string' && a);
+    out.push({
+      id, title: titleFrom(first.prompt), createdAt: String(first.createdAt ?? latest.updatedAt ?? new Date(0).toISOString()),
+      updatedAt: String(latest.updatedAt ?? latest.createdAt ?? first.createdAt), turns: own.length, ...(agent ? { agent } : {}),
+    });
+  }
+  return { sessions: out, healed };
+}
+
+/**
+ * The project's conversations and finished turns, as the chat shows them. Throws as readList. A conversation whose
+ * turns are there and whose line on the list is not (or counts none) is put back on it, and the list kept so.
+ */
 export function loadChat(project) {
   const dir = chatDir(project);
+  const list = readList(project);
   const turns = [];
   let names = [];
   try { names = readdirSync(join(dir, 'turns')).filter((n) => n.endsWith('.json')); } catch { /* none yet */ }
@@ -100,13 +206,33 @@ export function loadChat(project) {
     if (entry?.turn?.id && Array.isArray(entry.items)) turns.push(entry);
   }
   turns.sort((a, b) => String(a.turn.createdAt).localeCompare(String(b.turn.createdAt)));
-  return { ...readSessions(project), turns };
+  const { sessions, healed } = withTheirTurns(list.sessions, turns);
+  if (healed || list.broken) {
+    try { saveSessions(project, { sessions, last: list.last }); } catch { /* shown now; kept with the next change */ }
+  }
+  return { sessions, last: list.last, turns };
 }
 
+/** The list written as it is given (the app's own changes, made to the list it read a moment before). */
 export function saveSessions(project, { sessions, last }) {
   const dir = chatDir(project);
   mkdirSync(dir, { recursive: true });
-  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
+  writeAtomic(sessionsFile(project), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`, { sync: true });
+}
+
+/**
+ * The page's list, kept: written over the one on disk, with each conversation on disk it does not have kept after its
+ * own. A page's list can be behind (read before another wrote, or written from a copy of it): only a delete
+ * (deleteConversation, dropSession) takes a conversation off the list. One on disk that cannot be read: nothing is
+ * written (throws as readList).
+ */
+export function keepSessions(project, { sessions, last }) {
+  const disk = readList(project);
+  const given = conversations(sessions);
+  const ids = new Set(given.map((s) => s.id));
+  const kept = [...given, ...disk.sessions.filter((s) => !ids.has(s.id))];
+  const shown = typeof last === 'string' && last ? last : disk.last;
+  saveSessions(project, { sessions: kept, last: shown });
 }
 
 export function saveTurn(project, entry) {
@@ -114,7 +240,7 @@ export function saveTurn(project, entry) {
   if (typeof id !== 'string' || !ID.test(id) || !Array.isArray(entry.items)) throw new Error('not a turn');
   const dir = join(chatDir(project), 'turns');
   mkdirSync(dir, { recursive: true });
-  writeAtomic(join(dir, `${fileOf(id)}.json`), JSON.stringify({ turn: entry.turn, items: entry.items }));
+  writeAtomic(join(dir, `${fileOf(id)}.json`), JSON.stringify({ turn: entry.turn, items: entry.items }), { sync: true });
 }
 
 /**

@@ -85,7 +85,8 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
   const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
   return (
     <Section id="template" title={host.name}>
-      <div className="flex items-center justify-between gap-2">
+      {/* a preset of words only has no places to wait for */}
+      {instance.slots.length ? <div className="flex items-center justify-between gap-2">
         <span data-template-waiting={waiting} className={`text-[11px] ${waiting ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>
           {waiting ? t('plugin.cut.template.waiting').replace('{n}', String(waiting)) : t('plugin.cut.template.allIn')}
         </span>
@@ -103,7 +104,7 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
             </button>
           ) : null}
         </span>
-      </div>
+      </div> : null}
       {instance.slots.length ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(58px,1fr))] gap-1.5">
           {instance.slots.map((slot, i) => {
@@ -134,7 +135,7 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
       {instance.words.length ? (
         <div className="flex flex-col gap-1.5">
           <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.words')}</span>
-          {instance.words.map((w) => <WordField key={`${w.clip} ${w.at} ${w.n ?? ''}`} word={w} host={host} />)}
+          {instance.words.map((w, i) => <WordField key={`${w.clip} ${w.at} ${w.n ?? ''}`} word={w} host={host} label={w.name || t('plugin.cut.template.line').replace('{n}', String(i + 1))} />)}
         </div>
       ) : null}
       {host.looks?.length ? (
@@ -209,7 +210,7 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
 }
 
 /** One of the template's words: what it says now (the page's own until changed), written when let go. */
-function WordField({ word, host }: { word: TemplateWord; host: TemplateHost }) {
+function WordField({ word, host, label }: { word: TemplateWord; host: TemplateHost; label: string }) {
   const [own, setOwn] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (word.text != null) return undefined;
@@ -226,7 +227,7 @@ function WordField({ word, host }: { word: TemplateWord; host: TemplateHost }) {
   const commit = (value: string) => { if (value !== now) host.setWord(word, value); };
   return (
     <label className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-      <span className="truncate text-[11px] text-[var(--text-muted)]" title={word.name}>{word.name}</span>
+      <span className="truncate text-[11px] text-[var(--text-muted)]" title={label}>{label}</span>
       <input key={now} defaultValue={now} data-template-word={word.at} className={INPUT}
         onBlur={(e) => commit(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = now; e.currentTarget.blur(); } }} />

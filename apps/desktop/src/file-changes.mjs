@@ -191,6 +191,37 @@ export async function changes(root, before) {
 }
 
 /**
+ * A turn's changes as they are its own: Studio kept each of its files with what others wrote meanwhile taken out
+ * (history-turns.mjs keepTurn `own`: 'none', a file only others changed, left out; 'part', the text the turn's
+ * changes alone leave), so the chat shows the turn's lines and nobody else's. `before`: the folder as the turn found it.
+ * @param {{ files: FileChange[], cut: boolean }} found @param {unknown} own @param {Snapshot} before
+ * @returns {{ files: FileChange[], cut: boolean }}
+ */
+export function ownChanges(found, own, before) {
+  if (!Array.isArray(own) || !own.length) return found;
+  const said = new Map(own.filter((o) => o && typeof o.path === 'string').map((o) => [o.path, o]));
+  /** @type {FileChange[]} */
+  const files = [];
+  for (const file of found.files) {
+    const o = said.get(file.path);
+    if (o?.as === 'none') continue;
+    if (o?.as !== 'part' || typeof o.text !== 'string') { files.push(file); continue; }
+    const was = before.files.get(file.path);
+    const from = was ? was.text : '';
+    if (from == null) { files.push(file); continue; }
+    if (from === o.text) continue;
+    const hunks = hunksOf(file.path, from, o.text);
+    if (!hunks) { files.push({ path: file.path, change: was ? 'changed' : 'added' }); continue; }
+    let added = 0;
+    let removed = 0;
+    for (const hunk of hunks) for (const line of hunk.lines) { if (line[0] === '+') added += 1; else if (line[0] === '-') removed += 1; }
+    const [kept, dropped] = clip(hunks, LINES_MAX);
+    files.push({ path: file.path, change: was ? 'changed' : 'added', added, removed, hunks: kept, ...(dropped ? { cut: true } : {}) });
+  }
+  return { ...found, files };
+}
+
+/**
  * How each file a turn changed (`files`, from changes) was as it began, as Studio keeps a turn (history-turns.mjs
  * TurnFile): a text it kept, written into the turn's `hold` at the file's path for Studio to read (`text`); a file
  * linked there as it began (`held`, with its size and time then: a file written over in its place has its link hold

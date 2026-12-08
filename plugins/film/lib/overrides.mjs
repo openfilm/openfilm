@@ -22,6 +22,15 @@ export function override(c, list = [], keyframes = null) {
     if (!saved.props.has(prop)) saved.props.set(prop, [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
   };
   const set = (el, prop, value, priority = '') => { touch(el, prop); el.style.setProperty(prop, value, priority); };
+  /* an inline element (some words of a line in a <span> of their own) is drawn where the line lays its words out,
+     however it is moved, scaled or turned: one that is, is drawn as a box of its own (as a word split into parts is),
+     so it goes where it was put. Looked at once while its tweaks stand */
+  const placeable = (el) => {
+    if (c.touched.get(el)?.placeable) return;
+    if (win.getComputedStyle?.(el)?.display === 'inline') set(el, 'display', 'inline-block', 'important');
+    touch(el, 'translate');
+    c.touched.get(el).placeable = true;
+  };
   for (const [i, o] of list.entries()) {
     if (o.at === undefined) continue; // the clip's own entry (its fades): not an element's
     let nodes = [];
@@ -32,6 +41,7 @@ export function override(c, list = [], keyframes = null) {
       /* split into parts already, for the same words and the same way: as it is (each frame would start them over) */
       const splitKey = o.split ? JSON.stringify([o.split, o.text ?? null, o.runs ?? null]) : null;
       const done = splitKey != null && c.touched.get(el)?.split === splitKey;
+      if (o.t || o.s != null || o.r != null) placeable(el);
       if (o.t) set(el, 'translate', `${o.t[0]}px ${o.t[1]}px`);
       if (o.s != null) set(el, 'scale', Array.isArray(o.s) ? `${o.s[0]} ${o.s[1]}` : String(o.s));
       if (o.r != null) set(el, 'rotate', `${o.r}deg`);

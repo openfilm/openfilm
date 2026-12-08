@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fireflies",
+  "description": "Call transcripts in Fireflies: the agent finds quotes and feedback in your meetings for scripts and edits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fireflies",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 38,
+      "icon": "plug",
+      "title": {
+        "en": "Fireflies",
+        "zh-CN": "Fireflies",
+        "ja": "Fireflies",
+        "ko": "Fireflies",
+        "es": "Fireflies"
+      },
+      "summary": {
+        "en": "Call transcripts in Fireflies: the agent finds quotes and feedback in your meetings for scripts and edits.",
+        "zh-CN": "用 Fireflies 的通话逐字稿：智能体在你的会议里找金句和反馈，用来写脚本、改片子。",
+        "ja": "Fireflies の通話の文字起こし：会議から名言やフィードバックを見つけ、台本と編集に使います。",
+        "ko": "Fireflies의 통화 녹취: 회의에서 인용구와 피드백을 찾아 대본과 편집에 씁니다.",
+        "es": "Transcripciones de llamadas en Fireflies: el agente encuentra frases y comentarios en tus reuniones para guiones y montajes."
+      },
+      "details": {
+        "en": "When to use it: your interviews, podcasts or review calls are recorded by Fireflies.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find the three best quotes about pricing in this week's customer calls\". The agent asks you before it changes anything in Fireflies.",
+        "zh-CN": "什么时候用：采访、播客或审片会是用 Fireflies 录的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在这周的客户通话里找三句讲价格最好的话」。智能体改动 Fireflies 里的东西前会先问你。",
+        "ja": "使うとき：インタビューやポッドキャスト、レビュー会議を Fireflies で記録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週の顧客との通話から、価格についての良い発言を 3 つ探して」。Fireflies の中を変える前には確認されます。",
+        "ko": "언제: 인터뷰, 팟캐스트, 검토 회의를 Fireflies로 녹음할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 고객 통화에서 가격에 관한 좋은 말 세 개를 찾아 줘\". Fireflies의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus entrevistas, pódcasts o revisiones los graba Fireflies.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca las tres mejores frases sobre precios en las llamadas con clientes de esta semana». El agente te pregunta antes de cambiar algo en Fireflies."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在这周的客户通话里找三句讲价格最好的话",
+            "does": "搜逐字稿，给出原话、谁说的、什么时候说的。"
+          },
+          {
+            "say": "把周一通话里客户要改的地方列出来",
+            "does": "读那份逐字稿，把要改的写成修改清单。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find the three best quotes about pricing in this week's customer calls",
+            "does": "Searches the transcripts and gives you the quotes with who said them and when."
+          },
+          {
+            "say": "List what the client wants changed from Monday's call",
+            "does": "Reads that transcript and writes the changes as an edit list."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今週の顧客との通話から、価格についての良い発言を 3 つ探して",
+            "does": "文字起こしを検索し、発言と話し手、時刻を渡します。"
+          },
+          {
+            "say": "月曜の通話でクライアントが直したいと言ったことを一覧にして",
+            "does": "その文字起こしを読み、修正リストにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이번 주 고객 통화에서 가격에 관한 좋은 말 세 개를 찾아 줘",
+            "does": "녹취를 검색해 말과 말한 사람, 시각을 줍니다."
+          },
+          {
+            "say": "월요일 통화에서 고객이 바꿔 달라고 한 것을 정리해 줘",
+            "does": "그 녹취를 읽고 수정 목록으로 씁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca las tres mejores frases sobre precios en las llamadas con clientes de esta semana",
+            "does": "Busca en las transcripciones y te da las frases con quién las dijo y cuándo."
+          },
+          {
+            "say": "Haz la lista de lo que el cliente quiere cambiar según la llamada del lunes",
+            "does": "Lee esa transcripción y escribe los cambios como lista."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找金句",
+              "text": "按词、人或主题搜逐字稿。"
+            },
+            {
+              "icon": "message",
+              "title": "谁说了什么",
+              "text": "原话带说话人和时间。"
+            },
+            {
+              "icon": "list",
+              "title": "反馈",
+              "text": "审片会变成修改清单。"
+            },
+            {
+              "icon": "pen",
+              "title": "脚本",
+              "text": "从通话写脚本和总结。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Find quotes",
+              "text": "Searches transcripts by word, person or topic."
+            },
+            {
+              "icon": "message",
+              "title": "Who said what",
+              "text": "Quotes with speaker and time."
+            },
+            {
+              "icon": "list",
+              "title": "Feedback",
+              "text": "Edit lists from review calls."
+            },
+            {
+              "icon": "pen",
+              "title": "Scripts",
+              "text": "Scripts and summaries from calls."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "発言を探す",
+              "text": "言葉・人・テーマで検索。"
+            },
+            {
+              "icon": "message",
+              "title": "誰が何を",
+              "text": "話し手と時刻付きの引用。"
+            },
+            {
+              "icon": "list",
+              "title": "フィードバック",
+              "text": "レビュー会議を修正リストに。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本",
+              "text": "通話から台本とまとめを。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "인용 찾기",
+              "text": "단어·사람·주제로 녹취를 검색합니다."
+            },
+            {
+              "icon": "message",
+              "title": "누가 무엇을",
+              "text": "말한 사람과 시각이 붙은 인용."
+            },
+            {
+              "icon": "list",
+              "title": "피드백",
+              "text": "검토 회의를 수정 목록으로."
+            },
+            {
+              "icon": "pen",
+              "title": "대본",
+              "text": "통화로 대본과 요약을."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Encuentra frases",
+              "text": "Busca por palabra, persona o tema."
+            },
+            {
+              "icon": "message",
+              "title": "Quién dijo qué",
+              "text": "Citas con hablante y momento."
+            },
+            {
+              "icon": "list",
+              "title": "Comentarios",
+              "text": "Listas de cambios de las revisiones."
+            },
+            {
+              "icon": "pen",
+              "title": "Guiones",
+              "text": "Guiones y resúmenes de las llamadas."
+            }
+          ]
+        }
+      },
+      "about": "searches and reads the person's Fireflies call transcripts (Fireflies' own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who records interviews and calls",
+        "zh-CN": "常录采访和会议的人",
+        "ja": "インタビューや会議を録る人",
+        "ko": "인터뷰와 회의를 녹음하는 사람",
+        "es": "Quien graba entrevistas y llamadas"
+      },
+      "on": false
+    }
+  }
+}

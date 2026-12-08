@@ -3,8 +3,9 @@
  * A project's timelines: cuts of its film side by side, as video editors keep them (a 16:9 one and a 9:16 one, a
  * 15-second teaser, a rough cut kept beside the fine one), all from the project's one library of media.
  *
- *   film.html                     the main timeline: what is exported, shared and published unless another is picked,
- *                                 and what every tool outside the editor reads, as before
+ *   film.html                     the project's own timeline, its first tab and so its cover (River, 2026-12-04: no
+ *                                 "main" one to the person; what is exported is the one shown unless another is
+ *                                 picked), and what every tool outside the editor reads, as before
  *   timelines/<folder>/film.html  each other one, a film of its own named from there (`../../assets/a.mp4`), as a
  *                                 compound clip's film is under parts/ (plugin.json `parts`: the project they are part
  *                                 of is the one listed, its media theirs); its own .openfilm/ keeps its settings
@@ -127,14 +128,23 @@ export function nestedTimelines(text, folder) {
   const out = new Set();
   for (const track of readFilmFile(text).value?.tracks ?? []) {
     for (const clip of track.clips ?? []) {
-      const src = typeof clip.src === 'string' ? decoded(clip.src.replace(/[#?].*$/, '')) : '';
-      if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/')) continue;
-      const path = srcOutOf(src, folder);
-      if (path === FILM_FILE) out.add('');
-      else if (new RegExp(`^${TIMELINES}/[^/]+/${FILM_FILE.replace('.', '\\.')}$`).test(path)) out.add(path.slice(0, -FILM_FILE.length - 1));
+      const nested = timelineOfSrc(clip.src, folder);
+      if (nested !== null) out.add(nested);
     }
   }
   return [...out];
+}
+
+/**
+ * The timeline (its folder, '' the main one) a clip's `src` plays, in a film in `folder`; null for anything else.
+ * @param {unknown} src @param {string} folder
+ */
+export function timelineOfSrc(src, folder) {
+  const path = typeof src === 'string' ? decoded(src.replace(/[#?].*$/, '')) : '';
+  if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/')) return null;
+  const at = srcOutOf(path, folder);
+  if (at === FILM_FILE) return '';
+  return new RegExp(`^${TIMELINES}/[^/]+/${FILM_FILE.replace('.', '\\.')}$`).test(at) ? at.slice(0, -FILM_FILE.length - 1) : null;
 }
 
 /** The timelines the film in `folder` holds ([] when it cannot be read). @param {string} root @param {string} folder */

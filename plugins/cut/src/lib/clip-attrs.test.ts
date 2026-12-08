@@ -62,3 +62,33 @@ test('a mask and its stroke are pasted, drawn again in the target\'s box; its fa
   assert.match(read('mask-image') ?? '', /^linear-gradient\(to right, transparent 0%, #000 10%\), /, 'its faded edges kept, above the mask');
   assert.equal(read('opacity'), undefined, 'blending not ticked');
 });
+
+test('a line of words onto others: its style and its animation, each on its own; what it has not set goes back to the page\'s own', () => {
+  const words = (id: string, overrides: unknown[]): AttrClip => ({ id, src: 'saved/openfilm/text-plain/index.html', overrides } as unknown as AttrClip);
+  const red = words('red', [
+    { at: ':root', style: { '--color': '#ff0000', '--stroke': '6px', '--size': '80vh', '--in': 'pop', '--in-time': '0.4s' } },
+    { at: '.t', text: 'Hello' },
+  ]);
+  const attrs = attrsOf(red);
+  assert.deepEqual(attrs.text, { look: { '--color': '#ff0000', '--stroke': '6px', '--size': '80vh' }, motion: { '--in': 'pop', '--in-time': '0.4s' } });
+  assert.deepEqual(groupsOf(attrs), ['place', 'blend', 'text', 'textMotion', 'fade']);
+  assert.equal(attrsOf(video('v')).text, null, 'a video has no words');
+  const blue = { loc: 'film.html#0.1', clip: words('blue', [
+    { at: ':root', style: { '--font': 'Serif', '--glow': '4px', '--out': 'fade' } },
+    { at: '.t', text: 'World', runs: [{ from: 0, to: 2, style: { color: '#00ff00', fontStyle: 'italic' } }] },
+    { fade: [0.5, 0] },
+  ]), lengthS: 3 };
+  assert.deepEqual(pasteAttrs(attrs, new Set(['text']), [blue]), [{ loc: 'film.html#0.1', prop: 'overrides', value: [
+    { at: ':root', style: { '--out': 'fade', '--color': '#ff0000', '--stroke': '6px', '--size': '80vh' } },
+    /* its words stay; their own color gives way to the look's */
+    { at: '.t', text: 'World', runs: [{ from: 0, to: 2, style: { fontStyle: 'italic' } }] },
+    { fade: [0.5, 0] },
+  ] }]);
+  assert.deepEqual(pasteAttrs(attrs, new Set(['textMotion']), [blue]), [{ loc: 'film.html#0.1', prop: 'overrides', value: [
+    { at: ':root', style: { '--font': 'Serif', '--glow': '4px', '--in': 'pop', '--in-time': '0.4s' } },
+    { at: '.t', text: 'World', runs: [{ from: 0, to: 2, style: { color: '#00ff00', fontStyle: 'italic' } }] },
+    { fade: [0.5, 0] },
+  ] }]);
+  /* onto a video: nothing of the words */
+  assert.deepEqual(pasteAttrs(attrs, new Set(['text', 'textMotion']), [{ loc: 'film.html#0.2', clip: video('v'), lengthS: 3 }]), []);
+});

@@ -29,7 +29,7 @@ test('OpenFilm follows Claude under Your agents, shares account actions and neve
       await page.addInitScript(({ locale, models }) => {
         localStorage.setItem('openfilm.language', locale);
         localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: { openfilm: [{ id: 'model', category: 'model', name: 'Model', currentValue: 'xiaomi/mimo-v2.6-flash', options: [{ value: 'xiaomi/mimo-v2.6-flash', name: 'MiMo V2.6 Flash' }] }] } }));
-        const modelSettings = { order: models.map((m) => m.id), defaultOrder: models.map((m) => m.id), hidden: [], model: models.at(-1).id,
+        const modelSettings = { order: models.map((m) => m.id), defaultOrder: models.map((m) => m.id), hidden: [], model: 'deepseek/deepseek-v4.1-flash-1017',
           models: models.map((m) => ({ ...m, shown: true, available: true, levels: ['low', 'high'], effort: 'high' })) };
         let agents = [
           { id: 'codex', name: 'Codex', shown: true, status: 'ready' },
@@ -134,12 +134,12 @@ test('OpenFilm follows Claude under Your agents, shares account actions and neve
       await menu.getByRole('button', { name: 'Claude Sonnet 5.5', exact: true }).waitFor();
       assert.deepEqual(await menu.getByRole('button').allTextContents(), expectedOrder.filter((id) => id !== 'openai/gpt-6-luna').map((id) => OPENFILM_MODELS.find((m) => m.id === id).name));
       const providerIcons = [];
-      for (const name of ['Gemini 4 Carbon', 'Hy4 Flash']) {
+      for (const name of ['Gemini 4 Carbon', 'Hy4 Flash', 'MiniMax M4']) {
         const icon = menu.getByRole('button', { name, exact: true }).locator('svg').first();
         assert.equal(await icon.getAttribute('fill'), 'currentColor');
         providerIcons.push(await icon.locator('path').getAttribute('d'));
       }
-      assert.notEqual(...providerIcons, 'Gemini and Hy4 each use their own provider icon');
+      assert.equal(new Set(providerIcons).size, providerIcons.length, 'each model uses its own provider icon');
       assert.doesNotMatch(await page.locator('body').innerText(), /MiMo|GPT-6 Astra|Fable 5\.1/);
       await page.mouse.click(1050, 740);
       await info.click();

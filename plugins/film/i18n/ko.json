@@ -107,7 +107,7 @@
     "previewBrowser": "이 페이지는 현재 브라우저가 지원하지 않는 기능을 사용합니다. 영상은 Chromium으로 그리고 내보내므로 Studio를 Chrome이나 Edge에서 여세요.",
     "previewDetails": "자세히",
     "previewFailed": "지금 이 순간 영상에 표시할 수 없는 것이 있습니다.",
-    "previewPrevious": "마지막으로 표시할 수 있었던 버전입니다",
+    "previewPrevious": "이 변경을 그리지 못했습니다. 변경 전 화면입니다",
     "previewStageMount": "첫 프레임을 그리는 중"
   },
   "settings": {

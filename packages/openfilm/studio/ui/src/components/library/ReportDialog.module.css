@@ -1,6 +1,6 @@
 /* reporting something in the Community (ReportDialog.tsx): why from a list, the person's words, sent */
-.back { position: fixed; inset: 0; z-index: 10070; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
-.box { display: flex; flex-direction: column; gap: 14px; width: 480px; max-width: 100%; max-height: min(86vh, 720px); overflow-y: auto; padding: 18px 22px 18px; border: 1px solid var(--border-strong, var(--border)); border-radius: 16px; background: var(--menu-bg, var(--bg-raised)); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
+.back { position: fixed; inset: 0; z-index: 10070; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); }
+.box { display: flex; flex-direction: column; gap: 14px; width: 480px; max-width: 100%; max-height: min(86vh, 720px); overflow-y: auto; padding: 18px 22px 18px; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
 .box header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .box h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 17px; font-weight: 700; }
 .close { display: grid; width: 30px; height: 30px; margin-right: -6px; place-items: center; border-radius: 50%; color: var(--text-muted); }

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The media library's action (its plugin.json `actions`, src/actions.mjs in openfilm): `get`, which an agent calls as a
- * tool and a person or a script runs as `openfilm get`: media for the project, the person's own and OpenFilm's free
+ * tool and a person or a script runs as `openfilm media get`: media for the project, the person's own and OpenFilm's free
  * library first, else made by a service the person connected (which says what it costs, and makes it once told yes).
  */
 import { getMedia, keptNote } from 'openfilm/plugin-command';
@@ -15,9 +15,10 @@ export async function get(input, { say, cwd }) {
   const { what, ...options } = input;
   const words = [...(typeof what === 'string' && what ? [what] : []),
     ...Object.entries(options).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === true ? [`--${name}`] : one === false || one == null ? [] : [`--${name}`, String(one)])))];
-  /* what the person changed in Studio meanwhile, said once first */
-  const note = await keptNote(cwd).catch(() => null);
-  if (note) { say(note.line); await note.said(); }
   const got = await getMedia(words, say);
-  return { ok: got.code === 0, lines: got.lines, ...(got.code === 2 ? { usage: true } : {}) };
+  /* what the person changed in Studio meanwhile, said once as the last line, which an output cut to its end still has
+     (the desktop app's own agent has it in the result of its step instead: keptNote gives none here) */
+  const note = await keptNote(cwd).catch(() => null);
+  if (note) await note.said();
+  return { ok: got.code === 0, lines: [...got.lines, ...(note ? [note.line] : [])], ...(got.code === 2 ? { usage: true } : {}) };
 }

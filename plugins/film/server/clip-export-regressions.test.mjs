@@ -333,3 +333,16 @@ test('transparent ProRes and WebM blur keeps nearly transparent white from becom
     assert.ok(black < 6 && Math.abs(white - (255 - a)) < 6, `${codec}: black ${black}, white ${white}`);
   }
 });
+
+test('a page at a speed is drawn for an editor as the film plays it: all its seconds, that much faster', ffmpeg, async () => {
+  const root = join(scratch, 'page-speed'); mkdirSync(root);
+  /* red for its first second, lime after: at 2× its second second shows from half a second on the film */
+  writeFileSync(join(root, 'page.html'), '<!doctype html><body style="margin:0"><div id="fill" style="position:absolute;inset:0"></div><script>window.film={duration:2,width:160,height:90,frame(t){document.getElementById("fill").style.background=t<1?"red":"lime"}}</script>');
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [{ id: 'page', src: 'page.html', time: [0, 2], speed: 2 }] }] }));
+  const out = dirname(await exported(root, { kind: 'nle', format: 'capcut', alpha: 'png', fps: 30, subtitles: false }));
+  const media = join(out, 'media', 'page.mov');
+  assert.deepEqual(pixel(media, 0.2), [255, 0, 0, 255]);
+  assert.deepEqual(pixel(media, 0.8), [0, 255, 0, 255]);
+  const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', media]).toString());
+  assert.ok(Math.abs(seconds - 1) < 0.05, `${seconds} s`);
+});
