@@ -24,6 +24,7 @@ const KEPT_DAYS = 14;
  * (the footage) by their size, nanosecond time, inode and change time: an atomic replacement keeps the old size
  * and date, but not those. */
 const READ_UP_TO = 2 ** 20;
+export const RESUMABLE_STOP = 'studio-shutdown';
 const MANIFEST = 'resume.json';
 const OWNER = 'owner';
 
@@ -230,6 +231,10 @@ export function chunkStore(renderDir, out, ext, { rename = renameSync, wait } = 
         try { await whileHeld(() => rename(from, join(folder, name(c))), wait); return; } catch { /* still held: used where it is */ }
       }
       left.set(name(c), from);
+    },
+    discard() {
+      unkept = true;
+      if (!busy) try { rmSync(join(folder, MANIFEST), { force: true }); } catch { /* close also removes it */ }
     },
     /** @param {boolean} ok */
     close(ok) {

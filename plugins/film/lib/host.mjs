@@ -125,9 +125,9 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found. `film`: the film `timeline` and `renderRanges` are of, in the folder
  * (its own film.html; a timeline's of it, `timelines/<name>/film.html`, served with the project its files are named from).
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, seen?: (file: string, source: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
  */
-export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
+export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, seen, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
   root = resolve(root);
   /* the film `timeline` and `renderRanges` are of: the folder's own, or one of a part of it (`timelines/<name>/film.html`) */
   const rootFilm = join(root, mainFilm);
@@ -160,7 +160,10 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       return false;
     },
     /* reads for source bytes or metadata bypass the picture the timeline plays */
-    swap: swap && ((asked, query, source, referer) => (query?.has('film-facts') || query?.has('of-original') ? null : swap(asked, query, source, referer))),
+    swap: (asked, query, source, referer) => {
+      seen?.(asked, source);
+      return query?.has('film-facts') || query?.has('of-original') ? null : swap?.(asked, query, source, referer);
+    },
     page: ({ file, asked, rel, query, res, headers }) => {
       const film = rel === `/${FILM_FILE}` || rel.endsWith(`/${FILM_FILE}`);
       const revision = film ? query?.get('film-rev') : null;
@@ -338,8 +341,8 @@ export function mediaFacts(file) {
  * Serve `root`. HTML gets the host flag injected before any page script;
  * ?film-host=0 serves the page untouched, as a visitor would see it.
  */
-export async function serve(root, { port = 0, swap, missed, grade, timeline, renderRanges, film } = {}) {
-  const files = folderFiles(root, { swap, missed, grade, timeline, renderRanges, film });
+export async function serve(root, { port = 0, swap, missed, seen, grade, timeline, renderRanges, film } = {}) {
+  const files = folderFiles(root, { swap, missed, seen, grade, timeline, renderRanges, film });
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!files(req, res, url.pathname, url.searchParams)) res.writeHead(403).end();

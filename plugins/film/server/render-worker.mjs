@@ -12,6 +12,7 @@
  * and `failed` with the render's id. Its renders share one BrowserPool, so a browser is started once for many pages;
  * a render whose browser crashed or stopped answering is drawn once more in new browsers.
  */
+import { RESUMABLE_STOP } from '../lib/render-resume.mjs';
 import { render } from '../lib/render.mjs';
 import { BrowserPool, browserFailed } from '../lib/browser-pool.mjs';
 
@@ -65,7 +66,7 @@ if (process.argv.includes('--pool')) {
 } else {
   process.once('message', async (/** @type {{ args: string[], opts: Record<string, unknown> }} */ { args, opts }) => {
     const abort = new AbortController();
-    process.on('message', (/** @type {{ type?: string }} */ m) => { if (m?.type === 'cancel') abort.abort(); });
+    process.on('message', (/** @type {{ type?: string, reason?: string }} */ m) => { if (m?.type === 'cancel') abort.abort(m.reason === RESUMABLE_STOP ? RESUMABLE_STOP : undefined); });
     try {
       let result;
       for (let tries = 1; ; tries++) {

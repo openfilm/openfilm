@@ -92,6 +92,7 @@ import { AS_DRAWN, defaultWorkers, drawingMemory, machine, moreWorkers, renderWo
 import { keepsChange, momentsOf } from '../lib/keeps-change.mjs';
 import { exactRate, ffmpegRate } from '../lib/rate.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../lib/loudness.mjs';
+import { RESUMABLE_STOP } from '../lib/render-resume.mjs';
 import { selectionClips } from '../lib/render-ranges.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
 import { FILM_FILE, clipFade, clipLevels, filmHtml, fittedFade, kindOf, lutsOf, pictureLutsOf, pictureRect, readFilmFile } from '../lib/film-doc.mjs';
@@ -1356,6 +1357,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const out = freeFile(dir, baseName(job.name, ask), CODEC_EXT[codec]);
       if (codec !== 'png') {
         const part = partialOf(out, job.id);
+        const resume = target === root ? { resumeAs: out } : {};
         /** @type {[number, number][] | null} The ranges actually drawn, at the output's rate and within the film. */
         let selectedRanges = null;
         update(job, { out: part, outputs: [part] });
@@ -1374,7 +1376,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           } else {
             /* named by the file it makes, not the partial one: an export the app quit or crashed in is resumed by the next
                (render-resume.mjs); one cancelled here leaves nothing */
-            const rendered = await renderTo(job, target, part, { ...opts, resumeAs: out }, signal);
+            const rendered = await renderTo(job, target, part, { ...opts, ...resume }, signal);
             selectedRanges = rendered.ranges ?? null;
           }
         } catch (e) {
@@ -1386,7 +1388,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const again = async (/** @type {string | null} */ chip) => {
             ({ encoder, opts } = how(chip));
             update(job, { phase: 'retrying', encoder, framesDone: 0, progress: 0, rate: 0, etaMs: null });
-            const rendered = await renderTo(job, target, part, { ...opts, resumeAs: out }, signal);
+            const rendered = await renderTo(job, target, part, { ...opts, ...resume }, signal);
             selectedRanges = rendered.ranges ?? null;
           };
           let failure = /** @type {unknown} */ (e);
@@ -2822,7 +2824,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     stopAll() {
       closing = true;
       for (const job of jobs) if (job.status === 'waiting') { work.delete(job.id); update(job, { status: 'cancelled', finishedAt: Date.now() }); }
-      for (const { abort } of work.values()) abort.abort();
+      for (const { abort } of work.values()) abort.abort(RESUMABLE_STOP);
       return Promise.race([idle, new Promise((r) => { setTimeout(r, STOP_WAIT_MS).unref(); })]);
     },
   };
@@ -2847,7 +2849,7 @@ function render(args, opts) {
     /** @param {() => void} end */
     const settle = (end) => { if (settled) return; settled = true; signal?.removeEventListener('abort', cancel); end(); };
     function cancel() {
-      if (child.connected) child.send({ type: 'cancel' });
+      if (child.connected) child.send({ type: 'cancel', reason: rest.resumeAs && signal?.reason === RESUMABLE_STOP ? RESUMABLE_STOP : undefined });
       /* its browsers and encoders with it: on Windows ending a process leaves its children running */
       setTimeout(() => killProcess(child), 5000).unref();
     }

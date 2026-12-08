@@ -14,6 +14,7 @@ import { fcpxmlDocument } from './fcpxml.mjs';
 import { pptxParts } from './slides.mjs';
 import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
 import { zipFiles } from 'openfilm/kernel/server/zip';
+import { chunkFolder } from '../lib/render-resume.mjs';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml, levelAt } from '../lib/film-doc.mjs';
@@ -87,6 +88,151 @@ async function exported(ask, name, path = root) {
   return done;
 }
 const probe = (file, entries) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries, '-of', 'csv=p=0', file]).toString().trim().replace(/,+$/, '');
+/** A small moving film long enough to stop after at least one real FFmpeg chunk has been committed. */
+function resumableVideo(t, { originalImage = false, hang = false } = {}) {
+  const dir = mkdtempSync(join(scratch, 'Studio resume-'));
+  const folder = join(dir, 'delivery');
+  const name = 'Office resume';
+  const file = join(folder, name + '.mp4');
+  const cache = chunkFolder(join(dir, '.openfilm', 'cache', 'render'), file);
+  const ask = { kind: 'video', codec: 'h264', name, fps: 12, workers: 1, hardware: false, audio: false };
+  const asset = join(dir, 'card.svg');
+  const changeColor = (fill) => writeFileSync(asset, `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><path fill="${fill}" d="M0 0h320v180H0z"/></svg>`);
+  if (originalImage) changeColor('#ff0000');
+  writeFileSync(join(dir, 'card.html'), `<!doctype html><body style="margin:0">${originalImage ? '<img src="card.svg?of-original" width="320" height="180">' : ''}<script>
+window.film={duration:6,width:320,height:180,frame(t){${hang ? 'if(t>=1.1 && t<2)return new Promise(()=>{});' : ''}document.body.style.background='hsl('+t*60+',90%,50%)'}};
+</script></body>`);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ src: 'card.html', id: 'card', time: [0, 6] }] },
+  ] }));
+  const saved = () => existsSync(cache) ? readdirSync(cache).filter((entry) => /^chunk-\d+-\d+\.mp4$/.test(entry)) : [];
+  const start = (exports) => exports.start(project(name, dir), ask, { folder });
+  const runningWithChunks = async (exports, job, minimum = 1) => {
+    const deadline = Date.now() + 30_000;
+    while (!t.signal.aborted && Date.now() < deadline) {
+      const current = exports.list('p').find((entry) => entry.id === job.id);
+      assert.ok(current?.status === 'waiting' || current?.status === 'running', current?.error || 'video ended before it could be stopped');
+      if (saved().length >= minimum) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.fail('the renderer did not finish a checkpoint chunk');
+  };
+  return { start, saved, runningWithChunks, file, cache, asset, changeColor };
+}
+
+test('Studio shutdown preserves completed video chunks and the next launch uses them', ffmpeg, async (t) => {
+  const fixture = resumableVideo(t);
+  const first = createExports();
+  t.after(() => first.stopAll());
+  const job = fixture.start(first);
+  await fixture.runningWithChunks(first, job);
+  await first.stopAll();
+  assert.equal(first.list('p').find((entry) => entry.id === job.id)?.status, 'cancelled');
+  assert.equal(existsSync(fixture.file), false, 'a partial export is not delivered');
+  const kept = fixture.saved();
+  assert.ok(kept.length > 0, 'completed chunks survive the Studio shutdown');
+  assert.ok(readdirSync(fixture.cache).every((entry) => entry === 'resume.json' || kept.includes(entry)), 'no active owner or half-drawn chunk survives');
+  const framesKept = kept.reduce((n, file) => {
+    const [, a, b] = /^chunk-(\d+)-(\d+)\.mp4$/.exec(file);
+    return n + Number(b) - Number(a);
+  }, 0);
+
+  // A new manager has no queue, but uses the same file and verified renderer settings.
+  const seen = [];
+  const reopened = createExports({ onChange: (entry) => { if (entry.phase === 'rendering' && entry.framesDone > 0) seen.push(entry.framesDone); } });
+  t.after(() => reopened.stopAll());
+  const done = await ended(reopened, fixture.start(reopened));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(seen[0], framesKept, 'the first progress is from the retained chunks, not newly drawn frames');
+  assert.equal(done.out, fixture.file);
+  assert.equal(frameCount(done.out), 72);
+  assert.equal(existsSync(fixture.cache), false, 'success clears the checkpoint');
+});
+
+test('a damaged cached video chunk is drawn again without losing the intact chunks', ffmpeg, async (t) => {
+  const fixture = resumableVideo(t);
+  const first = createExports();
+  t.after(() => first.stopAll());
+  await fixture.runningWithChunks(first, fixture.start(first), 3);
+  await first.stopAll();
+  assert.equal(existsSync(fixture.file), false, 'no video is delivered before resume');
+  const kept = fixture.saved();
+  assert.ok(kept.length >= 3);
+  const unreadable = join(fixture.cache, kept[1]);
+  const incomplete = join(fixture.cache, kept[2]);
+  const short = join(fixture.cache, 'short.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', incomplete, '-c', 'copy', '-frames:v', '1', short]);
+  assert.equal(frameCount(short), 1, 'one cached file is readable but contains fewer frames');
+  renameSync(short, incomplete);
+  writeFileSync(unreadable, '');
+
+  const seen = [];
+  const reopened = createExports({ onChange(entry) {
+    if (entry.phase === 'rendering' && entry.framesDone > 0) seen.push(entry.framesDone);
+  } });
+  t.after(() => reopened.stopAll());
+  const done = await ended(reopened, fixture.start(reopened));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(done.out, fixture.file);
+  assert.equal(frameCount(done.out), 72, 'a finished export has every frame');
+  assert.equal(seen[0], (kept.length - 2) * 12, 'only the intact cached frames count as already drawn');
+  assert.equal(existsSync(fixture.cache), false, 'success clears the checkpoint');
+});
+
+test('an original-media read is part of the video resume check', ffmpeg, async (t) => {
+  const fixture = resumableVideo(t, { originalImage: true });
+  const first = createExports();
+  t.after(() => first.stopAll());
+  const job = fixture.start(first);
+  await fixture.runningWithChunks(first, job);
+  await first.stopAll();
+  assert.ok(fixture.saved().length > 0);
+  const contents = JSON.parse(readFileSync(join(fixture.cache, 'resume.json'), 'utf8'));
+  assert.ok(contents.files[fixture.asset], 'the original media is in the persisted dependency set');
+  fixture.changeColor('#0000ff');
+  const seen = [];
+  const reopened = createExports({ onChange(entry) {
+    if (entry.phase === 'rendering' && entry.framesDone > 0) seen.push(entry.framesDone);
+  } });
+  t.after(() => reopened.stopAll());
+  const done = await ended(reopened, fixture.start(reopened));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(seen[0], 1, 'a changed original starts over instead of accepting old rendered frames');
+  assert.ok(near(firstFrame(done.out).at(150, 80), [0, 0, 255]), 'even the first frame uses the changed image');
+});
+
+test('cancelling a video export discards completed chunks', ffmpeg, async (t) => {
+  const fixture = resumableVideo(t);
+  const exports = createExports();
+  t.after(() => exports.stopAll());
+  const job = fixture.start(exports);
+  await fixture.runningWithChunks(exports, job);
+  exports.cancel(job.id);
+  const done = await ended(exports, job);
+  assert.equal(done.status, 'cancelled');
+  assert.equal(existsSync(fixture.file), false);
+  assert.equal(existsSync(fixture.cache), false, 'the Cancel action does not retain completed chunks');
+});
+
+test('cancelling a stuck frame invalidates the video checkpoint before the worker is killed', ffmpeg, async (t) => {
+  const fixture = resumableVideo(t, { hang: true });
+  const exports = createExports();
+  t.after(() => exports.stopAll());
+  const job = fixture.start(exports);
+  await fixture.runningWithChunks(exports, job);
+  await new Promise((resolve) => setTimeout(resolve, 500)); // the next chunk waits in the clip's async frame
+  assert.ok(fixture.saved().length > 0);
+  const manifest = join(fixture.cache, 'resume.json');
+  assert.ok(existsSync(manifest));
+  exports.cancel(job.id);
+  for (let i = 0; i < 45 && existsSync(manifest); i++) await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(existsSync(manifest), false, 'the renderer invalidates the checkpoint without waiting for the browser');
+  const done = await ended(exports, job);
+  assert.equal(done.status, 'cancelled');
+  assert.equal(existsSync(fixture.file), false);
+  assert.equal(existsSync(manifest), false);
+});
+
 /** The first frame's pixels, as RGB rows. */
 function firstFrame(file) {
   const [w, h] = probe(file, 'stream=width,height').split(',').map(Number);
