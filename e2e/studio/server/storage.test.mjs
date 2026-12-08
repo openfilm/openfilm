@@ -149,7 +149,11 @@ test('the copies of footage no one used for a month are swept in every listed pr
   assert.equal(await sweepProjectCopies({ force: true }), 0);
 });
 
-test('what OpenFilm keeps for itself, in parts that add up to it; its cache of examples and pictures is cleared, the rest left', async () => {
+test('what OpenFilm keeps for itself, in parts that add up to it; its cache of examples and pictures is cleared, the rest left', {
+  /* Windows gives a file's blocks rounded down, and 0.5.4 takes a small file kept in the disk's own index (700 bytes)
+     for one with a hole in it, counting 512: fixed after it, in storage.mjs taken */
+  todo: process.platform === 'win32' && 'a small file counts as 512 bytes on Windows in 0.5.4',
+}, async () => {
   const home = process.env.OPENFILM_HOME;
   put(home, 'recycle/0f0f0f0f-0000-4000-8000-000000000000/item.json', 10);
   put(home, 'library/models/m.bin', 5000);
