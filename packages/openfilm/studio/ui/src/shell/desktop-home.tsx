@@ -20,24 +20,15 @@ import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { useSettings } from '@/components/settings/use-settings';
 import { Toast, useToast } from '@/components/Toast';
+import { useWindowSize } from '@/lib/window-size';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { DesktopHeader, type DesktopFrame } from './top-bar';
-
-/** The window's size, followed as it is resized (the docked sidebar's width depends on it, the home's chat fills it). */
-function useWindowSize(): { width: number; height: number } {
-  const [size, setSize] = React.useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  React.useEffect(() => {
-    const resized = () => setSize({ width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener('resize', resized);
-    return () => window.removeEventListener('resize', resized);
-  }, []);
-  return size;
-}
 
 export function DesktopHome() {
   const toast = useToast();
   const projectSidebar = useHoverOpen();
   const dragged = useSidebarWidth();
+  /* the docked sidebar's width depends on it, the home's chat fills it */
   const { width, height } = useWindowSize();
   const [projectsOpen, setProjectsOpen] = React.useState(true);
   /* New chat: the chat alone in the pages' place (shell/top-bar), until a page is shown */
