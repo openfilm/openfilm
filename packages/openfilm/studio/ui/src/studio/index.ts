@@ -90,6 +90,8 @@ export interface Project {
   subscribe(listener: () => void): () => void;
   /** Bring files from this computer into the project, under `into` (`assets`); resolves with where each landed. */
   importFiles(files: readonly File[], options?: { into?: string; onProgress?: ImportProgress }): Promise<string[]>;
+  /** Read the project's current file listing from the server. */
+  listFiles(): ReturnType<typeof api.files>;
   /** Open the library on a file of the project, the file pointed out there. */
   showFile(path: string): void;
   /** A file of the project put in the trash. */
@@ -164,6 +166,7 @@ export function project(id: string): Project {
       return frame.onImport([...files], options.into ?? 'assets', options.onProgress ?? (() => {}));
     },
     showFile: (path) => { frameOf(id)?.showFile(path, true); },
+    listFiles: () => api.files(id),
     removeFile: async (path) => { await api.removeFile(id, path); },
     fileFrom: (from, path) => api.fromProject(id, from, path),
     takeSaved: (path) => api.takeSaved(id, path),

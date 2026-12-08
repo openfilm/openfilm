@@ -1815,5 +1815,23 @@
     "writing": "La IA está editando esta línea de tiempo",
     "writingBy": "{agent} está editando esta línea de tiempo",
     "writingFor": "Conversación {title} · desde hace {time}"
+  },
+  "glbShot": {
+    "title": "Revisar toma de modelo GLB",
+    "hint": "Compara posiciones de cámara antes de añadir un clip de seis segundos en el cabezal. Acepta una malla local estática con colores base opacos; no usa texturas ni animaciones.",
+    "selection": "Elige un archivo GLB local en Assets del proyecto principal (hasta 16 MiB).",
+    "reading": "Comprobando la malla y materiales del GLB…",
+    "preview": "Vista previa del modelo 3D local",
+    "facts": "{n} triángulos · {m} instancias de malla",
+    "insert": "Añadir toma de modelo 3D",
+    "checking": "Comprobando el proyecto guardado…",
+    "invalid": "El modelo binario no se pudo leer como un GLB válido compatible.",
+    "changed": "El montaje o el modelo guardado cambió. Abre una nueva revisión; el modelo no se insertó.",
+    "limit": "Esta vista previa acepta GLB de hasta 16 MiB y 60.000 triángulos con un árbol de escena acotado.",
+    "unsupported": "Usa un GLB autocontenido con triángulos estáticos y colores base opacos. No se admiten texturas, animaciones, extensiones ni recursos externos.",
+    "webgl": "La vista previa 3D necesita WebGL. No se añadió nada.",
+    "first": "Inicio",
+    "middle": "Medio",
+    "last": "Fin"
   }
 }

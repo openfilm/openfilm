@@ -348,6 +348,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onRevealed={mediaRevealed}
       shown={paneOpen}
       litPath={library?.litPath ?? null}
+      onGlbShot={filesTo ? undefined : library?.glbShot}
       onAdd={filesTo ? (file) => { void requestFiles(filesTo, file.path); } : library ? (file) => library.add(file, false) : undefined}
     />
   );

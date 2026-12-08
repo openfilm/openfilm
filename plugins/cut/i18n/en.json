@@ -1820,5 +1820,23 @@
     "writing": "The AI is editing this timeline",
     "writingBy": "{agent} is editing this timeline",
     "writingFor": "Conversation {title} · for {time}"
+  },
+  "glbShot": {
+    "title": "Review a GLB model shot",
+    "hint": "Compare camera positions before adding a six-second clip at the playhead. This takes a local, static mesh with opaque base colors; it does not use textures or model animation.",
+    "selection": "Choose one local GLB under Assets in the main project (up to 16 MiB).",
+    "reading": "Checking the GLB mesh and materials…",
+    "preview": "Local 3D model preview",
+    "facts": "{n} triangles · {m} mesh instances",
+    "insert": "Add 3D model shot",
+    "checking": "Checking the saved project…",
+    "invalid": "The binary model could not be read as a valid supported GLB.",
+    "changed": "The saved cut or model changed. Open a fresh review; the model was not inserted.",
+    "limit": "This preview accepts GLBs up to 16 MiB and 60,000 triangles with a bounded scene tree.",
+    "unsupported": "Use a self-contained GLB with static triangles and opaque base colors. Textures, animation, extensions and external assets are not supported here.",
+    "webgl": "The 3D preview needs WebGL. Nothing was added.",
+    "first": "Start",
+    "middle": "Middle",
+    "last": "End"
   }
 }

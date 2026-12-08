@@ -1491,6 +1491,7 @@ export const ko: Words = {
     arg_n: "개수",
   },
   media: {
+    glbTitle: 'GLB 모델 샷 검토',
     /* the media pane's switch for the project's other files (outside assets/), as a file manager's for hidden ones */
     projectFilesShow: '프로젝트 파일 보기: 소재 말고도 파일이 {n}개 더 있어요',
     projectFilesHide: '프로젝트 파일 숨기기',

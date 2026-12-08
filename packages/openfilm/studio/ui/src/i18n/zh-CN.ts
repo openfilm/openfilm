@@ -1500,6 +1500,7 @@ export const zhCN: Words = {
     arg_n: "数量",
   },
   media: {
+    glbTitle: '预览 GLB 模型镜头',
     /* the media pane's switch for the project's other files (outside assets/), as a file manager's for hidden ones */
     projectFilesShow: '显示项目文件：项目里还有 {n} 个素材以外的文件',
     projectFilesHide: '隐藏项目文件',

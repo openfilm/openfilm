@@ -107,6 +107,8 @@ import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
+import { GlbShotReview } from './GlbShotReview';
+import { GLB_SHOT_SECONDS, glbShotAsset, glbShotPage, glbShotProps, readLocalGlb, type ReviewedGlbShot } from '../lib/glb-shot';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
 import { RetimeFilmDialog } from './RetimeFilmDialog';
 import { ExportTray, type ExportTrayHandle } from './export/ExportTray';
@@ -5323,8 +5325,63 @@ export function ProjectView({ projectId, onProject }: {
   });
   const generationActions = useSteady(assetGeneration);
   const libraryActions = useSteady({ ...library.actions, ...(LIBRARY_GENERATION_ENABLED ? { generation: generationActions } : {}) });
+  type GlbSelection = { file: WorkspaceResource; opener: HTMLButtonElement; project: string; revision: string; doc: string; atMs: number };
+  const [glbReview, setGlbReview] = React.useState<GlbSelection | null>(null);
+  const glbReviewRef = React.useRef(glbReview);
+  glbReviewRef.current = glbReview;
+  const beginGlbShot = (file: WorkspaceResource, opener: HTMLButtonElement) => {
+    if (!film.rev || !film.film || film.broken || loaded?.outer || file.link || !glbShotAsset(file.path, file.size)) {
+      toast.show(t('plugin.cut.glbShot.selection')); return;
+    }
+    setGlbReview({
+      file, opener, project: projectId, revision: film.rev, doc: JSON.stringify(film.film),
+      atMs: Math.max(0, snapToFrame(timeRef.current)),
+    });
+  };
+  const currentGlbSource = async (session: GlbSelection, signal: AbortSignal) => {
+    const current = () => !signal.aborted && session === glbReviewRef.current && session.project === projectId
+      && JSON.stringify(filmRef.current) === session.doc;
+    if (!current()) return null;
+    const [saved, files] = await Promise.all([filmApi.film(projectId, signal), project(projectId).listFiles()]);
+    const source = files.files.find((file) => file.path === session.file.path);
+    const linked = Object.keys(files.links ?? {}).some(path => session.file.path === path || session.file.path.startsWith(path + '/'));
+    return current() && !saved.outer && saved.rev === session.revision && JSON.stringify(saved.value) === session.doc
+      && source?.kind === 'other' && source.size === session.file.size && !linked
+      ? { folder: saved.folder, mtime: source.mtime } : null;
+  };
+  const sameGlbSource = (before: { folder: string; mtime: number }, after: typeof before | null) =>
+    after?.folder === before.folder && after.mtime === before.mtime;
+  const readGlbForReview = async (session: GlbSelection, stopped: AbortSignal) => {
+    const signal = AbortSignal.any([stopped, AbortSignal.timeout(18000)]);
+    const root = await currentGlbSource(session, signal);
+    if (!root) throw Error('The GLB review changed');
+    const reviewed = await readLocalGlb(root.folder, session.file.path, session.file.size, signal);
+    if (!sameGlbSource(root, await currentGlbSource(session, signal))) throw Error('The GLB review changed');
+    return reviewed;
+  };
+  const applyGlbShot = async (session: GlbSelection, reviewed: ReviewedGlbShot, stopped: AbortSignal) => {
+    await film.settled();
+    const signal = AbortSignal.any([stopped, AbortSignal.timeout(20000)]);
+    const root = await currentGlbSource(session, signal);
+    if (!root) return 'plugin.cut.glbShot.changed';
+    const current = await readLocalGlb(root.folder, session.file.path, session.file.size, signal);
+    if (current.sha !== reviewed.sha || !sameGlbSource(root, await currentGlbSource(session, signal))) return 'plugin.cut.glbShot.changed';
+    const name = session.file.name.replace(/\.glb$/iu, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'model';
+    const path = 'scenes/' + name + '-orbit-' + crypto.randomUUID().slice(0, 8) + '.html';
+    await filmApi.writePage(projectId, path, glbShotPage(session.file.path, session.file.size, current.sha), null);
+    if (!sameGlbSource(root, await currentGlbSource(session, signal))) return 'plugin.cut.glbShot.changed';
+    const error = await edit([{
+      op: 'insert', clip: { src: path, time: [0, GLB_SHOT_SECONDS], attrs: { 'data-props': glbShotProps } },
+      at: session.atMs / 1000, track: { insert: 0 },
+    }], 'plugin.cut.glbShot.insert', true);
+    if (error) { toast.showError(error); return 'plugin.cut.glbShot.changed'; }
+    seek(session.atMs);
+    setGlbReview(value => value === session ? null : value);
+    return null;
+  };
   const shellLibrary = useSteady({
     add: (file: WorkspaceResource, saved: boolean) => { if (saved) void placeSaved(file, { atPlayhead: true }); else void addMedia(file, { atPlayhead: true }); },
+    glbShot: loaded?.outer ? undefined : beginGlbShot,
     pickedPath: pickedMedia?.path ?? null, pickedSaved, pickedFrom: pickedFrom?.project ?? null,
     pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean; from?: { project: string; sources: MediaSources } }) => {
       /* with the canvas over the viewer: in hand only, nothing paused or opened */
@@ -5935,6 +5992,12 @@ export function ProjectView({ projectId, onProject }: {
           strip={reselectSetup.block.kind === 'video' && reselectSetup.block.src ? strips.get(reselectSetup.block.src) : undefined}
           waveUrl={reselectSetup.block.src ? waveUrl(reselectSetup.block.src, reselectSetup.block.stream) : undefined}
           onApply={(inMs) => applyReselect(reselectSetup.block.clipId!, reselectSetup.ids, inMs)} onClose={() => setReselecting(null)} />
+      ) : null}
+      {glbReview ? (
+        <GlbShotReview opener={glbReview.opener} name={glbReview.file.name}
+          read={(signal) => readGlbForReview(glbReview, signal)}
+          apply={(reviewed, signal) => applyGlbShot(glbReview, reviewed, signal)}
+          close={() => setGlbReview(null)} />
       ) : null}
       </>, slots.overLibrary)}
     </BlockProject.Provider>

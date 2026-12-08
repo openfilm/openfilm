@@ -1501,6 +1501,7 @@ export const en = {
     arg_n: "count",
   },
   media: {
+    glbTitle: 'Review a GLB model shot',
     /* the media pane's switch for the project's other files (outside assets/), as a file manager's for hidden ones */
     projectFilesShow: 'Show project files: {n} more in the project, outside the media',
     projectFilesHide: 'Hide project files',

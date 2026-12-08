@@ -1496,6 +1496,7 @@ export const ja: Words = {
     arg_n: "数",
   },
   media: {
+    glbTitle: 'GLBモデルショットを確認',
     /* the media pane's switch for the project's other files (outside assets/), as a file manager's for hidden ones */
     projectFilesShow: 'プロジェクトファイルを表示：素材以外のファイルがあと {n} 件あります',
     projectFilesHide: 'プロジェクトファイルを隠す',

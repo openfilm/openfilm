@@ -1496,6 +1496,7 @@ export const es: Words = {
     arg_n: "cantidad",
   },
   media: {
+    glbTitle: 'Revisar toma de modelo GLB',
     /* the media pane's switch for the project's other files (outside assets/), as a file manager's for hidden ones */
     projectFilesShow: 'Mostrar archivos del proyecto: {n} más, fuera de los medios',
     projectFilesHide: 'Ocultar archivos del proyecto',

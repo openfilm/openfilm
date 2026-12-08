@@ -245,6 +245,8 @@ export interface MediaPoolProps {
    * picked; dragging it there is the usual way).
    */
   onAdd?: (file: WorkspaceResource) => void;
+  /** Review and place a single local `.glb` file as an editable 3D model shot. */
+  onGlbShot?: (file: WorkspaceResource, opener: HTMLButtonElement) => void;
   /** A tile's words of its own (the chat's Assets: "Library" on the film's files that came from it), else its kind. */
   badgeOf?: (file: WorkspaceResource) => string | undefined;
   /** The full library uses this same browser, with its own navigation and organization actions. */
@@ -329,6 +331,7 @@ export function MediaPool({
   shown = true,
   litPath,
   onAdd,
+  onGlbShot,
   browser,
   badgeOf,
 }: MediaPoolProps) {
@@ -1071,6 +1074,8 @@ export function MediaPool({
   const flat = Boolean(query.trim()) || view.filter !== 'all' || Boolean(browser?.flat);
 
   const selectedFiles = chosen.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; });
+  const glbFile = !inSaved && !readOnly && chosen.length === 1 && selectedFiles[0]?.path.startsWith('assets/')
+    && /\.glb$/i.test(selectedFiles[0].path) && !selectedFiles[0].link ? selectedFiles[0] : null;
   const selectionKey = selectedFiles.map(file => file.path).join('\n');
   React.useEffect(() => { browser?.onSelection?.(selectedFiles); }, [selectionKey, browser?.onSelection]);
   const layout = browser?.display ? browser.display.value === 'list' ? 'list' : 'grid' : view.layout;
@@ -1300,6 +1305,13 @@ export function MediaPool({
           id: key, label: t(`media.sort_${key}`), checked: view.sort === key, onSelect: () => setView((v) => ({ ...v, sort: key })),
         })))}><ArrowUpDown size={14} /></BarButton>
         {!browser?.flat && !readOnly ? <BarButton label={t('assets.newFolder')} onClick={() => { setQuery(''); setView((v) => ({ ...v, filter: 'all' })); setCreating(true); }}><FolderPlus size={14} /></BarButton> : null}
+        {onGlbShot && glbFile ? <Tooltip label={t('media.glbTitle')} side="bottom">
+          <button type="button" data-media-glb-shot="" aria-label={t('media.glbTitle')}
+            onClick={event => onGlbShot(glbFile, event.currentTarget)}
+            className="flex h-7 shrink-0 items-center rounded-md bg-[var(--bg-field)] px-2 text-[11px] hover:bg-[var(--bg-hover)] focus-visible:outline">
+            3D
+          </button>
+        </Tooltip> : null}
         {othersCount ? <span data-project-files={othersOn ? 'on' : 'off'} className="contents"><BarButton label={othersLabel} on={othersOn} onClick={() => toggleOthers()}>{othersMark(14)}</BarButton></span> : null}
         {/* any kind of file: what Studio cannot play is still the project's material */}
         <input ref={inputRef} type="file" multiple className="hidden"

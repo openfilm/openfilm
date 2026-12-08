@@ -163,6 +163,8 @@ export interface Wiring {
   library?: {
     /** "+" or Enter on a file of the media pane: put in the film at the playhead (`saved`: one of Saved, brought into the project first). */
     add: (file: WorkspaceResource, saved: boolean) => void;
+    /** Review and place a local `.glb` file as an editable 3D model shot at the playhead. */
+    glbShot?: (file: WorkspaceResource, opener: HTMLButtonElement) => void;
     /** The file of the media pane in hand, shown in the workbench's viewer and inspector (null: none), and whether it is one of Saved. */
     pickedPath: string | null;
     pickedSaved: boolean;
