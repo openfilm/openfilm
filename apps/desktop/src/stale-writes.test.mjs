@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { staleWrites, toolPath } from './stale-writes.mjs';
 
 test('a whole write goes over a file only as the agent last read or wrote it; a new file freely', async () => {
@@ -49,7 +49,8 @@ test('a refused write gives a file only as a read would: past 50 KB, or not text
 });
 
 test('a path as a tool names it', () => {
-  assert.equal(toolPath('@a/b.html', '/p'), '/p/a/b.html');
+  /* as this system writes it: on Windows /p is on the drive of the folder the app runs in (D:\p) */
+  assert.equal(toolPath('@a/b.html', '/p'), resolve('/p', 'a', 'b.html'));
   assert.equal(toolPath('~/x', '/p'), join(homedir(), 'x'));
-  assert.equal(toolPath('/abs/../q', '/p'), '/q');
+  assert.equal(toolPath('/abs/../q', '/p'), resolve('/q'));
 });

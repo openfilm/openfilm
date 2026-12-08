@@ -2,7 +2,7 @@
 // stdio, behind the same door as a remote one. Against an app of our own making: a "program" that prints its version
 // and an MCP server that runs on Node, each a file in a folder of the test's.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -34,22 +34,36 @@ rl.on('line', (line) => {
 });
 `;
 
-/** A folder with the fake app (a script printing its version), its server, and a setup step. */
+/* the fake app's program, which prints its version when asked. On Windows a program, as an app's is: Node starts no
+   .cmd without a shell. There it is Node itself under the app's name, and says the folder it is in (Fake 5.2.1). */
+const PROGRAM = windows ? 'fake.exe' : 'fake';
+/** @param {string} folder @param {string} version @returns {string} */
+function putProgram(folder, version) {
+  const file = join(folder, PROGRAM);
+  if (!windows) {
+    writeFileSync(file, `#!/bin/sh\necho "Fake ${version} (build 1)"\n`);
+    chmodSync(file, 0o755);
+  } else if (!existsSync(file)) {
+    try { linkSync(process.execPath, file); } catch { copyFileSync(process.execPath, file); }
+  }
+  return file;
+}
+
+/** A folder with the fake app (a program printing its version), its server, and a setup step. */
 function fakeApp({ version = '5.2.1', setupFails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'of-local-'));
   const apps = join(dir, 'Apps', `Fake ${version}`);
   mkdirSync(apps, { recursive: true });
-  const app = join(apps, windows ? 'fake.cmd' : 'fake');
-  writeFileSync(app, windows ? `@echo Fake ${version}\r\n` : `#!/bin/sh\necho "Fake ${version} (build 1)"\n`);
-  chmodSync(app, 0o755);
+  const app = putProgram(apps, version);
+  writeFileSync(join(dir, 'version.cjs'), 'console.log(require("node:path").basename(require("node:path").dirname(process.execPath)));\n');
   writeFileSync(join(dir, 'server.cjs'), SERVER);
   writeFileSync(join(dir, 'setup.cjs'), setupFails
     ? `console.log('working'); console.log('OPENFILM-SETUP failed: the add-on could not be fetched'); process.exit(1);`
     : `require('node:fs').writeFileSync(${JSON.stringify(join(dir, 'set-up.txt'))}, process.argv[2]); console.log('OPENFILM-SETUP done');`);
   /** @type {import('openfilm/connectors').Local} */
   const local = {
-    app: 'Fake', find: { [process.platform]: [join(dir, 'Apps', 'Fake *', windows ? 'fake.cmd' : 'fake')] },
-    version: { args: ['--version'], min: '5.1' }, download: 'https://fake.example/download',
+    app: 'Fake', find: { [process.platform]: [join(dir, 'Apps', 'Fake *', PROGRAM)] },
+    version: { args: windows ? [join(dir, 'version.cjs')] : ['--version'], min: '5.1' }, download: 'https://fake.example/download',
     setup: [[process.execPath, join(dir, 'setup.cjs'), '${APP}']],
     consent: { en: 'The agent can work in Fake.' }, allow: ['run_script'],
     server: { command: process.execPath, args: [join(dir, 'server.cjs'), 'hello'], env: { APP_AT: '${APP}' } }, folder: dir,
@@ -66,11 +80,10 @@ test('an app is found by its places, the highest version that serves, and its pr
   /* a second, older one beside it: the newer wins */
   const old = join(dir, 'Apps', 'Fake 4.9');
   mkdirSync(old);
-  writeFileSync(join(old, windows ? 'fake.cmd' : 'fake'), windows ? '@echo Fake 4.9\r\n' : '#!/bin/sh\necho "Fake 4.9"\n');
-  chmodSync(join(old, windows ? 'fake.cmd' : 'fake'), 0o755);
+  putProgram(old, '4.9');
   const env = { PATH: process.env.PATH ?? '', HOME: dir };
-  assert.deepEqual(placesOf(join(dir, 'Apps', 'Fake *', windows ? 'fake.cmd' : 'fake'), { env, home: dir, platform: process.platform }), [app, join(old, windows ? 'fake.cmd' : 'fake')]);
-  assert.deepEqual(placesOf('~/Apps/Fake 4.9/' + (windows ? 'fake.cmd' : 'fake'), { env, home: dir, platform: process.platform }), [join(old, windows ? 'fake.cmd' : 'fake')]);
+  assert.deepEqual(placesOf(join(dir, 'Apps', 'Fake *', PROGRAM), { env, home: dir, platform: process.platform }), [app, join(old, PROGRAM)]);
+  assert.deepEqual(placesOf(`~/Apps/Fake 4.9/${PROGRAM}`, { env, home: dir, platform: process.platform }), [join(old, PROGRAM)]);
   assert.deepEqual(placesOf('${NOWHERE}/fake', { env, home: dir, platform: process.platform }), [], 'a variable not set names nothing');
   const found = await findApp(local, { env, home: dir });
   assert.equal(found.ok, true);
@@ -264,11 +277,11 @@ test('a local connector\'s app moved after connecting is found again when its pr
   /* updated: the app is now in another versioned folder; the program stopped when idle */
   const { renameSync } = await import('node:fs');
   renameSync(join(dir, 'Apps', 'Fake 5.2.1'), join(dir, 'Apps', 'Fake 5.3.0'));
-  writeFileSync(join(dir, 'Apps', 'Fake 5.3.0', windows ? 'fake.cmd' : 'fake'), windows ? '@echo Fake 5.3.0\r\n' : '#!/bin/sh\necho "Fake 5.3.0"\n');
+  putProgram(join(dir, 'Apps', 'Fake 5.3.0'), '5.3.0');
   for (let i = 0; i < 50 && (await connectors.states())[0].running; i += 1) await new Promise((r) => setTimeout(r, 20));
   const [door] = await connectors.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }]);
   const out = [];
   assert.equal(await runConnectorCommand(['fake', 'look'], 'openfilm', { env: { OPENFILM_CONNECTORS: JSON.stringify([door]) }, cwd: dir, out: (l) => out.push(l), say: (l) => out.push(l) }), 0);
-  assert.equal(JSON.parse(out.join('')).app, join(dir, 'Apps', 'Fake 5.3.0', windows ? 'fake.cmd' : 'fake'));
+  assert.equal(JSON.parse(out.join('')).app, join(dir, 'Apps', 'Fake 5.3.0', PROGRAM));
   assert.equal((await connectors.states())[0].version, '5.3.0');
 });
