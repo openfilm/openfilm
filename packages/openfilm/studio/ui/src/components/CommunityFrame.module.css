@@ -21,7 +21,7 @@
 .tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tools { flex: 0 1 auto; }
 /* every search of the Community one width, as wide as what it finds under it (CommunitySearchMenu), the same typed or
-   not (River, 2026-12-08: "和出现的弹窗等宽，然后在其中输入不改变宽度…所有社区搜索保持同一标准") */
+   not (River, 2026-12-08: "as wide as the popup that appears, and typing in it does not change the width… every Community search keeps one standard") */
 .frame, .tools { --community-search-width: 320px; }
 .tools :global(.side-page-search) { flex: none; width: var(--community-search-width); max-width: 100%; height: 36px; margin: 0; padding: 0 12px; gap: 8px; border-radius: 8px; }
 .tools :global(.side-page-search) input { font-size: 13.5px; }

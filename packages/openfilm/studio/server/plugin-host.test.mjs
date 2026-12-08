@@ -128,21 +128,27 @@ test('the kernel\'s questions, Studio\'s helpers and the writes a plugin makes, 
 });
 
 test('a write asked from a part of a project (a timeline\'s tab) anywhere in the project it is part of is told: a timeline copied there is the person\'s', { skip }, async (t) => {
-  const { host, plugin, project, asked } = await setUp(t);
-  writeFileSync(join(project.path, 'film.html'), '<main></main>');
-  const part = join(project.path, 'timelines', 'a');
+  const { root, host, plugin, project, asked } = await setUp(t);
+  /* the plugins installed say what a project is and which of its folders are parts of it: here one of the test's own */
+  const before = process.env.OPENFILM_PLUGINS;
+  process.env.OPENFILM_PLUGINS = join(root, 'plugins');
+  t.after(() => { if (before === undefined) delete process.env.OPENFILM_PLUGINS; else process.env.OPENFILM_PLUGINS = before; });
+  writeFileSync(join(project.path, 'page.html'), '<main></main>');
+  const part = join(project.path, 'pieces', 'a');
   mkdirSync(part, { recursive: true });
-  writeFileSync(join(part, 'film.html'), '<main></main>');
+  writeFileSync(join(part, 'page.html'), '<main></main>');
   const tabs = plugin('tabs', `import { writeAtomic } from 'openfilm/plugin-server';
   import { mkdir } from 'node:fs/promises';
   import { join } from 'node:path';
   export default (studio) => ({
-    'POST /copy': async ({ req }) => { const at = join(studio.projectOf(req), '..', 'b'); await mkdir(at, { recursive: true }); await writeAtomic(join(at, 'film.html'), 'copy'); return { ok: true }; },
+    'POST /copy': async ({ req }) => { const at = join(studio.projectOf(req), '..', 'b'); await mkdir(at, { recursive: true }); await writeAtomic(join(at, 'page.html'), 'copy'); return { ok: true }; },
     'POST /away': async ({ req }) => { const at = join(studio.projectOf(req), '..', '..', '..', 'elsewhere.txt'); await writeAtomic(at, 'x'); return { ok: true }; },
   });`);
+  writeFileSync(join(tabs.folder, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'tabs',
+    extensions: { 'dev.openfilm': { opens: ['page.html'], parts: ['pieces/*'] } } }));
   const asPart = { id: 'p1-a', path: part };
   assert.equal((await host.fetch(tabs, asPart, 'r/copy', { method: 'POST' })).status, 200);
-  const copy = encodeURIComponent(join(project.path, 'timelines', 'b', 'film.html'));
+  const copy = encodeURIComponent(join(project.path, 'pieces', 'b', 'page.html'));
   assert.ok(asked.some((a) => a.path.startsWith(`/api/plugin-studio/wrote?path=${copy}&project=`)));
   /* outside the project: nothing told */
   assert.equal((await host.fetch(tabs, asPart, 'r/away', { method: 'POST' })).status, 200);

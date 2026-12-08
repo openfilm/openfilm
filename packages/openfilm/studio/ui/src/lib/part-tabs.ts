@@ -8,7 +8,7 @@
  *     2026-12-04: the person may browse other timelines while it changes one). It is the project's own (the first tab)
  *     until the person sets another (holdPart, a tab's "Edit this one"), and only that moves it: not a tab clicked, not
  *     a part referenced with @ (only referenced), not a part its turn writes or makes, not one the person makes, and not
- *     while its turn runs (River, 2026-12-08: "唯一修改agent所选时间线的方式就是改这条"). A message is for it. The tabs
+ *     while its turn runs (River, 2026-12-08: "the only way to change the timeline the agent picked is Change this one"). A message is for it. The tabs
  *     always say where the chat's conversation is (setPartAim, told by the chat with that agent), not the composer
  *     (River, 2026-12-04: mark the timeline the agent is on in its tab, not in the chat, plain at a glance): `aim`
  *     'held'. Kept on this computer, by project.
@@ -337,7 +337,7 @@ const sameParts = (a: readonly string[] | undefined, b: readonly string[]) => Bo
 /** A conversation holds these parts from now on (those it held before kept, unless the same). */
 function hold(owner: string, conversation: string, given: readonly string[]): boolean {
   if (!given.length) return false;
-  /* one: a conversation's mark is on one timeline at a time (River, 2026-12-08: "对于一个会话图标只会出现在一个时间线上"),
+  /* one: a conversation's mark is on one timeline at a time (River, 2026-12-08: "for one conversation the icon appears on only one timeline"),
      the last of those given (written last) */
   const parts = given.slice(-1);
   const mine = heldOf(owner);
@@ -465,9 +465,9 @@ export function setRunningTurns(owner: string, turns: readonly PartTurn[]): void
     if (now.has(turn)) continue;
     const start = starts.get(turn);
     starts.delete(turn);
-    /* only the chat's conversation's: another's never moves what is shown (River, 2026-12-08: "其他会话的不要影响到当前会话的") */
+    /* only the chat's conversation's: another's never moves what is shown (River, 2026-12-08: "other conversations must not affect the current one") */
     /* only the chat's conversation's, and only a part it wrote: another's, or a part the person made while it ran,
-       never moves what is shown (River, 2026-12-08: "其他会话的不要影响到当前会话的", "会话之间的显示状态独立") */
+       never moves what is shown (River, 2026-12-08: "other conversations must not affect the current one", "what each conversation shows is independent") */
     if (start && start.shown && aim?.owner === owner && aim.by.conversation === it.conversation) {
       follow = { start, until: Date.now() + FOLLOW_MS, turn, files: new Set(written.get(owner)?.get(turn) ?? []) };
       tryFollow();

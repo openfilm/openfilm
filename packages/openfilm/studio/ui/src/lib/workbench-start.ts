@@ -1,8 +1,8 @@
 /**
  * Which workbench a project shows, remembered on this computer. Beside the app's chat, each conversation has its own
  * (the workbenches open in its tabs and the one in front, as it was left there: components/DesktopWorkbenchTabs and
- * shell/workbenches). A new conversation starts on the new tab (River, 2026-12-08: "新建会话之后默认打开的是新标签页，
- * 而不是剪辑"), unless its project was just made to start on one (a project started on the canvas: its first
+ * shell/workbenches). A new conversation starts on the new tab (River, 2026-12-08: "after a new conversation the new tab opens by
+ * default, not Cut"), unless its project was just made to start on one (a project started on the canvas: its first
  * conversation, once). One kept from before this (its tabs, but no workbench of its own) starts on the project's own
  * or, without the chat, the last chosen in its window. None remembered: the workbench its manifest says a project
  * opens on (lib/work-modes startOf).
@@ -115,7 +115,7 @@ const ofKey = (page: string) => `openfilm.page-of:${page}`;
  * The project of the window's tab and its chat for the page of `projectId`: one of a project's timelines is still that
  * project's, before the page is read too (`outer`: the project read says it is in, null none; undefined: not read
  * yet). Until it was read, a timeline's page took itself for a project of its own: no conversation, its own workbench
- * tabs, the project's after (River, 2026-12-08: "我切换时间线怎么顶部标签页也乱变呢？时间线都是属于剪辑这个插件啊").
+ * tabs, the project's after (River, 2026-12-08: "why do the top tabs change when I switch timelines? timelines all belong to the Cut plugin").
  * Known from the parts listed here (its project's Cut lists them), else from the last time it was read.
  */
 export function useWindowProject(projectId: string, outer: string | null | undefined): string {

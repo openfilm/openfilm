@@ -74,7 +74,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   const own = ownWindow();
   /* the app's chat has not said its conversation yet (a project just opened): nothing is drawn until it has, so a new
      project does not draw the editor it opens on and then its first conversation's new tab over it (River,
-     2026-12-08: "点击新建为什么屏幕闪了一下"); a moment at most */
+     2026-12-08: "why does the screen flash when I click New"); a moment at most */
   const chatPending = useChatPending(windowProjectId, conversation, Boolean(own));
   /* each conversation on its own page (timeline): going to another shows the one it was left on */
   useConversationPage(projectId, windowProjectId, conversation, front, Boolean(own));
@@ -406,7 +406,7 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
  * The elements laid out among the page's panels (the one put in the page with it, the edit's, and a plugin's with
  * blocks of its own: lib/blocks), where the panes are: one for each conversation of the app's chat, made as it is
  * shown (told it by `conversation`), so what each holds (the playhead, the selection, the steps to undo) is that
- * conversation's and not another's (River, 2026-12-08: "所有会话的剪辑插件状态…他们是独立的"); none under the new tab
+ * conversation's and not another's (River, 2026-12-08: "the Cut plugin's state in every conversation… they are independent"); none under the new tab
  * of a conversation that has shown none yet. Put in the page as soon as a plugin laid out there is on and
  * Studio has said where its module is, and taken out when none is on. Until it is drawn (Studio not yet saying where
  * its module is, the module loading: seconds on a slow computer as the app opens), its name says so in the panes'

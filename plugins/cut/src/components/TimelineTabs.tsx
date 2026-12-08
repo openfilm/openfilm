@@ -19,7 +19,7 @@
  *   · every tab keeps one place for a mark, so none changes its width as the person switches (its name as wide as in
  *     bold too); hovered, a card with every agent there (River, 2026-12-04: tabs changing width as one
  *     switches feel bad: keep each one's place, so switching changes no width);
- *   · only the chat's conversation's own shows (River, 2026-12-08: "其他会话的不要影响到当前会话的"): where its turn
+ *   · only the chat's conversation's own shows (River, 2026-12-08: "other conversations must not affect the current one"): where its turn
  *     writes, its name glinting; what its turn wrote that was not shown since, a dot; hovered, when, and its Undo;
  *   · the one the chat's conversation works on shows its agent's mark, all the time, wherever the person looks
  *     (River, 2026-12-04: mark the timeline the agent is on in its tab, not in the chat,
@@ -522,8 +522,8 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
             {dropAt === index ? <span aria-hidden className="absolute -left-[1px] top-1.5 bottom-1.5 w-[2px] bg-[var(--accent)]" /> : null}
             {/* one place for the mark, kept on every tab whether it has one or not, so no tab changes its width as the
                person switches (River, 2026-12-04: keep each tab's place, so switching changes no width). What is
-               there is the chat's conversation's alone (River, 2026-12-08: "其他会话的不要影响到当前会话的…图标都是
-               当前会话才拥有的东西"): its agent's mark where it works (its name glinting while its turn writes there),
+               there is the chat's conversation's alone (River, 2026-12-08: "other conversations must not affect the current
+               one… the icons are things only the current conversation has"): its agent's mark where it works (its name glinting while its turn writes there),
                a dot for what its turn changed there, not seen since; hovered, what that means, and its Undo */}
             {chat ? (() => {
               const own = aimBy ? part?.writers?.find((turn) => turn.conversation === aimBy.conversation) : undefined;

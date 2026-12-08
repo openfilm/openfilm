@@ -2,7 +2,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { locate } from '../lib/shared.mjs';
@@ -91,7 +91,8 @@ test('the main timeline first, named as the person named it; a new one blank on 
 
 test("a new timeline's files are told to Studio as written, so its journal never takes them for an agent's turn running meanwhile", async () => {
   const told = [];
-  tellWrites({ wants: () => true, wrote: (path, _bytes, o) => { told.push([path.slice(root.length + 1), o.follows, o.session ?? null]); } });
+  /* by the project's path, in /s on every system */
+  tellWrites({ wants: () => true, wrote: (path, _bytes, o) => { told.push([path.slice(root.length + 1).split(sep).join('/'), o.follows, o.session ?? null]); } });
   try {
     const folder = await createTimeline(root, { name: 'Copy', from: '' });
     assert.deepEqual(told.filter(([path]) => path.startsWith(folder)).sort(), [

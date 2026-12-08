@@ -700,7 +700,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /* the tabs say where this conversation is, all the time (lib/part-tabs setPartAim; River, 2026-12-04: mark the
      timeline the agent is on in its tab, not in the chat): the parts it holds, whatever the person looks at
      (they may browse other timelines while it changes one) and whatever the message references (River, 2026-12-08:
-     "在对话中引用（这个不切换，单纯引用而已）") */
+     "referenced in the conversation (this one does not switch, it is only referenced)") */
   const aimWho = agentWho(agent);
   const aimMark = aimWho.mark ? JSON.stringify(aimWho.mark) : '';
   /* what its last turn that changed a part changed: held by a conversation with none on record (its turns ran before
