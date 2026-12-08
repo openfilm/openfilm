@@ -124,10 +124,14 @@ export function actionNamed(table, words) {
 /** Why a command's words are not an input: said, a status 2. */
 export class InputError extends Error {}
 
+/** The words a switch is turned on or off with (`--full false`); any other after it is not its value. */
+const YES = /^(true|yes|on|1)$/i, NO = /^(false|no|off|0)$/i;
+
 /**
  * A command's words as the action's input: its `args` in order (an array takes the rest), `--field value` (`--field`
- * alone: true), `--json '{…}'` the input whole. A field that is an object or an array is given as JSON, a `.json`
- * file's name, or `-` to read it from standard input. Checked by the action's schema.
+ * alone: true; a switch before a word that is no yes or no too), `--json '{…}'` the input whole. A field that is an
+ * object or an array is given as JSON, a `.json` file's name, or `-` to read it from standard input. Checked by the
+ * action's schema.
  * @param {Action} action @param {readonly string[]} words @param {{ cwd?: string, stdin?: () => string }} [o]
  * @returns {Record<string, unknown>}
  */
@@ -150,7 +154,7 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
       }
       return n;
     }
-    if (type === 'boolean') return text === 'true' || text === '1' || text === 'yes';
+    if (type === 'boolean') return YES.test(text);
     if (type === 'object' || (type === 'array' && /^\s*\[|^-$|\.json$/i.test(text))) {
       const json = text === '-' ? stdin() : /\.json$/i.test(text) && !/^\s*[[{]/.test(text) ? readFileSync(resolve(cwd, text), 'utf8') : text;
       try { return JSON.parse(json); } catch (e) { throw new InputError(`${field} is not JSON: ${/** @type {Error} */ (e).message}`); }
@@ -172,8 +176,11 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
     const field = Object.keys(props).find((f) => f === key || f === key.replace(/-([a-z])/g, (_, c) => c.toUpperCase()))
       ?? (action.input.additionalProperties !== false && /^[a-z][\w-]*$/i.test(key) ? key : undefined);
     if (!field) throw new InputError(`it has no --${key}`);
-    /* a switch: a boolean field, or one its schema leaves open said with no value (`--fresh`, `--force`) */
-    if ((typeOf(field) === 'boolean' || !(field in props)) && inline === undefined && (words[i + 1] === undefined || words[i + 1].startsWith('--'))) { input[field] = true; continue; }
+    /* a switch: a boolean field (`--4k 3-6`: the word after it is the command's), or one its schema leaves open said
+       with no value (`--fresh`, `--force`) */
+    const next = words[i + 1];
+    const alone = next === undefined || next.startsWith('--');
+    if (inline === undefined && (typeOf(field) === 'boolean' ? alone || !(YES.test(next) || NO.test(next)) : alone && !(field in props))) { input[field] = true; continue; }
     const text = inline ?? words[++i];
     if (text === undefined) throw new InputError(`--${key} needs a value`);
     /* a field its schema leaves open, given twice or more: each, in a list (the media's get takes `--image` so) */
