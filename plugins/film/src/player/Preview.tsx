@@ -57,6 +57,13 @@ export type PreviewHandle = {
    */
   /** Ask the film's stage (an op of plugins/film/server/stage.js); null when nothing is there or it does not answer. */
   stage?<T = unknown>(op: string, args?: object): Promise<T | null>;
+  /**
+   * Process clip `id`'s video effects again (the inspector's Retry) in every load of the film that is up: the one shown,
+   * and one loading behind the picture, which replaces it at its first picture. Asked of the one shown alone, a load
+   * behind it that had failed on its own (it ran while the cause was still there) came up with the failure moments
+   * after the Retry, and the Retry was lost. Resolves once the one shown has answered.
+   */
+  visionRetry?(id: string): Promise<void>;
   /** Hear the stage's events; returns the way to stop. */
   onStage?(listener: (e: StageEvent) => void): () => void;
   /** The frame showing the film now: its box is the picture's. */
@@ -263,6 +270,16 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     return next;
   });
   const reload = () => { if (onRevisionNeeded) onRevisionNeeded(); else load(); };
+  /** Ask load `key`'s stage (an op of plugins/film/server/stage.js): null when it is not there or does not answer. */
+  const askStage = (key: number | undefined, op: string, args: object): Promise<unknown> => {
+    if (key == null) return Promise.resolve(null);
+    const id = ++seq.current;
+    return new Promise((resolve) => {
+      asks.current.set(id, resolve);
+      post(key, { type: 'stage', op, ...args, seq: id });
+      setTimeout(() => { if (asks.current.delete(id)) resolve(null); }, 1500);
+    });
+  };
 
   useImperativeHandle(ref, () => ({
     seek(t) { requestSeek(t); },
@@ -327,14 +344,12 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       });
     },
     stage<T>(op: string, args: object = {}): Promise<T | null> {
+      return askStage(shownRef.current?.key, op, args) as Promise<T | null>;
+    },
+    visionRetry(id) {
       const key = shownRef.current?.key;
-      if (key == null) return Promise.resolve(null);
-      const id = ++seq.current;
-      return new Promise<T | null>((resolve) => {
-        asks.current.set(id, resolve as (result: unknown) => void);
-        post(key, { type: 'stage', op, ...args, seq: id });
-        setTimeout(() => { if (asks.current.delete(id)) resolve(null); }, 1500);
-      });
+      for (const behind of up.current) if (behind !== key) void askStage(behind, 'visionRetry', { id });
+      return askStage(key, 'visionRetry', { id }).then(() => {});
     },
     onStage(listener) {
       listeners.current.add(listener);

@@ -23,7 +23,7 @@
  * changes there. Each timeline says which it holds (`nests`), so none is put in one it holds, at any depth.
  */
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
@@ -180,13 +180,17 @@ async function knownFolder(root, folder) {
   return f;
 }
 
-/** Studio's state of the film in `from` given to the one in `to` (folders of the project, '' its own). @param {string} root @param {string} from @param {string} to */
+/**
+ * Studio's state of the film in `from` given to the one in `to` (folders of the project, '' its own). Written through
+ * the kernel (writeAtomic), as every write here: Studio's journal knows it as the person's, not an agent's turn running
+ * meanwhile. @param {string} root @param {string} from @param {string} to
+ */
 async function copyOwnState(root, from, to) {
   for (const file of OWN_STATE) {
     const source = join(root, from, file);
     if (!existsSync(source)) continue;
     await mkdir(join(root, to, '.openfilm'), { recursive: true });
-    await copyFile(source, join(root, to, file));
+    await writeAtomic(join(root, to, file), await readFile(source));
   }
 }
 
@@ -213,7 +217,10 @@ export async function createTimeline(root, { name, from = null }) {
     text = movedFilmText(await readFile(join(root, source, FILM_FILE), 'utf8'), source, folder);
   }
   await mkdir(join(root, folder), { recursive: true });
-  await writeFile(join(root, folder, FILM_FILE), text, { flag: 'wx' });
+  /* through the kernel, so Studio's journal knows it as the person's: a plain write while an agent's turn ran was taken
+     for that turn's, and the new timeline's tab showed it writing there (River, 2026-12-08) */
+  if (existsSync(join(root, folder, FILM_FILE))) throw new TimelineError('that timeline is there already', 409);
+  await writeAtomic(join(root, folder, FILM_FILE), text);
   if (source !== null) await copyOwnState(root, source, folder);
   const index = await readIndex(root);
   index.names[folder] = named;

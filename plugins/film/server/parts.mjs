@@ -4,9 +4,10 @@
  * one is made, read when one is taken apart.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
+import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { COVERS, PARTS, TIMELINES, srcInto } from './compound.mjs';
 import { trimEnds } from '../lib/text-scan.mjs';
@@ -44,7 +45,9 @@ export async function writePartFilm(root, name, film) {
   const before = own ? `${headFrom(own, folder)}<body>\n</body>\n</html>\n` : '';
   const text = filmHtml(film, before && readFilmFile(before).doc ? before : '');
   await mkdir(join(root, folder), { recursive: true });
-  await writeFile(join(root, folder, FILM_FILE), text, { flag: 'wx' });
+  /* through the kernel, so Studio's journal knows whose it is (the person's, or the agent's conversation that asked) */
+  if (existsSync(join(root, folder, FILM_FILE))) throw new Error(`${folder} is there already`);
+  await writeAtomic(join(root, folder, FILM_FILE), text);
   return folder;
 }
 

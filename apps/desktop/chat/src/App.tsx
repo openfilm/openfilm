@@ -461,7 +461,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const [dropping, setDropping] = React.useState(false);
   /** files of the project pointed at with @ (their pills turn back into their paths when sent) */
   const [fileRefs, setFileRefs] = React.useState<PromptReference[]>([]);
-  /* the project's parts as Studio's tabs (a film's timelines), two or more: which one a message changes, named with @ */
+  /* the project's parts as Studio's tabs (a film's timelines), two or more: where a message is for; one referenced with @ */
   const parts = usePartTabsOfChat(project.id);
   const partsNow = React.useRef(parts);
   partsNow.current = parts;
@@ -625,7 +625,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           select: () => takeStudioRefs(picked),
         }],
       },
-      /* the project's parts (a film's timelines): another one than the one in front named in the message, or all */
+      /* the project's parts (a film's timelines): referenced in the message (only referenced), or all */
       ...(parts ? [{
         id: 'parts',
         groupLabel: parts.words.group,
@@ -699,13 +699,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   }, []);
   /* the tabs say where this conversation is, all the time (lib/part-tabs setPartAim; River, 2026-12-04: mark the
      timeline the agent is on in its tab, not in the chat): the parts it holds, whatever the person looks at
-     (they may browse other timelines while it changes one), or those the message being written names: a part's film,
-     or a thing in one (a clip of it, picked in Studio) */
-  const named = !parts ? '' : parts.tabs.filter((tab) => followUpRefs.some((pill) => {
-    if (pill.id === fileReferenceId(tab.file)) return true;
-    const ref = studioRefs.get(pill.id);
-    return Boolean(ref) && (linkOfRef(ref!) ?? '').replace(/[#?].*$/, '') === tab.file;
-  })).map((tab) => tab.id).join('\n');
+     (they may browse other timelines while it changes one) and whatever the message references (River, 2026-12-08:
+     "在对话中引用（这个不切换，单纯引用而已）") */
   const aimWho = agentWho(agent);
   const aimMark = aimWho.mark ? JSON.stringify(aimWho.mark) : '';
   /* what its last turn that changed a part changed: held by a conversation with none on record (its turns ran before
@@ -713,11 +708,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const lastChanged = partsLastChanged(parts, turns as ReadonlyArray<Turn & TurnFileChanges & { changesUndone?: boolean }>).map((tab) => tab.id).join('\n');
   React.useEffect(() => {
     app.setPartAim?.(!parts ? null : {
-      named: named ? named.split('\n') : [],
       by: { conversation: sessionId, agent: aimWho.agent, ...(aimMark ? { mark: JSON.parse(aimMark) } : {}) },
       ...(lastChanged ? { last: lastChanged.split('\n') } : {}),
     });
-  }, [Boolean(parts), named, sessionId, aimWho.agent, aimMark, lastChanged]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [Boolean(parts), sessionId, aimWho.agent, aimMark, lastChanged]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => () => app.setPartAim?.(null), []);
   /* the parts each message sent was for, by its turn: they are what its conversation holds as it begins */
   const partsOfTurn = React.useRef(new Map<string, string[]>());
@@ -1201,8 +1195,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     }).trim();
     if (!instruction) return;
 
-    /* the parts it is for: those it names, else where the conversation is as the tabs say it */
-    const meant = named ? named.split('\n') : parts?.tabs.filter((tab) => tab.aim).map((tab) => tab.id) ?? [];
+    /* the parts it is for: where the conversation is as the tabs say it (one referenced is only referenced) */
+    const meant = parts?.tabs.filter((tab) => tab.aim).map((tab) => tab.id) ?? [];
     const message: ChatMessage = {
       id: makeLocalAgentTurnId(), sessionId, agent, instruction,
       display: buildPromptDisplay(followUp, followUpRefs.map(sentPill)),

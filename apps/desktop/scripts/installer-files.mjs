@@ -15,6 +15,41 @@ export const PACKAGE_RECORD = 'resources\\package-files.txt';
 export const ADDED_AFTER_PACK = ['resources\\elevate.exe', 'resources\\app-update.yml'];
 
 /**
+ * The methods the installer's 7-Zip plugin unpacks. electron-builder's NSIS brings Nsis7z 19.00, made from 7-Zip 19.00,
+ * and a file packed with a later method (ARM64, from 7-Zip 23) is left out without an error. electron-builder packs
+ * with its own 7-Zip, 24.09, which picks the ARM64 filter for any ARM program it finds: pi-tui's three ARM prebuilds
+ * never reached a Windows computer from 0.5.3's installer, and 0.5.4's, which counts what it unpacked, stopped every
+ * installation ("15422/15425", 2026-12-07).
+ */
+export const INSTALLER_7Z_METHODS = ['Copy', 'Delta', 'BCJ', 'BCJ2', 'PPC', 'IA64', 'ARM', 'ARMT', 'SPARC', 'LZMA', 'LZMA2', 'PPMD', 'BZip2', 'Deflate', 'Deflate64'];
+
+/**
+ * The filter every file of the Windows package is packed with (ELECTRON_BUILDER_7Z_FILTER, scripts/release.mjs), in
+ * place of one 7-Zip picks file by file: BCJ2, the one it picks for Windows programs. The package grows by 0.09%
+ * (0.5.4's: 393.07 → 393.41 MB).
+ */
+export const PACKAGE_FILTER = 'BCJ2';
+
+/**
+ * The files of a 7z package the installer could not unpack (INSTALLER_7Z_METHODS), from 7-Zip's technical listing of
+ * it (`7za l -slt`).
+ * @param {string} listing @returns {{ path: string, method: string }[]}
+ */
+export function undecodableFiles(listing) {
+  const entries = listing.split(/\r?\n-{10}\r?\n/)[1];
+  if (entries === undefined) throw new Error('not a technical listing of 7-Zip (l -slt)');
+  /** @type {{ path: string, method: string }[]} */
+  const found = [];
+  for (const entry of entries.split(/\r?\n\r?\n/)) {
+    const path = /^Path = (.*)$/m.exec(entry)?.[1];
+    const method = /^Method = (.*)$/m.exec(entry)?.[1].trim() ?? '';
+    if (path === undefined || !method) continue;
+    if (method.split(/\s+/).some((step) => !INSTALLER_7Z_METHODS.includes(step.split(':')[0]))) found.push({ path, method });
+  }
+  return found;
+}
+
+/**
  * The paths a list macro of installer.nsh names (`!macro <name> DO`, a line `!insertmacro ${DO} "<path>"` each), as
  * paths in the installation folder (backslashes, lower case: Windows names do not tell case apart). `exe`: the
  * program's own file, which the script names by a definition.

@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { approvedWords, trustKeysForTests, trustedWords } from '../../src/trust.mjs';
 import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, setSkillOn, skillsOff, trustedNow, usableSkills } from '../../src/skills.mjs';
 import { setSharedPref, sharedPref } from '../../src/locations.mjs';
-import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, replaceSkill, replacements, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, skillsReplaced, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, fetchEntry, hostedCommit, indexEntries, replaceSkill, replacements, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, skillsReplaced, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each, whatever the repository. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
@@ -64,7 +64,9 @@ test('pinned file manifests avoid the anonymous GitHub API, check every byte, an
   assert.equal(catalogSkills()[0].entry.commit, A);
   assert.equal(findSkill('demo').uid, 'openfilm/demo');
   assert.deepEqual(installedStanding().get('openfilm/demo'), { update: { version: '1.1.0', commit: B } });
-  await assert.rejects(installSkill('openfilm/demo'), /before installing/);
+  /* installing it fetches it again first, and says so when it still cannot (the page says it in the person's language) */
+  await assert.rejects(installSkill('openfilm/demo', { hosts: { ...gh.hosts, api: 'http://127.0.0.1:1' } }), (e) => e.status === 503 && e.code === 'not-fetched' && /could not be downloaded/.test(e.message));
+  assert.equal(findSkill('demo').version, '1.0.0');
   commits[B] = next;
   const done = await refreshCatalog({ hosts: { ...gh.hosts, api: 'http://127.0.0.1:1' } });
   assert.deepEqual(done.incomplete, []);
@@ -110,7 +112,7 @@ test('unsafe or incomplete manifest paths cannot escape a catalog folder', () =>
   assert.equal(manifestFiles([{ ...file, size: -1 }]), null);
 });
 
-test('a file whose response body stalls is aborted, cleaned up and never treated as a complete cache', async (t) => {
+test('a file whose response body stalls is aborted once no byte comes, cleaned up and never treated as a complete cache', async (t) => {
   const root = isolated(t), files = skill('1.0.0', 'Whole.');
   const server = createServer((_req, res) => { res.writeHead(200); res.write('partial'); });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -118,9 +120,13 @@ test('a file whose response body stalls is aborted, cleaned up and never treated
   const raw = `http://127.0.0.1:${server.address().port}`;
   writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ ...entry(A, '1.0.0'), files: manifest(files) }] }));
   const started = Date.now();
-  const result = await refreshCatalog({ timeoutMs: 50, hosts: { raw, api: 'http://127.0.0.1:1' } });
+  const result = await refreshCatalog({ timeoutMs: 50, idleMs: 300, hosts: { raw, api: 'http://127.0.0.1:1' } });
   assert.ok(Date.now() - started < 1500);
   assert.deepEqual(result.incomplete, ['openfilm/demo']);
+  assert.deepEqual(catalogSkills(), []);
+  /* Discover stopped waiting; the download went on behind until no byte came for idleMs (asked again, it is joined) */
+  await assert.rejects(fetchEntry(/** @type {any} */ (readCatalog()?.listed?.[0]), { hosts: { raw, api: 'http://127.0.0.1:1' } }), /No data came/);
+  assert.ok(Date.now() - started < 3000);
   assert.deepEqual(catalogSkills(), []);
   assert.ok(!readdirSync(join(root, 'home', 'skill-catalog', 'openfilm')).some((name) => name.includes('.fetching-')));
 });
@@ -354,6 +360,60 @@ test('Discover fetches a skill shared from OpenFilm from its service, each file 
   assert.deepEqual(JSON.parse(readFileSync(join(installed.folder, '.source.json'), 'utf8')), { via: 'openfilm', owner: 'mika', commit: hostedCommit(files), version: '1.2.0' });
   /* standing: what is listed is what is installed */
   assert.equal(installedStanding(read).get('mika/beat'), undefined);
+});
+
+test('a skill too slow for Discover\'s time downloads on behind and is in Discover once whole; installing one not fetched fetches it, for as long as bytes come', async (t) => {
+  const root = isolated(t);
+  const brief = '---\nname: remake\ndescription: Remakes a video\n---\n\nMeasure it.\n';
+  const preview = 'x'.repeat(64 * 1024);
+  const files = [brief, preview].map((text, i) => ({ path: i ? 'media/preview.mp4' : 'SKILL.md', size: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') }));
+  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ name: 'remake', kind: 'skill', owner: 'openfilm', via: 'openfilm', version: '1.1.1', files }], revoked: [] }));
+  /* the preview comes in eight pieces 100 ms apart (a slow connection): longer than Discover waits, never quiet for long */
+  let down = false;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    if (url.pathname === '/v1/community/skills/openfilm/remake') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ skill: { owner: 'openfilm', name: 'remake', kind: 'skill', version: '1.1.1', files: files.map((f) => ({ ...f, bytes: f.size, url: `${at}/file/${f.path}` })) } }));
+      return;
+    }
+    if (down) { res.writeHead(503).end(); return; }
+    if (url.pathname === '/file/SKILL.md') { res.writeHead(200).end(brief); return; }
+    if (url.pathname !== '/file/media/preview.mp4') { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'content-length': String(preview.length) });
+    let sent = 0;
+    const next = () => { if (res.destroyed) return; const piece = preview.slice(sent, sent + 8 * 1024); sent += piece.length; res.write(piece); if (sent < preview.length) setTimeout(next, 100); else res.end(); };
+    next();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(null)));
+  const at = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const was = process.env.OPENFILM_COMMUNITY_URL;
+  process.env.OPENFILM_COMMUNITY_URL = at;
+  t.after(() => { if (was === undefined) delete process.env.OPENFILM_COMMUNITY_URL; else process.env.OPENFILM_COMMUNITY_URL = was; });
+  const get = /** @type {typeof fetch} */ ((url, init) => fetch(url, init));
+  /* Discover stops waiting at its time; the download does not (quiet for 300 ms at most, it is never stopped) */
+  const started = Date.now();
+  const read = await refreshCatalog({ timeoutMs: 150, idleMs: 300, fetch: get });
+  assert.ok(Date.now() - started < 600);
+  assert.deepEqual(read.incomplete, ['openfilm/remake']);
+  /* installing it waits for that download, then installs it: before, refused ("could not be refreshed") */
+  const installed = await installSkill('openfilm/remake', { get });
+  assert.ok(Date.now() - started >= 700);
+  assert.equal(installed.uid, 'openfilm/remake');
+  assert.equal(readFileSync(join(installed.folder, 'media', 'preview.mp4'), 'utf8'), preview);
+  /* and Discover has it, no longer said not fetched */
+  assert.deepEqual(readCatalog()?.incomplete, []);
+  assert.deepEqual(catalogSkills().map((k) => k.uid), ['openfilm/remake']);
+  /* one Discover could not fetch at all is fetched when installed, once the service answers again */
+  await uninstallSkill('openfilm/remake');
+  rmSync(join(root, 'home', 'skill-catalog'), { recursive: true, force: true });
+  down = true;
+  const failed = await refreshCatalog({ fetch: get });
+  assert.deepEqual([failed.entries.length, failed.incomplete], [0, ['openfilm/remake']]);
+  await assert.rejects(installSkill('openfilm/remake', { get }), (e) => e.code === 'not-fetched' && e.status === 503);
+  down = false;
+  assert.equal((await installSkill('openfilm/remake', { get })).uid, 'openfilm/remake');
+  assert.deepEqual(readCatalog()?.incomplete, []);
 });
 
 test('an update goes in by itself unless turned off or gone back from; earlier versions are kept and put back; one needing a newer OpenFilm waits', async (t) => {

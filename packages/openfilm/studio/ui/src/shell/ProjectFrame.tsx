@@ -43,6 +43,7 @@ import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
 import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
+import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
 
@@ -357,8 +358,9 @@ export function useProjectFrame(projectId: string, front = true) {
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
   const rearranging = React.useRef(false);
   const [hideEditor, setHideEditor] = React.useState(false);
-  /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar) */
-  const windowProjectId = loaded?.outer?.kind === 'timeline' ? loaded.outer.id : projectId;
+  /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar), from
+     before the page is read (lib/workbench-start useWindowProject) */
+  const windowProjectId = useWindowProject(projectId, loaded && loaded.project.id === projectId ? (loaded.outer?.kind === 'timeline' ? loaded.outer.id : null) : undefined);
   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor, front, windowProjectId);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
@@ -582,8 +584,10 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
   const [told, setTold] = React.useState(false);
   React.useLayoutEffect(() => { setTold(true); }, []);
   const read = Boolean(loaded) && !failure;
-  const picking = read && state.newWorkbenchTab === 'active';
+  const picking = read && state.newWorkbenchTab === 'active' && !state.chatPending;
   const editorDisplay = state.editorHidden ? { display: 'none' } : PLACE;
+  /* until the chat says its conversation, the editor's place is empty (shell/workbenches useChatPending) */
+  const pendingDisplay = state.chatPending ? { ...editorDisplay, visibility: 'hidden' as const } : editorDisplay;
   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
   const covered = useSidePageShown();
@@ -607,7 +611,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
-            <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
+            <div style={pendingDisplay} inert={picking || state.editorHidden || covered || state.chatPending}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>

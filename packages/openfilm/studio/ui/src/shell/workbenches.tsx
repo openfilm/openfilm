@@ -14,7 +14,8 @@
  * Where these go (the room kept round them, a kept workbench's own frame where the panels float) is the layout's
  * (shell/layout).
  */
-import { lastWorkbench, openOn, useShownConversation } from '@/lib/workbench-start';
+import { conversationInFront, FrontContext } from '@/lib/page-front';
+import { conversationStart, openOn, useConversationPage, useShownConversation } from '@/lib/workbench-start';
 import { awayNow, inAppWindow, ownWindow, useAway } from '@/lib/workbench-windows';
 import { studioHost } from '@/lib/host';
 import * as React from 'react';
@@ -55,21 +56,35 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   /* behind the page in front (lib/page-front): it says nothing of what it shows, and takes no keys */
   const frontRef = React.useRef(front);
   frontRef.current = front;
-  /* each conversation of the app's chat has its own: going to another shows the workbench it was left on */
-  const conversation = useShownConversation(projectId);
-  const [choice, setChoice] = React.useState(() => ({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null as NewWorkbenchTab }));
-  if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null });
-  const workModes = useWorkModes(projectId);
-  const plugins = usePluginsOf(projectId);
+  /* each conversation of the app's chat has its own: going to another shows the workbench it was left on, a new one
+     the new tab (lib/workbench-start conversationStart) */
+  /* by the project of the window's tab and its chat (on one of its timelines too: the chat's project is the one the
+     timeline is of, so every conversation had the timeline's one before) */
+  const conversation = useShownConversation(windowProjectId);
   const preferredStart = useWorkbenchStart();
+  const [choice, setChoice] = React.useState(() => ({ projectId, conversation, ...conversationStart(windowProjectId, conversation, preferredStart) as { name: string | null; newTab: NewWorkbenchTab } }));
+  if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, ...conversationStart(windowProjectId, conversation, preferredStart) });
+  /* the workbenches are the project's, on one of its timelines too: a timeline is Cut's, not a project with plugins of
+     its own (its folder's own skills read, the project's missed, the one shown fell back to the start: River, 2026-12-08) */
+  const workModes = useWorkModes(windowProjectId);
+  const plugins = usePluginsOf(windowProjectId);
   const initialWorkbench = startOf(workModes, plugins, preferredStart);
   /* An existing choice takes precedence over the startup editor. In an editor's own window (lib/workbench-windows),
      its workbench alone, once its plugin is known */
   const own = ownWindow();
+  /* the app's chat has not said its conversation yet (a project just opened): nothing is drawn until it has, so a new
+     project does not draw the editor it opens on and then its first conversation's new tab over it (River,
+     2026-12-08: "点击新建为什么屏幕闪了一下"); a moment at most */
+  const chatPending = useChatPending(windowProjectId, conversation, Boolean(own));
+  /* each conversation on its own page (timeline): going to another shows the one it was left on */
+  useConversationPage(projectId, windowProjectId, conversation, front, Boolean(own));
   const nowShown = own ? (workModes.includes(own.workbench) ? own.workbench : null)
     : choice.name != null && workModes.includes(choice.name) ? choice.name : initialWorkbench;
   const noBench = nowShown === null;
   const newWorkbenchTab = noBench ? null : choice.newTab;
+  /* a conversation that has shown no workbench yet (a new one, on the new tab): the elements laid out among the
+     panels are not put in under it, so one is first made for it when a workbench is picked */
+  const unopened = (!own && choice.name == null && newWorkbenchTab === 'active') || chatPending;
   /* the workbench whose element shows it (Motion and Color are the edit's: their manifests' `view`), told to the wiring
      and to the plugins as the one shown */
   const showing = nowShown == null ? null : drawnBy(nowShown, plugins);
@@ -95,7 +110,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
       projectId, conversation, name,
       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),
     }));
-    openOn(projectId, name, conversation);
+    openOn(windowProject.current, name, conversation);
   }, [projectId, conversation, rearranging]);
   const openNewWorkbenchTab = () => {
     if (rearranging.current) return;
@@ -191,16 +206,15 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     }
   }, [extenders]);
   /* warmed in place, then kept hidden under what is shown: showing it never reloads or refits it. Those put in their
-     boxes for this project (the project's own last one, as it opens) */
-  const [keptIn, setKeptIn] = React.useState<{ of: string; names: readonly string[] }>(() => ({ of: projectId, names: keptOpen ? [keptOpen] : [] }));
+     boxes for this project and the conversation shown (each conversation its own: one shown, at once; the others warmed
+     again once the page has painted) */
+  const keptOf = `${projectId}\n${conversation ?? ''}`;
+  const [keptIn, setKeptIn] = React.useState<{ of: string; names: readonly string[] }>(() => ({ of: keptOf, names: keptOpen ? [keptOpen] : [] }));
+  if (keptIn.of !== keptOf) setKeptIn({ of: keptOf, names: keptOpen ? [keptOpen] : [] });
   React.useEffect(() => {
-    const last = lastWorkbench(projectId);
-    setKeptIn({ of: projectId, names: last != null && isKept(last, showingRef.current.plugins) ? [drawnBy(last, showingRef.current.plugins)] : [] });
-  }, [projectId]);
-  React.useEffect(() => {
-    if (keptOpen) setKeptIn((was) => (was.of === projectId && was.names.includes(keptOpen) ? was : { of: projectId, names: [...(was.of === projectId ? was.names : []), keptOpen] }));
-  }, [keptOpen, projectId]);
-  const keptNames = React.useMemo(() => (keptIn.of === projectId ? keptIn.names.filter(drawsHere) : []), [keptIn, projectId, drawsHere]);
+    if (keptOpen) setKeptIn((was) => (was.of === keptOf && was.names.includes(keptOpen) ? was : { of: keptOf, names: [...(was.of === keptOf ? was.names : []), keptOpen] }));
+  }, [keptOpen, keptOf]);
+  const keptNames = React.useMemo(() => (keptIn.of === keptOf ? keptIn.names.filter(drawsHere) : []), [keptIn, keptOf, drawsHere]);
   /*
    * OpenFilm's own workbenches that are not in the page yet are warmed (their elements' modules loaded) once this
    * project has opened and the page has painted, while it is visible: a kept one is then put in its box, hidden. A
@@ -223,7 +237,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
       cancel = afterPaintIdle(() => {
         for (const [url, kept] of JSON.parse(toWarm) as [string, string | null][]) {
           void elementTag(url).then(() => {
-            if (kept && live && !document.hidden) React.startTransition(() => setKeptIn((was) => (was.of !== projectId || was.names.includes(kept) ? was : { of: projectId, names: [...was.names, kept] })));
+            if (kept && live && !document.hidden) React.startTransition(() => setKeptIn((was) => (was.of !== keptOf || was.names.includes(kept) ? was : { of: keptOf, names: [...was.names, kept] })));
           }, () => {});
         }
       });
@@ -231,7 +245,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     warm();
     document.addEventListener('visibilitychange', warm);
     return () => { live = false; cancel(); document.removeEventListener('visibilitychange', warm); };
-  }, [canvasProject, toWarm, projectId]);
+  }, [canvasProject, toWarm, keptOf]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the workbench shown, and the one shown before it */
   const before = React.useRef<{ now: string | null; was: string | null }>({ now: nowShown, was: null });
   if (before.current.now !== nowShown) before.current = { now: nowShown, was: before.current.now };
@@ -285,7 +299,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   }, [plugins, held, placedNext, amongElements]);
 
   return {
-    conversation, workModes, noBench, surface, showWorkbench, nowShown, initialWorkbench, showing, keptOpen, away,
+    conversation, chatPending, unopened, workModes, noBench, surface, showWorkbench, nowShown, initialWorkbench, showing, keptOpen, away,
     benchPlugins, pickBench, toggleBench, pluginsRead, held, placed: placedNext, keptNames,
     newWorkbenchTab, openNewWorkbenchTab, closeNewWorkbenchTab, pickNewWorkbench,
     requestFiles, specs, among, amongElements, inPage, surfaceArrangement,
@@ -296,11 +310,53 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   };
 }
 
+/** How long a project's page waits for the app's chat to say its conversation before it draws without one. */
+const CHAT_WAIT_MS = 1500;
+/** Whether the page waits for the app's chat to say which conversation is shown (none in Studio without it). */
+function useChatPending(windowProjectId: string, conversation: string | null, own: boolean): boolean {
+  const waits = Boolean(studioHost?.conversations) && !own && conversation == null;
+  const [late, setLate] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => setLate(windowProjectId), CHAT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waits, windowProjectId]);
+  return waits && late !== windowProjectId;
+}
+
 /** A place of the page's that takes no room of its own: what is put in it is laid out as its parent's. */
 const PLACE = { display: 'contents' } as const;
 /* how a workbench kept in the page is hidden while another is shown: with opacity too, as the canvas's library
    writes `visibility: visible` on each of its nodes */
 const HIDDEN = { visibility: 'hidden', opacity: 0, zIndex: 0 } as const;
+/* a conversation's element kept behind the one in front: laid out where it is (shown again as it was, no frame
+   loading again), not seen */
+const BEHIND = { display: 'contents', visibility: 'hidden' } as const;
+/** how many conversations' elements are kept in the page, as a browser keeps its tabs: the ones shown last */
+const KEEP_CONVERSATIONS = 4;
+
+/**
+ * The conversations whose elements are in the page: the one in front (unless it has shown none yet) and those shown
+ * just before it, KEEP_CONVERSATIONS at most, in the order they came. Never moved: an element moved in the page loads
+ * its frames again. None (null: the chat had not said its conversation yet, as a project opens) is no conversation of
+ * its own: once one is shown, its element goes, and is not kept behind as another conversation's (River, 2026-12-08:
+ * a new project's Cut shown twice, one above the other).
+ */
+function useKeptConversations(projectId: string, conversation: string | null, shown: boolean): ReadonlyArray<string | null> {
+  const kept = React.useRef<{ projectId: string; order: ReadonlyArray<string | null>; recent: ReadonlyArray<string | null> }>({ projectId, order: [], recent: [] });
+  return React.useMemo(() => {
+    if (kept.current.projectId !== projectId) kept.current = { projectId, order: [], recent: [] };
+    if (conversation != null && kept.current.order.includes(null)) {
+      kept.current = { projectId, order: kept.current.order.filter((c) => c != null), recent: kept.current.recent.filter((c) => c != null) };
+    }
+    if (!shown) return kept.current.order;
+    const recent = [...kept.current.recent.filter((c) => c !== conversation), conversation];
+    const gone = new Set(recent.slice(0, Math.max(0, recent.length - KEEP_CONVERSATIONS)));
+    const order = [...kept.current.order.filter((c) => !gone.has(c)), ...(kept.current.order.includes(conversation) ? [] : [conversation])];
+    kept.current = { projectId, order, recent: recent.filter((c) => !gone.has(c)) };
+    return order;
+  }, [projectId, conversation, shown]);
+}
 
 /**
  * A plugin's element in the page: its module (`url`) loaded (components/surfaces elementTag) once the frame is told
@@ -309,8 +365,11 @@ const HIDDEN = { visibility: 'hidden', opacity: 0, zIndex: 0 } as const;
  * element has the same tag (two plugins that bring one workbench, as the edit's and Motion's do) keeps the element
  * there; it is taken out when this is.
  */
-function PluginElement({ url, projectId, plugin, ready, loading, failed }: {
-  url: string; projectId: string; plugin?: string; ready: boolean; loading: React.ReactNode; failed: (error: string) => React.ReactNode;
+function PluginElement({ url, projectId, plugin, conversation, behind = false, ready, loading, failed }: {
+  url: string; projectId: string; plugin?: string; conversation?: string | null;
+  /** another conversation's, kept behind the one in front: hidden, taking no pointer or focus (AmongPanes) */
+  behind?: boolean;
+  ready: boolean; loading: React.ReactNode; failed: (error: string) => React.ReactNode;
 }) {
   const host = React.useRef<HTMLDivElement>(null);
   const put = React.useRef<{ tag: string; projectId: string; element: HTMLElement } | null>(null);
@@ -326,25 +385,29 @@ function PluginElement({ url, projectId, plugin, ready, loading, failed }: {
         const element = document.createElement(tag);
         element.setAttribute('project-id', projectId);
         if (plugin) element.setAttribute('plugin', plugin);
+        if (conversation) element.setAttribute('conversation', conversation);
         host.current.append(element);
         put.current = { tag, projectId, element };
       }
       setState('shown');
     }, (e) => { if (live) setState({ error: e instanceof Error ? e.message : String(e) }); });
     return () => { live = false; };
-  }, [url, projectId, plugin, ready]);
+  }, [url, projectId, plugin, conversation, ready]);
   React.useEffect(() => () => { put.current?.element.remove(); put.current = null; }, []);
   return (
     <>
-      {state === 'loading' ? loading : typeof state === 'object' ? failed(state.error) : null}
-      <div ref={host} style={PLACE} />
+      {behind ? null : state === 'loading' ? loading : typeof state === 'object' ? failed(state.error) : null}
+      <div ref={host} style={behind ? BEHIND : PLACE} inert={behind || undefined} />
     </>
   );
 }
 
 /**
  * The elements laid out among the page's panels (the one put in the page with it, the edit's, and a plugin's with
- * blocks of its own: lib/blocks), where the panes are: put in the page as soon as a plugin laid out there is on and
+ * blocks of its own: lib/blocks), where the panes are: one for each conversation of the app's chat, made as it is
+ * shown (told it by `conversation`), so what each holds (the playhead, the selection, the steps to undo) is that
+ * conversation's and not another's (River, 2026-12-08: "所有会话的剪辑插件状态…他们是独立的"); none under the new tab
+ * of a conversation that has shown none yet. Put in the page as soon as a plugin laid out there is on and
  * Studio has said where its module is, and taken out when none is on. Until it is drawn (Studio not yet saying where
  * its module is, the module loading: seconds on a slow computer as the app opens), its name says so in the panes'
  * place, in the panels' colour, not the bare lines between them. One that cannot be loaded, or that this build has
@@ -353,7 +416,7 @@ function PluginElement({ url, projectId, plugin, ready, loading, failed }: {
 export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
   const t = useT();
   const words = usePluginWords();
-  const { projectId, held, pluginsRead, placed, amongElements, benchPlugins, places } = frame;
+  const { projectId, conversation, unopened, held, pluginsRead, placed, amongElements, benchPlugins, places } = frame;
   const failed = (error: string) => <p className={NOTE} style={{ gridArea: 'main' }}>{`${t('assetDrawer.surfaceFailed')}\n\n${error}`}</p>;
   const loading = (name: string) => (
     <div key={`${name}-loading`} className="relative z-[1] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
@@ -363,17 +426,31 @@ export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame
       </div>
     </div>
   );
+  /* each conversation's own, those shown last kept behind the one in front as a browser keeps its tabs: going back to
+     one shows it at once, as it was, where making it again flashed the whole editor (River, 2026-12-08: "就和chrome一样") */
+  const kept = useKeptConversations(projectId, conversation, !unopened);
+  const front = React.useContext(FrontContext);
+  React.useLayoutEffect(() => { if (front) conversationInFront.set(conversation); }, [front, conversation]);
   return (
     <>
-      {[...held].filter(([, own]) => !own.kept).map(([name, own]) => {
-        /* one put in the page before stays while its plugin is off (hidden under what is shown: the panes know) */
-        const element = own.element ?? placed[name];
-        return !own.on && !element ? null
-          : !element ? (pluginsRead ? <p key={name} className={NOTE} style={{ gridArea: 'main' }}>{t('assetDrawer.surfaceMissing')}</p> : loading(name))
-            : <PluginElement key={name} url={element} projectId={projectId} plugin={name} ready loading={own.on ? loading(name) : null} failed={failed} />;
+      {kept.map((of) => {
+        const behind = unopened || of !== conversation;
+        return (
+          <React.Fragment key={of ?? ''}>
+            {[...held].filter(([, own]) => !own.kept).map(([name, own]) => {
+              /* one put in the page before stays while its plugin is off (hidden under what is shown: the panes know) */
+              const element = own.element ?? placed[name];
+              return !own.on && !element ? null
+                : !element ? (behind ? null : pluginsRead ? <p key={name} className={NOTE} style={{ gridArea: 'main' }}>{t('assetDrawer.surfaceMissing')}</p> : loading(name))
+                  : <PluginElement key={name} url={element} projectId={projectId} plugin={name} conversation={of} behind={behind} ready loading={own.on ? loading(name) : null} failed={failed} />;
+            })}
+          </React.Fragment>
+        );
       })}
-      {/* the elements of other plugins laid out among the panels: each draws its blocks into their slots */}
-      {amongElements.map(({ name, element: url }) => <PluginElement key={name} url={url} projectId={projectId} plugin={name} ready loading={null} failed={failed} />)}
+      {/* the elements of other plugins laid out among the panels: each draws its blocks into their slots. Only the
+          conversation in front's: they draw with useBlock in the places of the page, most naming no conversation
+          (no ConversationScope round their own root), so one kept behind would draw into the slots of the one shown */}
+      {unopened ? null : amongElements.map(({ name, element: url }) => <PluginElement key={`${name}\n${conversation ?? ''}`} url={url} projectId={projectId} plugin={name} conversation={conversation} ready loading={null} failed={failed} />)}
     </>
   );
 }
@@ -399,14 +476,16 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const t = useT();
   const words = usePluginWords();
   const {
-    projectId, loaded, failure, slots,
+    projectId, conversation, loaded, failure, slots,
     surface, surfaceArrangement, benchPlugins, noBench, away, keptOpen, keptNames, held, placed, pluginsRead,
     places, drawnHere, laidAmong,
   } = frame;
-  const [visited, setVisited] = React.useState<{ project: string; names: string[] }>({ project: projectId, names: [] });
-  const names = visited.project === projectId ? visited.names : [];
+  /* the surfaces shown, by project and conversation (each conversation its own) */
+  const visitedOf = `${projectId}\n${conversation ?? ''}`;
+  const [visited, setVisited] = React.useState<{ project: string; names: string[] }>({ project: visitedOf, names: [] });
+  const names = visited.project === visitedOf ? visited.names : [];
   const currentSurface = surface != null && surfaceArrangement == null ? surface : null;
-  if (currentSurface && !names.includes(currentSurface)) setVisited({ project: projectId, names: [...names, currentSurface] });
+  if (currentSurface && !names.includes(currentSurface)) setVisited({ project: visitedOf, names: [...names, currentSurface] });
   if (!loaded || failure) return null;
   /* how the window is laid out round these: the room the layout keeps round the panes with the arrangement among them
      shown, or the kept workbench shown (none where the panels float), and its own frame where they float */
@@ -422,7 +501,7 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         if (!plugin || !drawnHere(id) || laidAmong(id)) return null;
         const shown = currentSurface === id;
         return (
-          <div key={id} data-workspace-surface={id} aria-hidden={!shown} inert={!shown}
+          <div key={`${id}\n${conversation ?? ''}`} data-workspace-surface={id} aria-hidden={!shown} inert={!shown}
             className="relative z-[3] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
             style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...room, ...(shown ? null : { display: 'none' }) }}>
             <div className="relative flex min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
@@ -446,11 +525,11 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         const element = own.element ?? placed[name];
         const title = words({ id: name, ...benchPlugins.find((p) => p.workbench === name) }).title;
         return (
-          <div key={name} data-workspace-kept={name} className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!shown} inert={!shown}
+          <div key={`${name}\n${conversation ?? ''}`} data-workspace-kept={name} className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!shown} inert={!shown}
             style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...places.kept[name]?.room, ...places.kept[name]?.frame, ...(shown ? null : HIDDEN) }}>
             <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
               {element ? (
-                <PluginElement url={element} projectId={projectId} plugin={name} ready={Boolean(slots)} loading={<BenchLoading title={title} />}
+                <PluginElement url={element} projectId={projectId} plugin={name} conversation={conversation} ready={Boolean(slots)} loading={<BenchLoading title={title} />}
                   failed={(error) => <p className={NOTE}>{`${t('assetDrawer.surfaceFailed')}\n\n${error}`}</p>} />
               ) : pluginsRead ? <p className={NOTE}>{t('assetDrawer.surfaceMissing')}</p> : <BenchLoading title={title} />}
             </div>

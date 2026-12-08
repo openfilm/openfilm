@@ -5,6 +5,8 @@
  *   2026-12-05 10:00:00  0.5.4  update into E:\Apps\OpenFilm
  *   2026-12-05 10:00:41  0.5.4  result failed busy E:\Apps\OpenFilm\resources\runtime\node
  *
+ * 0.5.4's installer wrote an hour before ten with one digit (2026-12-08 9:05:00), which is read as well.
+ *
  * An update that did not install leaves the version that was installed in place and opens it again; the app then
  * says the update could not install (update-controller.mjs `failedVersion`) instead of offering it as if nothing had
  * happened. Reads no Electron module, so `node --test` can use it.
@@ -13,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isNewer } from './update-controller.mjs';
 
-const RESULT = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+(\S+)\s+result (ok|failed)(?: (\S+))?/;
+const RESULT = /^(\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}:\d{2})\s+(\S+)\s+result (ok|failed)(?: (\S+))?/;
 
 /**
  * The last result in a log's text: the installer's version, whether it installed, and why not (space | folder | unpack

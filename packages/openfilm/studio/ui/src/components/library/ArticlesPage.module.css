@@ -111,13 +111,6 @@
 .railColumn > span { flex: none; }
 .rail { position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 16px 0 24px; }
 .railCard { padding: 16px 18px; border-radius: 16px; background: color-mix(in srgb, var(--text) 4%, transparent); }
-.railSearch { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 8px 0 16px; border-radius: 999px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-faint); }
-.railSearch:focus-within { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
-.railSearch input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14.5px; }
-.railSearch input::placeholder { color: var(--text-faint); }
-.railSearch input::-webkit-search-cancel-button { display: none; }
-.railSearch button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--text-muted); }
-.railSearch button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .railCard > p { margin: 8px 0 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.7; }
 .railHead { display: flex; align-items: center; gap: 6px; }
 .railHead h2, .railTitle { margin: 0; color: var(--text); font-size: 18px; font-weight: 800; letter-spacing: -.01em; }

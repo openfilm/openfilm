@@ -6,7 +6,10 @@
  * unless "Don't ask again" was ticked.
  *
  * None of them is "the main one" to the person (River, 2026-12-04): what is exported or published is the one in front
- * unless another is picked, and what an agent changes is the one in front unless the message names another. The first
+ * unless another is picked. What a conversation's agent changes is set, not looked at (River, 2026-12-08: clicking a
+ * tab switches the preview, it does not take the agent's mark along): the project's own until a tab's menu says
+ * "Edit this one", and only that (River, 2026-12-08: not a timeline its turn makes or writes, nor one the person
+ * makes; one referenced in a message is only referenced). The first
  * tab is the project's own film, so it is the project's cover: another one dragged to the first place swaps films
  * with it (never while an agent's turn runs in the project, which may be writing either film).
  *
@@ -16,14 +19,12 @@
  *   · every tab keeps one place for a mark, so none changes its width as the person switches (its name as wide as in
  *     bold too); hovered, a card with every agent there (River, 2026-12-04: tabs changing width as one
  *     switches feel bad: keep each one's place, so switching changes no width);
- *   · the one a turn writes shows its agent's mark and its name glinting (the chat's conversation's first, "+n" for
- *     more); hovered, which conversation and for how long, and the way to it;
- *   · one a turn wrote that was not shown since has a dot; hovered, which conversation and when, its Undo, the way to it;
+ *   · only the chat's conversation's own shows (River, 2026-12-08: "其他会话的不要影响到当前会话的"): where its turn
+ *     writes, its name glinting; what its turn wrote that was not shown since, a dot; hovered, when, and its Undo;
  *   · the one the chat's conversation works on shows its agent's mark, all the time, wherever the person looks
  *     (River, 2026-12-04: mark the timeline the agent is on in its tab, not in the chat,
- *     as the person may browse other timelines while it changes one); one it does not work on yet, the one in front, its mark
- *     faint, its next message settles it; those the message being written names with @ (a tab's menu names one) a
- *     ring. Hovered, what a message does there. While its turn writes, its name's glint says where it is.
+ *     as the person may browse other timelines while it changes one). Hovered, what a message does there. While its
+ *     turn writes, its name's glint says where it is.
  *     Scrolled out of the row, its mark waits at that edge.
  *
  * A timeline is a film of its own in the project (plugins/film/server/timelines.mjs), opened as a project that is a
@@ -31,7 +32,7 @@
  * (showProjectHere): the app's tab, its chat and the media library stay the project's.
  *
  * A timeline goes into another as a clip, as a compound clip does (the design's step three): its tab dragged onto the
- * timeline, landing as a file of the media pane does, or its menu's "Insert into this timeline" at the playhead. It plays
+ * timeline, landing as a file of the media pane does. It plays
  * that film, so what changes there changes here; double-clicked it is shown. One that holds the timeline shown, at any
  * depth, does not go in (a film in itself never ends).
  */
@@ -39,14 +40,14 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Menu as MenuIcon, Plus } from 'lucide-react';
 import { filmApi, srcInto, srcOutOf, type FilmTimeline } from '@openfilm/film/page';
-import { askChat, partsSwapped, clearResourceDrag, dragPicture, factsOfProbe, keepPages, projectEvents, setPartTabs, setResourceDragData, showProjectHere, toast, type PartAgentMark, type PartTabShown, type PartTurn, type ResourceDragItem } from 'openfilm/studio';
+import { askChat, holdPart, partsSwapped, clearResourceDrag, dragPicture, factsOfProbe, keepPages, projectEvents, setPartTabs, setResourceDragData, showProjectHere, toast, type PartAgentMark, type PartTabShown, type PartTurn, type ResourceDragItem } from 'openfilm/studio';
 import { usePageInFront, usePartTabs, useT } from 'openfilm/studio/react';
 import { BrandLogo, CardButton, ConfirmDialog, ContextMenu, POPOVER_CHROME, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { ToolButton } from './Timeline';
 import { filmOf, holdsTimeline } from '../lib/timeline-nesting';
 
 /** The words of where the chat's conversation is, by its kind (aimHeld, aimHeldHint, …). */
-const AIM_WORD = { held: 'Held', loose: 'Loose', named: 'Named' } as const;
+const AIM_WORD = { held: 'Held' } as const;
 
 /** Timelines are numbered with two digits: Timeline 01, Timeline 02 (River, 2026-12-02). */
 const numbered = (pattern: string, n: number) => pattern.replace('{n}', String(n).padStart(2, '0'));
@@ -184,11 +185,8 @@ export interface Timelines {
   all: ReadonlyArray<{ id: string; label: string }>;
 }
 
-/**
- * The project's timelines for the editor. `place`: a timeline put into the one shown at the playhead (as the media
- * pane's Insert puts a file in).
- */
-export function useTimelines(projectId: string, onError: (message: string) => void, place?: (item: TimelineItem) => void): Timelines {
+/** The project's timelines for the editor. */
+export function useTimelines(projectId: string, onError: (message: string) => void): Timelines {
   const t = useT();
   /* the group's list, shared by its pages (keepGroup); null until this page's first read */
   const kept = React.useSyncExternalStore(subscribeGroups, () => {
@@ -272,15 +270,17 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const chat = Boolean(ours && parts!.chat);
   /* the agent of the conversation in the chat, at the tabs marked `aim` */
   const aimBy = ours ? parts!.aimBy : undefined;
+  /* the chat's conversation's turn runs (it writes a tab, or the one it is for) */
+  const ownRunning = Boolean(aimBy && parts!.tabs.some((x) => x.writers?.some((turn) => turn.conversation === aimBy.conversation)));
   /* which edge of the row the conversation's tab is past, scrolled out of it */
   const [away, setAway] = React.useState<'left' | 'right' | null>(null);
-  const aimKey = ours ? parts!.tabs.filter((x) => x.aim === 'held' || x.aim === 'named').map((x) => x.id).join('\n') : '';
+  const aimKey = ours ? parts!.tabs.filter((x) => x.aim === 'held').map((x) => x.id).join('\n') : '';
   React.useEffect(() => {
     const row = rowRef.current;
     if (!row || !aimKey) { setAway(null); return; }
     const check = () => {
       const box = row.getBoundingClientRect();
-      const marked = [...row.querySelectorAll<HTMLElement>('[data-aim=held],[data-aim=named]')].map((el) => el.getBoundingClientRect());
+      const marked = [...row.querySelectorAll<HTMLElement>('[data-aim=held]')].map((el) => el.getBoundingClientRect());
       if (!marked.length || marked.some((r) => r.right > box.left + 12 && r.left < box.right - 12)) { setAway(null); return; }
       setAway(marked[0]!.right <= box.left + 12 ? 'left' : 'right');
     };
@@ -373,26 +373,28 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     } catch (e) { failed(e); }
   };
 
-  /** A timeline as a file the timeline takes (its length probed), for a drag or the menu's Insert; null until probed. */
+  /** A timeline as a file the timeline takes (its length probed), for a drag; null until probed. */
   const asItem = (timeline: FilmTimeline) => (nestable(timeline) ? facts.get(srcFor(timeline)) ?? null : null);
-  /* a tab's menu: new, rename, copy, delete; then putting it into the timeline shown */
+  /* a tab's menu: the chat's conversation to work on it; then a reference to it in the message, new, rename, copy,
+     delete (River, 2026-12-08: putting it into the timeline shown is a tab dragged there, no line of the menu) */
   const tabMenu = (timeline: FilmTimeline, at: { x: number; y: number }) => {
-    const item = asItem(timeline);
     setMenu({ x: at.x, y: at.y, items: [
-      /* named in the message being written, as the @ menu names it: the agent changes it, whichever is in front */
-      ...(chat ? [
-        { id: 'mention', label: t('plugin.cut.timelines.mention'), onSelect: () => askChat({ kind: 'mention', part: timeline.id }) },
-        { id: 'sep-mention', separator: true as const },
+      /* where the chat's conversation works from now on (only this and what its turns write move it: a tab clicked is
+         only looked at, one referenced in a message only referenced: River, 2026-12-08) */
+      ...(chat && aimBy && main && partOf(timeline)?.aim !== 'held' ? [
+        /* the agent of the chat's conversation before it (River, 2026-12-08); grey while its turn runs: what it changes
+           stays where it is until it ends */
+        { id: 'hold', label: t('plugin.cut.timelines.hold'), icon: <AgentMark mark={aimBy.mark} size={16} />,
+          ...(ownRunning ? { disabled: true, hint: t('plugin.cut.timelines.holdBusy').replaceAll('{agent}', aimBy.agent) } : {}),
+          onSelect: () => holdPart(main.id, aimBy.conversation, timeline.id) },
+        { id: 'sep-hold', separator: true as const },
       ] : []),
+      ...(chat ? [{ id: 'mention', label: t('plugin.cut.timelines.mention'), onSelect: () => askChat({ kind: 'mention', part: timeline.id }) }] : []),
       { id: 'new', label: t('plugin.cut.timelines.newItem'), onSelect: () => void make(null) },
       { id: 'rename', label: t('plugin.cut.timelines.rename'), onSelect: () => setRenaming(timeline.folder) },
       { id: 'duplicate', label: t('plugin.cut.timelines.duplicate'), onSelect: () => void make(timeline) },
       { id: 'delete', label: t('plugin.cut.timelines.delete'),
         onSelect: () => { if (deleteAsks()) { setAskAgain(true); setDeleting(timeline); } else void remove(timeline); } },
-      ...(place && timeline.id !== shown.id ? [
-        { id: 'sep-insert', separator: true as const },
-        { id: 'insert', label: t('plugin.cut.timelines.insert'), disabled: !item, hint: t(nestable(timeline) ? 'plugin.cut.timelines.measuring' : 'plugin.cut.timelines.holdsShown'), onSelect: () => { if (item) place(item); } },
-      ] : []),
     ] });
   };
   /** The tabs in a new order: `folder` put at place `at`, kept for the project. The first place is the project's own
@@ -460,7 +462,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const awayMark = aimBy ? (
     <button type="button" data-timeline-away={away ?? undefined} title={t('plugin.cut.timelines.away').replace('{agent}', aimBy.agent)}
       aria-label={t('plugin.cut.timelines.away').replace('{agent}', aimBy.agent)}
-      onClick={() => rowRef.current?.querySelector('[data-aim=held],[data-aim=named]')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })}
+      onClick={() => rowRef.current?.querySelector('[data-aim=held]')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })}
       className={`sticky z-[1] flex shrink-0 items-center gap-0.5 bg-[var(--bg-panel)] px-2 text-[var(--text)] hover:text-[var(--accent)] ${away === 'left' ? 'left-0 border-r' : 'right-0 ml-auto border-l'} border-[var(--border)]`}>
       {away === 'left' ? <span aria-hidden className="text-[var(--text-muted)]">‹</span> : null}
       <AgentMark mark={aimBy.mark} size={12} />
@@ -489,6 +491,8 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
         const on = timeline.id === shown.id;
         const label = timelineLabel(t, timeline);
         const part = partOf(timeline);
+        /* the chat's conversation's turn writes it: its name glints (another's, a grey dot alone) */
+        const ownWriting = Boolean(aimBy && part?.writers?.some((turn) => turn.conversation === aimBy.conversation));
         return (
           <div key={timeline.folder || 'main'} data-timeline-tab={timeline.folder} data-on={on || undefined} data-main={timeline.main || undefined}
             /* any moves along the row (to the first place, it becomes the project's own), and one that can go into the
@@ -512,57 +516,46 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
             }}
             data-aim={part?.aim}
             className={`group relative flex shrink-0 cursor-default items-center gap-1.5 border-r border-[var(--border)] pl-3 pr-1.5 text-[13px] transition-colors ${
-              on ? 'font-semibold text-[var(--text)]' : 'text-[var(--text-faint)] hover:text-[var(--text-muted)]'} ${dragging === timeline.folder ? 'opacity-50' : ''} ${
-              /* where the chat's conversation is, its agent's mark alone (no line under it: River, 2026-12-04, a highlight and an underline both,
-                 the underline not needed at all); one the message names a ring */
-              part?.aim === 'named' ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : ''}`}>
+              on ? 'font-semibold text-[var(--text)]' : 'text-[var(--text-faint)] hover:text-[var(--text-muted)]'} ${dragging === timeline.folder ? 'opacity-50' : ''}`}>
+            {/* where the chat's conversation is, its agent's mark alone (no line under it: River, 2026-12-04, a highlight
+                and an underline both, the underline not needed at all) */}
             {dropAt === index ? <span aria-hidden className="absolute -left-[1px] top-1.5 bottom-1.5 w-[2px] bg-[var(--accent)]" /> : null}
-            {/* one place for the marks, kept on every tab whether it has one or not, so no tab changes its width as the
-               person switches (River, 2026-12-04: keep each tab's place, so switching changes no width):
-               a turn writing it (this conversation's first); else the chat's agent where its conversation is;
-               a dot over it for a change not seen; "+n" for more agents, all of them in its card */}
-            {chat || part?.writers?.length || part?.changed || part?.aim ? (() => {
-              const writers = part?.writers ?? [];
-              const own = aimBy ? writers.find((turn) => turn.conversation === aimBy.conversation) : undefined;
-              const aimHere = part?.aim && aimBy && !own ? { kind: part.aim, word: AIM_WORD[part.aim] } : null;
-              const first = own ?? writers[0];
-              const more = writers.length + (aimHere ? 1 : 0) - 1;
-              const changed = part?.changed;
-              if (!first && !aimHere && !changed) return <span aria-hidden data-timeline-slot="" className="h-4 w-4 shrink-0" />;
-              const aimSays = aimHere ? t(`plugin.cut.timelines.aim${aimHere.word}`) : '';
-              const label = first ? t('plugin.cut.timelines.writingBy').replace('{agent}', first.agent)
-                : aimHere ? `${aimBy!.agent} · ${aimSays}` : t('plugin.cut.timelines.unseen');
-              const writing = (turn: PartTurn, close: () => void) => (
-                <div key={turn.conversation} className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2"><AgentMark mark={turn.mark} size={14} /><span>{t('plugin.cut.timelines.writingBy').replace('{agent}', turn.agent)}</span></div>
-                  <div className="text-[var(--text-muted)]">{t('plugin.cut.timelines.writingFor').replace('{title}', titleOf(t, turn)).replace('{time}', span(t, now - turn.at))}</div>
-                  {chat && turn !== own ? (
-                    <button type="button" onClick={() => { close(); askChat({ kind: 'open', turn: turn.turn, conversation: turn.conversation }); }}
-                      className="self-start text-[var(--accent)] hover:underline">{t('plugin.cut.timelines.openChat')} ›</button>
-                  ) : null}
-                </div>
-              );
+            {/* one place for the mark, kept on every tab whether it has one or not, so no tab changes its width as the
+               person switches (River, 2026-12-04: keep each tab's place, so switching changes no width). What is
+               there is the chat's conversation's alone (River, 2026-12-08: "其他会话的不要影响到当前会话的…图标都是
+               当前会话才拥有的东西"): its agent's mark where it works (its name glinting while its turn writes there),
+               a dot for what its turn changed there, not seen since; hovered, what that means, and its Undo */}
+            {chat ? (() => {
+              const own = aimBy ? part?.writers?.find((turn) => turn.conversation === aimBy.conversation) : undefined;
+              const changed = aimBy && part?.changed?.turn.conversation === aimBy.conversation ? part.changed : undefined;
+              const aimWord = part?.aim && aimBy ? AIM_WORD[part.aim] : null;
+              if (!own && !aimWord && !changed) return <span aria-hidden data-timeline-slot="" className="h-4 w-4 shrink-0" />;
+              const aimSays = aimWord ? t(`plugin.cut.timelines.aim${aimWord}`) : '';
+              const label = own ? t('plugin.cut.timelines.writingBy').replace('{agent}', own.agent)
+                : aimWord ? `${aimBy!.agent} · ${aimSays}` : t('plugin.cut.timelines.unseen');
               return (
                 <MarkCard label={label} card={(close) => (
                   <div className="flex flex-col gap-2.5 [&>*+*]:border-t [&>*+*]:border-[var(--border)] [&>*+*]:pt-2.5">
-                    {own ? writing(own, close) : null}
-                    {aimHere ? (
+                    {own ? (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-2 font-medium"><AgentMark mark={own.mark} size={14} /><span>{t('plugin.cut.timelines.writingBy').replace('{agent}', own.agent)}</span></div>
+                        <div className="text-[var(--text-muted)]">{t('plugin.cut.timelines.writingFor').replace('{title}', titleOf(t, own)).replace('{time}', span(t, now - own.at))}</div>
+                      </div>
+                    ) : aimWord ? (
                       <div className="flex flex-col gap-1.5">
                         <div className="flex items-center gap-2 font-medium"><AgentMark mark={aimBy!.mark} size={14} /><span>{aimBy!.agent}</span></div>
                         <div>{aimSays}</div>
-                        <div className="text-[var(--text-muted)]">{t(`plugin.cut.timelines.aim${aimHere.word}Hint`)}</div>
+                        <div className="text-[var(--text-muted)]">{t(`plugin.cut.timelines.aim${aimWord}Hint`).replaceAll('{agent}', aimBy!.agent)}</div>
                       </div>
                     ) : null}
-                    {writers.filter((turn) => turn !== own).map((turn) => writing(turn, close))}
                     {changed ? (
                       <div className="flex flex-col gap-1.5">
                         <div>{t('plugin.cut.timelines.changedBy').replace('{title}', titleOf(t, changed.turn))}</div>
                         <div className="-mt-1 text-[var(--text-muted)]">{ago(t, now - changed.at)}</div>
-                        {chat ? (
+                        {/* only a conversation's last turn is undone (River, 2026-12-04: only the latest message has an Undo button) */}
+                        {changed.latest ? (
                           <div className="flex items-center gap-2">
-                            {/* only a conversation's last turn is undone (River, 2026-12-04: only the latest message has an Undo button) */}
-                            {changed.latest ? <CardButton onClick={() => { close(); askChat({ kind: 'undo', turn: changed.turn.turn, conversation: changed.turn.conversation }); }}>{t('plugin.cut.timelines.undoChange')}</CardButton> : null}
-                            <CardButton weight="quiet" onClick={() => { close(); askChat({ kind: 'open', turn: changed.turn.turn, conversation: changed.turn.conversation }); }}>{t('plugin.cut.timelines.openChat')}</CardButton>
+                            <CardButton onClick={() => { close(); askChat({ kind: 'undo', turn: changed.turn.turn, conversation: changed.turn.conversation }); }}>{t('plugin.cut.timelines.undoChange')}</CardButton>
                           </div>
                         ) : null}
                       </div>
@@ -570,22 +563,14 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
                   </div>
                 )}>
                   <span data-timeline-slot="" className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-                    {/* the agent writing it, still: its name's glint says it works (River, 2026-12-04, of a turning ring:
-                        not good-looking, could it be better, then B picked, the name glinting) */}
-                    {first ? (
-                      <span data-timeline-state="writing" className="flex h-4 w-4 items-center justify-center text-[var(--text)]">
-                        <AgentMark mark={first.mark} size={12} />
-                      </span>
-                    ) : aimHere ? (
-                      <span data-timeline-state="aim" className={`flex h-4 w-4 items-center justify-center ${aimHere.kind === 'loose' ? 'text-[var(--text-faint)]' : 'text-[var(--text)]'}`}>
+                    {/* on the one timeline the conversation is at alone (River, 2026-12-08: one icon for a conversation) */}
+                    {aimWord ? (
+                      <span data-timeline-state={own ? 'writing' : 'aim'} className="flex h-4 w-4 items-center justify-center text-[var(--text)]">
                         <AgentMark mark={aimBy!.mark} size={12} />
                       </span>
                     ) : null}
-                    {more > 0 ? (
-                      <span data-timeline-more={more} className="absolute -bottom-[5px] -right-[7px] rounded-full bg-[var(--bg-panel)] px-[2px] text-[9px] font-semibold leading-[11px] text-[var(--text-muted)]">+{more}</span>
-                    ) : null}
                     {changed ? (
-                      <span data-timeline-state="unseen" aria-hidden className={first || aimHere
+                      <span data-timeline-state="unseen" aria-hidden className={aimWord
                         ? 'absolute -right-[3px] -top-[2px] h-[7px] w-[7px] rounded-full border-[1.5px] border-[var(--bg-panel)] bg-[var(--accent)]'
                         : 'h-[6px] w-[6px] rounded-full bg-[var(--accent)]'} />
                     ) : null}
@@ -604,11 +589,11 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
                   e.stopPropagation();
                 }} />
             ) : (
-              /* its name as wide as it is in bold, the one shown's, whichever is shown; a glint sweeps across it while an
-                 agent writes it, as across the chat's line of what it does now (globals.css .text-sweep) */
+              /* its name as wide as it is in bold, the one shown's, whichever is shown; a glint sweeps across it while the
+                 chat's conversation's agent writes it, as across the chat's line of what it does now (globals.css .text-sweep) */
               <button type="button" role="tab" aria-selected={on} title={timeline.main ? `${label} · ${t('plugin.cut.timelines.firstHelp')}` : label} onDoubleClick={() => setRenaming(timeline.folder)}
                 className="inline-grid max-w-[180px] grid-cols-1 py-1 text-left outline-none focus-visible:underline">
-                <span data-timeline-label={part?.writers?.length ? 'writing' : undefined} className={`col-start-1 row-start-1 min-w-0 truncate ${part?.writers?.length ? 'text-sweep' : ''}`}>{label}</span>
+                <span data-timeline-label={ownWriting ? 'writing' : undefined} className={`col-start-1 row-start-1 min-w-0 truncate ${ownWriting ? 'text-sweep' : ''}`}>{label}</span>
                 <span aria-hidden className="invisible col-start-1 row-start-1 min-w-0 truncate font-semibold">{label}</span>
               </button>
             )}

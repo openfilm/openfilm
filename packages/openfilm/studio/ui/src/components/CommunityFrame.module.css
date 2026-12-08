@@ -20,7 +20,10 @@
 /* a page's search and Publish (StoreTools): a field as tall as the chips beside it, Publish filled as the films' */
 .tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tools { flex: 0 1 auto; }
-.tools :global(.side-page-search) { flex: 0 1 280px; min-width: 160px; height: 36px; margin: 0; padding: 0 12px; gap: 8px; border-radius: 8px; }
+/* every search of the Community one width, as wide as what it finds under it (CommunitySearchMenu), the same typed or
+   not (River, 2026-12-08: "和出现的弹窗等宽，然后在其中输入不改变宽度…所有社区搜索保持同一标准") */
+.frame, .tools { --community-search-width: 320px; }
+.tools :global(.side-page-search) { flex: none; width: var(--community-search-width); max-width: 100%; height: 36px; margin: 0; padding: 0 12px; gap: 8px; border-radius: 8px; }
 .tools :global(.side-page-search) input { font-size: 13.5px; }
 .tools :global(.side-page-search):focus-within { border-color: color-mix(in srgb, var(--text) 30%, transparent); background: transparent; }
 .publishPage { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 18px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; white-space: nowrap; transition: opacity .12s ease; }

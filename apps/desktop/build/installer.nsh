@@ -379,6 +379,10 @@
           FileWriteWord $2 0xFEFF
         ${EndIf}
         ${GetTime} "" "L" $3 $4 $5 $6 $7 $8 $1
+        # GetTime gives every part two digits but the hour (0.5.4 wrote 9:05:00 before ten in the morning)
+        ${If} $7 < 10
+          StrCpy $7 "0$7"
+        ${EndIf}
         FileWriteUTF16LE $2 "$5-$4-$3 $7:$8:$1  ${VERSION}  $0$\r$\n"
         FileClose $2
       ${EndIf}
@@ -667,6 +671,8 @@
         !ifdef COMPRESS
           SetCompress "${COMPRESS}"
         !endif
+        # Nsis7z 19.00 leaves out, without an error, a file packed in a method 7-Zip 19.00 did not have (the count below
+        # finds it); scripts/release.mjs packs in none (installer-files.mjs INSTALLER_7Z_METHODS)
         SetOutPath "$OpenFilmStage\app"
         Nsis7z::Extract "$OpenFilmStage\app.7z"
         SetOutPath $PLUGINSDIR
