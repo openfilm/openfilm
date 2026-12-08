@@ -106,6 +106,8 @@ import { timelineLabel, useTimelines } from './TimelineTabs';
 import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
+import { MusicDucking } from './MusicDucking';
+import { planMusicDucking } from '../lib/music-ducking';
 import { ExportCenter } from './export/ExportCenter';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
 import { RetimeFilmDialog } from './RetimeFilmDialog';
@@ -1075,6 +1077,8 @@ export function ProjectView({ projectId, onProject }: {
     return edit([{ op: 'props', edits: mapped as { clip: string; prop: string; value: never }[] }], editStepLabel(edits, tracksRef.current), quiet, outside);
   }, [edit, t, projectFps]);
   /* the one clip in hand, whose keyframes the picture shows it at (lib/motion-keys) */
+  const musicPick = selectedBlocks.length === 1 && selectedBlocks[0]?.kind === 'music' ? selectedBlocks[0].clipId : null;
+  const musicPickRef = React.useRef(musicPick); musicPickRef.current = musicPick;
   const motionBlock = selectedBlocks.length === 1 && selectedBlocks[0]!.clipId && selectedBlocks[0]!.loc ? selectedBlocks[0]! : null;
   /* the film's clips by id: the timeline asks of each of its blocks as it draws, hundreds of them */
   const filmClipById = React.useMemo(() => new Map((film.film?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const))), [film.film]);
@@ -5740,6 +5744,17 @@ export function ProjectView({ projectId, onProject }: {
                         ? { value: settings.motionBlur, onChange: (motionBlur) => patchSettings({ motionBlur }) }
                         : null}
                       fades={clipFades}
+                      musicDucking={(() => {
+                        const before = film.film, rev = film.rev;
+                        if (!musicPick || !before || !rev || inspectorLocked || !inFront) return null;
+                        return <MusicDucking key={musicPick} build={level => planMusicDucking(before, musicPick, level)}
+                          apply={async plan => {
+                            if (!inFrontRef.current || musicPickRef.current !== musicPick || filmRef.current !== before)
+                              return t('plugin.cut.musicDucking.cutChanged');
+                            // Music ops touch no caption files. Use the same undoable edit as the rest of Cut.
+                            return filmEdit(plan.ops, 'plugin.cut.history.stepDuckMusic', true, undefined, rev);
+                          }} />;
+                      })()}
                       volumeKeys={clipVolumeKeys}
                       playhead={playheadHost}
                       motion={inspectorMotion}

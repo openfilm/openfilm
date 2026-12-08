@@ -721,6 +721,7 @@
     "title": "Filter"
   },
   "history": {
+    "stepDuckMusic": "Lower music under narration",
     "opsHint": "Not versioned · cleared on exit",
     "opsTitle": "Edit history",
     "redo": "Redo",
@@ -1820,5 +1821,21 @@
     "writing": "The AI is editing this timeline",
     "writingBy": "{agent} is editing this timeline",
     "writingFor": "Conversation {title} · for {time}"
+  },
+  "musicDucking": {
+    "title": "Lower music under narration clips",
+    "verifyFailed": "Studio could not verify the edit.",
+    "cutChanged": "The cut changed. Review the reduction again.",
+    "applied": "Music lowered. Undo removes all segments in one step.",
+    "readyHint": "Uses overlapping narration clips already in the edit.",
+    "needsClips": "Needs a simple music clip at 1× and overlapping narration clips.",
+    "description": "Music fades down before the overlapping narration clips and returns to its original level after them. This does not detect speech.",
+    "reduction": "Reduction",
+    "summary": "{voices} narration clip(s) · {windows} reduction(s)",
+    "reductionsList": "Reductions",
+    "withFades": "with fades",
+    "cancel": "Cancel",
+    "checking": "Checking…",
+    "apply": "Apply reduction"
   }
 }

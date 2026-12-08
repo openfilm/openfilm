@@ -37,7 +37,8 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
-    const page = await browser.newPage({ viewport: { width: 1800, height: 1100 }, locale: 'en-US', reducedMotion: 'reduce' });
+    const context = await browser.newContext({ viewport: { width: 1800, height: 1100 }, locale: 'en-US', reducedMotion: 'reduce' });
+    const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -457,6 +458,60 @@ test('auto-save is set from version history and persists when it is reopened', {
   });
 });
 
+test('Cut lowers the selected music under a narration clip, reopens the saved result and undoes it in one step', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page, { studio, project }) => {
+    const read = async () => (await (await fetch(studio.origin + '/api/projects/' + project.id,
+      { headers: { 'x-studio-key': studio.key } })).json()).value;
+    const original = await read();
+    await page.locator('[data-block-kind=music]').click({ position: { x: 24, y: 8 } });
+    await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+    const opener = page.locator('[data-music-duck]');
+    assert.equal(await opener.getAttribute('aria-disabled'), 'false');
+    const dialog = page.locator('[data-music-duck-review]');
+    await opener.focus(); await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('select').evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await opener.evaluate(el => el === document.activeElement), true);
+    assert.deepEqual(await read(), original);
+    await page.keyboard.press('Enter');
+    await dialog.locator('select').selectOption('14');
+    await dialog.locator('[data-music-duck-apply]').click();
+    await dialog.waitFor({ state: 'detached' });
+    const saved = await read();
+    const parts = saved.tracks[1].clips;
+    assert.equal(parts.length, 3);
+    assert.ok(parts.some(c => Math.abs(c.volume - 10 ** (-14 / 20)) < 0.001));
+    assert.deepEqual(saved.tracks[0], original.tracks[0]);
+    const reopened = await page.context().newPage();
+    try {
+      await reopened.goto(studio.origin + '/projects/' + project.id);
+      await reopened.waitForFunction(() => document.querySelectorAll('[data-block-kind=music]').length === 3);
+    } finally { await reopened.close(); }
+    await page.bringToFront();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    await page.waitForFunction(async id => (await (await fetch('/api/projects/' + id)).json()).value.tracks[1].clips.length === 1, project.id);
+    assert.deepEqual(await read(), original);
+  }, { setupProject: async root => {
+    const audio = async (group, length) => {
+      const file = 'assets/audio/' + group + '/tone.wav';
+      await mkdir(join(root, 'assets/audio', group), { recursive: true });
+      // Mono signed 16-bit PCM, 8 kHz. No system microphone, model or external asset.
+      const bytes = 16000 * length, wav = Buffer.alloc(44 + bytes);
+      wav.write('RIFF', 0); wav.writeUInt32LE(36 + bytes, 4); wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(bytes, 40);
+      for (let i=0; i<bytes/2; i++) wav.writeInt16LE(Math.round(1000 * Math.sin(i / 10)), 44 + 2*i);
+      await writeFile(join(root, file), wav); return file;
+    };
+    await writeFile(join(root, 'film.html'), filmHtml({ stage:{w:640,h:360}, tracks:[
+      {clips:[{ id:'narrator', src:await audio('vo', 1), time:[0,1], at:2 }]},
+      {clips:[{ id:'bed', src:await audio('music', 5), time:[0,5] }]},
+    ] }));
+  } });
+});
 test('export progress stays in the title bar as the workspace changes', { timeout: 60_000 }, async () => {
   await withWorkspace(async page => {
     await page.route('**/api/plugins/film/projects/*/exports?view=queue', route => route.fulfill({ json: { exports: [{

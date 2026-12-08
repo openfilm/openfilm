@@ -716,6 +716,7 @@
     "title": "필터"
   },
   "history": {
+    "stepDuckMusic": "내레이션 중 배경음악 낮추기",
     "opsHint": "버전으로 저장되지 않음 · 종료 시 지워짐",
     "opsTitle": "편집 기록",
     "redo": "다시 실행",
@@ -1815,5 +1816,21 @@
     "writing": "AI가 이 타임라인을 수정 중",
     "writingBy": "{agent}이(가) 이 타임라인을 편집 중",
     "writingFor": "대화 {title} · {time} 경과"
+  },
+  "musicDucking": {
+    "title": "내레이션 클립 아래 배경음악 낮추기",
+    "verifyFailed": "편집을 확인할 수 없습니다.",
+    "cutChanged": "편집이 변경되었습니다. 다시 확인해 주세요.",
+    "applied": "배경음악을 낮췄습니다. 실행 취소로 모든 구간을 한 번에 되돌릴 수 있습니다.",
+    "readyHint": "타임라인에 겹치는 기존 내레이션 클립을 사용합니다.",
+    "needsClips": "1배속 음악 클립과 겹치는 내레이션 클립이 필요합니다.",
+    "description": "겹치는 내레이션 클립 앞에서 배경음악을 줄이고 끝난 뒤 원래 볼륨으로 되돌립니다. 음성 감지는 수행하지 않습니다.",
+    "reduction": "감소량",
+    "summary": "내레이션 클립 {voices}개 · 감소 {windows}개",
+    "reductionsList": "감소 구간",
+    "withFades": "페이드 포함",
+    "cancel": "취소",
+    "checking": "확인 중…",
+    "apply": "감소 적용"
   }
 }

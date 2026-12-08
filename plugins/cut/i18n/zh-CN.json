@@ -721,6 +721,7 @@
     "title": "滤镜"
   },
   "history": {
+    "stepDuckMusic": "在旁白下降低音乐音量",
     "opsHint": "不计入版本 · 退出时清空",
     "opsTitle": "编辑历史",
     "redo": "重做",
@@ -1820,5 +1821,21 @@
     "writing": "AI 正在改这条",
     "writingBy": "{agent} 正在改这条",
     "writingFor": "对话{title} · 已改 {time}"
+  },
+  "musicDucking": {
+    "title": "在旁白片段下降低音乐音量",
+    "verifyFailed": "无法验证此编辑。",
+    "cutChanged": "剪辑已更改，请重新检查降音方案。",
+    "applied": "音乐音量已降低。撤销可一步还原所有分段。",
+    "readyHint": "使用时间线上重叠的现有旁白片段。",
+    "needsClips": "需要 1× 速度的音乐片段及与其重叠的旁白片段。",
+    "description": "音乐会在重叠的旁白片段前淡出降低，并在结束后恢复原音量。此功能不进行语音检测。",
+    "reduction": "降低幅度",
+    "summary": "{voices} 个旁白片段 · {windows} 处降音",
+    "reductionsList": "降音区间",
+    "withFades": "含淡入淡出",
+    "cancel": "取消",
+    "checking": "正在检查…",
+    "apply": "应用降音"
   }
 }

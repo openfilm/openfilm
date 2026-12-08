@@ -716,6 +716,7 @@
     "title": "フィルター"
   },
   "history": {
+    "stepDuckMusic": "ナレーション中のBGMを下げる",
     "opsHint": "バージョン管理なし · 終了時に消去",
     "opsTitle": "編集履歴",
     "redo": "やり直す",
@@ -1815,5 +1816,21 @@
     "writing": "AI がこのタイムラインを編集中",
     "writingBy": "{agent} がこのタイムラインを編集中",
     "writingFor": "会話{title} · 経過 {time}"
+  },
+  "musicDucking": {
+    "title": "ナレーションクリップ中のBGMを下げる",
+    "verifyFailed": "編集を検証できませんでした。",
+    "cutChanged": "タイムラインが変更されました。もう一度確認してください。",
+    "applied": "BGMを下げました。元に戻すですべての分割を1ステップで戻せます。",
+    "readyHint": "タイムライン上で重なっているナレーションクリップを使用します。",
+    "needsClips": "1倍速の音楽クリップと重なるナレーションクリップが必要です。",
+    "description": "重なるナレーションクリップの直前でBGMをフェードダウンし、終了後に元の音量へ戻します。音声検出は行いません。",
+    "reduction": "低減量",
+    "summary": "ナレーション {voices} 件 · 低減 {windows} か所",
+    "reductionsList": "低減区間",
+    "withFades": "フェード付き",
+    "cancel": "キャンセル",
+    "checking": "確認中…",
+    "apply": "低減を適用"
   }
 }

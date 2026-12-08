@@ -716,6 +716,7 @@
     "title": "Filtro"
   },
   "history": {
+    "stepDuckMusic": "Bajar música bajo la narración",
     "opsHint": "Sin versiones · se borra al salir",
     "opsTitle": "Historial de edición",
     "redo": "Rehacer",
@@ -1815,5 +1816,21 @@
     "writing": "La IA está editando esta línea de tiempo",
     "writingBy": "{agent} está editando esta línea de tiempo",
     "writingFor": "Conversación {title} · desde hace {time}"
+  },
+  "musicDucking": {
+    "title": "Bajar música bajo clips de narración",
+    "verifyFailed": "Studio no pudo verificar la edición.",
+    "cutChanged": "El montaje cambió. Revisa la reducción de nuevo.",
+    "applied": "Música reducida. Deshacer elimina todos los segmentos en un paso.",
+    "readyHint": "Usa los clips de narración superpuestos en el montaje.",
+    "needsClips": "Requiere un clip de música simple a 1× y clips de narración superpuestos.",
+    "description": "La música baja antes de los clips de narración superpuestos y vuelve a su nivel original después. Esto no detecta voz.",
+    "reduction": "Reducción",
+    "summary": "{voices} clip(s) de narración · {windows} reducción(es)",
+    "reductionsList": "Reducciones",
+    "withFades": "con fundidos",
+    "cancel": "Cancelar",
+    "checking": "Comprobando…",
+    "apply": "Aplicar reducción"
   }
 }

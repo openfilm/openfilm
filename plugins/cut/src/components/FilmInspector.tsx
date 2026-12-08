@@ -211,6 +211,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   rate,
   exportMotionBlur,
   fades,
+  musicDucking,
   volumeKeys,
   playhead,
   motion,
@@ -319,6 +320,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   /** The project's frame rate (the film's panel): its value, whether it was taken from the footage, and a new one. */
   rate?: { fps: number; fromFootage: boolean; onChange: (fps: number) => void } | null;
   /** Each clip's fades, ms (clip id → [in, out]): the Fades section's values. */
+  musicDucking?: React.ReactNode;
   fades?: ReadonlyMap<string, FadeMs>;
   /** Each clip's volume over its time (clip id → its points, film.html's): the Volume's keyframes. */
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
@@ -397,6 +399,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             badges={film?.badges}
             stage={stageSize}
             {...(fades ? { fades } : {})}
+            {...(musicDucking ? { musicDucking } : {})}
             {...(volumeKeys ? { volumeKeys } : {})}
             {...(playhead ? { playhead } : {})}
             {...(propsHostOf ? { propsHostOf } : {})}
@@ -1445,9 +1448,10 @@ function clipsLook(
  */
 function ClipPanel({
   block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
+  onMaskAsked, fades, musicDucking, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
 }: {
   colorHost?: ColorHost;
+  musicDucking?: React.ReactNode;
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   playhead?: PlayheadHost;
   visionStatus?: VisionStatusReader;
@@ -1645,11 +1649,13 @@ function ClipPanel({
               <VolumeKeysSection t={t} title={t('plugin.cut.inspector.sound')} block={block} keys={volumeKeys?.get(block.clipId) ?? null} playhead={playhead} fps={fps}
                 field={(value, onCommit) => <VolumeField value={value} t={t} onCommit={onCommit} />}
                 plain={(apply) => volumeEdits([block], apply)} commit={(edits) => { void commit(edits); }}>
+                {block.kind === 'music' ? musicDucking : null}
                 {voice}
               </VolumeKeysSection>
             ) : (
               <Section id="sound" title={t('plugin.cut.inspector.sound')}>
                 <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
+                {block.kind === 'music' ? musicDucking : null}
                 {voice}
               </Section>
             );

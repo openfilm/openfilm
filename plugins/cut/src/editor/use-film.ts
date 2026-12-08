@@ -236,8 +236,10 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
    */
   /* `quiet`: the caller says why it was refused itself (the inspector, beside its field), so `error` is not set.
      `one`: the step an undo or redo takes, moved to the other list once applied here */
-  const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'plugin.cut.history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep): Promise<string | null> => {
+  const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'plugin.cut.history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep, expectedRev?: string): Promise<string | null> => {
     const current = ref.current;
+    if (expectedRev && (!current || current.rev !== expectedRev || pending.current))
+      return Promise.resolve('The film changed after review.');
     if (!current || !ops.length) return Promise.resolve(null);
     /* Keep the last good film and pause edits while its source is being updated or cannot be read. */
     if (brokenRev.current) {
@@ -264,7 +266,16 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     const written = queue.current.then(async (): Promise<string | null> => {
       let done;
       try {
-        done = await filmApi.edit(projectId, ref.current?.rev ?? null, ops, record === 'undo');
+        if (expectedRev) {
+          // A reviewed cut may not be replayed over a newer film, even if its clip IDs still exist.
+          const response = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/edit`, {
+            method: 'POST', headers: { 'content-type': 'application/json', 'if-match': `"${expectedRev}"` },
+            body: JSON.stringify({ base: expectedRev, ops }),
+          });
+          const body = await response.json();
+          if (!response.ok) throw new ApiError(String(body.error ?? 'Reviewed edit refused.'), response.status, body);
+          done = body as Awaited<ReturnType<typeof filmApi.edit>>;
+        } else done = await filmApi.edit(projectId, ref.current?.rev ?? null, ops, record === 'undo');
         if (typeof done?.rev !== 'string' || !done.value) throw new Error('Studio did not return the saved film.');
       } catch (e) {
         pending.current -= 1;
@@ -372,7 +383,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     });
   }, [step]);
   /** `outside`: another file this edit changed too, made already; one undo takes both back (see Step). */
-  const edit = useCallback((ops: Op[], label?: string, quiet?: boolean, outside?: OutsideStep) => run(ops, 'do', label, quiet, undefined, outside), [run]);
+  const edit = useCallback((ops: Op[], label?: string, quiet?: boolean, outside?: OutsideStep, expectedRev?: string) => run(ops, 'do', label, quiet, undefined, outside, expectedRev), [run]);
   /** An edit of another file, made already: kept as a step, so ⌘Z undoes it in turn with the film's. */
   const record = useCallback((label: string, outside: OutsideStep) => {
     setSteps((s) => pushStep(s, { undo: [], redo: [], label, at: Date.now(), outside }));
