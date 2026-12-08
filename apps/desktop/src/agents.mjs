@@ -38,7 +38,7 @@ import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as acp from '@agentclientprotocol/sdk';
 import { PATH_SEP, childEnvironment, lastPathSource, loginShellEnvironment, loginShellVariables, shellSubset } from './environment.mjs';
-import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
+import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, executableFile, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
 import { mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
@@ -660,6 +660,149 @@ async function powerShellWindow(name, script, env, { track = false } = {}) {
   return child;
 }
 
+/**
+ * Whether a process is still running. On Linux, `process.kill(pid, 0)` succeeds for zombie (`Z`) processes until
+ * reaped by their parent, so `/proc/<pid>/status` is checked as well.
+ */
+export function linuxProcessAlive(pid, { readFile = readFileSync, kill = process.kill, platform = process.platform } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { kill(pid, 0); } catch { return false; }
+  if (platform === 'linux') {
+    try {
+      const status = readFile(`/proc/${pid}/status`, 'utf8');
+      if (/^State:\s+Z\b/m.test(status)) return false;
+    } catch { return false; }
+  }
+  return true;
+}
+
+const LINUX_TERMINALS = [
+  'gnome-terminal', 'kgx', 'konsole', 'xfce4-terminal', 'mate-terminal',
+  'x-terminal-emulator', 'kitty', 'alacritty', 'wezterm', 'foot', 'tilix', 'terminator', 'xterm',
+];
+
+/** Linux terminal emulators to try in order for the current desktop environment (`XDG_CURRENT_DESKTOP`). */
+export function linuxTerminalCandidates(desktop = '') {
+  const text = String(desktop ?? '');
+  const preferred = /kde|plasma/i.test(text) ? ['konsole']
+    : /xfce/i.test(text) ? ['xfce4-terminal']
+      : /mate/i.test(text) ? ['mate-terminal']
+        : /gnome|zorin|ubuntu|cinnamon|budgie|pantheon/i.test(text) ? ['gnome-terminal', 'kgx']
+          : [];
+  return [...new Set([...preferred, ...LINUX_TERMINALS])];
+}
+
+function linuxTerminalArgs(name, script) {
+  switch (posix.basename(name)) {
+    case 'gnome-terminal': return ['--wait', '--', '/bin/sh', script];
+    case 'kgx':
+    case 'kitty':
+    case 'foot': return ['--', '/bin/sh', script];
+    case 'konsole': return ['--nofork', '-e', '/bin/sh', script];
+    case 'xfce4-terminal': return ['--disable-server', '-x', '/bin/sh', script];
+    case 'mate-terminal': return ['--disable-factory', '-x', '/bin/sh', script];
+    case 'wezterm': return ['start', '--', '/bin/sh', script];
+    case 'tilix':
+    case 'terminator': return ['-e', `/bin/sh ${shq(script)}`];
+    default: return ['-e', '/bin/sh', script];
+  }
+}
+
+/** Pick the first installed Linux terminal emulator and return `{ cmd, args }`, or `null` when none is found. */
+export function linuxTerminalLaunch(script, { env = process.env, pathDirs = (env.PATH ?? '').split(':'), exists = executableFile } = {}) {
+  const dirs = [...pathDirs].filter(Boolean);
+  const findInPath = (name) => {
+    if (name.includes('/')) return exists(name) ? name : null;
+    for (const dir of dirs) {
+      const candidate = posix.join(dir, name);
+      if (exists(candidate)) return candidate;
+    }
+    return null;
+  };
+  const custom = typeof env?.TERMINAL === 'string' ? env.TERMINAL.trim() : '';
+  if (custom) {
+    const resolved = findInPath(custom);
+    if (resolved) return { cmd: resolved, args: linuxTerminalArgs(resolved, script) };
+  }
+  for (const name of linuxTerminalCandidates(env?.XDG_CURRENT_DESKTOP || env?.DESKTOP_SESSION || '')) {
+    const resolved = findInPath(name);
+    if (resolved) return { cmd: resolved, args: linuxTerminalArgs(name, script) };
+  }
+  return null;
+}
+
+/**
+ * POSIX `/bin/sh` wrapper script for a Linux terminal window: sets the title via OSC 0, tracks its own PID via
+ * `marker`, exports explicit `env` (D-Bus terminal servers ignore `spawn` env), and keeps interactive TTYs open.
+ */
+export function linuxTerminalScript({ title = '', command, cwd = null, env = {}, script = null, marker = null, keepOpen = true }) {
+  const safeTitle = String(title ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim();
+  const lines = ['#!/bin/sh'];
+  const cleanup = [marker, script].filter(Boolean);
+  if (cleanup.length) {
+    lines.push(`trap ${shq(`rm -f ${cleanup.map(shq).join(' ')}`)} EXIT`);
+    lines.push("trap 'exit 129' HUP");
+    lines.push("trap 'exit 143' TERM");
+  }
+  if (marker) lines.push(`printf '%s' "$$" > ${shq(marker)}`);
+  if (safeTitle) lines.push(`printf '\\033]0;%s\\007' ${shq(safeTitle)}`);
+  if (cwd) lines.push(`cd ${shq(cwd)} || exit 1`);
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string') lines.push(`export ${key}=${shq(value)}`);
+  }
+  lines.push(command);
+  if (keepOpen) lines.push('if [ -t 0 ]; then "${SHELL:-/bin/sh}" -i; fi');
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Open a Linux terminal emulator window running a wrapper script, tracking its shell PID via a marker file so
+ * D-Bus-activated terminals remain accurately tracked after the launcher exits.
+ */
+export async function linuxTerminalWindow(
+  name,
+  { title = '', command, cwd = null, env = {}, keepOpen = true },
+  spawnEnv = process.env,
+  { track = false, pathDirs, startupGraceMs = 10_000, exists = executableFile } = {},
+) {
+  const dir = SIGN_IN_DIR();
+  mkdirSync(dir, { recursive: true });
+  const id = randomUUID();
+  const file = join(dir, `${id}-${name}`);
+  const marker = track ? join(dir, `${id}-${name}.pid`) : null;
+  const dirs = pathDirs ?? (spawnEnv.PATH ?? '').split(':').filter(Boolean);
+  const how = linuxTerminalLaunch(file, { env: spawnEnv, pathDirs: dirs, exists });
+  if (!how) throw new Error('No supported terminal emulator was found.');
+  writeFileSync(file, linuxTerminalScript({ title, command, cwd, env, script: file, marker, keepOpen }), { encoding: 'utf8', mode: 0o700 });
+  const child = spawn(how.cmd, how.args, { cwd: cwd || dir, detached: true, stdio: 'ignore', env: spawnEnv });
+  try {
+    await new Promise((done, fail) => { child.once('spawn', done); child.once('error', fail); });
+  } catch (error) {
+    try { unlinkSync(file); } catch { /* already removed */ }
+    if (marker) try { unlinkSync(marker); } catch { /* already removed */ }
+    throw error;
+  }
+  child.unref();
+  let seenMarker = false;
+  const startedAt = Date.now();
+  const isOpen = async () => {
+    if (!marker) return child.exitCode === null && child.signalCode === null;
+    let raw = null;
+    try { raw = readFileSync(marker, 'utf8').trim(); } catch { /* not written yet or already cleaned up */ }
+    if (raw && /^\d+$/.test(raw)) {
+      seenMarker = true;
+      return linuxProcessAlive(Number(raw));
+    }
+    if (seenMarker) return false;
+    if (child.exitCode !== null || child.signalCode !== null) {
+      if (child.exitCode !== 0) return false;
+      return Date.now() - startedAt < startupGraceMs;
+    }
+    return true;
+  };
+  return { child, isOpen, file, marker };
+}
+
 /** The person's shell variables as this agent is given them (`fromShell`; all of them, for most). */
 export function agentShell(id, shell) {
   return AGENTS[id]?.fromShell?.(shell) ?? shell;
@@ -736,6 +879,24 @@ export async function openAgentSignIn(id, { track = false } = {}) {
       return { ok: true, ...(track ? { isOpen: async () => child.exitCode === null && child.signalCode === null } : {}) };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   }
+  if (process.platform === 'linux') {
+    const cwd = SIGN_IN_DIR();
+    try { mkdirSync(cwd, { recursive: true }); } catch { /* signed in from the home folder, as before */ }
+    const cmd = how ? how.cmd : cli.path;
+    const args = how ? how.args : spec.login;
+    const extraEnv = { ...defaults, ...(how?.env ?? {}) };
+    const spawnEnv = childEnvironment({ shell: agentShell(id, await loginShellVariables()), extra: extraEnv });
+    const env = { ...(spawnEnv.PATH ? { PATH: spawnEnv.PATH } : {}), ...extraEnv };
+    try {
+      const launched = await linuxTerminalWindow(`${id}-sign-in.sh`, {
+        title: `${spec.label} sign-in`,
+        command: [cmd, ...args].map(shq).join(' '),
+        cwd: existsSync(cwd) ? cwd : null,
+        env,
+      }, spawnEnv, { track, pathDirs });
+      return { ok: true, ...(track ? { isOpen: launched.isOpen } : {}) };
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  }
   const cwd = SIGN_IN_DIR();
   try { mkdirSync(cwd, { recursive: true }); } catch { /* signed in from the home folder, as before */ }
   const where = { ...(existsSync(cwd) ? { cwd } : {}), track };
@@ -787,6 +948,17 @@ export async function openAgentInstaller(id) {
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   }
+  if (process.platform === 'linux') {
+    try {
+      const spawnEnv = childEnvironment({ shell: await loginShellVariables() });
+      await linuxTerminalWindow(`${id}-install.sh`, {
+        title: `${spec.label} install`,
+        command,
+        ...(spawnEnv.PATH ? { env: { PATH: spawnEnv.PATH } } : {}),
+      }, spawnEnv);
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  }
   const r = await run('/usr/bin/osascript', ['-e', terminalScript(command)], 15_000);
   return r.ok ? { ok: true } : { ok: false, error: r.out.trim() || 'Terminal did not open.' };
 }
@@ -826,6 +998,24 @@ export async function openAgentUpdate(id, command) {
       const child = await powerShellWindow(`${id}-update.ps1`, powerShellLine(`${AGENTS[id].label} update`, updateWithReceipt(command, receipt, { win: true })), childEnvironment({ shell: await loginShellVariables() }), { track: true });
       return { ok: true, completion: async () => readCompletion() ?? (child.exitCode !== null ? unknownCompletion('process-exited') : null) };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  }
+  if (process.platform === 'linux') {
+    try {
+      const spawnEnv = childEnvironment({ shell: await loginShellVariables() });
+      const launched = await linuxTerminalWindow(`${id}-update.sh`, {
+        title: `${AGENTS[id].label} update`,
+        command: updateWithReceipt(command, receipt, { win: false }),
+        ...(spawnEnv.PATH ? { env: { PATH: spawnEnv.PATH } } : {}),
+      }, spawnEnv, { track: true });
+      return { ok: true, completion: async () => {
+        const done = readCompletion(); if (done) return done;
+        if ((await launched.isOpen()) === false) return unknownCompletion('terminal-closed');
+        return null;
+      } };
+    } catch (e) {
+      clearReceipt();
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
   }
   const r = await run('/usr/bin/osascript', ['-e', terminalScript(updateWithReceipt(command, receipt), { track: true })], 15_000);
   if (!r.ok) return { ok: false, error: r.out.trim() || 'Terminal did not open.' };
