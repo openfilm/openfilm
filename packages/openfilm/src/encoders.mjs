@@ -69,7 +69,7 @@ const makerOf = (encoder) => encoder.slice(encoder.indexOf('_') + 1);
  */
 const CHIP_QUALITY = /** @type {Record<string, Record<'h264' | 'hevc', Partial<Record<ChipQuality, number>>>>} */ ({
   videotoolbox: { h264: { standard: 64, high: 72, master: 82 }, hevc: { standard: 62, high: 70, master: 72 } },
-  nvenc: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
+  nvenc: { h264: { standard: 23, high: 18, master: 14 }, hevc: { standard: 25, high: 20, master: 16 } },
   qsv: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
   amf: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
 });
@@ -236,7 +236,9 @@ function renderNodes() {
  */
 export function decoderCandidates(platform = process.platform, nodes = platform === 'linux' ? renderNodes() : []) {
   if (platform === 'darwin') return [['-hwaccel', 'videotoolbox']];
-  if (platform === 'win32') return [['-hwaccel', 'd3d11va'], ['-hwaccel', 'cuda']];
+  /* On Windows hybrid-GPU laptops (iGPU + discrete NVIDIA), d3d11va defaults to adapter 0 (the iGPU), whereas cuda
+     targets the discrete NVIDIA GPU directly (skipped immediately when no NVIDIA GPU/driver is present). */
+  if (platform === 'win32') return [['-hwaccel', 'cuda'], ['-hwaccel', 'd3d11va']];
   if (platform === 'linux') return [...(nodes.length ? [['-hwaccel', 'vaapi', '-hwaccel_device', nodes[0]]] : []), ['-hwaccel', 'cuda']];
   return [];
 }
@@ -306,23 +308,54 @@ export function hardwareDecoding() {
  * @param {string | null} encoder @param {(encoder: string | null, decoding: string[]) => Promise<T>} make
  * @param {AbortSignal} [signal] @returns {Promise<T>}
  */
+/** @type {Promise<boolean> | null} */
+let cudaScaleOk = null;
+/**
+ * Whether this machine's ffmpeg + NVIDIA GPU support a zero-copy CUDA transcode pipeline
+ * (`-hwaccel cuda -hwaccel_output_format cuda` -> `scale_cuda=...:format=nv12` -> `h264_nvenc`),
+ * keeping decoded frames in VRAM without PCIe round-trips or CPU `swscale`. Probed once per launch.
+ * @returns {Promise<boolean>}
+ */
+export function cudaScale() {
+  cudaScaleOk ??= (async () => {
+    const chip = await hardwareDecoding();
+    if (chip[1] !== 'cuda') return false;
+    const have = await encoders();
+    if (!have.has('h264_nvenc')) return false;
+    return encodes(['-vf', 'format=nv12,hwupload_cuda,scale_cuda=320:180:format=nv12', '-c:v', 'h264_nvenc']);
+  })();
+  return cudaScaleOk;
+}
+
+/** Whether a hardware-decoding failure looks specific to one source file (e.g. 10-bit 4:2:2 H.264 or rotated zero-copy frame), rather than a broken GPU driver. */
+const FILE_UNSUPPORTED_DECODE = /unsupported|not supported|function not implemented|no support for codec|yuv422|10-?bit|profile.*not supported|impossible to convert|transpose/i;
+/** Whether a hardware-encoding failure looks transient or file-specific (e.g. NVENC session cap, VRAM pressure, or unsupported dimensions/pixel format), rather than a broken GPU driver. */
+const TRANSIENT_OR_FILE_ENCODE = /incompatible client key|out of memory|maximum number of concurrent sessions|openencodesessionex|unsupported|not supported|yuv422|10-?bit|exceeds maximum|invalid frame dimensions|impossible to convert/i;
+
 export async function onTheChip(encoder, make, signal) {
   const chip = await hardwareDecoding();
   const tries = /** @type {[string | null, string[]][]} */ ([[encoder, chip], [encoder, []], [null, []]])
     .filter(([e, d], i, all) => all.findIndex(([e2, d2]) => e2 === e && d2.length === d.length) === i);
   /** @type {string | null | undefined} the encoder of the try that failed last */
   let failed;
+  /** @type {unknown} */
+  let lastError;
   for (const [i, [e, d]] of tries.entries()) {
     try {
       const made = await make(e, d);
       if (failed !== undefined) {
-        if (failed === e) decoding = Promise.resolve([]);
-        else if (failed) broken(failed);
+        const msg = lastError instanceof Error ? lastError.message : String(lastError ?? '');
+        if (failed === e) {
+          /* A single file whose codec/profile the chip cannot decode (e.g. 10-bit 4:2:2) should fall back to CPU
+             for that file without disabling hardware decoding for every other file in this launch. */
+          if (!FILE_UNSUPPORTED_DECODE.test(msg) && !TRANSIENT_OR_FILE_ENCODE.test(msg)) decoding = Promise.resolve([]);
+        } else if (failed && !TRANSIENT_OR_FILE_ENCODE.test(msg)) broken(failed);
       }
       return made;
     } catch (error) {
       if (signal?.aborted || i === tries.length - 1) throw error;
       failed = e;
+      lastError = error;
     }
   }
   throw new Error('no conversion was tried');

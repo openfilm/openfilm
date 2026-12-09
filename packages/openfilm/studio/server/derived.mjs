@@ -11,7 +11,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
-import { availableParallelism, setPriority, tmpdir } from 'node:os';
+import { availableParallelism, freemem, setPriority, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { audioClips, audioDirection, knowAudioChannels, mix, soundIndex } from '../../src/media-tools.mjs';
 import { fileOf } from '../../src/media-links.mjs';
@@ -36,21 +36,91 @@ export class MediaError extends Error {
   }
 }
 
-/** @typedef {{ size: number, busy: number, waiting: (() => void)[] }} Slots */
 /**
- * How many ffmpeg and ffprobe run at once for what the editor is waiting on (a file's facts, a poster, a frame, a
- * strip of key frames): three, and on a machine of more cores half of them, up to six. A film's strips are begun
- * together when it is opened (server.mjs filmStripsSoon); with five at once on ten cores its thumbnails were all in
- * a seventh sooner than with three.
- * @type {Slots}
+ * Weighted priority semaphore with Shortest-Job-First ordering and adaptive memory backpressure.
+ * Keeps the full concurrency ceiling for small/interactive work while automatically throttling heavy multi-GB
+ * background jobs so CPU, RAM and disk I/O are never saturated.
+ * @typedef {{ weight: number, priority: number, size: number, seq: number, run: () => void }} SlotWaiter
+ * @typedef {{ size: number, used: number, seq: number, waiting: SlotWaiter[], memoryPressure?: () => boolean }} Slots
  */
-const SLOTS = { size: Math.max(3, Math.min(6, Math.floor(availableParallelism() / 2))), busy: 0, waiting: [] };
-/** @type {Slots} */
-const SOUND_SLOTS = { size: 2, busy: 0, waiting: [] };
-/** Run `tool` with `args` when one of `slots` is free; resolves with its stdout (`stderr`: its stderr) as a Buffer. */
-async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[]} */ args, slots = SLOTS, stderrOut = false, low = false) {
-  if (slots.busy >= slots.size) await new Promise((r) => slots.waiting.push(() => r(undefined)));
-  slots.busy++;
+
+const LOW_FREE_MEM_BYTES = 1.5 * 1024 ** 3;
+const LOW_FREE_MEM_RATIO = 0.15;
+/** Default memory-pressure check: true when free RAM drops below 15% (capped at 1.5 GiB). */
+const isMemoryLow = () => freemem() < Math.min(LOW_FREE_MEM_BYTES, totalmem() * LOW_FREE_MEM_RATIO);
+
+/**
+ * Create a weighted priority slot pool.
+ * @param {number} size @param {{ memoryPressure?: () => boolean }} [opts]
+ * @returns {Slots}
+ */
+export function createSlots(size, { memoryPressure = isMemoryLow } = {}) {
+  return { size: Math.max(1, size), used: 0, seq: 0, waiting: [], memoryPressure };
+}
+
+/**
+ * Compute slot weight from file size: small files (< 256 MiB) take 1 slot (full concurrency),
+ * large files (256 MiB – 2 GiB) take 2, and huge recordings (> 2 GiB) take half the pool.
+ * @param {number} bytes @param {number} poolSize
+ */
+export function weightForBytes(bytes, poolSize) {
+  if (!(bytes > 0) || bytes < 256 * 1024 * 1024) return 1;
+  if (bytes < 2 * 1024 ** 3) return Math.min(poolSize, 2);
+  return Math.min(poolSize, Math.max(2, Math.ceil(poolSize / 2)));
+}
+
+/** Effective pool capacity for a waiter: background work (`priority > 0`) scales down to 1 under memory pressure. */
+const effectiveCap = (/** @type {Slots} */ slots, /** @type {number} */ priority) =>
+  (priority > 0 && slots.memoryPressure?.() ? 1 : slots.size);
+
+/** Acquire `weight` slots (foreground priority 0 ahead of background priority 1; smaller files first within priority). */
+export async function acquireSlot(/** @type {Slots} */ slots, { weight = 1, low = false, bytes = 0 } = {}) {
+  const priority = low ? 1 : 0;
+  const w = Math.max(1, Math.min(slots.size, weight));
+  const cap = effectiveCap(slots, priority);
+  const higherThanWaiting = slots.waiting.length === 0 || priority < slots.waiting[0].priority;
+  const canTakeNow = higherThanWaiting && (slots.used + w <= cap || (slots.used === 0 && w >= cap));
+  if (canTakeNow) {
+    slots.used += w;
+  } else {
+    await new Promise((resolve) => {
+      slots.waiting.push({ weight: w, priority, size: bytes > 0 ? bytes : 0, seq: ++slots.seq, run: () => resolve(undefined) });
+      slots.waiting.sort((a, b) => a.priority - b.priority || a.size - b.size || a.seq - b.seq);
+    });
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    slots.used = Math.max(0, slots.used - w);
+    /* Wake highest-priority waiters that fit, accounting for their weight synchronously before waking. */
+    for (let i = 0; i < slots.waiting.length;) {
+      const next = slots.waiting[i];
+      const nextCap = effectiveCap(slots, next.priority);
+      if (slots.used + next.weight <= nextCap || (slots.used === 0 && next.weight >= nextCap)) {
+        slots.waiting.splice(i, 1);
+        slots.used += next.weight;
+        next.run();
+      } else {
+        i++;
+      }
+    }
+  };
+}
+
+/**
+ * Full concurrency ceiling preserved for small/interactive work (3–6 slots); heavy multi-GB files automatically
+ * consume higher slot weights so they never flood CPU, RAM or disk I/O.
+ */
+const SLOTS = createSlots(Math.max(3, Math.min(6, Math.floor(availableParallelism() / 2))));
+/** Thread cap for background ffmpeg invocations so each worker leaves headroom for the UI and OS. */
+const BG_THREADS = String(Math.max(2, Math.min(4, Math.floor(availableParallelism() / 4) || 2)));
+/** Files larger than this (bytes) use fast -ss keyframe seek sampling instead of scanning every packet from disk. */
+const HUGE_KEY_SCAN_BYTES = 2 * 1024 * 1024 * 1024;
+const SOUND_SLOTS = createSlots(2);
+/** Run `tool` with `args` when weighted slots are free; resolves with its stdout (`stderr`: its stderr) as a Buffer. */
+async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[]} */ args, slots = SLOTS, stderrOut = false, low = false, bytes = 0) {
+  const release = await acquireSlot(slots, { weight: weightForBytes(bytes, slots.size), low, bytes });
   try {
     return await new Promise((resolve, reject) => {
       const child = execFile(name, args, { encoding: 'buffer', maxBuffer: 64 << 20, windowsHide: true }, (error, stdout, stderr) => {
@@ -64,8 +134,7 @@ async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[
       if (low) try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
     });
   } finally {
-    slots.busy--;
-    slots.waiting.shift()?.();
+    release();
   }
 }
 
@@ -251,9 +320,16 @@ async function stillPicture(abs, rel, w, as) {
  * other codec stay on the processor. What the chip cannot take, ffmpeg decodes on the processor by itself.
  * @param {string} root @param {string} rel @returns {Promise<string[]>}
  */
+/** Codecs commonly hardware-decoded by discrete GPUs on Windows/Linux. */
+const CHIP_DECODE_CODECS = new Set(['hevc', 'h264', 'av1', 'vp9']);
+
 async function chipDecoding(root, rel) {
   const codec = (await probe(root, rel).catch(() => null))?.codec;
-  return codec === 'hevc' ? hardwareDecoding().catch(() => []) : [];
+  if (!codec) return [];
+  /* On macOS Apple Silicon, CPU H.264 decoding across all cores is faster than VideoToolbox; on Windows/Linux with a
+     discrete GPU, offload HEVC, H.264, AV1 and VP9 decoding to the GPU to keep the CPU responsive. */
+  const useChip = process.platform === 'darwin' ? codec === 'hevc' : CHIP_DECODE_CODECS.has(codec);
+  return useChip ? hardwareDecoding().catch(() => []) : [];
 }
 
 /** The frame of a video at `ms`, `width` px wide (the timeline's thumbnails), or a picture's (the agent looks at). */
@@ -297,8 +373,7 @@ const STRIP_MOST = 120, STRIP_STEP = 0.5, STRIP_SIDE = 160, STRIP_COLS = 12;
     file keeps its key frames' strip, and the frames asked for one by one fill in. */
 const STRIP_DECODE_MOST = 20_000;
 /** Closer strips are made one at a time, apart from everything else ffmpeg is asked: each decodes a whole file. */
-/** @type {Slots} */
-const STRIP_SLOTS = { size: 1, busy: 0, waiting: [] };
+const STRIP_SLOTS = createSlots(1);
 /** @typedef {{ cols: number, rows: number, w: number, h: number, times: number[] }} StripIndex its grid, each picture's size, and each one's moment in the file (ms), in the grid's order */
 /** @typedef {{ index: StripIndex, picture: string, part: 'keys' | 'all', closer: boolean }} Strip `part`: of its key frames alone, or all it will ever be; `closer`: a closer one is being made */
 /** @type {Map<string, Promise<{ index: StripIndex, picture: string }>>} strips being made, by their picture's file */
@@ -328,8 +403,9 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
     const part = `${picture}.${process.pid}.part.jpg`;
     const most = STRIP_COLS * plan.rows;
     const drawn = `scale=${plan.w}:${plan.h},tile=${STRIP_COLS}x${plan.rows}`;
-    const run = (/** @type {string[]} */ reading, /** @type {string} */ select, slots = SLOTS, low = false) => tool('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-v', 'info', ...reading, '-i', abs, '-an', '-sn', '-dn',
-      '-vf', `select='${select}',showinfo,${drawn}`, '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '5', '-update', '1', part], slots, true, low);
+    const fileSize = await stat(abs).then((s) => s.size, () => 0);
+    const run = (/** @type {string[]} */ reading, /** @type {string} */ select, slots = SLOTS, low = false) => tool('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-v', 'info', '-threads', BG_THREADS, ...reading, '-i', abs, '-an', '-sn', '-dn',
+      '-vf', `select='${select}',showinfo,${drawn}`, '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '5', '-update', '1', part], slots, true, low, fileSize);
     /* the first picture, then each one at least a step (less a tenth: frames are not on the step) after the last */
     const apart = `isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(plan.step * 0.9).toFixed(4)})`;
     /* each picture's moment as the filter says it passed (showinfo), in the grid's order */
@@ -339,26 +415,43 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
       /** @type {number[]} */
       let times = [];
       if (keys) {
-        /* its key frames alone, left unread by the file's reader (`-discard`): read so, the decoder says a key frame's
-           moment wrong (up to a few frames off), so the moments are the file's own list of them, and the ones drawn
-           are picked from that list by their place in it */
-        const at = await keyTimes(abs).catch(() => /** @type {number[]} */ ([]));
-        /** @type {number[]} */
-        const picked = [];
-        let last = -Infinity;
-        at.forEach((t, i) => { if (picked.length < most && t - last >= plan.step * 0.9) { picked.push(i); last = t; } });
-        const unread = ['-discard:v', 'nokey', '-skip_frame', 'nokey'];
-        const these = picked.map((i) => `eq(n\\,${i})`).join('+');
-        /* as many pictures as were picked, or the list is not of the frames the decoder gives (a key frame the file
-           says to leave out, another stream than the one ffmpeg reads): each would stand at another one's moment */
-        const ran = picked.length
-          ? await (chip.length ? run([...chip, ...unread], these).catch(() => run(unread, these)) : run(unread, these))
-            .then((log) => said(log).length === picked.length, () => false)
-          : false;
-        if (ran) times = picked.map((i) => Math.max(0, Math.round(at[i] * 1000)));
-        /* a file whose key frames cannot be listed or read apart: decoded as they come, the others skipped, each at
-           the moment the decoder says (right, read so) */
-        else times = said(await run(['-skip_frame', 'nokey'], apart));
+        if (fileSize > HUGE_KEY_SCAN_BYTES && plan.duration && plan.duration > 0) {
+          /* For huge multi-GB recordings, avoid scanning every packet of the entire file from disk: sample up to 24
+             evenly spaced frames via fast input seeks (-ss before -i), reading only a few MB instead of tens of GB. */
+          const count = Math.max(1, Math.min(24, most));
+          const sampleTimes = Array.from({ length: count }, (_, i) => (count === 1 ? 0 : (i / (count - 1)) * Math.max(0, plan.duration - 0.5)));
+          const inputs = sampleTimes.flatMap((t) => [...chip, '-ss', t.toFixed(3), '-i', abs]);
+          const concatIn = sampleTimes.map((_, i) => `[${i}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,scale=${plan.w}:${plan.h}[v${i}]`).join(';');
+          const concatList = sampleTimes.map((_, i) => `[v${i}]`).join('');
+          const sampleRows = Math.ceil(count / STRIP_COLS);
+          const filter = `${concatIn};${concatList}concat=n=${count}:v=1:a=0,tile=${STRIP_COLS}x${sampleRows}`;
+          const seekRun = (/** @type {string[]} */ inp) => tool('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-v', 'error', '-threads', BG_THREADS, ...inp,
+            '-filter_complex', filter, '-frames:v', '1', '-q:v', '5', '-update', '1', part], SLOTS, false, true, fileSize);
+          const okSeek = await seekRun(inputs).then(() => true, () => (chip.length ? seekRun(sampleTimes.flatMap((t) => ['-ss', t.toFixed(3), '-i', abs])).then(() => true, () => false) : false));
+          if (okSeek) times = sampleTimes.map((t) => Math.max(0, Math.round(t * 1000)));
+        }
+        if (!times.length) {
+          /* its key frames alone, left unread by the file's reader (`-discard`): read so, the decoder says a key frame's
+             moment wrong (up to a few frames off), so the moments are the file's own list of them, and the ones drawn
+             are picked from that list by their place in it */
+          const at = await keyTimes(abs, fileSize).catch(() => /** @type {number[]} */ ([]));
+          /** @type {number[]} */
+          const picked = [];
+          let last = -Infinity;
+          at.forEach((t, i) => { if (picked.length < most && t - last >= plan.step * 0.9) { picked.push(i); last = t; } });
+          const unread = ['-discard:v', 'nokey', '-skip_frame', 'nokey'];
+          const these = picked.map((i) => `eq(n\\,${i})`).join('+');
+          /* as many pictures as were picked, or the list is not of the frames the decoder gives (a key frame the file
+             says to leave out, another stream than the one ffmpeg reads): each would stand at another one's moment */
+          const ran = picked.length
+            ? await (chip.length ? run([...chip, ...unread], these).catch(() => run(unread, these)) : run(unread, these))
+              .then((log) => said(log).length === picked.length, () => false)
+            : false;
+          if (ran) times = picked.map((i) => Math.max(0, Math.round(at[i] * 1000)));
+          /* a file whose key frames cannot be listed or read apart: decoded as they come, the others skipped, each at
+             the moment the decoder says (right, read so) */
+          else times = said(await run(['-skip_frame', 'nokey'], apart));
+        }
       } else {
         /* every frame: on the chip where that is faster; else without what a small picture does not show (the loop
            filter), nor the frames nothing is built on */
@@ -379,19 +472,44 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
   return making;
 }
 
-/** When each key frame of a video's picture is (s), in order: the file's own list, read without decoding anything. */
-async function keyTimes(/** @type {string} */ abs) {
-  const listed = await tool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs]);
-  /** @type {number[]} */
-  const out = [];
-  for (const line of listed.toString().split('\n')) {
-    const [pts, flags] = line.split(',');
-    const t = Number(pts);
-    /* `K`: a key frame; `D` after it: one the file says to leave out (before an edit's start), which is decoded and
-       not given */
-    if (flags?.startsWith('K') && flags[1] !== 'D' && Number.isFinite(t)) out.push(t);
+/**
+ * When each key frame of a video's picture is (s), in order: streamed line-by-line from ffprobe so even long
+ * high-bitrate recordings use O(1) memory instead of buffering tens of megabytes of CSV in RAM.
+ */
+async function keyTimes(/** @type {string} */ abs, bytes = 0) {
+  const release = await acquireSlot(SLOTS, { weight: weightForBytes(bytes, SLOTS.size), low: false, bytes });
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs],
+        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      /** @type {number[]} */
+      const out = [];
+      let rem = '';
+      let err = '';
+      const pushLine = (/** @type {string} */ line) => {
+        const [pts, flags] = line.split(',');
+        const t = Number(pts);
+        /* `K`: a key frame; `D` after it: one the file says to leave out (before an edit's start), which is decoded and not given */
+        if (flags?.startsWith('K') && flags[1] !== 'D' && Number.isFinite(t)) out.push(t);
+      };
+      child.stdout.on('data', (/** @type {Buffer} */ chunk) => {
+        const text = rem + chunk.toString('utf8');
+        const lines = text.split('\n');
+        rem = lines.pop() ?? '';
+        for (const line of lines) pushLine(line);
+      });
+      child.stderr.on('data', (/** @type {Buffer} */ d) => { err = (err + d.toString()).slice(-2000); });
+      child.on('error', (error) => reject(/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT'
+        ? new MediaError('ffprobe is not installed', 501) : error));
+      child.on('close', (code) => {
+        if (rem) pushLine(rem);
+        if (code !== 0) return reject(new MediaError(err.trim().split('\n').pop() || `ffprobe ended with ${code}`));
+        resolve(out.sort((a, b) => a - b));
+      });
+    });
+  } finally {
+    release();
   }
-  return out.sort((a, b) => a - b);
 }
 
 /**
@@ -411,7 +529,7 @@ export async function strip(root, rel) {
   const most = Math.max(1, Math.min(STRIP_MOST, Math.round(seconds / STRIP_STEP)));
   const even = (/** @type {number} */ n) => Math.max(2, Math.round(n / 2) * 2);
   const k = STRIP_SIDE / Math.max(width, height);
-  const plan = { step: seconds / most, w: even(width * k), h: even(height * k), rows: Math.ceil((most + 1) / STRIP_COLS) };
+  const plan = { step: seconds / most, w: even(width * k), h: even(height * k), rows: Math.ceil((most + 1) / STRIP_COLS), duration: seconds };
   const gap = await keyGap(root, rel).catch(() => null);
   const chip = await chipDecoding(root, rel);
   /* its key frames are as close as the pictures wanted: they are all its strip will ever be */
@@ -465,16 +583,15 @@ export async function waveform(root, rel, stream = 1, { soon = false } = {}) {
 
 /** Waveforms being made, by their cache file: one asked for twice (the timeline, and ahead by soundAhead) is made once. @type {Map<string, Promise<Buffer>>} */
 const makingWaves = new Map();
-/** The lane of the waveforms made ahead: one at a time, behind the editor's own work and the person's other apps. @type {Slots} */
-const SOON_SLOTS = { size: 1, busy: 0, waiting: [] };
-/** The files whose sound is made ready ahead, in order, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string }[], busy: boolean }} */
+/** The lane of the waveforms made ahead: one at a time, behind the editor's own work and the person's other apps. */
+const SOON_SLOTS = createSlots(1);
+/** The files whose sound is made ready ahead, in order, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string, size: number }[], busy: boolean }} */
 const ahead = { waiting: [], busy: false };
 
 /**
  * Make what the editor wants of the sound in `rel` (its first) ahead, before anyone asks: its waveform, and the copy
- * the preview plays (soundOf). For a file just imported: a clip of it put on the timeline shows its sound at once, and
- * is heard as soon as it plays. One file at a time, its waveform at a low priority; one whose waveform is asked for
- * meanwhile is made at once instead (waveform).
+ * the preview plays (soundOf), in a SINGLE ffmpeg pass so large files are only read from disk once instead of twice.
+ * Queued in Shortest-Job-First order so small clips finish immediately even when huge recordings are imported alongside them.
  * @param {string} root @param {string} rel
  */
 export function soundAhead(root, rel) {
@@ -483,8 +600,81 @@ export function soundAhead(root, rel) {
   if (!info.isFile()) return;
   const id = join(root, TOOL_DIR, 'cache', 'waves', `${keyOf(rel, info.size, info.mtimeMs)}.json`);
   if (existsSync(id) || makingWaves.has(id) || ahead.waiting.some((w) => w.id === id)) return;
-  ahead.waiting.push({ root, rel, id });
+  ahead.waiting.push({ root, rel, id, size: info.size });
+  /* Shortest-Job-First: smaller files get their waveforms and audio caches ready first. */
+  ahead.waiting.sort((a, b) => a.size - b.size);
   void nextAhead();
+}
+
+/**
+ * Single-pass dual-output preparation for `soundAhead`: reads `abs` once and simultaneously streams mono PCM to
+ * `peakCounter` (for the waveform JSON) while muxing/encoding the `.m4a` preview audio copy. Halves disk I/O on
+ * large recordings compared to running `waveform()` followed by `soundOf()`.
+ * @param {string} root @param {string} rel
+ */
+async function prepareSoundSinglePass(root, rel) {
+  const { abs, key } = await source(root, rel);
+  const info = await stat(abs);
+  const waveName = `${key}.json`;
+  const waveId = join(root, TOOL_DIR, 'cache', 'waves', waveName);
+  const audioOut = join(root, TOOL_DIR, 'cache', 'audio', `${key}.m4a`);
+  const needsCompact = COMPACT.test(rel) && info.size <= COMPACT_BYTES && await playsAsIs(root, rel);
+  /* If either artifact is already cached/in-flight or the file plays as-is without a copy, use the standard path. */
+  if (needsCompact || existsSync(waveId) || makingWaves.has(waveId) || existsSync(audioOut) || makingSound.has(audioOut)) {
+    await waveform(root, rel, 1, { soon: true });
+    await soundOf(root, rel, 1, undefined, { low: true });
+    return;
+  }
+  const facts = await probe(root, rel);
+  if (!facts.audio) return;
+  const streamInfo = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs], SLOTS, false, true)).toString());
+  const st = streamInfo.streams?.[0] ?? {};
+  const channels = Number(st.channels) || 2;
+  const codec = st.codec_name === 'aac' && channels <= 2 ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', String(Math.min(2, channels))];
+
+  /* Re-check after async probes so we never overwrite a foreground waveform()/soundOf() that started in the gap. */
+  if (existsSync(waveId) || makingWaves.has(waveId) || existsSync(audioOut) || makingSound.has(audioOut)) {
+    await waveform(root, rel, 1, { soon: true });
+    await soundOf(root, rel, 1, undefined, { low: true });
+    return;
+  }
+
+  /** @type {(v: Buffer) => void} */ let resolveWave = () => {};
+  /** @type {(e: unknown) => void} */ let rejectWave = () => {};
+  const wavePromise = new Promise((res, rej) => { resolveWave = res; rejectWave = rej; });
+  /** @type {(v: string | null) => void} */ let resolveAudio = () => {};
+  /** @type {(e: unknown) => void} */ let rejectAudio = () => {};
+  const audioPromise = new Promise((res, rej) => { resolveAudio = res; rejectAudio = rej; });
+
+  makingWaves.set(waveId, wavePromise);
+  makingSound.set(audioOut, audioPromise);
+
+  const part = `${audioOut}.part`;
+  try {
+    await mkdir(join(root, TOOL_DIR, 'cache', 'waves'), { recursive: true });
+    await mkdir(join(root, TOOL_DIR, 'cache', 'audio'), { recursive: true });
+    const wave = await streamedPeaks([
+      '-v', 'error', '-nostdin', '-y', '-threads', BG_THREADS, '-i', abs,
+      '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', 'pipe:1',
+      '-map', '0:a:0', '-vn', '-sn', '-dn', ...codec, '-f', 'mp4', part,
+    ], SOON_SLOTS, true, info.size);
+    const waveBytes = Buffer.from(JSON.stringify(wave));
+    await writeAtomic(waveId, waveBytes);
+    await rename(part, audioOut);
+    resolveWave(waveBytes);
+    resolveAudio(audioOut);
+  } catch (e) {
+    await rm(part, { force: true }).catch(() => {});
+    rejectWave(e);
+    rejectAudio(e);
+    /* Avoid unhandled rejection when no external caller is awaiting the shared promises. */
+    wavePromise.catch(() => {});
+    audioPromise.catch(() => {});
+    throw e;
+  } finally {
+    makingWaves.delete(waveId);
+    makingSound.delete(audioOut);
+  }
 }
 
 async function nextAhead() {
@@ -493,8 +683,7 @@ async function nextAhead() {
   if (!next) return;
   ahead.busy = true;
   try {
-    await waveform(next.root, next.rel, 1, { soon: true });
-    await soundOf(next.root, next.rel);
+    await prepareSoundSinglePass(next.root, next.rel);
   } catch { /* made when it is asked for, or said then */ }
   ahead.busy = false;
   void nextAhead();
@@ -585,9 +774,8 @@ export async function mixLoudness(root, sounds, duration) {
  * @param {string[]} args @param {Slots} [slots] @param {boolean} [low]
  * @returns {Promise<{ duration: number, peaks: number[] }>}
  */
-async function streamedPeaks(args, slots = SLOTS, low = false) {
-  if (slots.busy >= slots.size) await new Promise((r) => slots.waiting.push(() => r(undefined)));
-  slots.busy++;
+async function streamedPeaks(args, slots = SLOTS, low = false, bytes = 0) {
+  const release = await acquireSlot(slots, { weight: weightForBytes(bytes, slots.size), low, bytes });
   try {
     return await new Promise((resolve, reject) => {
       const child = spawn('ffmpeg', ['-hide_banner', ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -605,8 +793,7 @@ async function streamedPeaks(args, slots = SLOTS, low = false) {
       });
     });
   } finally {
-    slots.busy--;
-    slots.waiting.shift()?.();
+    release();
   }
 }
 
@@ -733,7 +920,7 @@ export async function playableSound(root, rel) {
  * @param {[number, number]} [reverse] The source interval to cache in reverse order, starting at time zero in the copy.
  * @param {{ copy?: boolean }} [how]
  */
-export async function soundOf(root, rel, stream = 1, reverse, { copy = false } = {}) {
+export async function soundOf(root, rel, stream = 1, reverse, { copy = false, low = false } = {}) {
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
   if (!reverse && !index && !copy && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES && await playsAsIs(root, rel)) return abs;
@@ -755,7 +942,7 @@ export async function soundOf(root, rel, stream = 1, reverse, { copy = false } =
       await mkdir(join(root, TOOL_DIR, 'cache', 'audio'), { recursive: true });
       const part = `${out}.part`;
       try {
-        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...seek, '-i', abs, '-map', `0:a:${index}`, '-vn', '-sn', '-dn', ...filters, ...codec, '-f', 'mp4', part], SOUND_SLOTS);
+        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-threads', BG_THREADS, ...seek, '-i', abs, '-map', `0:a:${index}`, '-vn', '-sn', '-dn', ...filters, ...codec, '-f', 'mp4', part], SOUND_SLOTS, false, low);
         await rename(part, out);
       } catch (e) {
         await rm(part, { force: true });

@@ -32,7 +32,7 @@ import { availableParallelism, setPriority } from 'node:os';
 import { basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
-import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
+import { colorTagsOf, cudaScale, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from '../../src/encoders.mjs';
 import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
 import { keyGap, probe } from './derived.mjs';
 import { readable } from './files.mjs';
@@ -411,7 +411,7 @@ async function proxy(abs, out, size, fps, seconds, codec, alpha, progress, signa
     /* decoded by the processor, giving way to the editor; what fails here is tried the usual ways below */
     try { return await make(abs, out, size, fps, seconds, progress, chip, [], signal, false, true); } catch (e) { if (signal.aborted) throw e; }
   }
-  await onTheChip(chip, (encoder, decoding) => make(abs, out, size, fps, seconds, progress, encoder, decoding, signal), signal);
+  await onTheChip(chip, (encoder, decoding) => make(abs, out, size, fps, seconds, progress, encoder, decoding, signal, false, true), signal);
 }
 
 /**
@@ -427,7 +427,7 @@ async function partsProxyOf(abs, out, size, fps, seconds, codec, parts, progress
   if (chip && processorDecodes(codec)) {
     try { return await run(chip, [], true); } catch (e) { if (signal.aborted) throw e; }
   }
-  await onTheChip(chip, (encoder, decoding) => run(encoder, decoding), signal);
+  await onTheChip(chip, (encoder, decoding) => run(encoder, decoding, true), signal);
 }
 
 /**
@@ -442,11 +442,14 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.mp4`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
-  const coding = ['-vf', `scale=${size.w}:${size.h}`, ...(encoder
-    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
-    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'])];
+  const bgThreads = String(Math.max(2, Math.min(4, Math.floor(availableParallelism() / 4) || 2)));
+  const zeroCopy = encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale();
+  const inputDecoding = zeroCopy ? [...decoding, '-hwaccel_output_format', 'cuda'] : decoding;
+  const coding = ['-vf', zeroCopy ? `scale_cuda=${size.w}:${size.h}:format=nv12` : `scale=${size.w}:${size.h}`, ...(encoder
+    ? [...(zeroCopy ? [] : ['-pix_fmt', 'nv12']), ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
+    : ['-threads', bgThreads, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'])];
   /** @param {string[]} input @param {string[]} how @param {string} target */
-  const run = (input, how, target) => new Promise((done, fail) => {
+  const run = (input, how, target) => withNvencSlot(how, () => new Promise((done, fail) => {
     const copied = how[0] === '-c' && how[1] === 'copy';
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...input, '-map', '0:V:0', '-an', '-sn', '-dn',
       ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...how, target], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, signal });
@@ -456,9 +459,9 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
     let stopped = /** @type {Error | null} */ (null);
     proc.on('error', (e) => { if (proc.pid === undefined) fail(e); else stopped = e; });
     proc.on('close', (code) => (!stopped && code === 0 ? done(undefined) : fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`))));
-  });
+  }), signal);
   try {
-    await writeParts(abs, part, { parts, seconds, coding, decoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
+    await writeParts(abs, part, { parts, seconds, coding, decoding: inputDecoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
     renameSync(part, out);
   } catch (e) {
     try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the next run writes over it */ }
@@ -478,14 +481,18 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.${alpha ? 'webm' : 'mp4'}`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
+  const bgThreads = String(Math.max(2, Math.min(4, Math.floor(availableParallelism() / 4) || 2)));
+  const zeroCopy = !alpha && encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale();
+  const inputDecoding = zeroCopy ? [...decoding, '-hwaccel_output_format', 'cuda'] : decoding;
+  const scaleFilter = zeroCopy ? `scale_cuda=${size.w}:${size.h}:format=nv12` : `scale=${size.w}:${size.h}`;
   const codec = alpha
-    ? ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '5', '-b:v', '0', '-crf', '29', '-g', String(gop), '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0']
+    ? ['-threads', bgThreads, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '5', '-b:v', '0', '-crf', '29', '-g', String(gop), '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0']
     : encoder
-    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
-    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'];
-  return new Promise((done, fail) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...decoding, '-i', abs,
-      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', `scale=${size.w}:${size.h}`, ...codec,
+    ? [...(zeroCopy ? [] : ['-pix_fmt', 'nv12']), ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
+    : ['-threads', bgThreads, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'];
+  return withNvencSlot(encoder, () => new Promise((done, fail) => {
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...inputDecoding, '-i', abs,
+      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', scaleFilter, ...codec,
       ...(alpha ? ['-c:a', 'libopus'] : ['-c:a', 'aac', '-profile:a', 'aac_low', '-movflags', '+faststart']),
       '-ac', '2', '-b:a', '160k', '-progress', 'pipe:1', '-nostats', part], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
     if (low) try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* left as it is */ }
@@ -510,5 +517,5 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
       drop();
       fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`));
     });
-  });
+  }), signal);
 }

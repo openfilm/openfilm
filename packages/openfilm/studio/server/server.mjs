@@ -195,6 +195,8 @@ const STRIPS_AHEAD = 16;
  * asks for one being made waits for that one.
  * @param {string} root
  */
+/** Serialize background strip pre-generation so opening a project with many large videos does not flood ffmpeg slots. */
+let stripQueue = Promise.resolve();
 async function stripsSoon(root) {
   const uses = new Map();
   for (const { path } of await playedByPlugins(root)) {
@@ -205,7 +207,9 @@ async function stripsSoon(root) {
   if (!ahead.length || stripsBegun.get(root) === said) return;
   stripsBegun.set(root, said);
   if (stripsBegun.size > 200) stripsBegun.delete(stripsBegun.keys().next().value ?? '');
-  for (const path of ahead) void strip(root, path).catch(() => {});
+  stripQueue = stripQueue.then(async () => {
+    for (const path of ahead) await strip(root, path).catch(() => {});
+  });
 }
 
 /* how long after the Community's index changed Studio reads it again behind (see readDiscoverSoon): a page shown, else none */

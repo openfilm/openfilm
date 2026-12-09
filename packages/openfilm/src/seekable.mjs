@@ -43,7 +43,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, sep } from 'node:path';
-import { colorCodes, colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
+import { colorCodes, colorTagsOf, cudaScale, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir } from './media-tools.mjs';
@@ -392,7 +392,7 @@ async function makeCopy(file, out, need, signal, fine = false) {
    * `target` must keep growing: one that does not for STALL_MS is stopped.
    * @param {string[]} input @param {string[]} coding @param {string} target @param {boolean} chip @param {Record<string, string>} [where]
    */
-  const encode = async (input, coding, target, chip, where = {}) => {
+  const encode = async (input, coding, target, chip, where = {}) => withNvencSlot(coding, async () => {
     /* cancelled a moment before this encoder: none is started */
     if (signal?.aborted) throw new Error('cancelled');
     const copied = coding[0] === '-c' && coding[1] === 'copy';
@@ -421,7 +421,7 @@ async function makeCopy(file, out, need, signal, fine = false) {
       }, 1000);
     });
     try { await Promise.race([run.done, hung]); } finally { clearInterval(watch); signal?.removeEventListener('abort', stop); }
-  };
+  }, signal);
   const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding) => {
     const chip = Boolean(encoder) || decoding.length > 0;
     /* a chip that hung is not tried again for this copy: straight to the processor */
@@ -430,18 +430,20 @@ async function makeCopy(file, out, need, signal, fine = false) {
     if (signal?.aborted) throw new Error('cancelled');
     /* graded: the LUTs read from the copy's folder by names with nothing to escape (gradeLuts) */
     const graded = need.luts?.length ? gradeFilter(need, need.alpha ? 'yuva420p' : encoder ? 'nv12' : 'yuv420p') : null;
+    const zeroCopy = !graded && !need.alpha && encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale();
+    const inputDecoding = zeroCopy ? [...decoding, '-hwaccel_output_format', 'cuda'] : decoding;
     const coding = [
-      ...(graded ? ['-vf', graded] : need.scaled ? ['-vf', `scale=${need.w}:${need.h}`] : []),
+      ...(graded ? ['-vf', graded] : zeroCopy ? ['-vf', need.scaled ? `scale_cuda=${need.w}:${need.h}:format=nv12` : 'scale_cuda=format=nv12'] : need.scaled ? ['-vf', `scale=${need.w}:${need.h}`] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
         '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
-        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(graded ? GRADED_TAGS : await colorTagsOf(file))]
+        : encoder ? [...(zeroCopy ? [] : ['-pix_fmt', 'nv12']), ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(graded ? GRADED_TAGS : await colorTagsOf(file))]
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
             ...(graded ? h264ColorTags(GRADED_TAGS) : [])]),
     ];
-    if (need.parts) return encodeParts(coding, decoding, chip);
+    if (need.parts) return encodeParts(coding, inputDecoding, chip);
     /* a part of the file (need.range): from its first second, its picture starting at 0 */
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
-    await encode([...decoding, ...trim, '-i', file], coding, part, chip, graded ? { cwd: dirname(out) } : {});
+    await encode([...inputDecoding, ...trim, '-i', file], coding, part, chip, graded ? { cwd: dirname(out) } : {});
   };
   /* the parts of a long file (need.parts): each encoded with its own frames' times (writeParts); the join copied */
   const encodeParts = (/** @type {string[]} */ coding, /** @type {string[]} */ decoding, /** @type {boolean} */ chip) =>

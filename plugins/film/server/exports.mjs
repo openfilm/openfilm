@@ -86,7 +86,7 @@ import { availableParallelism, cpus, homedir, release, setPriority, tmpdir, tota
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, launch } from '../lib/host.mjs';
 import { startRenderWorker } from './render-process.mjs';
-import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from 'openfilm/kernel/encoders';
+import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../lib/shared.mjs';
 import { AS_DRAWN, defaultWorkers, drawingMemory, machine, moreWorkers, renderWorkerLimit } from '../lib/render.mjs';
 import { keepsChange, momentsOf } from '../lib/keeps-change.mjs';
@@ -1254,7 +1254,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
    * (PREPARED). One bar from the export's start to its end, never going back.
    * @param {ExportJob} job @param {number} share
    */
-  const frames = (job, share = 0.96) => {
+  const frames = (job, share = 0.96, base = PREPARED) => {
     /* the rate from the first frame drawn on: drawing starts after the first report (a resumed render's first says
        the frames a render that stopped drew), and again after one that counts from fewer (drawn again) */
     let first = 0;
@@ -1283,7 +1283,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* what is left once the rate has had a few seconds to settle (the first frames come slower: a part's first
            frames wait for its encoder and its footage to start), so the time said does not run down from twice it */
         etaMs: rate > 0 && now - first >= ETA_SETTLE_MS ? Math.round(((total - done) / rate) * 1000) : null,
-        progress: Math.floor((PREPARED + (done / total) * (share - PREPARED)) * 1000) / 1000,
+        progress: Math.floor((base + (done / total) * (share - base)) * 1000) / 1000,
       });
     };
   };
@@ -1761,9 +1761,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const rate = nleRate(fps);
     /**
      * A timeline read as the browser plays it (its clips' times, looks and sounds), from its own project's folder.
-     * @param {NleTimelineAsk} film
+     * @param {NleTimelineAsk} film @param {import('playwright-core').Browser} probeBrowser
+     * @param {(fraction: number) => void} onPrepareProgress
      */
-    const readNle = async (film) => {
+    const readNle = async (film, probeBrowser, onPrepareProgress) => {
+      signal.throwIfAborted();
       const root = film.root;
       const timeline = several ? textOf(film) : film.text;
       /* the edit with every track shown: a hidden track comes over disabled, one click from back on, so it is drawn too */
@@ -1787,6 +1789,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           if (source.hasAudio === undefined) throw new ExportError(`Cannot inspect the audio in video clip "${row.id}" (${row.src}); check that the media file can be read.`);
         }
       }
+      onPrepareProgress(0.25);
       const { cues, style: shown } = await subtitlesOf(root, true, timeline).catch((error) => {
         if (fcp) throw error;
         return { cues: [], style: null };
@@ -1804,7 +1807,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const textLooks = new Map();
       /** @type {Map<string, import('./nle.mjs').DraftMotion | { reason: string }>} footage and stills as the draft's editor moves them */
       const pictureMotions = new Map();
-      const probe = await open(scratch, { root });
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let openTimer;
+      let openTimedOut = false;
+      const openTask = open(scratch, { root, browser: probeBrowser });
+      openTask.then((late) => { if (openTimedOut) void late.close().catch(() => {}); }, () => {});
+      const probe = await Promise.race([
+        openTask,
+        new Promise((_, reject) => {
+          openTimer = setTimeout(() => { openTimedOut = true; reject(new ExportError(`Timed out while opening timeline "${film.name}" for inspection.`)); }, 60_000);
+        }),
+      ]).finally(() => clearTimeout(openTimer));
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
@@ -1855,7 +1868,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* in the order they come on: the probe then only seeks forward (sought back far, a video the host waits on can
            take a second to show its frame) */
         const byStart = (/** @type {{ id: string }} */ r) => loaded.find((x) => x.id === r.id)?.at ?? Infinity;
-        if (app && ask.footage !== 'render') for (const row of doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y))) {
+        const motionRows = app && ask.footage !== 'render' ? doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y)) : [];
+        for (const [mi, row] of motionRows.entries()) {
           const c = loaded.find((x) => x.id === row.id);
           const kind = kindOf(row);
           /* its fades are its opacity's keyframes; another tweak of its look over its time is not read here */
@@ -1872,8 +1886,25 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const span = frameSpan(c.at, c.end, rate);
           const seconds = Array.from({ length: Math.max(0, span.end - span.start) }, (_, i) => Math.min(c.end - c.at, Math.max(0, (span.start + i) / rate.fps - c.at)));
           if (!seconds.length) continue;
-          pictureMotions.set(row.id, await draftPictureMotion(probe.film, { id: row.id, kind, at: c.at, length: c.end - c.at, seconds, fade,
-            stage: doc.stage, file: { w: f.w, h: f.h }, drawnBy: layerDrawnBy(row) }));
+          /* Guard each clip inspection with a bounded timeout so a single stalled video seek in Chromium cannot freeze
+             multi-timeline draft exports indefinitely at 0%. */
+          /** @type {ReturnType<typeof setTimeout> | undefined} */
+          let motionTimer;
+          let timedOut = false;
+          const motionTask = draftPictureMotion(probe.film, { id: row.id, kind, at: c.at, length: c.end - c.at, seconds, fade,
+            stage: doc.stage, file: { w: f.w, h: f.h }, drawnBy: layerDrawnBy(row) });
+          const inspected = await Promise.race([
+            motionTask,
+            new Promise((r) => { motionTimer = setTimeout(() => { timedOut = true; r({ reason: 'timed out while inspecting clip' }); }, 30_000); }),
+          ]).finally(() => clearTimeout(motionTimer));
+          pictureMotions.set(row.id, /** @type {import('./nle.mjs').DraftMotion | { reason: string }} */ (inspected));
+          onPrepareProgress(0.35 + 0.6 * ((mi + 1) / Math.max(1, motionRows.length)));
+          if (timedOut) {
+            /* Stop inspecting further clips on this probe tab so the still-pending motionTask cannot race on probe.film.page;
+               the surrounding finally block will close the hung tab cleanly. */
+            motionTask.catch(() => {});
+            break;
+          }
         }
         if (pictureMotions.size) {
           for (const [id, m] of pictureMotions) draftPictures[several ? `${film.name}/${id}` : id] = 'reason' in m ? m.reason : 'native';
@@ -2032,8 +2063,33 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     };
     try {
       /** @type {Awaited<ReturnType<typeof readNle>>[]} */
-      const read = [];
-      for (const film of reading) read.push(await readNle(film));
+      const read = new Array(reading.length);
+      /* Reuse a single headless browser across all timelines and inspect timelines across bounded-parallel tabs
+         (preserving exact timeline order) while sharing the deduplicated ffprobe facts cache and reporting
+         monotonic preparing progress so multi-timeline exports stay fast and never appear frozen at 0%. */
+      const probeBrowser = await launch();
+      try {
+        const readProgress = new Array(reading.length).fill(0);
+        const reportPreparing = () => {
+          const avg = readProgress.reduce((sum, v) => sum + v, 0) / Math.max(1, reading.length);
+          const next = Math.min(0.12, Math.round((0.01 + 0.11 * avg) * 100) / 100);
+          if (next > job.progress) update(job, { phase: 'preparing', progress: next });
+        };
+        update(job, { phase: 'preparing', progress: Math.max(job.progress, 0.01) });
+        const probeConcurrency = Math.min(reading.length, Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2) || 2)));
+        await eachLimited(reading.map((film, ti) => ({ film, ti })), probeConcurrency, async ({ film, ti }) => {
+          read[ti] = await readNle(film, probeBrowser, (frac) => {
+            if (frac > readProgress[ti]) {
+              readProgress[ti] = frac;
+              reportPreparing();
+            }
+          });
+          readProgress[ti] = 1;
+          reportPreparing();
+        });
+      } finally {
+        await probeBrowser.close().catch(() => {});
+      }
       /* a timeline asked for with nothing in it is left out, unless another plays it */
       const playedKeys = new Set(read.flatMap((t) => t.pictures.flatMap((p) => (p.nested ? [p.nested.key] : []))));
       const kept = read.filter((t) => !t.empty || playedKeys.has(keyOf(t.folder)));
@@ -2049,7 +2105,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /** @type {Map<import('./nle.mjs').SoundRole, string>} */
         const stems = new Map();
         if (mode === 'stems') {
-          update(job, { phase: 'audio', progress: 0.02 });
+          update(job, { phase: 'audio', progress: Math.max(job.progress, 0.12) });
           for (const role of STEMS) {
             const part = sounds.filter((x) => x.enabled && x.role === role);
             if (!part.length) continue;
@@ -2073,7 +2129,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @typedef {Awaited<ReturnType<typeof planOf>>} Planned */
       /** @type {Planned[]} */
       const timelines = [];
-      for (const t of kept) timelines.push(await planOf(t));
+      for (const [ti, t] of kept.entries()) {
+        timelines.push(await planOf(t));
+        const next = Math.min(0.15, Math.round((0.12 + 0.03 * ((ti + 1) / Math.max(1, kept.length))) * 100) / 100);
+        if (next > job.progress) update(job, { progress: next });
+      }
       /** @type {Map<import('./nle.mjs').NleFile, { ctx: Planned, plans: import('./nle.mjs').NleTimeline[] }>} each file: the timeline it is drawn or made for, and every plan that plays it */
       const owner = new Map();
       for (const t of timelines) for (const file of t.plan.files) {
@@ -2152,7 +2212,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
          pictures are thinned while the next ones draw. One that fails stops the others */
       const renders = [...owner.keys()].filter((f) => f.job.kind === 'render').sort((a, b) => framesOf(b) - framesOf(a));
       const totalFrames = renders.reduce((n, f) => n + framesOf(f), 0);
-      const tick = frames(job, 0.88);
+      const tick = frames(job, 0.88, 0.15);
       /** @type {Map<string, number>} */
       const drawnFrames = new Map();
       const budget = machine();
@@ -2235,7 +2295,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         }
         const encode = async (/** @type {string | null} */ chip) => {
           const { encoder, format } = await made(chip);
-          await run(['-i', from, '-map', '0:v:0', '-an', '-vf', pix, '-r', ffmpegRate(exactRate(fps)), ...format.video, ...H264_709, to], stop.signal);
+          await withNvencSlot(encoder, () => run(['-i', from, '-map', '0:v:0', '-an', '-vf', pix, '-r', ffmpegRate(exactRate(fps)), ...format.video, ...H264_709, to], stop.signal), stop.signal);
           return encoder;
         };
         try {
