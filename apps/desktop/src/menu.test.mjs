@@ -88,7 +88,7 @@ test('every language names every item, Electron\'s role items too, on macOS and 
     assert.deepEqual(Object.keys(words).sort(), keys, language);
     for (const key of keys) assert.ok(words[key].trim(), `${language} ${key}`);
     const named = new Map(Object.entries(words).map(([key, text]) => [text.replaceAll('{name}', 'OpenFilm'), key]));
-    for (const platform of ['darwin', 'win32']) {
+    for (const platform of ['darwin', 'win32', 'linux']) {
       const template = build(language, platform);
       if (platform === 'darwin') assert.equal(template[0].label, 'OpenFilm');
       for (const item of shown(platform === 'darwin' ? template.slice(1) : template).concat(platform === 'darwin' ? shown(template[0].submenu) : [])) {

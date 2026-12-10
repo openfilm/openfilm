@@ -44,7 +44,11 @@ export function parseLink(url, scheme = PROTOCOL) {
 }
 
 /** The first link of the app's scheme among a process's arguments, or null. @param {readonly string[]} argv @param {string | null} [scheme] */
-export const linkFromArgv = (argv, scheme = PROTOCOL) => (scheme ? argv.find((a) => typeof a === 'string' && a.startsWith(`${scheme}://`)) ?? null : null);
+export const linkFromArgv = (argv, scheme = PROTOCOL) => {
+  if (!scheme) return null;
+  const prefix = `${scheme.toLowerCase()}://`;
+  return argv.find((a) => typeof a === 'string' && a.toLowerCase().startsWith(prefix)) ?? null;
+};
 
 /**
  * The links that come: kept until the page takes them, or sent to it when it is up. `send`: to the page in front,

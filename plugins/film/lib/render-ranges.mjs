@@ -1,3 +1,12 @@
+import { RATE } from 'openfilm/kernel/sound-engine';
+
+/**
+ * The least of a sound a stretch can hold, in film seconds: one sample of the mix. A stretch that starts where a sound
+ * ends is left less by rounding (0.1 + 0.2 is 0.30000000000000004, past 0.3), which is no sound, and no length ffmpeg
+ * reads: written with an exponent it is an error, and 0 it takes for the rest of the file.
+ */
+const SAMPLE = 1 / RATE;
+
 /** Selected stretches in their chosen order, snapped exactly as a single render snaps its endpoints. */
 export function renderSelection(ranges, fps, duration = Infinity) {
   if (!Array.isArray(ranges) || !ranges.length || ranges.length > 100) throw new Error('ranges: choose 1 to 100 time ranges');
@@ -33,7 +42,7 @@ export function selectionClips(clips, ranges) {
       const speed = clip.speed ?? 1;
       const start = Math.max(from, clip.at);
       const end = Math.min(to, clip.at + ((clip.to ?? Infinity) - clip.from) / speed);
-      if (end <= start) return [];
+      if (end - start < SAMPLE) return [];
       const skip = start - clip.at;
       const used = (end - clip.at) * speed;
       const source = clip.reverse && clip.to != null

@@ -114,6 +114,19 @@ test('a folder is a partial clone: only its files download, and only it is check
   assert.ok(missing.includes(bigBlob), 'big.bin stayed on the server');
 });
 
+test('a git that speaks German still reports how far the download got', async () => {
+  const keep = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LANGUAGE: process.env.LANGUAGE };
+  Object.assign(process.env, { LANG: 'de_DE.UTF-8', LC_ALL: 'de_DE.UTF-8', LANGUAGE: 'de' });
+  try {
+    const progress = [];
+    await fetchProject(source(['main', 'films', 'two']), { library: library(), onProgress: (p) => progress.push(p) });
+    const percents = progress.filter((p) => p.phase === 'download' && p.percent != null).map((p) => p.percent);
+    assert.equal(percents.at(-1), 100, `the download says how far it got: ${percents}`);
+  } finally {
+    for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
 test('a fetched folder lands in the library under its own name, without .git; a second copy gets a new name', async () => {
   const lib = library();
   const progress = [];

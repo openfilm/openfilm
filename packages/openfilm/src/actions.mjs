@@ -31,6 +31,8 @@
  *   answer: `{ ok, lines, data? }`: lines for a person or an agent, data for a caller that reads it; `usage: true`
  *   when what was asked is wrong (a command's status 2).
  * - `default`: `openfilm <plugin>` with no action named runs it.
+ * - `where`: `terminal`, an action an agent has only in a terminal: in the app the person does it in Studio (the film's
+ *   render: they export from Export), so an agent there has no such command (src/action-cli.mjs).
  *
  * OpenFilm's own plugins' actions run in this process; one someone made runs apart (src/action-run.mjs), only while it
  * is on, as its commands did.
@@ -50,7 +52,7 @@ export const EFFECTS = /** @type {const} */ (['read', 'write', 'spend', 'send'])
  * @typedef {{
  *   id: string, plugin: string, name: string, title: Record<string, string>, description: string,
  *   effects: 'read' | 'write' | 'spend' | 'send', input: Record<string, any>, args: string[],
- *   run: { file: string, export: string }, default?: true, folder: string, own: boolean,
+ *   run: { file: string, export: string }, default?: true, where?: 'terminal', folder: string, own: boolean,
  * }} Action
  *   `id`: `<plugin>.<name>`; `folder`: its plugin's; `own`: one of OpenFilm's own plugins' (run in this process)
  * @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean, written?: string[] }} Answer
@@ -78,6 +80,7 @@ export function actionsOf(raw, plugin, folder, { own = false } = {}) {
     /** @type {Action} */
     const action = { id: `${plugin}.${name}`, plugin, name, title, description, effects: a.effects, input, args, run: { file: join(folder, file), export: exported }, folder, own };
     if (a.default === true) action.default = true;
+    if (a.where === 'terminal') action.where = 'terminal';
     return [action];
   });
 }
@@ -278,8 +281,9 @@ function runApart(action, input, context) {
       env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
     });
     let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { for (const line of String(d).split('\n')) if (line.trim()) context.say(line); });
+    /* as text, not bytes: a long answer comes in pieces, and one may end in the middle of a character */
+    child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { for (const line of String(d).split('\n')) if (line.trim()) context.say(line); });
     child.on('error', (e) => done({ ok: false, lines: [`${action.id}: it could not be run: ${e.message}`] }));
     child.on('exit', () => {
       try {

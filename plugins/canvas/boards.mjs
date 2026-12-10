@@ -55,7 +55,8 @@ const BOARD_ID = /^[a-z0-9]{1,32}$/;
 const BOARDS_MAX = 100;
 const MAX_NODES = 2000;
 const MAX_EDGES = 4000;
-const TEXT_MAX = 20000;
+/** a board as the page sends it, at most (as much as the history keeps of one): more is refused, never cut */
+const BOARD_BYTES = 32 << 20;
 /** how far from the origin a node may be, and how big, in board pixels */
 const FAR = 1e6;
 const SIZE_MIN = 40;
@@ -114,8 +115,8 @@ export function parseCanvas(raw) {
       /* a note's color is a tint over its card: none is its own */
       const tint = n.color !== 'gray' && GROUP_COLORS.includes(String(n.color)) ? { color: String(n.color) } : {};
       /* a note's earlier words, the ones its agent's writing took the place of (oldest first) */
-      const earlier = (Array.isArray(n.versions) ? n.versions : []).filter((v) => typeof v === 'string' && v.trim()).slice(-VERSIONS_MAX).map((v) => v.slice(0, TEXT_MAX));
-      out.nodes.push({ ...box, ...parent, ...named, text: n.text.slice(0, TEXT_MAX), ...tint, ...(earlier.length ? { versions: earlier } : {}) });
+      const earlier = (Array.isArray(n.versions) ? n.versions : []).filter((v) => typeof v === 'string' && v.trim()).slice(-VERSIONS_MAX);
+      out.nodes.push({ ...box, ...parent, ...named, text: n.text, ...tint, ...(earlier.length ? { versions: earlier } : {}) });
     }
     else if (typeof n.group === 'string') {
       out.nodes.push({ ...box, ...readBy(n.by), group: n.group.trim().slice(0, NAME_MAX), color: GROUP_COLORS.includes(String(n.color)) ? String(n.color) : 'gray' });
@@ -175,7 +176,7 @@ function readMake(n) {
   };
   const versions = (Array.isArray(n.versions) ? n.versions : []).filter(projectPath).slice(-VERSIONS_MAX);
   const fields = {
-    prompt: typeof n.prompt === 'string' ? n.prompt.slice(0, TEXT_MAX) : '',
+    prompt: typeof n.prompt === 'string' ? n.prompt : '',
     via: short(n.via), model: short(n.model), preset: short(n.preset),
     opts: Object.keys(opts).length ? opts : undefined,
     versions: versions.length ? versions : undefined,
@@ -276,7 +277,7 @@ export async function canvasRoute(req, res, root, rest) {
       return true;
     }
     if (req.method === 'PUT') {
-      const body = await readJson(req);
+      const body = await readJson(req, BOARD_BYTES);
       json(res, 200, await exclusive(root, async () => {
         /* written over the revision the page had: another write since (an agent's steps, another window), and the
            page is given the board as it is now to merge its own with */

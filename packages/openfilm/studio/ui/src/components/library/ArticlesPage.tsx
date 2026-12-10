@@ -11,7 +11,7 @@
  * read from the Community, OpenFilm's own as anyone's.
  */
 import * as React from 'react';
-import { ArrowUpRight, Bookmark, ChartNoAxesColumn, ChevronDown, ChevronLeft, Copy, Ellipsis, Flag, Heart, ImagePlus, LayoutGrid, Link2, Loader2, PenLine, Play, RefreshCw, Search, Smile, Star, UserRound, X } from 'lucide-react';
+import { ArrowUpRight, Bookmark, ChartNoAxesColumn, ChevronDown, ChevronLeft, Copy, Ellipsis, Flag, Heart, ImagePlus, LayoutGrid, Link2, Loader2, PenLine, Play, RefreshCw, Smile, Star, UserRound, X } from 'lucide-react';
 import { PostAct, PostShare } from './PostActs';
 import { ReplyIcon } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
@@ -21,6 +21,8 @@ import { makerOf, seenExamples, seenSkills } from '@/lib/project-sources';
 import { useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { ReportDialog } from './ReportDialog';
+import { StoreTools } from '../CommunityFrame';
+import { StoreSearch } from './StoreSearch';
 import { askPublishKind, shareApi } from '@/lib/community-share';
 import { ensureOwnProfile } from '@/lib/community-start';
 import { useOpenFilmAccount } from '@/lib/providers';
@@ -65,6 +67,16 @@ function ArticleBy({ owner, size = 20 }: { owner: string; size?: number }) {
       <span className={styles.byName}>{profile?.displayName || (official ? 'OpenFilm' : makerName(owner))}</span>
     </span>
   );
+}
+
+/** A post as the posts' search shows it under the field (library/StoreSearch): its writer's picture and name. */
+function PostByPicture({ owner }: { owner: string }) {
+  const profile = usePublicMaker(owner);
+  return <MakerPicture name={owner} size={32} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={32} />} />;
+}
+function PostBy({ owner }: { owner: string }) {
+  const profile = usePublicMaker(owner);
+  return <>{profile?.displayName || (byOpenFilm(owner) ? 'OpenFilm' : makerName(owner))}</>;
 }
 
 function Likes({ entry }: { entry: string }) {
@@ -1040,11 +1052,15 @@ function PostsFeed() {
         <div ref={rail} className={styles.railColumn}>
           <span aria-hidden />
           <aside className={styles.rail} aria-label={t('articles.title')}>
-            <label className={styles.railSearch}>
-              <Search size={17} aria-hidden />
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('articles.searchPosts')} aria-label={t('articles.searchPosts')} data-posts-search="" />
-              {query ? <button type="button" onClick={() => setQuery('')} aria-label={t('articleEditor.close')}><X size={15} aria-hidden /></button> : null}
-            </label>
+            {/* the posts' search as every search of the Community (library/StoreSearch): the posts it finds under it as it
+                is typed, the feed narrowed to them on Enter or 查看全部结果 */}
+            <StoreTools field={<StoreSearch asked={query} onAsk={setQuery} placeholder={t('articles.searchPosts')}
+              local={{ title: t('articles.title'), rows: (words) => {
+                const w = words.toLowerCase();
+                return (articles ?? []).filter((a) => [articleTitle(a, language), articleAbout(a, language), a.owner].some((s) => s.toLowerCase().includes(w)))
+                  .map((a) => ({ key: articleSub(a), shape: 'round' as const, title: articleTitle(a, language) || articleAbout(a, language),
+                    by: <PostBy owner={a.owner} />, picture: <PostByPicture owner={a.owner} />, onOpen: () => open(a) }));
+              } }} />} />
             <Highlights picks={picks ?? []} />
             <WhoToFollow list={articles ?? []} followed={following.names} say={say} />
             <RulesCard />

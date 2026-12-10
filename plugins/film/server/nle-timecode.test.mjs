@@ -110,3 +110,21 @@ test('ffprobe carries real recording timecodes into XML, including drop-frame an
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+const hasVp9 = hasFfmpeg && (() => {
+  try { return /^\s*\S+\s+libvpx-vp9\s/m.test(execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' })); } catch { return false; }
+})();
+test("ffprobe tells a transparent WebM's alpha once it is remuxed and its tag reads ALPHA_MODE (#603)", { skip: !hasVp9 && 'no ffmpeg with libvpx-vp9', timeout: 60_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'of-nle-alpha-'));
+  try {
+    const [first, remuxed, opaque] = ['first.webm', 'remuxed.webm', 'opaque.webm'].map((name) => join(root, name));
+    const webm = (path, format) => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=red@0.5:size=32x32:rate=25,format=${format}`,
+      '-t', '0.2', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', path]);
+    webm(first, 'yuva420p');
+    webm(opaque, 'yuv420p');
+    execFileSync('ffmpeg', ['-v', 'error', '-i', first, '-c', 'copy', remuxed]);
+    assert.equal((await probeSource(first)).alpha, true, "alpha_mode, as ffmpeg's encoder writes it");
+    assert.equal((await probeSource(remuxed)).alpha, true, 'ALPHA_MODE, as a remux writes it');
+    assert.equal((await probeSource(opaque)).alpha, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

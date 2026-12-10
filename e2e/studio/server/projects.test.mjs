@@ -339,6 +339,67 @@ test('a project with no film is deleted as any project is: its folder to the rec
   assert.ok(!(await listProjects()).some((p) => p.id === project.id));
 });
 
+/** A project with two covers' and a timeline's film opened as projects of their own, as their editors open them. */
+async function withParts(/** @type {string} */ folder) {
+  const project = await openProject(filmFolder(folder));
+  const parts = [];
+  for (const part of ['covers/landscape', 'covers/portrait', 'timelines/时间线02']) parts.push(await openProject(filmFolder(join(project.path, part))));
+  return { project, parts };
+}
+
+const registered = () => JSON.parse(readFileSync(join(process.env.OPENFILM_HOME, 'studio.json'), 'utf8')).recent.map((/** @type {{ id: string }} */ r) => r.id).sort();
+
+test('a project\'s parts go where it goes: off the list when it is deleted, along when it is renamed or found again', async (t) => {
+  const prior = process.env.OPENFILM_SHARED_HOME;
+  process.env.OPENFILM_SHARED_HOME = join(scratch, 'shared');
+  t.after(() => { if (prior === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = prior; });
+  const deleted = await withParts(join(scratch, 'Deleted'));
+  const kept = await withParts(join(scratch, 'Draft'));
+  assert.deepEqual((await listProjects()).map((p) => p.id), [kept.project.id, deleted.project.id], 'parts are reached through their project, not listed');
+  /* deleted: nothing of it is left to show, as a missing project or otherwise (0.5.4 showed its covers and timelines) */
+  await deleteProject(deleted.project.id);
+  assert.deepEqual((await listProjects()).map((p) => p.id), [kept.project.id]);
+  assert.deepEqual(registered(), [kept.project.id, ...kept.parts.map((p) => p.id)].sort());
+  /* renamed: its parts are its parts at the new name, the same ids */
+  const renamed = await renameProject(kept.project.id, 'Final');
+  assert.deepEqual((await listProjects()).map((p) => p.id), [kept.project.id]);
+  for (const part of kept.parts) {
+    const now = await projectById(part.id);
+    assert.equal(now.missing, false);
+    assert.ok(now.path.startsWith(join(renamed.path, 'covers')) || now.path.startsWith(join(renamed.path, 'timelines')), now.path);
+  }
+  /* moved outside Studio: the project shows as missing, alone; found again, its parts are found with it */
+  renameSync(renamed.path, join(scratch, 'Moved'));
+  const listed = await listProjects();
+  assert.deepEqual(listed.map((p) => [p.id, p.missing]), [[kept.project.id, true]]);
+  await locateProject(kept.project.id, join(scratch, 'Moved'));
+  for (const part of kept.parts) assert.equal((await projectById(part.id)).missing, false);
+  /* taken off the list while missing: its parts go with it */
+  renameSync(join(scratch, 'Moved'), join(scratch, 'Away'));
+  await deleteProject(kept.project.id);
+  assert.deepEqual(registered(), []);
+});
+
+test('parts an earlier OpenFilm left behind with their deleted project leave the list; on a disk not plugged in they wait', async () => {
+  const path = join(process.env.OPENFILM_HOME, 'studio.json');
+  /* as 0.5.4 deleted a project: its folder gone, only its own registration dropped */
+  const leave = (/** @type {string} */ id) => {
+    const state = JSON.parse(readFileSync(path, 'utf8'));
+    state.recent = state.recent.filter((/** @type {{ id: string }} */ r) => r.id !== id);
+    writeFileSync(path, JSON.stringify(state));
+  };
+  const old = await withParts(join(scratch, 'Old'));
+  rmSync(old.project.path, { recursive: true });
+  leave(old.project.id);
+  assert.deepEqual(await listProjects(), []);
+  assert.deepEqual(registered(), []);
+  const unplugged = await withParts(join(scratch, 'disk', 'On a disk'));
+  leave(unplugged.project.id);
+  renameSync(join(scratch, 'disk'), join(scratch, 'elsewhere'));
+  assert.deepEqual(await listProjects(), [], 'not shown on their own');
+  assert.deepEqual(registered(), unplugged.parts.map((p) => p.id).sort(), 'kept until the disk is back');
+});
+
 test('the disk root, the home folder and files are not projects', async () => {
   await assert.rejects(openProject('/'), ProjectError);
   await assert.rejects(openProject(homedir()), ProjectError);

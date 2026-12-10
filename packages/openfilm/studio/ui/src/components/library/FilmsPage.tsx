@@ -2,15 +2,15 @@
  * The Community's Films, as YouTube's home lays out its videos (River, 2026-12-06: "对标youtube", the page filled, not
  * a column with wide margins), under a billboard of its picks (library/FilmBillboard, River 2026-12-06: "用C"): those
  * a maintainer put first on the Community's first page, then the most liked, of the sort chosen; none while searching.
- * Its sorts as chips (only those some film is of, the most films first) in a bar that stays at the top, where they come from,
- * their order, the films' search and the way to publish one's own at its right (a button, not a place among the films:
+ * Its sorts as chips (only those some film is of, the most films first) in a bar that stays at the top; at its right the
+ * filter (where they come from, what is spoken), the order, the films' search and the way to publish one's own (a button, not a place among the films:
  * River, 2026-12-05; the search in the page, not the window's bar: River, 2026-12-07: no search or Publish in the window's top
  * bar, they belong to each page); then the films in a grid across the whole page, 1 to 5 across, the page at most 2260 wide
  * (FilmCard). What is typed narrows them by name, words and sort. The last chip, while there are any, is the makers' collections, in the
  * same grid (library/FilmCollections), as a YouTube channel's playlists.
  */
 import * as React from 'react';
-import { ArrowUpDown, Languages, ListFilter } from 'lucide-react';
+import { ArrowUpDown, ListFilter } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm } from '@/lib/library';
 import { askPublishKind } from '@/lib/community-share';
@@ -21,6 +21,7 @@ import { kindRank } from '@/lib/film-kinds';
 import { filmsLeft, moreFilms, useNearEnd } from '@/lib/community-feed';
 import { SidePageMenuButton } from '../SidePage';
 import { StoreBar } from './StoreBar';
+import { StoreSearch } from './StoreSearch';
 import { FilmCard } from './FilmCard';
 import { CollectionGrid } from './FilmCollections';
 import { useCollections } from '@/lib/film-collections';
@@ -54,7 +55,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
   const [choice, setChoice] = React.useState(chosen);
   const choose = (patch: Partial<typeof chosen>) => setChoice((now) => { chosen = { ...now, ...patch }; return chosen; });
   const { remix, dialog } = useRemix();
-  /* what is typed in the films' own search (else what the Community's search asked) */
+  /* what was asked for in the films' own search, with Enter or 查看全部结果 (else what the Community's search asked) */
   const [find, setFind] = React.useState('');
   /* the films a maintainer put first on the Community's first page (lib/community-featured), as read last */
   const [featured, setFeatured] = React.useState<Featured | null>(() => seenFeatured());
@@ -95,6 +96,8 @@ export function FilmsPage({ examples, query = '', projectId }: {
     .sort((a, b) => (choice.order === 'title' ? a.title.localeCompare(b.title, language)
       : choice.order === 'newest' ? (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0) : 0));
   const sourceWords: Record<Source, string> = { all: t('film.sourceAll'), official: t('communityHome.official'), creators: t('film.sourceCreators') };
+  /* how many of the filters narrow the films now (the filter's mark lit while any does) */
+  const filtered = (choice.source === 'all' ? 0 : 1) + (spoken === ALL ? 0 : 1);
   const orderWords: Record<Order, string> = { popular: t('communityHome.sort_popular'), newest: t('communityHome.sort_latest'), length: t('film.orderLength'), title: t('film.orderTitle') };
   /* the project chosen first, the one open now among them, then its own publish page (River, 2026-12-06: Publish should ask
      for the project first, not jump here) */
@@ -111,16 +114,19 @@ export function FilmsPage({ examples, query = '', projectId }: {
         <StoreBar label={t('communityHome.films')} chosen={sort} onChip={(key) => choose({ sort: key })}
           chips={[ALL, ...sorts, ...(collections.length ? [COLLECTIONS] : [])].map((key) => ({ key, data: { 'data-film-sort': key },
             label: key === ALL ? t('communityHome.profileAll') : key === COLLECTIONS ? t('collection.many') : kindOf(key) ?? key }))}
-          search={{ value: find, onChange: setFind, placeholder: t('stores.searchFilms') }}
+          search={<StoreSearch asked={find} onAsk={setFind} placeholder={t('stores.searchFilms')} kind="films" projectId={projectId} />}
           menus={<>
-            <SidePageMenuButton icon={<ListFilter size={15} aria-hidden />} label={sourceWords[choice.source]}
-              items={(['all', 'official', 'creators'] as const).map((s) => ({ id: s, label: sourceWords[s], checked: choice.source === s, onSelect: () => choose({ source: s }) }))} />
-            <SidePageMenuButton icon={<ArrowUpDown size={15} aria-hidden />} label={orderWords[choice.order]}
+            {/* the filter (where they come from, what is spoken in them) and the order, marks only, their words their tips
+                (River, 2026-12-08: the language is one of the filters; filter and sort need only their marks) */}
+            <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />} label={filtered ? `${t('desktopNavigation.libFilter')} · ${filtered}` : t('desktopNavigation.libFilter')}
+              data={filtered ? { 'data-active': '', 'data-film-filter': String(filtered) } : { 'data-film-filter': '0' }}
+              items={[
+                { id: 'source', label: t('film.filterSource'), submenu: (['all', 'official', 'creators'] as const).map((s) => ({ id: s, label: sourceWords[s], checked: choice.source === s, onSelect: () => choose({ source: s }) })) },
+                ...(spokens.length > 1 ? [{ id: 'spoken', label: t('film.filterLanguage'), submenu: [ALL, ...spokens].map((s) => ({ id: s, label: spokenWords(s), checked: spoken === s, onSelect: () => choose({ spoken: s }) })) }] : []),
+              ]} />
+            <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${orderWords[choice.order]}`}
+              data={{ 'data-film-order': choice.order }}
               items={(['popular', 'newest', 'length', 'title'] as const).map((o) => ({ id: o, label: orderWords[o], checked: choice.order === o, onSelect: () => choose({ order: o }) }))} />
-            {spokens.length > 1 ? (
-              <SidePageMenuButton icon={<Languages size={15} aria-hidden />} label={spokenWords(spoken)}
-                items={[ALL, ...spokens].map((s) => ({ id: s, label: spokenWords(s), checked: spoken === s, onSelect: () => choose({ spoken: s }) }))} />
-            ) : null}
           </>}
           publish={{ label: t('publishGuide.publish_film'), run: publish, data: { 'data-film-publish': '' } }} />
 

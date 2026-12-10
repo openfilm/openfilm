@@ -26,7 +26,8 @@ import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
-import { FrontContext, pageFront } from '@/lib/page-front';
+import { FrontContext } from '@/lib/page-front';
+import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
 import { factsOfProbe, mediaListingOf, srcHitsAsset, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
@@ -41,26 +42,13 @@ import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
-import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
+import { openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
+import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
 
-/* the app's commands go to the frame in front (lib/page-front), of the frames kept in the window: the app takes one
-   listener, so the page gives it once, and each frame says while it is there what it does with them */
-const frameCommands = new Map<string, (command: StudioCommand) => void>();
-let commandsTaken = false;
-function takeCommands(projectId: string, handle: (command: StudioCommand) => void): () => void {
-  frameCommands.set(projectId, handle);
-  if (!commandsTaken && studioHost?.onCommand) {
-    commandsTaken = true;
-    studioHost.onCommand((command) => {
-      const front = pageFront.get();
-      (front != null ? frameCommands.get(front) : [...frameCommands.values()].at(-1))?.(command);
-    });
-  }
-  return () => { if (frameCommands.get(projectId) === handle) frameCommands.delete(projectId); };
-}
+/* the app's commands go to the frame in front (lib/page-front via lib/host-commands) */
 
 /**
  * What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`).
@@ -357,8 +345,9 @@ export function useProjectFrame(projectId: string, front = true) {
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
   const rearranging = React.useRef(false);
   const [hideEditor, setHideEditor] = React.useState(false);
-  /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar) */
-  const windowProjectId = loaded?.outer?.kind === 'timeline' ? loaded.outer.id : projectId;
+  /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar), from
+     before the page is read (lib/workbench-start useWindowProject) */
+  const windowProjectId = useWindowProject(projectId, loaded && loaded.project.id === projectId ? (loaded.outer?.kind === 'timeline' ? loaded.outer.id : null) : undefined);
   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor, front, windowProjectId);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
@@ -478,15 +467,12 @@ export function useProjectFrame(projectId: string, front = true) {
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {
       /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
-      const open = command.open;
-      if (open?.kind === 'plugins' || open?.kind === 'discover' || open?.kind === 'skill' || open?.kind === 'community') {
-        openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
-      } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
+      openPlugins(communityTarget(command.open));
       return;
     }
     tellCommand(command);
   };
-  React.useEffect(() => takeCommands(projectId, (command) => appCommand.current(command)), [projectId]);
+  React.useEffect(() => takeHostCommands(projectId, (command) => appCommand.current(command)), [projectId]);
 
   /* ── references (lib/references), as the app's chat asks of them: what a link names (as the workbench that shows its
      file describes it; a file of the project as the library lists it; else a plain one), and where a reference's
@@ -582,8 +568,10 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
   const [told, setTold] = React.useState(false);
   React.useLayoutEffect(() => { setTold(true); }, []);
   const read = Boolean(loaded) && !failure;
-  const picking = read && state.newWorkbenchTab === 'active';
+  const picking = read && state.newWorkbenchTab === 'active' && !state.chatPending;
   const editorDisplay = state.editorHidden ? { display: 'none' } : PLACE;
+  /* until the chat says its conversation, the editor's place is empty (shell/workbenches useChatPending) */
+  const pendingDisplay = state.chatPending ? { ...editorDisplay, visibility: 'hidden' as const } : editorDisplay;
   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
   const covered = useSidePageShown();
@@ -607,7 +595,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
-            <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
+            <div style={pendingDisplay} inert={picking || state.editorHidden || covered || state.chatPending}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>

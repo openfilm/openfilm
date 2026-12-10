@@ -137,10 +137,10 @@ function EditorPreferences({ plugins, onCommunity, onError }: {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const panelId = React.useId();
   const label = t('canvas.newTabPreferences');
-  /* the editor a project opens on (none chosen: chosen for it) */
+  /* the editor a new conversation opens on (none: the new tab) */
   const startValue = plugins.some(plugin => plugin.workbench === preferred) ? preferred! : '';
   const startPlugin = plugins.find(plugin => plugin.workbench === startValue);
-  const startTitle = startPlugin ? words(startPlugin).title : t('canvas.newTabStartupAutomatic');
+  const startTitle = startPlugin ? words(startPlugin).title : t('canvas.newTabStartupNone');
   const save = async (update: Promise<boolean>) => {
     setSaving(true);
     if (!(await update)) onError(t('canvas.newTabSaveFailed'));
@@ -174,7 +174,7 @@ function EditorPreferences({ plugins, onCommunity, onError }: {
           <select value={startValue} aria-label={t('canvas.newTabStartup')}
             disabled={saving} onChange={event => void save(setWorkbenchStart(event.target.value || null))}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-            <option value="">{t('canvas.newTabStartupAutomatic')}</option>
+            <option value="">{t('canvas.newTabStartupNone')}</option>
             {plugins.map(plugin => <option key={plugin.id} value={plugin.workbench}>{words(plugin).title}</option>)}
           </select>
         </label>

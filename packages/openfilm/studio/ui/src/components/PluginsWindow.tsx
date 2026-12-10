@@ -61,8 +61,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
   const [menuOpen, setMenuOpen] = React.useState(false);
   const results = useCommunitySearch(open ? (host && menuOpen ? query : committed).trim() : '');
   /* a store's search (River, 2026-12-07: no search or Publish in the window's top bar, they belong to each page): in the
-     plugins', skills', assets' and creators' stores a field of the store's own page narrows that store as it is typed,
-     let go when another store is shown */
+     plugins', skills', assets' and creators' stores a field of the store's own page (library/StoreSearch) shows the
+     store's matches as it is typed and narrows the store to them on Enter or 查看全部结果 (River, 2026-12-08), let go
+     when another store is shown */
   const storePlace = line === 'assets' || line.startsWith('kind:') ? 'assets' : line;
   const [storeQuery, setStoreQuery] = React.useState('');
   React.useEffect(() => { setStoreQuery(''); }, [storePlace]);
@@ -97,7 +98,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
   /* the stores whose page has a search of its own (the films' is the films page's) */
   const ownPage = line === 'me' || line === 'studio' || line === 'publish' || line === 'write' || line.startsWith('write:') || line.startsWith('film-publish:') || line.startsWith('code-publish:') || line.startsWith('pack-publish:');
   const storeWord = ownPage ? undefined : ({ plugins: 'stores.searchPlugins', skills: 'stores.searchSkills', assets: 'stores.searchAssets', creators: 'stores.searchCreators' } as Record<string, string>)[storePlace];
-  /* what is typed is looked for in the store itself: from a sort of the skills or of the assets, back to its front */
+  /* what was asked for is looked for in the store itself: from a sort of the skills or of the assets, back to its front */
   const onStoreSearch = (value: string) => {
     setStoreQuery(value);
     if (value.trim() && ((storePlace === 'skills' && sub) || line.startsWith('kind:'))) showPluginsLine(storePlace as PluginsLine);

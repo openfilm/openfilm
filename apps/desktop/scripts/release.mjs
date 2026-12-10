@@ -47,7 +47,7 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
-import { PACKAGE_RECORD, countPackageFiles, programFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { PACKAGE_FILTER, PACKAGE_RECORD, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
@@ -169,6 +169,9 @@ const appId = preview ? 'dev.openfilm.desktop.preview' : 'dev.openfilm.desktop';
 const electronVersion = require('electron/package.json').version;
 const env = unsigned || !mac ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
 Object.assign(process.env, env);
+/* Windows: every file packed in a method the installer unpacks (installer-files.mjs INSTALLER_7Z_METHODS), checked
+   once the package is made */
+if (win) process.env.ELECTRON_BUILDER_7Z_FILTER = PACKAGE_FILTER;
 /** Windows: the packaged app, as afterPack found it */
 let windowsApp = null;
 await builder.build({
@@ -299,6 +302,13 @@ if (win) {
   const recorded = Number.parseInt(readFileSync(join(windowsApp, ...PACKAGE_RECORD.split('\\')), 'utf8'), 10);
   const counted = countPackageFiles(windowsApp);
   if (counted !== recorded) throw new Error(`${windowsApp} has ${counted} files where its ${PACKAGE_RECORD} says ${recorded}: the installer would refuse it`);
+  /* and every file of the package in the installer is one the installer's 7-Zip plugin unpacks: one it cannot, it
+     leaves out, and the count above then stops every installation */
+  const setup = join(out, `${NAME.replace(' ', '-')}-Setup-${arch}.exe`);
+  const undecodable = undecodableFiles(await installerPackageListing(setup));
+  if (undecodable.length) {
+    throw new Error(`The installer's 7-Zip plugin (Nsis7z 19.00) cannot unpack these files of ${basename(setup)}:\n${undecodable.map((f) => `  ${f.path} (${f.method})`).join('\n')}`);
+  }
 }
 if (mac && !unsigned) {
   /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
@@ -365,6 +375,27 @@ function requireListedProgramFiles(context) {
   const unlisted = unlistedProgramFiles(context.appOutDir, lists);
   if (unlisted.length) {
     throw new Error(`build/installer.nsh does not list these program files, so the uninstaller would leave them behind:\n${unlisted.map((path) => `  ${path}`).join('\n')}`);
+  }
+}
+
+/**
+ * 7-Zip's technical listing (`l -slt`) of the package a Windows installer holds (build/installer.nsh unpacks it from
+ * `$OpenFilmStage\app.7z`), taken out of the installer with electron-builder's own 7-Zip: electron-builder deletes the
+ * package it made once the installer is built.
+ * @param {string} setup @returns {Promise<string>}
+ */
+async function installerPackageListing(setup) {
+  const program = await createRequire(require.resolve('electron-builder'))('app-builder-lib/out/toolsets/7zip').getPath7za();
+  const read = (/** @type {string[]} */ args) => execFileSync(program, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const inside = [...read(['l', '-slt', setup]).matchAll(/^Path = (.*\.7z)\r?$/gm)].map((m) => m[1]);
+  if (inside.length !== 1) throw new Error(`${setup} holds ${inside.length} packages (.7z) where it was built with one`);
+  const at = join(work, 'installer-package');
+  rmSync(at, { recursive: true, force: true });
+  try {
+    read(['e', '-y', `-o${at}`, setup, inside[0]]);
+    return read(['l', '-slt', join(at, basename(inside[0]))]);
+  } finally {
+    rmSync(at, { recursive: true, force: true });
   }
 }
 

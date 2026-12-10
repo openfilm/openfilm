@@ -9,9 +9,11 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { studioHost, useHostPanel } from '@/lib/host';
+import { studioHost, useHostPanel, type StudioCommand } from '@/lib/host';
+import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useHoverOpen } from '@/lib/hover-open';
 import { openProject } from '@/lib/navigate';
+import { openPlugins } from '@/lib/plugins-window';
 import { useSidePageHost } from '@/lib/side-page';
 import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
@@ -20,24 +22,15 @@ import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { useSettings } from '@/components/settings/use-settings';
 import { Toast, useToast } from '@/components/Toast';
+import { useWindowSize } from '@/lib/window-size';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { DesktopHeader, type DesktopFrame } from './top-bar';
-
-/** The window's size, followed as it is resized (the docked sidebar's width depends on it, the home's chat fills it). */
-function useWindowSize(): { width: number; height: number } {
-  const [size, setSize] = React.useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  React.useEffect(() => {
-    const resized = () => setSize({ width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener('resize', resized);
-    return () => window.removeEventListener('resize', resized);
-  }, []);
-  return size;
-}
 
 export function DesktopHome() {
   const toast = useToast();
   const projectSidebar = useHoverOpen();
   const dragged = useSidebarWidth();
+  /* the docked sidebar's width depends on it, the home's chat fills it */
   const { width, height } = useWindowSize();
   const [projectsOpen, setProjectsOpen] = React.useState(true);
   /* New chat: the chat alone in the pages' place (shell/top-bar), until a page is shown */
@@ -46,6 +39,17 @@ export function DesktopHome() {
   const host = useSidePageHost();
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
   React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
+  const homeCommand = React.useRef<(command: StudioCommand) => void>(() => {});
+  homeCommand.current = (command) => {
+    if (command.type === 'settings') {
+      setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents');
+      return;
+    }
+    if (command.type === 'show-examples') {
+      openPlugins(communityTarget(command.open));
+    }
+  };
+  React.useEffect(() => takeHostCommands('', (command) => homeCommand.current(command)), []);
   /* the app's chat, right of the docked sidebar (told where that ends): under the pages while one is shown, and, after
      New chat, filling the place right of the sidebar */
   const panel = useHostPanel();

@@ -9,6 +9,7 @@ import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { defineProcessor } from 'openfilm/kernel/sound-engine';
 import { levelOf } from 'openfilm/kernel/media-tools';
 import { levelAt as filmLevelAt } from './film-doc.mjs';
+import { selectionClips } from './render-ranges.mjs';
 
 test('an ffmpeg that does not end is stopped, and says what did not finish', { timeout: 20_000 }, async () => {
   /* an endless silent source, written nowhere: it never ends by itself */
@@ -293,6 +294,85 @@ test('a reversed sound window starts from its source end, including silence past
     assert.equal(clipped[0].to, 0.75);
     await mix(clipped, 0.75, wav, ['-c:a', 'pcm_s16le']);
     assert.ok(levelAt(wav, 0.25) > 0.01, 'a later export trims from the source end');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A project folder with two one-second tones and one of two seconds, for the mixes of a range. */
+function tones() {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-mix-edge-'));
+  for (const [name, hz, seconds] of [['low.wav', 220, 1], ['high.wav', 880, 1], ['long.wav', 440, 2]]) {
+    const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=${seconds}:sample_rate=48000`, join(dir, name)]);
+    assert.equal(made.status, 0, String(made.stderr));
+  }
+  return dir;
+}
+
+test('a range that starts where a sound ends is mixed without that sound: rounding leaves no piece of it for ffmpeg to fail on, or to play on from', { timeout: 60_000 }, async () => {
+  const dir = tones();
+  try {
+    const wav = join(dir, 'mix.wav');
+    const pcm = ['-c:a', 'pcm_s16le'];
+    const high = { src: 'high.wav', at: 0.3, from: 0, to: 0.5, volume: 1, speed: 1 };
+    await mix(audioClips(dir, 'film.html', [high], 0.3), 0.5, wav, pcm);
+    const alone = levelAt(wav, 0.25, 200);
+    assert.ok(alone > 0.05, `the sound in the range: ${alone}`);
+    /* the first sound ends at 0.1 + 0.2, which is 0.30000000000000004: 5.6e-17 s past 0.3 */
+    const sounds = [{ src: 'low.wav', at: 0.1, from: 0, to: 0.2, volume: 1, speed: 1 }, high];
+    /* one range (`render 0.3-0.8`, an export's range): ffmpeg was given `-t 2.7755575615628914e-17` and failed on it */
+    const one = audioClips(dir, 'film.html', sounds, 0.3);
+    await mix(one, 0.5, wav, pcm);
+    assert.deepEqual(mixGraph(one, 0.5).inputs, ['-t', '0.5', '-vn', '-i', join(dir, 'high.wav')]);
+    assert.ok(Math.abs(levelAt(wav, 0.25, 200) - alone) < 0.001, 'the sound in the range, alone');
+    /* ranges joined (an export's ranges): the same */
+    const joined = selectionClips(audioClips(dir, 'film.html', sounds), [{ from: 0.3, to: 0.8 }]);
+    await mix(joined, 0.5, wav, pcm);
+    assert.deepEqual(mixGraph(joined, 0.5).inputs, ['-t', '0.5', '-vn', '-i', join(dir, 'high.wav')]);
+    /* the first cut from 1 s into its file: its piece's two ends rounded to one number, ffmpeg was given `-ss 1.2 -t 0`,
+       took 0 for no limit and played the file on from there over the range */
+    const deep = selectionClips(audioClips(dir, 'film.html', [{ src: 'long.wav', at: 0.1, from: 1, to: 1.2, volume: 1, speed: 1 }, high]), [{ from: 0.3, to: 0.8 }]);
+    await mix(deep, 0.5, wav, pcm);
+    assert.ok(Math.abs(levelAt(wav, 0.25, 200) - alone) < 0.001, `only the sound in the range is heard: ${levelAt(wav, 0.25, 200)} against ${alone}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a range that starts a hair after a sound starts keeps all of the sound: where it starts in its file is written without an exponent', { timeout: 60_000 }, async () => {
+  const dir = tones();
+  try {
+    const wav = join(dir, 'mix.wav');
+    /* 0.3 - 0.1 is 0.19999999999999998: the sound starts 2.8e-17 s before 0.2, and that far into its file the range does */
+    const sound = { src: 'low.wav', at: 0.3 - 0.1, from: 0, to: 0.5, volume: 1, speed: 1 };
+    const one = audioClips(dir, 'film.html', [sound], 0.2);
+    assert.deepEqual(mixGraph(one, 0.5).inputs, ['-ss', '0', '-t', '0.5', '-vn', '-i', join(dir, 'low.wav')]);
+    await mix(one, 0.5, wav, ['-c:a', 'pcm_s16le']);
+    assert.ok(levelAt(wav, 0.25, 200) > 0.05, 'heard');
+    /* a file used twice is cut in the graph, where an exponent fails as well */
+    const twice = audioClips(dir, 'film.html', [sound, { ...sound, at: 1 }], 0.2);
+    assert.match(mixGraph(twice, 1.5).filter, /\[s0\]atrim=start=0:end=0\.5,/);
+    await mix(twice, 1.5, wav, ['-c:a', 'pcm_s16le']);
+    assert.ok(levelAt(wav, 0.25, 200) > 0.05 && levelAt(wav, 1.05, 200) > 0.05, 'heard both times');
+    /* a time is written to the microsecond, which is all of it ffmpeg keeps: 0.21 - 0.2 is 0.009999999999999981 */
+    assert.deepEqual(mixGraph([{ file: join(dir, 'high.wav'), at: 0, from: 0.2, to: 0.21, volume: 1, speed: 1 }], 0.5).inputs.slice(0, 4), ['-ss', '0.2', '-t', '0.01']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a short sound at a range\'s start is a sound: one frame of 30 fps and 10 ms are mixed', { timeout: 60_000 }, async () => {
+  const dir = tones();
+  try {
+    const wav = join(dir, 'mix.wav');
+    const sounds = [{ src: 'low.wav', at: 0.3, from: 0, to: 1 / 30, volume: 1, speed: 1 }, { src: 'high.wav', at: 0.5, from: 0.2, to: 0.21, volume: 1, speed: 1 }];
+    for (const clips of [audioClips(dir, 'film.html', sounds, 0.3), selectionClips(audioClips(dir, 'film.html', sounds), [{ from: 0.3, to: 0.8 }])]) {
+      assert.equal(clips.length, 2);
+      await mix(clips, 0.5, wav, ['-c:a', 'pcm_s16le']);
+      assert.ok(levelAt(wav, 1 / 60, 20) > 0.05, 'the frame of sound');
+      assert.ok(levelAt(wav, 0.205, 8) > 0.05, 'the 10 ms of sound');
+      assert.equal(levelAt(wav, 0.1, 100), 0, 'and silence between them');
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

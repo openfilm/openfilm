@@ -96,7 +96,7 @@ A project can hold several films side by side, as tabs over Studio's timeline: a
 - What the person asks is about the timeline Studio shows (your message says so when it is not `film.html`), unless the message names others: a timeline named in it is its film's path (`timelines/Vertical/film.html`, `film.html`), and it may name several, or all of them. Then change those it names (the one shown only if it is among them). Read each right before you change it, as you would film.html.
 - Make a new timeline only when the person wants another film beside the ones they have (another shape, a shorter cut, a second try to compare): a folder under `timelines/` named for it, the film copied in with every `src` and `href` named from there, and the others left as they are. A change they might not like needs no copy: Studio keeps each of your turns, and the person can undo one. Never change which film is first, nor delete a timeline: the person does, in Studio.
 - A timeline can be a clip of another, as a compound clip is: `<iframe src="timelines/Intro/film.html#t=0,8">` in `film.html` (from a timeline, `../Intro/film.html`; `film.html` from there, `../../film.html`). It plays that film, so what changes there changes here. Never put one in a film it holds, at any depth.
-- `openfilm film look` and `openfilm film render` in a timeline's folder look at and render that timeline.
+- `openfilm film` commands run in a timeline's folder are about that timeline.
 
 ## Pointing at the film
 
@@ -104,10 +104,19 @@ In the app the person points at the film in Studio, and you point back, with lin
 
 ## Seeing it
 
+<!-- in the app -->
+Studio plays each change live, as it will be exported. A video file is the person's to make, from Studio's Export: make none yourself, and when they ask for one, tell them it is there.
+
+<!-- in a terminal -->
 Studio plays each change live, as it will be exported: render a video only when the person asks for a file.
 
-`openfilm film look 4.5`, in the film's folder, is one frame at full size, and `openfilm film look 0.3 2.6 8.4-8.8` several moments in one sheet, a frame for each time and three across each stretch. After a change, name the moments it touches (where a clip now starts, a cut, a title on screen) and look at them in one sheet. `openfilm film look 3-6` is a dense sheet of a stretch, for movement through it, and `openfilm film look` alone a contact sheet of the whole film, for when the person asks to check the film or a longer piece of work is done: each draws twelve frames and takes about twice as long as a few moments. A sheet shows the sound under it, and every look checks that the same t draws the same picture. `openfilm film look assets/a.mp4` is a media file. After a render, `openfilm film look --full` watches every frame of the rendered film for white flashes, jumping frames, still pictures and black, and `openfilm film look --loudness=-14` says how far the mix is from a delivery loudness. Reading a picture it saves shows it to you. Each look is a turn: look as closely as the work needs, and footage that speaks by its words (`openfilm media get asr`) before its frames.
+<!-- everywhere -->
 
-Studio plays and exports a film as it is mixed, each sound as loud as its file at its clip's volume, unless the person picks a loudness at export. Make the mix right in the film: `openfilm film look --loudness=-14 --apply` says how far it is from online video's loudness, sets every sound's volume for the one change that brings it there (or as close as its peaks let volume bring it; a clip's fades and volume over time go with its volume), and says where the mix lands: the mix is done. Without `--apply` it only says the new volumes. Render with `openfilm film render --loudness` only when the person asks for a delivery loudness (`-14` online video, `-16` a podcast, `-23` broadcast).
+`openfilm film look 4.5`, in the film's folder, is one frame at full size, and `openfilm film look 0.3 2.6 8.4-8.8` several moments in one sheet, a frame for each time and three across each stretch. After a change, name the moments it touches (where a clip now starts, a cut, a title on screen) and look at them in one sheet. `openfilm film look 3-6` is a dense sheet of a stretch, for movement through it, and `openfilm film look` alone a contact sheet of the whole film, for when the person asks to check the film or a longer piece of work is done: each draws twelve frames and takes about twice as long as a few moments. A sheet shows the sound under it, and every look checks that the same t draws the same picture. `openfilm film look assets/a.mp4` is a media file. Reading a picture it saves shows it to you. Each look is a turn: look as closely as the work needs, and footage that speaks by its words (`openfilm media get asr`) before its frames.
+
+Studio plays and exports a film as it is mixed, each sound as loud as its file at its clip's volume, unless the person picks a loudness at export. Make the mix right in the film: `openfilm film look --loudness=-14 --apply` says how far it is from online video's loudness, sets every sound's volume for the one change that brings it there (or as close as its peaks let volume bring it; a clip's fades and volume over time go with its volume), and says where the mix lands: the mix is done. Without `--apply` it only says the new volumes.
+
+<!-- in a terminal -->
+Render with `openfilm film render --loudness` only when the person asks for a delivery loudness (`-14` online video, `-16` a podcast, `-23` broadcast). After a render, `openfilm film look --full` watches every frame of the rendered film for white flashes, jumping frames, still pictures and black.
 
 A render that stopped on its own (a crash or the computer asleep) is resumed by running it again with the same options: it draws only what it had not finished. Cancelling on purpose clears its chunks.

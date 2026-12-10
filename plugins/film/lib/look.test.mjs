@@ -57,6 +57,18 @@ test('high-bit-depth media sheets embed thumbnails; a single frame is a JPEG of 
   assert.deepEqual(jpegSize(readFileSync(single.files[0])), { width: 640, height: 480 });
 });
 
+test('a song with its cover picture in it is looked at as a sound: its waveform, no frames of the cover', { timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-cover-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cover = encode(join(dir, 'cover.png'), 'color=red:s=64x64', '-frames:v', '1');
+  const file = encode(join(dir, 'song.mp3'), 'sine=d=1', '-i', cover, '-map', '0', '-map', '1', '-c:v', 'mjpeg', '-disposition:v:0', 'attached_pic');
+  const cells = sheetCells(t);
+  const r = await look([file], { count: 4 });
+  assert.equal(r.ok, true);
+  assert.match(r.lines[0], /^song\.mp3 {2}sound only/);
+  assert.equal(cells.length, 0);
+});
+
 /** A JPEG's width and height, from its first start-of-frame marker. */
 function jpegSize(jpg) {
   assert.equal(jpg.readUInt16BE(0), 0xffd8, 'a JPEG');
@@ -105,6 +117,18 @@ test('a transparent WebM keeps its alpha in a media sheet', { timeout: 60_000, s
   const dir = mkdtempSync(join(tmpdir(), 'of-look-webm-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = encode(join(dir, 'layer.webm'), 'color=c=red@0.5:s=64x64:r=12:d=1,format=yuva420p', '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0');
+  const cells = sheetCells(t);
+  assert.equal((await look([file], { count: 4 })).ok, true);
+  assert.equal(cells.length, 4);
+  for (const cell of cells) assert.deepEqual(cell, { width: 480, height: 480, depth: 8, alpha: true });
+});
+
+test('a transparent WebM that was remuxed, its tag now ALPHA_MODE, keeps its alpha in a media sheet (#603)', { timeout: 60_000, skip: !vp9 && 'this ffmpeg has no libvpx-vp9' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-webm-remux-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = encode(join(dir, 'first.webm'), 'color=c=red@0.5:s=64x64:r=12:d=1,format=yuva420p', '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0');
+  const file = join(dir, 'layer.webm');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', first, '-c', 'copy', file]).status, 0);
   const cells = sheetCells(t);
   assert.equal((await look([file], { count: 4 })).ok, true);
   assert.equal(cells.length, 4);
