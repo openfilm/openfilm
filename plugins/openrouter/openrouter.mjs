@@ -174,8 +174,8 @@ const definition = {
 };
 
 const base = () => serviceUrl('OPENROUTER', 'https://openrouter.ai');
-/** Where its key goes (the door puts it there). */
-const AUTH = { authorization: 'Bearer {key}' };
+/** Where its key goes (the door puts it there), and OpenRouter's optional app attribution. */
+const AUTH = { authorization: 'Bearer {key}', 'HTTP-Referer': 'https://openfilm.dev', 'X-Title': 'OpenFilm' };
 
 /**
  * A picture from a prompt, in the shape and size asked, or from pictures given (`--ref`, as references). OpenAI's
