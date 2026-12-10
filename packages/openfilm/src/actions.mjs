@@ -274,8 +274,9 @@ function runApart(action, input, context) {
       env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
     });
     let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { for (const line of String(d).split('\n')) if (line.trim()) context.say(line); });
+    /* as text, not bytes: a long answer comes in pieces, and one may end in the middle of a character */
+    child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { for (const line of String(d).split('\n')) if (line.trim()) context.say(line); });
     child.on('error', (e) => done({ ok: false, lines: [`${action.id}: it could not be run: ${e.message}`] }));
     child.on('exit', () => {
       try {

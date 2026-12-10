@@ -109,6 +109,22 @@ test('an action runs checked by its schema; one that spends or sends runs once t
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a long answer of an action run apart keeps its text: a character cut between two pieces of it is read whole', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-long-')));
+  try {
+    writeFileSync(join(dir, 'l.mjs'), 'export const long = async ({ start }) => { const text = start + "字".repeat(100_000); console.log(text); return { ok: true, lines: [text] }; };\n');
+    const [long] = actionsOf({ long: { title: 'Long', description: 'Answers long.', effects: 'read', input: { type: 'object', properties: { start: { type: 'string' } } }, run: 'l.mjs#long' } }, 'local/mine', dir);
+    /* each starts a byte later than the last, so a piece of any length cuts a character in two of them */
+    for (const start of ['a', 'ab', 'abc']) {
+      const said = /** @type {string[]} */ ([]);
+      const { lines } = await runAction(long, { start }, { say: (l) => said.push(l) });
+      /* not assert.equal: its message would be the whole text */
+      assert.ok(lines[0] === start + '字'.repeat(100_000), `the answer has ${lines[0].split('�').length - 1} broken characters`);
+      assert.ok(!said.join('').includes('�'), 'what it says meanwhile has broken characters');
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the files an action writes through the kernel\'s atomic writes come back with its answer, here or apart, for Studio\'s journal to give its conversation\'s turn (River, 2026-12-05: "我们各个情况都能做好吗")', async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-written-')));
   try {
