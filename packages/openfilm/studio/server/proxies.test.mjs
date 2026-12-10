@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, renameWithRetry, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
@@ -231,4 +231,46 @@ test('a long video the film plays parts of gets a proxy of those parts, each fra
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('renameWithRetry retries transient Windows file locks, fails fast on other errors, and honors AbortSignal', async () => {
+  let attempts = 0;
+  await renameWithRetry('part.mp4', 'out.mp4', undefined, {
+    delayMs: 1,
+    rename: () => {
+      attempts += 1;
+      if (attempts < 3) {
+        const err = /** @type {NodeJS.ErrnoException} */ (new Error('locked'));
+        err.code = attempts === 1 ? 'EPERM' : 'EBUSY';
+        throw err;
+      }
+    },
+  });
+  assert.equal(attempts, 3, 'succeeds after transient EPERM and EBUSY locks');
+
+  let enoentAttempts = 0;
+  await assert.rejects(renameWithRetry('missing.mp4', 'out.mp4', undefined, {
+    delayMs: 1,
+    rename: () => {
+      enoentAttempts += 1;
+      const err = /** @type {NodeJS.ErrnoException} */ (new Error('missing'));
+      err.code = 'ENOENT';
+      throw err;
+    },
+  }), { code: 'ENOENT' });
+  assert.equal(enoentAttempts, 1, 'does not retry non-lock errors');
+
+  const stop = new AbortController();
+  let abortAttempts = 0;
+  await assert.rejects(renameWithRetry('part.mp4', 'out.mp4', stop.signal, {
+    delayMs: 1,
+    rename: () => {
+      abortAttempts += 1;
+      stop.abort(new Error('cancelled'));
+      const err = /** @type {NodeJS.ErrnoException} */ (new Error('locked'));
+      err.code = 'EACCES';
+      throw err;
+    },
+  }), /cancelled/);
+  assert.equal(abortAttempts, 1, 'stops retrying once aborted');
 });
