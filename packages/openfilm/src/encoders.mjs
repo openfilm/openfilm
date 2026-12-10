@@ -228,7 +228,7 @@ function renderNodes() {
 
 /**
  * The graphics chip's decoders a platform's ffmpeg may have, in the order they are tried, as the input options that
- * turn each on: the Mac's media engine; on Windows Direct3D 11's, which every maker's chip has, then NVIDIA's own; on
+ * turn each on: the Mac's media engine; on Windows NVIDIA's CUDA, then Direct3D 11's, which every maker's chip has; on
  * Linux VA-API's (Intel's and AMD's) through the first render node, then NVIDIA's. With no output format asked, each
  * hands its frames back to memory, where any filter and either kind of encoder takes them.
  * @param {string} [platform] @param {string[]} [nodes] Linux's render nodes
@@ -236,7 +236,10 @@ function renderNodes() {
  */
 export function decoderCandidates(platform = process.platform, nodes = platform === 'linux' ? renderNodes() : []) {
   if (platform === 'darwin') return [['-hwaccel', 'videotoolbox']];
-  if (platform === 'win32') return [['-hwaccel', 'd3d11va'], ['-hwaccel', 'cuda']];
+  /* On Windows, try NVIDIA CUDA before Direct3D 11: on hybrid-GPU laptops d3d11va defaults to adapter 0 (the iGPU),
+     and on any NVIDIA system CUDA enables zero-copy scale_cuda -> h264_nvenc transcoding. Machines without an NVIDIA
+     GPU fail the one-time cuda probe immediately and fall through to d3d11va. */
+  if (platform === 'win32') return [['-hwaccel', 'cuda'], ['-hwaccel', 'd3d11va']];
   if (platform === 'linux') return [...(nodes.length ? [['-hwaccel', 'vaapi', '-hwaccel_device', nodes[0]]] : []), ['-hwaccel', 'cuda']];
   return [];
 }
@@ -297,11 +300,43 @@ export function hardwareDecoding() {
   return decoding;
 }
 
+/** @type {Promise<boolean> | null} */
+let cudaScaleOk = null;
+/**
+ * Whether this machine's ffmpeg + NVIDIA GPU support a zero-copy CUDA transcode pipeline
+ * (`-hwaccel cuda -hwaccel_output_format cuda` -> `scale_cuda=...:format=nv12` -> `h264_nvenc`),
+ * keeping decoded frames in VRAM without PCIe round-trips or CPU `swscale`. Probed once per launch.
+ * @returns {Promise<boolean>}
+ */
+export function cudaScale() {
+  cudaScaleOk ??= (async () => {
+    const chip = await hardwareDecoding();
+    if (chip[1] !== 'cuda') return false;
+    const have = await encoders();
+    if (!have.has('h264_nvenc')) return false;
+    return withNvencSlot('h264_nvenc', () => encodes(['-vf', 'format=nv12,hwupload_cuda,scale_cuda=320:180:format=nv12', '-c:v', 'h264_nvenc']));
+  })();
+  return cudaScaleOk;
+}
+
+/**
+ * Specific ffmpeg errors that indicate an individual source file's profile/chroma format or zero-copy filter graph
+ * cannot run on the hardware decoder (e.g. 10-bit 4:2:2 H.264, software-decoded ProRes fed to `scale_cuda`, or a
+ * rotated clip hitting a CPU transpose filter on CUDA frames), rather than a broken GPU driver.
+ */
+const FILE_UNSUPPORTED_DECODE = /No support for codec .+ profile|Chroma format .+ is not supported|Impossible to convert between the formats supported by the filter/i;
+/**
+ * Specific NVENC session-limit / transient VRAM allocation errors that should fall back for the current clip without
+ * permanently disabling NVENC for the rest of this launch.
+ */
+const TRANSIENT_NVENC_ENCODE = /OpenEncodeSessionEx failed: incompatible client key|maximum number of concurrent sessions|out of memory \(10\)/i;
+
 /**
  * A conversion on the chip, and again without what failed: `make(encoder, decoding)` with the chip's decoding and
  * `encoder` (either may be none), then with the processor's decoding, then with the processor for both (`encoder`
  * null). What made the difference is left out for the rest of this launch: the chip's decoding when the same encoder
- * then worked, else the chip's encoder. Cancelled (`signal`), it is not tried again.
+ * then worked, else the chip's encoder. Narrow file-specific format errors and transient NVENC session-limit errors
+ * fall back for this clip without disabling the chip globally. Cancelled (`signal`), it is not tried again.
  * @template T
  * @param {string | null} encoder @param {(encoder: string | null, decoding: string[]) => Promise<T>} make
  * @param {AbortSignal} [signal] @returns {Promise<T>}
@@ -312,17 +347,22 @@ export async function onTheChip(encoder, make, signal) {
     .filter(([e, d], i, all) => all.findIndex(([e2, d2]) => e2 === e && d2.length === d.length) === i);
   /** @type {string | null | undefined} the encoder of the try that failed last */
   let failed;
+  /** @type {unknown} */
+  let lastError;
   for (const [i, [e, d]] of tries.entries()) {
     try {
       const made = await make(e, d);
       if (failed !== undefined) {
-        if (failed === e) decoding = Promise.resolve([]);
-        else if (failed) broken(failed);
+        const msg = lastError instanceof Error ? lastError.message : String(lastError ?? '');
+        if (failed === e) {
+          if (!FILE_UNSUPPORTED_DECODE.test(msg) && !TRANSIENT_NVENC_ENCODE.test(msg)) decoding = Promise.resolve([]);
+        } else if (failed && !TRANSIENT_NVENC_ENCODE.test(msg)) broken(failed);
       }
       return made;
     } catch (error) {
       if (signal?.aborted || i === tries.length - 1) throw error;
       failed = e;
+      lastError = error;
     }
   }
   throw new Error('no conversion was tried');

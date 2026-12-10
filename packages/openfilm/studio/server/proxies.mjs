@@ -25,7 +25,7 @@
  * with the part it plays (`?of-time=`, timeline.mjs), and is given this proxy only when the part is in it (partsProxy):
  * a clip moved past it plays its file until the film's new parts have theirs. It goes a day after its last use.
  */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
@@ -33,7 +33,7 @@ import { basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
-import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
+import { colorTagsOf, cudaScale, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from '../../src/encoders.mjs';
 import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
 import { keyGap, probe } from './derived.mjs';
 import { readable } from './files.mjs';
@@ -432,6 +432,28 @@ async function partsProxyOf(abs, out, size, fps, seconds, codec, parts, progress
 }
 
 /**
+ * Whether `abs` carries non-zero display rotation metadata (display matrix or `rotate` tag). With `-hwaccel_output_format cuda`,
+ * ffmpeg skips auto-rotation and scales the unrotated landscape frame sideways into portrait dimensions; rotated clips
+ * stay on standard CUDA decode -> CPU auto-rotate/scale -> NVENC instead.
+ * @param {string} abs @param {AbortSignal} [signal] @returns {Promise<boolean>}
+ */
+function isRotated(abs, signal) {
+  return new Promise((done, fail) => {
+    if (signal?.aborted) { fail(signal.reason ?? new Error('cancelled')); return; }
+    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream_tags=rotate:stream_side_data=rotation', '-of', 'json', abs],
+      { windowsHide: true, timeout: 15_000, signal }, (error, stdout) => {
+        if (signal?.aborted) return fail(error ?? signal.reason ?? new Error('cancelled'));
+        if (error) return done(true);
+        try {
+          const st = JSON.parse(String(stdout)).streams?.[0];
+          const turn = Number(st?.side_data_list?.find((/** @type {{ rotation?: number }} */ s) => s.rotation != null)?.rotation ?? st?.tags?.rotate ?? 0);
+          done(Number.isFinite(turn) && Math.abs(turn) % 360 !== 0);
+        } catch { done(true); }
+      });
+  });
+}
+
+/**
  * Make one proxy of parts of a video: each part through ffmpeg (writeParts), the whole through a hidden name, renamed
  * once whole. As make does: `encoder` the chip's or null for x264, `decoding` the chip's input options, `low` at low
  * priority.
@@ -443,11 +465,13 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.mp4`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
-  const coding = ['-vf', `scale=${size.w}:${size.h}`, ...(encoder
-    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
+  const zeroCopy = encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale() && !(await isRotated(abs, signal));
+  const inputDecoding = zeroCopy ? [...decoding, '-hwaccel_output_format', 'cuda'] : decoding;
+  const coding = ['-vf', zeroCopy ? `scale_cuda=${size.w}:${size.h}:format=nv12` : `scale=${size.w}:${size.h}`, ...(encoder
+    ? [...(zeroCopy ? [] : ['-pix_fmt', 'nv12']), ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
     : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'])];
   /** @param {string[]} input @param {string[]} how @param {string} target */
-  const run = (input, how, target) => new Promise((done, fail) => {
+  const run = (input, how, target) => withNvencSlot(how, () => new Promise((done, fail) => {
     const copied = how[0] === '-c' && how[1] === 'copy';
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...input, '-map', '0:V:0', '-an', '-sn', '-dn',
       ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...how, target], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, signal });
@@ -457,9 +481,9 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
     let stopped = /** @type {Error | null} */ (null);
     proc.on('error', (e) => { if (proc.pid === undefined) fail(e); else stopped = e; });
     proc.on('close', (code) => (!stopped && code === 0 ? done(undefined) : fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`))));
-  });
+  }), signal);
   try {
-    await writeParts(abs, part, { parts, seconds, coding, decoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
+    await writeParts(abs, part, { parts, seconds, coding, decoding: inputDecoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
     await renameWithRetry(part, out, signal);
   } catch (e) {
     try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the next run writes over it */ }
@@ -479,14 +503,17 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.${alpha ? 'webm' : 'mp4'}`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
+  const zeroCopy = !alpha && encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale() && !(await isRotated(abs, signal));
+  const inputDecoding = zeroCopy ? [...decoding, '-hwaccel_output_format', 'cuda'] : decoding;
+  const scaleFilter = zeroCopy ? `scale_cuda=${size.w}:${size.h}:format=nv12` : `scale=${size.w}:${size.h}`;
   const codec = alpha
     ? ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '5', '-b:v', '0', '-crf', '29', '-g', String(gop), '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0']
     : encoder
-    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
+    ? [...(zeroCopy ? [] : ['-pix_fmt', 'nv12']), ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
     : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'];
-  return new Promise((done, fail) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...decoding, '-i', abs,
-      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', `scale=${size.w}:${size.h}`, ...codec,
+  return withNvencSlot(encoder, () => new Promise((done, fail) => {
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...inputDecoding, '-i', abs,
+      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', scaleFilter, ...codec,
       ...(alpha ? ['-c:a', 'libopus'] : ['-c:a', 'aac', '-profile:a', 'aac_low', '-movflags', '+faststart']),
       '-ac', '2', '-b:a', '160k', '-progress', 'pipe:1', '-nostats', part], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
     if (low) try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* left as it is */ }
@@ -512,5 +539,5 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
       drop();
       fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`));
     });
-  });
+  }), signal);
 }
