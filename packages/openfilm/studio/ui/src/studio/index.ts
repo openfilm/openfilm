@@ -429,7 +429,7 @@ export {
 export { keepPages, openProject, showProjectHere } from '@/lib/navigate';
 /* a project's parts as tabs (a film's timelines): which is in front, what an agent's turn does to them (lib/part-tabs) */
 export {
-  askChat, partsSwapped, setPartTabs, showPart, type PartAgentMark, type PartAim, type PartAimBy, type PartTab, type PartTabShown, type PartTabState, type PartTabWords, type PartTabsShown, type PartTurn,
+  askChat, holdPart, partsSwapped, setPartTabs, showPart, type PartAgentMark, type PartAim, type PartAimBy, type PartTab, type PartTabShown, type PartTabState, type PartTabWords, type PartTabsShown, type PartTurn,
 } from '@/lib/part-tabs';
 /* what the parts' record watches and says with: the turns' writes as Studio's journal tells them, and the page's toast */
 connectPartTabs({
@@ -447,10 +447,11 @@ export const pickFolder = api.pickFolder;
  * The project's frame as the shell lays it out (`Frame`), and what a workbench tells it (`Wiring`, published with
  * openfilm/studio/react `usePublishWiring`): its picture's reload, the files it uses, its top bar, its blocks' sizes,
  * and what the library's panes do with it. A block's place and size (`BlockPlace`, `DockRect`, `BlockRoom`,
- * `BlockSizer`) and the blocks attached to it (`attachedBlocks`, `blockKey`).
+ * `BlockSizer`) and the blocks attached to it (`attachedBlocks`, `blockKey`), of a project's page and the conversation
+ * whose element draws them (`blockScope`).
  */
 export type { Frame, Wiring } from '@/shell/frame';
-export { attachedBlocks, blockKey } from './blocks';
+export { attachedBlocks, blockKey, blockScope } from './blocks';
 export type { BlockPlace } from '@/lib/workspaces';
 export type { DockRect } from '@/lib/workspace-dock';
 export type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';

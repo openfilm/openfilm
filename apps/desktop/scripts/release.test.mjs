@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readInstallResult } from '../src/install-log.mjs';
-import { writePackageRecord } from './installer-files.mjs';
+import { PACKAGE_FILTER, writePackageRecord } from './installer-files.mjs';
 
 test('the Windows installer keeps the videos under node_modules', () => {
   /* release.mjs builds as it is run, so its setting is read as written */
@@ -29,9 +29,6 @@ test('Linux packaging configures deb, AppImage, desktop metadata, and disables u
 
 test('a Windows update replaces the program and keeps everything else in its folder, and one that fails changes nothing', {
   skip: process.platform !== 'win32', timeout: 900_000,
-  /* before ten in the morning 0.5.4's installer writes the hour with one digit (NSIS GetTime pads every part but the
-     hour), which its own reader does not take, so the result it logged is not found: fixed after it */
-  todo: new Date().getHours() < 10 && 'before ten, 0.5.4 logs its install time with a one-digit hour',
 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-windows-upgrade-'));
   const name = `openfilm-fixture-${randomUUID()}`;
@@ -67,6 +64,11 @@ test('a Windows update replaces the program and keeps everything else in its fol
       'resources/runtime/ffmpeg/ffmpeg.exe', 'resources/runtime/node/node.exe', `resources/runtime/ms-playwright/browser-${version}/headless.exe`]) {
       await put(join(app, file), 'bundled');
     }
+    /* an ARM program, as pi-tui's prebuilds are: packed as release.mjs packs, the installer unpacks it (0.5.4's left
+       it out and stopped every installation, "15422/15425") */
+    const arm = join(app, 'resources/app.asar.unpacked/node_modules/native/win32-platform.dll');
+    await mkdir(dirname(arm), { recursive: true });
+    await copyFile(armProgram(), arm);
     if (ours) writePackageRecord(app, count);
     await put(join(bootstrap, 'package.json'), JSON.stringify({ name, version, author: 'OpenFilm', description: 'Installer test' }));
     const paths = await builder.build({
@@ -123,6 +125,8 @@ test('a Windows update replaces the program and keeps everything else in its fol
       await exited;
     };
   };
+  const filter = process.env.ELECTRON_BUILDER_7Z_FILTER;
+  process.env.ELECTRON_BUILDER_7Z_FILTER = PACKAGE_FILTER;
   try {
     const legacy = await build('1.0.0', false);
     const update = await build('1.0.1', true);
@@ -209,6 +213,8 @@ test('a Windows update replaces the program and keeps everything else in its fol
     assert.equal(await uninstall(alone), 0);
     assert.equal(existsSync(alone), false);
   } finally {
+    if (filter === undefined) delete process.env.ELECTRON_BUILDER_7Z_FILTER;
+    else process.env.ELECTRON_BUILDER_7Z_FILTER = filter;
     for (const folder of [install, alone]) {
       if (existsSync(join(folder, `Uninstall ${name}.exe`))) await uninstall(folder).catch(() => {});
     }
@@ -218,3 +224,9 @@ test('a Windows update replaces the program and keeps everything else in its fol
     await rm(scratch, { recursive: true, force: true });
   }
 });
+
+/** pi-tui's Windows ARM prebuild, one of the three files 0.5.4's installer could not unpack (a dependency of pi-coding-agent) */
+function armProgram() {
+  const agent = realpathSync(fileURLToPath(new URL('../node_modules/@earendil-works/pi-coding-agent', import.meta.url)));
+  return join(agent, '..', 'pi-tui', 'native', 'win32', 'prebuilds', 'win32-arm64', 'win32-platform.node');
+}

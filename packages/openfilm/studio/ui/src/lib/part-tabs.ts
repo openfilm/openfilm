@@ -4,22 +4,24 @@
  * doing to them. Studio's editor and the app's chat read the same record (partTabs), so the two always agree
  * (River, 2026-12-04: how the timeline the AI works on and the one the person switches to go together).
  *
- *   · Each conversation keeps the parts it works on (`held`), whatever the person looks at: looking is not asking
- *     (River, 2026-12-04: the person may browse other timelines while it changes one). They are, from facts: the parts its
- *     turn wrote, as it writes them; else those its last message was for. A message is for those, unless it names
- *     others with @ (a part's film, or a thing in one); a conversation that holds none yet (new, or its parts gone and
- *     those before them too) is for the part in front. The tabs always say where the chat's conversation is
- *     (setPartAim, told by the chat with that agent), not the composer (River, 2026-12-04: mark the timeline the agent
- *     is on in its tab, not in the chat, plain at a glance): `aim` 'held', 'loose' (none held: the one in
- *     front) or 'named' (the message being written names it). Kept on this computer, by project.
+ *   · Each conversation works on one part (`held`), whatever the person looks at: looking is not asking (River,
+ *     2026-12-04: the person may browse other timelines while it changes one). It is the project's own (the first tab)
+ *     until the person sets another (holdPart, a tab's "Edit this one"), and only that moves it: not a tab clicked, not
+ *     a part referenced with @ (only referenced), not a part its turn writes or makes, not one the person makes, and not
+ *     while its turn runs (River, 2026-12-08: "the only way to change the timeline the agent picked is Change this one"). A message is for it. The tabs
+ *     always say where the chat's conversation is (setPartAim, told by the chat with that agent), not the composer
+ *     (River, 2026-12-04: mark the timeline the agent is on in its tab, not in the chat, plain at a glance): `aim`
+ *     'held'. Kept on this computer, by project.
  *   · Who writes a part is taken from facts, not from the agent's word: Studio's journal of who wrote what
  *     (studio/server turn-journal.mjs) tells each write of a turn's (`writes`), so with two conversations at once
  *     each part shows the one writing it (`writers`, the conversation's agent and title, told by the chat with
  *     setRunningTurns). Until a turn writes a part, it is shown on the parts its message was for (`parts`, else the
  *     one in front as it began). Once that turn ends, a part it wrote that is not in front shows `changed` (which
  *     turn, when) until it is shown.
- *   · The view follows the agent only while the person waits. A part a turn made is shown when that turn ends, but
- *     only if the person has not switched away since it began. Otherwise the part keeps its mark.
+ *   · The view follows the agent only while the person waits. A part a turn of the chat's conversation made (one
+ *     Studio says it wrote) is shown when that turn ends, but only if the person has not switched away since it
+ *     began; another conversation's turn, or a part the person made meanwhile, never moves the view. Otherwise the
+ *     part keeps its mark.
  *   · The project opens on the part shown last (its first page in this window, opened on the project's own).
  *   · A tab asks the chat (askChat): take back a turn's changes, show its conversation, name the part in the message
  *     being written. The chat answers while it is there (answerPartTabs); `chat` says whether it is.
@@ -29,6 +31,7 @@
  */
 import * as React from 'react';
 import { showProjectHere } from './navigate.ts';
+import { studioHost } from './host.ts';
 
 /** One part as its tab shows it: its project id, its name, and its main file named from the project's own folder. */
 export interface PartTab {
@@ -81,11 +84,8 @@ export interface PartAimBy {
   mark?: PartAgentMark;
 }
 
-/**
- * Where the chat's conversation is: a part it holds, the one in front while it holds none ('loose': its next message
- * is for it, and it holds it from then on), or one the message being written names.
- */
-export type PartAim = 'held' | 'loose' | 'named';
+/** Where the chat's conversation is: a part it holds (the project's own while it holds none). */
+export type PartAim = 'held';
 
 export interface PartTabShown extends PartTab {
   state?: PartTabState;
@@ -152,11 +152,9 @@ const ended = new Map<string, PartTurn>();
 /* by project, each conversation's turn begun last here */
 const lastTurn = new Map<string, Map<string, string>>();
 const ENDED_MAX = 200;
-/* the files each conversation's last turn wrote, by project: a part it made may be listed only after it ended */
-const lastWrote = new Map<string, Map<string, Set<string>>>();
 const watching = new Map<string, () => void>();
-/* where the chat's agent is: the project, the parts named in the message being written, whose */
-interface Aim { owner: string; named: ReadonlySet<string>; by: PartAimBy }
+/* where the chat's agent is: the project, whose */
+interface Aim { owner: string; by: PartAimBy }
 let aim: Aim | null = null;
 /* each project's parts as last listed (a write's file told by its part), and the parts each of its conversations
    holds (with those it held before: a part it made and was taken back leaves it where it was), kept on this computer */
@@ -169,8 +167,9 @@ const heldKey = (owner: string) => `openfilm.partTabs.held:${owner}`;
 let answer: ((ask: PartTabsAsk) => void) | null = null;
 /* the projects whose parts this window has shown (the first one opens on the part shown last) */
 const opened = new Set<string>();
-/* a turn ended whose new part may not be listed yet */
-let follow: { start: Start; until: number } | null = null;
+/* a turn ended whose new part may not be listed yet: the files it wrote (told late too), so a part made meanwhile by
+   someone else (the person's copy of a timeline) is never taken for its */
+let follow: { start: Start; until: number; turn: string; files: Set<string> } | null = null;
 
 function recompute(): void {
   if (!given) snapshot = null;
@@ -181,19 +180,18 @@ function recompute(): void {
     const later = unseen.get(owner);
     const aimed = aim?.owner === owner ? aim : null;
     const aimAt = new Map<string, PartAim>();
+    const ids = new Set(tabs.map((tab) => tab.id));
     if (aimed) {
-      const ids = new Set(tabs.map((tab) => tab.id));
       const held = heldParts(owner, aimed.by.conversation, ids);
-      if (aimed.named.size) for (const id of aimed.named) aimAt.set(id, 'named');
-      else if (held.length) for (const id of held) aimAt.set(id, 'held');
-      else aimAt.set(shown, 'loose');
+      for (const id of held.length ? held : firstPart(owner, tabs)) aimAt.set(id, 'held');
     }
-    /* each turn's parts: those it wrote, else those its message was for */
+    /* each turn's parts: those it wrote, else those its message was for, else where its conversation is */
     const files = new Set(tabs.map((tab) => tab.file));
     const doing = [...turns?.values() ?? []].map((turn) => {
       const wrote = now?.get(turn.turn);
       if (wrote && [...wrote].some((path) => files.has(path))) return { turn, on: (tab: PartTab) => wrote.has(tab.file) };
-      const meant = new Set(turn.parts?.length ? turn.parts : [starts.get(turn.turn)?.shown || shown]);
+      const held = turn.parts?.length ? [] : heldParts(owner, turn.conversation, ids);
+      const meant = new Set(turn.parts?.length ? turn.parts : held.length ? held : firstPart(owner, tabs));
       return { turn, on: (tab: PartTab) => meant.has(tab.id) };
     });
     snapshot = {
@@ -218,7 +216,24 @@ function recompute(): void {
   for (const listener of [...told]) listener();
 }
 
-/** The project's parts as the window shows them now (null: none listed, or the page in front lists none). */
+/** The parts of the project `owner` as last listed (null: none listed yet). */
+export function listedParts(owner: string): readonly string[] | null {
+  const tabs = known.get(owner);
+  return tabs ? tabs.map((tab) => tab.id) : null;
+}
+
+/** The project whose part `id` is, as listed here (null: none listed has it, or it is a project's own). */
+export function ownerOfPart(id: string): string | null {
+  for (const [owner, tabs] of known) if (owner !== id && tabs.some((tab) => tab.id === id)) return owner;
+  return null;
+}
+
+/* where a conversation that holds none is: the project's own (the first tab) */
+const firstPart = (owner: string, tabs: readonly PartTab[]): string[] => {
+  const first = tabs.find((tab) => tab.id === owner) ?? tabs[0];
+  return first ? [first.id] : [];
+};
+
 export const partTabs = {
   get: (): PartTabsShown | null => snapshot,
   subscribe(listener: () => void): () => void {
@@ -251,7 +266,7 @@ function tryFollow(): void {
   const { start } = follow;
   if (given.owner !== start.owner) return;
   if (start.moved || given.shown !== start.shown) { follow = null; return; }
-  const made = given.tabs.filter((tab) => !start.ids.has(tab.id));
+  const made = given.tabs.filter((tab) => !start.ids.has(tab.id) && follow!.files.has(tab.file));
   if (!made.length) return;
   follow = null;
   const to = made[made.length - 1]!;
@@ -271,7 +286,6 @@ function watch(owner: string): void {
     const turns = running.get(owner);
     const byTurn = written.get(owner) ?? new Map<string, Set<string>>();
     let any = false;
-    const late = new Map<PartTurn, Set<string>>();
     for (const { path, turns: who } of writes) {
       for (const turn of who) {
         if (turns?.has(turn)) {
@@ -283,47 +297,13 @@ function watch(owner: string): void {
           /* told after the chat said it ended: changed, unless in front */
           const it = ended.get(turn);
           if (it && markChanged(owner, path, it)) any = true;
-          if (it) late.set(it, (late.get(it) ?? new Set<string>()).add(path));
+          if (follow?.turn === turn) { follow.files.add(path); any = true; }
         }
       }
     }
     if (byTurn.size) written.set(owner, byTurn);
-    /* each conversation holds the parts its turn wrote, as it writes them (one ended: what it wrote last, unless the
-       conversation went on since) */
-    if (holdWritten(owner)) any = true;
-    for (const [it, paths] of late) {
-      if ([...turns?.values() ?? []].some((turn) => turn.conversation === it.conversation)) continue;
-      const wrote = lastWrote.get(owner)?.get(it.conversation);
-      for (const path of paths) if (wrote && wrote.size < PATHS_MAX) wrote.add(path);
-      const was = heldOf(owner).get(it.conversation)?.parts ?? [];
-      if (hold(owner, it.conversation, [...new Set([...was, ...partsOfFiles(owner, paths)])])) any = true;
-    }
-    if (any) recompute();
+    if (any) { tryFollow(); recompute(); }
   }));
-}
-
-/** Each running turn's conversation holds the parts it wrote so far, those listed now. */
-function holdWritten(owner: string): boolean {
-  const turns = running.get(owner);
-  let any = false;
-  for (const [turn, paths] of written.get(owner) ?? []) {
-    const it = turns?.get(turn);
-    if (it && hold(owner, it.conversation, partsOfFiles(owner, paths))) any = true;
-  }
-  return any;
-}
-/**
- * Parts listed for the first time: a part a turn made is listed after its first writes (a real Codex turn making
- * 「竖版」, 2026-12-04, wrote it before Studio listed it, and its conversation stayed on the one before). The turn
- * writing it holds it now; one ended, if its conversation's last turn wrote it and none runs since.
- */
-function holdListed(owner: string, fresh: readonly PartTab[]): void {
-  holdWritten(owner);
-  const busy = new Set([...(running.get(owner)?.values() ?? [])].map((turn) => turn.conversation));
-  for (const [conversation, paths] of lastWrote.get(owner) ?? []) {
-    if (busy.has(conversation) || !fresh.some((tab) => paths.has(tab.file))) continue;
-    hold(owner, conversation, partsOfFiles(owner, paths));
-  }
 }
 
 /** A part's file a turn that ended wrote: marked until shown, unless it is the one in front. */
@@ -355,8 +335,11 @@ function keepHeld(owner: string): void {
 }
 const sameParts = (a: readonly string[] | undefined, b: readonly string[]) => Boolean(a) && a!.length === b.length && a!.every((id) => b.includes(id));
 /** A conversation holds these parts from now on (those it held before kept, unless the same). */
-function hold(owner: string, conversation: string, parts: readonly string[]): boolean {
-  if (!parts.length) return false;
+function hold(owner: string, conversation: string, given: readonly string[]): boolean {
+  if (!given.length) return false;
+  /* one: a conversation's mark is on one timeline at a time (River, 2026-12-08: "for one conversation the icon appears on only one timeline"),
+     the last of those given (written last) */
+  const parts = given.slice(-1);
   const mine = heldOf(owner);
   const was = mine.get(conversation);
   if (sameParts(was?.parts, parts)) return false;
@@ -366,14 +349,33 @@ function hold(owner: string, conversation: string, parts: readonly string[]): bo
   keepHeld(owner);
   return true;
 }
-/** The parts a conversation holds that are still there, else those it held before that are. */
+/**
+ * The conversation `conversation` works on `id` from now on, as the person set it (a tab's menu): only this moves it
+ * besides what its turns write and its messages name; showing a part never does.
+ */
+export function holdPart(owner: string, conversation: string, id: string): void {
+  /* not while its turn runs: what it is changing stays where it is until it ends (River, 2026-12-08) */
+  if ([...(running.get(owner)?.values() ?? [])].some((turn) => turn.conversation === conversation)) return;
+  if (hold(owner, conversation, [id])) recompute();
+}
+
+/* another window of the app set where a conversation is (holdPart there): read again */
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    const owner = event.key?.startsWith(heldKey('')) ? event.key.slice(heldKey('').length) : null;
+    if (!owner || !holds.has(owner)) return;
+    holds.delete(owner);
+    recompute();
+  });
+}
+
+/** The part a conversation holds if still there, else the one it held before if that is (one at most: kept ones of an
+    earlier OpenFilm may name several, the last counts). */
 function heldParts(owner: string, conversation: string, ids: ReadonlySet<string>): string[] {
   const held = heldOf(owner).get(conversation);
   const now = held?.parts.filter((id) => ids.has(id)) ?? [];
-  return now.length ? now : held?.before?.filter((id) => ids.has(id)) ?? [];
+  return (now.length ? now : held?.before?.filter((id) => ids.has(id)) ?? []).slice(-1);
 }
-/* the parts whose films these files are, in the project as last listed */
-const partsOfFiles = (owner: string, files: ReadonlySet<string>) => (known.get(owner) ?? []).filter((tab) => files.has(tab.file)).map((tab) => tab.id);
 
 /**
  * Two parts' films swapped folders (a part made the project's own): what each conversation holds and the marks go with
@@ -415,20 +417,18 @@ export function setPartTabs(next: { owner: string; shown: string; tabs: readonly
   }
   const switched = given !== null && given.owner === next.owner && given.shown !== next.shown;
   given = { ...next, by };
-  const listed = new Set((known.get(next.owner) ?? []).map((tab) => tab.id));
   known.set(next.owner, next.tabs);
-  const fresh = listed.size ? next.tabs.filter((tab) => !listed.has(tab.id)) : [];
-  if (fresh.length) holdListed(next.owner, fresh);
   if (switched) {
     for (const start of starts.values()) if (start.owner === next.owner) start.moved = true;
     if (follow?.start.owner === next.owner) follow.start.moved = true;
   }
   const own = next.tabs.find((tab) => tab.id === next.shown);
   if (own) unseen.get(next.owner)?.delete(own.file);
-  /* the project opened on its own, its first page here: on the part shown last, if it is still one of them */
+  /* the project opened on its own, its first page here: on the part shown last, if it is still one of them. Beside the
+     app's chat each conversation has its own (lib/workbench-start useConversationPage) */
   const first = !opened.has(next.owner);
   opened.add(next.owner);
-  const last = first && next.shown === next.owner ? readLast(next.owner) : null;
+  const last = first && next.shown === next.owner && !studioHost?.conversations ? readLast(next.owner) : null;
   if (last && last !== next.shown && next.tabs.some((tab) => tab.id === last)) queueMicrotask(() => showPart(last));
   else if (own) keepLast(next.owner, next.shown);
   tryFollow();
@@ -459,22 +459,22 @@ export function setRunningTurns(owner: string, turns: readonly PartTurn[]): void
     begun.set(it.conversation, turn);
     if (begun.size > HELD_MAX) begun.delete(begun.keys().next().value!);
     lastTurn.set(owner, begun);
-    lastWrote.get(owner)?.delete(it.conversation);
-    hold(owner, it.conversation, it.parts?.length ? it.parts : mine ? [mine.shown] : []);
+    hold(owner, it.conversation, it.parts?.length ? it.parts : mine && !heldParts(owner, it.conversation, new Set(mine.tabs.map((tab) => tab.id))).length ? firstPart(owner, mine.tabs) : []);
   }
   for (const [turn, it] of was) {
     if (now.has(turn)) continue;
     const start = starts.get(turn);
     starts.delete(turn);
-    if (start && start.shown) { follow = { start, until: Date.now() + FOLLOW_MS }; tryFollow(); }
+    /* only the chat's conversation's: another's never moves what is shown (River, 2026-12-08: "other conversations must not affect the current one") */
+    /* only the chat's conversation's, and only a part it wrote: another's, or a part the person made while it ran,
+       never moves what is shown (River, 2026-12-08: "other conversations must not affect the current one", "what each conversation shows is independent") */
+    if (start && start.shown && aim?.owner === owner && aim.by.conversation === it.conversation) {
+      follow = { start, until: Date.now() + FOLLOW_MS, turn, files: new Set(written.get(owner)?.get(turn) ?? []) };
+      tryFollow();
+    }
     /* what it wrote, but the part in front: marked until it is shown */
     const byTurn = written.get(owner);
     for (const path of byTurn?.get(turn) ?? []) markChanged(owner, path, it);
-    const wrote = lastWrote.get(owner) ?? new Map<string, Set<string>>();
-    wrote.delete(it.conversation);
-    wrote.set(it.conversation, new Set(byTurn?.get(turn) ?? []));
-    if (wrote.size > HELD_MAX) wrote.delete(wrote.keys().next().value!);
-    lastWrote.set(owner, wrote);
     byTurn?.delete(turn);
     ended.set(turn, it);
     if (ended.size > ENDED_MAX) ended.delete(ended.keys().next().value!);
@@ -487,14 +487,13 @@ export function setRunningTurns(owner: string, turns: readonly PartTurn[]): void
 }
 
 /**
- * The conversation shown in a project's chat and its agent (null: no chat shows one), and the parts the message being
- * written names (their ids; none: it is for what the conversation holds). `last`: the parts its last turn that changed
+ * The conversation shown in a project's chat and its agent (null: no chat shows one). `last`: the parts its last turn that changed
  * one changed, from the chat's history, held by a conversation with none on record (its turns ran before this record
  * was kept, or in another window; River saw an old conversation's timeline dashed, 2026-12-04).
  */
-export function setPartAim(next: { owner: string; named: readonly string[]; by: PartAimBy; last?: readonly string[] } | null): void {
+export function setPartAim(next: { owner: string; by: PartAimBy; last?: readonly string[] } | null): void {
   const was = aim;
-  aim = next ? { owner: next.owner, named: new Set(next.named), by: next.by } : null;
+  aim = next ? { owner: next.owner, by: next.by } : null;
   const settled = Boolean(next?.last?.length) && !heldOf(next!.owner).has(next!.by.conversation) && hold(next!.owner, next!.by.conversation, next!.last!);
   if (!settled && (was === aim || (was && aim && sameAim(was, aim)))) return;
   recompute();
@@ -502,7 +501,7 @@ export function setPartAim(next: { owner: string; named: readonly string[]; by: 
 function sameAim(a: Aim, b: Aim): boolean {
   const mark = (x: Aim) => (x.by.mark ? `${x.by.mark.viewBox}${x.by.mark.paths.map((p) => p.d).join('')}` : '');
   return a.owner === b.owner && a.by.conversation === b.by.conversation && a.by.agent === b.by.agent
-    && mark(a) === mark(b) && a.named.size === b.named.size && [...b.named].every((id) => a.named.has(id));
+    && mark(a) === mark(b);
 }
 
 /** The chat takes what the tabs ask of it from now on, until the release returned. */

@@ -15,7 +15,16 @@ description: DaVinci Resolve Studio on this computer, through Resolve's own MCP 
 
 ## The film into Resolve
 
-Resolve takes a cut whole as an editing project: the person exports one from OpenFilm's Export (Editing project, FCPXML) into the project folder, and a script imports it, `project.GetMediaPool().ImportTimelineFromFile(path)`. Without one, build the timeline in a script from film.html's video and sound clips: their files into the media pool (`resolve.GetMediaStorage().AddItemListToMediaPool(paths)`), then `MediaPool.AppendToTimeline` with each clip's in and out frames. A page or a title of the film is no file Resolve reads: render it first (`openfilm film render`) when it is needed there. Tell the person the timeline's name in Resolve; their own projects stay as they are (a new timeline, or a new project when they asked for one).
+Resolve takes a cut whole as an editing project: the person exports one from OpenFilm's Export (Editing project, FCPXML) into the project folder, and a script imports it, `project.GetMediaPool().ImportTimelineFromFile(path)`. Without one, build the timeline in a script from film.html's video and sound clips: their files into the media pool (`resolve.GetMediaStorage().AddItemListToMediaPool(paths)`), then `MediaPool.AppendToTimeline` with each clip's in and out frames.
+
+<!-- in a terminal -->
+A page or a title of the film is no file Resolve reads: render it first (`openfilm film render`) when it is needed there.
+
+<!-- in the app -->
+A page or a title of the film is no file Resolve reads: when it is needed there, the person exports it first, from Studio's Export.
+
+<!-- everywhere -->
+Tell the person the timeline's name in Resolve; their own projects stay as they are (a new timeline, or a new project when they asked for one).
 
 ## Colour
 

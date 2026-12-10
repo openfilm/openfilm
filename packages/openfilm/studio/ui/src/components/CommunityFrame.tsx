@@ -163,7 +163,9 @@ export function PublishMenu({ label, items, wide = false, page = false }: { labe
  * bar): what is typed narrows what the page shows (on the first page, the Community's search, its quick results under
  * the field); Publish publishes the page's kind (on the first page, a menu of the kinds).
  */
-export function StoreTools({ search, publish }: {
+export function StoreTools({ search, field, publish }: {
+  /** a store's own search (library/StoreSearch), drawn in the search's place */
+  field?: React.ReactNode;
   search?: { value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; onFocus?: () => void } | undefined;
   /** none: nothing of this kind is published here (no Community to publish to, the makers' store) */
   publish?: { label: string; items: readonly CommunityMenuItem[] } | null | undefined;
@@ -172,6 +174,7 @@ export function StoreTools({ search, publish }: {
   const service = useCommunityService();
   return (
     <div className={styles.tools} data-store-tools="">
+      {field ?? null}
       {search ? <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} maxLength={120} {...(search.inputRef ? { inputRef: search.inputRef } : {})}
         {...(search.onKeyDown ? { onKeyDown: search.onKeyDown } : {})} {...(search.onFocus ? { onFocus: search.onFocus } : {})} /> : null}
       {publish && service !== 'unavailable' ? <PublishMenu label={publish.label} items={publish.items} page /> : null}

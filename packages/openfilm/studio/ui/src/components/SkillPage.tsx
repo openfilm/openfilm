@@ -20,6 +20,7 @@ import { usePlugins } from '@/lib/plugins';
 import { isPlugin } from '@/lib/project-plugins';
 import { communityOf, makerOf, ownerOf, seenSkills, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
 import { categoryOfSkill } from '@/lib/plugin-profile';
+import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Toast, useToast } from './Toast';
 import { ProfileStrip } from './library/PluginProfile';
@@ -67,8 +68,11 @@ export function useSkillWords() {
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
-export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, onSkill, opensReplaced, related }: {
+export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, onSkill, opensReplaced, related }: {
   skill: SkillEntry;
+  /** one the person published themselves, not installed from Discover: their own copy of it (lib/project-sources
+   *  ownCopyOf), which is what is here; turned off, opened and removed from this page as it is from the Library */
+  copy?: SkillEntry | undefined;
   /** the list it is in: each change shown there at once, then read again */
   setSkills: React.Dispatch<React.SetStateAction<SkillEntry[]>>;
   projectId: string | null;
@@ -95,7 +99,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const words = wordsOf(skill);
   const details = inLanguage(skill.shown?.details, lang);
   const needs = inLanguage(skill.needs, lang);
-  const installed = installedOf(skill);
+  /* what is here of it: the person's own copy of one they published, else itself */
+  const here = copy ?? skill;
+  const installed = installedOf(here);
   const group = skill.core ? 'assetDrawer.skillsSystem' : skill.source === 'official' ? (skill.kind === 'style' ? 'gallery.style' : 'gallery.workflow') : skill.source === 'mine' ? 'gallery.mine' : 'gallery.project';
   const source = skill.repository ?? (skill.origin?.from === 'link' ? skill.origin.address : undefined);
   const [busy, setBusy] = React.useState(false);
@@ -121,10 +127,11 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const coverInput = React.useRef<HTMLInputElement>(null);
 
   const patch = (change: (k: SkillEntry) => SkillEntry) => setSkills((list) => list.map((k) => (k.uid === skill.uid ? change(k) : k)));
+  const patchHere = (change: (k: SkillEntry) => SkillEntry) => setSkills((list) => list.map((k) => (k.uid === here.uid ? change(k) : k)));
   const reload = () => { void sourcesApi.skills(projectId).then(setSkills); };
   const turn = (on: boolean) => {
-    patch((k) => { const { off: _was, plugin: _plugin, ...rest } = k; return on ? rest : { ...rest, off: true }; });
-    void sourcesApi.setSkillOn(skill.uid, on).then(() => { if (on) onOn?.(); }, reload);
+    patchHere((k) => { const { off: _was, plugin: _plugin, ...rest } = k; return on ? rest : { ...rest, off: true }; });
+    void sourcesApi.setSkillOn(here.uid, on).then(() => { if (on) onOn?.(); }, reload);
   };
   const plugin = isPlugin(skill);
   /* installing downloads it (a few seconds): said while it does, and why when it cannot */
@@ -144,20 +151,20 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
         if (plugin) consent.told(t('assetDrawer.installedEditor').replace('{name}', words.title), onShow ? { label: t('assetDrawer.workbenchOpen'), run: onShow } : undefined);
         else consent.told(t('assetDrawer.installedSkill').replace('{name}', words.title), onTry ? { label: t('gallery.tryNow'), run: () => onTry(skill) } : undefined);
       },
-      (e) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))),
+      (e) => setError(installError(e, t)),
     ).finally(() => setWorking(null));
   };
   const update = () => {
     setWorking('updating');
     setError(null);
-    void sourcesApi.updateSkill(skill.uid).then(reload, (e) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))))
+    void sourcesApi.updateSkill(skill.uid).then(reload, (e) => setError(installError(e, t)))
       .finally(() => setWorking(null));
   };
   /* to the one that takes its place: installed, this one to the trash; the page then shows that one */
   const replace = () => {
     setWorking('replacing');
     setError(null);
-    void sourcesApi.replaceSkill(skill.uid).then(reload, (e) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))))
+    void sourcesApi.replaceSkill(skill.uid).then(reload, (e) => setError(installError(e, t)))
       .finally(() => setWorking(null));
   };
   /* what it takes more said first; another maker's that runs code, asked as installing it would */
@@ -169,8 +176,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const remove = () => {
     setRemoving(false);
     onBack();
-    setSkills((list) => list.filter((k) => k.uid !== skill.uid));
-    void sourcesApi.removeSkill(skill.uid, projectId).finally(reload);
+    setSkills((list) => list.filter((k) => k.uid !== here.uid));
+    void sourcesApi.removeSkill(here.uid, projectId).finally(reload);
   };
   const changeCover = async (file: File | null) => {
     setBusy(true);
@@ -197,9 +204,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   /* how many use it (anonymous counts, the community's): a fact of its strip when known */
   const [installs, setInstalls] = React.useState<number | null>(null);
   React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) setInstalls(r[skill.uid]?.installs ?? null); }); return () => { live = false; }; }, [skill.uid]);
-  const tryOff = skill.off || skill.waits || Boolean(skill.revoked);
+  const tryOff = here.off || skill.waits || Boolean(skill.revoked);
 
-  const remover = !skill.core && installed ? (skill.source === 'official' ? () => install(false) : () => setRemoving(true)) : null;
+  const remover = !skill.core && installed ? (here.source === 'official' ? () => install(false) : () => setRemoving(true)) : null;
   /* one the Community lists: liked, saved and talked about there */
   const entry = skill.source === 'official' && !skill.core ? skillEntry(skill.uid) : null;
   /* the person's own plugin or skill, as the Community lists it: theirs to manage, not to like */
@@ -218,7 +225,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     void sourcesApi.skillText(skill.uid, projectId).then((r) => { if (live) setInstructions(r); }, () => {});
     return () => { live = false; };
   }, [skill.uid, projectId]);
-  const versionsShown = installed && !skill.core && (skill.source === 'official' || communityOf(skill));
+  const versionsShown = installed && !copy && !skill.core && (skill.source === 'official' || communityOf(skill));
 
   /* retired, with one in its place: moving to it first, Try now after it */
   const replacing = successor ? (successor.needsOpenFilm && !successor.installed
@@ -230,14 +237,14 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     <WorkButton busy={working === 'installing'} onClick={() => consent.ask(skill, () => install(true))} disabled={working !== null || skill.elsewhere === true}>
       {working === 'installing' ? t('gallery.installing') : t('gallery.install')}
     </WorkButton>
-  ) : plugin && onShow && !skill.off ? (
+  ) : plugin && onShow && !here.off ? (
     <WorkButton onClick={onShow}>{t('assetDrawer.workbenchOpen')}</WorkButton>
   ) : onTry ? (
-    <WorkButton kind={replacing ? 'secondary' : 'primary'} onClick={() => consent.ask(skill, () => onTry(skill))} disabled={tryOff} title={skill.off ? t('gallery.tryOff') : undefined}>
+    <WorkButton kind={replacing ? 'secondary' : 'primary'} onClick={() => consent.ask(here, () => onTry(here))} disabled={tryOff} title={here.off ? t('gallery.tryOff') : undefined}>
       <MessageSquarePlus size={15} strokeWidth={1.9} aria-hidden />{t('gallery.tryNow')}
     </WorkButton>
   ) : !skill.waits && !skill.revoked ? (
-    <WorkButton kind="secondary" onClick={() => turn(Boolean(skill.off))}>{t(skill.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff')}</WorkButton>
+    <WorkButton kind="secondary" onClick={() => turn(Boolean(here.off))}>{t(here.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff')}</WorkButton>
   ) : null;
   const updating = installed && skill.update ? (skill.update.needsOpenFilm
     /* it needs a newer OpenFilm: said where the update would be, nothing to press */
@@ -246,7 +253,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       <RefreshCw size={14} strokeWidth={1.9} aria-hidden />{working === 'updating' ? t('gallery.updating') : t('gallery.update').replace('{version}', skill.update.version)}</WorkButton>) : null;
   const moreItems: ContextMenuEntry[] = [
     /* on, an agent takes it up whenever it fits; turned off, never, until turned on again */
-    ...(installed && onTry && !skill.core && !skill.waits && !skill.revoked ? [{ id: 'turn', label: t(skill.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff'), icon: <Power size={15} />, onSelect: () => turn(Boolean(skill.off)) }] : []),
+    ...(installed && onTry && !skill.core && !skill.waits && !skill.revoked ? [{ id: 'turn', label: t(here.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff'), icon: <Power size={15} />, onSelect: () => turn(Boolean(here.off)) }] : []),
     ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <LayoutGrid size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
     ...(source ? [{ id: 'source', label: t('gallery.viewSource'), icon: <Github size={15} />, onSelect: () => { window.open(source, '_blank', 'noreferrer'); } }] : []),
     ...(skill.source === 'mine' ? [
@@ -254,7 +261,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       ...(skill.cover ? [{ id: 'uncover', label: t('gallery.removeCover'), onSelect: () => { void changeCover(null); } }] : []),
     ] : []),
     ...(reportable ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
-    ...(remover ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t(skill.source === 'official' ? 'assetDrawer.manageRemove' : 'gallery.remove'), icon: <Trash2 size={15} />, danger: true, onSelect: remover }] : []),
+    ...(remover ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t(here.source === 'official' ? 'assetDrawer.manageRemove' : 'gallery.remove'), icon: <Trash2 size={15} />, danger: true, onSelect: remover }] : []),
   ];
   const actions = (
     <>
@@ -267,10 +274,10 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   );
   /* where it stands here, under the buttons */
   const status = skill.core ? t('work.coreSkill') : !installed ? null
-    : skill.off ? t('assetDrawer.stateOff') : `${t('assetDrawer.stateInstalled')}${skill.version ? ` · v${skill.version}` : ''}`;
+    : here.off ? t('assetDrawer.stateOff') : `${t('assetDrawer.stateInstalled')}${here.version ? ` · v${here.version}` : ''}`;
   const notice = (
     <>
-      {skill.off ? <p className="text-[13.5px] text-[var(--text-muted)]">{skill.plugin ? t('gallery.skillOffPlugin').replace('{plugin}', inLanguage(plugins.find((p) => p.id === skill.plugin)?.title, lang) ?? skill.plugin) : t('gallery.skillOff')}</p> : null}
+      {here.off ? <p className="text-[13.5px] text-[var(--text-muted)]">{skill.plugin ? t('gallery.skillOffPlugin').replace('{plugin}', inLanguage(plugins.find((p) => p.id === skill.plugin)?.title, lang) ?? skill.plugin) : t('gallery.skillOff')}</p> : null}
       {/* opened for a retired one asked for: this is the one that took its place */}
       {opensReplaced ? <p role="note" data-opens-replaced="" className="text-[13.5px] text-[var(--text-muted)]">{t('gallery.replacedOpened')}</p> : null}
       {skill.retired && successor ? (
@@ -298,7 +305,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       {skill.waits && projectId ? <ProjectSkillReview skill={skill} projectId={projectId} onAllowed={reload} /> : null}
     </>
   );
-  const hasNotice = Boolean(opensReplaced || skill.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
+  const hasNotice = Boolean(opensReplaced || here.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
   /* a plugin that teaches an agent nothing (no SKILL.md, read): no instructions to show, its mark instead */
   const bare = plugin && instructions !== null && !instructions.text;
   /* it large: its preview playing, or its cover; with neither, its instructions as a page (a bare plugin: its mark) */
@@ -324,7 +331,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const highlights = listIn(skill.highlights);
   const examples = listIn(skill.examples);
   const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
-  const sayable = installed && !skill.off && !skill.waits && !skill.revoked;
+  const sayable = installed && !here.off && !skill.waits && !skill.revoked;
   const steps = [...(installed ? [t(!plugin ? 'assetDrawer.howSkill' : skill.tab ? 'assetDrawer.howTab' : 'assetDrawer.howWorkbench')] : []), ...sorted.how];
   const hosts = skill.network?.domains ?? [];
   /* a skill with a README.md is told by it whole, as its repository's page is (River, 2026-12-03: "介绍要和github readme
@@ -419,28 +426,28 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
                 {steps.length ? <DocSection title={t('assetDrawer.connectorHow')}><DocSteps steps={steps} /></DocSection> : null}
               </>
             ) : null}
-            {(skill.surface || skill.program || skill.inApp) && installed ? (
+            {(here.surface || here.program || here.inApp) && installed ? (
               <DocSection title={t('assetDrawer.pluginMay')}>
                 {/* a plugin someone made (a skill with a surface): its page reads the project; whether it may change it is the person's to say */}
-                {skill.surface ? (
+                {here.surface ? (
                   <div className="rounded-[12px] bg-[var(--bg-field)] px-4 py-3">
                     <div className="flex items-center gap-3">
                       <span className="min-w-0 flex-1 text-[14px] font-medium text-[var(--text)]">{t('gallery.pluginWrites')}</span>
-                      <SettingsSwitch checked={Boolean(skill.writes)} label={t('gallery.pluginWrites')}
-                        onChange={(on) => { patch((k) => { const { writes: _was, ...rest } = k; return on ? { ...rest, writes: true as const } : rest; }); void sourcesApi.setPluginWrites(skill.uid, on, projectId).catch(reload); }} />
+                      <SettingsSwitch checked={Boolean(here.writes)} label={t('gallery.pluginWrites')}
+                        onChange={(on) => { patchHere((k) => { const { writes: _was, ...rest } = k; return on ? { ...rest, writes: true as const } : rest; }); void sourcesApi.setPluginWrites(here.uid, on, projectId).catch(reload); }} />
                     </div>
                     <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">{t('gallery.pluginWritesNote')}</p>
                   </div>
                 ) : null}
                 {/* one that brings a program, or an element put in the app itself: it runs on this computer once the person lets it */}
-                {skill.program || skill.inApp ? (
+                {here.program || here.inApp ? (
                   <div className="mt-3 rounded-[12px] bg-[var(--bg-field)] px-4 py-3">
                     <div className="flex items-center gap-3">
                       <span className="min-w-0 flex-1 text-[14px] font-medium text-[var(--text)]">{t('gallery.pluginRuns')}</span>
-                      <SettingsSwitch checked={Boolean(skill.runs)} label={t('gallery.pluginRuns')}
-                        onChange={(on) => { patch((k) => { const { runs: _was, ...rest } = k; return on ? { ...rest, runs: true as const } : rest; }); void sourcesApi.setPluginRuns(skill.uid, on, projectId).catch(reload); }} />
+                      <SettingsSwitch checked={Boolean(here.runs)} label={t('gallery.pluginRuns')}
+                        onChange={(on) => { patchHere((k) => { const { runs: _was, ...rest } = k; return on ? { ...rest, runs: true as const } : rest; }); void sourcesApi.setPluginRuns(here.uid, on, projectId).catch(reload); }} />
                     </div>
-                    <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">{t(skill.trusted ? 'gallery.pluginRunsTrusted' : 'gallery.pluginRunsNote')}</p>
+                    <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">{t(here.trusted ? 'gallery.pluginRunsTrusted' : 'gallery.pluginRunsNote')}</p>
                   </div>
                 ) : null}
               </DocSection>

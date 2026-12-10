@@ -49,6 +49,7 @@ import { NAME, UID, VERSION, nameFrom } from './plugin-rules.mjs';
 import { assertInstallable } from './plugin-check.mjs';
 import { parseSkillFile } from './skill-file.mjs';
 import { actionsOf } from './actions.mjs';
+import { forWhere } from './system-prompt.mjs';
 import { isPluginFolder, readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { serviceOf } from './service-manifest.mjs';
 import { localOf } from './local-connector.mjs';
@@ -1057,14 +1058,16 @@ export const asRun = (text, run) => text.replace(/\bnpx (?:-y )?openfilm(?:@late
 /**
  * A skill as an agent reads it: its name, where its files are (only read: what a film uses is copied into the
  * project), what it builds on (`requires`: read those first), and its SKILL.md whole but its front matter, whose name
- * and description the agent has already (the tag says its full name, as every catalogue names it).
- * @param {Skill} skill
+ * and description the agent has already (the tag says its full name, as every catalogue names it). Its parts marked
+ * for a terminal or the app (src/system-prompt.mjs forWhere) as an agent there reads them.
+ * @param {Skill} skill @param {import('./system-prompt.mjs').Where} [where]
  */
-export function skillText(skill) {
+export function skillText(skill, where = 'terminal') {
   /* what it builds on by full name, where OpenFilm's own has it (a skill names those by their names alone) */
   const own = new Map(coreSkills().map((s) => [s.name, s.uid]));
   const requires = skill.requires?.length ? ` requires="${skill.requires.map((n) => own.get(n) ?? n).join(' ')}"` : '';
-  const body = readFileSync(skill.file, 'utf8').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
+  const whole = readFileSync(skill.file, 'utf8').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
+  const body = forWhere(whole, where);
   return `<skill name="${skill.uid}" folder="${skill.folder}"${requires}>\n${body}\n</skill>`;
 }
 

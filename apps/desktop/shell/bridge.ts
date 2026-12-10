@@ -353,7 +353,7 @@ function tellTurns() {
 }
 project.on(() => tellTurns());
 /* where the chat's agent is (lib/part-tabs setPartAim), on the chat's project's tabs while the chat is open */
-let aimOfChat: { named: readonly string[]; by: PartAimBy; last?: readonly string[] } | null = null;
+let aimOfChat: { by: PartAimBy; last?: readonly string[] } | null = null;
 function tellAim() {
   const own = project.get();
   /* an editor's own window: as the main window's chat said it (only while it is open) */
@@ -810,7 +810,7 @@ const ready = hello.then((h) => {
   /* the turns running now, each by the folder of its project */
   setTurnsRunning(list: ReadonlyArray<PartTurn & { project: string }>) { turnsRunning = list; tellTurns(); },
   /* the chat's conversation and its agent, and the parts the message being written names: the tabs say where it is */
-  setPartAim(aim: { named: readonly string[]; by: PartAimBy; last?: readonly string[] } | null) { aimOfChat = aim; tellAim(); },
+  setPartAim(aim: { by: PartAimBy; last?: readonly string[] } | null) { aimOfChat = aim; tellAim(); },
   /* what a tab asks of the chat (undo a turn, show its conversation, name the part), while the chat takes it */
   onPartAsk: (listener: Listener<PartTabsAsk>) => {
     partAsker = listener;

@@ -2,10 +2,11 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { locate } from '../lib/shared.mjs';
+import { tellWrites } from 'openfilm/kernel/server/atomic';
 import {
   TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, movedFilmText, nestedTimelines, orderTimelines, renameTimeline, swappedFilms, timelineName, timelineOuter,
 } from './timelines.mjs';
@@ -86,6 +87,19 @@ test('the main timeline first, named as the person named it; a new one blank on 
   assert.equal(timelineOuter(join(root, blank)), root);
   assert.equal(compoundOuter(join(root, blank)), root);
   assert.equal(timelineOuter(root), root);
+});
+
+test("a new timeline's files are told to Studio as written, so its journal never takes them for an agent's turn running meanwhile", async () => {
+  const told = [];
+  /* by the project's path, in /s on every system */
+  tellWrites({ wants: () => true, wrote: (path, _bytes, o) => { told.push([path.slice(root.length + 1).split(sep).join('/'), o.follows, o.session ?? null]); } });
+  try {
+    const folder = await createTimeline(root, { name: 'Copy', from: '' });
+    assert.deepEqual(told.filter(([path]) => path.startsWith(folder)).sort(), [
+      [`${folder}/.openfilm/settings.json`, false, null],
+      [`${folder}/film.html`, false, null],
+    ]);
+  } finally { tellWrites(null); }
 });
 
 test('renamed, reordered and deleted; a folder an agent made is shown after the kept ones; refusals say why', async () => {

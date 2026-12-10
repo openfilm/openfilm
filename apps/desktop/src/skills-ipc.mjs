@@ -103,8 +103,8 @@ export function registerSkillsIpc(ipcMain, { trusted, projects, dataDir, mine, p
     const own = new Map((await agentOwn(agent, cwd)).map((s) => [s.name, s]));
     return wanted.flatMap((name) => {
       const skill = openfilm.get(name) ?? (own.has(name) ? readSkill(own.get(name).folder, 'mine') : null);
-      /* `npx openfilm` (a skill written for a terminal) as the app's `openfilm`, as `openfilm skill` prints it */
-      return skill ? [{ name, text: asRun(skillText(skill), 'openfilm') }] : [];
+      /* `npx openfilm` (a skill written for a terminal) as the app's `openfilm`, and its parts for the app, as `openfilm skill` prints it there */
+      return skill ? [{ name, text: asRun(skillText(skill, 'app'), 'openfilm') }] : [];
     });
   });
 

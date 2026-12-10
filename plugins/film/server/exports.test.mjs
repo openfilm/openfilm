@@ -336,15 +336,25 @@ test('a renderer that dies fails its export with the reason, and exports go on',
 });
 
 test('a video whose browser is ended partway, as a crash would end it, is drawn again and done', { ...ffmpeg, skip: ffmpeg.skip || processes.skip }, async () => {
+  /* a film slow enough to be ended while it draws: each frame takes 0.1 s, so the export outlasts the process list,
+     which takes a second or more an answer on Windows (the tiny film could end before its browsers were found, and
+     the search then went on to the test's time limit) */
+  const dir = join(scratch, 'Browser crash');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'slow.html'), `<!doctype html><body style="margin:0"><script>window.film={duration:4,width:320,height:180,
+async frame(t){await new Promise((r)=>setTimeout(r,100));document.body.style.background='hsl('+Math.round(t*90)+',70%,40%)'}}</script></body>`);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ src: 'slow.html', id: 'slow' }] }] }));
   const exports = createExports();
-  const job = exports.start(project('Browser crash'), { kind: 'video' });
-  await until(exports, job.id, (j) => j.status === 'running' && j.out);
+  const job = exports.start(project('Browser crash', dir), { kind: 'video' });
+  /* drawing: its page is open, so what ends its browser now is a crash while it draws */
+  const drawing = await until(exports, job.id, (j) => j.status !== 'waiting' && (j.status !== 'running' || (j.framesDone ?? 0) > 0));
+  assert.equal(drawing.status, 'running', drawing.error);
   /** @type {number[]} */
   let browsers = [];
-  for (let i = 0; i < 400 && !browsers.length; i++) {
-    const [worker] = children(process.pid, 'render-worker');
-    if (worker) browsers = children(worker, 'chrom');
-    if (!browsers.length) await new Promise((r) => setTimeout(r, 25));
+  for (const deadline = Date.now() + 60_000; !browsers.length && Date.now() < deadline; await new Promise((r) => setTimeout(r, 25))) {
+    const now = exports.list('p').find((j) => j.id === job.id);
+    assert.equal(now?.status, 'running', `the export ended before its browsers were found: ${now?.error ?? now?.status}`);
+    browsers = children(process.pid, 'render-worker').flatMap((worker) => children(worker, 'chrom'));
   }
   assert.ok(browsers.length, 'the film draws in a browser of the render process');
   for (const pid of browsers) end(pid);

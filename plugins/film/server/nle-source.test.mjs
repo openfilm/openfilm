@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { planNleTimeline, xmemlDocument } from './nle.mjs';
+import { planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { otioDocument } from './otio.mjs';
 
@@ -54,6 +54,26 @@ test('FCPXML retimes original video and its paired sound once, with unrelated co
   assert.match(xml, /<audio[^>]*offset="60\/30s" start="60\/30s" duration="180\/30s"/);
   assert.equal((xml.match(/<timeMap /g) ?? []).length, 1, 'paired sound inherits the picture retime');
   assert.match(xml, /<title[^>]*offset="90\/30s"/);
+});
+
+test("a song with its cover picture in it is a sound in every editor's project", { timeout: 60_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'of-nle-cover-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cover = join(root, 'cover.png');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=64x64', '-frames:v', '1', cover]);
+  for (const [name, codec, job] of [['song.mp3', 'libmp3lame', 'copy'], ['song.m4a', 'aac', 'copy'], ['song.flac', 'flac', 'transcode']]) {
+    const path = join(root, name);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=d=1', '-i', cover, '-map', '0', '-map', '1', '-c:a', codec, '-c:v', 'mjpeg', '-disposition:v:0', 'attached_pic', path]);
+    const found = await probeSource(path);
+    assert.deepEqual([found.hasVideo, found.hasAudio, found.w, found.h], [false, true, undefined, undefined], name);
+    const plan = planNleTimeline({ stage: { w: 160, h: 90 }, duration: 1, pictures: [],
+      sounds: [{ id: 'music', src: name, path, at: 0, from: 0, to: 1, speed: 1, volume: 1, enabled: true, role: 'music', facts: found }] },
+    { title: 'Song', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/out/media' });
+    assert.deepEqual([plan.files.length, plan.files[0].job.kind, plan.files[0].video], [1, job, undefined], name);
+    assert.doesNotMatch(fcpxmlDocument(plan), /hasVideo/, name);
+    const { info } = jianyingDraft(plan, { name: 'Song', folder: '/out', root: '/' });
+    assert.deepEqual([info.materials.videos.length, info.materials.audios.length], [0, 1], name);
+  }
 });
 
 test('pages still render in original mode; the existing render mode retains its behavior', () => {

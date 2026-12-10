@@ -49,7 +49,7 @@ import { readPrefs } from './prefs.mjs';
 import { projectById } from './projects.mjs';
 import { projectMissing } from './project-presence.mjs';
 import { routeFor, routesOf } from './plugin-routes.mjs';
-import { namesPath } from '../../src/project-folder.mjs';
+import { namesPath, outerProject } from '../../src/project-folder.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 
 /* plugins' code compiles once for all starts of the host (Node's cache, in a folder Studio names) */
@@ -174,14 +174,16 @@ function studioFor(who) {
 }
 
 /* what a plugin writes of a project through the kernel (atomic.mjs replaceFile, `writeAtomic`) is told to Studio
-   before it is in place, as Studio's own writes are (program-studio.mjs `wrote`, `placed`): its turn's record knows it */
+   before it is in place, as Studio's own writes are (program-studio.mjs `wrote`, `placed`): its turn's record knows it.
+   Asked from a part of a project (a timeline's own folder), a write anywhere in the project it is part of is told too:
+   a timeline made or copied from another one's tab is the person's, never an agent's turn running in the project */
 let warned = false;
 const failed = (/** @type {unknown} */ e) => {
   if (!warned) console.warn(`plugin host: a write could not be told to Studio (${e instanceof Error ? e.message : String(e)})`);
   warned = true;
 };
 tellWrites({
-  wants: (path) => { const now = asked.getStore(); return Boolean(now?.folder && within(now.folder, path) !== null); },
+  wants: (path) => { const now = asked.getStore(); return Boolean(now?.folder && within(outerProject(now.folder), path) !== null); },
   async wrote(path, bytes, { follows, session }) {
     const now = asked.getStore();
     if (!now) return;

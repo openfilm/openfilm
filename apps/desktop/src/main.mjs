@@ -252,11 +252,11 @@ function focusWindow() {
 }
 
 /** The window's client area size; on Linux fullscreen, guard against stale menu-bar height subtraction. */
-function contentDimensions() {
-  const viewBounds = win.contentView?.getBounds?.();
-  let { width, height } = viewBounds && viewBounds.width > 0 && viewBounds.height > 0 ? viewBounds : win.getContentBounds();
-  if (!mac && !windows && win.isFullScreen()) {
-    const full = win.getBounds();
+function contentDimensions(target = win) {
+  const viewBounds = target.contentView?.getBounds?.();
+  let { width, height } = viewBounds && viewBounds.width > 0 && viewBounds.height > 0 ? viewBounds : target.getContentBounds();
+  if (!mac && !windows && target.isFullScreen()) {
+    const full = target.getBounds();
     width = Math.max(width, full.width);
     height = Math.max(height, full.height);
   }
@@ -582,12 +582,21 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
   w.contentView.addChildView(v);
   const fit = () => {
     if (w.isDestroyed()) return;
-    const { width, height } = w.contentView.getBounds();
+    const { width, height } = contentDimensions(w);
     v.setBounds({ x: 0, y: 0, width, height });
+  };
+  const syncFit = () => {
+    fit();
+    if (!mac && !windows) {
+      setTimeout(fit, 50);
+      setTimeout(fit, 200);
+    }
   };
   fit();
   w.on('resize', fit);
   w.contentView.on('bounds-changed', fit);
+  w.on('maximize', syncFit);
+  w.on('unmaximize', syncFit);
   const bench = { window: w, view: v, projectId, workbench, browserAt: null };
   benchPages.set(benchKey(projectId, workbench), bench);
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
@@ -601,8 +610,8 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
   };
   w.on('moved', moved);
   w.on('resized', moved);
-  w.on('enter-full-screen', () => { fit(); v.webContents.send('desktop:full-screen', true); });
-  w.on('leave-full-screen', () => { fit(); v.webContents.send('desktop:full-screen', false); });
+  w.on('enter-full-screen', () => { syncFit(); v.webContents.send('desktop:full-screen', true); });
+  w.on('leave-full-screen', () => { syncFit(); v.webContents.send('desktop:full-screen', false); });
   /* the browser's tabs it shows go back to the main window, out of sight, before it goes */
   w.on('close', () => browser?.leave(w));
   w.on('closed', () => {
@@ -967,7 +976,7 @@ async function noticeTurn({ kind, agent, cwd, meta, error }) {
   notices.add(shown);
   for (const old of notices) { if (notices.size <= NOTICES_KEPT) break; notices.delete(old); old.close(); }
   shown.show();
-  if (windows) win.flashFrame(true);
+  if (!mac) win.flashFrame(true);
   else app.dock?.bounce('informational');
 }
 
@@ -1178,7 +1187,7 @@ async function start() {
   win.on('maximize', syncLayout);
   win.on('unmaximize', syncLayout);
   /* the taskbar button a turn's notification set flashing (noticeTurn) stops once the window is in front */
-  if (windows) win.on('focus', () => win?.flashFrame(false));
+  if (!mac) win.on('focus', () => win?.flashFrame(false));
   win.on('resized', () => { layout(); saveState(); });
   win.on('moved', saveState);
   /* the main window's pages only: an editor's own window says its own (openBench) */
