@@ -1923,6 +1923,9 @@ function holding(src) {
   }
 }
 
+/** The mix's samples a second (the kernel's sound-engine RATE, which the page cannot import). */
+const MIX_RATE = 48000;
+
 /**
  * The film's sound: each sound clip's and each video's own, placed where its clip sits (`clip`: whose), and a film's in
  * the film: each of its sounds, cut to the part of it the clip plays, where that part sits here, as loud as it is
@@ -1942,7 +1945,8 @@ function hear() {
       for (const s of c.inner) {
         const end = s.at + (s.to - s.from) / s.speed;
         const lo = Math.max(s.at, from), hi = Math.min(end, to);
-        if (!(hi > lo)) continue;
+        /* at least one sample of the mix here: a clip that starts where the sound ends is left less by rounding */
+        if (!(hi - lo >= k / MIX_RATE)) continue;
         const fade = s.fade ? [here(Math.max(0, s.fade[0] - (lo - s.at))), here(Math.max(0, s.fade[1] - (end - hi)))] : [0, 0];
         if (c.fade && lo === from) fade[0] = Math.max(fade[0], c.fade[0]);
         if (c.fade && hi === to) fade[1] = Math.max(fade[1], c.fade[1]);

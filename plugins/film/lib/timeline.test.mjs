@@ -115,6 +115,31 @@ test('a film in a film at a speed: its sounds that much faster, placed, faded an
   }
 });
 
+test('a film in a film from where one of its sounds ends has none of that sound: rounding leaves no piece of it', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-nested-edge-'));
+  writeFileSync(join(dir, 'title.html'), page('title', 4));
+  writeFileSync(join(dir, 'hum.wav'), silence(4));
+  mkdirSync(join(dir, 'parts', 'intro'), { recursive: true });
+  /* its first sound ends at 0.1 + 0.2 of it, which is 0.30000000000000004; its second starts at 0.3 */
+  writeFileSync(join(dir, 'parts', 'intro', 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'title', src: '../../title.html' }] },
+    { clips: [{ id: 'first', src: '../../hum.wav', at: 0.1, time: [0, 0.2] }] },
+    { clips: [{ id: 'second', src: '../../hum.wav', at: 0.3, time: [0, 1] }] },
+  ] }));
+  /* the clip plays it from 0.3 */
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'intro', src: 'parts/intro/film.html', time: [0.3, 2.3] }] },
+  ] }));
+  const s = await open(dir);
+  try {
+    const sounds = await s.film.page.evaluate(() => window.__filmSounds());
+    assert.deepEqual(sounds.map(({ clip, at, from, to }) => ({ clip, at, from, to })), [{ clip: 'intro/second', at: 0, from: 0, to: 1 }]);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a page at a speed is asked for its seconds that much faster, from its in point', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-page-speed-'));
   writeFileSync(join(dir, 'title.html'), page('title', 4));
