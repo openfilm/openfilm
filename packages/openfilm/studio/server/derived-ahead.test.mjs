@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keyTimes, probe, soundAhead, soundsOfVideoFiles, waveform } from './derived.mjs';
@@ -69,4 +69,39 @@ test('keyTimes streams ffprobe output and returns all sorted key frame timestamp
   for (let i = 1; i < times.length; i++) assert.ok(times[i] >= times[i - 1], 'timestamps are sorted');
   assert.ok(times[0] >= 0 && times[0] < 0.05);
   assert.ok(Math.abs(times[times.length - 1] - 29.99) < 0.05);
+});
+
+test('soundAhead processes queued files smallest-first so small clips do not wait behind huge recordings', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'derived-ahead-sjf-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'assets'));
+  mkdirSync(join(root, '.openfilm'));
+  /* first: occupies the active ahead slot; large (longer/bigger) queued before small */
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:d=1:r=24', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
+    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'assets/first.mp4')]);
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:d=8:r=30', '-f', 'lavfi', '-i', 'sine=frequency=550:duration=8',
+    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'assets/large.mp4')]);
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=160x90:d=1:r=24', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1',
+    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'assets/small.mp4')]);
+  assert.ok(statSync(join(root, 'assets/large.mp4')).size > statSync(join(root, 'assets/small.mp4')).size);
+
+  soundAhead(root, 'assets/first.mp4');
+  soundAhead(root, 'assets/large.mp4');
+  soundAhead(root, 'assets/small.mp4');
+
+  const wavesDir = join(root, '.openfilm/cache/waves');
+  /** @type {string[]} */
+  const order = [];
+  for (let i = 0; i < 200 && order.length < 3; i++) {
+    if (existsSync(wavesDir)) {
+      for (const f of readdirSync(wavesDir).filter((n) => n.endsWith('.json'))) {
+        if (!order.includes(f)) order.push(f);
+      }
+    }
+    if (order.length < 3) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(order.length, 3, 'all three waveforms completed');
+  const durations = order.map((f) => JSON.parse(readFileSync(join(wavesDir, f), 'utf8')).duration);
+  assert.ok(durations[1] < 2, `expected small (1 s) clip before large (8 s) clip, got durations ${JSON.stringify(durations)}`);
+  assert.ok(durations[2] > 6, `expected large (8 s) clip last, got durations ${JSON.stringify(durations)}`);
 });

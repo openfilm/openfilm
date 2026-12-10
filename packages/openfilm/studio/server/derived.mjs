@@ -503,14 +503,14 @@ export async function waveform(root, rel, stream = 1, { soon = false } = {}) {
 const makingWaves = new Map();
 /** The lane of the waveforms made ahead: one at a time, behind the editor's own work and the person's other apps. @type {Slots} */
 const SOON_SLOTS = { size: 1, busy: 0, waiting: [] };
-/** The files whose sound is made ready ahead, in order, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string }[], busy: boolean }} */
+/** The files whose sound is made ready ahead, smallest first, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string, size: number }[], busy: boolean }} */
 const ahead = { waiting: [], busy: false };
 
 /**
  * Make what the editor wants of the sound in `rel` (its first) ahead, before anyone asks: its waveform, and the copy
  * the preview plays (soundOf). For a file just imported: a clip of it put on the timeline shows its sound at once, and
- * is heard as soon as it plays. One file at a time, its waveform at a low priority; one whose waveform is asked for
- * meanwhile is made at once instead (waveform).
+ * is heard as soon as it plays. One file at a time, smallest queued files first, its waveform at a low priority; one
+ * whose waveform is asked for meanwhile is made at once instead (waveform).
  * @param {string} root @param {string} rel
  */
 export function soundAhead(root, rel) {
@@ -519,7 +519,10 @@ export function soundAhead(root, rel) {
   if (!info.isFile()) return;
   const id = join(root, TOOL_DIR, 'cache', 'waves', `${keyOf(rel, info.size, info.mtimeMs)}.json`);
   if (existsSync(id) || makingWaves.has(id) || ahead.waiting.some((w) => w.id === id)) return;
-  ahead.waiting.push({ root, rel, id });
+  const entry = { root, rel, id, size: info.size };
+  const at = ahead.waiting.findIndex((w) => w.size > entry.size);
+  if (at < 0) ahead.waiting.push(entry);
+  else ahead.waiting.splice(at, 0, entry);
   void nextAhead();
 }
 
