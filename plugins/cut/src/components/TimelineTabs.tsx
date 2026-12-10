@@ -145,6 +145,13 @@ function MarkCard({ label, children, card }: { label: string; children: React.Re
  */
 const groups = new Map<string, FilmTimeline[]>();
 const groupsTold = new Set<() => void>();
+/** Closed tabs, shared by the project's views for this editor session. */
+const closedByGroup = new Map<string, ReadonlySet<string>>();
+function setClosedTabs(group: string, closed: ReadonlySet<string>) {
+  if (closed.size) closedByGroup.set(group, closed);
+  else closedByGroup.delete(group);
+  for (const listener of [...groupsTold]) listener();
+}
 /** The list of the group a page is in (`groupOf`: any timeline id of it → its main one's), kept and told. */
 const groupOf = new Map<string, string>();
 function keepGroup(list: FilmTimeline[]) {
@@ -213,6 +220,8 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   React.useEffect(load, [load]);
   const main = list?.find((x) => x.main) ?? null;
   const shown = list ? list.find((x) => x.id === projectId) ?? main : null;
+  const closed = React.useSyncExternalStore(subscribeGroups, () => main ? closedByGroup.get(main.id) : undefined);
+  const visible = React.useMemo(() => list?.filter((x) => x.id === shown?.id || !closed?.has(x.id)) ?? [], [list, closed, shown]);
   /* one made or deleted outside the editor (an agent's), or one put in another: the project's own folder says so */
   React.useEffect(() => (main ? projectEvents(main.id, (e) => {
     if (e.type === 'files' && (!e.paths || e.paths.some((path) => path.startsWith('timelines/') || path === 'film.html'))) load();
@@ -232,6 +241,11 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const ids = list ? list.map((x) => x.id).join('\n') : null;
   /* said by the page in front only, once its list is read (a page kept behind, or one still reading, says nothing) */
   const inFront = usePageInFront(projectId);
+  React.useEffect(() => {
+    if (!inFront || !main) return;
+    const hidden = closedByGroup.get(main.id);
+    if (hidden?.has(projectId)) setClosedTabs(main.id, new Set([...hidden].filter((id) => id !== projectId)));
+  }, [inFront, main?.id, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the tab row: the edge mark below reads it; a wheel turned over it scrolls it along, and brought to the front it
      shows its selected tab (#595) */
   const rowRef = React.useRef<HTMLDivElement>(null);
@@ -289,7 +303,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     const sizes = new ResizeObserver(check);
     sizes.observe(row);
     return () => { row.removeEventListener('scroll', check); sizes.disconnect(); };
-  }, [aimKey, list]);
+  }, [aimKey, visible]);
   const marked = ours && parts!.tabs.some((x) => x.writers?.length || x.changed);
   const now = useNow(marked);
   React.useEffect(() => {
@@ -319,6 +333,17 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   if (!list || !main || !shown) return { plus: null, tabs: null, nestedOf, all };
   const names = list.map((x) => timelineLabel(t, x));
   const show = (timeline: FilmTimeline) => { if (timeline.id !== projectId) showProjectHere(timeline.id); };
+  const reopen = (timeline: FilmTimeline) => {
+    setClosedTabs(main.id, new Set([...(closedByGroup.get(main.id) ?? [])].filter((id) => id !== timeline.id)));
+    show(timeline);
+  };
+  const closeTabs = (targets: readonly FilmTimeline[], keep: FilmTimeline) => {
+    if (!targets.length) return;
+    const closedIds = new Set(closedByGroup.get(main.id));
+    for (const timeline of targets) closedIds.add(timeline.id);
+    setClosedTabs(main.id, closedIds);
+    if (targets.some((timeline) => timeline.id === projectId)) void showProjectHere(keep.id).catch(failed);
+  };
 
   /* a new one: blank, "Timeline 3" (the first number free); a copy, "<its name> copy" (then numbered) */
   const make = async (from: FilmTimeline | null) => {
@@ -378,6 +403,10 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   /* a tab's menu: new, rename, copy, delete; then putting it into the timeline shown */
   const tabMenu = (timeline: FilmTimeline, at: { x: number; y: number }) => {
     const item = asItem(timeline);
+    const index = visible.findIndex((tab) => tab.id === timeline.id);
+    const left = visible.slice(0, index);
+    const right = visible.slice(index + 1);
+    const others = [...left, ...right];
     setMenu({ x: at.x, y: at.y, items: [
       /* named in the message being written, as the @ menu names it: the agent changes it, whichever is in front */
       ...(chat ? [
@@ -387,6 +416,11 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
       { id: 'new', label: t('plugin.cut.timelines.newItem'), onSelect: () => void make(null) },
       { id: 'rename', label: t('plugin.cut.timelines.rename'), onSelect: () => setRenaming(timeline.folder) },
       { id: 'duplicate', label: t('plugin.cut.timelines.duplicate'), onSelect: () => void make(timeline) },
+      { id: 'sep-close', separator: true },
+      { id: 'close-right', label: t('plugin.cut.timelines.closeRight'), disabled: !right.length, onSelect: () => closeTabs(right, timeline) },
+      { id: 'close-others', label: t('plugin.cut.timelines.closeOthers'), disabled: !others.length, onSelect: () => closeTabs(others, timeline) },
+      { id: 'close-left', label: t('plugin.cut.timelines.closeLeft'), disabled: !left.length, onSelect: () => closeTabs(left, timeline) },
+      { id: 'sep-delete', separator: true },
       { id: 'delete', label: t('plugin.cut.timelines.delete'),
         onSelect: () => { if (deleteAsks()) { setAskAgain(true); setDeleting(timeline); } else void remove(timeline); } },
       ...(place && timeline.id !== shown.id ? [
@@ -418,9 +452,14 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   };
   const newMenu = (at: HTMLElement) => {
     const box = at.getBoundingClientRect();
+    const hidden = list.filter((timeline) => timeline.id !== shown.id && closed?.has(timeline.id));
     setMenu({ x: box.left, y: box.bottom + 4, items: [
       { id: 'blank', label: t('plugin.cut.timelines.newBlank'), onSelect: () => void make(null) },
       { id: 'copy', label: t('plugin.cut.timelines.newCopy'), onSelect: () => void make(shown) },
+      ...(hidden.length ? [{
+        id: 'reopen', label: t('plugin.cut.timelines.reopen'),
+        submenu: hidden.map((timeline) => ({ id: timeline.id, label: timelineLabel(t, timeline), onSelect: () => reopen(timeline) })),
+      }] : []),
     ] });
   };
 
@@ -481,11 +520,12 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
       onDrop={(e) => {
         if (dragging === null || dropAt === null) return;
         e.preventDefault();
-        void reorder(dragging, dropAt);
+        const before = visible[dropAt];
+        void reorder(dragging, before ? list.indexOf(before) : list.length);
         setDragging(null); setDropAt(null);
       }}>
       {away === 'left' ? awayMark : null}
-      {list.map((timeline, index) => {
+      {visible.map((timeline, index) => {
         const on = timeline.id === shown.id;
         const label = timelineLabel(t, timeline);
         const part = partOf(timeline);
@@ -620,7 +660,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
           </div>
         );
       })}
-      {dropAt === list.length ? <span aria-hidden className="relative -ml-[1px] my-1.5 w-[2px] shrink-0 bg-[var(--accent)]" /> : null}
+      {dropAt === visible.length ? <span aria-hidden className="relative -ml-[1px] my-1.5 w-[2px] shrink-0 bg-[var(--accent)]" /> : null}
       {away === 'right' ? awayMark : null}
     </div>
   );

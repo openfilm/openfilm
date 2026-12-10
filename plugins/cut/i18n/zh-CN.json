@@ -427,7 +427,14 @@
     "codec": "编码",
     "contents": "内容",
     "defaultFolder": "默认导出文件夹",
+    "mediaHint": "每段按源素材的入点和出点截取，沿用源素材的画面、声音和原始速度。",
+    "mediaAll": "全选",
+    "mediaSelected": "已选 {n} 段",
+    "mediaEmpty": "当前时间线没有使用本地素材的视频或音频片段。",
+    "mediaPick": "请至少选择一个素材片段。",
+    "mediaLimit": "每批最多导出 2400 个片段。",
     "dest": {
+      "media": "素材片段",
       "alpha": "透明素材",
       "audio": "音频",
       "gif": "GIF",
@@ -439,6 +446,7 @@
       "video": "视频文件"
     },
     "destDesc": {
+      "media": "将裁剪后的视频和音频素材片段分别导出",
       "alpha": "透明背景的视频——整部影片或单个元素——可叠加到你自己的剪辑、应用和网站中。",
       "audio": "混合好的音轨，或将人声、音乐和音效分别导出为独立文件，供你自行混音。",
       "gif": "循环播放的动图。尽量短小——GIF 的体积增长很快。",
@@ -450,6 +458,7 @@
       "video": "从默认或社媒预设开始，也可以自由调整编码、画幅、分辨率和画质。"
     },
     "destHint": {
+      "media": "MP4 视频和 WAV 音频",
       "alpha": "带 Alpha 通道，用于 AE、Final Cut、网页",
       "audio": "混音或分轨",
       "gif": "用于文档、邮件、README",
@@ -1329,10 +1338,7 @@
         "range-clip": "以选中片段设入点和出点",
         "toggle-skimming": "鼠标预览"
       }
-    },
-    "timelineGroup": "时间线",
-    "wheelSideways": "横向滚动时间轴",
-    "wheelWithKey": "{key} + 鼠标滚轮"
+    }
   },
   "stageCrop": {
     "bar": "裁剪",
@@ -1499,6 +1505,7 @@
     "menuEnableClip": "启用素材",
     "menuEnterCompound": "进入复合片段",
     "menuExportClip": "导出此片段",
+    "menuExportMedia": "导出素材片段…",
     "menuExportNoId": "此片段不在 film.html 中，因此无法导出",
     "menuExportRange": "导出选区",
     "menuFillGaps": "补齐缝隙",
@@ -1768,6 +1775,10 @@
     "oneClip": "1 个片段"
   },
   "timelines": {
+    "closeLeft": "关闭左侧时间线",
+    "closeRight": "关闭右侧时间线",
+    "closeOthers": "关闭其它时间线",
+    "reopen": "重新打开时间线",
     "agoHours": "{n} 小时前",
     "agoMinutes": "{n} 分钟前",
     "agoNow": "刚刚",

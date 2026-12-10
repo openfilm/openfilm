@@ -154,7 +154,8 @@ export { exportsRoot };
  *   of one that was), and its film as it was when asked
  * @typedef {{ kind: 'project', parts?: ProjectPart[], as?: 'zip' | 'folder' }} ProjectAsk
  * @typedef {typeof PROJECT_PARTS[number]} ProjectPart
- * @typedef {VideoAsk | GifAsk | AudioAsk | StillsAsk | PosterAsk | SubtitlesAsk | SlidesAsk | NleAsk | ProjectAsk} ExportSpec
+ * @typedef {{ kind: 'media', clip: string }} MediaAsk
+ * @typedef {VideoAsk | GifAsk | AudioAsk | StillsAsk | PosterAsk | SubtitlesAsk | SlidesAsk | NleAsk | ProjectAsk | MediaAsk} ExportSpec
  * @typedef {ExportSpec & { range?: [number, number], ranges?: [number, number][], label?: string, name?: string, workers?: number }} ExportAsk
  * @typedef {import('./film-subtitle.mjs').FilmSubtitleCue & { draftLook?: import('./jianying-captions.mjs').CaptionLook }} Cue
  * @typedef {import('./film-subtitle.mjs').FilmSubtitleStyle} SubtitleStyle
@@ -472,7 +473,7 @@ const between = (/** @type {unknown} */ v, /** @type {number} */ lo, /** @type {
 
 /** Check what was asked: a kind Studio exports, each field what it takes. Throws an ExportError saying what is wrong. */
 function checked(/** @type {ExportAsk} */ ask) {
-  const kinds = ['video', 'gif', 'audio', 'stills', 'poster', 'subtitles', 'slides', 'nle', 'project'];
+  const kinds = ['video', 'gif', 'audio', 'stills', 'poster', 'subtitles', 'slides', 'nle', 'project', 'media'];
   if (!ask || typeof ask !== 'object' || !kinds.includes(ask.kind)) throw new ExportError(`export one of: ${kinds.join(', ')}`);
   if (ask.range !== undefined && !(Array.isArray(ask.range) && ask.range.length === 2 && isNum(ask.range[0]) && isNum(ask.range[1]) && ask.range[0] >= 0 && ask.range[1] > ask.range[0])) {
     throw new ExportError('a range is [from, to] in seconds, to after from');
@@ -491,6 +492,10 @@ function checked(/** @type {ExportAsk} */ ask) {
   if ('shortEdge' in ask && !between(ask.shortEdge, 64, MAX_DIM)) throw new ExportError(`shortEdge: 64 to ${MAX_DIM} pixels`);
   if ('burnSubtitles' in ask && ask.burnSubtitles !== undefined && typeof ask.burnSubtitles !== 'boolean') throw new ExportError('burnSubtitles: true or false');
   switch (ask.kind) {
+    case 'media':
+      if (typeof ask.clip !== 'string' || !ask.clip || ask.clip.length > 200) throw new ExportError(`clip: a clip id of ${FILM_FILE}`);
+      if (ask.range !== undefined) throw new ExportError('media: the range comes from the clip’s source trim');
+      break;
     case 'video':
       if (ask.codec !== undefined && !CODECS.includes(ask.codec)) throw new ExportError(`codec: ${CODECS.join(', ')}`);
       if (!between(ask.fps, 1, 120)) throw new ExportError('fps: 1 to 120');
@@ -748,6 +753,21 @@ function filmDoc(timeline) {
   return doc;
 }
 
+/** @typedef {import('../lib/film-doc.mjs').FilmClip} FilmClip */
+/** @param {Map<string, FilmClip>} clips @param {string} id */
+function mediaClip(clips, id) {
+  const clip = clips.get(id);
+  const kind = clip && kindOf(clip);
+  if (!clip || (kind !== 'video' && kind !== 'sound') || !clipFile(clip.src)) {
+    throw new ExportError(`Clip "${id}" does not reference a local video or audio source.`);
+  }
+  return clip;
+}
+
+/** @param {string | undefined} timeline */
+const mediaClipsOf = (timeline) => new Map(filmDoc(timeline).tracks.flatMap((track) =>
+  track.clips.flatMap((clip) => clip.id ? [[clip.id, clip]] : [])));
+
 /**
  * Where a clip's file is: in the project, never out of it (a film from elsewhere can name `../` sources, or bring a
  * link out of its folder, and the export would copy whatever is there). An address (`https:`) is left as it is.
@@ -936,14 +956,14 @@ function encoding(codec, quality, size, fps, have, hw = null, held = false) {
     case 'h264':
       /* with room for screen text: half again the dialog's scale */
       if (hw) return { encoder: hw, format: chipDelivery(hw, bits(1.5), chip, BT709) };
-      return { encoder: 'libx264', format: { video: ['-c:v', 'libx264', '-preset', quality === 'master' ? 'slow' : 'medium', '-crf', String(H264_CRF[quality]), ...BT709] } };
+      return { encoder: 'libx264', format: { video: ['-c:v', 'libx264', '-preset', quality === 'master' ? 'slow' : 'fast', '-crf', String(H264_CRF[quality]), ...BT709] } };
     case 'hevc':
       /* master in 10 bits (Main 10), as x265's is */
       if (hw) return { encoder: hw, format: { ...chipDelivery(hw, bits(0.8), chip, BT709), tag: ['-tag:v', 'hvc1', ...HEVC_709], ...(quality === 'master' ? { pix: YUV_709('p010le') } : {}) } };
       if (have.has('libx265')) {
         /* master in 10 bits (Main 10), with finer grain-aware encoding: small changing dither must not become one
            frozen texture. It costs more time and bytes; the smaller delivery qualities keep their settings. */
-        return { encoder: 'libx265', format: { video: ['-c:v', 'libx265', '-preset', quality === 'master' ? 'slow' : 'medium', '-crf', String(X265_CRF[quality]), ...(quality === 'master' ? ['-tune', 'grain'] : []), '-x265-params', 'log-level=error', '-tag:v', 'hvc1', ...BT709], tag: ['-tag:v', 'hvc1', ...HEVC_709], ...(quality === 'master' ? { pix: YUV_709('yuv420p10le') } : {}) } };
+        return { encoder: 'libx265', format: { video: ['-c:v', 'libx265', '-preset', quality === 'master' ? 'slow' : 'fast', '-crf', String(X265_CRF[quality]), ...(quality === 'master' ? ['-tune', 'grain'] : []), '-x265-params', 'log-level=error', '-tag:v', 'hvc1', ...BT709], tag: ['-tag:v', 'hvc1', ...HEVC_709], ...(quality === 'master' ? { pix: YUV_709('yuv420p10le') } : {}) } };
       }
       if (have.has('hevc_videotoolbox')) return { encoder: 'hevc_videotoolbox', format: { video: ['-c:v', 'hevc_videotoolbox', '-b:v', bitrate(0.8), '-g', String(gop), '-tag:v', 'hvc1', ...BT709], tag: ['-tag:v', 'hvc1', ...HEVC_709] } };
       throw new ExportError('this computer\'s ffmpeg has no HEVC encoder (libx265 or hevc_videotoolbox)');
@@ -1301,6 +1321,34 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       onSoftware: () => update(job, { software: true }) })
       .then((/** @type {any} */ result) => { noteDrawing(job, result); return result; });
   };
+
+  /** @param {ExportJob} job @param {string} root @param {string} dir @param {AbortSignal} signal @param {FilmClip} clip */
+  async function exportMedia(job, root, dir, signal, clip) {
+    const relative = clipFile(clip.src);
+    const file = relative && inProject(root, relative);
+    if (!file || !statSync(file, { throwIfNoEntry: false })?.isFile()) throw new ExportError(`Source file unavailable: ${clip.src}`);
+    const sound = kindOf(clip) === 'sound';
+    const from = clip.time?.[0] ?? 0;
+    const to = clip.time?.[1];
+    const sourceName = basename(file, extname(file));
+    const out = freeFile(dir, safeName(job.ask.name || job.label || sourceName), sound ? '.wav' : '.mp4');
+    const part = partialOf(out, job.id);
+    update(job, { out: part, outputs: [part], encoder: sound ? 'pcm_s24le' : 'libx264' });
+    phase(job, 'encoding');
+    // Accurate input seeking decodes only from the preceding keyframe. Only self-contained media demuxers are admitted.
+    const formats = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,m4v,ogg,wav,mp3,flac,aac,aiff,caf';
+    const output = sound
+      ? ['-map', `0:a:${(clip.stream ?? 1) - 1}`, '-c:a', 'pcm_s24le', '-rf64', 'auto']
+      : ['-map', '0:V:0', '-map', '0:a?', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-fps_mode', 'passthrough',
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart'];
+    await run(['-abort_on', 'empty_output_stream', '-protocol_whitelist', 'file', '-format_whitelist', formats,
+      ...(from > 0 ? ['-ss', String(from)] : []), '-i', file,
+      ...(to == null ? [] : ['-t', (to - from).toFixed(6)]),
+      ...output, '-map_metadata', '-1', '-map_chapters', '-1', part], signal);
+    signal.throwIfAborted();
+    await save(job, part, out);
+    update(job, { out, outputs: [out] });
+  }
 
   /** @param {ExportJob} job @param {string} root @param {string} dir @param {AbortSignal} signal @param {string} [timeline] */
   async function exportVideo(job, root, dir, signal, timeline) {
@@ -2675,7 +2723,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     /** @type {() => void} */
     let finished = () => {};
     idle = new Promise((r) => { finished = () => r(undefined); });
-    const { root, folder, abort, twin, timeline, films } = /** @type {NonNullable<ReturnType<typeof work.get>>} */ (work.get(job.id));
+    const { root, folder, abort, twin, timeline, films, media } = /** @type {NonNullable<ReturnType<typeof work.get>>} */ (work.get(job.id));
     try {
       update(job, { status: 'running', phase: 'preparing', startedAt: Date.now() });
       await mkdir(folder, { recursive: true });
@@ -2687,6 +2735,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /* the same export as one made just before it (asked together), but for its name: that one's files, cloned */
       const made = twin ? jobs.find((j) => j.id === twin && j.status === 'done' && j.outputs.length) : undefined;
       if (made) await cloneOf(job, made, folder);
+      else if (media) await exportMedia(job, root, folder, abort.signal, media);
       else if (kind === 'video') await exportVideo(job, root, folder, abort.signal, timeline);
       else if (kind === 'gif') await exportGif(job, root, folder, abort.signal, timeline);
       else if (kind === 'audio') await exportSound(job, root, folder, abort.signal, timeline);
@@ -2721,9 +2770,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
 
   /**
    * @param {{ id: string, name: string, path: string }} project @param {ExportAsk} ask @param {string} folder @param {string} [twin] @param {string} [timeline]
-   * @param {NleTimelineAsk[]} [films]
+   * @param {NleTimelineAsk[]} [films] @param {FilmClip} [media]
    */
-  function queue(project, ask, folder, twin, timeline, films) {
+  function queue(project, ask, folder, twin, timeline, films, media) {
     /** @type {ExportJob} */
     const job = {
       id: randomBytes(6).toString('hex'), project: project.id, name: project.name, label: ask.label ?? '', kind: ask.kind, ask,
@@ -2731,7 +2780,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       outputs: [], bytes: null, alpha: null, at: Date.now(), startedAt: null, finishedAt: null,
     };
     jobs.unshift(job);
-    work.set(job.id, { root: project.path, folder, abort: new AbortController(), twin, timeline, films });
+    work.set(job.id, { root: project.path, folder, abort: new AbortController(), twin, timeline, films, media });
     onChange({ ...job, outputs: [] });
     return job;
   }
@@ -2742,7 +2791,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       ask = checked(ask);
       const film = ask.kind === 'project' ? undefined : exportTimeline(project.path);
       const timeline = ask.kind === 'video' && ask.captions === false && film !== undefined ? captionsLeftOut(film) : film;
-      const queued = { ...queue(project, ask, folderOf(where.folder), undefined, timeline) };
+      const media = ask.kind === 'media' ? mediaClip(mediaClipsOf(timeline), ask.clip) : undefined;
+      const queued = { ...queue(project, ask, folderOf(where.folder), undefined, timeline, undefined, media) };
       next();
       return queued;
     },
@@ -2760,6 +2810,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const folder = folderOf(body.folder);
       const rev = typeof body.filmRev === 'string' ? body.filmRev : undefined;
       const timeline = asks.some((ask) => ask.kind !== 'project') ? exportTimeline(project.path, rev) : undefined;
+      const sourceClips = asks.some((ask) => ask.kind === 'media') ? mediaClipsOf(timeline) : null;
+      const media = asks.map((ask) => ask.kind === 'media' && sourceClips ? mediaClip(sourceClips, ask.clip) : undefined);
       /* each editing project of several timelines: every one of the project's, those asked read now (the one shown as
          it is shown), in their order */
       const filmsOf = (/** @type {ExportAsk} */ ask) => {
@@ -2787,7 +2839,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         const same = ask.kind === 'video' || ask.kind === 'gif' ? JSON.stringify(rest, Object.keys(rest).sort()) : null;
         const several = films[i];
         const job = several ? queue({ ...project, name: more.name ?? project.name }, ask, folder, undefined, undefined, several)
-          : queue(project, ask, folder, same ? first.get(same) : undefined, ask.kind === 'project' ? undefined : timeline);
+          : queue(project, ask, folder, same ? first.get(same) : undefined, ask.kind === 'project' ? undefined : timeline, undefined, media[i]);
         if (same && !first.has(same)) first.set(same, job.id);
         return { ...job };
       });

@@ -68,26 +68,3 @@ function subscribe(fn: () => void): () => void {
 export function useTimelinePrefs(): TimelinePrefs {
   return useSyncExternalStore(subscribe, readTimelinePrefs, () => DEFAULTS);
 }
-
-/* ── the wheel, sideways ── */
-
-/** The key held with the mouse wheel to scroll the timeline sideways: ⇧, or ⌥ (Cut's settings). */
-export type WheelSideways = 'shift' | 'alt';
-const WHEEL_KEY = 'openfilm.timeline.wheelSideways';
-let wheel: WheelSideways | null = null;
-const wheelListeners = new Set<() => void>();
-
-export function readWheelSideways(): WheelSideways {
-  if (wheel) return wheel;
-  try { wheel = localStorage.getItem(WHEEL_KEY) === 'alt' ? 'alt' : 'shift'; } catch { wheel = 'shift'; }
-  return wheel;
-}
-
-export function writeWheelSideways(next: WheelSideways): void {
-  wheel = next;
-  try { if (next === 'alt') localStorage.setItem(WHEEL_KEY, 'alt'); else localStorage.removeItem(WHEEL_KEY); } catch { /* this session only */ }
-  for (const fn of wheelListeners) fn();
-}
-
-export const useWheelSideways = (): WheelSideways =>
-  useSyncExternalStore((fn) => { wheelListeners.add(fn); return () => { wheelListeners.delete(fn); }; }, readWheelSideways, () => 'shift');

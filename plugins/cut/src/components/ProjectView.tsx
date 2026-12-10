@@ -107,6 +107,7 @@ import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
+import { mediaExportClip } from '../lib/export-media';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
 import { RetimeFilmDialog } from './RetimeFilmDialog';
 import { ExportTray, type ExportTrayHandle } from './export/ExportTray';
@@ -3282,7 +3283,7 @@ export function ProjectView({ projectId, onProject }: {
     if (!selectedBlocks.length) return;
     setMarkedRange(orderedRange(Math.min(...selectedBlocks.map((b) => b.startMs)), Math.max(...selectedBlocks.map((b) => b.endMs))));
   }, [selectedBlocks]);
-  const [exportTarget, setExportTarget] = React.useState<{ kind: 'film'; range: FilmRange | null } | { kind: 'clip'; id: string } | null>(null);
+  const [exportTarget, setExportTarget] = React.useState<{ kind: 'film'; range: FilmRange | null } | { kind: 'clip'; id: string } | { kind: 'media'; ids: string[] } | null>(null);
   const exportOpen = exportTarget != null;
   const openFilmExport = React.useCallback(() => {
     if (previewError && !markedRange) toast.showError(`${t('plugin.cut.project.filmCannotExport')} ${previewError}`);
@@ -5205,6 +5206,13 @@ export function ProjectView({ projectId, onProject }: {
     setExportTarget({ kind: 'clip', id: clipId });
   }, [totalMs, toast, t]);
   openClipExportRef.current = openClipExport;
+  const openMediaExport = React.useCallback((ids: string[]) => setExportTarget({ kind: 'media', ids }), []);
+  const mediaBlocks = React.useMemo(() => timelineTracks.flatMap((track) => track.blocks)
+    .sort((a, b) => a.startMs - b.startMs)
+    .flatMap((block) => {
+      const clip = mediaExportClip(block);
+      return clip ? [clip] : [];
+    }), [timelineTracks]);
   const mgBlocks = React.useMemo(() => timelineTracks
     .filter((tr) => !tr.hidden)
     .flatMap((tr) => tr.blocks)
@@ -5837,6 +5845,7 @@ export function ProjectView({ projectId, onProject }: {
                     onApplyDrop={library.applyDrop}
                     onDropFiles={dropFiles}
                     onExportBlock={openClipExport}
+                    onExportMedia={openMediaExport}
                     hasClipboard={clipboard.length > 0 || layerBoard != null}
                     selected={selectedIds}
                     onSelectedChange={onTimelineSelected}
@@ -5908,6 +5917,8 @@ export function ProjectView({ projectId, onProject }: {
         playheadMs={timeMs}
         markersMs={tools.timeline.snapPointsMs}
         mgBlocks={mgBlocks}
+        mediaBlocks={mediaBlocks}
+        focusMediaIds={exportTarget?.kind === 'media' ? exportTarget.ids : undefined}
         focusClipId={exportTarget?.kind === 'clip' ? exportTarget.id : undefined}
         timelineRange={exportTarget?.kind === 'film' ? exportTarget.range : null}
         onQueued={(jobs) => exportTrayRef.current?.push(jobs)}

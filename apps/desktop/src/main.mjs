@@ -889,10 +889,9 @@ let trayLanguage = null;
 async function showTray() {
   if (!windows || !win || quitting) return;
   if (!tray) {
-    /* from source the repository's icon; installed, the program's own (resedit wrote it into OpenFilm.exe) */
-    const own = here('../build/icon.ico');
-    const icon = existsSync(own) ? nativeImage.createFromPath(own)
-      : await app.getFileIcon(process.execPath, { size: 'normal' }).catch(() => nativeImage.createEmpty());
+    const own = app.isPackaged ? join(process.resourcesPath, 'tray.ico') : here('../build/icon.ico');
+    let icon = nativeImage.createFromPath(own);
+    if (icon.isEmpty()) icon = await app.getFileIcon(process.execPath, { size: 'small' }).catch(() => nativeImage.createEmpty());
     if (tray || !win || quitting) return;
     tray = new Tray(icon);
     tray.setToolTip(PRODUCT_NAME);

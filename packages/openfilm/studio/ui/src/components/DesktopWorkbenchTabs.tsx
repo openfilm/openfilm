@@ -219,12 +219,26 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
     }
   };
   const menuTab = menu ? tabs.findIndex(tab => tab.name === menu.name) : -1;
+  const right = menuTab >= 0 ? tabs.slice(menuTab + 1) : [];
+  const left = menuTab >= 0 ? tabs.slice(0, menuTab) : [];
+  const closeGroup = (targets: typeof tabs, includingNew: boolean) => {
+    if (disabled || !menu || menuTab < 0) return;
+    const removed = new Set(targets.map((tab) => tab.name));
+    change(before => before.filter(name => !removed.has(name)));
+    if ((now && removed.has(now)) || (includingNew && newTabActive)) onPick(menu.name, { keepNewTab: !includingNew && newTabActive });
+    if (includingNew && newTab) onCloseNewTab();
+    if (!includingNew && newTabActive) newTabButton.current?.focus();
+    else focus(now && !removed.has(now) && !newTabActive ? now : menu.name);
+  };
   const menuEntries: ContextMenuEntry[] = menu && menuTab >= 0 ? [
     ...(canOwnWindow() ? [{
       id: 'window', icon: <SquareArrowOutUpRight size={14} aria-hidden />, label: t('canvas.openInWindow'),
       onSelect: () => toWindow(menu.name),
     }, { id: 'window-sep', separator: true as const }] : []),
     { id: 'close', icon: <X size={14} aria-hidden />, label: t('desktopNavigation.closeTab'), onSelect: () => close(menuTab) },
+    { id: 'close-left', label: t('workbenchTabs.closeLeft'), disabled: !left.length, onSelect: () => closeGroup(left, false) },
+    { id: 'close-right', label: t('workbenchTabs.closeRight'), disabled: !right.length && !newTab, onSelect: () => closeGroup(right, true) },
+    { id: 'close-others', label: t('workbenchTabs.closeOthers'), disabled: !left.length && !right.length && !newTab, onSelect: () => closeGroup([...left, ...right], true) },
   ] : [];
   if (!now || (!tabs.length && !newTab)) return null;
   /* where the dragged tab would land, unless that is where it is */

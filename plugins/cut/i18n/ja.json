@@ -426,7 +426,14 @@
     "change": "変更…",
     "codec": "コーデック",
     "contents": "内容",
+    "mediaHint": "素材のイン点とアウト点で切り出し、元の映像・音声を等速で書き出します。",
+    "mediaAll": "すべて選択",
+    "mediaSelected": "{n} 件を選択中",
+    "mediaEmpty": "このタイムラインにはローカルの映像・音声素材がありません。",
+    "mediaPick": "素材クリップを 1 件以上選択してください。",
+    "mediaLimit": "1 回で最大 2,400 件を書き出せます。",
     "dest": {
+      "media": "素材クリップ",
       "alpha": "透過素材",
       "audio": "オーディオ",
       "gif": "GIF",
@@ -438,6 +445,7 @@
       "video": "ビデオファイル"
     },
     "destDesc": {
+      "media": "トリミングした映像と音声を個別に書き出します",
       "alpha": "背景が透明なビデオ — 映像全体または単一の要素 — を、自分の編集、アプリ、Web サイトに重ねて使えます。",
       "audio": "ミックス済みのサウンドトラック、または自分でミックスできるよう声・音楽・効果音を別ファイルで書き出します。",
       "gif": "ループするアニメーション画像です。短く小さめに — GIF はすぐに大きくなります。",
@@ -449,6 +457,7 @@
       "video": "コーデック、フレーム、解像度、画質を細かく指定して 1 本のビデオを書き出します。"
     },
     "destHint": {
+      "media": "MP4 動画と WAV 音声",
       "alpha": "AE、Final Cut、Web 用のアルファ付き",
       "audio": "ミックスまたはステム別",
       "gif": "ドキュメント、メール、README 用",
@@ -1324,10 +1333,7 @@
         "range-clip": "選んだクリップにイン点とアウト点を設定",
         "toggle-skimming": "マウスプレビュー"
       }
-    },
-    "timelineGroup": "タイムライン",
-    "wheelSideways": "タイムラインを横にスクロール",
-    "wheelWithKey": "{key} + マウスホイール"
+    }
   },
   "stageCrop": {
     "bar": "クロップ",
@@ -1494,6 +1500,7 @@
     "menuEnableClip": "クリップを有効化",
     "menuEnterCompound": "複合クリップを開く",
     "menuExportClip": "このクリップを書き出し",
+    "menuExportMedia": "素材クリップを書き出す…",
     "menuExportNoId": "このクリップは film.html にないため、書き出せません",
     "menuExportRange": "選択範囲を書き出す",
     "menuFillGaps": "隙間を埋める",
@@ -1763,6 +1770,10 @@
     "oneClip": "1 クリップ"
   },
   "timelines": {
+    "closeLeft": "左側のタイムラインを閉じる",
+    "closeRight": "右側のタイムラインを閉じる",
+    "closeOthers": "他のタイムラインを閉じる",
+    "reopen": "タイムラインを開き直す",
     "agoHours": "{n} 時間前",
     "agoMinutes": "{n} 分前",
     "agoNow": "たった今",

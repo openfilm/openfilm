@@ -1712,6 +1712,7 @@ export const ja: Words = {
     keysSwitch: 'エディターを切り替え',
     keysHelp: 'このヘルプを開く',
   },
+  workbenchTabs: { closeLeft: "左側のタブを閉じる", closeRight: "右側のタブを閉じる", closeOthers: "他のタブを閉じる" },
   canvas: {
     switchTo: '{name}に切り替え',
     openEditor: 'エディターを開く',
@@ -2346,6 +2347,7 @@ export const ja: Words = {
       where: 'この設定に関係なく、すべてのターンはプロジェクトの .openfilm/logs フォルダに記録されます（このコンピュータ内のみ）。',
     },
     shortcuts: {
+      mouseWheel: 'マウスホイール',
       customName: "カスタム {n}",
       scheme: "ショートカットのスキーム",
       restore: "デフォルトに戻す",

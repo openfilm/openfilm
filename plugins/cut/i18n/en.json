@@ -427,7 +427,14 @@
     "codec": "Codec",
     "contents": "Contents",
     "defaultFolder": "Default export folder",
+    "mediaHint": "The source in and out points set each file’s length. The export uses the source picture and sound at their original speed.",
+    "mediaAll": "Select all",
+    "mediaSelected": "{n} selected",
+    "mediaEmpty": "This timeline has no video or audio clips with local sources.",
+    "mediaPick": "Select at least one source clip.",
+    "mediaLimit": "Select up to 2,400 clips per export.",
     "dest": {
+      "media": "Source clips",
       "alpha": "Transparent assets",
       "audio": "Audio",
       "gif": "GIF",
@@ -439,6 +446,7 @@
       "video": "Video file"
     },
     "destDesc": {
+      "media": "Export trimmed video and audio clips as individual files",
       "alpha": "Video with a transparent background — the whole film or a single element — to layer into your own edits, apps and websites.",
       "audio": "The mixed soundtrack, or voice, music and effects as separate files for your own mix.",
       "gif": "A looping animated image. Keep it short and small — GIFs grow fast.",
@@ -450,6 +458,7 @@
       "video": "Start with Default or a social media preset, then adjust codec, frame, resolution and quality."
     },
     "destHint": {
+      "media": "MP4 video and WAV audio",
       "alpha": "Alpha for AE, Final Cut, web",
       "audio": "Mix or separate stems",
       "gif": "For docs, email, READMEs",
@@ -1329,10 +1338,7 @@
         "range-clip": "Mark selected clips",
         "toggle-skimming": "Mouse preview"
       }
-    },
-    "timelineGroup": "Timeline",
-    "wheelSideways": "Scroll timeline horizontally",
-    "wheelWithKey": "{key} + mouse wheel"
+    }
   },
   "stageCrop": {
     "bar": "Crop",
@@ -1499,6 +1505,7 @@
     "menuEnableClip": "Enable clip",
     "menuEnterCompound": "Open compound clip",
     "menuExportClip": "Export this clip",
+    "menuExportMedia": "Export source clips…",
     "menuExportNoId": "This clip isn't in film.html, so it can't be exported",
     "menuExportRange": "Export range",
     "menuFillGaps": "Fill gaps",
@@ -1768,6 +1775,10 @@
     "oneClip": "1 clip"
   },
   "timelines": {
+    "closeLeft": "Close timelines to the left",
+    "closeRight": "Close timelines to the right",
+    "closeOthers": "Close other timelines",
+    "reopen": "Reopen timeline",
     "agoHours": "{n} h ago",
     "agoMinutes": "{n} min ago",
     "agoNow": "just now",

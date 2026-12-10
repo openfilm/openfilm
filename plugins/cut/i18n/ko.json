@@ -426,7 +426,14 @@
     "change": "변경…",
     "codec": "코덱",
     "contents": "내용",
+    "mediaHint": "소스의 시작점과 끝점을 기준으로 원본 영상과 음성을 원래 속도로 내보냅니다.",
+    "mediaAll": "모두 선택",
+    "mediaSelected": "{n}개 선택됨",
+    "mediaEmpty": "이 타임라인에 로컬 영상 또는 오디오 소스가 없습니다.",
+    "mediaPick": "소스 클립을 하나 이상 선택하세요.",
+    "mediaLimit": "한 번에 최대 2,400개의 클립을 내보낼 수 있습니다.",
     "dest": {
+      "media": "소스 클립",
       "alpha": "투명 에셋",
       "audio": "오디오",
       "gif": "GIF",
@@ -438,6 +445,7 @@
       "video": "비디오 파일"
     },
     "destDesc": {
+      "media": "잘라낸 영상과 오디오를 개별 파일로 내보냅니다",
       "alpha": "배경이 투명한 비디오(영상 전체 또는 요소 하나). 내 편집, 앱, 웹사이트에 레이어로 겹쳐 쓸 수 있습니다.",
       "audio": "믹스된 사운드트랙, 또는 직접 믹스할 수 있도록 음성, 음악, 효과음을 개별 파일로.",
       "gif": "반복 재생되는 움직이는 이미지. 짧고 작게 유지하세요. GIF는 용량이 금방 커집니다.",
@@ -449,6 +457,7 @@
       "video": "코덱, 프레임, 해상도, 품질을 모두 직접 설정하는 단일 비디오."
     },
     "destHint": {
+      "media": "MP4 영상 및 WAV 오디오",
       "alpha": "AE, Final Cut, 웹용 알파",
       "audio": "믹스 또는 개별 스템",
       "gif": "문서, 이메일, README용",
@@ -1324,10 +1333,7 @@
         "range-clip": "선택한 클립으로 시작점과 끝점 설정",
         "toggle-skimming": "마우스 미리보기"
       }
-    },
-    "timelineGroup": "타임라인",
-    "wheelSideways": "타임라인 가로 스크롤",
-    "wheelWithKey": "{key} + 마우스 휠"
+    }
   },
   "stageCrop": {
     "bar": "자르기",
@@ -1494,6 +1500,7 @@
     "menuEnableClip": "클립 활성화",
     "menuEnterCompound": "복합 클립 열기",
     "menuExportClip": "이 클립 내보내기",
+    "menuExportMedia": "소스 클립 내보내기…",
     "menuExportNoId": "이 클립은 film.html에 없으므로 내보낼 수 없습니다",
     "menuExportRange": "선택 범위 내보내기",
     "menuFillGaps": "간격 채우기",
@@ -1763,6 +1770,10 @@
     "oneClip": "클립 1개"
   },
   "timelines": {
+    "closeLeft": "왼쪽 타임라인 닫기",
+    "closeRight": "오른쪽 타임라인 닫기",
+    "closeOthers": "다른 타임라인 닫기",
+    "reopen": "타임라인 다시 열기",
     "agoHours": "{n}시간 전",
     "agoMinutes": "{n}분 전",
     "agoNow": "방금",
