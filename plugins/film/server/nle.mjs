@@ -1080,17 +1080,18 @@ export function xmemlDocument(timelines, opts = {}) {
 export function probeSource(path) {
   return new Promise((done) => {
     const proc = spawn('ffprobe', ['-v', 'error', '-show_entries',
-      'format=duration,format_name:format_tags=timecode:stream=codec_type,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,pix_fmt:stream_tags=alpha_mode,timecode',
+      'format=duration,format_name:format_tags=timecode:stream=codec_type,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,pix_fmt:stream_disposition=attached_pic:stream_tags=alpha_mode,timecode',
       '-of', 'json', path], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     let out = '';
     proc.stdout.on('data', (c) => { out += c; });
     proc.on('error', () => done({}));
     proc.on('close', () => {
       try {
-        /** @type {{ format?: { duration?: string, format_name?: string, tags?: Record<string, string> }, streams?: { codec_type?: string, width?: number, height?: number, avg_frame_rate?: string, r_frame_rate?: string, channels?: number, sample_rate?: string, pix_fmt?: string, tags?: Record<string, string> }[] }} */
+        /** @type {{ format?: { duration?: string, format_name?: string, tags?: Record<string, string> }, streams?: { codec_type?: string, width?: number, height?: number, avg_frame_rate?: string, r_frame_rate?: string, channels?: number, sample_rate?: string, pix_fmt?: string, disposition?: { attached_pic?: number }, tags?: Record<string, string> }[] }} */
         const json = JSON.parse(out);
         const streams = json.streams ?? [];
-        const v = streams.find((s) => s.codec_type === 'video');
+        /* a cover picture kept in a song is no picture (host.mjs mediaFacts) */
+        const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
         const a = streams.find((s) => s.codec_type === 'audio');
         const sounds = streams.filter((s) => s.codec_type === 'audio').length;
         const sec = Number(json.format?.duration ?? NaN);
