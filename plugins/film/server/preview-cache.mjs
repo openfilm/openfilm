@@ -11,13 +11,13 @@
  * stretch, the rate and the size. Any change makes another name, so a stale render is never played; renders asked for
  * under names no longer current are let go.
  */
-import { spawn } from 'node:child_process';
 import { startRenderWorker } from './render-process.mjs';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { extname, join } from 'node:path';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead } from '../lib/film-doc.mjs';
+import { kill, renameWithRetry } from '../lib/shared.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
@@ -213,23 +213,6 @@ async function drain(make) {
   } finally { running = false; }
 }
 
-/**
- * Rename a finished file into place, retrying brief Windows antivirus/indexer locks (`EPERM`, `EACCES`, `EBUSY`).
- * @param {string} part @param {string} out @param {AbortSignal} [signal]
- */
-async function renameWithRetry(part, out, signal) {
-  for (let i = 1; ; i++) {
-    signal?.throwIfAborted();
-    try {
-      renameSync(part, out);
-      return;
-    } catch (e) {
-      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) throw e;
-      await new Promise((r) => setTimeout(r, i * 100));
-    }
-  }
-}
-
 /** A number as render's range takes it: plain digits, no exponent. @param {number} n */
 const num = (n) => String(Number(n.toFixed(6)));
 
@@ -245,16 +228,7 @@ function renderApart(root, a, b, fps, height, out, signal, progress) {
     try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
     const cancel = () => {
       if (child.connected) child.send({ type: 'cancel' });
-      setTimeout(() => {
-        if (child.exitCode == null && child.signalCode == null) {
-          if (process.platform === 'win32' && child.pid) {
-            const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-            const fallback = () => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); };
-            killer.on('error', fallback);
-            killer.on('exit', (code) => { if (code !== 0) fallback(); });
-          } else child.kill('SIGKILL');
-        }
-      }, 5000).unref();
+      setTimeout(() => kill(child), 5000).unref();
     };
     signal.addEventListener('abort', cancel, { once: true });
     let settled = false;

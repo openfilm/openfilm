@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, renameWithRetry, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 

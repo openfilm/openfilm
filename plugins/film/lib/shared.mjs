@@ -12,12 +12,12 @@ import { outerProject, projectAround } from 'openfilm/kernel/project-folder';
 import { Bus, RATE, clipChain } from 'openfilm/kernel/sound-engine';
 import { renderSound } from 'openfilm/kernel/sound-render';
 import {
-  outDir, shown, fmt, hash, kill, ffmpeg, write, checkSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
+  outDir, shown, fmt, hash, kill, renameWithRetry, ffmpeg, write, checkSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
 } from 'openfilm/kernel/media-tools';
 
 /* the kernel's media tools (media-tools.mjs), as the film's code imports them from here */
 export {
-  outDir, shown, fmt, hash, kill, ffmpeg, write, checkSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
+  outDir, shown, fmt, hash, kill, renameWithRetry, ffmpeg, write, checkSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
 };
 
 /**

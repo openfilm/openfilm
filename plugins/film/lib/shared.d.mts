@@ -31,6 +31,8 @@ export declare function filmSound(s: OpenFilm, from: number, signal?: AbortSigna
 export declare class UsageError extends Error {}
 /** Stop a process at once, with its children on Windows. */
 export declare function kill(proc: import('node:child_process').ChildProcess): void;
+/** Rename a finished file into place, retrying brief Windows antivirus/indexer locks. */
+export declare function renameWithRetry(part: string, out: string, signal?: AbortSignal, opts?: { rename?: (from: string, to: string) => void; delayMs?: number }): Promise<void>;
 /** Run ffmpeg (`-nostdin`, errors only) with `args`; rejects with its error, or when it runs past `timeoutMs`. `onFrames`: the frames written so far, as it goes. */
 export declare function ffmpeg(args: string[], opts?: { input?: boolean; timeoutMs?: number; what?: string; cwd?: string; signal?: AbortSignal; onFrames?: (frames: number) => void }): { proc: import('node:child_process').ChildProcess; done: Promise<void> };
 /** A project's cache folder for `sub` (`.openfilm/cache/<sub>` in `root`), made if missing. */

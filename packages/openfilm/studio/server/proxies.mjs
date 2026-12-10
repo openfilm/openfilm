@@ -27,11 +27,12 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
 import { basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
+import { renameWithRetry } from '../../src/media-tools.mjs';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
 import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
 import { keyGap, probe } from './derived.mjs';
@@ -431,24 +432,6 @@ async function partsProxyOf(abs, out, size, fps, seconds, codec, parts, progress
 }
 
 /**
- * Rename a finished proxy into place, retrying brief Windows antivirus/indexer locks (`EPERM`, `EACCES`, `EBUSY`).
- * @param {string} part @param {string} out @param {AbortSignal} [signal]
- * @param {{ rename?: (from: string, to: string) => void, delayMs?: number }} [opts]
- */
-export async function renameWithRetry(part, out, signal, { rename = renameSync, delayMs = 100 } = {}) {
-  for (let i = 1; ; i++) {
-    signal?.throwIfAborted();
-    try {
-      rename(part, out);
-      return;
-    } catch (e) {
-      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) throw e;
-      await new Promise((r) => setTimeout(r, i * delayMs));
-    }
-  }
-}
-
-/**
  * Make one proxy of parts of a video: each part through ffmpeg (writeParts), the whole through a hidden name, renamed
  * once whole. As make does: `encoder` the chip's or null for x264, `decoding` the chip's input options, `low` at low
  * priority.
@@ -523,7 +506,7 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
     });
     proc.on('close', (code) => {
       if (!stopped && code === 0 && existsSync(part)) {
-        void renameWithRetry(part, out, signal).then(() => done(undefined), (e) => { drop(); fail(e); });
+        void renameWithRetry(part, out, signal).then(() => done(undefined), (/** @type {unknown} */ e) => { drop(); fail(e); });
         return;
       }
       drop();

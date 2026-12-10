@@ -21,7 +21,7 @@ import { clipFade, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './fil
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
 import { ffmpegRate } from './rate.mjs';
-import { ffmpeg, fileOf } from './shared.mjs';
+import { ffmpeg, fileOf, kill } from './shared.mjs';
 
 /**
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
@@ -450,14 +450,7 @@ export async function straight(plan, file, { size, rate, ground, format, picture
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal);
     const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
-    const stop = () => {
-      if (process.platform === 'win32' && run.proc.pid) {
-        const killer = spawn('taskkill', ['/pid', String(run.proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-        const fallback = () => { if (run.proc.exitCode == null && run.proc.signalCode == null) run.proc.kill('SIGKILL'); };
-        killer.on('error', fallback);
-        killer.on('exit', (code) => { if (code !== 0) fallback(); });
-      } else run.proc.kill('SIGKILL');
-    };
+    const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done.finally(release);

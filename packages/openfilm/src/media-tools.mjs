@@ -7,7 +7,7 @@
  */
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileOf } from './media-links.mjs';
 import { Bus, RATE, clipChain } from './sound-engine.mjs';
@@ -35,8 +35,30 @@ export const hash = (buf) => createHash('sha1').update(buf).digest('hex').slice(
  */
 export function kill(proc) {
   if (proc.exitCode !== null || proc.signalCode !== null) return;
-  if (process.platform === 'win32' && proc.pid) spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => proc.kill());
-  else proc.kill('SIGKILL');
+  if (process.platform === 'win32' && proc.pid) {
+    const killer = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    const fallback = () => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); };
+    killer.on('error', fallback);
+    killer.on('exit', (code) => { if (code !== 0) fallback(); });
+  } else proc.kill('SIGKILL');
+}
+
+/**
+ * Rename a finished file into place, retrying brief Windows antivirus/indexer locks (`EPERM`, `EACCES`, `EBUSY`).
+ * @param {string} part @param {string} out @param {AbortSignal} [signal]
+ * @param {{ rename?: (from: string, to: string) => void, delayMs?: number }} [opts]
+ */
+export async function renameWithRetry(part, out, signal, { rename = renameSync, delayMs = 100 } = {}) {
+  for (let i = 1; ; i++) {
+    signal?.throwIfAborted();
+    try {
+      rename(part, out);
+      return;
+    } catch (e) {
+      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) throw e;
+      await new Promise((r) => setTimeout(r, i * delayMs));
+    }
+  }
 }
 
 /** Run ffmpeg; `timeoutMs`: stop it and fail with `what` when it has not finished by then. `cwd`: the folder it runs
