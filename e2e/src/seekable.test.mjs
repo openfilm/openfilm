@@ -82,6 +82,8 @@ test('an alpha is seen in a pixel format, beside a VP9\'s picture, and as an HEV
   assert.equal(hasAlpha({ pix_fmt: 'yuva444p12le' }), true, 'ProRes 4444');
   assert.equal(hasAlpha({ pix_fmt: 'argb' }), true, 'QuickTime Animation');
   assert.equal(hasAlpha({ pix_fmt: 'yuv420p', tags: { alpha_mode: '1' } }), true, 'VP9 with its alpha');
+  assert.equal(hasAlpha({ pix_fmt: 'yuv420p', tags: { ALPHA_MODE: '1' } }), true, 'a remuxed WebM writes the tag in capitals (#603)');
+  assert.equal(hasAlpha({ pix_fmt: 'yuv420p', tags: { ALPHA_MODE: '0' } }), false, 'a tag that says no alpha');
   assert.equal(hasAlpha({ pix_fmt: 'yuv420p', view_ids_available: '0,0', tags: {} }), true, "Apple's HEVC with alpha");
   assert.equal(hasAlpha({ pix_fmt: 'yuv420p', view_ids_available: '', tags: {} }), false, 'HEVC without');
   assert.equal(hasAlpha({ pix_fmt: 'yuv420p' }), false, 'an older ffprobe, H.264');
@@ -101,6 +103,13 @@ test('a VP9 with an alpha and key frames far apart keeps its alpha: it gets no c
     const copies = await seekableCopies([join(dir, 'alpha.webm'), join(dir, 'opaque.webm')], dir, { plays: async () => true });
     assert.deepEqual([...copies.keys()], [join(dir, 'opaque.webm')]);
     assert.equal(madeCopy(join(dir, 'alpha.webm'), dir), null, 'a page asking for it is served it as it is');
+    /* remuxed, as most tools' exports are: the tag is now ALPHA_MODE, and ffprobe gives the key as the file has it (#603) */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', join(dir, 'alpha.webm'), '-c', 'copy', join(dir, 'remuxed.webm')]);
+    const tags = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream_tags=alpha_mode', '-of', 'json', join(dir, 'remuxed.webm')]).toString()).streams[0].tags;
+    assert.deepEqual(tags, { ALPHA_MODE: '1' }, 'the remux this test is about');
+    assert.equal(await slowSeeking(join(dir, 'remuxed.webm')), null);
+    assert.equal(await copyNeed(join(dir, 'remuxed.webm'), { plays: async () => true }), null);
+    assert.equal((await seekableCopies([join(dir, 'remuxed.webm')], dir, { plays: async () => true })).size, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

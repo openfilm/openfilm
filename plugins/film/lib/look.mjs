@@ -6,7 +6,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
 import { FILM_FILE, filmHtml, kindOf, readFilmFile } from './film-doc.mjs';
-import { hasAlpha } from 'openfilm/kernel/seekable';
+import { hasAlpha, streamTag } from 'openfilm/kernel/seekable';
 import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
 import { watch } from './watch.mjs';
@@ -622,7 +622,7 @@ async function lookMedia(target, at, range, opts, moments = []) {
   const fps = video ? rate(video.avg_frame_rate) ?? rate(video.r_frame_rate) : null;
   const name = basename(file, extname(file));
   const head = `${basename(file)}  ${video ? `${w}×${h}` : 'sound only'}${dur ? ` · ${fmt(dur)}` : ''}${fps && !still ? ` · ${Number(fps.toFixed(3))} fps` : ''}${audio ? ' · with sound' : ''}`;
-  const libvpx = video?.tags?.alpha_mode === '1' && LIBVPX[video.codec_name];
+  const libvpx = streamTag(video, 'alpha_mode') === '1' && LIBVPX[video.codec_name];
   const decode = libvpx && hasDecoder(libvpx) ? ['-c:v', libvpx] : [];
   const grab = (t, thumbnail = false) => {
     const out = join(dir, `.${name}-${fmt(t)}.png`);

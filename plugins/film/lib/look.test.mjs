@@ -111,6 +111,18 @@ test('a transparent WebM keeps its alpha in a media sheet', { timeout: 60_000, s
   for (const cell of cells) assert.deepEqual(cell, { width: 480, height: 480, depth: 8, alpha: true });
 });
 
+test('a transparent WebM that was remuxed, its tag now ALPHA_MODE, keeps its alpha in a media sheet (#603)', { timeout: 60_000, skip: !vp9 && 'this ffmpeg has no libvpx-vp9' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-webm-remux-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = encode(join(dir, 'first.webm'), 'color=c=red@0.5:s=64x64:r=12:d=1,format=yuva420p', '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0');
+  const file = join(dir, 'layer.webm');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', first, '-c', 'copy', file]).status, 0);
+  const cells = sheetCells(t);
+  assert.equal((await look([file], { count: 4 })).ok, true);
+  assert.equal(cells.length, 4);
+  for (const cell of cells) assert.deepEqual(cell, { width: 480, height: 480, depth: 8, alpha: true });
+});
+
 test("a film's sheet embeds its frames at cell size: a large stage's full frames would pass what a page can be given", { timeout: 90_000 }, async (t) => {
   const { writeFileSync } = await import('node:fs');
   const dir = mkdtempSync(join(tmpdir(), 'of-look-large-'));

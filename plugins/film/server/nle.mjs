@@ -1097,7 +1097,9 @@ export function probeSource(path) {
         const still = /image|png|mjpeg|jpeg|bmp|tiff/.test(json.format?.format_name ?? '');
         const fr = (/** @type {string | undefined} */ raw) => { const [n, d] = (raw ?? '').split('/').map(Number); return n && d ? n / d : undefined; };
         const fps = fr(v?.avg_frame_rate) ?? fr(v?.r_frame_rate);
-        const tagged = (/** @type {Record<string, string> | undefined} */ tags) => Object.entries(tags ?? {}).find(([key]) => key.toLowerCase() === 'timecode')?.[1];
+        /* a tag's key is as the file wrote it (TIMECODE, ALPHA_MODE in a remuxed WebM): read without its case */
+        const tag = (/** @type {Record<string, string> | undefined} */ tags, /** @type {string} */ name) => Object.entries(tags ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
+        const tagged = (/** @type {Record<string, string> | undefined} */ tags) => tag(tags, 'timecode');
         const timecode = sourceTimecode(tagged(v?.tags) ?? tagged(json.format?.tags)
           ?? tagged(streams.find((s) => s.codec_type === 'data' && tagged(s.tags))?.tags), fps);
         done({
@@ -1111,7 +1113,7 @@ export function probeSource(path) {
           ...(a?.channels ? { channels: a.channels } : {}),
           ...(a?.sample_rate ? { sampleRate: Number(a.sample_rate) } : {}),
           ...(sounds > 1 ? { sounds } : {}),
-          alpha: v?.tags?.alpha_mode === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? ''),
+          alpha: tag(v?.tags, 'alpha_mode') === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? ''),
         });
       } catch {
         done({});
