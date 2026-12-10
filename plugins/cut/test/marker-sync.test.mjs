@@ -25,7 +25,8 @@ test('markers written by another page show on the open timeline at once, and the
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
-    page.setDefaultTimeout(5000);
+    /* 10 s, as most Cut tests: on GitHub's macOS runner Studio's page once took past 5 s to open (marker-sync, 2026-12-10) */
+    page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
