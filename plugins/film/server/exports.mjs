@@ -2609,8 +2609,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         await writeFile(join(staging, 'draft_meta_info.json'), JSON.stringify(made[0].meta), 'utf8');
         if (several) {
           for (const [i, { id }] of drafts.entries()) {
+            const timelineInfo = JSON.stringify(made[i].info);
             await mkdir(join(staging, 'Timelines', id), { recursive: true });
-            await writeFile(join(staging, 'Timelines', id, 'draft_info.json'), JSON.stringify(made[i].info), 'utf8');
+            await writeFile(join(staging, 'Timelines', id, 'draft_info.json'), timelineInfo, 'utf8');
+            await writeFile(join(staging, 'Timelines', id, 'draft_content.json'), timelineInfo, 'utf8');
           }
           const listed = jianyingTimelines(drafts.map(({ t, id }) => ({ id, name: t.name })));
           await writeFile(join(staging, 'Timelines', 'project.json'), JSON.stringify(listed.project), 'utf8');

@@ -450,7 +450,14 @@ export async function straight(plan, file, { size, rate, ground, format, picture
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal);
     const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
-    const stop = () => run.proc.kill('SIGKILL');
+    const stop = () => {
+      if (process.platform === 'win32' && run.proc.pid) {
+        const killer = spawn('taskkill', ['/pid', String(run.proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        const fallback = () => { if (run.proc.exitCode == null && run.proc.signalCode == null) run.proc.kill('SIGKILL'); };
+        killer.on('error', fallback);
+        killer.on('exit', (code) => { if (code !== 0) fallback(); });
+      } else run.proc.kill('SIGKILL');
+    };
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done.finally(release);

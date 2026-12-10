@@ -438,6 +438,20 @@ async function partsProxyOf(abs, out, size, fps, seconds, codec, parts, progress
  * @param {[number, number][]} parts @param {(ratio: number) => void} progress @param {string | null} encoder @param {string[]} decoding
  * @param {AbortSignal} signal @param {boolean} low
  */
+/** Rename a finished proxy into place, retrying brief Windows AV/indexer locks (EPERM/EACCES/EBUSY). @param {string} part @param {string} out @param {AbortSignal} [signal] */
+async function renameWithRetry(part, out, signal) {
+  for (let i = 1; ; i++) {
+    signal?.throwIfAborted();
+    try {
+      renameSync(part, out);
+      return;
+    } catch (e) {
+      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) throw e;
+      await new Promise((r) => setTimeout(r, i * 100));
+    }
+  }
+}
+
 async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder, decoding, signal, low) {
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.mp4`;
@@ -462,7 +476,7 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
   }), signal);
   try {
     await writeParts(abs, part, { parts, seconds, coding, decoding: inputDecoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
-    renameSync(part, out);
+    await renameWithRetry(part, out, signal);
   } catch (e) {
     try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the next run writes over it */ }
     throw e;
@@ -512,7 +526,8 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
     });
     proc.on('close', (code) => {
       if (!stopped && code === 0 && existsSync(part)) {
-        try { renameSync(part, out); done(undefined); return; } catch (e) { drop(); fail(e); return; }
+        void renameWithRetry(part, out, signal).then(() => done(undefined), (e) => { drop(); fail(e); });
+        return;
       }
       drop();
       fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`));

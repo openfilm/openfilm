@@ -11,6 +11,7 @@
  * stretch, the rate and the size. Any change makes another name, so a stale render is never played; renders asked for
  * under names no longer current are let go.
  */
+import { spawn } from 'node:child_process';
 import { startRenderWorker } from './render-process.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -199,17 +200,31 @@ async function drain(make) {
       try {
         await make(job.root, job.a, job.b, job.fps, job.height, part, job.abort.signal, (ratio) => { job.ratio = ratio; });
         if (job.abort.signal.aborted) throw new Error('cancelled');
-        renameSync(part, out);
+        await renameWithRetry(part, out, job.abort.signal);
         prunePreviews(job.root, out);
-        jobs.delete(out);
+        if (jobs.get(out) === job) jobs.delete(out);
       } catch (error) {
         if (!job.abort.signal.aborted) job.reason = error instanceof Error ? error.message : String(error);
-        rmSync(part, { force: true });
+        try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* left */ }
         /* let go (the film changed): forgotten; failed: said, and not tried again under this name */
         if (jobs.get(out) === job) job.state = job.abort.signal.aborted ? 'waiting' : 'failed';
       }
     }
   } finally { running = false; }
+}
+
+/** Rename a finished temp file into place, retrying brief Windows AV/indexer locks (EPERM/EACCES/EBUSY). @param {string} part @param {string} out @param {AbortSignal} [signal] */
+async function renameWithRetry(part, out, signal) {
+  for (let i = 1; ; i++) {
+    signal?.throwIfAborted();
+    try {
+      renameSync(part, out);
+      return;
+    } catch (e) {
+      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) throw e;
+      await new Promise((r) => setTimeout(r, i * 100));
+    }
+  }
 }
 
 /** A number as render's range takes it: plain digits, no exponent. @param {number} n */
@@ -227,7 +242,16 @@ function renderApart(root, a, b, fps, height, out, signal, progress) {
     try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
     const cancel = () => {
       if (child.connected) child.send({ type: 'cancel' });
-      setTimeout(() => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); }, 5000).unref();
+      setTimeout(() => {
+        if (child.exitCode == null && child.signalCode == null) {
+          if (process.platform === 'win32' && child.pid) {
+            const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+            const fallback = () => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); };
+            killer.on('error', fallback);
+            killer.on('exit', (code) => { if (code !== 0) fallback(); });
+          } else child.kill('SIGKILL');
+        }
+      }, 5000).unref();
     };
     signal.addEventListener('abort', cancel, { once: true });
     let settled = false;
