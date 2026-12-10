@@ -30,9 +30,9 @@ import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
-  CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
+  askedNode, CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
   mergeCanvasDocs, nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
-  type CanvasDoc, type CanvasHistory, type MediaOf,
+  type CanvasDoc, type CanvasHistory, type MakeInput, type MediaOf,
 } from '../lib/canvas';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
 import { builtInTemplates, type CanvasTemplate } from '../lib/canvas-templates';
@@ -795,6 +795,17 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
     }
     return { stale, unused };
   }, [nodes, edges, mediaOf, providers]);
+  /** a making node as its service is asked now (askedNode) */
+  const askedNow = (node: MakingNode, inputs: MakeInput[]): MakingNode => {
+    const choice = choiceOf(providers, node.make, node.via, node.model);
+    return askedNode(node, inputs, {
+      nameOf: (from) => { const n = now.current.nodes.find((x) => x.id === from); return n ? nameOfNode(n) : ''; },
+      sizeOf: (path) => byPath.get(path),
+      spec: choice?.spec,
+      /* in its service's first voice in the person's language */
+      voice: node.make === 'tts' ? defaultVoice(voicesOf(libraryVoices, serviceOf(choice)), language)?.id : undefined,
+    });
+  };
   const makeNow = (id: string): Promise<boolean> => {
     const doc = docNow();
     const node = doc.nodes.find((n) => n.id === id);
@@ -840,15 +851,6 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
         } catch (e) { runErrors.set(`${projectId}/${id}`, e instanceof Error ? e.message : String(e)); runsChanged(); return false; }
       })();
     }
-    /* a subject named with @ in its words: said as the reference picture it is (its picture wired in, named for it) */
-    /* what is named with @ (a subject, a picture or clip wired in, by its name): said as the reference it is, by its
-       place among the pictures or clips wired in; the longest names first, so "Picture 1_Expand" is not read as "Picture 1" */
-    if (node.prompt?.includes('@')) {
-      const named = (['image', 'video'] as const).flatMap((media) => inputs.filter((i) => 'media' in i && i.media === media)
-        .map((input, k) => ({ name: (() => { const n = now.current.nodes.find((x) => x.id === input.from); return n ? nameOfNode(n) : ''; })(), as: media === 'image' ? `reference picture ${k + 1}` : `reference clip ${k + 1}` })))
-        .filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
-      for (const { name, as } of named) node.prompt = node.prompt!.split(`@${name}`).join(`${name} (${as})`);
-    }
     /* a clip made from frames or references: they are there first */
     if (node.make === 'video') {
       const pictures = inputs.filter((i) => 'media' in i && i.media === 'image').length;
@@ -860,21 +862,10 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
       if (way === 'refs' && pictures < 1) return fail('plugin.canvas.canvas.makeNeeds.refs');
       if (way === 'omni' && !(pictures > 0 && spec?.refs !== 0)
         && !(clip && spec?.clip) && !(sound && spec?.voice && !spec.voiceNeedsVisual)) return fail('plugin.canvas.canvas.makeNeeds.omni');
-      /* from a first frame: its shape, unless one was picked */
-      const first = inputs.find((i) => 'media' in i && i.media === 'image');
-      const frame = first && 'path' in first ? byPath.get(first.path) : undefined;
-      if ((way === 'first' || way === 'firstLast') && !node.opts?.ratio && frame) {
-        const shape = frameRatio(frame.w, frame.h, spec);
-        if (shape) node.opts = { ...node.opts, ratio: shape };
-      }
     }
-    /* a voice-over in the voice picked, else in its service's first voice in the person's language */
-    if (node.make === 'tts' && !node.opts?.voice) {
-      const voice = defaultVoice(voicesOf(libraryVoices, serviceOf(choice)), language);
-      if (!voice) return fail('plugin.canvas.canvas.make.noVoice');
-      node.opts = { ...node.opts, voice: voice.id };
-    }
-    const request = makeRequest(node as MakingNode, inputs, makeName(node as MakingNode), spec);
+    const asked = askedNow(node as MakingNode, inputs);
+    if (asked.make === 'tts' && !asked.opts?.voice) return fail('plugin.canvas.canvas.make.noVoice');
+    const request = makeRequest(asked, inputs, makeName(asked), spec);
     if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('plugin.canvas.canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
     /* the node's own model, the way it can run now (a model it names that cannot run says why: not swapped for another);
        else what its kind is made with now */
@@ -897,7 +888,7 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
     return (async () => {
       let made = false;
       for (let i = 0; i < count; i++) {
-        const again = i ? makeRequest(node as MakingNode, inputs, makeName(node as MakingNode), spec) : request;
+        const again = i ? makeRequest(asked, inputs, makeName(asked), spec) : request;
         if (node.make === 'video') again.args.force = 'true';
         const ok = await timed(again);
         made ||= ok;
@@ -921,7 +912,8 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
     const feeds = new Map(members.map((id) => [id, start.edges.filter((e) => e.to === id && inGroup.has(e.from)).map((e) => e.from)]));
     const need = new Set(members.filter((id) => {
       const n = start.nodes.find((m) => m.id === id)!;
-      return !n.path || isStale(n, inputsOf(start, id, mediaOf));
+      const inputs = inputsOf(start, id, mediaOf);
+      return !n.path || isStale(n, inputs, askedNow(n as MakingNode, inputs));
     }));
     for (let grew = true; grew;) {
       grew = false;
