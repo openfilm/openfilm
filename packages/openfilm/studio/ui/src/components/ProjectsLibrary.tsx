@@ -38,7 +38,7 @@ import { ProjectsSidebar } from './ProjectsSidebar';
 import { SidePageBar, SidePageFrame, SidePageHead } from './SidePage';
 import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
-import { openOn } from '@/lib/workbench-start';
+import { startOn } from '@/lib/workbench-start';
 import { sideHistory } from '@/lib/side-history';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 
@@ -418,7 +418,7 @@ export function ProjectsPopover({
     setBusy('creating');
     try {
       const project = await newProjectIn(folderId, { create: () => api.newProject(t('project.untitled')), move: folderApi.move });
-      if (workbench) openOn(project.id, workbench);
+      if (workbench) startOn(project.id, workbench);
       go(project.id, 'creating');
     } catch {
       setBusy(null);

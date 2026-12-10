@@ -22,7 +22,7 @@ import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'op
 import { libraryItemOfClip } from '../lib/library-clip';
 import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, shuttleRate, textWords, useSavedLooks, varsOf, WORDS_AT, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
 import {
-  ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap,
+  ApiError, appHost as studioHost, attachedBlocks, blockKey, blockScope, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
   libraryUrl, makeMedia, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
   revealInLibrary, savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer,
@@ -217,8 +217,15 @@ function clipIdAt(film: Film | null, loc: string): string | null {
 const AUDIO_METERS_KEY = 'openfilm.viewer.audioMeters';
 const AUDIO_METERS_POSITION_KEY = 'openfilm.viewer.audioMetersPosition';
 
-export function ProjectView({ projectId, onProject }: {
+/* where each conversation left the playhead, by timeline: its own Cut, let go once more conversations were shown
+   (shell/workbenches KEEP_CONVERSATIONS), is made again as it is shown again */
+const playheads = new Map<string, number>();
+const PLAYHEADS_MAX = 200;
+
+export function ProjectView({ projectId, conversation = null, onProject }: {
   projectId: string;
+  /** the conversation of the app's chat this Cut is for (each has its own: the playhead it left is where it opens) */
+  conversation?: string | null;
   /** go to another project */
   onProject: (id: string) => void;
 }) {
@@ -348,14 +355,13 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => { if (film.error) showError(film.error); }, [film.error, showError]);
   /* the project's timelines: `+` on the timeline's toolbar, and their tabs once there are two (TimelineTabs). A
      compound clip's or a cover's film has its way back instead */
-  /* another timeline put in at the playhead (its tab's Insert), as the media pane's Insert puts a file (addMedia, below) */
-  const placeTimelineRef = React.useRef<(item: WorkspaceResource) => void>(() => {});
-  const placeTimeline = React.useCallback((item: WorkspaceResource) => placeTimelineRef.current(item), []);
-  const timelinesHere = useTimelines(projectId, showError, placeTimeline);
+  const timelinesHere = useTimelines(projectId, showError);
   /* kept in the window behind the timeline shown (a project's timelines: openfilm/studio keepPages), this editor tells
      and takes nothing of the page's (its workbench, the app's commands, its selection for the chat, its wiring) until
      it is in front again; its keys step aside under [inert] */
   const inFront = usePageInFront(projectId);
+  /* where its panes are drawn: this page's places, this conversation's own (InBlock) */
+  const blockPlaces = React.useMemo(() => ({ project: projectId, scope: blockScope(projectId, conversation) }), [projectId, conversation]);
   const inFrontRef = React.useRef(inFront);
   inFrontRef.current = inFront;
   const timelines = loaded?.outer && loaded.outer.kind !== 'timeline' ? { ...timelinesHere, plus: null, tabs: null } : timelinesHere;
@@ -636,6 +642,18 @@ export function ProjectView({ projectId, onProject }: {
 
   /* a seek asked for past the film's end as it was (the end of a clip just put on): made once the film is that long */
   const seekWhenLonger = React.useRef<number | null>(null);
+  /* the conversation's playhead on this timeline, kept as it goes and taken back as it is shown again */
+  const playheadKey = conversation ? `${projectId}\n${conversation}` : null;
+  React.useState(() => {
+    const was = playheadKey ? playheads.get(playheadKey) : undefined;
+    if (was) seekWhenLonger.current = was;
+  });
+  React.useEffect(() => () => {
+    if (!playheadKey) return;
+    playheads.delete(playheadKey);
+    playheads.set(playheadKey, timeRef.current);
+    if (playheads.size > PLAYHEADS_MAX) playheads.delete(playheads.keys().next().value!);
+  }, [playheadKey]);
   /* A page that opened for the first time says its length, as the film's spans: many at once while the playhead is
      dragged over pages not opened yet. The timeline is laid out again (every clip: layoutTracks) once for those that
      come within a moment, not for each; what the film says of itself in full (onInfo) wins over those still waiting. */
@@ -775,6 +793,8 @@ export function ProjectView({ projectId, onProject }: {
   /* the rate frames are counted in is the page's one: the timeline in front's (one kept behind, of another rate, or
      one let go, never sets it under the one shown) */
   React.useEffect(() => { if (inFront) setTimecodeFps(projectFps); }, [projectFps, inFront]);
+  /* gone behind (another conversation's Cut in front, or another page): it stops playing, as nothing of it is seen */
+  React.useEffect(() => { if (!inFront && (player.current.playing || playPending.current)) pause(); }, [inFront, pause]);
   React.useEffect(() => () => { if (inFrontRef.current) setTimecodeFps(30); }, []);
   const frameRate = React.useMemo(() => ({ fps: projectFps, fromFootage: settings?.fps == null, onChange: (fps: number) => patchSettings({ fps }) }), [projectFps, settings, patchSettings]);
 
@@ -2120,7 +2140,6 @@ export function ProjectView({ projectId, onProject }: {
     const failed = await edit([...keyframesOps(taken.keyframes), ...plan.ops.map((op) => (op.op === 'insert' ? { ...op, clip: clip as never } : op))], 'plugin.cut.history.stepDrop');
     if (failed) toast.show(failed);
   }, [projectId, editModel, edit, addMedia, insertWhole, t, toast]);
-  placeTimelineRef.current = (item) => { void addMedia(item, { atPlayhead: true, follow: true }); };
   const placeFromSource = React.useCallback((mode: EditMode, range: SourceRange | null) => {
     if (pickedMedia && pickedFrom) {
       /* another project's: copied into this one's assets first */
@@ -5382,7 +5401,7 @@ export function ProjectView({ projectId, onProject }: {
 
   const viewerReady = Boolean(info);
   return (
-    <BlockProject.Provider value={projectId}>
+    <BlockProject.Provider value={blockPlaces}>
           {/* the panes, each drawn into its block's place, which the shell lays out among the page's panels
               (shell/arrangement) with the seams between them */}
           <>
@@ -5717,7 +5736,7 @@ export function ProjectView({ projectId, onProject }: {
                       clipLookOf={clipLookOf}
                       visionPreview={visionPreview}
                       visionStatus={async (id, retry) => {
-                        if (retry) await preview.current?.stage?.('visionRetry', { id });
+                        if (retry) await preview.current?.visionRetry?.(id);
                         return preview.current?.stage?.('vision', { id });
                       }}
                       onPreviewLook={previewLook}
@@ -5946,19 +5965,24 @@ export function ProjectView({ projectId, onProject }: {
  * here: the shell lays out a slot for it and puts the place in it, and the pane is drawn there from then on (so what
  * it measures as it first draws is where it is shown). One `kept` stays drawn once it was, while another workbench's
  * arrangement has no place for it (Screening's): its place waits out of sight at the size it had (studio/blocks), so
- * the viewer's film is not loaded again on the way back.
+ * the viewer's film is not loaded again on the way back. So does every pane of a conversation's Cut kept behind
+ * another conversation's (shell/workbenches AmongPanes): its places are its own, out of the slots while it is behind.
  */
-/* the project whose page this editor is: its blocks' places are that page's (studio/blocks), several projects' pages
-   kept in the window at once (a project's timelines) */
-const BlockProject = React.createContext('');
+/* the project whose page this editor is, and the places of its blocks: that page's (studio/blocks), several projects'
+   pages kept in the window at once (a project's timelines), and of this Cut's conversation (blockScope), several
+   conversations' Cuts kept in the page at once, only the one in front in the slots (River, 2026-12-08: two Cuts, one
+   above the other, the one kept behind drawing its panes into the places of the one shown) */
+const BlockProject = React.createContext({ project: '', scope: '' });
 function InBlock({ id, kept = false, children }: { id: string; kept?: boolean; children: React.ReactNode }) {
-  const project = React.useContext(BlockProject);
-  React.useLayoutEffect(() => blocks.draw('cut', id, project), [id, project]);
-  const key = blockKey('cut', id, project);
+  const { project, scope } = React.useContext(BlockProject);
+  React.useLayoutEffect(() => blocks.draw('cut', id, scope), [id, scope]);
+  const key = blockKey('cut', id, scope);
   const there = React.useSyncExternalStore(attachedBlocks.subscribe, () => attachedBlocks.get().has(key));
+  /* behind another conversation's Cut (or on a page behind): its place waits out of sight, as it was */
+  const inFront = usePageInFront(project);
   const [drawn, setDrawn] = React.useState(false);
-  if (kept && there && !drawn) setDrawn(true);
-  return there || (kept && drawn) ? ReactDOM.createPortal(children, blocks.slot('cut', id, project)) : null;
+  if (there && !drawn) setDrawn(true);
+  return there || (drawn && (kept || !inFront)) ? ReactDOM.createPortal(children, blocks.slot('cut', id, scope)) : null;
 }
 
 interface GeometryStore {

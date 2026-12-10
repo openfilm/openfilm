@@ -26,7 +26,8 @@
 .make { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-top: 36px; padding: 16px 18px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
 .makeMark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 11px; background: var(--bg-field); color: var(--text-muted); }
 .make b { color: var(--text); font-size: 14px; font-weight: 650; }
-.make span { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12.5px; }
+/* the line under the title (not the mark, a span too: it took the mark out of its grid, River 2026-12-08) */
+.make b + span { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12.5px; }
 .makeActions { display: flex; flex-wrap: wrap; gap: 8px; }
 @container community (max-width: 700px) { .make { grid-template-columns: 44px minmax(0, 1fr); } .makeActions { grid-column: 2; } }
 

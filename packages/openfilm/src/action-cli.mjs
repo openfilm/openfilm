@@ -8,6 +8,10 @@
 import { createInterface } from 'node:readline/promises';
 import { actionHelp, actionNamed, actionTable, InputError, inputFromWords, runAction, tellWritten } from './actions.mjs';
 import { projectAround } from './project-folder.mjs';
+import { whereNow } from './system-prompt.mjs';
+
+/** The actions an agent here has: in the app, none of those only a terminal's (an action's `where`). */
+const here = (/** @type {import('./actions.mjs').Action[]} */ table) => (whereNow() === 'app' ? table.filter((a) => a.where !== 'terminal') : table);
 
 /**
  * Run the action `words` name. Null: they name none (no plugin on has it).
@@ -17,8 +21,15 @@ import { projectAround } from './project-folder.mjs';
  */
 export async function runActionCommand(words, run, { cwd = process.cwd(), home, out = (line) => console.log(line), say = (line) => console.error(line) } = {}) {
   const project = projectAround(cwd);
-  const table = await actionTable({ home, project });
+  const all = await actionTable({ home, project });
+  const table = here(all);
   const named = actionNamed(table, words);
+  /* one only a terminal has, asked for in the app (else the plugin's default would take its name as a word) */
+  const terminals = table === all ? null : actionNamed(all, words);
+  if (terminals && 'action' in terminals && terminals.action.where === 'terminal') {
+    say(`${run} ${terminals.action.plugin} ${terminals.action.name}: not in the app. The person does it in Studio themselves: tell them so, and make nothing in its place.`);
+    return 1;
+  }
   if (!named) {
     /* one of OpenFilm's own plugins' that is off (or a library's no plugin on needs): said, and how to have it */
     const { PLUGINS } = await import('./plugins.mjs');
@@ -80,7 +91,7 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
  * @param {string} run @param {{ cwd?: string, home?: string }} [o] @returns {Promise<string[]>}
  */
 export async function actionUsage(run, { cwd = process.cwd(), home } = {}) {
-  const table = await actionTable({ home, project: projectAround(cwd) });
+  const table = here(await actionTable({ home, project: projectAround(cwd) }));
   const plugins = [...new Set(table.map((a) => a.plugin))];
   /* as the kernel's own lines are laid out: the command and its words in 36 columns, then what it does */
   return [
@@ -94,7 +105,7 @@ export async function actionUsage(run, { cwd = process.cwd(), home } = {}) {
  * @param {string} run @param {{ cwd?: string, home?: string }} [o] @returns {Promise<string[]>}
  */
 export async function actionsList(run, { cwd = process.cwd(), home } = {}) {
-  const table = await actionTable({ home, project: projectAround(cwd) });
+  const table = here(await actionTable({ home, project: projectAround(cwd) }));
   if (!table.length) return ['No plugin on does anything for others now: the person turns plugins on under Mine in Community.'];
   return table.map((a) => `  ${`${run} ${a.plugin} ${a.name}`.padEnd(28)} ${a.title.en ?? a.name}  [${a.effects}]`);
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerPartTabs, askChat, connectPartTabs, partTabs, partsSwapped, setPartAim, setPartTabs, setRunningTurns, type PartTab, type PartTabsAsk, type PartTurn, type PartWrite } from './part-tabs.ts';
+import { answerPartTabs, askChat, connectPartTabs, holdPart, ownerOfPart, partTabs, partsSwapped, setPartAim, setPartTabs, setRunningTurns, type PartTab, type PartTabsAsk, type PartTurn, type PartWrite } from './part-tabs.ts';
 
 /* what the record watches and says with, as Studio's page would give them: here written down */
 const changes = new Map<string, (writes: readonly PartWrite[]) => void>();
@@ -79,132 +79,106 @@ test('a conversation with none on record holds what its last turn changed, from 
   setPartTabs({ owner: 'ph', shown: 'ph-v', tabs, words }, page);
   const aims = () => partTabs.get()!.tabs.map((x) => x.aim);
   /* an old conversation, its turns run before the record was kept: the timeline they changed, not the one in front */
-  setPartAim({ owner: 'ph', named: [], by: { conversation: 'old', agent: 'Codex' }, last: ['ph'] });
+  setPartAim({ owner: 'ph', by: { conversation: 'old', agent: 'Codex' }, last: ['ph'] });
   assert.deepEqual(aims(), ['held', undefined]);
   /* a conversation on record keeps its record, whatever its history says */
   setRunningTurns('ph', [{ ...turn('th1', 'kept'), parts: ['ph-v'] }]);
   setRunningTurns('ph', []);
-  setPartAim({ owner: 'ph', named: [], by: { conversation: 'kept', agent: 'Codex' }, last: ['ph'] });
+  setPartAim({ owner: 'ph', by: { conversation: 'kept', agent: 'Codex' }, last: ['ph'] });
   assert.deepEqual(aims(), [undefined, 'held']);
-  /* one with no history holds none: the one in front */
-  setPartAim({ owner: 'ph', named: [], by: { conversation: 'new', agent: 'Codex' } });
-  assert.deepEqual(aims(), [undefined, 'loose']);
+  /* one with no history holds none: the project's own, not the one in front */
+  setPartAim({ owner: 'ph', by: { conversation: 'new', agent: 'Codex' } });
+  assert.deepEqual(aims(), ['held', undefined]);
   setPartAim(null);
   setPartTabs(null, page);
 });
 
-test("the chat's conversation holds its parts whatever is looked at: in front until it holds one, those a message names while it is written", () => {
+test("the chat's conversation holds its parts whatever is looked at: the project's own until it is set to another, whatever a message references", () => {
   const page = {};
   const tabs = [tab('p6', 'Timeline 01', 'cut.html'), tab('p6-v', 'Vertical', 'versions/Vertical/cut.html'), tab('p6-s', 'Short', 'versions/Short/cut.html')];
   setPartTabs({ owner: 'p6', shown: 'p6', tabs, words }, page);
   const aims = () => partTabs.get()!.tabs.map((x) => x.aim);
   const by = { conversation: 'c6', agent: 'Claude Code' };
   assert.deepEqual(aims(), [undefined, undefined, undefined]);
-  /* a new conversation holds none: the one in front, as the person moves */
-  setPartAim({ owner: 'p6', named: [], by });
-  assert.deepEqual(aims(), ['loose', undefined, undefined]);
+  /* a new conversation holds none: the project's own, wherever the person looks (River, 2026-12-08: a tab clicked
+     switches the preview, not the agent's mark) */
+  setPartAim({ owner: 'p6', by });
+  assert.deepEqual(aims(), ['held', undefined, undefined]);
   assert.deepEqual(partTabs.get()!.aimBy, by);
   setPartTabs({ owner: 'p6', shown: 'p6-v', tabs, words }, page);
-  assert.deepEqual(aims(), [undefined, 'loose', undefined]);
-  /* its first message, for the one in front: held from then on, wherever the person looks */
+  assert.deepEqual(aims(), ['held', undefined, undefined], 'looking at another is not asking');
+  /* set to another (a tab's menu): that one from then on, wherever the person looks */
+  holdPart('p6', 'c6', 'p6-v');
+  assert.deepEqual(aims(), [undefined, 'held', undefined]);
   setRunningTurns('p6', [{ ...turn('t61', 'c6'), parts: ['p6-v'] }]);
+  /* not while its turn runs */
+  holdPart('p6', 'c6', 'p6-s');
+  assert.deepEqual(aims(), [undefined, 'held', undefined], 'set while it runs');
   setRunningTurns('p6', []);
   setPartTabs({ owner: 'p6', shown: 'p6-s', tabs, words }, page);
   assert.deepEqual(aims(), [undefined, 'held', undefined], 'looking at another is not asking');
-  /* a message being written names another: that one, for this message */
-  setPartAim({ owner: 'p6', named: ['p6-s'], by });
-  assert.deepEqual(aims(), [undefined, undefined, 'named']);
-  setPartAim({ owner: 'p6', named: [], by });
-  assert.deepEqual(aims(), [undefined, 'held', undefined]);
   /* another conversation holds its own */
-  setPartAim({ owner: 'p6', named: [], by: { conversation: 'c7', agent: 'Codex' } });
-  assert.deepEqual(aims(), [undefined, undefined, 'loose']);
-  setPartAim({ owner: 'other', named: [], by });
+  setPartAim({ owner: 'p6', by: { conversation: 'c7', agent: 'Codex' } });
+  assert.deepEqual(aims(), ['held', undefined, undefined]);
+  /* a part is known to be its project's */
+  assert.equal(ownerOfPart('p6-s'), 'p6');
+  assert.equal(ownerOfPart('p6'), null);
+  setPartAim({ owner: 'other', by });
   assert.deepEqual(aims(), [undefined, undefined, undefined], 'another project\'s chat');
   setPartAim(null);
   assert.deepEqual(aims(), [undefined, undefined, undefined]);
   setPartTabs(null, page);
 });
 
-test('a conversation holds what its turn writes, as it writes it; one it made taken back leaves it where it was', () => {
+test("only Edit this one moves where a conversation works: not what its turn writes or makes, nor a part the person makes", async () => {
   const page = {};
   const one = [tab('p9', 'Timeline 01', 'cut.html'), tab('p9-v', 'Vertical', 'versions/Vertical/cut.html')];
   setPartTabs({ owner: 'p9', shown: 'p9', tabs: one, words }, page);
   const by = { conversation: 'c9', agent: 'Claude Code' };
-  setPartAim({ owner: 'p9', named: [], by });
+  setPartAim({ owner: 'p9', by });
   const aims = () => partTabs.get()!.tabs.map((x) => x.aim);
-  setRunningTurns('p9', [turn('t91', 'c9')]);
-  assert.deepEqual(aims(), ['held', undefined], 'the one in front as the message was sent');
-  /* it makes a third and writes it: held as it is written, the person elsewhere */
+  setRunningTurns('p9', [{ ...turn('t91', 'c9'), parts: ['p9'] }]);
+  /* it makes a third and writes it, and writes the second: still the first */
   const two = [...one, tab('p9-s', 'Short', 'versions/Short/cut.html')];
-  setPartTabs({ owner: 'p9', shown: 'p9-v', tabs: two, words }, page);
   wrote('p9', ['versions/Short/cut.html', 't91']);
-  assert.deepEqual(aims(), [undefined, undefined, 'held']);
+  setPartTabs({ owner: 'p9', shown: 'p9', tabs: two, words }, page);
+  wrote('p9', ['versions/Vertical/cut.html', 't91']);
+  assert.deepEqual(aims(), ['held', undefined, undefined]);
   setRunningTurns('p9', []);
-  assert.deepEqual(aims(), [undefined, undefined, 'held']);
-  /* a write told late, after the turn ended: held too */
-  wrote('p9', ['cut.html', 't91']);
-  assert.deepEqual(aims(), ['held', undefined, 'held']);
-  /* taken back: the one it made gone, the other still held */
-  setPartTabs({ owner: 'p9', shown: 'p9-v', tabs: one, words }, page);
-  assert.deepEqual(aims(), ['held', undefined]);
-  /* its next message, for what it holds (the chat says so), the person on Vertical; it writes a media file, no part:
-     still the same */
-  setRunningTurns('p9', [{ ...turn('t92', 'c9'), parts: ['p9'] }]);
-  wrote('p9', ['assets/a.mp4', 't92']);
-  setRunningTurns('p9', []);
-  assert.deepEqual(aims(), ['held', undefined]);
-  setPartTabs(null, page);
-});
-
-test('a part a turn made is held once it is listed, though written before (a real turn did so); also listed after the turn', () => {
-  const page = {};
-  const one = [tab('pa', 'Timeline 01', 'cut.html'), tab('pa-c', 'Copy', 'versions/Copy/cut.html')];
-  setPartTabs({ owner: 'pa', shown: 'pa', tabs: one, words }, page);
-  setPartAim({ owner: 'pa', named: [], by: { conversation: 'ca', agent: 'Codex' } });
-  const aims = () => partTabs.get()!.tabs.map((x) => x.aim);
-  setRunningTurns('pa', [{ ...turn('ta1', 'ca'), parts: ['pa'] }]);
-  /* its new part written before Studio lists it: held as soon as it is */
-  wrote('pa', ['versions/竖版/cut.html', 'ta1']);
-  assert.deepEqual(aims(), ['held', undefined], 'not listed yet: still the one before');
-  setPartTabs({ owner: 'pa', shown: 'pa', tabs: [...one, tab('pa-v', '竖版', 'versions/竖版/cut.html')], words }, page);
-  assert.deepEqual(aims(), [undefined, undefined, 'held']);
-  setRunningTurns('pa', []);
-  assert.deepEqual(aims(), [undefined, undefined, 'held']);
-  /* the next makes one listed only after it ended: held then; the one held before is let go */
-  setRunningTurns('pa', [{ ...turn('ta2', 'ca'), parts: ['pa-v'] }]);
-  wrote('pa', ['versions/横版/cut.html', 'ta2']);
-  setRunningTurns('pa', []);
-  assert.deepEqual(aims(), [undefined, undefined, 'held']);
-  setPartTabs({ owner: 'pa', shown: 'pa', tabs: [...one, tab('pa-v', '竖版', 'versions/竖版/cut.html'), tab('pa-h', '横版', 'versions/横版/cut.html')], words }, page);
-  assert.deepEqual(aims(), [undefined, undefined, undefined, 'held']);
-  /* a part listed later that its last turn did not write: nothing moves */
-  setPartTabs({ owner: 'pa', shown: 'pa', tabs: [...one, tab('pa-v', '竖版', 'versions/竖版/cut.html'), tab('pa-h', '横版', 'versions/横版/cut.html'), tab('pa-x', 'Other', 'versions/Other/cut.html')], words }, page);
-  assert.deepEqual(aims(), [undefined, undefined, undefined, 'held', undefined]);
-  /* each new one was shown as its turn ended, the person waiting there (as ever) */
-  assert.deepEqual(shown.splice(0), ['pa-v', 'pa-h']);
+  wrote('p9', ['versions/Short/cut.html', 't91']);
+  assert.deepEqual(aims(), ['held', undefined, undefined], 'a write told late');
+  /* the person makes one (River, 2026-12-08: a new timeline took the agent's mark) */
+  const three = [...two, tab('p9-n', 'Timeline 04', 'timelines/Timeline 04/cut.html')];
+  setPartTabs({ owner: 'p9', shown: 'p9-n', tabs: three, words }, page);
+  assert.deepEqual(aims(), ['held', undefined, undefined, undefined]);
+  /* set: that one */
+  holdPart('p9', 'c9', 'p9-s');
+  assert.deepEqual(aims(), [undefined, undefined, 'held', undefined]);
+  /* the one it made was shown as its turn ended, the person waiting there: looking, not where it works */
+  assert.deepEqual(shown.splice(0), ['p9-s']);
+  await settle();
   said.length = 0;
+  setPartAim(null);
   setPartTabs(null, page);
 });
 
-test('a conversation whose parts are all gone goes back to those before, then to the one in front; two films swapped, it goes with its film', () => {
+test('a conversation whose part is gone goes back to the one before, then to the first; two films swapped, it goes with its film', () => {
   const page = {};
   const tabs = [tab('pa', 'Timeline 01', 'cut.html'), tab('pa-v', 'Vertical', 'versions/Vertical/cut.html'), tab('pa-s', 'Short', 'versions/Short/cut.html')];
   setPartTabs({ owner: 'pa', shown: 'pa', tabs, words }, page);
-  setPartAim({ owner: 'pa', named: [], by: { conversation: 'ca', agent: 'Codex' } });
+  setPartAim({ owner: 'pa', by: { conversation: 'ca', agent: 'Codex' } });
   const aims = () => partTabs.get()!.tabs.map((x) => [x.id, x.aim]);
-  setRunningTurns('pa', [{ ...turn('ta1', 'ca'), parts: ['pa-v'] }]);
-  setRunningTurns('pa', [{ ...turn('ta2', 'ca'), parts: ['pa-s'] }]);
-  setRunningTurns('pa', []);
+  holdPart('pa', 'ca', 'pa-v');
+  holdPart('pa', 'ca', 'pa-s');
   /* Vertical made the project's own: the films swapped, the conversation's Short untouched */
   partsSwapped('pa', 'pa-v', 'pa');
   assert.deepEqual(aims(), [['pa', undefined], ['pa-v', undefined], ['pa-s', 'held']]);
   /* Short deleted: back to the one before, Vertical's film, now the project's own */
   setPartTabs({ owner: 'pa', shown: 'pa', tabs: tabs.slice(0, 2), words }, page);
   assert.deepEqual(aims(), [['pa', 'held'], ['pa-v', undefined]]);
-  /* that gone too: the one in front */
+  /* that gone too: the first there is */
   setPartTabs({ owner: 'pa', shown: 'pa-v', tabs: tabs.slice(1, 2), words }, page);
-  assert.deepEqual(aims(), [['pa-v', 'loose']]);
+  assert.deepEqual(aims(), [['pa-v', 'held']]);
   setPartAim(null);
   setPartTabs(null, page);
 });
@@ -247,12 +221,14 @@ test('a tab asks the chat while it answers, and says whether it does', () => {
   setPartTabs(null, page);
 });
 
-test('a part a turn made is shown when it ends while the person waited, with the way back; not once they switched', async () => {
+test('a part a turn of the chat\'s conversation made is shown when it ends while the person waited, with the way back; not once they switched', async () => {
   const page = {};
+  setPartAim({ owner: 'p2', by: { conversation: 'c1', agent: 'Claude Code' } });
   const one = [tab('p2', 'Timeline 01', 'cut.html')];
   const two = [...one, tab('p2-s', '15 s', 'versions/15 s/cut.html')];
   setPartTabs({ owner: 'p2', shown: 'p2', tabs: one, words }, page);
   setRunningTurns('p2', [turn('t2')]);
+  wrote('p2', ['versions/15 s/cut.html', 't2']);
   setRunningTurns('p2', []);
   /* the new one listed after the turn ended (the list is read once the files said so) */
   setPartTabs({ owner: 'p2', shown: 'p2', tabs: two, words }, page);
@@ -264,6 +240,7 @@ test('a part a turn made is shown when it ends while the person waited, with the
   const three = [...two, tab('p2-v', 'Vertical', 'versions/Vertical/cut.html')];
   setPartTabs({ owner: 'p2', shown: 'p2', tabs: two, words }, page);
   setRunningTurns('p2', [turn('t3')]);
+  wrote('p2', ['versions/Vertical/cut.html', 't3']);
   setPartTabs({ owner: 'p2', shown: 'p2-s', tabs: two, words }, page);
   setRunningTurns('p2', []);
   setPartTabs({ owner: 'p2', shown: 'p2-s', tabs: three, words }, page);
@@ -280,9 +257,42 @@ test('a part a turn made is shown when it ends while the person waited, with the
   await settle();
   assert.deepEqual(shown.splice(0), [], 'not while the turn that made it runs');
   setRunningTurns('p2', []);
+  assert.deepEqual(shown.splice(0), [], 'not before Studio says the turn wrote it');
+  /* Studio tells the turn's last writes after the chat said it ended */
+  wrote('p2', ['versions/Wide/cut.html', 't5']);
   assert.deepEqual(shown.splice(0), ['p2-w']);
   await settle();
   assert.equal(said.splice(0).length, 1);
+
+  /* a part the person made while the turn ran (a copy of a timeline) is theirs: the view stays */
+  const copied = [...four, tab('p2-c', 'Wide copy', 'versions/Wide copy/cut.html')];
+  setRunningTurns('p2', [turn('t7')]);
+  wrote('p2', ['versions/Wide/cut.html', 't7']);
+  setPartTabs({ owner: 'p2', shown: 'p2-w', tabs: copied, words }, page);
+  setRunningTurns('p2', []);
+  await settle();
+  assert.deepEqual(shown.splice(0), []);
+  assert.deepEqual(said.splice(0), []);
+
+  /* another conversation's turn than the chat's never moves what is shown, nor one ending while no conversation is shown */
+  setPartAim({ owner: 'p2', by: { conversation: 'mine', agent: 'Codex' } });
+  const five = [...copied, tab('p2-o', 'Other', 'versions/Other/cut.html')];
+  setRunningTurns('p2', [turn('t6', 'theirs')]);
+  wrote('p2', ['versions/Other/cut.html', 't6']);
+  setRunningTurns('p2', []);
+  setPartTabs({ owner: 'p2', shown: 'p2-w', tabs: five, words }, page);
+  await settle();
+  assert.deepEqual(shown.splice(0), []);
+  setPartAim(null);
+  const six = [...five, tab('p2-n', 'None', 'versions/None/cut.html')];
+  setRunningTurns('p2', [turn('t8')]);
+  wrote('p2', ['versions/None/cut.html', 't8']);
+  setRunningTurns('p2', []);
+  setPartTabs({ owner: 'p2', shown: 'p2-w', tabs: six, words }, page);
+  await settle();
+  assert.deepEqual(shown.splice(0), []);
+  assert.deepEqual(said.splice(0), []);
+  setPartAim(null);
   setPartTabs(null, page);
 });
 

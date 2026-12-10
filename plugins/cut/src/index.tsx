@@ -11,6 +11,7 @@ import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ProjectView } from './components/ProjectView';
 import { addPluginWords, openProject, provideParts } from 'openfilm/studio';
+import { ConversationScope } from 'openfilm/studio/react';
 import { CutSettings } from './components/cut-settings';
 
 /* Cut's own words (i18n/), said as `plugin.cut.…` */
@@ -29,11 +30,16 @@ export default class CutWorkbench extends HTMLElement {
   connectedCallback(): void {
     const projectId = this.getAttribute('project-id');
     if (!projectId || this.#root) return;
+    /* the conversation of the app's chat it is for: one element for each, those shown last kept behind the one in front
+       (studio/ui shell/workbenches AmongPanes) */
+    const conversation = this.getAttribute('conversation');
     /* its panes lay themselves out in the window: the element itself takes no room */
     this.style.display = 'contents';
     /* ids made in this root are told apart from the shell's (React's useId counts from the start in each root) */
     this.#root = createRoot(this, { identifierPrefix: 'cut-' });
-    this.#root.render(<StrictMode><ProjectView projectId={projectId} onProject={openProject} /></StrictMode>);
+    /* in its conversation's scope: kept behind another conversation's, it is no more in front than a page behind is
+       (usePageInFront), and takes no keys or commands */
+    this.#root.render(<StrictMode><ConversationScope.Provider value={conversation}><ProjectView projectId={projectId} conversation={conversation} onProject={openProject} /></ConversationScope.Provider></StrictMode>);
   }
 
   disconnectedCallback(): void {

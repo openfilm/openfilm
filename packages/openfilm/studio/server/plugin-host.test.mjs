@@ -127,6 +127,34 @@ test('the kernel\'s questions, Studio\'s helpers and the writes a plugin makes, 
   assert.equal(host.running('local/board', project.id), false);
 });
 
+test('a write asked from a part of a project (a timeline\'s tab) anywhere in the project it is part of is told: a timeline copied there is the person\'s', { skip }, async (t) => {
+  const { root, host, plugin, project, asked } = await setUp(t);
+  /* the plugins installed say what a project is and which of its folders are parts of it: here one of the test's own */
+  const before = process.env.OPENFILM_PLUGINS;
+  process.env.OPENFILM_PLUGINS = join(root, 'plugins');
+  t.after(() => { if (before === undefined) delete process.env.OPENFILM_PLUGINS; else process.env.OPENFILM_PLUGINS = before; });
+  writeFileSync(join(project.path, 'page.html'), '<main></main>');
+  const part = join(project.path, 'pieces', 'a');
+  mkdirSync(part, { recursive: true });
+  writeFileSync(join(part, 'page.html'), '<main></main>');
+  const tabs = plugin('tabs', `import { writeAtomic } from 'openfilm/plugin-server';
+  import { mkdir } from 'node:fs/promises';
+  import { join } from 'node:path';
+  export default (studio) => ({
+    'POST /copy': async ({ req }) => { const at = join(studio.projectOf(req), '..', 'b'); await mkdir(at, { recursive: true }); await writeAtomic(join(at, 'page.html'), 'copy'); return { ok: true }; },
+    'POST /away': async ({ req }) => { const at = join(studio.projectOf(req), '..', '..', '..', 'elsewhere.txt'); await writeAtomic(at, 'x'); return { ok: true }; },
+  });`);
+  writeFileSync(join(tabs.folder, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'tabs',
+    extensions: { 'dev.openfilm': { opens: ['page.html'], parts: ['pieces/*'] } } }));
+  const asPart = { id: 'p1-a', path: part };
+  assert.equal((await host.fetch(tabs, asPart, 'r/copy', { method: 'POST' })).status, 200);
+  const copy = encodeURIComponent(join(project.path, 'pieces', 'b', 'page.html'));
+  assert.ok(asked.some((a) => a.path.startsWith(`/api/plugin-studio/wrote?path=${copy}&project=`)));
+  /* outside the project: nothing told */
+  assert.equal((await host.fetch(tabs, asPart, 'r/away', { method: 'POST' })).status, 200);
+  assert.ok(!asked.some((a) => a.path.includes(encodeURIComponent('elsewhere.txt'))));
+});
+
 test('a plugin a project brings is that project\'s alone', { skip }, async (t) => {
   const { host, plugin, project, get } = await setUp(t);
   const own = plugin('own', `let n = 0; export default () => ({ 'GET /n': () => ({ n: ++n }) });`, 'project');

@@ -30,6 +30,7 @@ import { HttpError, json, readJson } from './http.mjs';
 import { readable } from './files.mjs';
 import { readPrefs } from './prefs.mjs';
 import { toldPlaced, toldWrite } from './atomic.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 
 /**
  * @typedef {{
@@ -102,8 +103,9 @@ export async function programHelper(req, res, helper, url, run, helpers) {
   const root = project?.path ?? '';
   if (helper === 'wrote' || helper === 'placed') {
     const path = url.searchParams.get('path') ?? '';
-    /* a file of its project's, or none told: one elsewhere is no project's history */
-    if (within(root, path) === null) { req.resume(); return json(res, 200, { told: false }); }
+    /* a file of its project's (of the project it is a part of, a timeline's: one made from its tab), or none told:
+       one elsewhere is no project's history */
+    if (within(root ? outerProject(root) : root, path) === null) { req.resume(); return json(res, 200, { told: false }); }
     if (helper === 'placed') { await toldPlaced(path); return json(res, 200, {}); }
     const session = url.searchParams.get('session') ?? '';
     /** @type {Buffer[]} */

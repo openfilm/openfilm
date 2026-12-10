@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ownNode } from '../src/node-runtime.mjs';
-import { ADDED_AFTER_PACK, PACKAGE_RECORD, countPackageFiles, namedIn, programFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { execFileSync } from 'node:child_process';
+import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES } from './node-programs.mjs';
 
 const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
@@ -139,6 +141,67 @@ test('a package records how many files it has, which the installer counts the sa
   for (const file of ADDED_AFTER_PACK) await put(file);
   assert.equal(countPackageFiles(app), 5);
 });
+
+test('a file packed in a method the installer\'s 7-Zip plugin does not have is found (0.5.4: "15422/15425")', () => {
+  /* 7-Zip 24.09's listing of 0.5.4's package, shortened: the archive's own lines, a folder, an ARM program, a DLL */
+  const listing = [
+    '', '7-Zip (z) 24.09 (arm64) : Copyright (c) 1999-2024 Igor Pavlov : 2024-11-28', '', 'Listing archive: app.7z', '', '--',
+    'Path = app.7z', 'Type = 7z', 'Physical Size = 390590840', 'Method = ARM64 LZMA2:20 LZMA:20 BCJ2', 'Solid = -', 'Blocks = 15421', '',
+    '----------',
+    'Path = locales', 'Size = 0', 'Attributes = D drwxr-xr-x', 'Method = ', 'Block = ', '',
+    'Path = resources/app.asar.unpacked/node_modules/@earendil-works/pi-tui/native/win32/prebuilds/win32-arm64/win32-platform.node',
+    'Size = 9216', 'Attributes = A -rwxr-xr-x', 'Method = ARM64 LZMA2:20', 'Block = 15400', '',
+    'Path = d3dcompiler_47.dll', 'Size = 4916856', 'Attributes = A -rw-r--r--', 'Method = BCJ2 LZMA2:20 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2', 'Block = 15401', '',
+    'Path = resources/app.asar', 'Size = 44930120', 'Attributes = A -rw-r--r--', 'Method = LZMA2:20', 'Block = 15402', '',
+  ];
+  assert.deepEqual(undecodableFiles(listing.join('\r\n')), [
+    { path: 'resources/app.asar.unpacked/node_modules/@earendil-works/pi-tui/native/win32/prebuilds/win32-arm64/win32-platform.node', method: 'ARM64 LZMA2:20' },
+  ]);
+  assert.deepEqual(undecodableFiles(listing.filter((line) => !/ARM64 LZMA2:20$/.test(line)).join('\n')), []);
+  assert.throws(() => undecodableFiles('7-Zip: cannot open the file as archive'), /not a technical listing/);
+});
+
+test('the Windows package is packed in a method the installer unpacks, whatever file it holds', async (t) => {
+  /* electron-builder's own packing of the installer's package (NsisTarget.buildAppPackage), with release.mjs's filter */
+  const require = createRequire(require_resolve_builder());
+  const { archive } = require('app-builder-lib/out/targets/archive');
+  const { configureDifferentialAwareArchiveOptions } = require('app-builder-lib/out/targets/differentialUpdateInfoBuilder');
+  const { getPath7za } = require('app-builder-lib/out/toolsets/7zip');
+  assert.ok(INSTALLER_7Z_METHODS.includes(PACKAGE_FILTER));
+  assert.match(readFileSync(new URL('./release.mjs', import.meta.url), 'utf8'), /if \(win\) process\.env\.ELECTRON_BUILDER_7Z_FILTER = PACKAGE_FILTER;/);
+
+  const dir = await mkdtemp(join(tmpdir(), 'of-package-filter-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const app = join(dir, 'app');
+  await mkdir(join(app, 'resources'), { recursive: true });
+  /* the ARM program 0.5.4's package held (7-Zip looks into a file named .exe or .dll, or one that may be run), text, and
+     an empty file */
+  await writeFile(join(app, 'resources', 'win32-platform.dll'), readFileSync(armProgram()));
+  await writeFile(join(app, 'resources', 'main.js'), 'console.log("OpenFilm")\n'.repeat(500));
+  await writeFile(join(app, 'INSTALLATION_COMPLETE'), '');
+  const before = process.env.ELECTRON_BUILDER_7Z_FILTER;
+  t.after(() => { if (before === undefined) delete process.env.ELECTRON_BUILDER_7Z_FILTER; else process.env.ELECTRON_BUILDER_7Z_FILTER = before; });
+  const pack = async (/** @type {string | undefined} */ filter) => {
+    if (filter === undefined) delete process.env.ELECTRON_BUILDER_7Z_FILTER;
+    else process.env.ELECTRON_BUILDER_7Z_FILTER = filter;
+    const file = join(dir, `${filter ?? 'auto'}.nsis.7z`);
+    await archive('7z', file, app, configureDifferentialAwareArchiveOptions({ withoutDir: true, compression: 'normal' }));
+    return execFileSync(await getPath7za(), ['l', '-slt', file], { encoding: 'utf8' });
+  };
+  /* left to choose, electron-builder's 7-Zip packs the ARM program in a method the installer does not have */
+  assert.deepEqual(undecodableFiles(await pack(undefined)).map((f) => f.path.split(/[\\/]/).pop()), ['win32-platform.dll']);
+  /* with the one filter, every file is one the installer unpacks */
+  const listing = await pack(PACKAGE_FILTER);
+  assert.deepEqual(undecodableFiles(listing), []);
+  const methods = [...listing.split(/\r?\n-{10}\r?\n/)[1].matchAll(/^Method = (\S.*)$/gm)].map((m) => m[1].split(' ')[0]);
+  assert.deepEqual(methods, [PACKAGE_FILTER, PACKAGE_FILTER]);
+});
+
+/** pi-tui's Windows ARM prebuild, one of the three files 0.5.4's installer could not unpack (a dependency of pi-coding-agent) */
+function armProgram() {
+  const agent = realpathSync(fileURLToPath(new URL('../node_modules/@earendil-works/pi-coding-agent', import.meta.url)));
+  return join(agent, '..', 'pi-tui', 'native', 'win32', 'prebuilds', 'win32-arm64', 'win32-platform.node');
+}
 
 test('electron-builder runs OpenFilm\'s installation in place of its own (patches/app-builder-lib)', () => {
   const require = createRequire(require_resolve_builder());

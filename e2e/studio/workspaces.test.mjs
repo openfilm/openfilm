@@ -11,10 +11,11 @@ import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 import { showWorkbench } from '../../packages/openfilm/studio/show-workbench.mjs';
 
 const output = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
-/* `plugins`: the person's choices of plugins before Studio starts (prefs.json), Screening got for one */
+/* `plugins`: the person's choices of plugins before Studio starts (prefs.json), Screening got for one; `start`: the
+   default startup editor they set (prefs.json), where a new conversation opens (none set: the new tab) */
 /* `conversations`: the app's chat as the desktop's is, showing conversation c1 of the project, another shown with
    window.testConversation(id); `timelines`: the project's other timelines, each an empty film */
-async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launcher=false, conversations=false, timelines=[]}={}) {
+async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, start=null, launcher=false, conversations=false, timelines=[]}={}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-workspaces-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -33,7 +34,10 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
     await writeFile(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'note', x: 0, y: 0, w: 350, h: 200, text: 'Keep this canvas' }], edges: [] }));
     await mkdir(process.env.OPENFILM_SAVED, { recursive: true });
     await writeFile(join(process.env.OPENFILM_SAVED, 'saved.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>');
-    if (plugins) { await mkdir(process.env.OPENFILM_SHARED_HOME, { recursive: true }); await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ plugins })); }
+    if (plugins || start) {
+      await mkdir(process.env.OPENFILM_SHARED_HOME, { recursive: true });
+      await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ ...(plugins ? { plugins } : {}), ...(start ? { workbenchStart: start } : {}) }));
+    }
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
@@ -42,8 +46,10 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/library', route => route.fulfill({ json: { items: [], groups: {} } }));
-    if(hasChat)await page.addInitScript(({ launcher, conversations }) => {
+    if(hasChat)await page.addInitScript(({ launcher, conversations, start }) => {
       if (window.top !== window) return;
+      /* the startup editor as the page kept it the last time it was told (lib/plugins.ts) */
+      if (start) localStorage.setItem('openfilm.workbenchStart', start);
       const state = { bounds: null, open: true, preferredWidth: 420, side: 'left', libraryDock: 'left', assetsTop: 0, assets: { open: false, bottom: 120 } };
       const listeners = new Set();
       const width = () => state.open && state.bounds ? state.bounds.width : state.open ? Math.max(340, Math.min(state.preferredWidth, innerWidth - 640)) : 0;
@@ -83,7 +89,7 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, launche
         window.testConversation = id => { current = id; shown = null; for (const listener of [...told]) listener(); };
       }
       addEventListener('DOMContentLoaded', place); addEventListener('resize', place);
-    }, { launcher, conversations });
+    }, { launcher, conversations, start });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.locator(launcher || conversations ? '[data-workbench-tab="cut"][aria-selected="true"]' : '[data-work-mode="cut"]').waitFor();
     await waitForEditDock(page);
@@ -366,7 +372,8 @@ test('each conversation keeps its own Cut layout, and a new one opens in the sav
     await shape('standard');
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.workspace.contexts.v1')));
     assert.deepEqual(Object.keys(kept.contexts).map(key => key.split('#')[1]).sort(), ['c1', 'c2', 'c3', 'c4']);
-  }, { conversations: true });
+  /* Cut the person's startup editor: each new conversation opens on it (none set, on the new tab) */
+  }, { conversations: true, start: 'cut' });
 });
 
 test('each timeline keeps its own Cut layout, one never shown opening as the one in front', { timeout: 60_000 }, async () => {

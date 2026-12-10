@@ -23,6 +23,8 @@ test('the last result in the installer\'s log is the one read, with why it faile
   assert.equal(lastInstallResult(`${LOG}2026-12-05 12:00:00  0.5.5  update into E:\\Apps\\OpenFilm\r\n`)?.version, '0.5.4');
   assert.equal(lastInstallResult(''), null);
   assert.equal(lastInstallResult('something else entirely'), null);
+  /* before ten in the morning 0.5.4's installer wrote the hour with one digit */
+  assert.deepEqual(lastInstallResult(`${LOG}2026-12-08 9:05:00  0.5.4  result ok\r\n`), { at: '2026-12-08 9:05:00', version: '0.5.4', ok: true, reason: null });
 });
 
 test('the log is read as the installer writes it, UTF-16 with a byte order mark, and a missing one is no result', async (t) => {

@@ -67,7 +67,7 @@ interface AppBridge {
   /** the conversation shown and its agent, and the parts the message being written names (their ids; none: it is for
       the parts the conversation holds, lib/part-tabs); null: no conversation shown. Its tabs say where it is while the
       chat is open */
-  setPartAim?(aim: { named: readonly string[]; by: PartAimBy; last?: readonly string[] } | null): void;
+  setPartAim?(aim: { by: PartAimBy; last?: readonly string[] } | null): void;
   /** what a part's tab asks of the chat: name it in the message, show a turn's conversation, undo a turn's changes */
   onPartAsk?(listener: (ask: PartTabsAsk) => void): () => void;
   /** take the person to what a link of the project names (`film.html#<clip>`, `film.html#t=12.5`, a file), in Studio */

@@ -68,8 +68,10 @@ const WORK = 'assets/.canvas';
 const SAVE_AFTER_MS = 600;
 /** the project's first board, and the one shown last in this browser (a convenience: none kept, the first) */
 const MAIN_BOARD = 'main';
-const lastBoard = (project: string) => { try { return localStorage.getItem(`openfilm.canvas.board.${project}`) ?? MAIN_BOARD; } catch { return MAIN_BOARD; } };
-const keepLastBoard = (project: string, board: string) => { try { localStorage.setItem(`openfilm.canvas.board.${project}`, board); } catch { /* not kept */ } };
+/* the board shown last, by project and the app chat's conversation (each its own: a new one starts on the first) */
+const boardKey = (project: string, conversation?: string | null) => `openfilm.canvas.board.${project}${conversation ? `:${conversation}` : ''}`;
+const lastBoard = (project: string, conversation?: string | null) => { try { return localStorage.getItem(boardKey(project, conversation)) ?? MAIN_BOARD; } catch { return MAIN_BOARD; } };
+const keepLastBoard = (project: string, board: string, conversation?: string | null) => { try { localStorage.setItem(boardKey(project, conversation), board); } catch { /* not kept */ } };
 /** a group's room around what is in it, and above it for its name */
 const GROUP_PAD = 32;
 const GROUP_HEAD = 40;
@@ -114,7 +116,7 @@ type PendingUpload = UploadStatus & Pick<UploadTarget, 'from' | 'version'> & {
   path?: string;
 };
 
-function BoardView({ shown = true, projectId, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange, restored = 0 }: CanvasViewProps) {
+function BoardView({ shown = true, projectId, conversation = null, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange, restored = 0 }: CanvasViewProps) {
   const t = useT();
   const flow = useReactFlow<BoardNode, Edge>();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -152,7 +154,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const [viewing, setViewing] = React.useState<string | null>(null);
   /* which of the project's boards is shown (a link's ?canvas=, else the one shown last here), and how */
   const [boards, setBoards] = React.useState<CanvasBoard[]>([{ id: MAIN_BOARD, nodes: 0 }]);
-  const [boardId, setBoardId] = React.useState(() => new URLSearchParams(window.location.search).get('canvas') ?? lastBoard(projectId));
+  const [boardId, setBoardId] = React.useState(() => new URLSearchParams(window.location.search).get('canvas') ?? lastBoard(projectId, conversation));
   /* a window over the board: what was made, the characters, the styles, the effects */
   const [modal, setModal] = React.useState<null | 'history' | 'characters' | 'styles' | 'effects'>(null);
   /* a picture being changed in part: the node it is on and its file */
@@ -287,7 +289,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     setReady(false);
     setEditing(null);
     setBoardId(id);
-    keepLastBoard(projectId, id);
+    keepLastBoard(projectId, id, conversation);
     switchingBoards.current = false;
   };
   const addBoard = async (from?: string) => {
@@ -315,7 +317,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const shownNow = boardRef.current;
       if (id === shownNow || !list.some((b) => b.id === shownNow)) {
         setReady(false);
-        keepLastBoard(projectId, MAIN_BOARD);
+        keepLastBoard(projectId, MAIN_BOARD, conversation);
         if (shownNow === MAIN_BOARD) reloadBoard.current(); else setBoardId(MAIN_BOARD);
       }
       onNotice(t('canvas.boards.removed'));
@@ -365,7 +367,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       if (!live) return;
       setFitted(true);
       /* a board that is not there (any more): the first */
-      if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setBoardId(MAIN_BOARD); keepLastBoard(projectId, MAIN_BOARD); return; }
+      if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setBoardId(MAIN_BOARD); keepLastBoard(projectId, MAIN_BOARD, conversation); return; }
       setReady(true);
       onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
     });
@@ -2307,6 +2309,8 @@ export interface CanvasViewProps {
   /** false: kept under the edit, hidden, as it was left; its keys are the edit's then */
   shown?: boolean;
   projectId: string;
+  /** the conversation of the app's chat this canvas is for (each has its own: the board it was left on) */
+  conversation?: string | null;
   /** the project's folder: where what is made lands (under assets/) */
   folder: string;
   /** the project's files (the Assets' listing) */

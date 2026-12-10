@@ -101,7 +101,10 @@ export function useTailSpacer(
       if (height > previousMinimum) tallest.current = Math.max(tallest.current, height);
     }
     const { paddingTop, paddingBottom } = getComputedStyle(viewport);
-    const available = viewport.clientHeight - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom);
+    /* The box's real height, rounded down, not `clientHeight`: that is a whole pixel, and on a zoomed page the box
+       is not. Rounded up, the turn was a fraction taller than its room and a short conversation had a scrollbar. */
+    const height = viewport.getBoundingClientRect().height;
+    const available = Math.floor(height - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom));
     const next = `${Math.max(tallest.current, available)}px`;
     if (node.style.minHeight !== next) {
       node.style.minHeight = next;

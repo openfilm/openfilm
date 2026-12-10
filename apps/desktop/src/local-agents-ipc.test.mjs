@@ -15,8 +15,11 @@ test("a start that fails is written in the log of the turn it was for, with why"
   const r = await handlers.get('desktop:local-agents:start')(event, { agent: 'byok', cwd: project, meta: { turnId: 'local:startfail1' } });
   assert.equal(r.ok, false);
   assert.equal(r.code, 'not-ready');
-  await new Promise((done) => setTimeout(done, 50));
-  const start = readLog(project, 'local:startfail1')?.events.find((e) => e.kind === 'start');
+  /* the log is written by a stream: in its time (Windows' can take longer than a moment) */
+  let start;
+  for (const end = Date.now() + 5000; !start && Date.now() < end; await new Promise((done) => setTimeout(done, 25))) {
+    start = readLog(project, 'local:startfail1')?.events.find((e) => e.kind === 'start');
+  }
   assert.ok(start, 'the turn has a log');
   assert.equal(start.ok, false);
   assert.equal(start.error, r.error);

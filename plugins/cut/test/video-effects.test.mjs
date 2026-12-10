@@ -130,6 +130,8 @@ test(
       }), 'the paused cutout finishes processing with the injected failure');
       await page.locator('[data-vision-status="error"]').waitFor();
       await page.context().unroute(failure);
+      // The edit also has the preview load the film again behind the picture (at the viewer's scale). That load can
+      // run during the outage, fail on its own and replace the picture just after Retry, so Retry must reach it too.
       await Promise.all([
         page.waitForRequest(failure),
         page.getByRole('button', { name: 'Retry processing' }).click(),

@@ -53,6 +53,16 @@ export const ownerOf = (skill: { uid: string }) => skill.uid.split('/')[0] ?? ''
 export const makerOf = (skill: { uid: string; repository?: string }) => /^https:\/\/github\.com\/([\w.-]+)\//i.exec(skill.repository ?? '')?.[1] ?? ownerOf(skill);
 /** One of Discover's, installed or not, made by someone other than OpenFilm: the community's, under its owner's name. */
 export const communityOf = (skill: { uid: string; source: string; core?: true }) => skill.source === 'official' && !skill.core && ownerOf(skill) !== 'openfilm';
+/**
+ * The person's own copy of one of Discover's they published themselves (`myName`, their @name in the Community), not
+ * installed from there: their own of the same name (made here, or added from a folder) is that work. The Community says
+ * it is here and does what is done with it (turn off, open, remove) to that copy, so the Library and the Community never
+ * disagree on it, and it is never got a second time. None when it is someone else's, or installed from Discover.
+ */
+export const ownCopyOf = (skill: SkillEntry, skills: readonly SkillEntry[], myName: string | null | undefined): SkillEntry | undefined =>
+  (skill.source === 'official' && !skill.core && skill.installed === false && myName && ownerOf(skill).toLowerCase() === myName.toLowerCase()
+    ? skills.find((k) => k.source === 'mine' && k.name === skill.name)
+    : undefined);
 
 /** One of the person's own read as the community's review will (src/publish-cli.mjs publishCheck). */
 export type PublishCheck = {
@@ -173,10 +183,13 @@ export type News = {
 export class SourceError extends Error {
   readonly status: number;
   readonly code: string | null;
-  constructor(message: string, status: number, code: string | null) {
+  /** what Studio said beside its code (`needsOpenFilm`…) */
+  readonly detail: Record<string, unknown>;
+  constructor(message: string, status: number, code: string | null, detail: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -187,7 +200,7 @@ async function call<T>(path: string, method = 'GET', json?: unknown, timeout?: n
     ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }),
   });
   const body = await res.json().catch((error) => { if (timeout && res.ok) throw error; return {}; });
-  if (!res.ok) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
+  if (!res.ok) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null, body && typeof body === 'object' ? body : {});
   return body as T;
 }
 

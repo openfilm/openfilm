@@ -37,10 +37,12 @@ const RECENT = 15 * 60_000;
  *   conversations and logs
  */
 
-/** What a file takes on disk: its size, or its blocks when they are fewer (a file with a hole in it, which the disk
-    keeps unwritten: a copy of some parts of a long video, src/seekable.mjs asBigAs). A file with none here (kept in
-    iCloud alone) counts its size: it comes back to the disk once it is opened. @param {import('node:fs').Stats} info */
-const taken = (info) => (info.blocks > 0 && info.blocks * 512 < info.size ? info.blocks * 512 : info.size);
+/** What a file takes on disk: its size, or its blocks when they are a whole block or more fewer (a file with a hole in
+    it, which the disk keeps unwritten: a copy of some parts of a long video, src/seekable.mjs asBigAs). Windows gives
+    the blocks rounded down: a small file kept in the disk's own index (700 bytes) shows one block of 512, and has no
+    hole. A file with none here (kept in iCloud alone) counts its size: it comes back to the disk once it is opened.
+    @param {import('node:fs').Stats} info */
+const taken = (info) => (info.blocks > 0 && (info.blocks + 1) * 512 <= info.size ? info.blocks * 512 : info.size);
 
 /** The bytes under `dir`, links not followed, given to `count` with each file's path below `dir` as its folders. */
 async function walk(/** @type {string} */ dir, /** @type {string[]} */ below, /** @type {(below: string[], bytes: number) => void} */ count) {
