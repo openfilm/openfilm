@@ -1712,6 +1712,7 @@ export const es: Words = {
     keysSwitch: 'Cambiar de editor',
     keysHelp: 'Abrir esta ayuda',
   },
+  workbenchTabs: { closeLeft: "Cerrar las pestañas de la izquierda", closeRight: "Cerrar las pestañas de la derecha", closeOthers: "Cerrar otras pestañas" },
   canvas: {
     switchTo: 'Cambiar a {name}',
     openEditor: 'Abrir un editor',
@@ -2346,6 +2347,7 @@ export const es: Words = {
       where: 'Cada turno se registra esté o no activado, en la carpeta .openfilm/logs del proyecto, solo en este ordenador.',
     },
     shortcuts: {
+      mouseWheel: 'Rueda del ratón',
       customName: "Personalizado {n}",
       scheme: "Esquema de atajos",
       restore: "Restablecer valores",

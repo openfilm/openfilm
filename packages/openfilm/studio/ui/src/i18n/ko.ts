@@ -1707,6 +1707,7 @@ export const ko: Words = {
     keysSwitch: '에디터 전환',
     keysHelp: '이 도움말 열기',
   },
+  workbenchTabs: { closeLeft: "왼쪽 탭 닫기", closeRight: "오른쪽 탭 닫기", closeOthers: "다른 탭 닫기" },
   canvas: {
     switchTo: '{name}(으)로 전환',
     openEditor: '에디터 열기',
@@ -2340,6 +2341,7 @@ export const ko: Words = {
       where: '이 설정과 관계없이 모든 턴은 프로젝트의 .openfilm/logs 폴더에 기록됩니다(이 컴퓨터에만).',
     },
     shortcuts: {
+      mouseWheel: '마우스 휠',
       customName: "사용자 지정 {n}",
       scheme: "단축키 스킴",
       restore: "기본값 복원",

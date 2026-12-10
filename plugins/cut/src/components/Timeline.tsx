@@ -71,7 +71,7 @@ import {
 import { libraryItemOfClip } from '../lib/library-clip';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-frame';
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
-import { readWheelSideways, switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
+import { switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '../lib/chat-marks';
 import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '../lib/timeline-nav';
 import {
@@ -100,6 +100,7 @@ import { clipAtPoint, clipDropZone, markReplaceTarget, trackDropBand, trackDropE
 import { useBlockDrag, type GestureTip } from './useBlockDrag';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '../lib/clip-fade';
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
+import { mediaExportClip } from '../lib/export-media';
 import { canDetachAudio, clipKeys, copiedVolumeKey, curveAfter, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, pastedVolumeKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withCurve, withKeyAt, withLevels, withoutKey, type CopiedVolumeKey, type VolumeCurve, type VolumeKeys } from '../lib/clip-volume';
 import { VolumeKeysLine } from './VolumeKeysLine';
 
@@ -695,6 +696,7 @@ export interface TimelineProps {
   onCopy?: (blocks: readonly TimelineBlock[]) => void;
   /** Export this clip alone (MG only), by film.html clip id. */
   onExportBlock?: (clipId: string) => void;
+  onExportMedia?: (ids: string[]) => void;
   /**
    * Paste at a time. `lane` = the whole group onto that row (right-click); `null` = each back to its own row
    * (keyboard, nothing selected).
@@ -1073,6 +1075,7 @@ export const Timeline = React.memo(function Timeline({
   onCopy,
   onPaste,
   onExportBlock,
+  onExportMedia,
   onDropAsset,
   onApplyDrop,
   onDropFiles,
@@ -1688,8 +1691,9 @@ export const Timeline = React.memo(function Timeline({
   React.useEffect(() => {
     const el = scrollRef.current;
     const trackArea = el?.parentElement;
+    const timelineView = trackArea?.parentElement;
     const timeline = rootRef.current;
-    if (!el || !trackArea || !timeline) return;
+    if (!el || !trackArea || !timelineView || !timeline) return;
     /* one step per frame: a pinch sends a hundred wheel events a second */
     let factor = 1;
     let anchorX = 0;
@@ -1705,22 +1709,17 @@ export const Timeline = React.memo(function Timeline({
     const onWheel = (e: WheelEvent) => {
       const target = e.target as Node;
       const overTrackArea = trackArea.contains(target);
-      if (e.ctrlKey || e.metaKey) {
-        if (!overTrackArea) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) {
+        if (!(e.altKey ? timelineView.contains(target) : overTrackArea)) return;
+        const delta = pixels(e, e.deltaY || e.deltaX);
+        if (!delta) return;
         e.preventDefault();
-        factor *= Math.exp(-pixels(e, e.deltaY) / 180);
+        factor *= Math.exp(-delta / 180);
         anchorX = e.clientX;
         if (!raf) raf = requestAnimationFrame(flush);
         return;
       }
-      const useAlt = readWheelSideways() === 'alt';
-      const horizontal = useAlt ? e.altKey : e.shiftKey;
-      if (useAlt && e.shiftKey && !horizontal) {
-        // Some platforms report Shift + vertical wheel on deltaX. Restore the vertical scroll when Alt is selected.
-        if (overTrackArea) el.scrollTop += pixels(e, e.deltaY || e.deltaX);
-        e.preventDefault();
-        return;
-      }
+      const horizontal = e.shiftKey;
       const dx = pixels(e, e.deltaX || (horizontal ? e.deltaY : 0));
       if (dx) el.scrollLeft += dx;
       if (el.contains(target)) {
@@ -5061,6 +5060,18 @@ export const Timeline = React.memo(function Timeline({
         onSelect: () => { if (one.clipId) onExportBlock(one.clipId); },
       });
     }
+    if (onExportMedia) {
+      const ids = picked.flatMap((block) => {
+        const clip = mediaExportClip(block);
+        return clip ? [clip.id] : [];
+      });
+      if (ids.length) out.push({
+        id: 'export-media',
+        label: t('plugin.cut.timeline.menuExportMedia'),
+        icon: <Download size={14} />,
+        onSelect: () => onExportMedia(ids),
+      });
+    }
     if (onRemove || onRemoveMany || onEditOps) {
       out.push({ id: 's2', separator: true });
       out.push({
@@ -5091,7 +5102,7 @@ export const Timeline = React.memo(function Timeline({
     if (picked.length && picked.every((b) => b.cue)) return out.filter((e) => 'separator' in e || CUE_MENU.has(e.id));
     return out;
   }, [
-    menu, t, keyHint, onSplit, onDetachAudio, onAddStreams, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, mediaTrouble, relinkCandidates,
+    menu, t, keyHint, onSplit, onDetachAudio, onAddStreams, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, onExportMedia, mediaTrouble, relinkCandidates,
     onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked, removeKey, clearKeys, curveKey, copyKey,
     runPlan, closeGapOn, rippleTrimToPlayhead, linkBlocks, unlinkBlocks, transitions, onTransition, onPickTransition, transitionEntries,
     speedOn, selectedKey, onEditBlocks, onDuplicate, onCompound, onUncompound, withTrackOrganizer, withSkimming, trackControls, timeRangeItem, emptyMenuItem, filmMenuItem,

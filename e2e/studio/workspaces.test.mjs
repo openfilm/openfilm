@@ -252,6 +252,35 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
   }, { launcher: true, plugins: { browser: true } });
 });
 
+test('workbench tab menus close to either side or keep only the clicked tab', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const tab = (name) => page.locator(`[data-workbench-tab="${name}"]`);
+    const open = async (name) => {
+      await page.locator('[data-add-workbench]').click();
+      await page.locator(`[data-new-workbench-page] [data-mode-option="${name}"]`).click();
+      await tab(name).waitFor();
+    };
+    const close = async (name, action) => {
+      await tab(name).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: action, exact: true }).click();
+    };
+    await open('canvas');
+    await open('browser');
+    await close('canvas', 'Close tabs to the right');
+    await tab('browser').waitFor({ state: 'detached' });
+    assert.equal(await tab('canvas').getAttribute('aria-selected'), 'true');
+    await close('canvas', 'Close tabs to the left');
+    await tab('cut').waitFor({ state: 'detached' });
+    await open('cut');
+    await open('browser');
+    await close('cut', 'Close other tabs');
+    await tab('canvas').waitFor({ state: 'detached' });
+    await tab('browser').waitFor({ state: 'detached' });
+    assert.equal(await tab('cut').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('[data-new-workbench-tab]').count(), 0);
+  }, { launcher: true, plugins: { browser: true } });
+});
+
 test('dragging the chat edge with its library open keeps the library and active workspace aligned, the chat as wide in every workbench', { timeout: 45_000 }, async () => {
   await withWorkspace(async page => {
     let width = 0;

@@ -426,7 +426,14 @@
     "change": "Cambiar…",
     "codec": "Códec",
     "contents": "Contenido",
+    "mediaHint": "Cada archivo sigue los puntos de entrada y salida del material de origen y conserva su imagen, sonido y velocidad original.",
+    "mediaAll": "Seleccionar todos",
+    "mediaSelected": "{n} seleccionados",
+    "mediaEmpty": "Esta línea de tiempo no contiene clips de vídeo o audio con fuentes locales.",
+    "mediaPick": "Selecciona al menos un clip de origen.",
+    "mediaLimit": "Selecciona hasta 2400 clips por exportación.",
     "dest": {
+      "media": "Clips de origen",
       "alpha": "Recursos con transparencia",
       "audio": "Audio",
       "gif": "GIF",
@@ -438,6 +445,7 @@
       "video": "Archivo de video"
     },
     "destDesc": {
+      "media": "Exporta los clips recortados de vídeo y audio como archivos individuales",
       "alpha": "Video con fondo transparente (la película entera o un solo elemento) para superponerlo en tus propias ediciones, apps y sitios web.",
       "audio": "La banda sonora mezclada, o la voz, la música y los efectos como archivos separados para tu propia mezcla.",
       "gif": "Una imagen animada en bucle. Mantenlo corto y pequeño: los GIF crecen rápido.",
@@ -449,6 +457,7 @@
       "video": "Un solo video con control total sobre códec, encuadre, resolución y calidad."
     },
     "destHint": {
+      "media": "Vídeo MP4 y audio WAV",
       "alpha": "Alfa para AE, Final Cut, web",
       "audio": "Mezcla o stems por separado",
       "gif": "Para documentos, correo, READMEs",
@@ -1324,10 +1333,7 @@
         "range-clip": "Marcar los clips seleccionados",
         "toggle-skimming": "Vista previa al pasar el cursor"
       }
-    },
-    "timelineGroup": "Línea de tiempo",
-    "wheelSideways": "Desplazar la línea de tiempo horizontalmente",
-    "wheelWithKey": "{key} + rueda del ratón"
+    }
   },
   "stageCrop": {
     "bar": "Recorte",
@@ -1494,6 +1500,7 @@
     "menuEnableClip": "Activar clip",
     "menuEnterCompound": "Abrir clip compuesto",
     "menuExportClip": "Exportar este clip",
+    "menuExportMedia": "Exportar clips de origen…",
     "menuExportNoId": "Este clip no está en film.html, así que no se puede exportar",
     "menuExportRange": "Exportar intervalo",
     "menuFillGaps": "Rellenar huecos",
@@ -1763,6 +1770,10 @@
     "oneClip": "1 clip"
   },
   "timelines": {
+    "closeLeft": "Cerrar las líneas de tiempo de la izquierda",
+    "closeRight": "Cerrar las líneas de tiempo de la derecha",
+    "closeOthers": "Cerrar otras líneas de tiempo",
+    "reopen": "Reabrir línea de tiempo",
     "agoHours": "hace {n} h",
     "agoMinutes": "hace {n} min",
     "agoNow": "ahora mismo",

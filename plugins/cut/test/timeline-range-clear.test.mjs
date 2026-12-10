@@ -34,6 +34,7 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
         onCommand: (receive) => { window.studioCommand = receive; },
       };
       localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'images' }));
+      localStorage.setItem('openfilm.timeline.wheelSideways', 'alt');
     });
     const jobs = [];
     await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
@@ -293,37 +294,40 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     const scrollAt = () => scroll.evaluate(el => [el.scrollLeft, el.scrollTop]);
     const wheel = async (target, delta) => {
       await scroll.evaluate(el => el.scrollTo(0, 0));
-      return target.evaluate((el, delta) => el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...delta })), delta);
+      return target.evaluate((el, delta) => {
+        const { left, width } = el.getBoundingClientRect();
+        return el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: left + width / 2, ...delta }));
+      }, delta);
     };
-    await wheel(ruler, { shiftKey: true, deltaY: 80 });
-    assert.deepEqual(await scrollAt(), [80, 0], 'Shift pans the timeline by default');
-
-    /* Cut's own setting, in Cut's settings (the gear in its toolbar), kept at once */
-    const openCutSettings = async () => {
-      await page.locator('[data-plugin-settings="cut"]').click();
-      return page.getByRole('dialog', { name: 'Cut settings' });
-    };
-    const settings = await openCutSettings();
-    const modifier = settings.getByRole('button', { name: /^Scroll timeline horizontally/ });
-    await modifier.click();
-    await page.getByRole('option', { name: /^(Alt|Option).*mouse wheel$/ }).click();
-    assert.match(await modifier.getAttribute('aria-label'), /Alt|Option/);
-    await settings.getByRole('button', { name: 'Done', exact: true }).click();
-
-    await wheel(ruler, { altKey: true, deltaY: 80 });
-    assert.deepEqual(await scrollAt(), [80, 0], 'Alt + wheel pans from the ruler');
-    await wheel(marker, { altKey: true, deltaY: 80 });
-    assert.deepEqual(await scrollAt(), [80, 0], 'Alt + wheel pans from the marker strip');
-    await wheel(scroll, { altKey: true, deltaY: 80 });
-    assert.deepEqual(await scrollAt(), [80, 0], 'Alt + wheel pans from the tracks without moving vertically');
+    for (const target of [ruler, marker, scroll]) {
+      assert.equal(await wheel(target, { shiftKey: true, deltaY: 80 }), false);
+      assert.deepEqual(await scrollAt(), [80, 0], 'Shift pans on the ruler, marker strip and tracks, including with a legacy Alt preference');
+    }
     await wheel(scroll, { shiftKey: true, deltaX: 80 });
-    assert.deepEqual(await scrollAt(), [0, 80], 'a native axis-swapped Shift + wheel scrolls vertically with Alt selected');
+    assert.deepEqual(await scrollAt(), [80, 0], 'Shift also pans when the platform reports horizontal delta');
     await wheel(scroll, { deltaX: 80 });
     assert.deepEqual(await scrollAt(), [80, 0], 'an unmodified horizontal swipe still pans');
 
-    await page.reload();
-    const savedSettings = await openCutSettings();
-    assert.match(await savedSettings.getByRole('button', { name: /^Scroll timeline horizontally/ }).getAttribute('aria-label'), /Alt|Option/);
+    const blockWidth = async () => (await block.boundingBox()).width;
+    for (const target of [ruler, marker, scroll]) {
+      const before = await blockWidth();
+      assert.equal(await wheel(target, { altKey: true, deltaY: -80 }), false);
+      await page.waitForFunction((width) => document.querySelector('[data-block-id]').getBoundingClientRect().width > width + 2, before);
+      assert.equal((await scrollAt())[1], 0, 'Alt zooms without moving vertically');
+      await wheel(target, { altKey: true, deltaY: 80 });
+      await page.waitForFunction((width) => Math.abs(document.querySelector('[data-block-id]').getBoundingClientRect().width - width) < 2, before);
+    }
+
+    await page.locator('[data-plugin-settings="cut"]').click();
+    const settings = page.getByRole('dialog', { name: 'Cut settings' });
+    const keys = settings.getByRole('button', { name: 'Keyboard shortcuts', exact: true });
+    if (await keys.count()) await keys.click();
+    for (const [action, modifier] of [['Zoom timeline horizontally', /Alt|⌥/], ['Scroll timeline horizontally', /Shift|⇧/]]) {
+      const row = settings.getByText(action, { exact: true }).locator('..');
+      await row.getByText('Mouse wheel', { exact: true }).waitFor();
+      assert.match(await row.innerText(), modifier);
+    }
+    await settings.getByRole('button', { name: 'Done', exact: true }).click();
 
     const timelineNames = Array.from('ABCDEFG', (suffix) => `Alternate timeline for preview ${suffix}`);
     const blank = filmHtml({ stage: { w: 320, h: 180 }, tracks: [] });

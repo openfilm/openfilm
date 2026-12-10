@@ -1717,6 +1717,7 @@ export const en = {
     keysSwitch: 'Switch editor',
     keysHelp: 'Open this help',
   },
+  workbenchTabs: { closeLeft: "Close tabs to the left", closeRight: "Close tabs to the right", closeOthers: "Close other tabs" },
   canvas: {
     switchTo: 'Switch to {name}',
     openEditor: 'Open an editor',
@@ -2373,6 +2374,7 @@ export const en = {
       where: 'Every turn is logged whether or not this is on, in the project’s .openfilm/logs folder, on this computer only.',
     },
     shortcuts: {
+      mouseWheel: 'Mouse wheel',
       customName: "Custom {n}",
       scheme: "Shortcut scheme",
       restore: "Restore defaults",

@@ -1302,6 +1302,30 @@
         ],
         "fixed": [
           {
+            "id": "timeline-wheel-zoom",
+            "tab": "timeline",
+            "keys": ["alt+Wheel"],
+            "title": {
+              "en": "Zoom timeline horizontally",
+              "zh-CN": "横向缩放时间轴",
+              "ja": "タイムラインを横方向に拡大・縮小",
+              "ko": "타임라인 가로 확대·축소",
+              "es": "Ampliar o reducir la línea de tiempo"
+            }
+          },
+          {
+            "id": "timeline-wheel-pan",
+            "tab": "timeline",
+            "keys": ["shift+Wheel"],
+            "title": {
+              "en": "Scroll timeline horizontally",
+              "zh-CN": "横向滚动时间轴",
+              "ja": "タイムラインを横にスクロール",
+              "ko": "타임라인 가로 스크롤",
+              "es": "Desplazar la línea de tiempo horizontalmente"
+            }
+          },
+          {
             "id": "shuttle-hold",
             "tab": "other",
             "held": [["shuttle-stop", "shuttle-back"], ["shuttle-stop", "shuttle-forward"]],

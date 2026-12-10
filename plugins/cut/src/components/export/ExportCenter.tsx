@@ -43,8 +43,9 @@ import premiereIcon from '../../assets/editors/premiere.png';
 import resolveIcon from '../../assets/editors/resolve.png';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill, type StripPart } from './FilmStrip';
 import { MomentPicker } from './MomentPicker';
+import type { MediaExportClip } from '../../lib/export-media';
 
-type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
+type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project' | 'media';
 type ExportScope = 'all' | 'timeline' | 'custom';
 function supportsRange(dest: Dest, alphaClip: boolean): boolean {
   return dest === 'video' || dest === 'gif' || dest === 'audio' || dest === 'subtitles' || (dest === 'alpha' && !alphaClip);
@@ -59,7 +60,7 @@ const IMAGE_OUTPUTS: readonly ImageOutput[] = ['files', 'zip', 'pdf', 'pptx'];
  */
 const DEST_GROUPS: readonly { key: 'film' | 'assets' | null; ids: readonly Dest[] }[] = [
   { key: 'film', ids: ['video', 'nle', 'gif', 'images'] },
-  { key: 'assets', ids: ['alpha', 'audio', 'subtitles'] },
+  { key: 'assets', ids: ['media', 'alpha', 'audio', 'subtitles'] },
   { key: null, ids: ['project'] },
 ];
 const DESTS: readonly Dest[] = DEST_GROUPS.flatMap((g) => g.ids);
@@ -68,6 +69,7 @@ const DEST_ICON: Record<Dest, React.ReactNode> = {
   nle: <Clapperboard size={16} strokeWidth={1.7} />,
   gif: <Sparkles size={16} strokeWidth={1.7} />,
   images: <Images size={16} strokeWidth={1.7} />,
+  media: <Layers size={16} strokeWidth={1.7} />,
   alpha: <Layers size={16} strokeWidth={1.7} />,
   audio: <AudioLines size={16} strokeWidth={1.7} />,
   subtitles: <Captions size={16} strokeWidth={1.7} />,
@@ -263,6 +265,8 @@ export interface ExportCenterProps {
   markersMs?: readonly number[];
   /** The timeline's motion-graphic blocks: a transparent export can be just one of them. */
   mgBlocks?: readonly { clipId: string; label: string; startMs: number; durMs: number }[];
+  mediaBlocks?: readonly MediaExportClip[];
+  focusMediaIds?: readonly string[];
   /** From a block's "Export this clip": opens on transparent assets with that block chosen. */
   focusClipId?: string;
   /** The marked timeline range when this export was opened. */
@@ -306,6 +310,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const range = scope !== 'all';
   /* the timelines ticked (the one shown to begin with, each time it opens) */
   const [picked, setPicked] = React.useState<ReadonlySet<string>>(() => new Set([props.projectId]));
+  const [mediaPicked, setMediaPicked] = React.useState<ReadonlySet<string>>(() => new Set());
   React.useEffect(() => { if (open) setPicked(new Set([props.projectId])); }, [open, props.projectId]);
   /* an editing program's project: every timeline (to begin with, each time it opens), or those chosen, in one project */
   const [nleAll, setNleAll] = React.useState(true);
@@ -362,7 +367,8 @@ export function ExportCenter(props: ExportCenterProps) {
     if (!open) return;
     const loaded = loadSettings(language, props.projectFps ?? 30);
     const loadedAlphaClip = props.mgBlocks?.some((b) => b.clipId === loaded.alpha.source) ?? false;
-    setS(props.focusClipId
+    setMediaPicked(new Set(props.focusMediaIds));
+    setS(props.focusMediaIds ? { ...loaded, dest: 'media' } : props.focusClipId
       ? { ...loaded, dest: 'alpha', alpha: { ...loaded.alpha, source: props.focusClipId } }
       : timelineRange && !supportsRange(loaded.dest, loadedAlphaClip) ? { ...loaded, dest: 'video' } : loaded);
     setHydrated(true);
@@ -487,7 +493,8 @@ export function ExportCenter(props: ExportCenterProps) {
   const imageDocument = s.images.as === 'pdf' || s.images.as === 'pptx';
   const alphaBlock = blocks.find((b) => b.clipId === s.alpha.source);
   const canRange = totalMs > 0 && supportsRange(dest, Boolean(alphaBlock));
-  const scopeUnavailable = !canRange && range;
+  const scopeUnavailable = dest !== 'media' && !canRange && range;
+  const selectedMedia = React.useMemo(() => (props.mediaBlocks ?? []).filter((clip) => mediaPicked.has(clip.id)), [props.mediaBlocks, mediaPicked]);
   const rangeInvalid = canRange && range && !parsedRanges;
   const rangeError = activeParts.length ? t('plugin.cut.exportCenter.rangeInvalid').replace('{end}', String(totalMs / 1000)) : t('plugin.cut.exportCenter.rangePickOne');
   /* how long what comes out is: one element alone is its own length, not the film's */
@@ -537,6 +544,8 @@ export function ExportCenter(props: ExportCenterProps) {
     /* subtitles drawn into the picture: only a film that has some */
     const burn = (on: boolean) => (on && !captionTracks ? { burnSubtitles: true } : {});
     switch (dest) {
+      case 'media':
+        return selectedMedia.map((clip) => ({ kind: 'media', clip: clip.id, label: clip.label.slice(0, 120) }));
       case 'video': {
         const v = s.video;
         return [{
@@ -585,7 +594,7 @@ export function ExportCenter(props: ExportCenterProps) {
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, nleSourceFps, captions, captionCount, captionTracks, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, nleSourceFps, captions, captionCount, captionTracks, projectParts, moments, coverFirst, firstCover, scope, selectedMedia]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
@@ -674,6 +683,11 @@ export function ExportCenter(props: ExportCenterProps) {
       .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : ''))
     : null;
   const emptyReason = ((): string | null => {
+    if (dest === 'media') {
+      if (!selectedMedia.length) return t('plugin.cut.exportCenter.mediaPick');
+      if (selectedMedia.length > 2400) return t('plugin.cut.exportCenter.mediaLimit');
+      return null;
+    }
     if (!totalMs && dest !== 'project') return t('plugin.cut.exportCenter.emptyFilm');
     if (scopeUnavailable) return t('plugin.cut.exportCenter.rangeUnavailable');
     if (rangeInvalid) return rangeError;
@@ -701,7 +715,7 @@ export function ExportCenter(props: ExportCenterProps) {
     try {
       /* the name typed here, unless there is none or its field is hidden (a draft is named by its app): every way out
          of this screen comes through here */
-      const typed = nameTyped && !toDrafts ? exportName.trim() : '';
+      const typed = nameTyped && !toDrafts && dest !== 'media' ? exportName.trim() : '';
       const named = typed ? jobs.map((job, index) => ({ ...job, name: typed + (canRange && range && rangeDelivery === 'separate' && (parsedRanges?.length ?? 0) > 1 ? ` - ${String(index + 1).padStart(2, '0')}` : '') })) : jobs;
       /* several timelines: each file named for its timeline (after the name typed, if one was) */
       const forTimeline = (label: string) => jobs.map((job) => ({ ...job, name: typed ? `${typed} - ${label}` : label }));
@@ -940,6 +954,36 @@ export function ExportCenter(props: ExportCenterProps) {
   let stageOwn = false;
   /** where an editing program's timelines or a film's are listed */
   const timelinesNote = (text: string | undefined) => (text ? <p className="px-2 pt-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{text}</p> : null);
+
+  if (dest === 'media') {
+    const clips = props.mediaBlocks ?? [];
+    const all = clips.length > 0 && selectedMedia.length === clips.length;
+    stageOwn = true;
+    stageInfo = x('mediaSelected').replace('{n}', String(selectedMedia.length));
+    footnote = x('mediaHint');
+    stageBody = clips.length ? (
+      <>
+        <label className="mb-2 flex h-8 shrink-0 cursor-pointer items-center gap-2.5 px-2 text-[13px] text-[var(--text)]">
+          <input type="checkbox" className="h-[15px] w-[15px] accent-[var(--accent)]" checked={all}
+            ref={(input) => { if (input) input.indeterminate = selectedMedia.length > 0 && !all; }}
+            onChange={(e) => { setMediaPicked(new Set(e.currentTarget.checked ? clips.map((clip) => clip.id) : [])); setResult(null); }} />
+          {x('mediaAll')}
+        </label>
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          {clips.map((clip) => (
+            <label key={clip.id} className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-[13px] text-[var(--text)] hover:bg-[var(--bg-hover)]">
+              <input type="checkbox" className="h-[15px] w-[15px] shrink-0 accent-[var(--accent)]" checked={mediaPicked.has(clip.id)}
+                onChange={(e) => { toggleIn(setMediaPicked, clip.id)(e.currentTarget.checked); setResult(null); }} />
+              <span className="min-w-0 flex-1 truncate" title={clip.label}>{clip.label}</span>
+              <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                {formatFilmTime(clip.fromMs)} – {formatFilmTime(clip.toMs)} · {clip.format}
+              </span>
+            </label>
+          ))}
+        </div>
+      </>
+    ) : <p className="text-[13px] text-[var(--text-muted)]">{x('mediaEmpty')}</p>;
+  }
 
   if (dest === 'video') {
     const v = s.video;
@@ -1586,7 +1630,7 @@ export function ExportCenter(props: ExportCenterProps) {
     </>
   ) : null;
   /* a range asked of a kind that takes none: said, with the way back to the whole film */
-  const rangeRefused = !canRange && range && dest !== 'project' ? scopeChoice : null;
+  const rangeRefused = scopeUnavailable && dest !== 'project' ? scopeChoice : null;
 
   /* the kind of file after the name, the same with one file or several of one kind (parts, timelines, pictures); none
      where they differ (a video with its subtitles beside it) or a draft is named by its app */
@@ -1772,7 +1816,7 @@ export function ExportCenter(props: ExportCenterProps) {
               </button>
             )}
             {/* what the files are called: the project's own name unless typed over (a draft is named by its app) */}
-            {!toDrafts && folderDraft == null && (
+            {!toDrafts && dest !== 'media' && folderDraft == null && (
               <label className={`flex h-7 w-[196px] min-w-[120px] shrink cursor-text items-center gap-0.5 rounded-[7px] px-2.5 text-[13px] ${FIELD_LOOK}`}>
                 <input
                   value={exportName}
@@ -1811,7 +1855,7 @@ export function ExportCenter(props: ExportCenterProps) {
                   {/* pictures are counted, not timed; a project is not a length of film: its size only */}
                   {dest === 'images' ? (
                     <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-faint)]">{momentsSummary(s.images.as, moments.length, t)}</span>
-                  ) : dest !== 'project' ? (
+                  ) : dest !== 'project' && dest !== 'media' ? (
                     <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-faint)]">
                       {x('summary').replace('{n}', String(fileCount)).replace('{dur}', formatFilmTime(outMs))}
                     </span>
@@ -1820,7 +1864,7 @@ export function ExportCenter(props: ExportCenterProps) {
               )}
             </div>
             <span aria-hidden className="h-[22px] w-px shrink-0 bg-[var(--border)]" />
-            {communityFilm && !props.focusClipId ? (
+            {communityFilm && !props.focusClipId && dest !== 'media' ? (
               <button type="button" disabled={Boolean(working)} onClick={() => { onClose(); shareFilm(props.projectId); }}
                 className="flex h-[30px] shrink-0 items-center rounded-full bg-[var(--bg-field)] px-4 text-[13px] font-medium text-[var(--text)] shadow-[0_0_0_0.5px_rgba(0,0,0,0.08)] transition-colors hover:bg-[var(--bg-pressed)] disabled:opacity-40 dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.1),0_0_0_0.5px_rgba(0,0,0,0.45)]">
                 {t('assetDrawer.shareFilm')}

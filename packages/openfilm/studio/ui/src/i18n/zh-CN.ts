@@ -1716,6 +1716,7 @@ export const zhCN: Words = {
     keysSwitch: '切换编辑器',
     keysHelp: '打开这份说明',
   },
+  workbenchTabs: { closeLeft: "关闭左侧标签页", closeRight: "关闭右侧标签页", closeOthers: "关闭其它标签页" },
   canvas: {
     switchTo: '切换到{name}',
     openEditor: '打开工作台',
@@ -2372,6 +2373,7 @@ export const zhCN: Words = {
       where: '不论是否打开，每一轮都会记录在项目的 .openfilm/logs 文件夹里，只保存在这台电脑上。',
     },
     shortcuts: {
+      mouseWheel: '鼠标滚轮',
       customName: "自定义 {n}",
       scheme: "快捷键方案",
       restore: "恢复默认值",

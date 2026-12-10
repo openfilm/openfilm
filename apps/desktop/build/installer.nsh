@@ -59,6 +59,7 @@
   !insertmacro ${DO} "resources\app-update.yml"
   !insertmacro ${DO} "resources\elevate.exe"
   !insertmacro ${DO} "resources\package-files.txt"
+  !insertmacro ${DO} "resources\tray.ico"
 !macroend
 
 # Folders that hold program files only: removed with everything in them. Every other folder (the installation folder,

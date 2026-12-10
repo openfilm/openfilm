@@ -547,15 +547,21 @@ export async function render(args, opts = {}) {
     if (!b.isConnected()) closed();
   };
   const unlessCancelled = (/** @type {Promise<any>} */ step) => { step.catch(() => {}); return Promise.race([step, cancelled, crashed]); };
-  try {
+  /** @type {Promise<FilmPage[]> | undefined} */
+  let drawingPages;
+  const getPages = () => drawingPages ??= (async () => {
     /* a browser each: pages sharing one browser share its GPU process, and stop getting faster after three or four */
     const more = pool ? lent.slice(1, workers) : await unlessCancelled(Promise.all(Array.from({ length: workers - 1 }, () => launch().then((b) => { browsers.push(b); return b; }))));
-    for (const b of [browser, ...more]) watch(b);
+    for (const b of more) watch(b);
     const opening = [browser, ...more].map((b) => FilmPage.open(b, site.url, entry, { scale, transparent: alpha }).then((p) => { tabs.push(p); return p; }));
     const pages = await unlessCancelled(Promise.all(opening));
-    prepared(0.75);
     /* a film paints its stage behind its clips (black, or its own background): with alpha, only what the clips draw is kept */
     if (alpha && isFilm) await Promise.all(pages.map((p) => p.page.addStyleTag({ content: 'html, body { background: transparent !important; }' })));
+    return pages;
+  })();
+  try {
+    watch(browser);
+    prepared(0.75);
     /* master on the graphics chip (a host's `keepsChange`: the processor's master format beside it): the chip's
        encoder holds still a change of a level or two where the picture is flat (a grain, a dither), and a film that
        has one would not be the picture its preview shows. A few moments of it, encoded and compared, tell: such a
@@ -581,7 +587,8 @@ export async function render(args, opts = {}) {
       /* the moments the tabs would draw are drawn by one tab, one moment after another (three at once in one tab sought
          it back and forth across the film, a minute for the five moments of a film of footage and pages, and a picture
          taken there could be another moment's): the last, which joins the others once the check has told */
-      const checkTab = pages[pages.length - 1];
+      const drawnMoments = moments.some((run) => !(composing && run.every(composedAt)));
+      const checkTab = !known[key] && drawnMoments ? (await getPages()).at(-1) : undefined;
       let drawing = Promise.resolve();
       const framesOf = async (/** @type {number[]} */ run) => {
         if (composing && run.every(composedAt)) {
@@ -591,11 +598,10 @@ export async function render(args, opts = {}) {
           for (const pic of plan.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
           return composeFrames(plan, composing.film, { size, scale, rate, pictures: over });
         }
-        const mine = drawing.then(() => drawnFrames(checkTab, run, fps, end));
+        const mine = drawing.then(() => drawnFrames(/** @type {FilmPage} */ (checkTab), run, fps, end));
         drawing = mine.then(() => {}, () => {});
         return mine;
       };
-      const drawnMoments = moments.some((run) => !(composing && run.every(composedAt)));
       /* one that fails (a page that throws) is encoded by the processor's encoder, the safe side, and is not written
          down: the next export checks again */
       const checking = known[key] ? Promise.resolve(known[key]) : keepsChange(moments, framesOf, { format }).then((check) => {
@@ -611,9 +617,9 @@ export async function render(args, opts = {}) {
          frames go on, and the export moves at once), the tab drawing its moments joining the others after; one that is
          not kept is drawn again with the processor's master. One drawn by a single tab is checked first, and one
          checked before is drawn as it was told */
-      if (!known[key] && (!drawnMoments || pages.length > 1)) {
+      if (!known[key] && (!drawnMoments || workers > 1)) {
         swap = { check: checking, abort: new AbortController(), format: { ...container, ...opts.keepsChange } };
-        if (drawnMoments) checkingIn = { page: checkTab, until: checking };
+        if (checkTab) checkingIn = { page: checkTab, until: checking };
         void checking.then((c) => { if (!c.kept) swap?.abort.abort(); });
       } else if (!(await unlessCancelled(checking)).kept) {
         format = { ...container, ...opts.keepsChange };
@@ -630,25 +636,29 @@ export async function render(args, opts = {}) {
      */
     const encodeAll = async (f, opaque) => {
       await store.start(settingsFor(f));
-      const left = chunks.filter((c) => !store.done(c));
-      reused = chunks.length - left.length;
-      done = total - left.reduce((n, c) => n + c.b - c.a, 0);
+      const pending = chunks.filter((c) => !store.done(c));
+      reused = chunks.length - pending.length;
+      done = total - pending.reduce((n, c) => n + c.b - c.a, 0);
       drawn = 0;
       straightFrames = 0;
       composedFrames = 0;
       told = Math.floor((done / total) * 10);
       if (reused && !opts.onProgress && !process.stderr.isTTY) process.stderr.write(`  ${done} of ${total} frames were drawn by a render that stopped: drawing the rest\n`);
       if (done) opts.onProgress?.(done, total);
+      /* Open drawing tabs only for chunks that need them, including a browser fallback after a direct encode fails. */
+      const canRead = (/** @type {{ a: number, b: number }} */ c) => plans.has(c) || composedPlans.has(c);
+      const read = pending.filter(canRead);
+      const left = pending.filter((c) => !canRead(c));
+      const pages = left.length ? await getPages() : [];
       const stop = new AbortController();
       const quit = () => stop.abort();
       opts.signal?.addEventListener('abort', quit, { once: true });
       /* a chip master whose check found it would not keep the film: stopped, to be drawn again on the processor */
       const swapped = swap?.abort.signal;
       swapped?.addEventListener('abort', quit, { once: true });
+      if (opts.signal?.aborted || swapped?.aborted) quit();
       /* the chunks that are footage alone are read straight from their files, one after another, while the browsers
          draw the others. One ffmpeg fails at is drawn in a browser after all, with the rest */
-      const read = left.filter((c) => plans.has(c) || composedPlans.has(c));
-      for (const c of read) left.splice(left.indexOf(c), 1);
       /** @type {Promise<void>[]} every chunk's encoding, to be waited for when a render stops */
       const encodes = [];
       /* a chunk's encoder finishes its last frames while its browser draws the next chunk. x264 holds back as many as
@@ -757,7 +767,10 @@ export async function render(args, opts = {}) {
             console.error(`openfilm film render: ${shown(file)}: a copy the browser shows as it is ${why ? `was not made (${why})` : 'could not be made'}, so its middle tones are drawn lifted where ffmpeg could not compose it`);
           } }).catch(() => new Map())]);
           left.push(...refused);
-          await unlessCancelled(Promise.all(pages.map((film) => draw(film)())));
+          const fallbackPages = await getPages();
+          const fallbacks = fallbackPages.map((film) => draw(film)());
+          runs.push(...fallbacks);
+          await unlessCancelled(Promise.all(fallbacks));
         }
       } catch (e) {
         stop.abort();
@@ -767,7 +780,7 @@ export async function render(args, opts = {}) {
            file still held refuses its removal, which was thrown over the crash), ten seconds at most */
         if (e !== gone) await Promise.allSettled([...runs, ...encodes]);
         else await Promise.race([Promise.allSettled([reading, ...encodes]), new Promise((done) => { setTimeout(done, 10_000).unref(); })]);
-        throw e === gone ? e : outOfMemory(e, pages.length);
+        throw e === gone ? e : outOfMemory(e, Math.max(1, tabs.length));
       } finally {
         opts.signal?.removeEventListener('abort', quit);
         swapped?.removeEventListener('abort', quit);
@@ -834,7 +847,7 @@ export async function render(args, opts = {}) {
       }
     }
     if (process.stderr.isTTY && !opts.onProgress) process.stderr.write('\n');
-    for (const p of pages) problems.push(...p.problems);
+    for (const p of tabs) problems.push(...p.problems);
 
     waitingOnAudio = true;
     if (audioPhase) opts.onPhase?.(audioPhase);
