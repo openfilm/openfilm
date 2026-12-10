@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { probe, soundAhead, soundsOfVideoFiles, waveform } from './derived.mjs';
+import { acquireSlot, createSlots, probe, soundAhead, soundsOfVideoFiles, waveform, weightForBytes } from './derived.mjs';
 
 /** a project with a 3 s video with a tone, and a silent one */
 function project() {
@@ -55,4 +55,52 @@ test("a file's waveform and preview copy are made ahead, once, and a waveform as
   /* made already: asked again, nothing is queued */
   soundAhead(root, 'assets/talk.mp4');
   soundAhead(root, 'assets/gone.mp4');
+});
+
+test('weighted priority semaphore keeps full ceiling for small files, throttles huge files, prioritizes foreground & SJF, and brakes under memory pressure', async () => {
+  assert.equal(weightForBytes(50 * 1024 * 1024, 6), 1);
+  assert.equal(weightForBytes(500 * 1024 * 1024, 6), 2);
+  assert.equal(weightForBytes(5 * 1024 ** 3, 6), 3);
+
+  let memLow = false;
+  const pool = createSlots(6, { memoryPressure: () => memLow });
+
+  /* 6 small tasks run concurrently without lowering ceiling */
+  const smallReleases = await Promise.all(Array.from({ length: 6 }, () => acquireSlot(pool, { weight: 1 })));
+  assert.equal(pool.used, 6);
+
+  /* Queue background huge, background small, and foreground tasks while pool is full */
+  const order = [];
+  const pBgHuge = acquireSlot(pool, { weight: 3, low: true, bytes: 5 * 1024 ** 3 }).then((r) => { order.push('bg-huge'); return r; });
+  const pBgSmall = acquireSlot(pool, { weight: 1, low: true, bytes: 10 * 1024 ** 2 }).then((r) => { order.push('bg-small'); return r; });
+  const pFg = acquireSlot(pool, { weight: 1, low: false, bytes: 100 * 1024 ** 2 }).then((r) => { order.push('fg'); return r; });
+
+  /* Release 1 slot: foreground must preempt both background waiters */
+  smallReleases.pop()();
+  const rFg = await pFg;
+  assert.deepEqual(order, ['fg']);
+
+  /* Release remaining 5 + fg: bg-small (SJF) runs before bg-huge */
+  rFg();
+  for (const r of smallReleases) r();
+  const [rBgSmall, rBgHuge] = await Promise.all([pBgSmall, pBgHuge]);
+  assert.deepEqual(order, ['fg', 'bg-small', 'bg-huge']);
+  rBgSmall();
+  rBgHuge();
+  assert.equal(pool.used, 0);
+
+  /* Under memory pressure, background concurrency dynamically shrinks to 1 while foreground still runs */
+  memLow = true;
+  const rBg1 = await acquireSlot(pool, { weight: 1, low: true });
+  let bg2Started = false;
+  const pBg2 = acquireSlot(pool, { weight: 1, low: true }).then((r) => { bg2Started = true; return r; });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(bg2Started, false, 'second background task waits under memory pressure');
+  const rFgDuringPressure = await acquireSlot(pool, { weight: 1, low: false });
+  assert.equal(pool.used, 2, 'foreground still bypasses background memory brake');
+  rFgDuringPressure();
+  rBg1();
+  const rBg2 = await pBg2;
+  assert.equal(bg2Started, true);
+  rBg2();
 });
