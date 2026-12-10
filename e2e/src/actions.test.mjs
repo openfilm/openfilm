@@ -68,6 +68,11 @@ test('a command\'s words are the action and its input: its args in order, --fiel
   const add = /** @type {any} */ (actionNamed(table, ['demo', 'add', 'a.png', 'b.mp4', '--at', '2.5', '--loop'])).action;
   assert.equal(add.id, 'demo.add');
   assert.deepEqual(inputFromWords(add, ['a.png', 'b.mp4', '--at', '2.5', '--loop']), { files: ['a.png', 'b.mp4'], at: 2.5, loop: true });
+  /* a switch before a word leaves the word to the command; a yes or a no after it is its value */
+  assert.deepEqual(inputFromWords(add, ['--loop', 'a.png', 'b.mp4']), { files: ['a.png', 'b.mp4'], loop: true });
+  for (const yes of ['true', 'yes', 'on', '1', 'True']) assert.deepEqual(inputFromWords(add, ['--loop', yes, 'a.png']), { files: ['a.png'], loop: true }, yes);
+  for (const no of ['false', 'no', 'off', '0', 'False']) assert.deepEqual(inputFromWords(add, ['--loop', no, 'a.png']), { files: ['a.png'], loop: false }, no);
+  assert.deepEqual(inputFromWords(add, ['--loop=no', 'a.png']), { files: ['a.png'], loop: false });
   assert.deepEqual(inputFromWords(add, ['--json', '{"files":["c.png"]}']), { files: ['c.png'] });
   assert.throws(() => inputFromWords(add, ['a.png', '--at', 'soon']), /--at is a number, not soon/);
   assert.throws(() => inputFromWords(add, ['--nope', '1']), /it has no --nope/);
