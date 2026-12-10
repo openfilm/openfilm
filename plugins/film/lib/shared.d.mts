@@ -25,7 +25,7 @@ export interface OpenFilm {
   close(): Promise<void>;
 }
 /** `playable`: the picture is wanted, so footage the browser does not decode is served as a copy it plays (the film's video clips, or these files). */
-export declare function open(target: string, opts?: { root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; signal?: AbortSignal }): Promise<OpenFilm>;
+export declare function open(target: string, opts?: { root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; browser?: import('playwright-core').Browser; signal?: AbortSignal }): Promise<OpenFilm>;
 /** The film's sound from `from` seconds on, as clips to mix: its sound clips and its videos' own sound. */
 export declare function filmSound(s: OpenFilm, from: number, signal?: AbortSignal): Promise<MixClip[]>;
 export declare class UsageError extends Error {}
