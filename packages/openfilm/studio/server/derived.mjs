@@ -379,19 +379,55 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
   return making;
 }
 
-/** When each key frame of a video's picture is (s), in order: the file's own list, read without decoding anything. */
-async function keyTimes(/** @type {string} */ abs) {
-  const listed = await tool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs]);
-  /** @type {number[]} */
-  const out = [];
-  for (const line of listed.toString().split('\n')) {
-    const [pts, flags] = line.split(',');
-    const t = Number(pts);
-    /* `K`: a key frame; `D` after it: one the file says to leave out (before an edit's start), which is decoded and
-       not given */
-    if (flags?.startsWith('K') && flags[1] !== 'D' && Number.isFinite(t)) out.push(t);
+/**
+ * When each key frame of a video's picture is (s), in order: the file's own list, read without decoding anything.
+ * Streams ffprobe's packet output line by line so long high-fps recordings do not buffer megabytes of CSV in memory.
+ * @param {string} abs @returns {Promise<number[]>}
+ */
+export async function keyTimes(abs) {
+  if (SLOTS.busy >= SLOTS.size) await new Promise((r) => SLOTS.waiting.push(() => r(undefined)));
+  SLOTS.busy++;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs],
+        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      /** @type {number[]} */
+      const out = [];
+      let tail = '';
+      let err = '';
+      const pushLine = (/** @type {string} */ line) => {
+        if (!line) return;
+        const comma = line.indexOf(',');
+        if (comma < 0) return;
+        const flags = line.slice(comma + 1).trim();
+        /* `K`: a key frame; `D` after it: one the file says to leave out (before an edit's start), which is decoded and not given */
+        if (!flags.startsWith('K') || flags[1] === 'D') return;
+        const t = Number(line.slice(0, comma));
+        if (Number.isFinite(t)) out.push(t);
+      };
+      child.stdout.on('data', (/** @type {Buffer} */ chunk) => {
+        const text = tail + chunk.toString('utf8');
+        const lines = text.split('\n');
+        tail = lines.pop() ?? '';
+        for (const line of lines) pushLine(line);
+      });
+      child.stderr.on('data', (/** @type {Buffer} */ chunk) => { err += chunk.toString('utf8'); });
+      child.on('error', (e) => {
+        if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') {
+          return reject(new MediaError('ffprobe is not installed (macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg)', 501));
+        }
+        reject(new MediaError(e.message));
+      });
+      child.on('close', (code) => {
+        pushLine(tail);
+        if (code === 0) resolve(out.sort((a, b) => a - b));
+        else reject(new MediaError(err.trim().split('\n').pop() || `ffprobe exited with code ${code}`));
+      });
+    });
+  } finally {
+    SLOTS.busy--;
+    SLOTS.waiting.shift()?.();
   }
-  return out.sort((a, b) => a - b);
 }
 
 /**

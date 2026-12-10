@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { probe, soundAhead, soundsOfVideoFiles, waveform } from './derived.mjs';
+import { keyTimes, probe, soundAhead, soundsOfVideoFiles, waveform } from './derived.mjs';
 
 /** a project with a 3 s video with a tone, and a silent one */
 function project() {
@@ -55,4 +55,18 @@ test("a file's waveform and preview copy are made ahead, once, and a waveform as
   /* made already: asked again, nothing is queued */
   soundAhead(root, 'assets/talk.mp4');
   soundAhead(root, 'assets/gone.mp4');
+});
+
+test('keyTimes streams ffprobe output and returns all sorted key frame timestamps on a file with thousands of key frames', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'derived-keytimes-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'many-keys.mp4');
+  /* 3,000 all-intra frames (30 s at 100 fps, tiny 64x36 frame size) so stdout spans many chunks */
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x36:d=30:r=100',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '1', '-pix_fmt', 'yuv420p', file]);
+  const times = await keyTimes(file);
+  assert.equal(times.length, 3000);
+  for (let i = 1; i < times.length; i++) assert.ok(times[i] >= times[i - 1], 'timestamps are sorted');
+  assert.ok(times[0] >= 0 && times[0] < 0.05);
+  assert.ok(Math.abs(times[times.length - 1] - 29.99) < 0.05);
 });
