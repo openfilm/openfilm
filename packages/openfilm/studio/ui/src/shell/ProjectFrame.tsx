@@ -26,7 +26,8 @@ import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
-import { FrontContext, pageFront } from '@/lib/page-front';
+import { FrontContext } from '@/lib/page-front';
+import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
 import { factsOfProbe, mediaListingOf, srcHitsAsset, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
@@ -41,27 +42,13 @@ import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
-import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
+import { openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
 import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
 
-/* the app's commands go to the frame in front (lib/page-front), of the frames kept in the window: the app takes one
-   listener, so the page gives it once, and each frame says while it is there what it does with them */
-const frameCommands = new Map<string, (command: StudioCommand) => void>();
-let commandsTaken = false;
-function takeCommands(projectId: string, handle: (command: StudioCommand) => void): () => void {
-  frameCommands.set(projectId, handle);
-  if (!commandsTaken && studioHost?.onCommand) {
-    commandsTaken = true;
-    studioHost.onCommand((command) => {
-      const front = pageFront.get();
-      (front != null ? frameCommands.get(front) : [...frameCommands.values()].at(-1))?.(command);
-    });
-  }
-  return () => { if (frameCommands.get(projectId) === handle) frameCommands.delete(projectId); };
-}
+/* the app's commands go to the frame in front (lib/page-front via lib/host-commands) */
 
 /**
  * What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`).
@@ -480,15 +467,12 @@ export function useProjectFrame(projectId: string, front = true) {
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {
       /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
-      const open = command.open;
-      if (open?.kind === 'plugins' || open?.kind === 'discover' || open?.kind === 'skill' || open?.kind === 'community') {
-        openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
-      } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
+      openPlugins(communityTarget(command.open));
       return;
     }
     tellCommand(command);
   };
-  React.useEffect(() => takeCommands(projectId, (command) => appCommand.current(command)), [projectId]);
+  React.useEffect(() => takeHostCommands(projectId, (command) => appCommand.current(command)), [projectId]);
 
   /* ── references (lib/references), as the app's chat asks of them: what a link names (as the workbench that shows its
      file describes it; a file of the project as the library lists it; else a plain one), and where a reference's

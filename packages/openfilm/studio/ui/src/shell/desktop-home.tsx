@@ -9,9 +9,11 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { studioHost, useHostPanel } from '@/lib/host';
+import { studioHost, useHostPanel, type StudioCommand } from '@/lib/host';
+import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useHoverOpen } from '@/lib/hover-open';
 import { openProject } from '@/lib/navigate';
+import { openPlugins } from '@/lib/plugins-window';
 import { useSidePageHost } from '@/lib/side-page';
 import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
@@ -37,6 +39,17 @@ export function DesktopHome() {
   const host = useSidePageHost();
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
   React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
+  const homeCommand = React.useRef<(command: StudioCommand) => void>(() => {});
+  homeCommand.current = (command) => {
+    if (command.type === 'settings') {
+      setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents');
+      return;
+    }
+    if (command.type === 'show-examples') {
+      openPlugins(communityTarget(command.open));
+    }
+  };
+  React.useEffect(() => takeHostCommands('', (command) => homeCommand.current(command)), []);
   /* the app's chat, right of the docked sidebar (told where that ends): under the pages while one is shown, and, after
      New chat, filling the place right of the sidebar */
   const panel = useHostPanel();
