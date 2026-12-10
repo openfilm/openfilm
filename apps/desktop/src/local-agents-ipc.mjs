@@ -689,9 +689,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     closeAll: () => [...sessions.keys()].forEach(close),
     isAgentBusy: (agent) => [...sessions.values()].some((entry) => entry.agent === agent && entry.running > 0),
     /**
-     * A project folder about to be renamed: its sessions between turns close (each agent's process works in the
-     * folder, and Windows will not rename it under that), and their processes are waited for. A session mid-turn or
-     * waiting for an answer stays: the rename is refused for it as before. Its next turn starts in the new folder.
+     * A project folder about to be renamed or deleted: its sessions between turns close (each agent's process works in
+     * the folder, and Windows will not move it under that), and their processes are waited for. A session mid-turn or
+     * waiting for an answer stays: the move is refused for it as before. After a rename, its next turn starts in the
+     * new folder.
      */
     release: async (/** @type {string} */ folder) => {
       const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));

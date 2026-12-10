@@ -265,6 +265,33 @@ test('a project folder still held on Windows is refused as busy, and stays where
   assert.equal((await renameProject(p.id, 'My Film')).name, 'My Film');
 });
 
+test('a project an agent process works in is let go of first, then deleted', { skip: process.platform !== 'win32' && 'Windows refuses to move a folder a process works in' }, async () => {
+  const p = await openProject(join(scratch, 'Chatted'));
+  writeFileSync(join(p.path, 'take.wav'), 'a take');
+  const agent = await workIn(p.path);
+  try {
+    /** @type {string[]} */
+    const released = [];
+    await deleteProject(p.id, { release: async (path) => { released.push(path); await agent.stop(); } });
+    assert.deepEqual(released, [p.path]);
+    assert.equal(existsSync(p.path), false);
+    await assert.rejects(projectById(p.id), (e) => e instanceof ProjectError && e.status === 404);
+  } finally { await agent.stop(); }
+});
+
+test('a project folder still held on Windows is not deleted: refused as busy, still listed', { skip: process.platform !== 'win32' && 'Windows refuses to move a folder a process works in' }, async () => {
+  const p = await openProject(join(scratch, 'Held'));
+  writeFileSync(join(p.path, 'take.wav'), 'a take');
+  const other = await workIn(p.path);
+  try {
+    await assert.rejects(deleteProject(p.id), (e) => e instanceof ProjectError && e.status === 409 && e.code === 'folder-busy' && /would not delete the folder \(EBUSY\)/.test(e.message));
+    assert.equal((await projectById(p.id))?.path, p.path);
+    assert.ok(existsSync(join(p.path, 'take.wav')));
+  } finally { await other.stop(); }
+  await deleteProject(p.id);
+  assert.equal(existsSync(p.path), false);
+});
+
 test('a rename to the same name or a taken one lets go of nothing', async () => {
   const p = await openProject(join(scratch, 'draft'));
   await openProject(join(scratch, 'taken'));
