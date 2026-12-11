@@ -46,7 +46,7 @@ import { dirname, extname, join, relative, sep } from 'node:path';
 import { colorCodes, colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
-import { ffmpeg, hash, kill, outDir } from './media-tools.mjs';
+import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
 
 /** A key frame further apart than this is slow to seek to frame by frame. */
 const SLOW_GOP_S = 0.5;
@@ -486,15 +486,16 @@ async function makeCopy(file, out, need, signal, fine = false) {
 async function putInPlace(part, out) {
   /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder */
   const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
-  for (let i = 1; ; i++) {
-    try {
-      renameSync(part, out);
-      return 'made';
-    } catch (e) {
-      if (existsSync(out)) { drop(); return 'made'; }
-      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) { drop(); return 'failed'; }
-      await new Promise((r) => setTimeout(r, i * 100));
-    }
+  try {
+    await renameWithRetry(part, out, undefined, {
+      rename: (from, to) => {
+        try { renameSync(from, to); } catch (e) { if (existsSync(to)) { drop(); return; } throw e; }
+      },
+    });
+    return 'made';
+  } catch {
+    drop();
+    return 'failed';
   }
 }
 

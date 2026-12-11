@@ -27,11 +27,12 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
 import { basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
+import { renameWithRetry } from '../../src/media-tools.mjs';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
 import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
 import { keyGap, probe } from './derived.mjs';
@@ -459,7 +460,7 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
   });
   try {
     await writeParts(abs, part, { parts, seconds, coding, decoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
-    renameSync(part, out);
+    await renameWithRetry(part, out, signal);
   } catch (e) {
     try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the next run writes over it */ }
     throw e;
@@ -505,7 +506,8 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
     });
     proc.on('close', (code) => {
       if (!stopped && code === 0 && existsSync(part)) {
-        try { renameSync(part, out); done(undefined); return; } catch (e) { drop(); fail(e); return; }
+        void renameWithRetry(part, out, signal).then(() => done(undefined), (/** @type {unknown} */ e) => { drop(); fail(e); });
+        return;
       }
       drop();
       fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`));
