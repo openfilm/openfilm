@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fetchFfmpeg, ffmpegIn, unzipEntry } from './ffmpeg-runtime.mjs';
+import { extractTarXz, fetchFfmpeg, ffmpegIn, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
 import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
 
 /** A response whose body comes in one piece. */
@@ -28,6 +29,9 @@ test('a download that fails is tried again, three times in all', async () => {
   const fetch = async (url) => { asked.push(url.split('/').pop()); throw new TypeError('fetch failed'); };
   await assert.rejects(fetchFfmpeg(dir, { platform: 'win32', arch: 'x64', fetch }), /fetch failed/);
   assert.deepEqual(asked.filter((n) => n === 'ffmpeg-9.0.2-essentials_build.zip').length, 3, 'one archive, both programs in it');
+  asked.length = 0;
+  await assert.rejects(fetchFfmpeg(dir, { platform: 'linux', arch: 'x64', fetch }), /fetch failed/);
+  assert.deepEqual(asked.filter((n) => n === 'ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz').length, 3, 'one Linux archive, both programs in it');
 });
 
 test('a download that stops coming is stopped and tried again', async () => {
@@ -56,6 +60,14 @@ test('the installer\'s copy has FFmpeg\'s license and where its source is', asyn
   assert.match(readFileSync(join(dir, 'SOURCE'), 'utf8'), /^FFmpeg 8\.1\.2,[^]*ffmpeg-8\.1\.2\.tar\.xz/);
 });
 
+test('the Linux build says it is FFmpeg\'s git, built by BtbN, and where that source is', () => {
+  const note = sourceNote('linux-x64');
+  assert.match(note, /^FFmpeg n8\.1\.3-1018-g945159fc5b, BtbN's static GPL build/);
+  assert.match(note, /Its source: https:\/\/github\.com\/FFmpeg\/FFmpeg\/commit\/945159fc5b, built by the scripts at https:\/\/github\.com\/BtbN\/FFmpeg-Builds\n$/);
+  assert.doesNotMatch(note, /ffmpeg\.org\/releases/, 'not the release tarball it was not built from');
+  assert.match(sourceNote('darwin-arm64'), /Its source: https:\/\/ffmpeg\.org\/releases\/ffmpeg-8\.1\.2\.tar\.xz\n$/);
+});
+
 test('a program comes out of a zip as it went in', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-ffmpeg-'));
   const program = Buffer.from('MZ'.repeat(5000));
@@ -65,4 +77,18 @@ test('a program comes out of a zip as it went in', async () => {
   assert.equal(unzipEntry(zip, 'build/LICENSE').toString(), 'license');
   assert.throws(() => unzipEntry(zip, 'build/bin/ffprobe.exe'), /has no build\/bin\/ffprobe\.exe/);
   assert.throws(() => unzipEntry(Buffer.from('not a zip'), 'x'), /not a zip/);
+});
+
+test('requested files come out of a tar.xz archive once', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-ffmpeg-tar-'));
+  mkdirSync(join(dir, 'pkg', 'bin'), { recursive: true });
+  const program = Buffer.from('#!/bin/sh\necho ffmpeg\n');
+  writeFileSync(join(dir, 'pkg', 'LICENSE.txt'), 'GPLv3 license');
+  writeFileSync(join(dir, 'pkg', 'bin', 'ffmpeg'), program);
+  const archive = execFileSync('tar', ['-cJf', '-', '-C', dir, 'pkg']);
+  const extracted = extractTarXz(archive, ['pkg/LICENSE.txt', 'pkg/bin/ffmpeg']);
+  assert.equal(extracted.get('pkg/LICENSE.txt')?.toString(), 'GPLv3 license');
+  assert.deepEqual(extracted.get('pkg/bin/ffmpeg'), program);
+  assert.throws(() => extractTarXz(archive, ['pkg/bin/missing']), /has no/);
+  assert.throws(() => extractTarXz(Buffer.from('not a tar'), ['pkg/LICENSE.txt']), /tar\.xz/);
 });
