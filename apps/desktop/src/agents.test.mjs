@@ -817,7 +817,15 @@ test("closing an agent stops what it started too: its own program under the adap
     console.log(c.pid); setInterval(() => {}, 1000);`;
   const child = spawn(process.execPath, ['-e', adapter], { ...OWN_GROUP, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   const grandchild = Number(await new Promise((done) => child.stdout.once('data', (d) => done(String(d).trim()))));
-  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const alive = (pid) => {
+    try { process.kill(pid, 0); } catch { return false; }
+    if (process.platform === 'linux') {
+      try {
+        if (/^State:\s+Z\b/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'))) return false;
+      } catch { return false; }
+    }
+    return true;
+  };
   assert.ok(alive(grandchild));
   const exited = new Promise((done) => child.once('exit', done));
   stopTree(child);
