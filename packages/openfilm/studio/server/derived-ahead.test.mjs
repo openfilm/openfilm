@@ -92,7 +92,8 @@ test('soundAhead processes queued files smallest-first so small clips do not wai
   const wavesDir = join(root, '.openfilm/cache/waves');
   /** @type {string[]} */
   const order = [];
-  for (let i = 0; i < 200 && order.length < 3; i++) {
+  /* 30 s at most: a CI runner's ffmpeg can take seconds over each of the three */
+  for (let i = 0; i < 600 && order.length < 3; i++) {
     if (existsSync(wavesDir)) {
       for (const f of readdirSync(wavesDir).filter((n) => n.endsWith('.json'))) {
         if (!order.includes(f)) order.push(f);
