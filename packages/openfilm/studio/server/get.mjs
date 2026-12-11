@@ -37,7 +37,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
 import { spokenLines } from './transcripts.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';
-import { readable } from './files.mjs';
+import { inside, readable } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
 import { kindOf, providerKey } from './keys.mjs';
 import { keyOf } from './providers/catalog.mjs';
@@ -119,7 +119,7 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
     options: { out, prompt, sec: { value: 'seconds', min: 3, max: 300 } },
   },
   asr: {
-    help: 'Transcribe a recording in the project. Returns a preview of the text and its transcript: a WebVTT of the whole text in pause-separated cues, each labeled with the pause before it; cut only in pauses of 0.12 s or more. What is transcribed already is not done again (--force redoes a recording; synthesized speech never needs it).',
+    help: 'Transcribe a recording in the project. Doubao ASR 2.0 (--via doubao --model volc.seedasr.auc) also takes a public audio URL. Returns a preview and a WebVTT transcript. A current project-file transcript is reused unless --force is given.',
     timeoutSec: 900,
     options: { src: { value: 'path', required: true, path: 'speech' }, force: {} },
   },
@@ -325,6 +325,13 @@ export async function checkArgs(root, verb, given) {
   if (args.out !== undefined && (!isOutputName(args.out) || /\.[a-z0-9]{2,4}$/i.test(args.out))) throw usage(OUT_IS_A_NAME);
   for (const [name, option] of Object.entries(spec.options)) {
     if (!option.path || args[name] === undefined) continue;
+    if (name === 'src' && verb === 'asr' && typeof args.src === 'string') {
+      if (webRecording(args.src)) {
+        if (!URL.canParse(args.src)) throw usage('--src needs a valid public HTTP or HTTPS audio URL');
+        continue;
+      }
+      if (isAbsolute(args.src) && !outLeaves(root, args.src)) args.src = relative(root, args.src);
+    }
     for (const rel of /** @type {string[]} */ ([args[name]].flat())) await projectFile(root, rel, name, option.path);
   }
   if (typeof args.from === 'number' && typeof args.to === 'number' && !(args.to - args.from >= STS_LEAST_S)) throw usage(`--to comes at least ${STS_LEAST_S} s after --from`);
@@ -381,7 +388,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     try { return await callService(root, service, /** @type {Parameters<typeof callService>[2]} */ (rest), signal); }
     catch (e) { throw /** @type {{ status?: number }} */ (e)?.status === 400 ? usage(/** @type {Error} */ (e).message) : e; }
   }
-  if (verb === 'asr' && args.force !== true && await transcriptIsCurrent(root, String(args.src))) {
+  if (verb === 'asr' && !webRecording(String(args.src)) && args.force !== true && await transcriptIsCurrent(root, String(args.src))) {
     return show(await speechReceipt(root, 'asr', String(args.src), { skip: true, note: 'It has a transcript already, made since the file last changed (--force makes it again).' }));
   }
   const settings = await providerSettings();
@@ -449,6 +456,9 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     throw usage(offered.length ? `--model is one of ${offered.map((m) => m.id).join(', ')} with ${provider.name}` : `${provider.name} names no models for ${verb}`);
   }
   let runModel = model ?? chosenModel(settings, provider, verb);
+  if (verb === 'asr' && webRecording(String(args.src)) && (provider.id !== 'doubao' || runModel !== 'volc.seedasr.auc')) {
+    throw usage('A public --src audio URL requires Doubao ASR 2.0 (--via doubao --model volc.seedasr.auc)');
+  }
   /* two voices are a dialogue: spoken by the model that speaks one, and only it (one voice never is) */
   if (verb === 'tts') {
     const voices = (Array.isArray(args.voice) ? args.voice : [args.voice]).flatMap((v) => String(v ?? '').split('+')).filter(Boolean);
@@ -509,6 +519,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   };
   /* the person's key stays here: the run is given a door that puts it where the service says (providers/door.mjs) */
   const keyValue = providerKey(provider, settings)?.key ?? '';
+  const speechFormat = provider.id === 'doubao' && runModel === 'volc.seedasr.auc' ? 'mp3-relay' : provider.speechFormat;
   const ctx = {
     door: doorFor(provider, keyValue),
     model: runModel,
@@ -517,7 +528,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     say: (/** @type {string} */ line) => { said.push(line); },
     read: (/** @type {string} */ path) => sampleOf && path === SAMPLE_INPUT ? readFile(sampleOf).then((b) => new Uint8Array(b))
       : speech && path === args.src ? Promise.resolve(speech)
-      : readInput(root, path, verb === 'asr' && path === args.src, clock.signal, provider.speechFormat),
+      : readInput(root, path, verb === 'asr' && path === args.src, clock.signal, speechFormat),
     /* what was asked, kept with a paid run's saved request: asked again from the project to recover it (pendingRuns) */
     about: { verb, args: Object.fromEntries(Object.entries(given).filter(([name]) => name !== 'fresh')), via: provider.id, model: runModel ?? null },
     /* only what was already taken is collected: a run never taken is not started (and paid) from here */
@@ -786,7 +797,7 @@ async function partTranscript(root, args, landed) {
   if (lines.length) await writeTranscript(root, made, { lines, ...(read.speaker ? { speaker: read.speaker } : {}), ...(read.cut ? { cut: true } : {}) });
 }
 
-/** A project file for a provider: as it is, or (`speech`) the sound alone, small. @param {string} root @param {string} rel @param {boolean} speech @param {AbortSignal} signal @param {'mp3'} [speechFormat] */
+/** A project file for a provider: as it is, or (`speech`) the sound alone, small. @param {string} root @param {string} rel @param {boolean} speech @param {AbortSignal} signal @param {'mp3' | 'mp3-relay'} [speechFormat] */
 async function readInput(root, rel, speech, signal, speechFormat) {
   const abs = readable(root, rel);
   const bytes = speech ? await speechOf(abs, signal, speechFormat) : await readFile(abs);
@@ -801,7 +812,7 @@ async function readInput(root, rel, speech, signal, speechFormat) {
 /**
  * The speech of a recording, as transcription needs it: mono, 16 kHz, low bitrate, in the same format as the file (its
  * name and extension go with it). An hour of video is gigabytes; its speech this way is about 11 MB.
- * @param {string} abs @param {AbortSignal} signal @param {'mp3'} [speechFormat]
+ * @param {string} abs @param {AbortSignal} signal @param {'mp3' | 'mp3-relay'} [speechFormat]
  */
 async function speechOf(abs, signal, speechFormat) {
   // A provider may require MP3 regardless of the source container. Stream it without temporary files.
@@ -814,25 +825,28 @@ async function speechOf(abs, signal, speechFormat) {
         });
     });
   }
-  const ext = extname(abs).toLowerCase();
+  const relay = speechFormat === 'mp3-relay';
+  const ext = relay ? '.mp3' : extname(abs).toLowerCase();
   const format = ['.mp4', '.m4a', '.m4v', '.mov', '.3gp'].includes(ext) ? { codec: ['-c:a', 'aac', '-b:a', '32k'], f: 'mp4' }
-    : ext === '.mp3' ? { codec: ['-c:a', 'libmp3lame', '-b:a', '32k'], f: 'mp3' }
+    : ext === '.mp3' ? { codec: ['-c:a', 'libmp3lame', '-b:a', relay ? '64k' : '32k'], f: 'mp3' }
     : ext === '.wav' ? { codec: ['-c:a', 'pcm_s16le'], f: 'wav' }
     : { codec: ['-c:a', 'libopus', '-b:a', '24k'], f: ext === '.webm' ? 'webm' : 'matroska' };
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-speech-'));
   const to = join(dir, `speech${ext || '.mka'}`);
   try {
     await new Promise((done, fail) => {
-      execFile('ffmpeg', ['-y', '-v', 'error', '-i', abs, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '16000', ...format.codec, '-f', format.f, to], { signal, windowsHide: true }, (error, _out, stderr) => {
+      const timing = relay ? ['-af', 'aresample=async=1:first_pts=0'] : [];
+      execFile('ffmpeg', ['-y', '-v', 'error', '-i', abs, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '16000', ...timing, ...format.codec, '-f', format.f, to], { signal, windowsHide: true }, (error, _out, stderr) => {
         if (!error) return done(undefined);
         if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return fail(new GetError('Transcribing needs ffmpeg (macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg).'));
         if (signal.aborted) return fail(error);
         fail(new GetError(`Could not read a sound track from ${basename(abs)} to transcribe it (${String(stderr).trim().split('\n').pop()?.slice(0, 160)}). Check that the file has sound.`));
       });
     });
+    if (relay && (await stat(to)).size > MAX_INPUT_BYTES) throw new GetError('The compressed recording exceeds 48 MiB. Split it before transcribing.');
     return await readFile(to);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
@@ -889,9 +903,8 @@ async function land(root, verb, args, result) {
   if (result.files?.length && !landed.length) throw new Error('No generated file could be saved safely. The original request can be recovered; do not generate again.');
   if (verb !== 'tts' && verb !== 'asr') return landed;
   for (const row of result.index ?? []) {
-    /* asr: beside the recording --src names, checked already (in the project, not the tools'); tts: beside the
-       provider's file, under assets/ */
-    const src = verb === 'asr' ? String(args.src) : row?.src;
+    /* Local ASR and TTS write beside the recording. A web source gets a project path derived from its URL. */
+    const src = verb === 'asr' ? transcriptSource(String(args.src)) : row?.src;
     const words = wordsOf(row?.words);
     const text = typeof row.text === 'string' && row.text.trim() ? row.text : words.map((w) => w.token).join(' ');
     /* a voice-over's transcript needs its timed words; a transcript's own text is enough on its own */
@@ -900,6 +913,7 @@ async function land(root, verb, args, result) {
     const lines = spokenLines(text, words, Number.isFinite(dur) && dur > 0 ? dur * 1000 : undefined);
     if (!lines.length) continue;
     const speaker = typeof row.cast === 'string' && row.cast.trim() ? row.cast.trim() : undefined;
+    if (verb === 'asr' && webRecording(String(args.src))) await mkdir(dirname(inside(root, src)), { recursive: true });
     await writeTranscript(root, src, { lines, ...(speaker ? { speaker } : {}) });
     if (verb === 'asr') break;
   }
@@ -922,12 +936,21 @@ async function receiptFor(root, verb, args, receipt) {
  * @param {string} root @param {'tts' | 'asr'} verb @param {string} src @param {Record<string, unknown>} r
  */
 async function speechReceipt(root, verb, src, r) {
-  const read = await readTranscript(root, src);
-  const transcript = read ? transcriptPath(src) : 'none: the service does not time words; `openfilm media get asr --src` makes one';
+  const source = transcriptSource(src);
+  const read = webRecording(src) && r.words === 0 ? null : await readTranscript(root, source);
+  const transcript = read ? transcriptPath(source) : 'none: the service does not time words; `openfilm media get asr --src` makes one';
   if (verb === 'tts') return { src, dur: r.dur, voiceId: r.voiceId ?? r.voice, skip: r.skip, note: r.note, transcript };
   const text = read ? read.lines.map((l) => l.text).join(' ') : typeof r.text === 'string' ? r.text : '';
   return { src, dur: r.dur, text: text.slice(0, 400), ...(text.length > 400 ? { textOmitted: text.length - 400 } : {}), skip: r.skip, note: r.note, transcript };
 }
+
+/** @param {string} src */
+const webRecording = (src) => /^https?:\/\//i.test(src);
+
+/** @param {string} src */
+const transcriptSource = (src) => webRecording(src)
+  ? `assets/asr/${createHash('sha256').update(src).digest('hex')}.mp3`
+  : src;
 
 /** A receipt as text, without what it cost. @param {unknown} receipt */
 function show(receipt) {

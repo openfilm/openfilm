@@ -26,6 +26,7 @@ let studio;
 let reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json', 'X-Api-Status-Code': '20000000' }).end(JSON.stringify(fixture()));
 const seen = [];
 const oldUrl = process.env.OPENFILM_DOUBAO_URL;
+const oldAsrUrl = process.env.OPENFILM_DOUBAO_ASR_URL;
 before(async () => {
   server = createServer(async (req, res) => {
     const chunks = [];
@@ -35,6 +36,7 @@ before(async () => {
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   process.env.OPENFILM_DOUBAO_URL = `http://127.0.0.1:${server.address().port}/recognize/flash`;
+  process.env.OPENFILM_DOUBAO_ASR_URL = `http://127.0.0.1:${server.address().port}`;
   /* a Studio of the test's own: never the person's home, library or skills */
   const scratch = mkdtempSync(join(tmpdir(), 'openfilm-doubao-studio-'));
   for (const [name, dir] of Object.entries({ OPENFILM_HOME: 'home', OPENFILM_SHARED_HOME: 'shared', OPENFILM_LIBRARY: 'library', OPENFILM_SKILLS: 'Skills' })) process.env[name] = join(scratch, dir);
@@ -46,6 +48,8 @@ after(async () => {
   await new Promise(done => server.close(done));
   if (oldUrl === undefined) delete process.env.OPENFILM_DOUBAO_URL;
   else process.env.OPENFILM_DOUBAO_URL = oldUrl;
+  if (oldAsrUrl === undefined) delete process.env.OPENFILM_DOUBAO_ASR_URL;
+  else process.env.OPENFILM_DOUBAO_ASR_URL = oldAsrUrl;
 });
 
 test('word timings are real and numeric; whitespace-only tokens are ignored', () => {
@@ -194,7 +198,7 @@ test('a real mixed-language response lands a VTT whose cues contain all timed wo
   }
 });
 
-test('ASR 2.0: the recording\'s address submitted as a task, asked after until done, the task kept so a restart never pays twice', async () => {
+test('ASR 2.0 submits a public or official link and resumes the same task', async () => {
   const origin = `http://127.0.0.1:${server.address().port}`;
   const previous = process.env.OPENFILM_DOUBAO_ASR_URL;
   process.env.OPENFILM_DOUBAO_ASR_URL = origin;
@@ -229,11 +233,84 @@ test('ASR 2.0: the recording\'s address submitted as a task, asked after until d
     await doubao.run('asr', { src: 'assets/talk.mp3' }, { ...ctx, resume: kept[0] });
     assert.deepEqual(seen.slice(resumed).map((c) => c.url), ['/api/v3/auc/bigmodel/query'], 'a task taken before is asked after, not submitted again');
 
-    await assert.rejects(doubao.run('asr', { src: 'assets/talk.mp3' }, { ...ctx, link: undefined }), /web address.*volc\.bigasr\.auc_turbo/s);
+    const url = 'https://example.org/talk.wav?token=sample';
+    const direct = seen.length;
+    await doubao.run('asr', { src: url }, { ...ctx, link: undefined });
+    assert.deepEqual(seen[direct].body.audio, { url, format: 'wav' });
+
+    reply = (_req, res) => res.writeHead(502, {
+      'Content-Type': 'application/json', 'X-Api-Status-Code': '45000151',
+      'X-Api-Message': 'Download timed out', 'X-Tt-Logid': 'test-log',
+    }).end(JSON.stringify({ detail: 'upstream download failed' }));
+    await assert.rejects(doubao.run('asr', { src: url }, ctx), error =>
+      /submit HTTP 502/.test(error.message) && /45000151.*Download timed out.*test-log.*upstream download failed/s.test(error.message));
   } finally {
     reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json', 'X-Api-Status-Code': '20000000' }).end(JSON.stringify(fixture()));
     if (previous === undefined) delete process.env.OPENFILM_DOUBAO_ASR_URL; else process.env.OPENFILM_DOUBAO_ASR_URL = previous;
   }
+});
+
+test('ASR 2.0 sends local audio to a public relay only after opt-in and falls back on upload failure', async (t) => {
+  const previousUrl = process.env.OPENFILM_DOUBAO_ASR_URL;
+  const previousConsent = process.env.OPENFILM_DOUBAO_ASR_PUBLIC_RELAY;
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.OPENFILM_DOUBAO_ASR_URL;
+    else process.env.OPENFILM_DOUBAO_ASR_URL = previousUrl;
+    if (previousConsent === undefined) delete process.env.OPENFILM_DOUBAO_ASR_PUBLIC_RELAY;
+    else process.env.OPENFILM_DOUBAO_ASR_PUBLIC_RELAY = previousConsent;
+  });
+  process.env.OPENFILM_DOUBAO_ASR_URL = `http://127.0.0.1:${server.address().port}`;
+  delete process.env.OPENFILM_DOUBAO_ASR_PUBLIC_RELAY;
+  const src = 'assets/talk.mp4';
+  const mp3 = Uint8Array.from([73, 68, 51]);
+  let reads = 0;
+  const ctx = { key: 'speech-key', model: 'volc.seedasr.auc', root: '', signal: AbortSignal.timeout(10_000), say: () => {},
+    read: async (path) => { assert.equal(path, src); reads++; return mp3; } };
+  await assert.rejects(doubao.run('asr', { src }, ctx), /OPENFILM_DOUBAO_ASR_PUBLIC_RELAY=1/);
+  assert.equal(reads, 0);
+
+  process.env.OPENFILM_DOUBAO_ASR_PUBLIC_RELAY = '1';
+  const fetch = globalThis.fetch;
+  const uploaded = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = new URL(input);
+    if (url.hostname === 'tmpfiles.org') {
+      assert.equal(init.body.get('expire'), '300');
+      assert.deepEqual(new Uint8Array(await init.body.get('file').arrayBuffer()), mp3);
+      uploaded.push('tmpfiles');
+      return new Response('Unavailable', { status: 503 });
+    }
+    if (url.hostname === 'litterbox.catbox.moe') {
+      assert.equal(init.body.get('reqtype'), 'fileupload');
+      assert.equal(init.body.get('time'), '1h');
+      assert.deepEqual(new Uint8Array(await init.body.get('fileToUpload').arrayBuffer()), mp3);
+      uploaded.push('litterbox');
+      return new Response('https://litter.catbox.moe/test.mp3\n');
+    }
+    return fetch(input, init);
+  });
+  const start = seen.length;
+  const result = await doubao.run('asr', { src }, ctx);
+  assert.equal(reads, 1);
+  assert.deepEqual(uploaded, ['tmpfiles', 'litterbox']);
+  assert.deepEqual(seen[start].body.audio, { url: 'https://litter.catbox.moe/test.mp3', format: 'mp3' });
+  assert.deepEqual(result.index[0].words[0], { token: '你', start: 0.1, end: 0.3 });
+});
+
+test('the configured Doubao ASR 2.0 model lands a WebVTT for a public URL', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-doubao-url-'));
+  const oldHome = process.env.OPENFILM_HOME, oldReply = reply;
+  t.after(() => { process.env.OPENFILM_HOME = oldHome; reply = oldReply; });
+  process.env.OPENFILM_HOME = join(root, 'settings');
+  await changeSettings(s => { s.keys.doubao = 'fake-test-key'; s.use.asr = 'doubao'; s.model.asr = 'volc.seedasr.auc'; });
+  const src = 'https://example.org/voice.mp3?token=sample';
+  const start = seen.length;
+  const receipt = JSON.parse(await runGet(root, 'asr', { src }));
+  assert.equal(receipt.src, src);
+  assert.match(receipt.transcript, /^assets\/asr\/[a-f0-9]{64}\.vtt$/);
+  assert.match(readFileSync(join(root, receipt.transcript), 'utf8'), /<00:00:00\.800>AI/);
+  assert.deepEqual(seen[start].body.audio, { url: src, format: 'mp3' });
+  await assert.rejects(runGet(root, 'asr', { src }, { via: 'doubao', model: 'volc.bigasr.auc_turbo' }), /requires Doubao ASR 2\.0/);
 });
 
 test('Seed-Audio 1.0: sound effects and music from one prompt, a length asked said in the prompt\'s language, the billed length kept', async () => {

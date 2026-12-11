@@ -3,11 +3,11 @@
  * Doubao Speech with the person's Volcengine Speech API key: voice-over (TTS 2.0, doubao-tts.mjs) and dialogues of two
  * voices (its podcast model, doubao-dialogue.mjs), recorded-speech
  * recognition, and sound effects and music (Seed-Audio 1.0, https://docs.volcengine.com/docs/doubao-voice/audio-generation-http).
- * Recognition is ASR 2.0 (`volc.seedasr.auc`, a task asked after until done), which reads the recording from a web
- * address, so it runs where the run can give one (OpenFilm's service); with a key alone, the older flash recognition
- * (`volc.bigasr.auc_turbo`, which accounts that have it can still use) takes the recording inside the request.
+ * ASR 2.0 reads from a public URL. A local run can opt in to temporarily hosting the project's MP3.
+ * Flash recognition takes the recording inside the request.
  */
 import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
 import { billedBy, call, clamp, landing, needed, noBalance, number, service, serviceUrl, sleep, text } from 'openfilm/service';
 import { DOUBAO_TTS_MODELS, DOUBAO_VOICES, doubaoTts } from './doubao-tts.mjs';
 import { SAMPLE_FOLDERS } from './doubao-samples.mjs';
@@ -102,6 +102,107 @@ async function flash(args, ctx) {
     receipt: { provider: 'doubao', model: FLASH, src, text: result.text, words: result.words.length, requestId }, cost: billedBy(NAME) };
 }
 
+/** @param {string} address @param {RequestInit} init @param {AbortSignal} signal */
+async function relayFetch(address, init, signal) {
+  const timeout = AbortSignal.timeout(45_000);
+  try {
+    return await fetch(address, { ...init, redirect: 'manual', signal: AbortSignal.any([signal, timeout]) });
+  } catch (error) {
+    signal.throwIfAborted();
+    const cause = error instanceof Error ? error.cause : undefined;
+    throw new Error(`${new URL(address).hostname}: ${timeout.aborted ? 'request timed out' : String(cause ?? error)}`);
+  }
+}
+
+/** tmpfiles may return a viewer URL whose Download button supplies a signed direct link.
+ * @param {string} body @param {AbortSignal} signal */
+async function tmpfilesLink(body, signal) {
+  const page = new URL(JSON.parse(body)?.data?.url);
+  if (!['http:', 'https:'].includes(page.protocol) || page.host !== 'tmpfiles.org' || page.username || page.password || page.pathname === '/') {
+    throw new Error('Invalid tmpfiles.org URL');
+  }
+  page.protocol = 'https:';
+  if (page.pathname.startsWith('/dl/')) return page.href;
+  const direct = new URL(page);
+  direct.pathname = '/dl' + page.pathname;
+  const probe = await relayFetch(direct.href, { headers: { Range: 'bytes=0-0' } }, signal);
+  if (probe.ok && !/text\/html/i.test(probe.headers.get('content-type') ?? '')) {
+    await probe.body?.cancel();
+    return direct.href;
+  }
+  if (!probe.ok && ![301, 302, 303, 307, 308].includes(probe.status))
+    throw new Error(`Download HTTP ${probe.status}: ${await probe.text()}`);
+  await probe.body?.cancel();
+  const viewer = await relayFetch(page.href, {}, signal);
+  const html = await viewer.text();
+  if (!viewer.ok) throw new Error(`Viewer HTTP ${viewer.status}: ${html}`);
+  for (const match of html.matchAll(/\bhref\s*=\s*["']((?:https:\/\/tmpfiles\.org)?\/dl\/[^"'<>\s]+)["']/gi)) {
+    const signed = new URL(match[1].replace(/&amp;/g, '&'), page);
+    if (/^\/dl\/\d+\.[\da-f]+\//i.test(signed.pathname) && signed.pathname.endsWith(page.pathname)) return signed.href;
+  }
+  throw new Error(`Viewer HTTP ${viewer.status}: no signed MP3 download link. ${html}`);
+}
+
+/** @param {string} src @param {import('openfilm/service').RunContext} ctx */
+async function hostRecording(src, ctx) {
+  if (process.env.OPENFILM_DOUBAO_ASR_PUBLIC_RELAY !== '1') {
+    throw new Error('Doubao ASR 2.0 needs a public audio URL. Set OPENFILM_DOUBAO_ASR_PUBLIC_RELAY=1 before starting Studio to let it upload a compressed copy to tmpfiles.org or Litterbox. Anyone with the link can download that copy until it expires.');
+  }
+  const bytes = await ctx.read(src);
+  if (!bytes.length) throw new Error('FFmpeg returned an empty MP3.');
+  const mp3 = new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' });
+  const form = new FormData();
+  form.set('file', mp3, 'speech.mp3');
+  form.set('expire', '300');
+  let primaryError;
+  try {
+    const res = await relayFetch('https://tmpfiles.org/api/v1/upload', { method: 'POST', body: form }, ctx.signal);
+    const body = await res.text();
+    if (!res.ok) throw new Error(`Upload HTTP ${res.status}: ${body}`);
+    try { return await tmpfilesLink(body, ctx.signal); }
+    catch (error) { throw new Error(`Upload HTTP ${res.status}: ${body}\n${error}`); }
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    primaryError = error;
+  }
+  const backup = new FormData();
+  backup.set('reqtype', 'fileupload');
+  backup.set('time', '1h');
+  backup.set('fileToUpload', mp3, 'speech.mp3');
+  try {
+    const res = await relayFetch('https://litterbox.catbox.moe/resources/internals/api.php', { method: 'POST', body: backup }, ctx.signal);
+    const body = await res.text();
+    if (!res.ok || !/^https:\/\/(?:[a-z0-9-]+\.)*catbox\.moe\/[^\s]+$/i.test(body.trim()))
+      throw new Error(`Upload HTTP ${res.status}: ${body}`);
+    return body.trim();
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    throw new Error(`Doubao ASR relay failed. tmpfiles.org: ${primaryError}\nLitterbox: ${error}`);
+  }
+}
+
+/** @param {Response} res @param {string} phase @param {string} id
+ * @param {import('openfilm/service').RunContext} ctx @param {string} [detail] */
+async function recognitionError(res, phase, id, ctx, detail) {
+  const headers = ['X-Api-Status-Code', 'X-Api-Message', 'X-Tt-Logid']
+    .map((h) => `${h}: ${res.headers.get(h) ?? '(missing)'}`).join(', ');
+  const body = detail ?? await res.text().catch((error) => `Could not read response body: ${error}`);
+  const message = ctx.door.hide(`Doubao ASR ${phase} HTTP ${res.status}. ${headers}. Request id: ${id}. Response: ${body}`);
+  return Object.assign(new Error(message), { status: res.status, mediaUncertain: res.status >= 500 });
+}
+
+/** @param {string} url @param {RequestInit} init @param {string} phase @param {string} id
+ * @param {import('openfilm/service').RunContext} ctx */
+async function recognitionRequest(url, init, phase, id, ctx) {
+  try {
+    return await ctx.door.fetch(url, { ...init, method: 'POST', redirect: 'error',
+      signal: ctx.networkTimeoutMs ? AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.networkTimeoutMs)]) : ctx.signal });
+  } catch (error) {
+    const reason = ctx.door.hide(error instanceof Error ? error.message : String(error));
+    throw Object.assign(new Error(`Doubao ASR ${phase} could not confirm a response. Request id: ${id}. ${reason}`), { mediaUncertain: true });
+  }
+}
+
 /**
  * ASR 2.0: a task submitted with the recording's address, then asked after until it is done. The task is the run's
  * checkpoint, so a restarted run asks after the same task instead of paying for another.
@@ -109,34 +210,37 @@ async function flash(args, ctx) {
  */
 async function recognize(args, ctx) {
   const src = needed(args, 'src');
-  if (!ctx.link) throw new Error(`Doubao ASR 2.0 reads the recording from a web address, and with your own key OpenFilm has nowhere to put it. Use --model ${FLASH} if your account has flash recognition, or OpenFilm's own service.`);
   const base = serviceUrl('DOUBAO_ASR', SPEECH);
   const headers = (/** @type {string} */ id) => ({ 'Content-Type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Resource-Id': ASR, 'X-Api-Request-Id': id, 'X-Api-Sequence': '-1' });
   let id = text(ctx.resume?.task);
   if (!id) {
     id = randomUUID();
-    const res = await call(NAME, `${base}/api/v3/auc/bigmodel/submit`, { method: 'POST', redirect: 'error', headers: headers(id),
-      body: JSON.stringify({ user: { uid: 'openfilm' }, audio: { url: await ctx.link(src), format: 'mp3' },
-        request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true, show_utterances: true } }) }, ctx);
+    const remote = /^https?:\/\//i.test(src) ? new URL(src) : null;
+    const url = remote ? src : ctx.link ? await ctx.link(src) : await hostRecording(src, ctx);
+    const extension = remote ? extname(remote.pathname).slice(1).toLowerCase() : '';
+    const format = ['wav', 'ogg', 'raw'].includes(extension) ? extension : 'mp3';
+    const res = await recognitionRequest(`${base}/api/v3/auc/bigmodel/submit`, { headers: headers(id),
+      body: JSON.stringify({ user: { uid: 'openfilm' }, audio: { url, format, ...(format === 'ogg' ? { codec: 'opus' } : {}) },
+        request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true, show_utterances: true } }) }, 'submit', id, ctx);
+    if (!res.ok || res.headers.get('X-Api-Status-Code') !== '20000000') throw await recognitionError(res, 'submit', id, ctx);
     await res.body?.cancel();
-    const status = res.headers.get('X-Api-Status-Code');
-    if (status !== '20000000') throw new Error(`Doubao did not take the recording (${status ?? 'no status'}: ${res.headers.get('X-Api-Message') ?? ''}). Request id: ${id}.`);
     await ctx.checkpoint?.({ task: id });
   }
   for (;;) {
-    const res = await call(NAME, `${base}/api/v3/auc/bigmodel/query`, { method: 'POST', redirect: 'error', headers: headers(id), body: '{}' }, ctx);
+    const res = await recognitionRequest(`${base}/api/v3/auc/bigmodel/query`, { headers: headers(id), body: '{}' }, 'query', id, ctx);
     const status = res.headers.get('X-Api-Status-Code');
+    if (!res.ok) throw await recognitionError(res, 'query', id, ctx);
     if (status === '20000001' || status === '20000002') { await res.body?.cancel(); await sleep(polling.ms, ctx.signal); continue; }
     if (status === '20000003') {
       await res.body?.cancel();
       return { files: [], index: [{ src, text: '', words: [], transcribed: true }],
         receipt: { provider: 'doubao', model: ASR, src, text: '', words: 0, requestId: id, notes: ['Doubao heard no speech in it.'] }, cost: billedBy(NAME) };
     }
-    if (status !== '20000000') {
-      await res.body?.cancel();
-      throw new Error(`Doubao could not make it: ${status ?? 'no status'} ${res.headers.get('X-Api-Message') ?? ''}`.trim());
-    }
-    const result = doubaoResult(await res.json(), status);
+    if (status !== '20000000') throw await recognitionError(res, 'query', id, ctx);
+    const body = await res.text().catch((error) => `Could not read response body: ${error}`);
+    let result;
+    try { result = doubaoResult(JSON.parse(body), status); }
+    catch (error) { throw await recognitionError(res, 'query', id, ctx, `${error}\n${body}`); }
     return { files: [], index: [{ src, ...result, transcribed: true }],
       receipt: { provider: 'doubao', model: ASR, src, text: result.text, words: result.words.length, requestId: id }, cost: billedBy(NAME) };
   }
