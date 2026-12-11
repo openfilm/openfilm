@@ -26,7 +26,8 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
-    page.setDefaultTimeout(5000);
+    /* 10 s, as most Cut tests: on GitHub's macOS runner Studio's page once took past 5 s to open (marker-sync, 2026-12-10) */
+    page.setDefaultTimeout(10_000);
     await page.addInitScript(() => {
       window.openfilmHost = {
         version: 1,
