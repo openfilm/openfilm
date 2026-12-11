@@ -45,7 +45,10 @@ const BUILDS = Object.freeze({
   },
   'linux-x64': {
     version: '8.1.3',
+    /* not the 8.1.3 release: a build of FFmpeg's git, as `ffmpeg -version` says, so its source is that commit */
+    shown: 'n8.1.3-1018-g945159fc5b',
     by: `BtbN's static GPL build autobuild-2026-11-30-12-45 (${BTBN})`,
+    source: 'https://github.com/FFmpeg/FFmpeg/commit/945159fc5b, built by the scripts at https://github.com/BtbN/FFmpeg-Builds',
     tarXz: {
       url: `${BTBN}/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz`,
       sha256: '3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da',
@@ -157,8 +160,7 @@ export async function fetchFfmpeg(dir, { platform = process.platform, arch = pro
     } else {
       writeFileSync(join(dir, 'LICENSE'), await retried(() => download(GPL3(build.version), fetchImpl, stallMs)));
     }
-    writeFileSync(join(dir, 'SOURCE'), `FFmpeg ${build.version}, ${build.by}.\n`
-      + `Its source: https://ffmpeg.org/releases/ffmpeg-${build.version}.tar.xz\n`);
+    writeFileSync(join(dir, 'SOURCE'), sourceNote(key));
   }
   onProgress(1);
   return dir;
@@ -214,6 +216,17 @@ export function extractTarXz(archive, names) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * What a build's SOURCE file says, for its GPL: the FFmpeg it is, as `ffmpeg -version` says (`shown`, else its
+ * version), who built it, and where its source is: the release's tarball, or (`source`) what it was built from.
+ * @param {string} key `<platform>-<arch>`
+ */
+export function sourceNote(key) {
+  const build = /** @type {{ version: string, by: string, shown?: string, source?: string }} */ (BUILDS[key]);
+  return `FFmpeg ${build.shown ?? build.version}, ${build.by}.\n`
+    + `Its source: ${build.source ?? `https://ffmpeg.org/releases/ffmpeg-${build.version}.tar.xz`}\n`;
 }
 
 /** One file's bytes; one that stops coming for `stallMs` is an error. */

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractTarXz, fetchFfmpeg, ffmpegIn, unzipEntry } from './ffmpeg-runtime.mjs';
+import { extractTarXz, fetchFfmpeg, ffmpegIn, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
 import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
 
 /** A response whose body comes in one piece. */
@@ -58,6 +58,14 @@ test('the installer\'s copy has FFmpeg\'s license and where its source is', asyn
   assert.deepEqual(asked, ['https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.2/COPYING.GPLv3'], 'the license of the version it is, nothing else');
   assert.equal(readFileSync(join(dir, 'LICENSE'), 'utf8'), 'GPL v3 text');
   assert.match(readFileSync(join(dir, 'SOURCE'), 'utf8'), /^FFmpeg 8\.1\.2,[^]*ffmpeg-8\.1\.2\.tar\.xz/);
+});
+
+test('the Linux build says it is FFmpeg\'s git, built by BtbN, and where that source is', () => {
+  const note = sourceNote('linux-x64');
+  assert.match(note, /^FFmpeg n8\.1\.3-1018-g945159fc5b, BtbN's static GPL build/);
+  assert.match(note, /Its source: https:\/\/github\.com\/FFmpeg\/FFmpeg\/commit\/945159fc5b, built by the scripts at https:\/\/github\.com\/BtbN\/FFmpeg-Builds\n$/);
+  assert.doesNotMatch(note, /ffmpeg\.org\/releases/, 'not the release tarball it was not built from');
+  assert.match(sourceNote('darwin-arm64'), /Its source: https:\/\/ffmpeg\.org\/releases\/ffmpeg-8\.1\.2\.tar\.xz\n$/);
 });
 
 test('a program comes out of a zip as it went in', async () => {
