@@ -26,14 +26,17 @@ export function openfilmCli() {
 }
 
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+/** A Windows folder as Git Bash writes it in a PATH, where `:` parts the folders: `C:\a b` is `/c/a b`. */
+const msys = (dir) => String(dir).replace(/\\/g, '/').replace(/^([a-z]):/i, (_, drive) => `/${drive.toLowerCase()}`);
 
 /**
  * The script's text: the app's Node (`node`, node-runtime.mjs: the program, and what its environment needs to be Node)
- * running the CLI with whatever it was given, with the app's ffmpeg and `env`.
+ * running the CLI with whatever it was given, with the app's ffmpeg and `env`. On Windows it is what Git Bash finds as
+ * `openfilm` (it does not find a `.cmd` by that name).
  * @param {{ command: string, env: Record<string, string> }} node @param {string} cli
  */
-export function commandScript(node, cli, { ffmpeg = null, env = {} } = {}) {
-  const set = [...Object.entries(env).map(([k, v]) => `${k}=${sq(v)}`), ...(ffmpeg ? [`PATH=${sq(ffmpeg)}:"$PATH"`] : []),
+export function commandScript(node, cli, { ffmpeg = null, env = {}, platform = '' } = {}) {
+  const set = [...Object.entries(env).map(([k, v]) => `${k}=${sq(v)}`), ...(ffmpeg ? [`PATH=${sq(platform === 'win32' ? msys(ffmpeg) : ffmpeg)}:"$PATH"`] : []),
     ...Object.entries(node.env).map(([k, v]) => `${k}=${sq(v)}`)];
   return `#!/bin/sh\n# OpenFilm's own copy of the openfilm command (written by the app; changes are lost)\n${set.map((s) => `${s} `).join('')}OPENFILM_NO_UPDATE_CHECK=1 exec ${sq(node.command)} ${sq(cli)} "$@"\n`;
 }
@@ -61,13 +64,15 @@ export function openfilmCommand(bin, platform = process.platform) {
 /**
  * Write the command into `<dir>/bin` and answer that folder, for PATH. `ffmpeg`: the app's ffmpeg folder, first on the
  * command's PATH; `env`: what else it runs with. It names itself by its whole path (OPENFILM_RUN, openfilmCommand) in
- * all it prints, the system prompt too.
+ * all it prints, the system prompt too. On Windows it is written twice, as npm writes a package's: `openfilm.cmd` for
+ * cmd and PowerShell, `openfilm` for Git Bash, which Claude Code runs its commands in.
  */
 export function installOpenfilmCommand(dir, { node = nodeRuntime(), platform = process.platform, ffmpeg = null, env = {} } = {}) {
   const bin = join(dir, 'bin');
   mkdirSync(bin, { recursive: true });
   if (platform === 'win32') {
     writeFileSync(join(bin, 'openfilm.cmd'), commandScriptWindows(node, openfilmCli(), { ffmpeg, env }));
+    writeFileSync(join(bin, 'openfilm'), commandScript(node, openfilmCli(), { ffmpeg, env, platform }));
     return bin;
   }
   const file = join(bin, 'openfilm');

@@ -24,6 +24,14 @@
  *   ~/.openfilm/skills-previous/<owner>-<name>/<version>-<commit>/   the versions it had before, the newest three
  *
  * OPENFILM_SKILLS_INDEX names another index: an https address, or a file on this computer.
+ *
+ * Discover waits REFRESH_TIMEOUT_MS for the index and the skills it names; a skill still downloading then goes on behind,
+ * on a clock of its own (fetchEntry: while bytes keep coming), and is in Discover once it is whole. Installing one not
+ * fetched yet fetches it first, for as long as that takes. Before, a skill that could not be fetched in Discover's
+ * 15 s, all of it at once (video-remake, 3.8 MB, on a connection from China of a few hundred KB a second), was begun
+ * again from nothing at every reading and refused when installed ("could not be refreshed"), for good: on 2026-12-03 to
+ * 12-08 an address asked OpenFilm's service for it three times or more in a day, and for the small ones once at most,
+ * 653 times.
  */
 import { VERSION } from '../../src/plugin-rules.mjs';
 import { assertInstallable } from '../../src/plugin-check.mjs';
@@ -52,6 +60,9 @@ export const FRESH_MS = 10 * 60 * 1000;
 /** The largest skill fetched for the catalog. */
 const MAX_BYTES = 20 * 1024 * 1024;
 export const REFRESH_TIMEOUT_MS = 15_000;
+/** A skill's download ends when no byte came for this long, or after FETCH_MAX_MS in all (fetchEntry). */
+export const FETCH_IDLE_MS = 30_000;
+const FETCH_MAX_MS = 15 * 60_000;
 
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
 /** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, notes?: string, minOpenFilm?: string, approval?: { signature: string } }} IndexEntry
@@ -165,20 +176,32 @@ export function indexEntries(index) {
 
 /**
  * A skill shared from OpenFilm, its files fetched from OpenFilm's service into `dir`, each the size and SHA-256 its
- * entry says. @param {IndexEntry} e @param {string} dir @param {{ signal: AbortSignal, get: typeof fetch }} options
+ * entry says; `onBytes` hears each piece as it comes. @param {IndexEntry} e @param {string} dir
+ * @param {{ signal: AbortSignal, get: typeof fetch, onBytes?: (n: number) => void }} options
  */
-async function downloadHosted(e, dir, { signal, get }) {
+async function downloadHosted(e, dir, { signal, get, onBytes = () => {} }) {
   const res = await get(`${communityService()}/v1/community/skills/${e.owner}/${e.name}`, { signal, headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`OpenFilm's service answered ${res.status} for ${e.owner}/${e.name}.`);
   const served = /** @type {{ skill?: { files?: Array<{ path: string, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
+  onBytes(0);
   /** @param {CatalogFile} file */
   const take = async (file) => {
     const at = served.find((f) => f.path === file.path && f.sha256 === file.sha256)?.url;
     if (typeof at !== 'string' || !/^https?:\/\//.test(at)) throw new Error(`${file.path} is not served.`);
     const got = await get(at, { signal });
-    if (!got.ok) throw new Error(`${file.path}: ${got.status}`);
-    const bytes = Buffer.from(await got.arrayBuffer());
-    if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
+    if (!got.ok || !got.body) throw new Error(`${file.path}: ${got.status}`);
+    /* read as it comes, so a slow file that is still coming is told from one that stopped */
+    /** @type {Uint8Array[]} */
+    const pieces = [];
+    let size = 0;
+    for await (const piece of /** @type {AsyncIterable<Uint8Array>} */ (/** @type {unknown} */ (got.body))) {
+      size += piece.length;
+      if (size > file.size) break;
+      pieces.push(piece);
+      onBytes(piece.length);
+    }
+    const bytes = Buffer.concat(pieces);
+    if (size !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
     const parts = file.path.split('/');
     await mkdir(join(dir, ...parts.slice(0, -1)), { recursive: true });
     await writeFile(join(dir, ...parts), bytes);
@@ -256,21 +279,22 @@ export function readCatalog() {
 /**
  * Read the index again, and fetch each skill it names at its commit that is not kept yet; those it no longer names are
  * let go. → what it says now, or throws when it cannot be read (what was read before stays).
- * @param {{ signal?: AbortSignal, timeoutMs?: number, hosts?: import('./fetch-github.mjs').GitHubHosts, fetch?: typeof fetch }} [options]
+ * `idleMs`: how long a skill's download may go without a byte (fetchEntry).
+ * @param {{ signal?: AbortSignal, timeoutMs?: number, idleMs?: number, hosts?: import('./fetch-github.mjs').GitHubHosts, fetch?: typeof fetch }} [options]
  * @returns {Promise<Catalog>}
  */
-export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEOUT_MS, hosts, fetch: get = serviceFetch } = {}) {
+export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEOUT_MS, idleMs = FETCH_IDLE_MS, hosts, fetch: get = serviceFetch } = {}) {
   const control = new AbortController();
   const abort = () => control.abort(caller?.reason);
   caller?.addEventListener('abort', abort, { once: true });
   if (caller?.aborted) abort();
   const timer = setTimeout(() => control.abort(new Error('Discover timed out.')), timeoutMs);
-  try { return await refresh({ signal: control.signal, hosts, get }); }
+  try { return await refresh({ signal: control.signal, idleMs, hosts, get }); }
   finally { clearTimeout(timer); caller?.removeEventListener('abort', abort); }
 }
 
-/** @param {{ signal: AbortSignal, hosts?: import('./fetch-github.mjs').GitHubHosts, get: typeof fetch }} options @returns {Promise<Catalog>} */
-async function refresh({ signal, hosts, get }) {
+/** @param {{ signal: AbortSignal, idleMs: number, hosts?: import('./fetch-github.mjs').GitHubHosts, get: typeof fetch }} options @returns {Promise<Catalog>} */
+async function refresh({ signal, idleMs, hosts, get }) {
   const before = readCatalog();
   const from = process.env.OPENFILM_SKILLS_INDEX || OWN_INDEX;
   /** @param {string} at */
@@ -310,41 +334,31 @@ async function refresh({ signal, hosts, get }) {
   const incomplete = [];
   const queue = [...listed];
   const one = async (/** @type {IndexEntry} */ e) => {
-    const folder = catalogFolder(e);
-    if (complete(e, folder)) { entries.push(e); return; }
-    const at = repoOf(e.repo);
-    const work = `${folder}.fetching-${process.pid}-${randomUUID()}`;
+    /* Discover waits for it until its own time is up; a download under way goes on behind (fetchEntry) */
     try {
-      if (e.via === 'openfilm') {
-        await mkdir(work, { recursive: true });
-        await downloadHosted(e, work, { signal, get });
-        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ via: 'openfilm', owner: e.owner, commit: e.commit, version: e.version }, null, 2)}\n`);
-      } else {
-        const files = e.files ?? await listFiles(at, e.commit, e.path ? e.path.split('/') : [], { signal, hosts });
-        if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
-        await mkdir(work, { recursive: true });
-        await downloadFiles(at, e.commit, e.path ? e.path.split('/') : [], files, { dir: work, signal, hosts });
-        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
-      }
-      if (!complete(e, work)) throw new Error('The skill download is incomplete.');
-      await rm(folder, { recursive: true, force: true });
-      await rename(work, folder);
+      await fetchEntry(e, { signal, idleMs, hosts, get });
       entries.push(e);
     } catch {
       incomplete.push(uidOf(e));
       const old = before?.entries.find((k) => uidOf(k) === uidOf(e));
       if (old && complete(old, catalogFolder(old))) entries.push(old);
-    } finally { await rm(work, { recursive: true, force: true }); }
+    }
   };
   const worker = async () => { for (let e = queue.shift(); e; e = queue.shift()) await one(e); };
   await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
   entries.sort((a, b) => listed.findIndex((e) => uidOf(e) === uidOf(a)) - listed.findIndex((e) => uidOf(e) === uidOf(b)));
-  /* what the index no longer names: the catalog's own copies, never anything installed */
-  const kept = new Set(entries.map((e) => catalogFolder(e)));
+  /* what the index no longer names: the catalog's own copies, never anything installed; what it names now stays (one
+     fetched behind since), and so does a download under way, here or in another Studio (one older than any can be
+     was left by one that stopped) */
+  const kept = new Set([...entries, ...listed].map((e) => catalogFolder(e)));
   for (const owner of safeList(catalogDir())) {
     const dir = join(catalogDir(), owner);
     if (owner === 'index.json' || !existsSync(dir)) continue;
-    for (const one of safeList(dir)) if (!kept.has(join(dir, one))) await rm(join(dir, one), { recursive: true, force: true });
+    for (const one of safeList(dir)) {
+      if (kept.has(join(dir, one))) continue;
+      if (one.includes('.fetching-') && Date.now() - ((await stat(join(dir, one)).catch(() => null))?.mtimeMs ?? 0) < FETCH_MAX_MS + 60_000) continue;
+      await rm(join(dir, one), { recursive: true, force: true });
+    }
   }
   /* what took the place of what, as OpenFilm's own index says (another index never moves anyone) */
   const replaced = replacements(/** @type {any} */ (index).replaced);
@@ -382,6 +396,120 @@ function complete(entry, folder) {
     try { const bytes = readFileSync(join(folder, ...file.path.split('/'))); return bytes.length === file.size && createHash('sha256').update(bytes).digest('hex') === file.sha256; }
     catch { return false; }
   });
+}
+
+/** the downloads under way, by the catalog folder each fills: one asked for again is waited for, not begun twice */
+/** @type {Map<string, Promise<void>>} */
+const fetching = new Map();
+
+/**
+ * A skill of the index fetched at its commit into the catalog, unless it is there whole already. The download keeps a
+ * clock of its own, not its asker's: it ends when no byte came for FETCH_IDLE_MS, or after FETCH_MAX_MS. An asker that
+ * stops waiting (`signal`: Discover's REFRESH_TIMEOUT_MS) leaves it going on behind, and Discover has it once it is
+ * whole (noteFetched); an asker whose time was up before it began begins none. → when it is there.
+ * @param {IndexEntry} e
+ * @param {{ signal?: AbortSignal, idleMs?: number, hosts?: import('./fetch-github.mjs').GitHubHosts, get?: typeof fetch }} [options]
+ * @returns {Promise<void>}
+ */
+export function fetchEntry(e, { signal, idleMs = FETCH_IDLE_MS, hosts, get = serviceFetch } = {}) {
+  const folder = catalogFolder(e);
+  if (complete(e, folder)) return Promise.resolve();
+  let run = fetching.get(folder);
+  if (!run) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    const clock = downloadClock(idleMs);
+    run = download(e, folder, { signal: clock.signal, hosts, get, onBytes: clock.alive })
+      .then(() => noteFetched(e).catch(() => { /* Discover says so at its next reading */ }))
+      .finally(() => { clock.done(); fetching.delete(folder); });
+    fetching.set(folder, run);
+    /* why it was left out, in Studio's log */
+    run.catch((error) => { console.warn(`skill ${uidOf(e)} ${e.version} not fetched: ${error instanceof Error ? error.message : String(error)}`); });
+  }
+  return signal ? until(run, signal) : run;
+}
+
+/** `p`, or `signal`'s reason once it is aborted first (`p` goes on). @param {Promise<void>} p @param {AbortSignal} signal @returns {Promise<void>} */
+function until(p, signal) {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/** A download's clock: aborted when `alive` was not called for `idleMs`, or after FETCH_MAX_MS in all. @param {number} idleMs */
+function downloadClock(idleMs) {
+  const control = new AbortController();
+  const stalled = () => control.abort(new Error(`No data came for ${idleMs / 1000} s.`));
+  const total = setTimeout(() => control.abort(new Error('The download took too long.')), FETCH_MAX_MS);
+  let idle = setTimeout(stalled, idleMs);
+  total.unref?.(); idle.unref?.();
+  return {
+    signal: control.signal,
+    alive: () => { clearTimeout(idle); idle = setTimeout(stalled, idleMs); idle.unref?.(); },
+    done: () => { clearTimeout(total); clearTimeout(idle); },
+  };
+}
+
+/**
+ * Download a skill of the index into a folder of its own beside `folder`, check every file, then put it in place.
+ * @param {IndexEntry} e @param {string} folder
+ * @param {{ signal: AbortSignal, hosts?: import('./fetch-github.mjs').GitHubHosts, get: typeof fetch, onBytes: (n: number) => void }} options
+ */
+async function download(e, folder, { signal, hosts, get, onBytes }) {
+  const work = `${folder}.fetching-${process.pid}-${randomUUID()}`;
+  try {
+    if (e.via === 'openfilm') {
+      await mkdir(work, { recursive: true });
+      await downloadHosted(e, work, { signal, get, onBytes });
+      await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ via: 'openfilm', owner: e.owner, commit: e.commit, version: e.version }, null, 2)}\n`);
+    } else {
+      const at = repoOf(e.repo);
+      const files = e.files ?? await listFiles(at, e.commit, e.path ? e.path.split('/') : [], { signal, hosts });
+      if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
+      await mkdir(work, { recursive: true });
+      await downloadFiles(at, e.commit, e.path ? e.path.split('/') : [], files, { dir: work, signal, hosts, onBytes });
+      await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+    }
+    if (!complete(e, work)) throw new Error('The skill download is incomplete.');
+    /* another Studio may have put it in place meanwhile */
+    if (complete(e, folder)) return;
+    await rm(folder, { recursive: true, force: true });
+    await rename(work, folder);
+  } catch (error) {
+    /* why its clock stopped it, when it did, rather than how the downloader put it */
+    if (!complete(e, folder)) throw signal.aborted ? signal.reason : error;
+  } finally { await rm(work, { recursive: true, force: true }); }
+}
+
+/**
+ * A skill fetched after the index was read (behind Discover, or to be installed): Discover has it from now on, in
+ * place of the version it showed before, no longer said not fetched. Nothing when the index read last no longer lists
+ * that version of it; one at a time, so two fetched together are both said. @param {IndexEntry} e
+ */
+function noteFetched(e) {
+  noting = noting.then(() => noteOne(e), () => noteOne(e));
+  return noting;
+}
+/** @type {Promise<void>} */
+let noting = Promise.resolve();
+/** @param {IndexEntry} e */
+async function noteOne(e) {
+  /** @type {any} */
+  let raw;
+  try { raw = JSON.parse(readFileSync(indexFile(), 'utf8')); } catch { return; }
+  if (!Array.isArray(raw?.entries) || !Array.isArray(raw.listed)) return;
+  const parse = (/** @type {unknown} */ x) => indexEntries({ version: 1, skills: [x] })[0];
+  const uid = uidOf(e);
+  const said = raw.listed.find((/** @type {unknown} */ x) => { const k = parse(x); return k && uidOf(k) === uid && k.commit === e.commit; });
+  if (!said) return;
+  const place = (/** @type {unknown} */ x) => { const k = parse(x); return k ? raw.listed.findIndex((/** @type {unknown} */ l) => { const m = parse(l); return m && uidOf(m) === uidOf(k); }) : -1; };
+  raw.entries = [...raw.entries.filter((/** @type {unknown} */ x) => { const k = parse(x); return !k || uidOf(k) !== uid; }), said].sort((a, b) => place(a) - place(b));
+  if (Array.isArray(raw.incomplete)) raw.incomplete = raw.incomplete.filter((/** @type {unknown} */ v) => v !== uid);
+  const temporary = `${indexFile()}.${randomUUID()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(raw, null, 2)}\n`);
+  await rename(temporary, indexFile());
 }
 
 /** the reading under way, which every asker waits for */
@@ -501,13 +629,24 @@ const installedOne = (uid) => skillsIn(officialSkillsDir(), 'official').find((k)
 
 /**
  * Install a skill Discover shows, at its commit there (or put that commit in place of one installed: an update, the
- * old one to the trash). → the skill installed. @param {string} uid
+ * old one to the trash). → the skill installed. Refused with a `code` the page says in the person's language:
+ * `not-listed`, `needs-openfilm`, `not-fetched` (its download failed: offline, or no byte came for FETCH_IDLE_MS).
+ * @param {string} uid @param {{ get?: typeof fetch, hosts?: import('./fetch-github.mjs').GitHubHosts }} [options]
  */
-export async function installSkill(uid) {
-  if (readCatalog()?.incomplete?.includes(uid)) throw Object.assign(new Error('This skill could not be refreshed. Try Discover again before installing it.'), { status: 503 });
-  const from = catalogSkills().find((k) => k.uid === uid);
-  if (!from) throw Object.assign(new Error('Discover has no such skill: read the index again.'), { status: 404 });
-  if (!openFilmMeets(from.entry.minOpenFilm)) throw Object.assign(new Error(`This version needs OpenFilm ${from.entry.minOpenFilm} or later: update OpenFilm first.`), { status: 409, needsOpenFilm: from.entry.minOpenFilm });
+export async function installSkill(uid, { get = serviceFetch, hosts } = {}) {
+  /* the version the index lists now (else the one Discover shows), fetched first when Discover could not fetch it in
+     its time: installing waits for as long as bytes keep coming (fetchEntry) */
+  const catalog = readCatalog();
+  const entry = (catalog?.listed ?? catalog?.entries ?? []).find((e) => uidOf(e) === uid) ?? catalogSkills(catalog).find((k) => k.uid === uid)?.entry;
+  if (!entry) throw Object.assign(new Error('Discover has no such skill: read the index again.'), { status: 404, code: 'not-listed' });
+  if (!openFilmMeets(entry.minOpenFilm)) throw Object.assign(new Error(`This version needs OpenFilm ${entry.minOpenFilm} or later: update OpenFilm first.`), { status: 409, code: 'needs-openfilm', needsOpenFilm: entry.minOpenFilm });
+  try { await fetchEntry(entry, { get, hosts }); }
+  catch (error) {
+    throw Object.assign(new Error(`This skill could not be downloaded: ${error instanceof Error ? error.message : String(error)}`), { status: 503, code: 'not-fetched' });
+  }
+  const at = readSkill(catalogFolder(entry), 'official');
+  if (!at) throw Object.assign(new Error('Discover has no such skill: read the index again.'), { status: 404, code: 'not-listed' });
+  const from = { ...at, entry };
   /* checked by the one standard before it is put in place (src/plugin-check.mjs) */
   assertInstallable(from.folder, uid);
   const dir = officialSkillsDir();

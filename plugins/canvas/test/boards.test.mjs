@@ -87,6 +87,29 @@ test('a project keeps its canvas in .openfilm/canvas.json, outside film.html', a
   }
 });
 
+test('long words are kept whole: a note, what it said before, a making node; a board too big is refused, not cut', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-canvas-long-'));
+  const put = async (body) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'PUT' });
+    await canvasRoute(/** @type {any} */ (req), /** @type {any} */ ({ writeHead() {}, end() {} }), root, 'canvas');
+  };
+  try {
+    const long = 'a line of the script. '.repeat(10_000);
+    const nodes = [{ id: 'n', x: 0, y: 0, text: long, versions: [`${long}before`] }, { id: 'v', x: 0, y: 0, make: 'video', prompt: long }];
+    await put({ nodes, edges: [] });
+    const kept = (await readCanvas(root)).nodes;
+    assert.deepEqual([kept[0].text.length, kept[0].versions[0].length, kept[1].prompt.length], [long.length, long.length + 6, long.length]);
+    /* more than 4 MB in all */
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, x: 0, y: 0, text: long }));
+    await put({ nodes: many, edges: [] });
+    assert.equal((await readCanvas(root)).nodes.reduce((all, n) => all + n.text.length, 0), 30 * long.length);
+    await assert.rejects(put({ nodes: [{ id: 'n', x: 0, y: 0, text: 'x'.repeat(33 << 20) }], edges: [] }), { status: 413 });
+    assert.equal((await readCanvas(root)).nodes.length, 30, 'the board as it was');
+    const { canvas } = await applyCanvasOps({ nodes: [], edges: [] }, [{ op: 'add', kind: 'note', text: long }], {});
+    assert.equal(canvas.nodes[0].text.length, long.length, "an agent's too");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a making node keeps what it made in the project, the one shown among them; an edge its place', () => {
   const kept = parseCanvas({
     nodes: [

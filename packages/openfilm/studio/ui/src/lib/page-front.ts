@@ -31,9 +31,37 @@ export function pageInFront(projectId: string): boolean {
   return front === null || front === projectId;
 }
 
-/** Whether the page of `projectId` is the one in front, drawn again when that changes. */
+/**
+ * The conversation of the app's chat in front, in the page in front (undefined: none has said).
+ *
+ * The elements laid out among the panels (Cut's) are one for each conversation, and those of the last few shown are
+ * kept behind the one in front as a browser keeps its tabs (shell/workbenches AmongPanes): going back to one shows it
+ * as it was, at once, not made again. One kept behind is no more in front than a page behind is.
+ */
+let conversationFront: string | null | undefined;
+
+export const conversationInFront = {
+  get: (): string | null | undefined => conversationFront,
+  set(conversation: string | null | undefined): void {
+    if (conversation === conversationFront) return;
+    conversationFront = conversation;
+    for (const listener of [...told]) listener();
+  },
+};
+
+/**
+ * The conversation an element's own React root is for (its `conversation` attribute), around what it draws: in it,
+ * usePageInFront says whether that conversation's element is the one in front too. Outside one (undefined), only the
+ * page counts.
+ */
+export const ConversationScope = React.createContext<string | null | undefined>(undefined);
+
+/** Whether the page of `projectId` is the one in front, drawn again when that changes; in a ConversationScope, and its
+ * conversation the one in front. */
 export function usePageInFront(projectId: string): boolean {
-  return React.useSyncExternalStore(pageFront.subscribe, () => pageInFront(projectId));
+  const conversation = React.useContext(ConversationScope);
+  return React.useSyncExternalStore(pageFront.subscribe, () => pageInFront(projectId)
+    && (conversation === undefined || conversationFront === undefined || conversationFront === conversation));
 }
 
 /** The shell's, inside a project's frame: whether that frame is the page in front. */

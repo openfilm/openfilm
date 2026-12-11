@@ -7,7 +7,9 @@
  *
  * Several projects' pages kept in the window at once (lib/page-front: a project's timelines) each have their own
  * places: a block's key, and so its place, is of a `scope`, the project whose page draws it ('' for a workbench that
- * names none, as before: one place for the page).
+ * names none, as before: one place for the page). Within a project's page, each conversation's element (those of the
+ * last few kept behind the one in front, shell/workbenches AmongPanes) has places of its own too (`blockScope`): the
+ * shell puts the front one's in the slots and the others' wait out of sight, still drawn, where they were.
  */
 
 /** Several told of a change. */
@@ -25,6 +27,13 @@ function store<T>(initial: T) {
 export const blockKey = (owner: string, id: string, scope = ''): string => (scope ? `${scope}\u0000${owner}:${id}` : `${owner}:${id}`);
 /** What starts the keys of `scope`'s blocks. */
 export const scopeOf = (scope: string): string => (scope ? `${scope}\u0000` : '');
+/**
+ * The scope of the blocks a conversation's element draws in the page of `projectId` (lib/page-front
+ * ConversationScope): within the project's (its keys start as the project's do), one for each conversation, so two
+ * conversations' elements kept in the page never draw into one place (River, 2026-12-08: Cut shown twice, one above
+ * the other). No conversation, or no project named: the project's, as before.
+ */
+export const blockScope = (projectId: string, conversation?: string | null): string => (projectId && conversation ? `${projectId}\u0000${conversation}` : projectId);
 
 const mounts = new Map<string, HTMLElement>();
 /** The place the block `id` of the workbench `owner` is drawn in: the same element for the page's life, taking no room of its own. */

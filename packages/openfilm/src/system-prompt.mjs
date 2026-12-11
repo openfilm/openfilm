@@ -24,10 +24,24 @@ const MARK = /^<!-- (in a terminal|in the app|everywhere) -->\n/m;
  * @param {Where} [where] @param {string} [text] SYSTEM_PROMPT.md (read when not given)
  */
 export function systemPrompt(where = 'terminal', text = readFileSync(new URL('../SYSTEM_PROMPT.md', import.meta.url), 'utf8')) {
+  return `${forWhere(text, where)}\n`;
+}
+
+/**
+ * A text as an agent there reads it: what comes before its first mark, and the parts marked for there or everywhere.
+ * The system prompt is marked so, and a skill may be (its SKILL.md: a part for a terminal, one for the app, such as
+ * the film's rendering, which in the app is the person's, from Studio's Export). A text with no mark is whole.
+ * @param {string} text @param {Where} where
+ */
+export function forWhere(text, where) {
   const parts = text.split(MARK);
+  if (parts.length === 1) return text.trim();
   const wanted = where === 'app' ? 'in the app' : 'in a terminal';
   /** @type {string[]} */
   const kept = [parts[0]];
   for (let i = 1; i < parts.length; i += 2) if (parts[i] === wanted || parts[i] === 'everywhere') kept.push(parts[i + 1]);
-  return `${kept.map((part) => part.trim()).join('\n\n')}\n`;
+  return kept.map((part) => part.trim()).filter(Boolean).join('\n\n');
 }
+
+/** Where the agent running this process works: the desktop app says so of those it starts (OPENFILM_AGENT `app:…`). */
+export const whereNow = (env = process.env) => /** @type {Where} */ (env.OPENFILM_AGENT?.startsWith('app:') ? 'app' : 'terminal');

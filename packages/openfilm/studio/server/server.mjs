@@ -1349,12 +1349,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     };
     /* one of Discover's installed, at the commit it shows, or uninstalled to the trash (PUT { installed }); updated to
        Discover's commit (POST `update`), the old one to the trash */
+    /* why it could not be, with the code the page says it by in the person's language (skill-catalog.mjs installSkill) */
+    const installRefused = (/** @type {any} */ e) => new HttpError(e?.status ?? 500, e instanceof Error ? e.message : String(e),
+      typeof e?.code === 'string' ? { code: e.code, ...(typeof e.needsOpenFilm === 'string' ? { needsOpenFilm: e.needsOpenFilm } : {}) } : undefined);
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'installed' && req.method === 'PUT') {
       const installed = (await readJson(req))?.installed;
       if (typeof installed !== 'boolean') throw new HttpError(400, 'installed: true or false');
       const uid = decodeURIComponent(parts[1]);
       if (installed) {
-        try { await installSkill(uid); } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+        try { await installSkill(uid); } catch (e) { throw installRefused(e); }
         /* one more counted, for one OpenFilm's community lists (not another index's): its uid alone (community-stats.mjs) */
         if (!entrySources().has(uid)) countInstall(uid);
       } else if (!(await uninstallSkill(uid))) throw new HttpError(404, 'no such installed skill');
@@ -1366,13 +1369,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       try {
         const skill = await installSkill(uid);
         return json(res, 200, { version: skill.version ?? null });
-      } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+      } catch (e) { throw installRefused(e); }
     }
     /* a retired one moved to the one that takes its place (skill-catalog.mjs replaceSkill: that one installed, the old one
        to the trash): → { uid, version, replaced: { uid, version } } */
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'replace' && req.method === 'POST') {
       try { return json(res, 200, await replaceSkill(decodeURIComponent(parts[1]))); }
-      catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+      catch (e) { throw installRefused(e); }
     }
     /* the plugins and skills that updated by themselves, the newest first (skill-catalog.mjs autoUpdateSkills, at most
        twenty): → { updates: [{ uid, version, notes?, at, replaced?: { uid, version } }] } */
@@ -1884,7 +1887,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (req.method === 'DELETE') {
         /* its files are being written, and its chat is mid-turn: stopped first, by the person */
         if (agentIn(project.path)) throw new HttpError(409, 'An agent is running in this project: stop it first, then delete the project.', { code: 'agent-running' });
-        await deleteProject(project.id);
+        /* the app's agent between turns works in the folder, as for a rename */
+        await deleteProject(project.id, { release });
         /* every page showing it leaves it (with tabs, its tab closes) */
         watchers.emit(project.path, { type: 'gone' });
         return json(res, 200, {});

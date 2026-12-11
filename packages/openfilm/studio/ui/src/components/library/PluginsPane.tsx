@@ -30,8 +30,9 @@ import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { orderSearchGroups, searchHits, type CommunitySearchState, type SearchCreator } from '@/lib/community-search';
 import { ExamplePage } from './ExamplePage';
 import { connectorIdOf, isPlugin, pluginOfSkill } from '@/lib/project-plugins';
-import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, seenStats, replacedWith, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
+import { communityOf, forgetSeenSkills, makerOf, ownCopyOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, seenStats, replacedWith, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
 import { assetNamed, featuredFirst as featuredOnShelves, homeFirst, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
+import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
 import { FilmCard } from './FilmCard';
@@ -49,6 +50,7 @@ import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead, StoreTools, usePublishItems, type CommunityMenuItem } from '../CommunityFrame';
+import { StoreSearch } from './StoreSearch';
 import { filmCategoryLabel } from '@/lib/community-films';
 import { BrowseTabs, Shelf as KindShelf, ShelfCards, SHELF_MOST } from './CommunityShelf';
 import { CreatorsFront, StorePage, type MakerShown, type MakerWork } from './CommunityStores';
@@ -431,7 +433,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     setError(null);
     return sourcesApi.setSkillInstalled(skill.uid, true).then(
       () => { installedNotice(skill); return sourcesApi.skills(projectId).then(setSkills).then(() => true, () => true); },
-      (e: unknown) => { setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))); return false; },
+      (e: unknown) => { setError(installError(e, t)); return false; },
     ).finally(() => setInstalling(null));
   };
   /* a connector from the Community (or the person's own, off): got, and its sign-in opened in the browser at once, as
@@ -446,7 +448,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     setInstalling(skill.uid);
     setError(null);
     void sourcesApi.updateSkill(skill.uid).then(() => sourcesApi.skills(projectId).then(setSkills),
-      (e: unknown) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e)))).finally(() => setInstalling(null));
+      (e: unknown) => setError(installError(e, t))).finally(() => setInstalling(null));
   };
   /* a retired one to the one that takes its place, as its page does it; one that takes more is moved from its page,
      where that is said, and another maker's that runs code is asked as installing it would be */
@@ -458,7 +460,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       setInstalling(skill.uid);
       setError(null);
       void sourcesApi.replaceSkill(skill.uid).then(() => sourcesApi.skills(projectId).then(setSkills),
-        (e: unknown) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e)))).finally(() => setInstalling(null));
+        (e: unknown) => setError(installError(e, t))).finally(() => setInstalling(null));
     };
     const next = skills.find((k) => k.uid === to.uid);
     if (next && !to.installed) consent.ask(next, go); else go();
@@ -542,12 +544,15 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       {...(connectorStates ? { connector: { state: installedOf(page) ? connectorStates.get(page.connector) : undefined, onGet: () => { void getSkillConnector(page); } } } : {})} /></>;
   }
   if (page) {
+    /* one the person published themselves and has their own copy of: its page does to that copy what is done there */
+    const copy = ownCopyOf(page, skills, myName);
+    const here = copy ?? page;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <SkillPage key={page.uid} skill={page} setSkills={setSkills} projectId={projectId} onBack={() => open(from)} onAuthor={(owner) => showPluginsLine(`author:${owner}`)}
+        <SkillPage key={page.uid} skill={page} {...(copy ? { copy } : {})} setSkills={setSkills} projectId={projectId} onBack={() => open(from)} onAuthor={(owner) => showPluginsLine(`author:${owner}`)}
           onSkill={(uid) => open(uid)} opensReplaced={page !== asked}
-          onOn={() => { if (isPlugin(page)) workbenchOn(pluginOfSkill(page)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
-          onShow={isPlugin(page) && pluginOfSkill(page).workbench && onShowWorkbench ? () => onShowWorkbench(pluginOfSkill(page)) : undefined}
+          onOn={() => { if (isPlugin(here)) workbenchOn(pluginOfSkill(here)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
+          onShow={isPlugin(here) && pluginOfSkill(here).workbench && onShowWorkbench ? () => onShowWorkbench(pluginOfSkill(here)) : undefined}
           related={page.source === 'official' && !page.core ? related(relatedFor({ skill: page })) : undefined} />
       </div>
     );
@@ -706,8 +711,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
      its counts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
      large) and says what kind of thing it is */
   /* a skill's (or a plugin someone made's) next step: Install, Update, Turn on, Open, Try now, or said here */
-  const skillAction = (k: SkillEntry) => {
-    const title = words(k).title;
+  const skillAction = (listed: SkillEntry) => {
+    const title = words(listed).title;
+    /* one the person published themselves and has their own copy of: that copy is what is here */
+    const k = ownCopyOf(listed, skills, myName) ?? listed;
     const bench = isPlugin(k) ? pluginOfSkill(k) : null;
     return !installedOf(k) ? step(t('gallery.install'), title, () => consent.ask(k, () => { void (k.connector ? getSkillConnector(k) : install(k)); }), { busy: installing === k.uid, disabled: installing != null })
       : k.update && !k.update.needsOpenFilm && !k.revoked ? <UpdatePill label={`${t('assetDrawer.update')} ${title}`} busy={installing === k.uid} disabled={installing != null} onClick={() => updateOne(k)} />
@@ -722,14 +729,15 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const title = words(k).title;
     const plugin = isPlugin(k);
     const bench = plugin ? pluginOfSkill(k) : null;
-    const here = installedOf(k);
+    const copy = ownCopyOf(k, skills, myName);
+    const here = installedOf(copy ?? k);
     const counts = countsOf(social.counts[skillEntry(k.uid)]?.likes, stats[k.uid]?.installs);
     return (
     <StoreCard key={k.uid} icon={bench ? <WorkbenchMark plugin={bench} size={48} /> : <SkillMark skill={k} size={48} />}
       cover={row ? undefined : bench ? () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={bench} size={64} /></span>
         : k.cover ? () => <img src={k.cover} alt="" loading="lazy" decoding="async" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
         : () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><SkillMark skill={k} size={72} /></span>}
-      title={title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)} dim={here && Boolean(k.off)}
+      title={title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)} dim={here && Boolean((copy ?? k).off)}
       /* a row says whose it is, then how many like and use it (River's Figma rows); a card with a picture its category too */
       meta={onShelf && !plugin ? t('assetDrawer.featuredKind_skill') : metaOf(plugin || (inPage && row) ? undefined : t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), counts)}
       action={skillAction(k)} />
@@ -779,9 +787,12 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     </>
   );
   /* the way to share what one made, wherever a shelf has nothing yet and at the foot of Discover */
+  /* its own band under the shelf, a row's gap above it, not against the last cards (River, 2026-12-08) */
   const publishCall = (text: string) => (
-    <CallOut icon={<Upload size={18} strokeWidth={1.7} aria-hidden />} text={text}
-      action={<AddButton label={t('assetDrawer.publishAction')} text={t('assetDrawer.publishAction')} onClick={() => showPluginsLine('publish')} />} />
+    <div className="mt-8">
+      <CallOut icon={<Upload size={18} strokeWidth={1.7} aria-hidden />} text={text}
+        action={<AddButton label={t('assetDrawer.publishAction')} text={t('assetDrawer.publishAction')} onClick={() => showPluginsLine('publish')} />} />
+    </div>
   );
   const kindName = (kind: FeatureKind) => (inPage && kind === 'media' ? t('communityHome.mediaKind') : t(isCodeKind(kind) ? `assetDrawer.view_${kind}` : `assetDrawer.cat_${kind}`));
   /* the kind of film an example is, in words (none: Other) */
@@ -1328,7 +1339,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return (
       <>
         <CreatorsFront title={t('communityHome.creators')} note={t('communityHome.creatorsNote')} makers={makers} spot={makers.find((m) => m.name === spotName) ?? null}
-          search={storeQuery} tools={<StoreTools search={{ value: storeQuery, onChange: setStoreQuery, placeholder: storeSearch?.placeholder ?? t('stores.searchCreators') }} />}
+          search={storeQuery} tools={<StoreTools field={<StoreSearch asked={storeQuery} onAsk={setStoreQuery} placeholder={storeSearch?.placeholder ?? t('stores.searchCreators')} kind="creators" projectId={projectId} />} />}
           kindName={(k) => t(`communityHome.creatorKind_${k}`)} say={(text) => savedNote.show(text)} onMaker={(name) => showPluginsLine(`author:${name}`)}
           make={{ title: t('stores.makeWorks'), text: t('stores.makeWorksNote'), docs: { label: t('stores.guide'), run: () => showPluginsLine('studio', 'guide') },
             publish: { label: t('communityHome.publish'), run: () => showPluginsLine('publish') } }} />
@@ -1343,8 +1354,8 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
      is typed narrows the page */
   const storeAsked = inPage ? storeQuery.trim().toLowerCase() : '';
   const storeHit = (...said: Array<string | undefined>) => !storeAsked || said.some((w) => w?.toLowerCase().includes(storeAsked));
-  const storeTools = (placeholder: string, publish: { label: string; items: readonly CommunityMenuItem[] }) => (inPage
-    ? <StoreTools search={{ value: storeQuery, onChange: setStoreQuery, placeholder: storeSearch?.placeholder ?? t(placeholder) }} publish={publish} /> : undefined);
+  const storeTools = (placeholder: string, kind: QuickKind, publish: { label: string; items: readonly CommunityMenuItem[] }) => (inPage
+    ? <StoreTools field={<StoreSearch asked={storeQuery} onAsk={setStoreQuery} placeholder={storeSearch?.placeholder ?? t(placeholder)} kind={kind} projectId={projectId} />} publish={publish} /> : undefined);
   const storeNone = storeAsked ? <Empty text={t('stores.noneFound').replace('{q}', storeQuery.trim())} action={{ label: t('communityHome.searchClear'), run: () => setStoreQuery('') }} /> : null;
   const pluginGroups = (listed: Plugin[], hit: (...said: Array<string | undefined>) => boolean = () => true) => {
     const found = (k: SkillEntry) => hit(words(k).title, words(k).summary, k.uid);
@@ -1437,7 +1448,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const category = groups.find(({ key }) => key === sub);
     /* All: each kind in its own group, its first two rows, its name the way to all of it */
     return (
-      <PluginsPage key={line} title={title} aside={storeTools('stores.searchPlugins', { label: t('stores.publishPlugin'), items: [{ id: 'plugin', label: t('stores.publishPlugin'), onPick: () => askPublishKind('code', 'plugin') }] })}>
+      <PluginsPage key={line} title={title} aside={storeTools('stores.searchPlugins', 'plugins', { label: t('stores.publishPlugin'), items: [{ id: 'plugin', label: t('stores.publishPlugin'), onPick: () => askPublishKind('code', 'plugin') }] })}>
         <div className="mb-8">
           <BrowseTabs label={title} choices={[all, ...groups.map(({ key, label, count }) => ({ key, label, count }))]} value={category?.key ?? all.key} panel={pluginPanel}
             onChange={key => showPluginsLine('plugins', key === all.key ? null : key)} />
@@ -1466,7 +1477,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       ...CATEGORIES.map(key => ({ key, label: t(`assetDrawer.skillCat_${key}`) })),
     ];
     return (
-      <PluginsPage key={line} title={title} aside={storeTools('stores.searchSkills', { label: t('stores.publishSkill'), items: [{ id: 'skill', label: t('stores.publishSkill'), onPick: () => askPublishKind('code', 'skill') }] })}>
+      <PluginsPage key={line} title={title} aside={storeTools('stores.searchSkills', 'skills', { label: t('stores.publishSkill'), items: [{ id: 'skill', label: t('stores.publishSkill'), onPick: () => askPublishKind('code', 'skill') }] })}>
         {consent.dialog}
         <div className="mb-8">
           <BrowseTabs label={title} choices={tabs} value={pick} panel={skillPanel} onChange={key => showPluginsLine('skills', key === 'all' ? null : key)} />
@@ -1517,7 +1528,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const asked = storeQuery.trim();
     return (
       <StorePage title={t('communityAssets.title')} note={t('communityAssets.note')} data="assets"
-        aside={<StoreTools search={{ value: storeQuery, onChange: setStoreQuery, placeholder: storeSearch?.placeholder ?? t('stores.searchAssets') }}
+        aside={<StoreTools field={<StoreSearch asked={storeQuery} onAsk={setStoreQuery} placeholder={storeSearch?.placeholder ?? t('stores.searchAssets')} kind="assets" projectId={projectId} />}
           publish={packPublish ? { label: t('stores.publishAssets'), items: packPublish } : null} />}>
         {status}
         {asked ? <AssetsPlace hands={hands} kinds={assetKinds} query={asked} onKind={(k) => showPluginsLine(`kind:${k}`)} />
@@ -2267,10 +2278,13 @@ function SavedShelf({ find, card }: {
  * The Community's search as it is typed (components/PluginsWindow draws it under the field): the places whose names
  * match, then a few films, skills, plugins, assets and people that do, each opened from here (library/
  * CommunitySearchMenu). What it reads is what the Community's pages read, shown at once from what was read last.
+ * `only`: a store's own search (library/StoreSearch), its kind alone and more of it.
  */
-export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose }: {
+export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose, only }: {
   anchor: () => HTMLElement | null; results: CommunitySearchState; projectId: string | null; onSeeAll: () => void; onClose: (picked: boolean) => void;
+  only?: QuickKind | undefined;
 }) {
+  const most = only ? 6 : 3;
   const t = useT();
   const lang = useLanguage();
   const words = useSkillWords();
@@ -2290,9 +2304,9 @@ export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose }: {
   const matches = results.matches;
   const matchedCode = [...(matches?.plugins ?? []), ...(matches?.skills ?? [])];
   const catalog = searchHits(matchedCode, skills.filter(skill => !skill.core && skill.source === 'official'), k => skillEntry(k.uid));
-  const films = searchHits(matches?.films ?? [], examples, filmKey).slice(0, 3);
+  const films = searchHits(matches?.films ?? [], examples, filmKey).slice(0, most);
   const plugins = searchHits(matches?.plugins ?? [], own, p => `${PLUGIN_PAGE}${p.id}`);
-  const packs = searchHits(matches?.packs ?? [], (library?.packs ?? []).filter(p => !p.lone && !p.retired), p => packEntry(p) ?? '').slice(0, 3);
+  const packs = searchHits(matches?.packs ?? [], (library?.packs ?? []).filter(p => !p.lone && !p.retired), p => packEntry(p) ?? '').slice(0, most);
   const by = (name?: string | null) => <SearchCredit name={name ?? 'openfilm'} />;
   const groups = [
     { key: 'films', title: t('communityHome.films'), rows: films.map(e => ({ key: e.id, shape: 'wide' as const,
@@ -2303,19 +2317,23 @@ export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose }: {
         picture: <WorkbenchMark plugin={p} size={32} />, onOpen: () => showPluginsPage(`${PLUGIN_PAGE}${p.id}`) })),
       ...catalog.filter(isPlugin).map(k => ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: by(communityOf(k) ? ownerOf(k) : null),
         picture: <WorkbenchMark plugin={pluginOfSkill(k)} size={32} />, onOpen: () => showPluginsPage(k.uid) })),
-    ].slice(0, 3) },
-    { key: 'skills', title: t('assetDrawer.tab_skills'), rows: catalog.filter(k => !isPlugin(k)).slice(0, 3).map(k =>
+    ].slice(0, most) },
+    { key: 'skills', title: t('assetDrawer.tab_skills'), rows: catalog.filter(k => !isPlugin(k)).slice(0, most).map(k =>
       ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: by(communityOf(k) ? ownerOf(k) : null),
         picture: <SkillMark skill={k} size={32} />, onOpen: () => showPluginsPage(k.uid) })) },
     { key: 'assets', title: t('communityHome.assets'), rows: packs.map(p => ({ key: `pack:${p.id}`, shape: 'wide' as const, title: nameOf(p.name, lang), by: by(p.by),
       picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => showPluginsPage(`${PACK_PAGE}${p.id}`) })) },
-    { key: 'creators', title: t('communityHome.creators'), rows: (matches?.creators ?? []).slice(0, 3).map(({ name, displayName, avatar }) =>
+    { key: 'creators', title: t('communityHome.creators'), rows: (matches?.creators ?? []).slice(0, most).map(({ name, displayName, avatar }) =>
       ({ key: name, shape: 'round' as const, title: displayName || makerName(name), by: <CreatorSearchCaption name={name} />,
         picture: <MakerPicture name={name} avatar={avatar} size={32} fallback={<MakerMark name={name} size={32} />} />,
         onOpen: () => showPluginsLine(`author:${name}`) })) },
   ];
-  return <CommunitySearchMenu anchor={anchor} {...results} groups={orderSearchGroups(groups, results.term, matches?.creators ?? [])} onSeeAll={onSeeAll} onClose={onClose} />;
+  const shown = only ? groups.filter(group => group.key === only) : orderSearchGroups(groups, results.term, matches?.creators ?? []);
+  return <CommunitySearchMenu anchor={anchor} {...results} groups={shown} onSeeAll={onSeeAll} onClose={onClose} />;
 }
+
+/** The kinds the Community's quick search shows, each a store's. */
+export type QuickKind = 'films' | 'plugins' | 'skills' | 'assets' | 'creators';
 
 function SearchCredit({ name }: { name: string }) {
   const profile = usePublicMaker(name);

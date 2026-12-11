@@ -151,7 +151,10 @@ export function soundSources(root, entry, clips, from) {
     const stream = c.stream > 1 ? { stream: c.stream } : {};
     return { file: fileOf(root, entry, c.src), ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
       ...(c.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) };
-  }).filter((c) => (c.to == null || c.to > c.from) && existsSync(c.file));
+  })
+    /* a sound is in the mix when at least one sample of it is left after `from`: one that ends there is left a few
+       1e-17 s by rounding (0.3 - 0.1 is 0.19999999999999998), which is no sound, and no length ffmpeg reads */
+    .filter((c) => (c.to == null || (c.to - c.from) / c.speed >= 1 / RATE) && existsSync(c.file));
 }
 
 /** ffmpeg's index of a file's `stream`th sound (film.html's #track=, from 1): `a:0` for the first. */
@@ -236,6 +239,10 @@ export function fadeFilter(fade) {
   return `aeval='val(ch)*${gain.join('*')}':c=same`;
 }
 
+/**
+ * A number as ffmpeg reads one, in a filter or as a time: plain digits to the millionth, never an exponent (it reads
+ * none, and keeps a time to the microsecond).
+ */
 const num = (/** @type {number} */ v) => String(Number(v.toFixed(6)));
 
 /**
@@ -362,7 +369,7 @@ export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a',
 function chainClip(c) {
   const speed = c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : '';
   const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
-  const args = [...(c.from > 0 ? ['-ss', String(c.from)] : []), ...(c.to != null ? ['-t', String(c.to - c.from)] : []), '-vn', '-i', c.file,
+  const args = [...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to != null ? ['-t', num(c.to - c.from)] : []), '-vn', '-i', c.file,
     '-map', `0:a:${soundIndex(c.stream)}`, '-af', `${audioDirection(c)}${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
   const fade = c.fade;
   const ramp = (/** @type {number} */ u) => {
@@ -389,7 +396,8 @@ export function audioDirection({ from, to, reverse }) {
  * The inputs and the filter graph of a mix. A file used by one sound is an input that seeks to its part (-ss/-t: a
  * clip deep inside a long recording is not decoded from the start); one used by several is read once and split, each
  * part cut from it, so a film that uses one sound a hundred times has one input, not a hundred. Each of a file's sounds
- * (a clip's `stream`) counts as a file of its own.
+ * (a clip's `stream`) counts as a file of its own. A part's times are written by `num`: a range cut on a clip's edge
+ * leaves a start like 2.7755575615628914e-17, and ffmpeg fails on an exponent in -ss, -t and atrim alike.
  */
 export function mixGraph(clips, duration) {
   /** @type {Map<string, number[]>} */
@@ -407,14 +415,14 @@ export function mixGraph(clips, duration) {
     const sound = `${n}:a${soundIndex(first.stream) ? `:${soundIndex(first.stream)}` : ''}`;
     if (at.length === 1) {
       const c = first;
-      inputs.push(...(c.from > 0 ? ['-ss', String(c.from)] : []), ...(c.to != null ? ['-t', String(c.to - c.from)] : []), '-vn', '-i', path);
+      inputs.push(...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to != null ? ['-t', num(c.to - c.from)] : []), '-vn', '-i', path);
       source[at[0]] = `[${sound}]`;
     } else {
       inputs.push('-vn', '-i', path);
       splits.push(`[${sound}]asplit=${at.length}${at.map((i) => `[s${i}]`).join('')}`);
       for (const i of at) {
         const c = clips[i];
-        const cut = c.from > 0 || c.to != null ? `atrim=${c.from > 0 ? `start=${c.from}` : ''}${c.from > 0 && c.to != null ? ':' : ''}${c.to != null ? `end=${c.to}` : ''},` : '';
+        const cut = c.from > 0 || c.to != null ? `atrim=${c.from > 0 ? `start=${num(c.from)}` : ''}${c.from > 0 && c.to != null ? ':' : ''}${c.to != null ? `end=${num(c.to)}` : ''},` : '';
         source[i] = `[s${i}]${cut}`;
       }
     }

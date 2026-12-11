@@ -35,7 +35,7 @@ const showError = (message: string) => toast(message, { error: true });
 const notice = (message: string) => toast(message);
 
 /** The board of the project `projectId`, with what Studio shows of it. */
-function Canvas({ projectId }: { projectId: string }) {
+function Canvas({ projectId, conversation }: { projectId: string; conversation: string | null }) {
   const t = useT();
   const state = useProject(projectId);
   /* what is asked of the canvas, each time anew (`n`): files put on it, a node to show (a link to its board,
@@ -74,7 +74,7 @@ function Canvas({ projectId }: { projectId: string }) {
   return (
     <LoadBoundary title={t('plugin.canvas.canvas.loadFailed')} action={t('plugin.canvas.canvas.reload')}>
       <React.Suspense fallback={<CanvasLoading />}>
-        <CanvasView shown={state.shown === 'canvas'} projectId={projectId} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
+        <CanvasView shown={state.shown === 'canvas'} projectId={projectId} conversation={conversation} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
           onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('models')}
           focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
           onSendToFilm={(list) => { addTo('cut', list.map((file) => file.path), { show: true }); }} onReveal={(path) => project(projectId).showFile(path)}
@@ -92,11 +92,13 @@ export default class CanvasWorkbench extends HTMLElement {
   connectedCallback(): void {
     const projectId = this.getAttribute('project-id');
     if (!projectId || this.#root) return;
+    /* the conversation of the app's chat it is for: one element for each (studio/ui shell/workbenches InPanesPlace) */
+    const conversation = this.getAttribute('conversation');
     /* the board fills the canvas's box: the element itself takes no room */
     this.style.display = 'contents';
     /* ids made in this root are told apart from the shell's (React's useId counts from the start in each root) */
     this.#root = createRoot(this, { identifierPrefix: 'canvas-' });
-    this.#root.render(<StrictMode><Canvas projectId={projectId} /></StrictMode>);
+    this.#root.render(<StrictMode><Canvas projectId={projectId} conversation={conversation} /></StrictMode>);
   }
 
   disconnectedCallback(): void {

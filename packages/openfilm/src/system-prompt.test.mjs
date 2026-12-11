@@ -55,7 +55,7 @@ test('in the app it says how the person points at Studio and how to point back; 
   for (const where of ['terminal', 'app']) assert.ok(!/#t=|xywh|#s\d/.test(systemPrompt(where)), `${where}: the film's links are the film skill's`);
 });
 
-test("`openfilm --help` in the app leaves out what is never run there: opening Studio and updating it", () => {
+test("`openfilm --help` in the app leaves out what is never run there: opening Studio, updating it, and rendering (the person exports from Studio)", () => {
   const cli = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));
   const help = (agent) => spawnSync(process.execPath, [cli, '--help'], {
     encoding: 'utf8', env: { ...process.env, OPENFILM_AGENT: agent, OPENFILM_RUN: 'openfilm', OPENFILM_NO_UPDATE_CHECK: '1' },
@@ -67,7 +67,7 @@ test("`openfilm --help` in the app leaves out what is never run there: opening S
   }
   for (const text of [app, terminal]) {
     /* each plugin's actions under its name, from the manifests */
-    assert.match(text, /^ {2}openfilm film <action> … +look, render$/m);
+    assert.match(text, text === app ? /^ {2}openfilm film <action> … +look$/m : /^ {2}openfilm film <action> … +look, render$/m);
     assert.match(text, /^ {2}openfilm media <action> … +get$/m);
     assert.match(text, /^ {2}openfilm <plugin> <action> --help /m);
     assert.ok(!/openfilm (look|render|get)\b|transition/.test(text), 'no old words (they are gone), no transitions');

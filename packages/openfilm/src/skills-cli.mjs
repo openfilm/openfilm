@@ -13,6 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { projectAround } from './project-folder.mjs';
+import { whereNow } from './system-prompt.mjs';
 import { addSkills, asRun, catalogueOrder, folderSize, skillsNamed, holdsSkills, migrateMySkills, mySkillsDir, offeredSkills, readSkill, removeSkill, skillText, skillUid, skillsIn, PROJECT_SKILLS } from './skills.mjs';
 
 /** The project around a folder (src/project-folder.mjs: the nearest above that Studio has, or that holds a film), or null. */
@@ -191,7 +192,7 @@ export async function skillCommand(args, run, opts = {}) {
     if (seen.has(skill.uid)) continue;
     seen.add(skill.uid);
     /* its commands as the agent can type them here, as the system prompt's are */
-    texts.push(asRun(skillText(skill), run));
+    texts.push(asRun(skillText(skill, whereNow()), run));
   }
   if (!texts.length) return { ok: false, usage: true, lines: wrong };
   return { ok: !wrong.length, ...(wrong.length ? { usage: true } : {}), lines: [texts.join('\n\n'), ...wrong] };

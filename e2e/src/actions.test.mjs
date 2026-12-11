@@ -68,6 +68,11 @@ test('a command\'s words are the action and its input: its args in order, --fiel
   const add = /** @type {any} */ (actionNamed(table, ['demo', 'add', 'a.png', 'b.mp4', '--at', '2.5', '--loop'])).action;
   assert.equal(add.id, 'demo.add');
   assert.deepEqual(inputFromWords(add, ['a.png', 'b.mp4', '--at', '2.5', '--loop']), { files: ['a.png', 'b.mp4'], at: 2.5, loop: true });
+  /* a switch before a word leaves the word to the command; a yes or a no after it is its value */
+  assert.deepEqual(inputFromWords(add, ['--loop', 'a.png', 'b.mp4']), { files: ['a.png', 'b.mp4'], loop: true });
+  for (const yes of ['true', 'yes', 'on', '1', 'True']) assert.deepEqual(inputFromWords(add, ['--loop', yes, 'a.png']), { files: ['a.png'], loop: true }, yes);
+  for (const no of ['false', 'no', 'off', '0', 'False']) assert.deepEqual(inputFromWords(add, ['--loop', no, 'a.png']), { files: ['a.png'], loop: false }, no);
+  assert.deepEqual(inputFromWords(add, ['--loop=no', 'a.png']), { files: ['a.png'], loop: false });
   assert.deepEqual(inputFromWords(add, ['--json', '{"files":["c.png"]}']), { files: ['c.png'] });
   assert.throws(() => inputFromWords(add, ['a.png', '--at', 'soon']), /--at is a number, not soon/);
   assert.throws(() => inputFromWords(add, ['--nope', '1']), /it has no --nope/);
@@ -106,6 +111,22 @@ test('an action runs checked by its schema; one that spends or sends runs once t
     const [spends] = actionsOf({ buy: { ...declared, effects: 'spend' } }, 'mine', dir, { own: true });
     assert.match((await runAction(spends, {})).lines[0], /costs money: it runs once the person says so/);
     assert.equal((await runAction(spends, {}, { confirmed: true })).ok, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a long answer of an action run apart keeps its text: a character cut between two pieces of it is read whole', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-long-')));
+  try {
+    writeFileSync(join(dir, 'l.mjs'), 'export const long = async ({ start }) => { const text = start + "字".repeat(100_000); console.log(text); return { ok: true, lines: [text] }; };\n');
+    const [long] = actionsOf({ long: { title: 'Long', description: 'Answers long.', effects: 'read', input: { type: 'object', properties: { start: { type: 'string' } } }, run: 'l.mjs#long' } }, 'local/mine', dir);
+    /* each starts a byte later than the last, so a piece of any length cuts a character in two of them */
+    for (const start of ['a', 'ab', 'abc']) {
+      const said = /** @type {string[]} */ ([]);
+      const { lines } = await runAction(long, { start }, { say: (l) => said.push(l) });
+      /* not assert.equal: its message would be the whole text */
+      assert.ok(lines[0] === start + '字'.repeat(100_000), `the answer has ${lines[0].split('�').length - 1} broken characters`);
+      assert.ok(!said.join('').includes('�'), 'what it says meanwhile has broken characters');
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

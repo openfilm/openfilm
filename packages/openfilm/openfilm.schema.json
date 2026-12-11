@@ -1084,6 +1084,10 @@
           "default": {
             "description": "openfilm <plugin> with no action named runs it.",
             "const": true
+          },
+          "where": {
+            "description": "terminal: only an agent in a terminal has it; in the app the person does it in Studio, and an agent there has no such command.",
+            "const": "terminal"
           }
         },
         "additionalProperties": false

@@ -25,7 +25,7 @@ import { constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { PROJECT_DIR, isProjectFolder, outerProject, projectMarks, settleEarlierDir } from '../../src/project-folder.mjs';
+import { PROJECT_DIR, isProjectFolder, outerProject, projectMarks, projectParts, settleEarlierDir } from '../../src/project-folder.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { CLONE_MIN_BYTES, cloneFile, eachLimited } from './clone.mjs';
 import { coverAt } from './cover.mjs';
@@ -394,7 +394,7 @@ async function followLibrary(state) {
     changed = true;
     /* folderId gave a copy its own id, so a listed one with this id is this project, moved */
     const moved = state.recent.find((r) => r.id === id);
-    if (moved) { moved.path = found; continue; }
+    if (moved) { carryInside(state, moved.path, found); moved.path = found; continue; }
     /* at the time its work last changed: the newest of what its plugins open in it, else its folder */
     const work = projectMarks().map((mark) => statSync(join(found, mark), { throwIfNoEntry: false })).filter((info) => info != null)
       .sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? statSync(found);
@@ -404,18 +404,74 @@ async function followLibrary(state) {
   return changed;
 }
 
+/** Whether `path` is a folder inside `folder` (not it). @param {string} folder @param {string} path */
+function within(folder, path) {
+  const rel = relative(folder, path);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/**
+ * What is registered inside a project's folder (its parts: a cover's or a timeline's film, opened in an editor of its
+ * own) goes where the project goes: to its folder's new place `to`, or (null) off the list with it.
+ * @param {StudioState} state @param {string} from @param {string | null} to
+ */
+function carryInside(state, from, to) {
+  if (to == null) state.recent = state.recent.filter((r) => !within(from, r.path));
+  else for (const r of state.recent) if (within(from, r.path)) r.path = join(to, relative(from, r.path));
+}
+
+/**
+ * Where the project a folder is a part of is, or was: out of the folders its plugins say hold parts, to the outermost,
+ * whether that project is there or not (outerProject sees only one that is); null when the folder is in none.
+ * @param {string} path
+ */
+function placeOfProject(path) {
+  const parts = projectParts();
+  let at = path;
+  while (parts.includes(basename(dirname(at)))) at = dirname(dirname(at));
+  return at === path ? null : at;
+}
+
+/**
+ * A part (a cover's or a timeline's film) whose project's folder is not there, and its own neither (deleted with it,
+ * moved with it, on a disk not plugged in): never listed on its own, where it showed as a missing project nobody made.
+ * → its project's place, else null.
+ * @param {Recent} r
+ */
+function strandedPart(r) {
+  const at = placeOfProject(r.path);
+  return at != null && !existsSync(r.path) && !existsSync(at) ? at : null;
+}
+
+/**
+ * A stranded part whose project is gone leaves the list (deleted or renamed by an OpenFilm that left its parts behind,
+ * or moved outside Studio and forgotten). It stays while its project is listed (a missing one can be found again, its
+ * parts with it: locateProject) and while the place its project was in is not there either (a disk not plugged in).
+ * Returns whether any left.
+ * @param {StudioState} state
+ */
+function dropPartsOfGoneProjects(state) {
+  const before = state.recent.length;
+  state.recent = state.recent.filter((r) => {
+    const at = strandedPart(r);
+    return at == null || !existsSync(dirname(at)) || state.recent.some((o) => o.path === at);
+  });
+  return state.recent.length !== before;
+}
+
 /** Registered projects, most recent first, with missing folders marked. The project browser and recent places show
  * only listed projects. Internal callers still need the full set for media links, storage, and open editors. */
 export async function listProjects({ listedOnly = false } = {}) {
   return exclusive(async () => {
     const state = await readState();
-    if (await followLibrary(state)) await writeState(state);
+    const followed = await followLibrary(state);
+    if (dropPartsOfGoneProjects(state) || followed) await writeState(state);
     const folders = new Set(state.folders.map((f) => f.id));
     /* a project in a folder that was deleted is back at the top level; a compound clip's film is reached through
        its project, not listed (parts.mjs) */
     /* a project of an earlier OpenFilm: Studio's folder in it moved to where it is now, before it is described */
     for (const r of state.recent) settleEarlierDir(r.path);
-    return state.recent.filter((r) => !(listedOnly && r.unlisted) && outerProject(r.path) === resolve(r.path)).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
+    return state.recent.filter((r) => !(listedOnly && r.unlisted) && outerProject(r.path) === resolve(r.path) && !strandedPart(r)).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
   });
 }
 
@@ -570,6 +626,7 @@ export async function locateProject(id, path) {
     let had = '';
     try { had = (await readFile(join(folder, TOOL_DIR, 'id'), 'utf8')).trim(); } catch { /* none yet */ }
     if (had !== id) await writeFile(join(folder, TOOL_DIR, 'id'), `${id}\n`);
+    carryInside(state, entry.path, folder);
     entry.path = folder;
     await writeState(state);
     return describe(entry);
@@ -581,6 +638,24 @@ const HELD = new Set(['EBUSY', 'EPERM', 'EACCES']);
 /** how long a held folder is tried again: a process that was just stopped lets go of it within this */
 const HELD_RETRY_MS = 3000;
 const HELD_STEP_MS = 250;
+
+/**
+ * Move a project's folder with `move`. On Windows a folder still held is tried again for a moment, then refused as
+ * `folder-busy`; `what` is what was asked for, in the words of the refusal.
+ * @param {'rename' | 'delete'} what @param {() => Promise<unknown>} move @param {boolean} win
+ */
+async function moveHeld(what, move, win) {
+  for (const until = Date.now() + HELD_RETRY_MS; ;) {
+    try { await move(); return; } catch (e) {
+      const code = /** @type {NodeJS.ErrnoException} */ (e).code ?? '';
+      if (!win || !HELD.has(code)) throw e;
+      if (Date.now() >= until) {
+        throw new ProjectError(`Windows would not ${what} the folder (${code}): a program still has it, or a file in it, open. Close what uses it (a terminal or another app showing one of its files), then ${what} the project again.`, 409, 'folder-busy');
+      }
+      await new Promise((done) => setTimeout(done, HELD_STEP_MS));
+    }
+  }
+}
 
 /**
  * Rename a project: its folder is renamed beside itself (the project's name is its folder's name). `release`, called
@@ -598,16 +673,8 @@ export async function renameProject(id, name, { release, win = process.platform 
     /* taken: retrying can't help, so it says so; the same folder in another case (on a disk that ignores it) is not */
     if (existsSync(to) && !sameFolder(to, entry.path)) throw new ProjectError(`the name "${basename(to)}" is taken: there is already a folder by that name beside this project`, 409);
     await release?.(entry.path);
-    for (const until = Date.now() + HELD_RETRY_MS; ;) {
-      try { await rename(entry.path, to); break; } catch (e) {
-        const code = /** @type {NodeJS.ErrnoException} */ (e).code ?? '';
-        if (!win || !HELD.has(code)) throw e;
-        if (Date.now() >= until) {
-          throw new ProjectError(`Windows would not rename the folder (${code}): a program still has it, or a file in it, open. Close what uses it (a terminal or another app showing one of its files), then rename the project again.`, 409, 'folder-busy');
-        }
-        await new Promise((done) => setTimeout(done, HELD_STEP_MS));
-      }
-    }
+    await moveHeld('rename', () => rename(entry.path, to), win);
+    carryInside(state, entry.path, to);
     entry.path = to;
     await writeState(state);
     return describe(entry);
@@ -616,15 +683,20 @@ export async function renameProject(id, name, { release, win = process.platform 
 
 /**
  * Delete a project: its folder goes to the recycle bin (recycle-bin.mjs, where the person can still take it back), and it leaves the
- * list. An unavailable project just leaves the list; any remaining files are kept.
+ * list. An unavailable project just leaves the list; any remaining files are kept. `release` and a folder still held on
+ * Windows: as for a rename (renameProject).
+ * @param {string} id @param {{ release?: (path: string) => Promise<void> | void, win?: boolean }} [o]
  */
-export async function deleteProject(/** @type {string} */ id) {
+export async function deleteProject(id, { release, win = process.platform === 'win32' } = {}) {
   const found = (await readState()).recent.find((r) => r.id === id);
   if (!found) throw new ProjectError('no such project', 404);
   const canonical = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   if ([libraryRoot(), savedRoot()].some(path => canonical(path) === canonical(found.path))) throw new ProjectError('Library roots cannot be deleted.', 403);
   /* there (with a film or none): to the recycle bin; a folder gone is only taken off the list */
-  if (projectMissing(found.path) !== 'folder') await recycle(found.path, 'project');
+  if (projectMissing(found.path) !== 'folder') {
+    await release?.(found.path);
+    await moveHeld('delete', () => recycle(found.path, 'project'), win);
+  }
   await forgetProject(id);
 }
 
@@ -655,11 +727,13 @@ export async function setOnSidebar(/** @type {string} */ id, /** @type {boolean}
   });
 }
 
-/** Drop the registration of a project after deletion. */
+/** Drop the registration of a project after deletion, and of what was registered inside its folder (its parts). */
 export async function forgetProject(/** @type {string} */ id) {
   return exclusive(async () => {
     const state = await readState();
+    const entry = state.recent.find((r) => r.id === id);
     state.recent = state.recent.filter((r) => r.id !== id);
+    if (entry) carryInside(state, entry.path, null);
     await writeState(state);
   });
 }

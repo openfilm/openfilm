@@ -6,6 +6,8 @@
 import * as React from 'react';
 import { blocks, onCommand, project, provide, topBar, type Command, type ProjectState, type TopBarTool, type Workbench } from './index';
 import { usePluginsOf } from '@/lib/project-plugins';
+import { ConversationScope } from '@/lib/page-front';
+import { blockScope } from './blocks';
 
 /** Words in the person's language, drawn again when it changes: `t('plugin.<id>.<key>')` for a plugin's own (addPluginWords). */
 export { useLanguage, useT } from '@/i18n';
@@ -59,12 +61,15 @@ export function useTopBar(owner: string, tools: readonly TopBarTool[]): void {
 
 /**
  * The block `id` of the workbench `owner`, drawn by this component while it is there: the place to draw it in (a
- * portal's container: `createPortal(content, slot)`), and whether it is shown now.
+ * portal's container: `createPortal(content, slot)`), and whether it is shown now. With the project named, in a
+ * `ConversationScope` (an element laid out among the panels, one for each conversation), the place is that
+ * conversation's own: kept behind another conversation's, what it draws waits out of sight, never under the one shown.
  */
 export function useBlock(owner: string, id: string, projectId = ''): { slot: HTMLElement; shown: boolean } {
-  React.useLayoutEffect(() => blocks.draw(owner, id, projectId), [owner, id, projectId]);
-  const shown = React.useSyncExternalStore(blocks.subscribe, () => blocks.shown(owner, id, projectId));
-  return { slot: blocks.slot(owner, id, projectId), shown };
+  const scope = blockScope(projectId, React.useContext(ConversationScope));
+  React.useLayoutEffect(() => blocks.draw(owner, id, scope), [owner, id, scope]);
+  const shown = React.useSyncExternalStore(blocks.subscribe, () => blocks.shown(owner, id, scope));
+  return { slot: blocks.slot(owner, id, scope), shown };
 }
 
 /**
@@ -90,8 +95,11 @@ export { useThemeChanges } from '@/lib/theme-changes';
 /** A project's pictures read one at a time as they come into view (`useMediaImages`); the project's frame and what a workbench tells it (`useFrame`, `usePublishWiring`), a value kept the same while it says the same (`useSteady`). */
 export { useMediaImages } from '@/lib/media-queue';
 export { useFrame, usePublishWiring, useSteady } from '@/shell/frame';
-/** Whether a project's page is the one in front, of those kept in the window (lib/page-front): one behind tells and takes nothing. */
-export { usePageInFront } from '@/lib/page-front';
+/** Whether a project's page is the one in front, of those kept in the window (lib/page-front): one behind tells and takes nothing.
+ * An element laid out among the panels draws in a `ConversationScope` of its `conversation` attribute: one for each
+ * conversation, those shown last kept behind the one in front, each drawing its blocks in places of its own
+ * (`useBlock` with the project named; openfilm/studio `blockScope`). */
+export { ConversationScope, usePageInFront } from '@/lib/page-front';
 export { usePartTabs } from '@/lib/part-tabs';
 /** The library's index and what the person added (`useLibraryIndex`, `useLibraryAdded`); a recording made (`useRecorder`); the sound of the library playing now (`useAssetPlaybackKey`). */
 export { useLibraryAdded, useLibraryIndex } from '@/lib/library';

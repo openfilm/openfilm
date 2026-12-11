@@ -1,5 +1,27 @@
 # openfilm
 
+## 0.5.5
+
+### Patch Changes
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Every store's search in the Community works as the first page's: what you type shows that store's matches right under the field, and the field is one width everywhere.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Each conversation is its own. It keeps its own timeline, canvas and Cut (playhead, selection and undo steps), and a new conversation opens on the new tab. A conversation's agent works on one timeline at a time, the one you pick with Edit this one on a timeline's tab; a timeline you make or copy while it works stays yours. The timeline tabs show the current conversation's agent alone, and a tab's menu reads Edit this one, Reference in chat, New, Rename, Duplicate, Delete.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Going to another conversation no longer makes the whole editor flash: the editors of the last four conversations you showed stay open behind the one in front, as a browser keeps its tabs, so going back to one shows it at once, its playhead, selection and undo steps as you left them. One kept behind stops playing and takes no keys.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Deleting a project no longer leaves its covers and timelines on the projects list as "Folder not found". A cover's or a timeline's film that had been opened was kept in the list on its own, hidden behind its project, and came out once the project was gone; it now leaves with the project, and follows it when the project is renamed or found again after a move. Those an earlier version left behind leave the list by themselves.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - With the app zoomed in or out, a short conversation no longer shows a scrollbar after you send a message.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - A plugin or skill from the Community installs on a slow connection. Discover gave itself 15 seconds to download every new one, and one that did not finish in that time (Video remake, 3.8 MB, from China) was started again from nothing each time and could never be installed ("This skill could not be refreshed"). A download now carries on in the background for as long as data keeps coming, and Install downloads it first if it is not there yet. Why an install failed is said in your language.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - A new project opens without a flash, and when no startup editor is set a new conversation opens on the new tab instead of picking an editor for you.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Retry processing, in a video's Effects, works the first time. When a local model failed to load (its first download cut off, no connection), the picture OpenFilm was loading again behind the one shown, after an edit or a resize, could fail as well. Retry reached only the picture on screen, so moments later the other one replaced it with the same error and Retry seemed to do nothing. Retry now reaches both.
+
+- [`2aa5c1c`](https://github.com/openfilm/openfilm/commit/2aa5c1c6f3249f59ceaa2b6b991d101d0cfd9d3f) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - On Windows, Storage counts a small file at its full size. Windows keeps a file under about a kilobyte inside the disk's own index, and OpenFilm counted it as 512 bytes, as if part of it had never been written. Sizes were a few hundred bytes short for each such file.
+
 ## 0.5.4
 
 ### Patch Changes

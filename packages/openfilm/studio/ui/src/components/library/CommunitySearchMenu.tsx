@@ -28,7 +28,8 @@ export function CommunitySearchMenu({ anchor, term, groups, pending, failed, ret
       if (!box) return;
       const right = Math.max(10, window.innerWidth - box.right);
       const top = box.bottom + 7;
-      setPlace({ top, right, width: Math.min(Math.max(box.width, 340), window.innerWidth - right - 10),
+      /* as wide as the field it hangs under, every search of the Community one width (CommunityFrame .tools) */
+      setPlace({ top, right, width: Math.min(box.width, window.innerWidth - right - 10),
         maxHeight: Math.min(490, window.innerHeight - top - 12) });
     };
     measure();

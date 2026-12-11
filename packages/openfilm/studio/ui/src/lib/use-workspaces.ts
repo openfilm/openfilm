@@ -219,7 +219,7 @@ export function useWorkspaceLayouts(mode: WorkspaceMode, specs: ReadonlyMap<stri
     return layout;
   }, [profiles, specs, page, own, saved]); // eslint-disable-line react-hooks/exhaustive-deps
   const [viewport, setViewport] = React.useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  React.useEffect(() => { let frame = 0; const resize = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setViewport({ width: window.innerWidth, height: window.innerHeight })); }; window.addEventListener('resize', resize); return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resize); }; }, []);
+  React.useEffect(() => { let frame = 0; const resize = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setViewport({ width: window.innerWidth, height: window.innerHeight })); }; window.addEventListener('resize', resize); /* resized since the first render (lib/window-size) */ if (window.innerWidth !== viewport.width || window.innerHeight !== viewport.height) resize(); return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resize); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const layoutOfRef = React.useRef(layoutOf); layoutOfRef.current = layoutOf;
   /* the arrangement in front, its blocks known: kept for this conversation's timeline as it opens the first time (a
      saved layout marked later, or another one changed, leaves it as it is), and as the one last in front, which a new
