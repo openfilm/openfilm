@@ -136,6 +136,7 @@ import { filmSubtitleCuesInRange, filmSubtitleCuesInRanges, filmSubtitleSequence
 import { zipFiles } from 'openfilm/kernel/server/zip';
 import { zipProject } from './project-zip.mjs';
 import { cloneFile, eachLimited } from 'openfilm/kernel/server/clone';
+import { draftCaches, openWithStills, writeNleMedia } from './nle-io.mjs';
 import { inProject } from 'openfilm/kernel/server/files';
 import { clipFile, filmClosure, folderView } from './closure.mjs';
 import { compoundFolder, srcOutOf } from './compound.mjs';
@@ -144,7 +145,7 @@ import { PROJECT_PARTS, TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { filesOf, outerProject, projectShares } from 'openfilm/kernel/project-folder';
 import { exportsRoot } from 'openfilm/kernel/locations';
 import { problemsFile, recordProblem, redact } from 'openfilm/problems';
-import { compactDraftPng, draftAlpha, draftCache, draftCodec, draftCrop, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, finishDraftPicture, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
+import { compactDraftPng, draftAlpha, draftCodec, draftCrop, draftPartPath, draftRgbProfile, draftRleProfile, finishDraftPicture, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
 import { staticCaptionFrames } from './draft-captions.mjs';
 import { postprocessingLimit, workGate } from './work-gate.mjs';
 
@@ -1916,7 +1917,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const have = await encoders();
       /* a bitrate asked is held on the processor (targetEncoding) */
       const chipFor = ask.bitrate ? null : chipCodec(codec, quality);
-      const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have) : null;
+      const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have, process.platform, size) : null;
       let held = found ? await holdsQuality(found, size) : false;
       /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
          the processor never falls back to a chip) */
@@ -2449,7 +2450,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         : { stage: await stageOf(root), tracks: [{ clips: [{ src: 'index.html', id: title }] }] };
       const markup = timeline ?? '';
       /* a source out of the project fails the export before anything is drawn */
-      for (const track of doc.tracks) for (const row of track.clips) clipPath(root, row.src, row.id);
+      const stills = new Set();
+      for (const track of doc.tracks) for (const row of track.clips) {
+        const path = clipPath(root, row.src, row.id);
+        if (process.platform === 'win32' && kindOf(row) === 'still') stills.add(path);
+      }
       const media = doc.tracks.flatMap((track) => track.clips).filter((row) => kindOf(row) === 'sound' || kindOf(row) === 'video');
       for (let i = 0; i < media.length; i += 4) {
         signal.throwIfAborted();
@@ -2481,7 +2486,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const textLooks = new Map();
       /** @type {Map<string, import('./nle.mjs').DraftMotion | { reason: string }>} footage and stills as the draft's editor moves them */
       const pictureMotions = new Map();
-      const probe = await open(scratch, { root }).catch(async (error) => {
+      const opening = open(scratch, { root }).catch(async (error) => {
         if (!(error instanceof FrameError)) throw error;
         if (error.pageReadyClip !== undefined) {
           const failed = doc.tracks.flatMap((t) => t.clips).find((row) => row.id === error.pageReadyClip && kindOf(row) === 'page');
@@ -2506,9 +2511,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         }
         throw error;
       });
+      const probe = await openWithStills(opening, stills, factsOf, signal);
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * brokenImage: boolean, hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
+      /** @type {Map<string, (typeof loaded)[number]>} */
+      let byId;
       /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number], levels?: [number, number][] })[]} */
       const nestedSounds = probe.film.meta.sounds;
       const probeUrl = new URL(probe.entry, probe.site.url);
@@ -2538,6 +2546,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             native: Number.isFinite(c.native) ? c.native : null, w: c.nw ?? null, h: c.nh ?? null,
             ...(timing && [...timing.durations, ...timing.delays].every(Number.isFinite) ? { animationTiming: timing } : {}) };
         }));
+        byId = new Map(loaded.map((c) => [c.id, c]));
         if (app === 'jianying' && film.chosen && !coverAttempted && loaded.length) {
           coverAttempted = true;
           // The editing probe exposes hidden tracks. Open the frozen, visible edit in its browser for the home card.
@@ -2557,7 +2566,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* a draft's lines of words, read where each shows (its page open then), frame by frame on the draft's rate:
            the editor's own text when it can hold their look (draft-texts.mjs), else drawn as every page is */
         if (app) for (const row of doc.tracks.flatMap((t) => t.clips)) {
-          const c = loaded.find((x) => x.id === row.id);
+          const c = byId.get(row.id);
           if (!c || kindOf(row) !== 'page' || !isTextClipSrc(row.src) || row.reverse || !(c.speed > 0) || !(c.end > c.at)) continue;
           signal.throwIfAborted();
           const span = frameSpan(c.at, c.end, rate);
@@ -2572,9 +2581,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
            (draft-pictures.mjs); what the editor can't hold stays drawn */
         /* in the order they come on: the probe then only seeks forward (sought back far, a video the host waits on can
            take a second to show its frame) */
-        const byStart = (/** @type {{ id: string }} */ r) => loaded.find((x) => x.id === r.id)?.at ?? Infinity;
+        const byStart = (/** @type {{ id: string }} */ r) => byId.get(r.id)?.at ?? Infinity;
         if (app && ask.footage !== 'render') for (const row of doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y))) {
-          const c = loaded.find((x) => x.id === row.id);
+          const c = byId.get(row.id);
           const kind = kindOf(row);
           /* its fades are its opacity's keyframes; another tweak of its look over its time is not read here */
           if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade')) || /\.svg$/i.test(row.src)
@@ -2601,7 +2610,6 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         await probe.close();
       }
       if (signal.aborted) throw new Error('cancelled');
-      const byId = new Map(loaded.map((c) => [c.id, c]));
 
       const rows = ask.format === 'fcpxml' ? doc.tracks.flatMap((track) => {
         const blocks = track.clips.flatMap((clip) => {
@@ -2792,7 +2800,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       stage = await observeDraftStage(staging, destination);
       await mkdir(join(staging, 'media'));
       const shared = nleShared();
-      const engine = app ? await draftEngineVersion() : '';
+      const cacheFor = app ? await draftCaches() : null;
       /** A timeline planned: its stems mixed, its clips on the editor's tracks. @param {(typeof kept)[number]} t */
       const planOf = async (t) => {
         const { doc, sounds, duration, scratch } = t;
@@ -2832,7 +2840,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                sound of a timeline played as a clip is heard on the one playing it (Resolve drops a nested sequence's audio) */
             originals: xmeml, ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
         if (xmeml && t.markers.length) plan.sequenceMarkers = sequenceMarkers(t.markers, plan);
-        return { ...t, stems, plan, cache: app ? draftCache(t.root, `${engine}:${t.browserVersion}`) : null };
+        return { ...t, stems, plan, cache: cacheFor ? await cacheFor(t.root, t.browserVersion, plan.files) : null };
       };
       /** @typedef {Awaited<ReturnType<typeof planOf>>} Planned */
       /** @type {Planned[]} */
@@ -3267,11 +3275,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
 
       update(job, { phase: 'encoding', progress: 0.9, rate: 0, etaMs: null });
       const others = [...owner.keys()].filter((f) => f.job.kind !== 'render' && f.job.kind !== 'link');
-      /** @type {import('playwright-core').Browser | null} */
-      let browser = null;
+      /** @type {{ browser?: import('playwright-core').Browser }} */
+      const raster = {};
       try {
-        for (const [i, file] of others.entries()) {
-          if (signal.aborted) throw new Error('cancelled');
+        await writeNleMedia(others, signal, async (file) => {
           const make = file.job;
           const to = staged(file);
           phase(job, make.kind === 'copy' || make.kind === 'stem' ? 'copying' : 'encoding');
@@ -3281,8 +3288,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           else if (make.kind === 'draft-audio-slice') await run(draftAudioSliceArgs(make, to), signal);
           else if (make.kind === 'stem') await cloneFile(/** @type {string} */ (ownerOf(file).ctx.stems.get(make.role)), to);
           else if (make.kind === 'raster') {
-            browser ??= await launch();
-            await rasterize(browser, make.from, make.w, make.h, to);
+            raster.browser ??= await launch();
+            await rasterize(raster.browser, make.from, make.w, make.h, to);
           } else if (make.kind === 'transcode') {
             const finish = process.platform === 'darwin' ? startMediaCopy('transcode', !!make.segment, copyObserver(job)) : undefined;
             try {
@@ -3295,10 +3302,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             // Full video conversions can retain timecode; use the produced file's metadata, not the original's.
             if (!app && !fcp && !otio && file.video && !make.segment) file.timecode = (await probeSource(to)).timecode;
           }
-          update(job, { progress: Math.floor((0.9 + 0.08 * ((i + 1) / others.length)) * 100) / 100 });
-        }
+        }, (completed) => {
+          const progress = Math.floor((0.9 + 0.08 * (completed / others.length)) * 100) / 100;
+          if (process.platform !== 'win32' || progress !== job.progress) update(job, { progress });
+        });
       } finally {
-        await browser?.close();
+        await raster.browser?.close();
       }
 
       update(job, { phase: 'packaging', progress: 0.98 });
