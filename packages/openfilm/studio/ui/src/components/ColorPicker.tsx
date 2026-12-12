@@ -13,18 +13,24 @@ import { Popover } from './Popover';
 type Hsv = { h: number; s: number; v: number; a: number };
 
 /** An RGB swatch using the same picker on every OS, instead of the system color dialog. */
-export function ColorSwatch({ label, value, onCommit, className = '' }: {
+export function ColorSwatch({ label, value, onCommit, className = '', face, layer, title, ...data }: {
   label: string;
+  /** a word as the pointer rests on it */
+  title?: string;
   value: string;
   onCommit: (hex: string) => void;
   className?: string;
-}) {
+  /** what the swatch shows while nothing is picked in it (a rainbow for "a color of one's own"); default the color */
+  face?: string;
+  /** its picker's z-index: above a window it opens in */
+  layer?: number;
+} & { [data: `data-${string}`]: string | undefined }) {
   const [open, setOpen] = React.useState(false);
   const [live, setLive] = React.useState<string | null>(null);
   const close = (next: boolean) => { setOpen(next); if (!next) setLive(null); };
   return (
-    <Popover open={open} onOpenChange={close} placement="auto" clampToViewport trigger={(
-      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} className={`shrink-0 cursor-pointer ${className}`} style={{ background: live ?? value }} />
+    <Popover open={open} onOpenChange={close} placement="auto" clampToViewport layer={layer} trigger={(
+      <button {...data} type="button" aria-label={label} title={title} aria-haspopup="dialog" aria-expanded={open} className={`shrink-0 cursor-pointer ${className}`} style={{ background: live ?? face ?? value }} />
     )}>
       <ColorPicker label={label} value={value} opaque onPreview={setLive}
         onCommit={(next) => { setLive(null); if (next !== value) onCommit(next); }} onClose={() => close(false)} />

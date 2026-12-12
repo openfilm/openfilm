@@ -27,6 +27,10 @@
  * A project can have more boards than one: the first is `.openfilm/canvas.json` (`main`), the others
  * `.openfilm/canvases/<id>.json`, each with its `name` (none: "Canvas 1"…, as Studio numbers them).
  *
+ * They are the project's, whichever of its timelines (a part of it) is shown: kept in its own folder, the outermost
+ * (home.mjs). A part's page reads and writes them as the project's, its files named as the part names them; those a
+ * part kept before are brought into the project's once (adopt.mjs).
+ *
  *   GET, PUT projects/<p>/boards/<id>        → one of the others, as above
  *   GET projects/<p>/boards                  → { boards: [{ id, name?, nodes }] }, the first first, then as made
  *   POST projects/<p>/boards { name?, from? } → { id, name? }: a new board, empty or a copy of `from`
@@ -45,6 +49,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
+import { homeOf, named, namingOf, stepsNamed } from './home.mjs';
 import { noteMade } from './made.mjs';
 
 export const CANVAS_FILE = `${TOOL_DIR}/canvas.json`;
@@ -225,8 +230,12 @@ export async function writeCanvas(root, canvas, board = MAIN_BOARD) {
   return (await exclusive(root, () => keepCanvas(root, canvas, board))).canvas;
 }
 
-/** writeCanvas, inside a write of the project's boards already (`exclusive`); with the revision it leaves. @param {string} root @param {unknown} canvas @param {string} board @returns {Promise<{ canvas: Canvas, rev: string }>} */
-async function keepCanvas(root, canvas, board) {
+/**
+ * writeCanvas, inside a write of the project's boards already (`exclusive`); with the revision it leaves. `part`: the
+ * part of the project it was written from (home.mjs), whose record of how its media was made is read too.
+ * @param {string} root @param {unknown} canvas @param {string} board @param {string} [part] @returns {Promise<{ canvas: Canvas, rev: string }>}
+ */
+async function keepCanvas(root, canvas, board, part = '') {
   if (!isRecord(canvas) || !Array.isArray(canvas.nodes)) throw new HttpError(400, 'canvas: { nodes: [{ id, x, y, text | path }], edges: [{ id, from, to }] }');
   const kept = parseCanvas(canvas);
   if (!('name' in canvas)) {
@@ -237,8 +246,21 @@ async function keepCanvas(root, canvas, board) {
   await mkdir(dirname(boardFile(root, board)), { recursive: true });
   await writeAtomic(boardFile(root, board), text);
   /* what it was given to show, noted for its history (made.mjs) */
-  await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)));
+  await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)), { part });
   return { canvas: kept, rev: revOf(text) };
+}
+
+/**
+ * A new board in the project, after the others (its id goes up with each made, so the list is in the order they were
+ * made), inside a write of the project's boards already (`exclusive`). Its id.
+ * @param {string} root @param {{ nodes: unknown[], edges: unknown[], name?: string }} canvas
+ */
+export async function addBoard(root, canvas) {
+  if ((await listBoards(root)).length >= BOARDS_MAX) throw new HttpError(409, `a project has at most ${BOARDS_MAX} canvases`);
+  lastMade = Math.max(Date.now(), lastMade + 1);
+  const made = `${lastMade.toString(36)}${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`;
+  await keepCanvas(root, canvas, made);
+  return made;
 }
 
 /** The project's boards: the first, then the others as they were made (their ids go up). @param {string} root */
@@ -256,54 +278,63 @@ let lastMade = 0;
 
 /** the board each project shows in Studio now, which an agent's steps go to when its conversation has none yet */
 const shown = new Map();
+/** @type {Map<string, Set<string>>} the folders, by project, whose pages read its boards: the project's own and its parts' */
+const viewers = new Map();
+const VIEWERS_MAX = 40;
+/** The folders whose pages read a project's boards (its own, its timelines'): those told when an agent changes one. @param {string} root */
+export const viewersOf = (root) => [...(viewers.get(root) ?? [])];
 /** @type {Map<string, Map<string, string>>} the board each conversation's agent works on, by project */
 const held = new Map();
 const HELD_MAX = 200;
 
 /**
- * A project's `canvas[/<board>]` and `canvases[/<board>]`. True when it was this route.
+ * A project's `canvas[/<board>]` and `canvases[/<board>]`. True when it was this route. `home`: the part of the
+ * project asking (home.mjs; none, the project itself), whose page names the board's files from where it is.
  * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest
+ * @param {Partial<import('./home.mjs').Home>} [home]
  */
-export async function canvasRoute(req, res, root, rest) {
+export async function canvasRoute(req, res, root, rest, home = {}) {
   const [head, id, more] = rest.split('/');
   if ((head !== 'canvas' && head !== 'canvases') || more !== undefined) return false;
+  const part = home.part ?? '';
+  const naming = namingOf({ part });
+  /** the board as the page asking names its files @param {Canvas} canvas */
+  const toPage = (canvas) => named(canvas, naming.out);
   if (head === 'canvas') {
     const board = id === undefined ? MAIN_BOARD : decodeURIComponent(id);
     if (!(await isBoard(root, board))) throw new HttpError(404, 'no such canvas');
     if (req.method === 'GET') {
       shown.set(root, board);
+      seen(root, home.folder ?? root);
       const { canvas, rev } = await readCanvasRev(root, board);
-      json(res, 200, { ...canvas, rev });
+      json(res, 200, { ...toPage(canvas), rev });
       return true;
     }
     if (req.method === 'PUT') {
       const body = await readJson(req, BOARD_BYTES);
       json(res, 200, await exclusive(root, async () => {
-        /* written over the revision the page had: another write since (an agent's steps, another window), and the
-           page is given the board as it is now to merge its own with */
+        /* written over the revision the page had: another write since (an agent's steps, another window, another
+           timeline's page), and the page is given the board as it is now to merge its own with */
         if (isRecord(body) && typeof body.base === 'string') {
           const now = await readCanvasRev(root, board);
-          if (now.rev !== body.base) return { stale: true, canvas: now.canvas, rev: now.rev };
+          if (now.rev !== body.base) return { stale: true, canvas: toPage(now.canvas), rev: now.rev };
         }
-        const { canvas, rev } = await keepCanvas(root, body, board);
-        return { ...canvas, rev };
+        const { canvas, rev } = await keepCanvas(root, named(body, naming.in), board, part);
+        return { ...toPage(canvas), rev };
       }));
       return true;
     }
     return false;
   }
   if (id === undefined) {
-    if (req.method === 'GET') { json(res, 200, { boards: await listBoards(root) }); return true; }
+    /* and whose they are (`home`, the project's id): the same list from each of its timelines */
+    if (req.method === 'GET') { json(res, 200, { boards: await listBoards(root), ...(home.project ? { home: home.project } : {}) }); return true; }
     if (req.method !== 'POST') return false;
     const body = /** @type {{ name?: unknown, from?: unknown }} */ (await readJson(req));
     json(res, 200, await exclusive(root, async () => {
-      if ((await listBoards(root)).length >= BOARDS_MAX) throw new HttpError(409, `a project has at most ${BOARDS_MAX} canvases`);
       const from = typeof body.from === 'string' && (await isBoard(root, body.from)) ? await readCanvas(root, body.from) : { nodes: [], edges: [] };
-      /* its id goes up with each made, so the list is in the order they were made */
-      lastMade = Math.max(Date.now(), lastMade + 1);
-      const made = `${lastMade.toString(36)}${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`;
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, NAME_MAX) : '';
-      await keepCanvas(root, { nodes: from.nodes, edges: from.edges, ...(name ? { name } : {}) }, made);
+      const made = await addBoard(root, { nodes: from.nodes, edges: from.edges, ...(name ? { name } : {}) });
       return { id: made, ...(name ? { name } : {}) };
     }));
     return true;
@@ -340,6 +371,15 @@ export async function canvasRoute(req, res, root, rest) {
     return true;
   }
   return false;
+}
+
+/** A page of `folder` (the project's own, or one of its parts') read one of the project's boards. @param {string} root @param {string} folder */
+function seen(root, folder) {
+  let own = viewers.get(root);
+  if (!own) viewers.set(root, (own = new Set()));
+  own.delete(folder);
+  own.add(folder);
+  while (own.size > VIEWERS_MAX) own.delete(/** @type {string} */ (own.values().next().value));
 }
 
 /**
@@ -599,15 +639,21 @@ function settle(nodes, added) {
 
 /**
  * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, by? }` → the board after the steps,
- * kept and shown at once (`changed`), or why not. Without steps: the board as it is.
+ * kept and shown at once (`changed`), or why not. Without steps: the board as it is. A folder that is a part of a
+ * project (a timeline's, run there) works on the project's boards, its files named from there. `ready`: what is done
+ * first in the project (its parts' boards brought in, adopt.mjs).
  * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {(root: string, board: string) => void} changed
+ * @param {{ ready?: (root: string) => Promise<unknown> }} [o]
  */
-export async function agentCanvasRoute(req, res, changed) {
+export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');
   const body = /** @type {{ folder?: unknown, ops?: unknown, by?: unknown, board?: unknown }} */ (await readJson(req));
-  const root = resolve(String(body.folder ?? ''));
+  const folder = resolve(String(body.folder ?? ''));
   /* a project, film or none (src/project-folder.mjs): a board needs no film */
-  if (!isProjectFolder(root)) return json(res, 200, { ok: false, code: 2, text: `${root} is not a project; \`openfilm open\` makes one` });
+  if (!isProjectFolder(folder)) return json(res, 200, { ok: false, code: 2, text: `${folder} is not a project; \`openfilm open\` makes one` });
+  const { root, part } = homeOf(folder);
+  const naming = namingOf({ part });
+  await ready?.(root);
   const by = readBy(body.by).by;
   try {
     /* read and written in one go, so steps sent at once by two agents, or with the person's board, each find the
@@ -615,14 +661,14 @@ export async function agentCanvasRoute(req, res, changed) {
     const done = await exclusive(root, async () => {
       const board = await boardFor(root, by, body.board);
       const boards = await listBoards(root);
-      const named = boards.find((b) => b.id === board);
-      const which = { id: board, ...(named?.name ? { name: named.name } : {}) };
+      const own = boards.find((b) => b.id === board);
+      const which = { id: board, ...(own?.name ? { name: own.name } : {}) };
       const canvas = await readCanvas(root, board);
-      if (body.ops === undefined) return { canvas, added: [], board: which, boards, wrote: false };
+      if (body.ops === undefined) return { canvas: named(canvas, naming.out), added: [], board: which, boards, wrote: false };
       const exists = async (/** @type {string} */ path) => Boolean((await stat(join(root, path)).catch(() => null))?.isFile());
-      const after = await applyCanvasOps(canvas, body.ops, { by: body.by, exists });
-      const kept = await keepCanvas(root, after.canvas, board);
-      return { canvas: kept.canvas, added: after.added, board: which, boards, wrote: true };
+      const after = await applyCanvasOps(canvas, stepsNamed(body.ops, naming.in), { by: body.by, exists });
+      const kept = await keepCanvas(root, after.canvas, board, part);
+      return { canvas: named(kept.canvas, naming.out), added: after.added, board: which, boards, wrote: true };
     });
     if (done.wrote) changed(root, done.board.id);
     const { wrote: _wrote, ...answer } = done;

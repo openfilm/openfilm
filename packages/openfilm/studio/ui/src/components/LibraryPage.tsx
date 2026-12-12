@@ -19,11 +19,11 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { seenSkills, sourcesApi, watchSkills, type SkillEntry } from '@/lib/project-sources';
+import { seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { isPlugin } from '@/lib/project-plugins';
 import { useCurrentAccount } from '@/lib/community-profiles';
 import { libraryMeta, matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
@@ -37,6 +37,8 @@ import type { MediaListing, MediaResult, MediaSources, WorkspaceResource } from 
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { AssetViewer, FileStage, ItemStage, viewedKey, viewedName, type Viewed } from './viewer/AssetViewer';
+import { mediaImportError, mediaImportMenu, mediaPickerTitle, type ImportMode } from './media-import-menu';
+import { Toast, useToast } from './Toast';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
 import { assetPackItems, AutoOpen, LibraryInspector, ProjectFileDetails, takeIntoProject } from './library/LibraryInspector';
 import { byOpenFilm, makerName, nameOf, toggleFavorite, useLibraryFavorites, useLibraryIndex } from '@/lib/library';
@@ -134,6 +136,7 @@ const refused = async (): Promise<MediaResult> => 'failed';
 
 export function LibraryPage({ projectId }: { projectId: string | null }) {
   const t = useT();
+  const toast = useToast();
   /* the Community's part is drawn afresh for another account in use */
   const account = useCurrentAccount();
   const { ready, folders } = useLibraryPlaces();
@@ -285,18 +288,18 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* bringing things in: into the folder shown, else the first of the person's */
   /* where what comes in goes: the folder open, else the first of the person's */
   const intoFolder = folder ? (at ? `${folder.path}/${at}` : folder.path) : spot === 'all' && at ? `${SAVED}/${at}` : folders[0]?.path ?? SAVED;
-  /* brought in from this computer: files or a folder, copied (`auto`) or linked where they are */
-  const bringIn = async (what: 'files' | 'folder', mode: 'auto' | 'link') => {
-    const paths = await pickFromComputer(t(what === 'folder' ? 'desktopNavigation.libImportFolder' : 'desktopNavigation.libImport'), what === 'folder');
-    if (paths === 'no-dialog' || !paths.length) return;
-    await savedActions.bring(paths, intoFolder, mode).catch(() => {});
+  const bringIn = async (mode: ImportMode, isFolder: boolean, connect = false) => {
+    try {
+      const paths = await pickFromComputer(t(connect ? 'desktopNavigation.libConnectDrive' : mediaPickerTitle(mode, isFolder)), isFolder);
+      if (paths === 'no-dialog') { toast.showError(t('media.noDialog')); return; }
+      if (!paths.length) return;
+      const [landed] = await savedActions.bring(paths, connect ? SAVED : intoFolder, mode);
+      if (connect && landed) choose(landed);
+    } catch (error) { toast.showError(mediaImportError(t, error)); }
   };
-  const importFiles = async (_from?: HTMLElement) => bringIn('files', 'auto');
-  const linkFolder = async () => {
-    const paths = await pickFromComputer(t('desktopNavigation.libConnectDrive'), true);
-    if (paths === 'no-dialog' || !paths.length) return;
-    const [landed] = await savedActions.bring(paths, SAVED, 'link').catch(() => [] as string[]);
-    if (landed) choose(landed);
+  const openImport = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setBarMenu(barMenu?.end ? null : { x: r.right, y: r.bottom + 6, end: true, items: mediaImportMenu(t, 'library', bringIn) });
   };
 
   /* a collection just made from a menu: shown, its name to type */
@@ -446,20 +449,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
             </> : !browsing ? null : (
-              /* Import, and every other way in under its arrow (as the projects' New project): only where things are
-                 kept (全部文件, a folder); a place that only gathers (最近添加, 星标…) has none, as Finder's and Explorer's */
-              <span className="side-page-split" data-library-import="">
-                <button type="button" onClick={() => void bringIn('files', 'auto')}><Upload size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}</button>
-                <Tooltip label={barMenu ? '' : t('desktopNavigation.libImportWays')} side="bottom"><button type="button" aria-haspopup="menu" aria-expanded={Boolean(barMenu)} aria-label={t('desktopNavigation.libImportWays')}
-                  onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setBarMenu(barMenu ? null : { x: r.right, y: r.bottom + 6, end: true, items: [
-                    { id: 'files', icon: <Upload size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libImportFiles'), onSelect: () => void bringIn('files', 'auto') },
-                    { id: 'folder', icon: <FolderPlus size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libImportFolder'), onSelect: () => void bringIn('folder', 'auto') },
-                    { id: 'link-files', icon: <Link2 size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libLinkFiles'), onSelect: () => void bringIn('files', 'link') },
-                    { id: 'connect', icon: <FolderSymlink size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libConnectDrive'), onSelect: () => void linkFolder() },
-                  ] }); }}>
-                  <ChevronDown size={14} strokeWidth={2} aria-hidden />
-                </button></Tooltip>
-              </span>
+              <button type="button" data-library-import="" className="side-page-primary" aria-haspopup="menu"
+                aria-expanded={Boolean(barMenu?.end)} onClick={openImport}>
+                <Upload size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}<ChevronDown size={14} aria-hidden />
+              </button>
             )} />}
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
@@ -548,8 +541,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <h2>{t('desktopNavigation.libEmptyTitle')}</h2>
               <p>{t('desktopNavigation.libEmptyNote')}</p>
               <div>
-                <button type="button" onClick={(event) => void importFiles(event.currentTarget)}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
-                <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
+                <button type="button" aria-haspopup="menu" onClick={openImport}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
+                <button type="button" onClick={() => void bringIn('link', true, true)}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
                 <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
               </div>
             </div>
@@ -702,6 +695,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
           </>}
         </div>
       </div>
+      <Toast toast={toast.current} />
       {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} {...(barMenu.end ? { align: 'end' as const } : {})} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
       {viewing ? (
         <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)}
@@ -735,7 +729,6 @@ function useUpdatesBySort(): { editors: number; skills: number } {
   const [list, setList] = React.useState<SkillEntry[]>(() => seenSkills(null) ?? []);
   React.useEffect(() => {
     let live = true;
-    void sourcesApi.skills(null).then((next) => { if (live) setList(next); }, () => {});
     const stop = watchSkills(null, (next) => { if (live) setList(next); });
     return () => { live = false; stop(); };
   }, []);

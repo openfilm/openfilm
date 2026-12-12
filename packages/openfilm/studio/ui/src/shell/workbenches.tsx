@@ -419,7 +419,7 @@ export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame
   const { projectId, conversation, unopened, held, pluginsRead, placed, amongElements, benchPlugins, places } = frame;
   const failed = (error: string) => <p className={NOTE} style={{ gridArea: 'main' }}>{`${t('assetDrawer.surfaceFailed')}\n\n${error}`}</p>;
   const loading = (name: string) => (
-    <div key={`${name}-loading`} className="relative z-[1] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
+    <div key={`${name}-loading`} data-host-panel="" className="relative z-[1] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
       style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...places.among }}>
       <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
         <BenchLoading title={words({ id: name, ...benchPlugins.find((p) => p.workbench === name) }).title} />
@@ -452,6 +452,24 @@ export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame
           (no ConversationScope round their own root), so one kept behind would draw into the slots of the one shown */}
       {unopened ? null : amongElements.map(({ name, element: url }) => <PluginElement key={`${name}\n${conversation ?? ''}`} url={url} projectId={projectId} plugin={name} conversation={conversation} ready loading={null} failed={failed} />)}
     </>
+  );
+}
+
+/**
+ * The editor's place while the app's chat reads which conversation is shown (useChatPending): the project is opening,
+ * said where its editor will be, as a workbench's box says its name while its module loads. Left empty, the place was a
+ * grey window for a moment (River, 2026-12-12: "switching projects, the right side often shows a grey thing with
+ * nothing in it", then "click and it goes at once; what has not loaded yet holds its place with a loading hint").
+ */
+export function EditorPending({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
+  const t = useT();
+  return (
+    <div data-host-panel="" className="relative z-[4] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
+      style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...frame.places.among }}>
+      <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
+        <BenchLoading title={t('projects.opening')} />
+      </div>
+    </div>
   );
 }
 
@@ -501,7 +519,7 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         if (!plugin || !drawnHere(id) || laidAmong(id)) return null;
         const shown = currentSurface === id;
         return (
-          <div key={`${id}\n${conversation ?? ''}`} data-workspace-surface={id} aria-hidden={!shown} inert={!shown}
+          <div key={`${id}\n${conversation ?? ''}`} data-workspace-surface={id} data-host-panel="" aria-hidden={!shown} inert={!shown}
             className="relative z-[3] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
             style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...room, ...(shown ? null : { display: 'none' }) }}>
             <div className="relative flex min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
@@ -513,7 +531,7 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       {/* no workbench on (once Studio has said which are): where one would be says so, over the panes (and a kept
           workbench), which stay as they were */}
       {noBench && pluginsRead ? (
-        <div data-workspace-empty className="relative z-[3] flex min-h-0 min-w-0 items-center justify-center bg-[var(--bg-panel)] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]"
+        <div data-workspace-empty data-host-panel="" className="relative z-[3] flex min-h-0 min-w-0 items-center justify-center bg-[var(--bg-panel)] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]"
           style={{ gridArea: 'main', ...room }}>
           <p className="max-w-[360px]">{t('assetDrawer.noPluginsOn')}</p>
         </div>
@@ -525,7 +543,7 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         const element = own.element ?? placed[name];
         const title = words({ id: name, ...benchPlugins.find((p) => p.workbench === name) }).title;
         return (
-          <div key={`${name}\n${conversation ?? ''}`} data-workspace-kept={name} className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!shown} inert={!shown}
+          <div key={`${name}\n${conversation ?? ''}`} data-workspace-kept={name} data-host-panel="" className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!shown} inert={!shown}
             style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...places.kept[name]?.room, ...places.kept[name]?.frame, ...(shown ? null : HIDDEN) }}>
             <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
               {element ? (

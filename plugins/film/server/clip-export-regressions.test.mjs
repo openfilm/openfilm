@@ -1,6 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
@@ -19,6 +21,18 @@ before(() => {
   process.env.OPENFILM_EXPORTS = join(scratch, 'exports');
 });
 after(() => rmSync(scratch, { recursive: true, force: true }));
+function observeDraftWork(t) {
+  const starts = t.mock.method(childProcess, 'spawn');
+  const probes = t.mock.method(childProcess, 'execFile');
+  const scans = t.mock.method(fs, 'readdir');
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  return () => ({
+    pools: starts.mock.calls.filter((c) => c.arguments[1]?.includes('--pool')).length,
+    recounts: probes.mock.calls.filter((c) => c.arguments[1]?.includes('-count_packets') && c.arguments[1].at(-1)?.endsWith('.drawn.mov')).length,
+    engineScans: scans.mock.calls.filter((c) => c.arguments[0]?.href === new URL('./', import.meta.url).href).length,
+  });
+}
 async function exported(root, ask, onChange = () => {}) {
   const exports = createExports({ drafts: () => null, onChange });
   const job = exports.start({ id: 'p', name: 'Regression', path: root }, ask);
@@ -57,7 +71,8 @@ test('changing a remote stylesheet is rendered again instead of reusing stale dr
   } finally { await new Promise((done) => server.close(done)); }
 });
 
-test('completed local pages hit the draft cache and editing a dependency invalidates them', ffmpeg, async () => {
+test('completed local pages hit the draft cache and editing a dependency invalidates them', ffmpeg, async (t) => {
+  const work = observeDraftWork(t);
   const root = join(scratch, 'local-cache'); mkdirSync(root);
   const source = join(root, 'page.html');
   const html = (color) => `<!doctype html><body style="margin:0;background:${color}"><script>window.film={width:160,height:90,duration:1,frame(){}}</script>`;
@@ -67,9 +82,20 @@ test('completed local pages hit the draft cache and editing a dependency invalid
   const ask = { kind: 'nle', format: 'capcut', alpha: 'png', fps: 30, subtitles: false };
   await exported(root, ask, (job) => { last = job; });
   assert.equal(last.mediaStats[0].cached, false);
+  assert.equal(last.mediaStats[0].frames, 30, 'dropping repeated PNG packets must not shorten the page');
+  assert.ok(last.mediaStats[0].keptFrames < 30);
+  assert.deepEqual(work(), { pools: 1, recounts: 0, engineScans: 1 });
   const warm = dirname(await exported(root, ask, (job) => { last = job; }));
   assert.equal(last.mediaStats[0].cached, true);
+  assert.equal(work().pools, 1, 'a cache hit must not start another render process');
+  assert.equal(JSON.parse(readFileSync(join(warm, 'draft_info.json'), 'utf8')).duration, 1_000_000);
   assert.deepEqual(pixel(join(warm, 'media', 'page.mov')), [255, 0, 0, 255]);
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+    { clips: [{ id: 'page', src: 'page.html', time: [0, 1], at: 1 }] },
+  ] }));
+  const moved = JSON.parse(readFileSync(await exported(root, ask, (job) => { last = job; }), 'utf8'));
+  assert.equal(last.mediaStats[0].cached, true, 'a change of placement preserves an isolated layer');
+  assert.equal(moved.tracks.find(t => t.type === 'video').segments[0].target_timerange.start, 1_000_000);
   writeFileSync(source, html('lime'));
   const edited = dirname(await exported(root, ask, (job) => { last = job; }));
   assert.equal(last.mediaStats[0].cached, false);
@@ -218,7 +244,7 @@ Second
   assert.deepEqual(info.tracks.find((t) => t.type === 'text').segments.map((s) => s.target_timerange.start), [1_000_000, 2_000_000]);
 });
 
-test('drafts retain positioned caption backgrounds and shadows as an alpha layer with editable text backup', ffmpeg, async () => {
+test('positioned captions with backgrounds and shadows remain visible native subtitles in both drafts', ffmpeg, async () => {
   const root = join(scratch, 'positioned-captions'); mkdirSync(root);
   writeFileSync(join(root, 'under.html'), '<!doctype html><body style="margin:0;background:navy"><script>window.film={duration:1,width:160,height:90,frame(){}}</script>');
   writeFileSync(join(root, 'caption.vtt'), `WEBVTT
@@ -238,24 +264,49 @@ Caption
     const folder = dirname(await exported(root, { kind: 'nle', format, fps: 30 }));
     const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
     const text = info.tracks.find((t) => t.type === 'text');
-    assert.equal(text.attribute, 1, 'the text backup must not draw over the styled layer');
-    assert.equal(text.segments[0].visible, false);
-    assert.equal(JSON.parse(info.materials.texts[0].content).text, 'Caption');
-    assert.ok(Math.abs(text.segments[0].clip.transform.x + 0.2) < 0.001);
-    const layer = info.tracks.filter((t) => t.type === 'video').at(-1);
-    const material = info.materials.videos.find((m) => m.id === layer.segments[0].material_id);
-    assert.match(material.material_name, /captions/i);
-    const file = material.path.replace(JIANYING_DRAFT_PATH, folder);
-    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `fps=30,${draftRasterFilter(info, layer.segments[0])}`, '-ss', '0.3', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
-    const at = (x, y) => [...raw.subarray((y * 160 + x) * 4, (y * 160 + x) * 4 + 4)];
-    const visible = [];
-    for (let y = 0; y < 90; y++) for (let x = 0; x < 160; x++) if (at(x, y)[3]) visible.push([x, y]);
-    assert.ok(visible.length > 0, 'the caption layer contains the visible cue');
-    assert.ok(visible.every(([, y]) => y >= 20 && y < 45), `the cue remains at its chosen position: ${JSON.stringify(visible.slice(0, 5))}`);
-    assert.ok(visible.some(([x, y]) => { const rgba = at(x, y); return rgba[0] > 200 && rgba[1] < 20 && rgba[3] > 250; }), 'the red caption background remains');
-    assert.equal(at(80, 80)[3], 0, 'nothing is moved down to the default subtitle position');
-    assert.equal(at(5, 5)[3], 0, 'the layer leaves the picture underneath visible');
+    assert.equal(text.attribute, 0);
+    assert.equal(text.flag, 1);
+    const [cue] = text.segments;
+    assert.equal(cue.visible, true);
+    assert.deepEqual(cue.target_timerange, { start: 100_000, duration: 600_000 });
+    const material = info.materials.texts.find((m) => m.id === cue.material_id);
+    assert.equal(material.type, 'subtitle');
+    const { text: words, styles } = JSON.parse(material.content);
+    assert.equal(words, 'Caption');
+    assert.equal(styles[0].shadows.length, 1);
+    assert.ok(Math.abs(cue.clip.transform.x + 0.2) < 0.001);
+    assert.ok(Math.abs(cue.clip.transform.y - 1 / 3) < 0.001);
+    assert.equal(info.tracks.filter((t) => t.type === 'video').length, 1);
+    assert.deepEqual(info.materials.videos.map((m) => m.material_name), ['under.mov']);
+    assert.deepEqual(await fs.readdir(join(folder, 'media')), ['under.mov']);
   }
+});
+
+test('off-screen clips retain filters from tag and ID selectors in a Jianying draft', ffmpeg, async () => {
+  const root = join(scratch, 'draft-selectors'); mkdirSync(root);
+  const original = join(root, 'red.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=160x90:rate=30:duration=1',
+    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709', '-colorspace', 'bt709', '-pix_fmt', 'yuv420p', original]);
+  const clips = ['plain', 'gray', 'inverse', 'bar'].map((id, i) => ({ id, src: 'red.mp4', at: i / 5, time: [0.1, 0.3] }));
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips }] }, `<style>
+    video { filter: grayscale(1) }
+    #plain { filter: none }
+    #inverse { filter: invert(1) }
+    #bar { filter: opacity(50%); clip-path: inset(38% 14%) }
+  </style>`));
+  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
+  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const [plain, gray, inverse, bar] = info.tracks[0].segments;
+  const media = (s) => info.materials.videos.find((m) => m.id === s.material_id).path.replace(JIANYING_DRAFT_PATH, folder);
+  assert.equal(media(plain), original);
+  const [r, g, b] = pixel(media(gray));
+  assert.ok(r > 20 && Math.max(r, g, b) - Math.min(r, g, b) < 8, 'the video selector turns red to gray');
+  const [red, green, blue] = pixel(media(inverse));
+  assert.ok(red < 20 && green > 230 && blue > 230, `the ID selector turns red to cyan, got ${red},${green},${blue} from ${media(inverse)}`);
+  assert.equal(media(bar), original);
+  assert.equal(bar.clip.alpha, 0.5);
+  assert.ok(bar.extra_material_refs.includes(info.materials.common_mask[0].id));
+  assert.deepEqual(bar.source_timerange, { start: 100000, duration: 200000 });
 });
 
 test('Jianying exports native controls for opacity, rotation and a hard rectangle mask', ffmpeg, async () => {
@@ -269,7 +320,9 @@ test('Jianying exports native controls for opacity, rotation and a hard rectangl
     { id: 'rect', src: 'source.mp4', at: 1, time: [1, 2], style: `mask-image: ${rect}; mask-composite: intersect` },
     { id: 'soft', src: 'source.mp4', at: 2, time: [2, 3], style: `mask-image: ${rect.replace('#000 45%', '#000 47%')}; mask-composite: intersect` },
   ] }] }));
-  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
+  let last;
+  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }, (job) => { last = job; }));
+  assert.deepEqual(Object.keys(last.draftPictures ?? {}), ['soft'], 'only the soft edge needs a motion probe');
   const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
   const [adjust, rectangle, soft] = info.tracks[0].segments;
   assert.equal(adjust.clip.alpha, 0.45);
@@ -287,7 +340,24 @@ test('Jianying exports native controls for opacity, rotation and a hard rectangl
   assert.ok(!soft.extra_material_refs.includes(mask.id));
 });
 
-test('a talking head filling a vertical frame, or styled as CSS does anyway, stays one Jianying clip with its sound', ffmpeg, async () => {
+test('a Jianying draft reads footage the browser does not decode through the copy a video export plays', ffmpeg, async () => {
+  /* ProRes, which no browser decodes: as HEVC on a Windows computer without its decoder (a person's report,
+     2026-12-09: the draft failed, "this browser can't play its video (PipelineStatus::PIPELINE_ERROR_DECODE)", where
+     a video export of the same film worked) */
+  const root = join(scratch, 'undecodable-draft'); mkdirSync(join(root, 'assets'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=160x90:rate=30:duration=2',
+    '-c:v', 'prores_ks', '-profile:v', '1', join(root, 'assets', 'pour.mov')]);
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    /* a fade: its picture is looked at frame by frame as the draft's editor is to move it */
+    { id: 's5', src: 'assets/pour.mov', time: [0, 2], overrides: [{ fade: [0.5, 0.5] }] },
+  ] }] }));
+  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
+  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  assert.equal(info.tracks[0].segments.length, 1);
+});
+
+test('a talking head filling a vertical frame, or styled as CSS does anyway, stays one Jianying clip with its sound', ffmpeg, async (t) => {
+  const work = observeDraftWork(t);
   const root = join(scratch, 'talking-head'); mkdirSync(root);
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=144x320:rate=30:duration=2',
     '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', '-shortest', '-pix_fmt', 'yuv420p', join(root, 'talk.mp4')]);
@@ -295,7 +365,11 @@ test('a talking head filling a vertical frame, or styled as CSS does anyway, sta
     { id: 'filled', src: 'talk.mp4', time: [0, 1], style: 'object-fit: cover; object-position: 50% 30%' },
     { id: 'fitted', src: 'talk.mp4', at: 1, time: [1, 2], style: 'object-fit: contain; opacity: 1' },
   ] }] }));
-  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
+  let last;
+  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }, (job) => { last = job; }));
+  assert.deepEqual(last.draftPictures ?? {}, {}, 'neither native placement needs a motion probe');
+  assert.equal(last.renderWorkers, 0);
+  assert.deepEqual(work(), { pools: 0, recounts: 0, engineScans: 0 });
   const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
   assert.deepEqual(info.tracks.map((t) => t.type), ['video'], 'no sound split off its picture');
   const [filled, fitted] = info.tracks[0].segments;

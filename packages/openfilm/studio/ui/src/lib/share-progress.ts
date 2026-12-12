@@ -6,6 +6,7 @@
  * step, how far it is in it, and how long is left.
  */
 import * as React from 'react';
+import { dropCached } from './community-cache';
 import type { ShareJob } from './community-share';
 
 /** A publish page's place in the Community: its line, and the line's sub-level (an article's draft). */
@@ -88,6 +89,24 @@ export function shareDone(id: string): void {
 
 /** The share `id` cancelled or failed for good: nothing is done for it. */
 export function shareDropped(id: string): void { whenDone.delete(id); }
+
+/* each share's state as last seen in this window, by its job: a change of it is a change of what the person published */
+const lastSeen = new Map<string, ShareJob['state']>();
+
+/**
+ * The share `id` seen in `state`, by whatever in this window follows it (its page, the sidebar's card). As it starts
+ * uploading (the Community has its submission then), and as it ends, what the person published is read again at once by
+ * every page of the creator studio that shows it (its works, its dashboard: lib/community-cache dropCached), not half a
+ * minute later (River, 2026-12-11: a withdrawn film published again was still said to be withdrawn). One first seen
+ * getting ready changed nothing there yet.
+ */
+export function sawShare(id: string, state: ShareJob['state']): void {
+  const before = lastSeen.get(id);
+  if (before === state) return;
+  lastSeen.set(id, state);
+  if (before === undefined && state === 'preparing') return;
+  dropCached('works:mine:');
+}
 
 /** Whether a share has ended, one way or another. */
 export const shareEnded = (state: ShareJob['state']): boolean => state === 'done' || state === 'failed' || state === 'cancelled';

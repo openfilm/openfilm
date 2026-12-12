@@ -16,14 +16,17 @@
  * drag, and a drag held at an end carries the view along. The frames are fixed per zoom level, so panning and zooming
  * back ask the server for nothing new; one not drawn yet shows a wider level's.
  *
- * Every picture is the server's (pageframes.mjs), the film drawn as an export draws it. The server draws one frame at
- * a time, so they are asked for one at a time here too (`useFilmFrames`), the first wanted first: a moment dragged
- * past is never asked for.
+ * The server draws each requested frame as an export draws it. On Windows the overview can first show marked
+ * pictures borrowed from the editor's main track. They never enter the frame cache or the stage.
  */
 import { Loader2 } from 'lucide-react';
 import React from 'react';
 
 import { formatFilmTime, formatTimecode, snapToFrame, stepFrames, type FilmFrameBox } from '@openfilm/film/page';
+import { useT } from 'openfilm/studio/react';
+import { filmFrames, type StageFrame } from '../../lib/export-frames';
+import { stripOrder, type StripPreview } from '../../lib/export-strip-preview';
+import { parseStripCell, stripCellStyle } from '../../lib/thumb-strips';
 import { momentAt } from '../../lib/export-moments';
 
 /** A stretch on the strip, film ms. */
@@ -40,7 +43,7 @@ const STAGE_GAP = 18;
 export const stripHeight = (w: number) => Math.min(52, Math.max(40, Math.round(w / 14.2)));
 
 /** The frames drawn so far, by address (as pictures held in this page). */
-export interface Frames { get: (url: string) => string | undefined }
+export type Frames = Pick<ReturnType<typeof filmFrames>, 'get' | 'failed' | 'retry'>;
 
 /**
  * The width the stage's picture is drawn at: the film's own, as a 1080p export makes it (the server draws a page's
@@ -53,56 +56,26 @@ export const THUMB_W = 240;
 
 /**
  * The stage's picture: the moment's own once drawn; till then the last one drawn (sharp, a moment behind, as a drag
- * goes on), and a strip frame scaled up only before any was (never in place of a sharp one: it is a ninth as wide).
+ * goes on), or a smaller picture at the exact same time.
  */
-export function useStill(frames: Frames, url: string, standIn: () => string | undefined): string | undefined {
+export function useStill(frames: Frames, still: StageFrame) {
   const last = React.useRef<{ frames: Frames; src: string } | null>(null);
-  const own = frames.get(url);
+  const own = frames.get(still.url);
   if (own) last.current = { frames, src: own };
-  return own ?? (last.current?.frames === frames ? last.current.src : undefined) ?? standIn();
+  // Never show a previous moment or a temporary snapshot in place of a failed frame.
+  if (frames.failed(still.url)) return { src: undefined, retry: frames.retry };
+  return { src: own ?? (last.current?.frames === frames ? last.current.src : undefined) ?? frames.get(still.thumb) };
 }
 
-/**
- * Frames from the server, one at a time, the first of `wanted` not drawn yet first: a frame no longer wanted is never
- * asked for. Each is kept as a picture in this page while it is open, so showing it again asks the server nothing.
- */
-export function useFilmFrames(wanted: readonly string[], revision?: string | null): Frames {
+/** Keep frames only for this project, revision and open dialog. Media at the same path can change between visits. */
+export function useFilmFrames(projectId: string, still: StageFrame | null, thumbs: readonly string[], revision?: string | null): Frames {
   const [, drawn] = React.useReducer((n: number) => n + 1, 0);
-  const enabled = wanted.length > 0;
-  // A reopened dialog can have new media at the same path even when film.html did not change.
-  const cache = React.useMemo(() => ({
-    done: new Map<string, string>(), failed: new Set<string>(), busy: false, active: false,
-    wanted: [] as readonly string[],
-  }), [enabled, revision]);
-  cache.wanted = wanted;
-  const next = React.useCallback(() => {
-    if (cache.busy || !cache.active) return;
-    const url = cache.wanted.find((u) => !cache.done.has(u) && !cache.failed.has(u));
-    if (!url) return;
-    cache.busy = true;
-    void fetch(url)
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then((blob) => {
-        if (cache.active) cache.done.set(url, URL.createObjectURL(blob));
-      }, () => { if (cache.active) cache.failed.add(url); })
-      .finally(() => {
-        cache.busy = false;
-        if (!cache.active) return;
-        drawn();
-        next();
-      });
-  }, [cache]);
-  React.useEffect(() => {
-    cache.active = true;
-    next();
-    return () => {
-      cache.active = false;
-      for (const url of cache.done.values()) URL.revokeObjectURL(url);
-      cache.done.clear();
-    };
-  }, [cache, next]);
-  React.useEffect(() => next(), [wanted.join('\n'), next]);
-  return React.useMemo(() => ({ get: (url: string) => cache.done.get(url) }), [cache]);
+  const enabled = !!still || thumbs.length > 0;
+  const frames = React.useMemo(() => filmFrames(drawn, typeof navigator !== 'undefined' && /^Win/i.test(navigator.platform)),
+    [enabled, projectId, revision]);
+  React.useEffect(() => frames.clear, [frames]);
+  React.useEffect(() => { if (enabled) frames.request(still, thumbs); }, [frames, enabled, still?.url, still?.thumb, thumbs.join('\n')]);
+  return frames;
 }
 
 /** An element's size, kept up to date. */
@@ -152,12 +125,13 @@ export function StageColumn({ ratio, still, body, grow, below }: {
 }
 
 /** The film at one moment in the export's frame, at `size`: bars where the film does not reach the frame, cut where it
- *  overflows. Until its picture is drawn, a stand-in (the nearest strip frame) or a spinner. */
-export function StageStill({ box, size, src, label, children }: {
-  box: FilmFrameBox; size: { w: number; h: number }; src: string | undefined; label: string; children?: React.ReactNode;
+ *  overflows. Until its picture is drawn, a temporary picture or a spinner. */
+export function StageStill({ box, size, src, label, retry, children }: {
+  box: FilmFrameBox; size: { w: number; h: number }; src: string | undefined; label: string; retry?: () => void; children?: React.ReactNode;
 }) {
+  const t = useT();
   return (
-    <div role="img" aria-label={label}
+    <div role={retry ? 'group' : 'img'} aria-label={label}
       className="relative overflow-hidden rounded-[6px] bg-black shadow-[0_18px_50px_rgba(0,0,0,0.32),0_0_0_0.5px_rgba(255,255,255,0.1)] transition-[width,height] duration-[220ms] ease-out motion-reduce:transition-none"
       style={{ width: size.w, height: size.h }}>
       {src ? (
@@ -173,6 +147,13 @@ export function StageStill({ box, size, src, label, children }: {
             height: `${(box.inner.h / box.h) * 100}%`,
           }}
         />
+      ) : retry ? (
+        <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-white/70">
+          <span role="status">{t('plugin.cut.exportCenter.previewUnavailable')}</span>
+          <button type="button" onClick={retry} className="text-white underline underline-offset-2 hover:text-white/80">
+            {t('plugin.cut.exportCenter.retryPreview')}
+          </button>
+        </div>
       ) : <Loader2 size={18} className="absolute left-1/2 top-1/2 -ml-[9px] -mt-[9px] animate-spin text-white/50" />}
       {children}
     </div>
@@ -197,7 +178,7 @@ const EDGE = 24;
  * The film as one strip of frames. See the file's head for what a press, a drag and the keys do.
  */
 export function FilmStrip({
-  totalMs, fps, ratio, frameSrc, onCells, playhead, onPlayhead,
+  totalMs, fps, ratio, frameSrc, preview, onCells, playhead, onPlayhead,
   parts, active = 0, onActive, onPart, marks, selectedMark, onMark, onMoveMark,
   snaps = [], label, labels,
 }: {
@@ -207,6 +188,7 @@ export function FilmStrip({
   ratio: number;
   /** the picture drawn of the film at a moment, once it is */
   frameSrc: (ms: number) => string | undefined;
+  preview?: StripPreview;
   /** the moments the strip's frames show, as they change with its width and zoom: the pictures to ask for */
   onCells: (ms: readonly number[]) => void;
   /** the moment shown above */
@@ -227,7 +209,7 @@ export function FilmStrip({
   snaps?: readonly number[];
   label: string;
   /** the handles' names, the button that shows the whole film again, the line on how to zoom */
-  labels?: { from?: string; to?: string; fit?: string; zoom?: string };
+  labels?: { from?: string; to?: string; fit?: string; zoom?: string; preview?: string };
 }) {
   const [outer, size] = useSize<HTMLDivElement>();
   const inset = parts ? HANDLE : 0;
@@ -278,10 +260,15 @@ export function FilmStrip({
     for (let i = first; i <= last; i++) list.push({ i, ms: momentAt((i + 0.5) * step, totalMs, fps) });
     return list;
   }, [n0, level, step, v.from, v.span, totalMs, fps]);
-  const wanted = React.useMemo(() => {
-    const mid = v.from + v.span / 2;
-    return cells.map((c) => c.ms).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-  }, [cells]); // eslint-disable-line react-hooks/exhaustive-deps
+  const previews = React.useMemo(() => {
+    const shots = new Map<number, string>();
+    if (preview && !zoomed && step >= frame) for (const { i, ms } of cells) {
+      const shot = preview(ms, i * step, (i + 1) * step);
+      if (shot) shots.set(ms, shot);
+    }
+    return shots;
+  }, [cells, step, frame, zoomed, preview]);
+  const wanted = stripOrder(cells.map(c => c.ms), playhead, previews);
   const cellKey = wanted.join(',');
   React.useEffect(() => { onCells(wanted); }, [cellKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const cellSrc = (i: number, ms: number) => {
@@ -295,6 +282,11 @@ export function FilmStrip({
     }
     return undefined;
   };
+  const pictures = cells.map(({ i, ms }) => {
+    const src = cellSrc(i, ms);
+    return { i, src, shot: src ? undefined : previews.get(ms) };
+  });
+  const cellWidth = Math.ceil((step / v.span) * trackW) + 0.5;
 
   const [drag, setDrag] = React.useState<Drag | null>(null);
   const dragging = React.useRef(false);
@@ -311,7 +303,10 @@ export function FilmStrip({
     : { from: part.from, to: Math.min(totalMs, Math.max(ms, part.from + frame)) });
 
   /* a drag held on the window: it goes on outside the strip, and ends wherever the button is let go. Zoomed in, a
-     pointer held near or past an end carries what is shown along (faster the further past), the drag going with it */
+     pointer held near or past an end carries what is shown along (faster the further past), the drag going with it.
+     Let go, the time under the pointer is where it was let go (nothing, off the strip): the hover isn't followed while
+     a drag goes on, and the time and its line went back to where the press began (River, 2026-12-09: "dragging the bar in
+     the export, on letting go the time and the line jump back to where they began") */
   const follow = (apply: (clientX: number) => void, end: () => void) => {
     let lastX: number | null = null;
     let frameId = 0;
@@ -331,13 +326,17 @@ export function FilmStrip({
       apply(ev.clientX);
       if (!frameId) frameId = requestAnimationFrame(carry);
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       cancelAnimationFrame(frameId);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       dragging.current = false;
       end();
+      const r = outer.current?.getBoundingClientRect();
+      const over = ev.type === 'pointerup' && ev.pointerType === 'mouse' && r != null
+        && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+      setHover(over ? msAt(ev.clientX) : null);
     };
     dragging.current = true;
     window.addEventListener('pointermove', move);
@@ -367,10 +366,7 @@ export function FilmStrip({
       setDrag({ kind: 'edge', edge, part: live });
       onPlayheadNow.current(momentAt(live[edge], totalMs, fps));
       onPartNow.current?.(live);
-    }, () => {
-      setDrag(null);
-      setHover(null);
-    });
+    }, () => setDrag(null));
   };
   const stepEdge = (edge: 'from' | 'to') => (e: React.KeyboardEvent) => {
     if (!activePart) return;
@@ -398,7 +394,6 @@ export function FilmStrip({
       onPlayheadNow.current(at);
     }, () => {
       setDrag(null);
-      setHover(null);
       if (at !== ms) onMoveMark?.(ms, at);
     });
   };
@@ -542,11 +537,16 @@ export function FilmStrip({
         style={{ height: h }}
       >
         <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[7px] bg-black">
-          {cells.map(({ i, ms }) => {
-            const src = cellSrc(i, ms);
+          {pictures.map(({ i, src, shot }) => {
+            const tile = shot && parseStripCell(shot);
             return (
-              <div key={`${level}:${i}`} className="absolute inset-y-0 overflow-hidden" style={{ left: x(i * step), width: Math.ceil((step / v.span) * trackW) + 0.5 }}>
-                {src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" /> : null}
+              <div key={`${level}:${i}`} className="absolute inset-y-0 overflow-hidden" style={{ left: x(i * step), width: cellWidth }}>
+                {src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" />
+                  : shot ? <div data-source-preview="" className="absolute inset-0 border-b-2 border-dashed border-white/90">
+                    {tile ? <span className="absolute inset-0 opacity-65" style={stripCellStyle(tile, cellWidth, h)} />
+                      : <img src={shot} alt="" draggable={false} className="h-full w-full object-cover opacity-65" />}
+                  </div>
+                  : <div className="h-full border-r border-black/30 bg-white/10 motion-safe:animate-pulse" />}
               </div>
             );
           })}
@@ -623,6 +623,9 @@ export function FilmStrip({
       {/* under the strip, always the same height (the picture above never jumps): zoomed in, the whole film as a bar with
           what is shown on it, and the way back to all of it; else, while the pointer is on the strip, how to zoom */}
       <div className="flex h-3 min-w-0 items-center gap-2" style={{ paddingLeft: inset, paddingRight: zoomed ? 0 : inset }}>
+        {pictures.some(p => p.shot) && (
+          <span className="shrink-0 text-[10.5px] leading-3 text-[var(--text-muted)]">{labels?.preview}</span>
+        )}
         {zoomed ? (
           <>
             <div ref={rail} aria-hidden onPointerDown={grabRail} className="relative h-3 min-w-0 flex-1 cursor-pointer touch-none">
@@ -644,7 +647,7 @@ export function FilmStrip({
             </button>
           </>
         ) : labels?.zoom ? (
-          <span className="ml-auto text-[10.5px] leading-3 text-[var(--text-faint)] opacity-0 transition-opacity duration-200 group-hover/strip:opacity-100 motion-reduce:transition-none">
+          <span className="ml-auto truncate text-[10.5px] leading-3 text-[var(--text-faint)] opacity-0 transition-opacity duration-200 group-hover/strip:opacity-100 motion-reduce:transition-none">
             {labels.zoom}
           </span>
         ) : null}

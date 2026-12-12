@@ -15,6 +15,7 @@ import { usePublicMaker } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { openExample } from '@/lib/plugins-window';
 import { filmEntry, lengthOf, readFilmReadme, spokenMark, spokenName, useFilmKind, type FilmExample } from '@/lib/film-pages';
+import { preconnect, warmStream } from '@/lib/film-stream';
 import { ago } from './CommunitySocial';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
@@ -79,16 +80,17 @@ function Cover({ film, pointed, radius }: { film: FilmExample; pointed: boolean;
   const [progress, setProgress] = React.useState(0);
   React.useEffect(() => {
     if (!pointed || !film.video) { setPlaying(false); setProgress(0); return undefined; }
-    const wait = window.setTimeout(() => setPlaying(true), 350);
+    /* resting a moment: its preview plays, and the first piece of the film itself is read ahead (lib/film-stream) */
+    const wait = window.setTimeout(() => { setPlaying(true); warmStream(film.playback?.master, true); }, 350);
     return () => window.clearTimeout(wait);
-  }, [pointed, film.video]);
+  }, [pointed, film.video, film.playback?.master]);
   const length = lengthOf(film.duration);
   /* what is spoken in it, when that is not the person's language */
   const language = useLanguage();
   const spoken = spokenMark(film.spoken, language);
   return (
     <span className={styles.cover} data-previewing={playing || undefined} style={radius ? { borderRadius: radius } : undefined}>
-      {(film.picture ?? film.poster) && !failed ? <CardPicture src={(film.picture ?? film.poster)!} look={film.look} onFailed={() => setFailed(true)} />
+      {(film.picture ?? film.poster) && !failed ? <CardPicture src={(film.picture ?? film.poster)!} direct={film.pictureAt} look={film.look} onFailed={() => setFailed(true)} />
         : <span className={styles.placeholder}><Clapperboard size={24} strokeWidth={1.5} aria-hidden /></span>}
       {playing && film.video ? (
         <>
@@ -109,14 +111,18 @@ export function FilmThumb({ film, radius = 8 }: { film: FilmExample; radius?: nu
 }
 
 /* a film the pointer rests on: its comments read ahead (unless read in the last half minute), and once it rests a
-   moment its 说明 (lib/film-pages readFilmReadme), so its page opens with them */
+   moment its 说明 (lib/film-pages readFilmReadme) and the start of its stream (lib/film-stream: the connection at once,
+   then its playlists), so its page opens with them and plays at once */
 let resting: number | undefined;
 function readAhead(film: FilmExample, language: string) {
   const entry = filmEntry(film);
   if (entry) commentsApi.readAhead(entry);
+  preconnect(film.playback?.master);
   window.clearTimeout(resting);
-  resting = window.setTimeout(() => { void readFilmReadme(film.id, language).catch(() => {}); }, 120);
+  resting = window.setTimeout(() => { void readFilmReadme(film.id, language).catch(() => {}); warmStream(film.playback?.master); }, 120);
 }
+/* the pointer gone, or the film opened: what was to be read once it rested is not (its page asks for what it needs,
+   and a preview read now would share the connection with the film's start) */
 const passedBy = () => window.clearTimeout(resting);
 
 /** A film on a shelf or in a grid. Pressed: its page. `own`: on its maker's page, where whose it is goes without saying. */
@@ -127,7 +133,7 @@ export function FilmCard({ film, own = false }: { film: FilmExample; own?: boole
   const owner = own ? '' : film.owner ?? '';
   const title = wordIn(film.words, 'title', language, film.title);
   return (
-    <button type="button" className={styles.card} onClick={() => openExample(film.id)} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }}
+    <button type="button" className={styles.card} onClick={() => { passedBy(); openExample(film.id); }} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }}
       onFocus={() => { setPointed(true); readAhead(film, language); }} onBlur={() => setPointed(false)} title={film.description || undefined} data-community-example={film.id} data-film-card={film.id}>
       <Cover film={film} pointed={pointed} />
       <span className={styles.title}>{title}</span>
@@ -148,7 +154,7 @@ export function FilmRow({ film, onOpen }: { film: FilmExample; onOpen?: () => vo
   const profile = usePublicMaker(owner);
   const seen = useSeen(film);
   return (
-    <button type="button" className={styles.row} onClick={onOpen ?? (() => openExample(film.id))} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }} data-film-row={film.id}>
+    <button type="button" className={styles.row} onClick={() => { passedBy(); (onOpen ?? (() => openExample(film.id)))(); }} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }} data-film-row={film.id}>
       <Cover film={film} pointed={pointed} radius={8} />
       <span className={styles.rowWords}>
         <span className={styles.rowTitle}>{wordIn(film.words, 'title', language, film.title)}</span>

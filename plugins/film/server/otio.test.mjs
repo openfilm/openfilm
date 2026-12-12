@@ -261,3 +261,18 @@ test('a clip marker on source-backed media of another rate is written in that fi
   assert.equal(marker.marked_range.start_time.value, Math.round(4 * timeline.rate.fps / timeline.rate.fps * 60) - clipObject.source_range.start_time.value);
   assert.equal(marker.marked_range.start_time.rate, 60);
 });
+
+test('the sound as clips or as stems: each sound on its source track where it is, or one mixed file of each kind from start to end', () => {
+  const tracks = (/** @type {any} */ doc) => doc.tracks.children.filter((t) => t.kind === 'Audio').map((t) => [t.name, t.metadata.openfilm.role ?? null,
+    t.children.filter((c) => c.OTIO_SCHEMA.startsWith('Clip')).map((c) => [c.name, basename(references(c)[0].target_url), c.source_range.duration.value])]);
+  const bed = { ...sound, id: 'bed', src: 'music/bed.wav', path: '/p/bed.wav', to: 4, volume: 1, role: 'music', track: 1 };
+  const sounds = [{ ...sound, track: 2 }, bed];
+  assert.deepEqual(tracks(otioDocument(plan({ audioTracks: 'source' }, [picture], sounds))), [
+    ['A1', null, [['bed', 'bed.wav', 120]]],
+    ['A2', null, [['voice', 'voice.wav', 60]]],
+  ]);
+  assert.deepEqual(tracks(otioDocument(plan({ audioTracks: 'source', audio: 'stems', stems: ['voice', 'music'] }, [picture], sounds))), [
+    ['Voice', 'voice', [['Voice stem', 'OpenFilm - voice.wav', 120]]],
+    ['Music', 'music', [['Music stem', 'OpenFilm - music.wav', 120]]],
+  ]);
+});

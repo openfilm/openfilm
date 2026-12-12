@@ -55,11 +55,14 @@ async function withCard(name, run, { chat = false, again = false, mixed = false,
     const film = page.locator(shownFilm);
     await film.waitFor({ state: 'visible' });
     await page.locator('[data-layers-panel] [role="treeitem"]').filter({ hasText: 'On time' }).waitFor({ state: 'visible' });
-    /* Measure after the portrait frame fits its selection overlay, accounting for the frame's one-pixel bleed. */
+    /* Measure after the portrait frame fits its selection overlay. The frame is one scale reaching at least a px past
+       each edge (preview-frames frameTransform, bfb3b83ec): a px a side across, more along a tall film's height. */
     await page.waitForFunction((selector) => {
       const frame = document.querySelector(selector)?.getBoundingClientRect();
       const overlay = document.querySelector('[data-film-select]')?.getBoundingClientRect();
-      return frame && overlay && frame.top >= 0 && Math.abs(frame.width - overlay.width) <= 2 && Math.abs(frame.height - overlay.height) <= 2;
+      return frame && overlay && frame.top >= 0
+        && frame.left <= overlay.left + 0.5 && frame.right >= overlay.right - 0.5 && frame.top <= overlay.top + 0.5 && frame.bottom >= overlay.bottom - 0.5
+        && Math.min(frame.width - overlay.width, frame.height - overlay.height) <= 2.5;
     }, shownFilm);
     const box = await film.boundingBox();
     const scale = box.width / 1080;

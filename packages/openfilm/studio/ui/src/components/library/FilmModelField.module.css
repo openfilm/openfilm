@@ -1,0 +1,13 @@
+/* the models a film was made with (FilmModelField): chips and the box to type in, inside the publish page's field; the
+   models offered in a menu under it */
+.picker { position: relative; }
+.box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; margin-top: 6px; cursor: text; }
+.chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 3px 0 7px; border-radius: 7px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 13px; font-weight: 500; cursor: default; }
+.chipName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip button { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-faint); }
+.chip button:hover { background: var(--bg-hover); color: var(--text); }
+.box input { flex: 1; min-width: 200px; height: 28px; padding: 0 2px; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14px; }
+.box input::placeholder { color: color-mix(in srgb, var(--text) 26%, transparent); }
+.full { color: var(--text-faint); font-size: 12.5px; }
+.list { position: absolute; z-index: 40; top: calc(100% + 6px); left: -8px; width: min(420px, calc(100% + 16px)); max-height: 340px; overflow-y: auto; }
+.optionName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

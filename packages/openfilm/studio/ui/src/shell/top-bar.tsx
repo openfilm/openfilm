@@ -21,7 +21,7 @@ import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
-import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
+import { HOME_CHAT, hostPanelWidth, studioHost, type StudioHost } from '@/lib/host';
 import { renameProjectError } from '@/lib/rename-error';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { pageFront } from '@/lib/page-front';
@@ -565,9 +565,9 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     {corner}
     {menu}
     {chatOpen && (
-      <div data-chat-header className={tabStyles.chatHeader} data-split data-joined
+      <div data-chat-header className={tabStyles.chatHeader} data-split data-joined data-host-panel=""
         data-edge={frame.editorHidden ? undefined : 'inner'}
-        style={frame.editorHidden ? undefined : { width: HOST_PANEL_WIDTH }}>
+        style={frame.editorHidden ? undefined : { width: hostPanelWidth() }}>
         {/* the conversation's title, its new conversation and its More (…) are the chat's own, drawn into the slot */}
         <div className={tabStyles.chatTitle}>
           <div ref={navigation.setTitleSlot} className={tabStyles.titleSlot} />
@@ -627,7 +627,9 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   const projects = (
       <ProjectsPopover open={projectsOpen} currentProjectId={projectId} embedded={Boolean(host)}
         onOpen={(id) => {
-          if (!studioHost?.tabs || host) setProjectsOpen(false);
+          /* with tabs, it says it is opening another until that one's tab covers this page, then it closes
+             (ProjectsLibrary go): closed at once, this project showed again for a moment before the other */
+          if (!studioHost?.tabs) setProjectsOpen(false);
           if (id !== projectId) openProject(id);
         }} onCurrentRemoved={() => {
           // The gone event may have returned to Projects before this delete request finished.

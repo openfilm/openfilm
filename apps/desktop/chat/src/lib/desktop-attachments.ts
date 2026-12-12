@@ -113,13 +113,14 @@ export function useDesktopAttachments(project: string) {
   }, [project, thumbnail]);
 
   /** Things of this computer by their paths (a folder picked): pills at once, ready once the app says what each is. */
-  const addPaths = React.useCallback((paths: string[]): DesktopAttachment[] => {
-    const items = paths.map((path): DesktopAttachment => ({ id: newAttachmentPillId(), name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? path, kind: 'document', mediaType: '', size: 0, state: 'pending' }));
+  const addPaths = React.useCallback((paths: string[], foldersOnly?: { error: string }): DesktopAttachment[] => {
+    const items = paths.map((path): DesktopAttachment => ({ id: newAttachmentPillId(), name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? path, kind: 'document', mediaType: '', size: 0, state: 'pending', ...(foldersOnly ? { folder: true } : {}) }));
     setFiles((list) => [...list, ...items]);
     void app.chat.describePaths(paths)
       .then((found) => items.forEach((item, i) => {
         const one = found[i];
-        if (!one || 'error' in one) patch(item.id, { state: 'failed', error: one?.error ?? 'That is not there.' });
+        if (foldersOnly && (!one || 'error' in one || !one.folder)) patch(item.id, { state: 'failed', error: foldersOnly.error });
+        else if (!one || 'error' in one) patch(item.id, { state: 'failed', error: one?.error ?? 'That is not there.' });
         else patch(item.id, { state: 'ready', path: one.path, ...(one.folder ? { folder: true } : { size: one.size ?? 0 }) });
       }))
       .catch((error: unknown) => items.forEach((item) => patch(item.id, { state: 'failed', error: error instanceof Error ? error.message : String(error) })));
@@ -170,11 +171,11 @@ export async function attachedPictures(files: readonly DesktopAttachment[], room
   return made.filter((picture): picture is PromptImage => picture !== null);
 }
 
-/** What the message keeps of them, to show in its bubble (a folder's name ends in "/", and its path opens it). */
+/** A folder keeps its original name and the path that opens it in the file manager. */
 export function turnAttachments(files: readonly DesktopAttachment[]): TurnAttachment[] {
   return files.map((f) => ({
     kind: f.kind,
-    name: f.folder ? `${f.name}/` : f.name,
+    name: f.name,
     ...(f.thumb ? { thumb: f.thumb } : {}),
     ...(f.folder && f.path ? { path: f.path } : {}),
   }));

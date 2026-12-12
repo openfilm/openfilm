@@ -26,6 +26,7 @@ before(async () => {
 after(() => studio.close());
 
 const hasFfprobe = (() => { try { execFileSync('ffprobe', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const api = (path, { method = 'GET', body, key = studio.key, headers = {} } = {}) => fetch(`${studio.origin}${path}`, {
   method,
   headers: { ...(key ? { 'x-studio-key': key } : {}), ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
@@ -410,7 +411,52 @@ test('rename renames the folder and tells the pages showing it; delete moves it 
   assert.ok(readdirSync(process.env.OPENFILM_TRASH_DIR).some((n) => n.startsWith('Final')));
 });
 
-test('the preview plays heavy footage from its proxy once made; what the file is (film-facts), an export and proxies off read the original', { skip: !(() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })() && 'no ffmpeg' }, async () => {
+test('a proxy scan follows the timeline first, holds optional jobs for each player, and resumes without rescanning', { skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Proxy queue') } })).json();
+  const assets = join(project.path, 'assets');
+  mkdirSync(assets, { recursive: true });
+  const timeline = 'assets/z.mov', needed = 'assets/late.mov';
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=128x72:r=12:d=1', '-c:v', 'prores_ks', join(project.path, timeline)]);
+  await fsPromises.copyFile(join(project.path, timeline), join(project.path, needed));
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 128, h: 72 }, tracks: [{ clips: [{ id: 'first', src: timeline, time: [0, 1] }] }] }));
+  const path = `/api/projects/${project.id}/proxies`;
+  const playing = (viewer, playing) => api(path + '/playing', { method: 'POST', body: { viewer, playing } });
+  t.after(() => Promise.all([playing('a', false), playing('b', false)]));
+  assert.equal((await playing('a', true)).status, 200);
+  await playing('b', true);
+  let follow = true;
+  const poll = async (undecoded = []) => {
+    const answer = await (await api(path, { method: 'POST', body: { follow, undecoded } })).json();
+    assert.equal(typeof answer.follow, 'string');
+    if (follow !== true) assert.equal(answer.follow, follow);
+    follow = answer.follow;
+    return answer;
+  };
+  const first = await poll();
+  assert.deepEqual(Object.keys(first.checks), [timeline]);
+  assert.equal(first.more, true);
+  assert.deepEqual(first.states, { [timeline]: { state: 'waiting' } });
+  await playing('a', false);
+  const waitFor = async (file) => {
+    for (const end = Date.now() + 15_000; Date.now() < end;) {
+      const answer = await poll([needed, '../outside.mov']);
+      if (answer.states[file]?.state === 'ready') return answer;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail(`no proxy for ${file}`);
+  };
+  const during = await waitFor(needed);
+  assert.deepEqual(during.states, { [timeline]: { state: 'waiting' }, [needed]: { state: 'ready', needed: true } });
+  assert.equal(during.playing, true);
+  await playing('b', false);
+  const after = await waitFor(timeline);
+  assert.equal(after.playing, false);
+  assert.deepEqual(after.checks, {}, 'no second probe for an already checked video');
+  assert.equal(after.more, false);
+  assert.deepEqual(after.states[timeline], { state: 'ready' });
+});
+
+test('the preview plays heavy footage from its proxy once made; what the file is (film-facts), an export and proxies off read the original', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Proxied') } })).json();
   mkdirSync(join(project.path, 'assets'), { recursive: true });
   const big = join(project.path, 'assets', 'big.mp4');
@@ -872,6 +918,28 @@ test('a web page\'s poster and frames are drawn (it has no file to cut from)', a
   assert.equal(frame.status, 200);
   assert.equal(frame.headers.get('content-type'), 'image/jpeg');
   assert.equal((await api(`/api/projects/${project.id}/media?what=poster&path=gone.html`)).status, 404);
+});
+
+/** A JPEG's width and height, from its frame header (SOF0–SOF2). @param {Buffer} jpg */
+function jpegSize(jpg) {
+  for (let i = 2; i + 9 < jpg.length;) {
+    if (jpg[i] !== 0xff) { i += 1; continue; }
+    const marker = jpg[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc2) return { w: jpg.readUInt16BE(i + 7), h: jpg.readUInt16BE(i + 5) };
+    i += 2 + jpg.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+test('a page of a 4:3 film is drawn 4:3 on its strip and timeline, not into a 16:9 picture with black beside it', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Square-ish') } })).json();
+  writeFileSync(join(project.path, 'q.html'), `<!doctype html><body style="margin:0;background:#0a0"><script>
+    window.film = { duration: 2, frame() {} };
+  </script></body>`);
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1440, h: 1080 }, tracks: [{ clips: [{ id: 'q', src: 'q.html' }] }] }));
+  const frame = await api(`/api/projects/${project.id}/media?what=frame&path=q.html&ms=200&w=160`);
+  assert.equal(frame.status, 200);
+  assert.deepEqual(jpegSize(Buffer.from(await frame.arrayBuffer())), { w: 160, h: 120 });
 });
 
 test('files and addresses open without a shell: a name with & or | is never a command', () => {

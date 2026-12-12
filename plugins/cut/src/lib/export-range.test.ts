@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRangeDelivery, missingPicturesInRanges, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
+import { applyRangeDelivery, missingExportMedia, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
 import type { ExportRequest } from '@openfilm/film/page';
 import { formatTimecode } from '@openfilm/film/page';
 
@@ -54,12 +54,15 @@ test('separate exports queue each range while merged exports queue one ordered s
 });
 
 test('an unavailable picture is reported only inside the selected ranges, once per source', () => {
-  const one = { src: 'assets/offline.mov', startMs: 1000, endMs: 2000 };
+  const one = { src: 'assets/offline.mov', skipAudio: false, startMs: 1000, endMs: 2000 };
   const two = { ...one, startMs: 3000, endMs: 4000 };
   const other = { ...one, src: 'assets/b.mp4', startMs: 5000, endMs: 5100 };
   const empty = { ...one, src: 'assets/empty.png', endMs: 1000 };
-  const blocks = [one, two, other, empty];
-  assert.deepEqual(missingPicturesInRanges(blocks, [[0, 1], [2, 3], [4, 5]]), []);
-  assert.deepEqual(missingPicturesInRanges(blocks, [[1, 1.5], [3, 5.1]]), [one.src, other.src]);
-  assert.deepEqual(missingPicturesInRanges(blocks, []), []);
+  const music = { src: 'assets/song.mp3', skipAudio: true, startMs: 6000, endMs: 7000 };
+  const blocks = [one, two, other, empty, music];
+  assert.deepEqual(missingExportMedia(blocks, [[0, 1], [2, 3], [4, 5]]), { files: [], audioOnly: false });
+  assert.deepEqual(missingExportMedia(blocks, [[1, 1.5], [3, 5.1]]), { files: [one.src, other.src], audioOnly: false });
+  assert.deepEqual(missingExportMedia(blocks, []), { files: [], audioOnly: false });
+  assert.deepEqual(missingExportMedia(blocks, [[6, 7]]), { files: [music.src], audioOnly: true });
+  assert.deepEqual(missingExportMedia(blocks, null), { files: [one.src, other.src, empty.src, music.src], audioOnly: false });
 });

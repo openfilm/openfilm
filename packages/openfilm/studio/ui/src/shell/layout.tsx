@@ -16,7 +16,7 @@ import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import { blockTitle } from '@/lib/blocks';
 import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
-import { HOST_PANEL_WIDTH, studioHost, useHostPanel, workspaceOrigin } from '@/lib/host';
+import { hostPanelWidth, studioHost, useHostPanel, workspaceOrigin } from '@/lib/host';
 import { inAppWindow, ownWindow } from '@/lib/workbench-windows';
 import { useStudioPlugins } from '@/lib/plugins';
 import { useWorkspaceDraft, useWorkspaceLayouts } from '@/lib/use-workspaces';
@@ -283,7 +283,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     const panel = layout.mode === workspaceMode && !layout.tree && hostPanel?.open ? hostPanel.width : 0;
     const side = layout.chatSide;
     const rest = dock.inset[side] - panel;
-    return panel && rest >= 0 ? { ...style, [side === 'left' ? 'marginLeft' : 'marginRight']: `calc(${HOST_PANEL_WIDTH} + ${rest}px)` } : style;
+    return panel && rest >= 0 ? { ...style, [side === 'left' ? 'marginLeft' : 'marginRight']: `calc(${hostPanelWidth()} + ${rest}px)` } : style;
   };
   const places = React.useMemo(() => ({
     among: amongFree ? {} : besidePanel(insetStyle(amongDock), amongDock, amongPrefs),
@@ -342,8 +342,9 @@ export function LayoutMenu({ frame, className }: { frame: ReturnType<typeof useP
   const { workspaceLayout, shownSpec, applyWorkspace, resetWorkspace, applyShape, resetShape, beginLayoutEdit, chatThere, workspaceViewport, layoutEditing, workspaceStorageFailed, previewSizes, benchPlugins } = frame;
   /* the words of the workbench whose arrangement it is (one someone made is not among OpenFilm's own plugins) */
   const title = benchPlugins.find((p) => p.workbench === workspaceLayout.mode)?.title;
-  /* panels that keep their places (Cut's): a few ways to lay them out (vertical films) and the saved layouts, nothing
-     rearranged by hand; none for one block alone (the canvas), which has nothing to lay out */
+  /* Cut's (and a plugin's) panels: its presets, rearranged by hand (Edit layout) and its saved layouts; panels that keep
+     their places (`fixedLayout`): a few ways to lay them out and the saved layouts; none for one block alone (the
+     canvas), which has nothing to lay out */
   return React.useMemo(() => !shownSpec.blocks.length || (shownSpec.fixedLayout && shownSpec.blocks.length < 2) ? null : (
     <ProjectLayoutMenu className={className}
       value={workspaceLayout} spec={shownSpec} title={title} onChange={applyWorkspace} onReset={shownSpec.fixedLayout ? resetShape : resetWorkspace}

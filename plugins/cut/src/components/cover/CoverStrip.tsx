@@ -12,7 +12,7 @@
  * farther and show the whole film.
  */
 import React from 'react';
-import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus, Redo2, Undo2 } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { Tooltip } from 'openfilm/studio/ui';
 
@@ -67,14 +67,14 @@ function Btn({ label, shortcut, disabled, onClick, children }: { label: string; 
       <button type="button" aria-label={label} disabled={disabled} onClick={onClick}
         /* no focus on click: the next arrow would go to the button, not the strip */
         onMouseDown={(e) => e.preventDefault()}
-        className="flex h-7 shrink-0 items-center justify-center rounded-[6px] px-1.5 text-white opacity-90 transition hover:scale-[1.08] hover:opacity-100 disabled:pointer-events-none disabled:opacity-30">
+        className="flex h-7 shrink-0 items-center justify-center rounded-[6px] px-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:pointer-events-none disabled:opacity-30">
         {children}
       </button>
     </Tooltip>
   );
 }
 
-export function CoverStrip({ lengthMs, at, shots, aspect, frameAt, disabled, aside, onPress, onMove, onRelease }: {
+export function CoverStrip({ lengthMs, at, shots, aspect, frameAt, disabled, aside, history, onPress, onMove, onRelease }: {
   lengthMs: number;
   /** the moment the cover shows (seconds), or the one being picked; null: none of the film's */
   at: number | null;
@@ -87,6 +87,8 @@ export function CoverStrip({ lengthMs, at, shots, aspect, frameAt, disabled, asi
   disabled: boolean;
   /** said at the row's right: what the cover is */
   aside?: string;
+  /** undo and redo, at the row's left (River, 2026-12-09: the undo and redo buttons at the strip's bottom left) */
+  history?: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void } | null;
   /** pressed at a moment: the cover shows the film there */
   onPress: (seconds: number) => void;
   /** dragged to a moment */
@@ -278,17 +280,29 @@ export function CoverStrip({ lengthMs, at, shots, aspect, frameAt, disabled, asi
           </div>
         ) : null}
       </div>
-      <div className="-mx-1.5 flex h-10 items-center gap-0.5 text-white" data-cover-strip-controls="">
-        <Btn label={t('plugin.cut.covers.frameBack')} shortcut="←" disabled={!usable} onClick={() => nudge(-FRAME_S)}><ChevronLeft size={18} /></Btn>
-        <Btn label={t('plugin.cut.covers.frameOn')} shortcut="→" disabled={!usable} onClick={() => nudge(FRAME_S)}><ChevronRight size={18} /></Btn>
-        <span className="ml-1.5 shrink-0 whitespace-nowrap text-[12.5px] tabular-nums text-white/90" data-cover-at="">
-          {shown$ != null ? timeLabel(shown$, 2) : '–:––'} <span className="text-white/60">/ {timeLabel(duration)}</span>
-        </span>
-        <span className="min-w-0 flex-1" />
-        {aside ? <span className="mr-2 min-w-0 truncate text-[12px] tabular-nums text-white/45" data-cover-said="">{aside}</span> : null}
-        <Btn label={t('plugin.cut.covers.zoomOut')} shortcut="−" disabled={!usable || !close} onClick={() => zoomAt(shown$ ?? v.from + v.span / 2, 2)}><Minus size={16} /></Btn>
-        <Btn label={t('plugin.cut.covers.zoomIn')} shortcut="+" disabled={!usable || v.span <= LEAST_S + 1e-3} onClick={() => zoomAt(shown$ ?? v.from + v.span / 2, 0.5)}><Plus size={16} /></Btn>
-        <Btn label={t('plugin.cut.covers.zoomAll')} shortcut="0" disabled={!usable || !close} onClick={() => show(null)}><Maximize2 size={14} /></Btn>
+      {/* undo and redo at the left, the frame steps and the moment in the middle, the strip's zoom at the right */}
+      <div className="-mx-1.5 grid h-10 grid-cols-[1fr_auto_1fr] items-center gap-2 text-[var(--text)]" data-cover-strip-controls="">
+        <div className="flex min-w-0 items-center gap-0.5" data-cover-history="">
+          {history ? (
+            <>
+              <Btn label={t('plugin.cut.covers.undo')} shortcut="⌘Z" disabled={!history.canUndo} onClick={history.onUndo}><Undo2 size={16} /></Btn>
+              <Btn label={t('plugin.cut.covers.redo')} shortcut="⇧⌘Z" disabled={!history.canRedo} onClick={history.onRedo}><Redo2 size={16} /></Btn>
+            </>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-0.5">
+          <Btn label={t('plugin.cut.covers.frameBack')} shortcut="←" disabled={!usable} onClick={() => nudge(-FRAME_S)}><ChevronLeft size={18} /></Btn>
+          <span className="min-w-[92px] shrink-0 whitespace-nowrap px-1 text-center text-[12.5px] tabular-nums text-[var(--text)]" data-cover-at="">
+            {shown$ != null ? timeLabel(shown$, 2) : '–:––'} <span className="text-[var(--text-faint)]">/ {timeLabel(duration)}</span>
+          </span>
+          <Btn label={t('plugin.cut.covers.frameOn')} shortcut="→" disabled={!usable} onClick={() => nudge(FRAME_S)}><ChevronRight size={18} /></Btn>
+        </div>
+        <div className="flex min-w-0 items-center justify-end gap-0.5">
+          {aside ? <span className="mr-2 min-w-0 truncate text-[11.5px] tabular-nums text-[var(--text-faint)]" data-cover-strip-said="">{aside}</span> : null}
+          <Btn label={t('plugin.cut.covers.zoomOut')} shortcut="−" disabled={!usable || !close} onClick={() => zoomAt(shown$ ?? v.from + v.span / 2, 2)}><Minus size={16} /></Btn>
+          <Btn label={t('plugin.cut.covers.zoomIn')} shortcut="+" disabled={!usable || v.span <= LEAST_S + 1e-3} onClick={() => zoomAt(shown$ ?? v.from + v.span / 2, 0.5)}><Plus size={16} /></Btn>
+          <Btn label={t('plugin.cut.covers.zoomAll')} shortcut="0" disabled={!usable || !close} onClick={() => show(null)}><Maximize2 size={14} /></Btn>
+        </div>
       </div>
     </div>
   );

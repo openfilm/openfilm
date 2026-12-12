@@ -1,12 +1,13 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
-import { coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover, sharpenCovers } from './covers.mjs';
+import { changeProjectFilm, settleProjectFilm } from './film.mjs';
+import { clearMainCover, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, healCover, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover, sharpenCovers } from './covers.mjs';
 import { refreshCommunity } from 'openfilm/kernel/server/library';
 import { officialPacks, published, serveCommunity, useFakeCommunity } from 'openfilm/testing/fake-community';
 
@@ -150,6 +151,36 @@ test('a cover of a picture of the project, or of a color: filling it, nothing th
   await assert.rejects(coverPicture(root, folder, { picture: 'assets/none.png' }));
 });
 
+test('the cover the film is shown by, drawn at its own size as a JPEG for the Community; none chosen, none', ffmpeg, async () => {
+  const root = project();
+  assert.equal(await mainCoverPicture(root), null);
+  const folder = await makeCover(root, { name: 'tall', stage: { w: 180, h: 240 }, at: 0.5, look: 'labels' });
+  assert.equal(await mainCoverPicture(root), null, 'made, not chosen');
+  await setMainCover(root, folder);
+  const file = await mainCoverPicture(root);
+  assert.ok(file?.endsWith(join('.openfilm', 'cache', 'main-cover.jpg')));
+  assert.equal(probe(file), '180,240');
+  assert.deepEqual([...readFileSync(file).subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.ok(!existsSync(`${file}.part`));
+});
+
+test('the cover shared is the design as the person saw it: a moment\'s quick picture drawn as it is, never again from the film', ffmpeg, async () => {
+  const root = project();
+  /* the editor's player showed that moment blue (as it showed it with no subtitles); the film itself is red there */
+  const grab = join(root, 'grab.jpg');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=150x200', '-frames:v', '1', grab]);
+  const still = `data:image/jpeg;base64,${readFileSync(grab).toString('base64')}`;
+  const folder = await makeCover(root, { name: 'quick', stage: { w: 270, h: 360 }, at: 1.5, still });
+  await setMainCover(root, folder);
+  const file = await mainCoverPicture(root);
+  assert.ok(file);
+  assert.equal(probe(file), '270,360', 'at the cover\'s own size');
+  const middle = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=1:1:135:180', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.ok(middle[2] > 200 && middle[0] < 60, `the person's picture, not the film's (${[...middle]})`);
+  assert.equal(existsSync(join(root, folder, 'frame-1500.jpg')), false, 'nothing drawn again from the film');
+  assert.equal(readFilmFile(readFileSync(join(root, folder, 'film.html'), 'utf8')).doc?.tracks[0]?.clips[0]?.src, 'frame-1500-q.jpg', 'the design left as it is');
+});
+
 test('a cover is main only when chosen, and the selection clears when it is discarded', async () => {
   const root = project();
   assert.equal(await mainCover(root, await listCovers(root)), null);
@@ -168,6 +199,20 @@ test('a cover is main only when chosen, and the selection clears when it is disc
   assert.equal(await mainCover(root, await listCovers(root)), null, 'reusing the folder name does not resurrect the selection');
 });
 
+test('a picture made the cover replaces the designed one shown: none is chosen, the designs stay to be chosen again', async () => {
+  const root = project();
+  const a = await makeCover(root, { name: 'a', stage: { w: 200, h: 200 }, color: '#000000' });
+  await setMainCover(root, a);
+  await clearMainCover(root);
+  const covers = await listCovers(root);
+  assert.equal(await mainCover(root, covers), null);
+  assert.deepEqual(covers.map((c) => c.folder), [a]);
+  assert.equal(await mainCoverPicture(root), null);
+  await clearMainCover(root);
+  assert.equal(await setMainCover(root, a), a);
+  assert.equal(await mainCover(root, await listCovers(root)), a);
+});
+
 test('a design cancelled: the cover put back as it was, one made in it taken to the recycle bin', async () => {
   const root = project();
   const folder = await makeCover(root, { name: 'a', stage: { w: 200, h: 200 }, color: '#000000' });
@@ -181,6 +226,44 @@ test('a design cancelled: the cover put back as it was, one made in it taken to 
   try { await discardCover(root, folder); } finally { delete process.env.OPENFILM_TRASH_DIR; }
   assert.equal(existsSync(join(root, folder)), false);
   assert.deepEqual(await listCovers(root), []);
+});
+
+test('a cover made where one was taken away is its own: the person\'s edits to the old one are not merged over it', async () => {
+  const root = project();
+  const folder = await makeCover(root, { name: 'landscape', stage: { w: 200, h: 200 }, color: '#000000' });
+  const abs = join(root, folder);
+  /* the person took another picture in the old cover (an edit Studio keeps over others' writes) */
+  await changeProjectFilm(abs, (value) => {
+    const clip = /** @type {{ src: string }} */ (value.tracks[0]?.clips[0]);
+    clip.src = 'frame-4434-q.jpg';
+    return { value };
+  });
+  process.env.OPENFILM_TRASH_DIR = join(root, '.trash');
+  try { await discardCover(root, folder); } finally { delete process.env.OPENFILM_TRASH_DIR; }
+  /* made again under the same name, from another moment: its own picture, not the old one's (gone with its folder) */
+  assert.equal(await makeCover(root, { name: 'landscape', stage: { w: 200, h: 200 }, color: '#ffffff' }), folder);
+  const { value } = await settleProjectFilm(abs, { stable: true });
+  const src = /** @type {{ src: string }} */ (value?.tracks[0]?.clips[0]).src;
+  assert.match(src, /^color-[0-9a-f]+\.html$/);
+  assert.ok(existsSync(join(abs, src)), 'its picture is there');
+});
+
+test('a cover whose moment\'s picture is gone has it drawn again from the film as it opens', ffmpeg, async () => {
+  const root = project();
+  const folder = await makeCover(root, { name: 'landscape', stage: { w: 320, h: 180 }, color: '#000000' });
+  const abs = join(root, folder);
+  const file = join(abs, 'film.html');
+  /* a cover left naming a quick picture that is not in its folder (as one made before the person's edits were forgotten) */
+  const { value } = readFilmFile(readFileSync(file, 'utf8'));
+  const clip = /** @type {{ src: string, box?: object }} */ (value?.tracks[0]?.clips[0]);
+  clip.src = 'frame-500-q.jpg';
+  clip.box = { x: 0, y: 0, w: 320, h: 180 };
+  writeFileSync(file, filmHtml(/** @type {any} */ (value)));
+  assert.equal(await healCover(root, folder), true);
+  const healed = readFilmFile(readFileSync(file, 'utf8')).doc?.tracks[0]?.clips[0];
+  assert.equal(healed?.src, 'frame-500.jpg');
+  assert.ok(existsSync(join(abs, 'frame-500.jpg')), 'its picture is there');
+  assert.equal(await healCover(root, folder), false, 'nothing to draw once it is whole');
 });
 
 test('the pictures made for covers, the newest first', async () => {
@@ -216,23 +299,52 @@ test('a cover as a video\'s first frame: that frame only, the rest and its sound
 
 test('a moment as the editor\'s own player showed it: there at once as a quick picture, drawn again sharp once the design is set', ffmpeg, async () => {
   const root = project();
-  /* the editor's picture of the player, cut to the cover's shape (a 4:3 grab, as the screen gives it) */
+  /* the editor's picture of the player, cut to the cover's shape, at the screen's pixels (not the cover's) */
   const grab = join(root, 'grab.jpg');
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x120', '-frames:v', '1', grab]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=150x200', '-frames:v', '1', grab]);
   const still = `data:image/jpeg;base64,${readFileSync(grab).toString('base64')}`;
   const folder = await makeCover(root, { name: 'quick', stage: { w: 270, h: 360 }, at: 1.5, still });
   const abs = join(root, folder);
   const frameOf = () => readFilmFile(readFileSync(join(abs, 'film.html'), 'utf8')).doc?.tracks[0]?.clips[0];
   assert.equal(frameOf()?.src, 'frame-1500-q.jpg', 'named as a quick picture');
   assert.deepEqual(frameOf()?.box, { x: 0, y: 0, w: 270, h: 360 }, 'it is the cover\'s shape already: it fills it as it is');
-  assert.equal(probe(join(abs, 'frame-1500-q.jpg')), '270,360');
-  /* another quick one for a cover already made */
-  const clip = await coverFrame(root, folder, 0.5, still);
+  assert.equal(frameOf()?.style, 'object-fit: fill', 'stretched over the cover as it was taken');
+  assert.equal(probe(join(abs, 'frame-1500-q.jpg')), '150,200', 'kept at the size it was taken: never scaled, so the design draws it as the player did');
+  /* another quick one for a cover already made, taken from a part of the stage (the design draws the stage a little
+     past the box it shows, and the screen's whole pixels fall a part of one inside that): laid there, pixel for pixel,
+     its edges carried out over the rest of the stage, the same color there */
+  const clip = await coverFrame(root, folder, 0.5, still, { x: 2, y: 1.5, w: 266, h: 357 });
   assert.equal(clip.src, 'frame-500-q.jpg');
+  assert.equal(probe(join(abs, 'frame-500-q.jpg')), '154,202', 'two of its pixels more at each side, one at top and bottom');
+  assert.deepEqual(clip.box, { x: -1.547, y: -0.285, w: 273.093, h: 360.57 }, 'past the stage by what the pixels added cover');
+  assert.ok(Math.abs(clip.box.x + (2 * clip.box.w) / 154 - 2) < 0.001 && Math.abs(clip.box.y + clip.box.h / 202 - 1.5) < 0.001, 'what was taken is where it was taken from');
+  assert.equal(clip.style, 'object-fit: fill');
+  const corner = execFileSync('ffmpeg', ['-v', 'error', '-i', join(abs, 'frame-500-q.jpg'), '-vf', 'crop=1:1:0:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.ok(corner[0] > 200 && corner[1] < 60 && corner[2] < 60, `the edge carried out is the picture's own (${[...corner]})`);
+  /* a place that is not one (far off the stage, not a number) is the stage: the picture stretched over it, as it is */
+  for (const place of [{ x: 30, y: 0, w: 270, h: 360 }, { x: 0, y: 'a', w: 270, h: 360 }, { x: 0, y: 0, w: 0, h: 360 }]) {
+    const off = await coverFrame(root, folder, 0.25, still, place);
+    assert.deepEqual(off.box, { x: 0, y: 0, w: 270, h: 360 });
+    assert.equal(probe(join(abs, 'frame-250-q.jpg')), '150,200');
+  }
   await assert.rejects(coverFrame(root, folder, 0.5, 'not a picture'));
+  /* copied to another shape: the whole frame drawn for it, placed as a moment's picture is, not the quick one stretched */
+  const copy = await makeCover(root, { name: 'quick-wide', stage: { w: 640, h: 360 }, from: folder });
+  const copied = readFilmFile(readFileSync(join(root, copy, 'film.html'), 'utf8')).doc?.tracks[0]?.clips[0];
+  assert.equal(copied?.src, 'frame-1500.jpg');
+  assert.deepEqual(copied?.box, { x: 0, y: 0, w: 640, h: 360 });
+  assert.equal(copied?.style, undefined);
+  /* exported while still designed: drawn as it will be once set, the cover itself left as it is */
+  const out = join(root, 'out');
+  const [early] = await drawCovers(root, [folder], out, 'png');
+  assert.equal(frameOf()?.src, 'frame-1500-q.jpg', 'the cover still has its quick picture');
+  assert.deepEqual(readdirSync(abs).filter((f) => f.startsWith('.')), [], 'no copy of its film left beside it');
   /* set: the moment drawn from the film at the cover's size, placed as a moment's picture is */
   assert.deepEqual(await sharpenCovers(root, [folder]), [folder]);
+  const [late] = await drawCovers(root, [folder], out, 'png');
+  assert.ok(readFileSync(early).equals(readFileSync(late)), 'the picture exported before it was set is the one after');
   assert.equal(frameOf()?.src, 'frame-1500.jpg');
   assert.deepEqual(frameOf()?.box, { x: -185, y: 0, w: 640, h: 360 });
+  assert.equal(frameOf()?.style, undefined, 'the whole frame in its own shape, not stretched');
   assert.deepEqual(await sharpenCovers(root, [folder]), [], 'nothing left to draw again');
 });

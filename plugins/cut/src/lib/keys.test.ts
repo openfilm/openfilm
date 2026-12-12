@@ -100,6 +100,8 @@ test('OpenFilm\'s keys are the keys Studio had', () => {
   assert.equal(mac('X', { shiftKey: true }), 'range-clip');
   assert.equal(actionOf({ ...press('≈', { altKey: true }), code: 'KeyX' }, OPENFILM_MAC, true), 'clear-range', '⌥X types ≈ on a Mac');
   assert.equal(mac('r', { metaKey: true }), 'speed');
+  assert.equal(mac('r'), 'speed-handles', 'R: speed by dragging edges, as Premiere Pro\'s Rate Stretch tool');
+  assert.equal(win('r'), 'speed-handles');
   assert.equal(mac('C', { metaKey: true, shiftKey: true }), 'copy-attrs');
   assert.equal(mac('V', { metaKey: true, shiftKey: true }), 'paste-attrs');
   /* ⌘⌥C / ⌘⌥V too, as hands used to other editors reach for them (⌥C types ç on a Mac) */
@@ -154,6 +156,8 @@ test('the built-in schemes: each app\'s keys where Cut has the action, OpenFilm\
   assert.deepEqual(premiere['split-mode'], ['c'], 'the Razor tool');
   assert.deepEqual(premiere['toggle-magnet'], ['p', 'shift+n'], 'what the app has no key for keeps OpenFilm\'s');
   assert.deepEqual(premiere.refer, ['mod+l']);
+  assert.deepEqual(premiere['speed-handles'], ['r'], 'the Rate Stretch tool');
+  assert.deepEqual(schemeKeymap('fcp', true, table)['speed-handles'], ['r'], 'Final Cut\'s R (the Range tool) is no action of Cut\'s');
   assert.deepEqual(premiere['nudge-back'], ['mod+ArrowLeft'], 'macOS');
   assert.deepEqual(schemeKeymap('premiere', false, table)['nudge-back'], ['alt+ArrowLeft'], 'Windows');
   assert.deepEqual(schemeKeymap('premiere', false, table)['clear-range'], ['mod+shift+x']);

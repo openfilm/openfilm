@@ -56,6 +56,7 @@ import {
   TriangleAlert,
   Blend,
   Plus,
+  Gauge,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
@@ -73,7 +74,7 @@ import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-fram
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
 import { readWheelSideways, switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '../lib/chat-marks';
-import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '../lib/timeline-nav';
+import { planNudge, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitTargets } from '../lib/timeline-nav';
 import {
   rebaseZoomPreview,
   rowBand,
@@ -672,7 +673,7 @@ export interface TimelineProps {
   /** What comes first on the toolbar, at its left (the project's timelines' `+`, TimelineTabs). */
   toolbarLead?: React.ReactNode;
   /** The film's cover, at the head of the main track: its picture (null: none yet), what a click and the menu do (components/cover). */
-  cover?: { thumb: string | null; open: () => void; menu: () => ContextMenuEntry[] };
+  cover?: { thumb: string | null; open: () => void; warm?: () => void; menu: () => ContextMenuEntry[] };
   /**
    * Thumbnails: key (`mtime:clipId@intoMs#v`, see thumb-frame) → image address. Shot outside; keyed by the
    * clip's own millisecond, not film time, so moving a clip does not change its pictures.
@@ -849,6 +850,11 @@ export interface TimelineCommands {
   target: () => number | null;
   /** A clip's name typed in on its bar (a clip's menu's Rename): its own name, or its file's again when emptied. */
   rename: (blockId: string) => void;
+  /**
+   * R: speed by dragging edges on or off, as in the clip's right-click menu: on the selected clips; with nothing
+   * selected, on the clip under the playhead (selected with its linked clips), as ⌘B and Q / W find it.
+   */
+  speedHandles: () => void;
 }
 
 /** The selection frame: thin top and bottom, wide sides inside the clip. The hit area is wider still. */
@@ -867,6 +873,8 @@ const SELECT_EDGE_Y = 'color-mix(in srgb, var(--tl-select) 70%, transparent)';
 /* Speed on: the same frame in the accent, its edges changing the speed instead of trimming */
 const SPEED_EDGE_X = 'var(--accent)';
 const SPEED_EDGE_Y = 'color-mix(in srgb, var(--accent) 70%, transparent)';
+/** A selection as the speed handles remember it: its clips in any order (the editor keeps them in the film's). */
+const selectionKey = (ids: readonly string[]): string => [...ids].sort().join('|');
 
 function SelectFrame({ width, speed = false }: { width: number; speed?: boolean }) {
   const side = Math.min(SELECT_X, Math.floor(width / 2));
@@ -3348,12 +3356,14 @@ export const Timeline = React.memo(function Timeline({
     if (e.button !== 0 || selectedRef.current.includes(block.id)) return;
     setSelected(withLinked([block.id], e.altKey));
   }, [setSelected, withLinked]);
-  /* ── speed: Speed in the clip's right-click menu turns the selected clips' edges into speed handles (lib/clip-speed),
-     until Esc, a click anywhere else, Speed again or another selection ── */
-  const selectedKey = selected.join('|');
+  /* ── speed: Speed in the clip's right-click menu (or its key, R) turns the selected clips' edges into speed handles
+     (lib/clip-speed), until Esc, a click anywhere else, Speed again or another selection ── */
+  const selectedKey = selectionKey(selected);
   /** The selection the speed handles are on. */
   const [speedFor, setSpeedFor] = React.useState<string | null>(null);
   const speedOn = speedFor != null && speedFor === selectedKey;
+  const speedOnRef = React.useRef(speedOn);
+  speedOnRef.current = speedOn;
   React.useEffect(() => { if (speedFor != null && speedFor !== selectedKey) setSpeedFor(null); }, [speedFor, selectedKey]);
   const cancelDrag = drag.cancel;
   React.useEffect(() => {
@@ -3973,9 +3983,12 @@ export const Timeline = React.memo(function Timeline({
             /* the volume line: on the clip under the pointer, including silence, with nothing else on its edges */
             const volumeLine = pointed && !floating && !speeding && mode === 'select' && !track.locked && width > 18
               && Boolean(onEditBlocks && block.loc) && hasVolume(block) && (!visual || bandAudio) && !keys?.length;
-            /* a clip with points: its line through them on the clip under the pointer (and while one of them is picked,
-               so ⌫ shows what it takes away); not drawn on the others, as its volume line is not */
-            const keyLine = Boolean(keys?.length) && (pointed || keyPicked != null) && !floating && width > 18 && (!visual || bandAudio);
+            /* a clip with points: its line through them always, quiet on the clips not under the pointer, so a point
+               is seen and aimed at before the pointer gets there (people, 2026-12-11: only seen while hovered, hard to
+               hit); it takes the hand on the clip under the pointer alone (keyLive) */
+            const keyLine = Boolean(keys?.length) && !floating && width > 18 && (!visual || bandAudio);
+            /* its points as the waveform takes them: drawn as loud as each moment plays */
+            const waveLevels = keyLine && keys ? { keys: clipKeys(keys, block), offsetMs: startMs - block.startMs, pxPerMs } : undefined;
             const keyLive = keyLine && pointed && !speeding && mode === 'select' && !track.locked && Boolean(onEditBlocks && block.loc);
             /* At silence/full scale the hit area must stay inside the clipped block, so the line can be grabbed. */
             const lineY = Math.max(soundTop + 4, Math.min(clipHeight - 4, soundTop + volumeLineY(volume, clipHeight - soundTop)));
@@ -4266,8 +4279,9 @@ export const Timeline = React.memo(function Timeline({
                         height={audioBandH - 2}
                         color="var(--tl-wave-band)"
                         clipColor="var(--tl-wave-clip)"
-                        /* as loud as it plays: the volume as written, or as the line in hand has it */
+                        /* as loud as it plays: the volume as written, or as the line in hand has it, and its points */
                         volume={volume}
+                        levels={waveLevels}
                         visiblePx={{ from: winFrom, to: winTo }}
                         /* the source span under this block: film length × the clip's speed */
                         inMs={waveInMs}
@@ -4301,6 +4315,7 @@ export const Timeline = React.memo(function Timeline({
                     color="var(--tl-wave)"
                     clipColor="var(--tl-wave-clip)"
                     volume={volume}
+                    levels={waveLevels}
                     visiblePx={{ from: winFrom, to: winTo }}
                     inMs={waveInMs}
                     durMs={waveDurMs}
@@ -4417,23 +4432,27 @@ export const Timeline = React.memo(function Timeline({
             clipElements.set(block.id, { pose, node });
             return overHeads ? floatOverHeads(node, left, laneIndex) : node;
           })}
-        {/* the transitions drawn on this row: a mark over each, picked by a click, resized by its edges */}
+        {/* the transitions drawn on this row: over the frames they blend (under the clip's name), a shade with the
+            transition's own shape (a dissolve's ramp, a dip's V, a crossfade's two curves), picked by a click, resized by
+            its edges, its name at a zoom it fits */}
         {near && (transitions ?? []).filter((tr) => track.blocks.some((b) => b.clipId === tr.on)).map((tr) => {
           const span = transitionDrag?.key === tr.key ? transitionSpan(tr, transitionDrag.durationMs) : tr;
           const x = Math.round(span.startMs * pxPerMs);
-          const w = Math.max(10, Math.round(span.endMs * pxPerMs) - x);
+          const w = Math.max(8, Math.round(span.endMs * pxPerMs) - x);
           const on = pickedTransition === tr.key;
           const len = ((span.endMs - span.startMs) / 1000).toFixed(2);
-          const top = Math.max(INFO_H + 1, Math.round(h / 2) - 8);
+          const name = tr.label ?? t(`plugin.cut.transitions.${tr.kind}`);
+          const top = CLIP_INSET_Y + INFO_H;
+          const height = Math.max(8, h - 2 * CLIP_INSET_Y - INFO_H);
           return (
             <div key={`tr:${tr.key}`} role="button" tabIndex={-1} data-transition={tr.kind} data-transition-picked={on ? '1' : '0'}
-              title={t('plugin.cut.transitions.mark').replace('{kind}', tr.label ?? t(`plugin.cut.transitions.${tr.kind}`)).replace('{s}', len)}
-              className="absolute z-[13] flex items-center justify-center overflow-hidden rounded-[4px] text-[10px] font-medium leading-none"
+              title={t('plugin.cut.transitions.mark').replace('{kind}', name).replace('{s}', len)}
+              className="group/tr absolute z-[13] flex items-center justify-center overflow-hidden rounded-b-[4px] text-[10px] font-medium leading-none"
               style={{
-                left: x, width: w, top, height: 16,
-                background: on ? 'var(--accent)' : 'rgba(255,255,255,0.88)',
-                color: on ? 'var(--on-accent)' : '#1b1e25',
-                boxShadow: on ? '0 0 0 1px rgba(255,255,255,.9), 0 1px 4px rgba(0,0,0,.35)' : '0 1px 3px rgba(0,0,0,.35)',
+                left: x, width: w, top, height,
+                background: on ? 'color-mix(in srgb, var(--accent) 30%, rgba(10,12,16,.45))' : 'rgba(10,12,16,.42)',
+                boxShadow: on ? 'inset 0 0 0 1.5px var(--accent)' : 'inset 0 0 0 1px rgba(255,255,255,.22)',
+                color: '#fff',
                 cursor: 'pointer',
               }}
               onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0 || track.locked) return; setSelected([]); onPickTransition?.(tr.key); }}
@@ -4445,17 +4464,35 @@ export const Timeline = React.memo(function Timeline({
                 setMenu({ x: e.clientX, y: e.clientY, blocks: [], lane: track.lane, atMs: tr.cutMs, transition: tr });
               }}
             >
-              {/* the two ramps crossing */}
-              <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 16" preserveAspectRatio="none">
-                <path d="M0 15 L100 1" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.2" vectorEffect="non-scaling-stroke" fill="none" />
-                <path d="M0 1 L100 15" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.2" vectorEffect="non-scaling-stroke" fill="none" />
+              {/* its shape: how the pictures (or sounds) go from one to the other over it */}
+              <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-80 transition-opacity group-hover/tr:opacity-100" viewBox="0 0 100 100" preserveAspectRatio="none">
+                {tr.kind === 'crossfade' ? (
+                  <>
+                    <path d="M0 96 C35 30 65 6 100 4" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" fill="none" />
+                    <path d="M0 4 C35 6 65 30 100 96" stroke="currentColor" strokeOpacity="0.6" strokeWidth="1.25" vectorEffect="non-scaling-stroke" fill="none" />
+                  </>
+                ) : tr.kind === 'dip-black' || tr.kind === 'dip-white' ? (
+                  <>
+                    <path d="M0 4 L50 96 L100 4 L100 100 L0 100 Z" fill={tr.kind === 'dip-white' ? '#fff' : '#000'} fillOpacity={tr.kind === 'dip-white' ? 0.3 : 0.45} />
+                    <path d="M0 4 L50 96 L100 4" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" fill="none" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M0 96 L100 4 L100 100 L0 100 Z" fill="currentColor" fillOpacity="0.14" />
+                    <path d="M0 96 L100 4" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" fill="none" />
+                  </>
+                )}
               </svg>
-              {w > 70 ? <span className="relative truncate px-1.5">{tr.label ?? t(`plugin.cut.transitions.${tr.kind}`)}</span> : null}
+              {w > 96 && height > 22 ? (
+                <span className="relative max-w-full truncate rounded-[3px] bg-[rgba(10,12,16,.72)] px-1.5 py-[3px]">{name} · {Number(len)}s</span>
+              ) : null}
               {!track.locked && onTransition ? (['start', 'end'] as const).map((side) => (
                 <span key={side} role="presentation" data-transition-edge={side}
-                  className="absolute inset-y-0 w-[6px] cursor-ew-resize"
+                  className="absolute inset-y-0 flex w-[6px] cursor-ew-resize justify-center"
                   style={side === 'start' ? { left: 0 } : { right: 0 }}
-                  onPointerDown={(e) => startTransitionResize(e, tr, side)} />
+                  onPointerDown={(e) => startTransitionResize(e, tr, side)}>
+                  <span aria-hidden className={`my-[3px] w-[2px] rounded-full bg-white transition-opacity ${on ? 'opacity-90' : 'opacity-0 group-hover/tr:opacity-70'}`} />
+                </span>
               )) : null}
             </div>
           );
@@ -4730,9 +4767,24 @@ export const Timeline = React.memo(function Timeline({
       zoom: (action) => { zoomKeyRef.current(action); },
       target: () => tracks.find((tr) => tr.lane === targetLaneRef.current)?.docIndex ?? null,
       rename: (blockId) => { if (onEditOps) setRenaming(blockId); },
+      speedHandles: () => {
+        if (!onEditOps) return;
+        if (speedOnRef.current) { setSpeedFor(null); return; }
+        if (selectedRef.current.length) {
+          /* as the menu's entry: on if any selected clip has a speed (the others keep trimming), else why not */
+          if (picked().some((b) => b.clipId && canChangeSpeed(b))) setSpeedFor(selectionKey(selectedRef.current));
+          else setNotice(t('plugin.cut.timeline.speedNone'));
+          return;
+        }
+        const lead = speedTarget(tracks, timeMsRef.current, targetLaneRef.current);
+        if (!lead) { setNotice(t('plugin.cut.timeline.speedPick')); return; }
+        const ids = withLinked([lead.id]);
+        setSelected(ids);
+        setSpeedFor(selectionKey(ids));
+      },
     };
     return () => { commandsRef.current = null; };
-  }, [commandsRef, tracks, rippleTrimToPlayhead, closeGap, linkBlocks, unlinkBlocks, togglePref, toggleSkimming, takeSkim, withLinked, runSplit, onCopy, magnetRemove, runPlan, zoomToStable, onEditOps, t]);
+  }, [commandsRef, tracks, rippleTrimToPlayhead, closeGap, linkBlocks, unlinkBlocks, togglePref, toggleSkimming, takeSkim, withLinked, setSelected, runSplit, onCopy, magnetRemove, runPlan, zoomToStable, onEditOps, t]);
 
   /** A fade's entry for a clip's edge: put there at its default length, in one step. */
   const transitionEntries = React.useCallback((cut: CutRef, kinds: readonly TransitionKind[]): ContextMenuEntry[] => kinds.map((kind) => ({
@@ -4899,11 +4951,12 @@ export const Timeline = React.memo(function Timeline({
         onSelect: () => { void runPlan(fill, 'plugin.cut.history.stepGapsFilled'); },
       });
     }
-    /* its speed by its edges (lib/clip-speed): on, the edge handles change the speed instead of trimming */
+    /* its speed by its edges (lib/clip-speed): on, the edge handles change the speed instead of trimming (R, as
+       TimelineCommands speedHandles) */
     if (onEditOps && picked.some((b) => b.clipId)) {
       const speedable = picked.some((b) => b.clipId && canChangeSpeed(b));
       out.push({
-        id: 'speed', label: t('plugin.cut.timeline.speed'), checked: speedOn,
+        id: 'speed', label: t('plugin.cut.timeline.speed'), icon: <Gauge size={14} />, shortcut: keyHint('speed-handles'), checked: speedOn,
         disabled: pickedLocked || !speedable, hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.speedNone'),
         onSelect: () => setSpeedFor(speedOn ? null : selectedKey),
       });
@@ -5450,7 +5503,7 @@ export const Timeline = React.memo(function Timeline({
             {cover && coverTrack && !coverTrack.folded ? (
               <div data-zoom-layer="cover" className="absolute left-0 z-10"
                 style={{ width: coverInset, top: trackSlotTop(tracks, coverLane, padTop), height: baseRowH(coverTrack) }}>
-                <CoverTile thumb={cover.thumb} size={COVER_TILE} leftGap={COVER_LEFT_GAP} onOpen={cover.open} menu={cover.menu} />
+                <CoverTile thumb={cover.thumb} size={COVER_TILE} leftGap={COVER_LEFT_GAP} onOpen={cover.open} onWarm={cover.warm} menu={cover.menu} />
               </div>
             ) : null}
             {!hasLanes && !landings.length ? (

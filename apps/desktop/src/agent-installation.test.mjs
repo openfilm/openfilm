@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, findExecutable, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
+import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, findExecutable, inDoubaoPackage, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
 
 test("an npm .cmd shim (Windows) runs its package's script: that is what gets started", () => {
   const npm = mkdtempSync(join(tmpdir(), 'of-npm-'));
@@ -539,6 +539,28 @@ test("the newer agents are found in their own installers' folders, off the PATH"
   }
 });
 
+test("Doubao: only ByteDance's Doubao CLI counts, as npm or pnpm installs it, not another tool called doubao", () => {
+  if (process.platform === 'win32') return;
+  const home = mkdtempSync(join(tmpdir(), 'of-doubao-'));
+  const bin = join(home, 'bin');
+  const opts = { home, env: { PATH: '' }, pathDirs: [bin], applicationDirs: [] };
+  /* another `doubao` (a client of Doubao's web page): not the agent */
+  const stray = put(join(bin, 'doubao'), '#!/usr/bin/env node\nrequire("./bb-browser")\n', 0o755);
+  assert.equal(detectAgentInstallation('doubao', opts).cli, null);
+  assert.equal(notTheAgent('doubao', stray), 'not-doubao-cli');
+  /* npm's link to the package's script (/opt/homebrew/bin/doubao → ../lib/node_modules/@bytedance/doubao-cli/scripts/run.cjs) */
+  const script = put(join(home, 'lib', 'node_modules', '@bytedance', 'doubao-cli', 'scripts', 'run.cjs'), '#!/usr/bin/env node\n', 0o755);
+  const npmBin = join(home, 'npm-bin');
+  mkdirSync(npmBin, { recursive: true });
+  symlinkSync(script, join(npmBin, 'doubao'));
+  assert.equal(detectAgentInstallation('doubao', { ...opts, pathDirs: [bin, npmBin] }).cli, join(npmBin, 'doubao'), 'the stray one does not hide it');
+  /* pnpm's shell script, and npm's doubao.cmd on Windows, name the package; the program the package installs counts too */
+  assert.equal(inDoubaoPackage(put(join(home, 'pnpm', 'doubao'), '#!/bin/sh\nexec node "$basedir/global/5/.pnpm/@bytedance+doubao-cli@2.40.2/node_modules/@bytedance/doubao-cli/scripts/run.cjs" "$@"\n', 0o755)), true);
+  assert.equal(inDoubaoPackage(put(join(home, 'npm', 'doubao.cmd'), npmShim('node_modules\\@bytedance\\doubao-cli\\scripts\\run.cjs'))), true);
+  assert.equal(inDoubaoPackage(put(join(home, 'Library', 'Application Support', 'doubao_cli', 'app', 'current', 'doubao'), '\0\0binary', 0o755)), true);
+  assert.equal(inDoubaoPackage(join(home, 'nothing-here')), false);
+});
+
 test("Qoder's China edition counts; the Qoder IDE's own `qoder` command does not", () => {
   if (process.platform === 'win32') return;
   const home = mkdtempSync(join(tmpdir(), 'of-qoder-'));
@@ -586,7 +608,11 @@ test("each official installer: the maker's command for this system, the others n
   assert.equal(installCommand('devin', { win: true }), 'irm https://static.devin.ai/cli/setup.ps1 | iex');
   for (const id of ['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.ok(AGENT_INSTALLERS[id], id);
   for (const id of ['codex', 'claude', 'opencode', 'byok']) assert.equal(installCommand(id, { win: false }), null, id);
+  /* Doubao CLI is an npm package alone: from npm's own registry, with npm.cmd where PowerShell may refuse npm's .ps1 */
+  assert.equal(installCommand('doubao', { win: false }), 'npm install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/');
+  assert.equal(installCommand('doubao', { win: true }), 'npm.cmd install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/');
   for (const [id, { sh, ps }] of Object.entries(AGENT_INSTALLERS)) {
+    if (id === 'doubao') continue;
     assert.match(sh, /^curl .*https:\/\/\S+.*\| bash$/, id);
     assert.match(ps, /^(?:irm '?https:\/\/\S+'? \| iex|winget install \S+)$/, id);
   }

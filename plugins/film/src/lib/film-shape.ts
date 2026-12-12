@@ -15,6 +15,12 @@ export type ClipSpan = {
   id: string; src: string; at: number; end: number; native: number | null; w?: number; h?: number;
   /** a page that sets no size of its own: laid out at its clip's `size`, else the stage's */
   reflows?: true;
+  /** A local script the page could not load. The preview keeps the clip's declared time. */
+  missingScript?: string;
+  /** The preview can only play the part of this trim still present in the file. */
+  trimOutside?: true;
+  /** No out point and no readable duration. Only the editor uses a placeholder. */
+  durationUnknown?: true;
   /** The source film has audible clips of its own. */
   nestedAudio?: true;
   /** a picture's look, as the film's CSS makes it (see clip-look) */

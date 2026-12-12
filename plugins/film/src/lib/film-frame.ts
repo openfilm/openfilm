@@ -127,6 +127,22 @@ export function filmFrameOf(stage: { w: number; h: number }): FilmFrameId {
   return FILM_FRAME_IDS.find((id) => id !== 'native' && filmFrameIsNative(stage, id)) ?? 'native';
 }
 
+/**
+ * A stage's shape as its ratio is said: the frame it is (1440 × 1080 is 4:3), else its own width and height made
+ * small (1280 × 1024, 5:4), else to two places (2.17:1). Not the nearest cover shape: a 4:3 film's export said 16:9
+ * (River, 2026-12-09: "my film says 4:3, so why does the export start at 16:9?").
+ */
+export function stageRatioName(stage: { w: number; h: number }): string {
+  const own = filmFrameOf(stage);
+  if (own !== 'native') return own;
+  const w = Math.round(stage.w), h = Math.round(stage.h);
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = gcd(w, h) || 1;
+  if (w > 0 && h > 0 && w / g <= 32 && h / g <= 32) return `${w / g}:${h / g}`;
+  const r = w / Math.max(1, h);
+  return r >= 1 ? `${r.toFixed(2)}:1` : `1:${(1 / Math.max(r, 1e-3)).toFixed(2)}`;
+}
+
 export function parseFilmFrame(raw: unknown): FilmFrameId {
   return typeof raw === 'string' && (raw === 'native' || frameRatioOf(raw) != null)
     ? raw as FilmFrameId

@@ -1,4 +1,4 @@
-/* A post as it is read (library/ArticlePage), in one of two forms, both as X shows them: one column 600 wide with a
+/* A post as it is read (library/ArticlePage), in one of two forms, both as X shows them: one column 680 wide with a
    line each side under a top bar held over it, and beside it, held in view as it is read and never taller than the
    page (--page-h), who wrote it, then an article's sections or their other posts. A long one is X's article (who, its
    cover, its title, its bar, its words, when, the bar again, what people said), and can be read alone, wider (its top
@@ -7,7 +7,7 @@
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
 /* the Posts page's frame (ArticlesPage.module.css .frame), so the side column stays where it was between the list and a post */
-.frame { display: grid; justify-content: center; width: 100%; margin: 0 auto; padding: 0 32px; }
+.frame { display: grid; justify-content: center; width: 100%; margin: 0 auto; padding: 0 24px; }
 
 .back { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); transition: background .12s ease; }
 .back:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
@@ -85,9 +85,9 @@ button.translate:hover { background: color-mix(in srgb, var(--text) 11%, transpa
 .rail > .contents { flex: 0 1 auto; min-height: 0; }
 
 /* ---- one column with a line each side, its top bar held over it */
-.xFrame { grid-template-columns: minmax(0, 600px) 320px; grid-template-areas: 'main side'; gap: 0 32px; min-height: 100%; }
+.xFrame { grid-template-columns: minmax(0, 680px) 320px; grid-template-areas: 'main side'; gap: 0 32px; min-height: 100%; }
 /* an article read alone: wider, nothing beside it */
-.xFrame[data-focus] { grid-template-columns: minmax(0, 720px); grid-template-areas: 'main'; }
+.xFrame[data-focus] { grid-template-columns: minmax(0, 760px); grid-template-areas: 'main'; }
 .xFrame[data-focus] .rail { display: none; }
 .xColumn { grid-area: main; min-width: 0; padding-bottom: 104px; box-shadow: 1px 0 0 var(--border), -1px 0 0 var(--border); }
 .xTop { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 16px; height: 52px; padding: 0 12px; background: color-mix(in srgb, var(--bg-panel) 88%, transparent); backdrop-filter: blur(12px); }
@@ -158,9 +158,9 @@ button.translate:hover { background: color-mix(in srgb, var(--text) 11%, transpa
 .contents li[data-on] i { color: var(--accent); }
 
 /* narrow: either column alone, who wrote it in its head */
-@container (max-width: 980px) {
-  .xFrame { grid-template-columns: minmax(0, 600px); grid-template-areas: 'main'; }
-  .xFrame[data-focus] { grid-template-columns: minmax(0, 720px); }
+@container (max-width: 1080px) {
+  .xFrame { grid-template-columns: minmax(0, 680px); grid-template-areas: 'main'; }
+  .xFrame[data-focus] { grid-template-columns: minmax(0, 760px); }
   .rail, .side { display: none; }
 }
 
@@ -207,7 +207,9 @@ button.translate:hover { background: color-mix(in srgb, var(--text) 11%, transpa
 .missing { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 120px 24px; color: var(--text-muted); font-size: 14px; }
 .missing button { color: var(--accent); }
 
-@container (max-width: 620px) {
+@container (max-width: 560px) {
   .frame { padding-inline: 0; }
+}
+@container (max-width: 620px) {
   .title { font-size: 28px; }
 }

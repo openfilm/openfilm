@@ -24,6 +24,7 @@ import { recycleRefusalOf, recycleRefusalWords, type RecycleRefusal } from '@/li
 import { useT } from '@/i18n';
 import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder } from '@/lib/project-folders';
 import { stillThere } from '@/lib/project-delete';
+import { takeOffList } from '@/lib/project-listing';
 import { renameProjectError } from '@/lib/rename-error';
 import { studioHost } from '@/lib/host';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
@@ -136,8 +137,9 @@ function useProjectLibrary(open: boolean) {
     }, () => {});
   }, []);
 
-  /* projects deleted, in this page or another (main.mjs closeGoneTabs): left out at once, so the home shown in place of
-     the project deleted never shows it again for a moment; then read afresh (a folder deleted with them goes too) */
+  /* projects deleted or taken off the list, in this page or another (main.mjs closeGoneTabs): left out at once, so the
+     home shown in place of the project deleted never shows it again for a moment; then read afresh (a folder deleted
+     with them goes too) */
   React.useEffect(() => studioHost?.tabs?.onGone?.((ids) => {
     const gone = new Set(ids);
     listRevision.current++;
@@ -170,14 +172,17 @@ function useProjectLibrary(open: boolean) {
   /** What to say when an agent is working in `n` of the projects asked to be deleted (`of` of them). */
   const agentRunning = (n: number, of: number) => (n === 1 && of === 1 ? t('projects.agentRunningDelete') : t('projects.agentRunningDeleteMany').replace('{n}', String(n)));
 
+  /* off the list, this page's and the sidebar's, in every page at once, their tabs closed (lib/project-listing); one an
+     agent is at work in stays */
   async function removeFromList(ids: string[]) {
-    const results = await Promise.allSettled(ids.map((id) => api.unlistProject(id)));
-    const removed = new Set(ids.filter((_, index) => results[index]?.status === 'fulfilled'));
-    if (removed.size) {
+    const { removed, working, failed } = await takeOffList(ids);
+    if (removed.length) {
+      const off = new Set(removed);
       listRevision.current++;
-      setProjects((list) => list.filter((p) => !removed.has(p.id)));
+      setProjects((list) => list.filter((p) => !off.has(p.id)));
     }
-    if (removed.size < ids.length) flash(t('projects.removeFromListFailed'));
+    if (working.length) flash(t('projects.agentRunningRemove'));
+    else if (failed.length) flash(t('projects.removeFromListFailed'));
   }
 
   /** Delete projects (their folders go to the Trash), optimistically; the ones that fail come back. Returns the ids deleted. */
@@ -356,10 +361,12 @@ export function ProjectsPopover({
 
   const go = (projectId: string, kind: 'creating' | 'opening') => {
     /* the project already open: nowhere to go, and an "Opening" that would never end */
-    if (embedded) { setBusy(null); onOpen(projectId); return; }
     if (projectId === currentProjectId) { close(); return; }
     /* with tabs it opens in its own tab, not this page: this window stays until that tab covers it (closed first, the
-       page behind would show for a moment), then it is done here; a few seconds at most */
+       page behind would show for a moment), then it is done here; a few seconds at most. The app's Projects page
+       (`embedded`: the home's, or one beside a project's sidebar) says it is opening it until then too: it went on
+       showing the projects as they were while the project's page was made ready behind it (River, 2026-12-12: "why
+       does opening a project take so long with nothing happening, shouldn't a double click open it at once") */
     const tabs = studioHost?.tabs;
     if (tabs) {
       setBusy(kind);
@@ -370,6 +377,8 @@ export function ProjectsPopover({
       onOpen(projectId);
       return;
     }
+    /* a Studio without tabs: it goes to the project in this page */
+    if (embedded) { setBusy(null); onOpen(projectId); return; }
     setBusy(kind);
     onOpen(projectId);
   };

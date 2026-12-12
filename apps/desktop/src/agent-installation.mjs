@@ -65,6 +65,9 @@ export const AGENT_PROGRAMS = Object.freeze({
   muse: { names: ['muse'], dirs: (home, win) => (win ? [join(localAppData(home), 'Programs', 'muse')] : []) },
   /* Hermes Agent's installer: ~/.local/bin, %LOCALAPPDATA%\hermes\bin */
   hermes: { names: ['hermes'], dirs: (home, win) => (win ? [join(localAppData(home), 'hermes', 'bin')] : []) },
+  /* Doubao CLI is an npm package (@bytedance/doubao-cli): npm's own folders for programs, which the PATH has, and
+     on Windows %APPDATA%\npm (windowsBinDirs). Only ByteDance's counts (notTheAgent): other tools are called `doubao` */
+  doubao: { names: ['doubao'] },
 });
 
 /* where the Devin CLI is inside Devin.app, Devin Desktop (macOS) */
@@ -108,11 +111,35 @@ const LAUNCHERS = [
 const STORE_PACKAGE = /[\\/]WindowsApps[\\/][^\\/]+_[^\\/]*__[0-9a-z]+[\\/]/i;
 
 /**
+ * Whether a program is ByteDance's Doubao CLI: in its npm package (`@bytedance/doubao-cli`, or pnpm's
+ * `@bytedance+doubao-cli`) or the program that package installs (…/doubao_cli/app/…), followed through its link, or a
+ * shim naming that package (npm's `doubao.cmd` on Windows, pnpm's script). Other tools are called `doubao` too (a
+ * client of Doubao's web page by browser automation, say).
+ */
+export function inDoubaoPackage(file) {
+  const ours = /@bytedance[\\/+]doubao-cli(?:@|[\\/]|$)|[\\/]doubao_cli[\\/]app[\\/]/i;
+  let real = file;
+  try { real = realpathSync(file); } catch { /* as it is */ }
+  if (ours.test(real)) return true;
+  let fd;
+  try {
+    fd = openSync(real, 'r');
+    const head = Buffer.alloc(8192);
+    const text = head.toString('utf8', 0, readSync(fd, head, 0, head.length, 0));
+    return !text.includes('\0') && ours.test(text);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
  * Why a program found or chosen for an agent is not the agent, or null: `app`, an editor's or a desktop app's own
  * launcher (on Windows, a window program too, and anything inside a Store app's own folder); `not-cursor-agent`, one
- * for Cursor outside Cursor's own folder.
+ * for Cursor outside Cursor's own folder; `not-doubao-cli`, a `doubao` that is not ByteDance's (inDoubaoPackage).
  * `chosen`: what the person chose, when `file` is what it runs.
- * @returns {'app' | 'not-cursor-agent' | null}
+ * @returns {'app' | 'not-cursor-agent' | 'not-doubao-cli' | null}
  */
 export function notTheAgent(id, file, { chosen = null, win = windows } = {}) {
   const real = (p) => { try { return realpathSync(p); } catch { return p; } };
@@ -121,6 +148,7 @@ export function notTheAgent(id, file, { chosen = null, win = windows } = {}) {
   if ([file, chosen].some((p) => p && STORE_PACKAGE.test(p))) return 'app';
   if (win && /\.exe$/i.test(file) && exeSubsystem(real(file)) === WINDOW_SUBSYSTEM) return 'app';
   if (id === 'cursor' && !inCursorFolder(file)) return 'not-cursor-agent';
+  if (id === 'doubao' && !inDoubaoPackage(file)) return 'not-doubao-cli';
   return null;
 }
 
@@ -727,6 +755,13 @@ export const AGENT_INSTALLERS = Object.freeze({
   muse: { sh: 'curl -fsSL https://dev.meta.ai/install.sh | bash', ps: 'irm https://dev.meta.ai/install.ps1 | iex' },
   /* hermes-agent.nousresearch.com/docs/getting-started/installation */
   hermes: { sh: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash', ps: 'irm https://hermes-agent.nousresearch.com/install.ps1 | iex' },
+  /* www.doubao.com/work/docs/zh-cn/articles/247733152152-install-cli-agent: npm only (Node.js 18 or later), from
+     npm's own registry whatever mirror npm is set to; its install script fetches the program and checks it. On
+     Windows `npm.cmd`, as PowerShell may refuse npm's .ps1 */
+  doubao: {
+    sh: 'npm install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/',
+    ps: 'npm.cmd install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/',
+  },
 });
 
 /** The command that installs an agent on this system (AGENT_INSTALLERS), or null when it has none. */

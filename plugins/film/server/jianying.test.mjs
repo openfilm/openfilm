@@ -173,8 +173,10 @@ test('a linked sound on a different source remains audible on its own track', ()
 
 test('subtitles: the app\'s own subtitle track over all, one subtitle a cue, white with a dark edge, low in the picture', () => {
   const { info } = jianyingDraft(plan(), { name: 'Film', folder: '/d/Film', root: '/d', now: 1, cues: [{ text: '你好 world', startMs: 500, durMs: 1500 }, { text: ' ', startMs: 2000, durMs: 500 }] });
-  const text = info.tracks.at(-1);
-  assert.equal(text.type, 'text');
+  const text = info.tracks.find((t) => t.type === 'text' && t.flag === 1);
+  assert.equal(text.attribute, 0);
+  assert.ok(info.tracks.filter((t) => t.type === 'video').every((t) =>
+    t.segments.every((s) => s.render_index < text.segments[0].render_index)));
   /* as the app keeps the subtitles it recognizes: a subtitle track, its lines of one subtitle task, in their language */
   assert.equal(text.flag, 1);
   const [line] = info.materials.texts;
@@ -426,5 +428,34 @@ test('剪映 reads a clip\'s keyframes on its file\'s clock: from the file\'s fi
     [1_000_000, [1_000_000, 1_500_000, 2_000_000]],
     [1_000_000, [1_000_000, 2_000_000, 3_000_000]],
     [1_000_000, [1_000_000, 1_250_000, 1_500_000]],
+  ]);
+});
+
+test('the sound as clips or as stems: each sound where it is, the footage\'s in its video; or one mixed file of each kind from start to end, the videos silent', () => {
+  const vo = { duration: 2, hasVideo: false, hasAudio: true, channels: 1, sampleRate: 48000 };
+  const film = { stage: { w: 1920, h: 1080 }, duration: 6,
+    pictures: [{ id: 'shot', kind: 'video', src: 'a.mp4', path: '/p/a.mp4', at: 0, end: 4, from: 2, speed: 1, track: 0, hidden: false, facts }],
+    sounds: [
+      { id: 'shot', src: 'a.mp4', path: '/p/a.mp4', at: 0, from: 2, to: 6, speed: 1, volume: 0.5, enabled: true, role: 'footage', picture: 'shot', track: 0, facts },
+      { id: 'vo', src: 'vo.wav', path: '/p/vo.wav', at: 1, from: 0, to: 2, speed: 1, volume: 1, enabled: true, role: 'voice', track: 1, facts: vo },
+      { id: 'bed', src: 'assets/audio/music/bed.wav', path: '/p/bed.wav', at: 0, from: 0, to: 6, speed: 1, volume: 0.8, enabled: true, role: 'music', track: 2, facts: sound },
+    ] };
+  /* as exports.mjs plans a draft's timeline */
+  const draft = (/** @type {'clips' | 'stems'} */ audio) => {
+    const { info } = jianyingDraft(planNleTimeline(film, { title: 'Film', fps: 30, audio, media: 'copy', mediaDir: '/drafts/Film/media',
+      stems: ['voice', 'music', 'footage'], audioTracks: 'source', editable: true, embeddedAudio: true, footage: 'auto' }), { name: 'Film', folder: '/drafts/Film', root: '/drafts' });
+    const file = new Map([...info.materials.videos, ...info.materials.audios].map((m) => [m.id, m.path.split('/').pop()]));
+    return info.tracks.map((t) => [t.type, t.name, t.segments.map((s) => [file.get(s.material_id), s.volume, s.target_timerange.start / 1e6, s.target_timerange.duration / 1e6])]);
+  };
+  assert.deepEqual(draft('clips'), [
+    ['video', 'Track 1', [['a.mp4', 0.5, 0, 4]]],
+    ['audio', 'A2', [['vo.wav', 1, 1, 2]]],
+    ['audio', 'A3', [['bed.wav', 0.8, 0, 6]]],
+  ]);
+  assert.deepEqual(draft('stems'), [
+    ['video', 'Track 1', [['a.mp4', 0, 0, 4]]],
+    ['audio', 'Footage', [['Film - footage.wav', 1, 0, 6]]],
+    ['audio', 'Voice', [['Film - voice.wav', 1, 0, 6]]],
+    ['audio', 'Music', [['Film - music.wav', 1, 0, 6]]],
   ]);
 });

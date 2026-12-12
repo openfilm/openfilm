@@ -25,15 +25,17 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, listExports, rangeMarks, shapeOf, sizeTargetBitrate, snapToFrame, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
+import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
+import { CoverLarge } from '../cover/CoverLarge';
 import { CustomFrame } from '../FramePicker';
+import { Segmented } from '../Segmented';
 import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../../lib/font-menu';
 import { familyRenders } from '../../lib/use-fonts';
-import { applyRangeDelivery, missingPicturesInRanges, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
-import { NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
+import { applyRangeDelivery, missingExportMedia, type MissingMediaClip, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
+import { DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
@@ -46,6 +48,8 @@ import premiereIcon from '../../assets/editors/premiere.png';
 import resolveIcon from '../../assets/editors/resolve.png';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill, type StripPart } from './FilmStrip';
 import { MomentPicker } from './MomentPicker';
+import { exportSnapshotAt, type ExportSnapshot } from '../../lib/export-snapshot';
+import type { StripPreview } from '../../lib/export-strip-preview';
 import { ExportSelectionPreview } from './ExportSelectionPreview';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
@@ -112,7 +116,7 @@ interface Settings {
   workers: number | 'auto';
   softwareEncoding: boolean;
   video: VideoExportSettings;
-  gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill; burn: boolean };
+  gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill };
   /** `source`: a block's clip id, or the whole film. */
   alpha: { codec: ExportVideoCodec; source: string; shortEdge: number; scale: number; fps: number; audio: boolean };
   /** `loudness`: the mix's, as a video's (lib/delivery-loudness); the stems stay as they are */
@@ -121,12 +125,12 @@ interface Settings {
   /** the app it is for: `draft` 剪映 (in Chinese) or CapCut (elsewhere), the same draft; `auto`: the draft when that app
       is on this computer, else Premiere Pro */
   nle: { app: 'auto' | 'draft' | keyof typeof NLE_APPS; fps: number | 'source'; audio: 'clips' | 'stems';
-    media: 'link' | 'copy';
+    media: 'link' | 'copy'; mediaChosen: boolean;
     draftCaptions?: 'native' | 'srt';
     /** How the pages are written: for a draft, and for Premiere Pro or DaVinci Resolve (Final Cut Pro takes ProRes). */
     alphaDraft: NleAlpha; alphaXml: NleAlpha };
   subtitles: { format: 'srt' | 'vtt' | 'txt' };
-  images: { as: ImageOutput; format: 'png' | 'jpg'; shortEdge: number; frame: FrameChoice; fill: FilmFrameFill; burn: boolean };
+  images: { as: ImageOutput; format: 'png' | 'jpg'; shortEdge: number; frame: FrameChoice; fill: FilmFrameFill };
   /** The project itself: a zip or a folder, and which parts besides its work (conversations and logs are private). */
   project: { as: 'zip' | 'folder' } & Record<ProjectPart, boolean>;
   /** Where exports are written. Empty = the default folder. */
@@ -140,12 +144,12 @@ const DEFAULTS: Settings = {
   workers: 'auto',
   softwareEncoding: false,
   video: { ...DEFAULT_VIDEO_EXPORT },
-  gif: { width: 640, fps: 15, frame: 'current', fill: 'contain', burn: true },
+  gif: { width: 640, fps: 15, frame: 'current', fill: 'contain' },
   alpha: { codec: 'prores4444', source: WHOLE_FILM, shortEdge: 1080, scale: 1, fps: 30, audio: true },
   audio: { format: 'wav', mix: true, stems: false, loudness: DELIVERY_LOUDNESS },
-  nle: { app: 'auto', fps: 'source', audio: 'clips', media: 'copy', alphaDraft: 'auto', alphaXml: 'prores4444' },
+  nle: { app: 'auto', fps: 'source', audio: 'clips', media: DEFAULT_NLE_MEDIA, mediaChosen: false, alphaDraft: 'auto', alphaXml: 'prores4444' },
   subtitles: { format: 'srt' },
-  images: { as: 'files', format: 'png', shortEdge: 1080, frame: 'current', fill: 'contain', burn: false },
+  images: { as: 'files', format: 'png', shortEdge: 1080, frame: 'current', fill: 'contain' },
   project: { as: 'zip', history: false, chat: false, logs: false },
   folder: '',
   advanced: false,
@@ -244,6 +248,8 @@ function codecAvailable(codec: ExportVideoCodec, can: ExportCapabilities | null)
 
 export interface ExportCenterProps {
   open: boolean;
+  stripPreview?: StripPreview;
+  snapshot?: ExportSnapshot | null;
   onClose: () => void;
   projectId: string;
   /** Save pending edits before choosing the displayed revision to export. */
@@ -283,13 +289,15 @@ export interface ExportCenterProps {
   timelineRange?: FilmRange | null;
   /** The exports were queued (the tray shows them). */
   onQueued?: (jobs: ExportJob[]) => void;
-  /** The film's covers (lib/covers): shown with a video, the ticked ones exported as pictures beside it; `edit` opens the cover studio. */
-  covers?: { projectId: string; list: readonly CoverInfo[]; main: string | null; edit: () => void } | null;
+  /**
+   * The film's covers (lib/covers): shown with a video, the ticked ones exported as pictures beside it. Looked at large
+   * and ticked here, never edited: the export is not where a cover is made (River, 2026-12-09: "covers aren't the export's
+   * business, no editing: only look at it and choose whether to save the cover").
+   */
+  covers?: { projectId: string; list: readonly CoverInfo[]; main: string | null } | null;
   /** The project's frame rate (`.openfilm/settings.json`, else its footage's): a video's rate unless another is picked. */
   projectFps?: number;
-  /** Media files the film uses that are gone: an export that draws or plays the film stops at them, so it is held back. */
-  missingFiles?: readonly string[];
-  missingPictureClips?: readonly { src: string; startMs: number; endMs: number }[];
+  missingMediaClips?: readonly MissingMediaClip[];
   /**
    * The project's timelines, in the tabs' order, while there are two or more: which of them to export, the one shown
    * (`projectId`) ticked to begin with, each a file named for it (River, 2026-12-04: what is exported is the one in
@@ -344,12 +352,19 @@ export function ExportCenter(props: ExportCenterProps) {
   /* the film's cover as the video's first frame (platforms that take the first frame show it) */
   const [coverFirst, setCoverFirst] = React.useState(false);
   const coversTicked = coverPick ?? (props.covers?.main ? [props.covers.main] : []);
+  /* the cover looked at large (its folder) */
+  const [coverPeek, setCoverPeek] = React.useState<string | null>(null);
+  React.useEffect(() => { if (!open) setCoverPeek(null); }, [open]);
+  const tickCover = (folder: string, on: boolean) =>
+    setCoverPick([...coversTicked.filter((f) => f !== folder), ...(on ? [folder] : [])]);
   const [result, setResult] = React.useState<{ ok: boolean; text: string } | null>(null);
   const [defaultFolder, setDefaultFolder] = React.useState<string>('');
   /** How many subtitle cues the film has (null until the server says). */
   const [captionCount, setCaptionCount] = React.useState<number | null>(null);
+  /** The revision of the film its frames and captions are read of: the one saved once what was edited last is written
+   *  (null until then). Read before, a caption track hidden a moment ago was still in them. */
+  const [filmRev, setFilmRev] = React.useState<string | null>(null);
   /** Whether they are the film's caption tracks: part of its picture, in every export unless the track is hidden. */
-  const [captionTracks, setCaptionTracks] = React.useState(false);
   /* Opt in for this export only. Other films can have different languages and tracks. */
   const [mergeSidecar, setMergeSidecar] = React.useState(false);
   const [mergeSubtitles, setMergeSubtitles] = React.useState(false);
@@ -405,7 +420,7 @@ export function ExportCenter(props: ExportCenterProps) {
   }, [open]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) { setHydrated(false); return; }
     const loaded = loadSettings(language, props.projectFps ?? 30);
     const loadedAlphaClip = props.mgBlocks?.some((b) => b.clipId === loaded.alpha.source) ?? false;
     setS(props.focusClipId
@@ -424,7 +439,7 @@ export function ExportCenter(props: ExportCenterProps) {
     setActivePart(0);
     setRangeDelivery('separate');
     setCaptionCount(null);
-    setCaptionTracks(false);
+    setFilmRev(null);
     setMergeSidecar(false);
     setMergeSubtitles(false);
     setProjectSizes(null);
@@ -436,10 +451,15 @@ export function ExportCenter(props: ExportCenterProps) {
       setDraftApps(r.drafts);
       setDefaultFolder(r.folder);
     }).catch(() => {});
-    void exportCaptions(props.projectId, life.signal).then((r) => {
-      if (life.signal.aborted) return;
-      setCaptionCount(r.subtitles);
-      setCaptionTracks(r.captionTracks);
+    /* the film as saved once the last edit is written (a track hidden just before Export pressed), then what is read
+       of it: its frames, how many captions it shows; a revision not known, one of this visit's own */
+    void Promise.resolve(props.savedRevision?.()).catch(() => undefined).then((rev) => {
+      if (life.signal.aborted) return undefined;
+      setFilmRev(rev ?? `open-${Date.now()}`);
+      return exportCaptions(props.projectId, life.signal).then((r) => {
+        if (life.signal.aborted) return;
+        setCaptionCount(r.subtitles);
+      });
     }).catch(() => {});
     return () => life.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -466,7 +486,6 @@ export function ExportCenter(props: ExportCenterProps) {
   const knownSilent = film != null && soundKinds.size === 0 && !film.unprobed;
 
   const blocks = React.useMemo(() => props.mgBlocks ?? [], [props.mgBlocks]);
-  const captions = captionCount ?? 0;
 
   /* the first footage clip's rate, for the editor's "source" choice */
   const footageSrc = React.useMemo(
@@ -565,7 +584,7 @@ export function ExportCenter(props: ExportCenterProps) {
     return [...list].sort((a, b) => off(a) - off(b))[0]!.folder;
   }, [props.covers, s.video.frame, props.stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const firstCoverInfo = props.covers?.list.find((c) => c.folder === firstCover);
-  const firstCoverRatio = firstCoverInfo ? shapeOf(firstCoverInfo.stage).ratio : '';
+  const firstCoverRatio = firstCoverInfo ? stageRatioName(firstCoverInfo.stage) : '';
   /* a delivery's bitrate or size, for the codecs held to one on the processor (HEVC's needs libx265) */
   const targetable = TARGET_CODECS.includes(videoCodec) && (videoCodec !== 'hevc' || !can || can.hevcBitrate !== false);
   const videoTarget = targetable ? s.video.target : null;
@@ -600,19 +619,21 @@ export function ExportCenter(props: ExportCenterProps) {
 
   /* ── the exports this screen asks for ── */
   const baseRequests = React.useMemo((): ExportRequest[] => {
-    /* subtitles drawn into the picture: only a film that has some */
-    const burn = (on: boolean) => (on && !captionTracks ? { burnSubtitles: true } : {});
+    /* the tracks as they are, in a video, a GIF and pictures alike: their picture, caption tracks in it, and no
+       subtitles of the voices' transcripts burned in over it (River, 2026-12-09: "导出轨道画面就够了") */
     switch (dest) {
       case 'video': {
         const v = s.video;
+        /* and their sound (a muted track's left out, as the render leaves it), never left out here (River,
+           2026-12-09: "a video exports as the person set it up, not the export's business") */
         return [{
           ...(canPickEncoder && s.softwareEncoding ? { hardware: false } : {}),
           kind: 'video', codec: videoCodec, frame: resolveFrame(v.frame), fill: v.fill, shortEdge: v.shortEdge, fps: videoFps,
           ...(videoTarget === 'bitrate' ? { bitrate: Math.round(v.targetMbps * 1e6) } : videoTarget === 'size' ? {} : { quality: v.quality }),
-          audio: v.audio, label: selectedVideoPreset?.name ?? codecName(videoCodec), ...burn(v.burn),
+          audio: true, label: selectedVideoPreset?.name ?? codecName(videoCodec),
           ...(selectedVideoPreset ? { preset: selectedVideoPreset.name } : {}),
           ...sidecar.request,
-          ...(v.audio && v.loudness != null && videoCodec !== 'png' ? { loudness: v.loudness } : {}),
+          ...(v.loudness != null && videoCodec !== 'png' ? { loudness: v.loudness } : {}),
           ...(scope !== 'timeline' && coverFirst && firstCover && (videoCodec === 'h264' || videoCodec === 'hevc') ? { cover: firstCover } : {}),
         }];
       }
@@ -623,7 +644,7 @@ export function ExportCenter(props: ExportCenterProps) {
           : [{ kind: 'video', codec: alphaCodec, frame: 'native', shortEdge: a.shortEdge, fps: a.fps, quality: 'high', audio: a.audio, label: codecName(alphaCodec) }];
       }
       case 'gif':
-        return [{ kind: 'gif', frame: resolveFrame(s.gif.frame), fill: s.gif.fill, width: s.gif.width, fps: s.gif.fps, label: 'GIF', ...burn(s.gif.burn) }];
+        return [{ kind: 'gif', frame: resolveFrame(s.gif.frame), fill: s.gif.fill, width: s.gif.width, fps: s.gif.fps, label: 'GIF' }];
       case 'audio': {
         const stems = s.audio.stems;
         const mixed = stems ? s.audio.mix : true;
@@ -641,7 +662,7 @@ export function ExportCenter(props: ExportCenterProps) {
       case 'images': {
         const at = momentSeconds(moments);
         if (!at.length) return [];
-        const framing = { shortEdge: s.images.shortEdge, frame: resolveFrame(s.images.frame), fill: s.images.fill, at, ...burn(s.images.burn) };
+        const framing = { shortEdge: s.images.shortEdge, frame: resolveFrame(s.images.frame), fill: s.images.fill, at };
         return s.images.as === 'pdf' || s.images.as === 'pptx'
           ? [{ kind: 'slides', format: s.images.as, ...framing, label: s.images.as.toUpperCase() }]
           : [{ kind: 'stills', as: s.images.as, format: s.images.format, ...framing, label: t('plugin.cut.exportCenter.summaryImages').replace('{n}', String(at.length)) }];
@@ -653,7 +674,7 @@ export function ExportCenter(props: ExportCenterProps) {
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, nleSourceFps, sidecar, subtitles, captionTracks, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, nleSourceFps, sidecar, subtitles, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
@@ -769,11 +790,10 @@ export function ExportCenter(props: ExportCenterProps) {
     ? missingExportFaces(props.textFaces ?? [], projectFaces, range ? parsedRanges : null).filter(name => !familyRenders(name))
     : [], [thisTimeline, inspectTextFaces, rangeInvalid, props.textFaces, projectFaces, range, parsedRanges]);
   /* The preview's missing-file report is advisory. A selection may render without those sources. */
-  const missing = canRange && range
-    ? dest === 'video' && parsedRanges ? missingPicturesInRanges(props.missingPictureClips ?? [], parsedRanges) : []
-    : props.missingFiles ?? [];
+  const { files: missing, audioOnly } = missingExportMedia(props.missingMediaClips ?? [],
+    canRange && range ? (dest === 'video' && parsedRanges ? parsedRanges : []) : null);
   const missingReason = thisTimeline && missing.length && PICTURE_EXPORTS.has(dest)
-    ? t('plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
+    ? t(dest === 'video' && audioOnly ? 'plugin.cut.exportCenter.missingAudioSkipped' : 'plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
       .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : ''))
     : null;
   const emptyReason = ((): string | null => {
@@ -875,15 +895,17 @@ export function ExportCenter(props: ExportCenterProps) {
   const [playingSelection, playSelection] = React.useState<string | null>(null);
   React.useEffect(() => { if (!open) playSelection(null); }, [open]);
   const [peekMs, setPeekMs] = React.useState<number | null>(null);
-  React.useEffect(() => { if (open) setPeekMs(null); }, [open]);
   /** the moments the strip's frames show (it says, as its width changes) */
   const [stripCells, setStripCells] = React.useState<readonly number[]>([]);
+  React.useEffect(() => {
+    if (!open) { setPeekMs(null); setStripCells([]); }
+  }, [open]);
   const restMs = scope === 'timeline' && timelineRange
     ? (timelineRange.startMs + timelineRange.endMs) / 2
     : props.playheadMs != null && props.playheadMs >= 0 && props.playheadMs < totalMs ? props.playheadMs : totalMs / 2;
   const stillMs = totalMs > 0 ? momentAt(peekMs ?? restMs, totalMs, projectFps) : 0;
-  const stillUrl = filmFrameUrl(props.projectId, stillMs, STILL_W, dest === 'video');
-  const thumbUrl = (ms: number) => filmFrameUrl(props.projectId, ms, THUMB_W, dest === 'video');
+  const stillUrl = filmFrameUrl(props.projectId, stillMs, STILL_W, filmRev ?? undefined, dest === 'video');
+  const thumbUrl = (ms: number) => filmFrameUrl(props.projectId, ms, THUMB_W, filmRev ?? undefined, dest === 'video');
   const stripShown = canRange;
   const alphaCards = React.useMemo(
     () => [{ clipId: WHOLE_FILM, label: t('plugin.cut.exportCenter.alphaWhole'), startMs: 0, durMs: totalMs }, ...blocks],
@@ -891,15 +913,18 @@ export function ExportCenter(props: ExportCenterProps) {
   );
   const cardMs = (b: { clipId: string; startMs: number; durMs: number }) =>
     momentAt(b.clipId === WHOLE_FILM ? restMs : b.startMs + b.durMs / 2, totalMs, projectFps);
-  const frames = useFilmFrames(!open || !(totalMs > 0) ? [] : [
-    ...(dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length) ? [stillUrl] : []),
+  // The first render still has the last visit's settings. Wait for this visit's range and destination.
+  const drawFrames = open && hydrated && filmRev != null && totalMs > 0;
+  const still = { url: stillUrl, thumb: thumbUrl(stillMs) };
+  const stageShown = dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length);
+  const frames = useFilmFrames(props.projectId, drawFrames && stageShown ? still : null, !drawFrames ? [] : [
     ...(dest === 'alpha' && blocks.length ? alphaCards.map((b) => thumbUrl(cardMs(b))) : []),
     ...(stripShown ? stripCells.map(thumbUrl) : []),
-  ], props.displayedRevision);
+  ], filmRev);
   /* while the picked moment's picture loads, its strip frame's (or the last one shown) stands in */
-  const stillSrc = useStill(frames, stillUrl, () => (stripCells.length
-    ? frames.get(thumbUrl(stripCells.reduce((a, b) => (Math.abs(b - stillMs) < Math.abs(a - stillMs) ? b : a))))
-    : undefined));
+  const picture = useStill(frames, still);
+  const openingStill = drawFrames && dest === 'video' && peekMs == null && !picture.retry && filmRev === props.displayedRevision
+    ? exportSnapshotAt(props.snapshot, props.projectId, props.displayedRevision, props.fontFilesRevision, stillMs) : undefined;
   const advancedRef = React.useRef<HTMLElement>(null);
 
   /* ── the range: the stretches exported, as the strip draws them and the time fields say them ── */
@@ -980,7 +1005,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const primaryLabel = working
     ?? (fileCount > 1 ? x('exportN').replace('{n}', String(fileCount)) : x('export'));
   const disabled = Boolean(working) || Boolean(emptyReason) || (dest === 'nle' && s.nle.app === 'auto' && !can);
-  const frameName = (f: FilmFrameId) => (f === 'native' ? shapeOf(stage).ratio : f);
+  const frameName = (f: FilmFrameId) => (f === 'native' ? stageRatioName(stage) : f);
   const edgeName = (p: number) => (p === 2160 ? '4K' : `${p}p`);
 
   /* ── the inspector of the kind picked: what most exports change in sections, the rest under Advanced at its foot
@@ -1018,10 +1043,6 @@ export function ExportCenter(props: ExportCenterProps) {
       />
     </Field>
   );
-  /** subtitles drawn into the picture: a switch, or (a film whose captions are its tracks) a line saying they are */
-  const burnRow = (on: boolean, set: (burn: boolean) => void) => (captionTracks
-    ? <p key="burn" className="text-[12.5px] leading-[1.5] text-[var(--text-muted)]">{x('captionTracksDrawn')}</p>
-    : <Toggle key="burn" label={x('burnIn')} checked={on} onChange={set} />);
   /** the picture's frame and how the film goes in it; while the frame is the film's own shape there is nothing to fit,
       so the choice is not shown (River, 2026-12-07: no Fit when there is nothing to choose) */
   const frameFields = (value: FrameChoice, fill: FilmFrameFill, onFrame: (f: FrameChoice) => void, onFill: (f: FilmFrameFill) => void) => {
@@ -1125,37 +1146,37 @@ export function ExportCenter(props: ExportCenterProps) {
         ) : null}
       </Section>,
     );
-    if (videoCodec !== 'png' || captions > 0) {
-      sections.push(
-        <Section key="sound" title={videoCodec !== 'png' && captions > 0 ? x('sectionSound') : videoCodec !== 'png' ? x('audio') : x('subtitles')}>
-          {videoCodec !== 'png' ? <Toggle label={x('includeAudio')} checked={v.audio} onChange={(audio) => patch('video', { audio })} /> : null}
-          {captions > 0 ? burnRow(v.burn, (burn) => patch('video', { burn })) : null}
-        </Section>,
-      );
-    }
     /* the covers, made already: ticked ones come out as pictures beside the video */
     if (props.covers && scope !== 'timeline' && props.covers.list.length) {
       const covers = props.covers;
       sections.push(
-        <Section key="covers" title={t('plugin.cut.covers.exportField')} action={(
-          <LinkButton onClick={() => { onClose(); covers.edit(); }}>{t('plugin.cut.covers.exportEdit')}</LinkButton>
-        )}>
-          <div className="flex flex-wrap items-end gap-2.5" data-export-covers="">
+        <Section key="covers" title={t('plugin.cut.covers.exportField')}>
+          {/* a cover opens large; the check at its corner (or under it, large) says whether it is saved with the video */}
+          <div className="flex flex-wrap items-end gap-3" data-export-covers="">
             {covers.list.map((c) => {
               const on = coversTicked.includes(c.folder);
-              const shape = shapeOf(c.stage);
               return (
-                <button key={c.folder} type="button" role="checkbox" aria-checked={on} data-export-cover={c.folder}
-                  onClick={() => setCoverPick(on ? coversTicked.filter((f) => f !== c.folder) : [...coversTicked, c.folder])}
-                  className="flex flex-col items-center gap-1">
-                  <img src={coverThumb(covers.projectId, c, 200)} alt="" draggable={false}
-                    className={`max-h-[64px] max-w-[96px] rounded-[5px] transition ${on ? 'ring-2 ring-[var(--accent)]' : 'opacity-45 ring-1 ring-[var(--border)]'}`} />
-                  <span className="text-[11px] text-[var(--text-muted)]">{on ? '✓ ' : ''}{shape.ratio}{c.folder === covers.main ? ` · ${t('plugin.cut.covers.mainBadge')}` : ''}</span>
-                </button>
+                <div key={c.folder} data-export-cover={c.folder} className="flex flex-col items-center gap-1">
+                  <div className="relative">
+                    <button type="button" onClick={() => setCoverPeek(c.folder)} data-export-cover-open=""
+                      aria-label={t('plugin.cut.covers.largeOpen')} title={t('plugin.cut.covers.largeOpen')}
+                      className="block rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+                      <img src={coverThumb(covers.projectId, c, 200)} alt="" draggable={false}
+                        className={`block max-h-[64px] max-w-[96px] rounded-[5px] transition ${on ? 'ring-2 ring-[var(--accent)]' : 'opacity-55 ring-1 ring-[var(--border)] hover:opacity-85'}`} />
+                    </button>
+                    <button type="button" role="checkbox" aria-checked={on} aria-label={t('plugin.cut.covers.exportSave')} title={t('plugin.cut.covers.exportSave')}
+                      onClick={() => tickCover(c.folder, !on)} data-export-cover-tick=""
+                      className={`absolute right-1 top-1 flex h-[18px] w-[18px] items-center justify-center rounded-full transition-colors ${
+                        on ? 'bg-[var(--accent)] text-white shadow-[0_1px_3px_rgba(0,0,0,0.35)]'
+                          : 'bg-[rgba(0,0,0,0.4)] text-transparent shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.9),0_1px_3px_rgba(0,0,0,0.35)] hover:text-white/80'}`}>
+                      <Check size={11} strokeWidth={3} aria-hidden />
+                    </button>
+                  </div>
+                  <span className="text-[11px] tabular-nums text-[var(--text-muted)]">{stageRatioName(c.stage)}{c.folder === covers.main ? ` · ${t('plugin.cut.covers.mainBadge')}` : ''}</span>
+                </div>
               );
             })}
           </div>
-          <p className="text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{t('plugin.cut.covers.exportHint')}</p>
         </Section>,
       );
     }
@@ -1211,7 +1232,7 @@ export function ExportCenter(props: ExportCenterProps) {
         );
       }
     }
-    if (videoCodec !== 'png' && v.audio) {
+    if (videoCodec !== 'png') {
       advanced.push(
         <Field key="loudness" label={x('loudness')} note={x('loudnessHint')}>
           <Popup label={x('loudness')} value={v.loudness == null ? 'mixed' : String(v.loudness)} choices={loudnessChoices}
@@ -1241,16 +1262,12 @@ export function ExportCenter(props: ExportCenterProps) {
         );
       }
     }
-    if (props.covers && scope !== 'timeline') {
-      const covers = props.covers;
-      advanced.push(covers.list.length ? (
+    /* a film with no cover yet says nothing of covers: they are made in the cover design, not here */
+    if (props.covers && scope !== 'timeline' && props.covers.list.length) {
+      advanced.push(
         <Toggle key="cover-first" label={t('plugin.cut.covers.exportFirst')} checked={coverFirst && coverable} disabled={!coverable} onChange={setCoverFirst}
-          note={coverable ? t('plugin.cut.covers.exportFirstNote').replace('{ratio}', firstCoverRatio) : t('plugin.cut.covers.exportFirstCodec')} />
-      ) : (
-        <Field key="cover-make" label={t('plugin.cut.covers.exportField')} note={t('plugin.cut.covers.exportNone')}>
-          <LinkButton onClick={() => { onClose(); covers.edit(); }}>{t('plugin.cut.covers.exportMake')}</LinkButton>
-        </Field>
-      ));
+          note={coverable ? t('plugin.cut.covers.exportFirstNote').replace('{ratio}', firstCoverRatio) : t('plugin.cut.covers.exportFirstCodec')} />,
+      );
     }
     if (canPickEncoder) {
       advanced.push(
@@ -1265,7 +1282,7 @@ export function ExportCenter(props: ExportCenterProps) {
     summary.push(codecName(videoCodec), `${videoFps} fps`);
     if (qualityShown && videoTarget === 'bitrate') summary.push(`${Number(v.targetMbps.toFixed(2))} Mb/s`);
     if (qualityShown && videoTarget === 'size') summary.push(`≤ ${Number(v.targetMB.toFixed(2))} MB`);
-    if (videoCodec !== 'png' && v.audio && v.loudness != null) summary.push(`${v.loudness} LUFS`);
+    if (videoCodec !== 'png' && v.loudness != null) summary.push(`${v.loudness} LUFS`);
   }
 
   if (dest === 'gif') {
@@ -1282,7 +1299,6 @@ export function ExportCenter(props: ExportCenterProps) {
         </Field>
       </Section>,
     );
-    if (captions > 0) sections.push(<Section key="subs" title={x('subtitles')}>{burnRow(s.gif.burn, (burn) => patch('gif', { burn }))}</Section>);
     footnote = x('gifHint');
     advanced.push(
       <Field key="fps" label={x('fps')}>
@@ -1379,7 +1395,7 @@ export function ExportCenter(props: ExportCenterProps) {
       { value: 'otio' as const, label: NLE_APPS.otio.name, icon: EDITOR_ICON.otio },
     ];
     const nleFps = s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps;
-    stageInfo = `${shapeOf(stage).ratio} · ${stage.w} × ${stage.h} · ${nleFps} fps`;
+    stageInfo = `${stageRatioName(stage)} · ${stage.w} × ${stage.h} · ${nleFps} fps`;
     /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after */
     stageBody = (
       <div className="mx-auto flex w-full max-w-[680px] flex-col items-center">
@@ -1433,17 +1449,22 @@ export function ExportCenter(props: ExportCenterProps) {
           label={x('nleMedia')}
           value={s.nle.media}
           options={[
-            { value: 'copy', label: x('nleMediaCopy'), sub: x('nleMediaCopyHint') },
             { value: 'link', label: x('nleMediaLink'), sub: x('nleMediaLinkHint') },
+            { value: 'copy', label: x('nleMediaCopy'), sub: x(nleApp === 'draft' && draftApp === 'capcut' ? 'nleMediaCopyCapCutHint' : 'nleMediaCopyHint') },
           ]}
-          onChange={(media) => patch('nle', { media })}
+          onChange={(media) => patch('nle', { media, mediaChosen: true })}
         />
+        <p className="mt-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('nleMediaGeneratedHint')}</p>
+        {nleApp === 'draft' && s.nle.media === 'link' && (
+          <p className="mt-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('nleDraftLinkedEffectsHint')}</p>
+        )}
       </Section>,
     );
     if (nleApp === 'draft' && draftApp === 'jianying') {
+      const subtitleLabel = x('dest.subtitles');
       advanced.push(
-        <Field key="draftCaptions" label={x('subtitles')} note={s.nle.draftCaptions === 'srt' ? x('draftLocalSrtHint') : undefined}>
-          <Segmented<'native' | 'srt'> label={x('subtitles')} value={s.nle.draftCaptions === 'srt' ? 'srt' : 'native'}
+        <Field key="draftCaptions" stacked label={subtitleLabel} note={s.nle.draftCaptions === 'srt' ? x('draftLocalSrtHint') : undefined}>
+          <Segmented<'native' | 'srt'> compact label={subtitleLabel} value={s.nle.draftCaptions === 'srt' ? 'srt' : 'native'}
             options={[{ value: 'native', label: x('draftCaptionTrack') }, { value: 'srt', label: x('draftLocalSrt') }]}
             onChange={(draftCaptions) => patch('nle', { draftCaptions })} />
         </Field>,
@@ -1467,16 +1488,29 @@ export function ExportCenter(props: ExportCenterProps) {
       );
       summary.push(nleAlpha === 'auto' ? x('nleAlphaAuto') : NLE_ALPHA_NAME[nleAlpha]);
     }
+    /* the sound as clips or as stems, what each makes said under it: picked with nothing said, the two read as the same
+       (a person's report, forwarded by River 2026-12-10). With the timeline shown alone, the stems it gives (one for
+       each kind of sound in it, exports.mjs STEMS); a timeline with no sound gives the same project either way */
+    const nleShownAlone = !nleTimelines || (nleChosen.length === 1 && nleChosen[0] === props.projectId);
+    const nleSilent = nleShownAlone && knownSilent;
+    const nleStems = nleShownAlone && film ? STEM_KINDS.filter((k) => soundKinds.has(k)) : [];
+    const nleSoundNote = nleSilent ? x('nleAudioSilent') : s.nle.audio === 'clips' ? x('nleAudioClipsHint') : (
+      <>
+        {nleStems.length ? <span data-export-nle-stems="" className="block text-[var(--text-muted)]">{nleStems.map((k) => x(`stem.${k}`)).join(' · ')}</span> : null}
+        {x('nleAudioStemsHint').replace('{footage}', x('stem.footage'))}
+      </>
+    );
     advanced.push(
       <Field key="fps" label={x('fps')}>
         <FpsPopup label={x('fps')} value={nleFps} rates={NLE_FPS}
           own={nleSourceFps ? { fps: nleSourceFps, note: x('fpsSource') } : null}
           onPick={(fps) => patch('nle', { fps: fps === nleSourceFps ? 'source' : fps })} />
       </Field>,
-      <Field key="sound" label={x('nleAudio')}>
+      <Field key="sound" label={x('nleAudio')} note={<span data-export-nle-sound={nleSilent ? 'silent' : s.nle.audio}>{nleSoundNote}</span>}>
         <Segmented
           label={x('nleAudio')}
           value={s.nle.audio}
+          disabled={nleSilent}
           options={[
             { value: 'clips', label: x('nleAudioClips') },
             { value: 'stems', label: x('nleAudioStems') },
@@ -1486,7 +1520,7 @@ export function ExportCenter(props: ExportCenterProps) {
       </Field>,
       workersField,
     );
-    summary.push(`${nleFps} fps`, x(s.nle.audio === 'stems' ? 'nleAudioStems' : 'nleAudioClips'));
+    summary.push(`${nleFps} fps`, ...(nleSilent ? [] : [x(s.nle.audio === 'stems' ? 'nleAudioStems' : 'nleAudioClips')]));
   }
 
   /* several stretches of one's own: each a file, or one file of them all in time order */
@@ -1581,9 +1615,11 @@ export function ExportCenter(props: ExportCenterProps) {
   /* One set of frames, delivered as picture files, a zip, PDF or PPTX. */
   if (dest === 'images') {
     stageOwn = true;
-    stageBody = (
+    stageBody = drawFrames ? (
       <MomentPicker
+        stripPreview={props.stripPreview}
         projectId={props.projectId}
+        rev={filmRev}
         totalMs={totalMs}
         fps={projectFps}
         stage={stage}
@@ -1595,9 +1631,8 @@ export function ExportCenter(props: ExportCenterProps) {
         value={moments}
         onChange={pickMoments}
         max={imageDocument ? MOMENTS_MAX.slides : MOMENTS_MAX.frames}
-        note={captions > 0 && s.images.burn && !captionTracks ? x('moments.noSubtitles') : undefined}
       />
-    );
+    ) : null;
     sections.push(
       <Section key="output">
         <Field label={x('imageOutput')} note={x(s.images.as === 'files' ? 'imageFilesHint' : s.images.as === 'zip' ? 'imageZipHint' : `slidesHint.${s.images.as}`)}>
@@ -1614,7 +1649,6 @@ export function ExportCenter(props: ExportCenterProps) {
           <Popup label={x('resolution')} value={String(s.images.shortEdge)} choices={STILL_EDGES.map((p) => ({ value: String(p), label: edgeName(p) }))}
             onPick={(p) => patch('images', { shortEdge: Number(p) })} />
         </Field>
-        {captions > 0 ? burnRow(s.images.burn, (burn) => patch('images', { burn })) : null}
       </Section>,
     );
     const frame = resolveFrame(s.images.frame);
@@ -1722,6 +1756,7 @@ export function ExportCenter(props: ExportCenterProps) {
         fps={projectFps}
         ratio={stage.w / Math.max(1, stage.h)}
         frameSrc={(ms) => frames.get(thumbUrl(ms))}
+        preview={props.stripPreview}
         onCells={setStripCells}
         playhead={stillMs}
         onPlayhead={(ms) => { playSelection(null); setPeekMs(ms); }}
@@ -1731,7 +1766,7 @@ export function ExportCenter(props: ExportCenterProps) {
         onPart={editPart}
         snaps={boundaryMs}
         label={x('stripHint')}
-        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom') }}
+        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom'), preview: x('stripSourcePreview') }}
       />
     </>
   ) : null;
@@ -1760,6 +1795,7 @@ export function ExportCenter(props: ExportCenterProps) {
         : tApp(`plugin.cut.exportCenter.destHint.${dest}`);
   /* the labels' column: as wide as the language's labels need, the same in every section */
   const labelW = language === 'zh-CN' ? 60 : language === 'ja' || language === 'ko' ? 72 : 84;
+  const peeked = coverPeek ? props.covers?.list.find((c) => c.folder === coverPeek) ?? null : null;
 
   return createPortal(
     /* a plain dim, no backdrop blur: a blur over the whole window is drawn again on every frame of a wheel scroll in
@@ -1830,7 +1866,7 @@ export function ExportCenter(props: ExportCenterProps) {
                   ratio={stagePicture ? stagePicture.w / Math.max(1, stagePicture.h) : undefined}
                   still={stagePicture ? (size) => previewActive && previewRequest
                     ? <ExportSelectionPreview key={previewRequest} projectId={props.projectId} request={previewRequest} size={size} />
-                    : <StageStill box={stagePicture!} size={size} src={stillSrc} label={x('stagePreview')} /> : undefined}
+                    : <StageStill box={stagePicture!} size={size} src={picture.src ?? openingStill} retry={picture.retry} label={x('stagePreview')} /> : undefined}
                   body={stageBody}
                   grow={stageGrow}
                   below={below}
@@ -2006,6 +2042,24 @@ export function ExportCenter(props: ExportCenterProps) {
           </footer>
         </div>
       </div>
+      {peeked && props.covers ? (() => {
+        const on = coversTicked.includes(peeked.folder);
+        const projectId = props.covers.projectId;
+        return (
+          <CoverLarge key={peeked.folder} stage={peeked.stage} onClose={() => setCoverPeek(null)}
+            draw={() => coversApi.still(projectId, peeked.folder).then((r) => r.url)}
+            said={`${stageRatioName(peeked.stage)} · ${peeked.stage.w} × ${peeked.stage.h}${peeked.folder === props.covers.main ? ` · ${t('plugin.cut.covers.mainBadge')}` : ''}`}
+            footer={(
+              <button type="button" role="checkbox" aria-checked={on} onClick={() => tickCover(peeked.folder, !on)} data-export-cover-save=""
+                className={`flex h-8 items-center gap-2 rounded-full pl-2.5 pr-3.5 text-[12.5px] font-medium transition-colors ${on ? 'bg-white text-black hover:bg-white/90' : 'bg-white/10 text-white hover:bg-white/20'}`}>
+                <span aria-hidden className={`flex h-4 w-4 items-center justify-center rounded-full ${on ? 'bg-[var(--accent)] text-white' : 'shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.6)]'}`}>
+                  {on ? <Check size={10} strokeWidth={3.5} /> : null}
+                </span>
+                {t('plugin.cut.covers.exportSave')}
+              </button>
+            )} />
+        );
+      })() : null}
     </div>,
     document.body,
   );
@@ -2099,15 +2153,15 @@ function Section({ title, action, children }: { title?: React.ReactNode; action?
   );
 }
 
-/** A label and its control on one line (the labels one column, `--label-w` wide), what it does under the control. */
-function Field({ label, note, children }: { label: React.ReactNode; note?: React.ReactNode; children: React.ReactNode }) {
+/** Stack the label above controls that need the full panel width for translated options. */
+function Field({ label, note, children, stacked }: { label: React.ReactNode; note?: React.ReactNode; children: React.ReactNode; stacked?: boolean }) {
   return (
     <div className="flex flex-col gap-1">
-      <div className="grid min-h-[26px] grid-cols-[var(--label-w)_minmax(0,1fr)] items-center gap-x-3">
+      <div className={stacked ? 'flex flex-col gap-1.5' : 'grid min-h-[26px] grid-cols-[var(--label-w)_minmax(0,1fr)] items-center gap-x-3'}>
         <span className="text-[13px] leading-[1.25] text-[var(--text-muted)]">{label}</span>
         <div className="flex min-w-0 items-center gap-2">{children}</div>
       </div>
-      {note ? <div className="pl-[calc(var(--label-w)+12px)] text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{note}</div> : null}
+      {note ? <div className={`text-[11.5px] leading-[1.45] text-[var(--text-faint)] ${stacked ? '' : 'pl-[calc(var(--label-w)+12px)]'}`}>{note}</div> : null}
     </div>
   );
 }
@@ -2127,16 +2181,6 @@ function Toggle({ label, badge, note, checked, onChange, disabled, locked }: {
       </div>
       {note ? <div className="pr-12 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{note}</div> : null}
     </div>
-  );
-}
-
-/** A quiet text button in a section's heading (edit the covers, make one). */
-function LinkButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button type="button" onClick={onClick}
-      className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[12px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--bg-hover)]">
-      {children}
-    </button>
   );
 }
 
@@ -2166,67 +2210,6 @@ function FpsPopup({ label, value, rates, own, onPick }: {
   const all = [...new Set([...rates, ...(own ? [own.fps] : [])])].sort((a, b) => a - b);
   const name = (f: number) => `${f} fps${own && f === own.fps ? ` · ${own.note}` : ''}`;
   return <Popup label={label} value={String(value)} choices={all.map((f) => ({ value: String(f), label: name(f) }))} onPick={(v) => onPick(Number(v))} />;
-}
-
-/**
- * One of a few, all in view: a raised thumb slides to the chosen one (none raised: `value` null). It fills its column
- * in equal parts, or (`fit`) takes the width of its words.
- */
-function Segmented<V extends string | number>({ value, options, onChange, label, title, fit }: {
-  value: V | null;
-  options: readonly { value: V; label: string; disabled?: boolean; title?: string }[];
-  onChange: (v: V) => void;
-  label: string;
-  title?: string;
-  fit?: boolean;
-}) {
-  const track = React.useRef<HTMLDivElement>(null);
-  const [thumb, setThumb] = React.useState<{ left: number; width: number } | null>(null);
-  /* the thumb slides only once it has been placed: opening the dialog does not slide it in from the left */
-  const placed = React.useRef(false);
-  const index = options.findIndex((o) => o.value === value);
-  const words = options.map((o) => o.label).join('\n');
-  React.useLayoutEffect(() => {
-    const el = track.current;
-    if (!el) return undefined;
-    const measure = () => {
-      const button = el.querySelectorAll<HTMLElement>('[data-seg]')[index];
-      setThumb(button ? { left: button.offsetLeft, width: button.offsetWidth } : null);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [index, words]);
-  React.useEffect(() => { if (thumb) placed.current = true; }, [thumb]);
-  return (
-    <div ref={track} role="group" aria-label={label} title={title}
-      className={`relative flex h-[26px] min-w-0 gap-[2px] rounded-[8px] bg-[var(--bg-field)] p-[2px] dark:bg-[rgba(255,255,255,0.065)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.05)] ${fit ? 'w-fit shrink-0' : 'w-full'}`}>
-      {thumb ? (
-        <span aria-hidden className={`absolute bottom-[2px] top-[2px] rounded-[6px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.14),0_0_0_0.5px_rgba(0,0,0,0.06)] dark:bg-[#4d4d52] dark:shadow-[0_1px_2px_rgba(0,0,0,0.35),inset_0_0.5px_0_rgba(255,255,255,0.14)] ${placed.current ? 'transition-[left,width] duration-[180ms] ease-out motion-reduce:transition-none' : ''}`}
-          style={{ left: thumb.left, width: thumb.width }} />
-      ) : null}
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <button
-            key={String(o.value)}
-            data-seg=""
-            type="button"
-            aria-pressed={on}
-            disabled={o.disabled}
-            title={o.title}
-            onClick={() => { if (!on) onChange(o.value); }}
-            className={`relative z-[1] flex h-full min-w-0 items-center justify-center whitespace-nowrap rounded-[6px] px-3 text-[12.5px] tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${fit ? 'shrink-0' : 'flex-auto'} ${
-              on ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)] enabled:hover:text-[var(--text)]'
-            }`}
-          >
-            <span className="truncate">{o.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /** On or off. `locked`: always on (a part always taken), shown on in full, not to be switched. */
@@ -2319,7 +2302,7 @@ function FrameTiles({ value, current, stage, language, onChange, t }: {
   const common: FilmFrameId[] = ['16:9', '9:16', language === 'zh-CN' ? '3:4' : '4:5', '1:1'];
   const tiles: FilmFrameId[] = (['native', ...common.filter((f) => !sameShape(f))] as FilmFrameId[]).slice(0, 4);
   const lit = tiles.includes(resolved) ? resolved : sameShape(resolved) ? 'native' : null;
-  const name = (f: FilmFrameId) => (f === 'native' ? shapeOf(stage).ratio : f);
+  const name = (f: FilmFrameId) => (f === 'native' ? stageRatioName(stage) : f);
   const pick = (f: FilmFrameId) => { setOpen(false); if (f !== resolved) onChange(f === current ? 'current' : f); };
   const tile = (on: boolean) => `flex h-[46px] w-full min-w-0 flex-col items-center justify-center gap-[5px] rounded-[8px] text-[11px] leading-3 tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)] ${
     on ? 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--accent)]'

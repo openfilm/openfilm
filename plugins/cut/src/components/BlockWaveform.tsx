@@ -9,12 +9,16 @@
  * Peaks come from the server: GET media?what=wave&path= → `{ duration (s), peaks }`, 40 peaks a second, 0..1;
  * 503 while the file is still being written. Drawn as loud as the clip plays: the file's own level times the clip's
  * volume, the band's top full scale (lib/waveform-columns `waveBarPx`). A volume that pushes a peak past it caps the
- * peak at the top and tints its clipped part; a silent clip is a line. A volume in hand redraws the columns already
- * worked out, at once, without asking the server again.
+ * peak at the top and tints its clipped part; a silent clip is a line. A clip with points on its volume line (`levels`,
+ * lib/clip-volume) is drawn as loud as each moment of it plays, so a point raised or lowered lifts or sinks the sound
+ * around it. A volume or a point in hand redraws the columns already worked out, at once, without asking the server
+ * again.
  */
 import * as React from 'react';
 import { mediaFetch, waveBarPx, waveformColumns } from 'openfilm/studio';
 import { useThemeChanges } from 'openfilm/studio/react';
+import { levelAt } from '@openfilm/film/page';
+import type { ClipKey } from '../lib/clip-volume';
 
 /** A sound's envelope: the whole file's peaks and its length (to turn peak indexes into ms). */
 interface Wave {
@@ -76,10 +80,10 @@ const PENDING = new Map<string, Promise<Wave | null>>();
 /**
  * The waveform, asked again while the server says it is not ready yet (503: a file an agent has just written).
  * About half a minute at most; after that the block stays plain until its address changes. Asked for as the clip's
- * thumbnails are (`visible`): a clip on screen without its sound reads as a clip with none.
+ * thumbnails are (`thumbnail`): a clip on screen without its sound reads as a clip with none.
  */
 async function fetchWhenReady(url: string, tries = 30): Promise<Response> {
-  const res = await mediaFetch(url, undefined, 'visible');
+  const res = await mediaFetch(url, undefined, 'thumbnail');
   if (res.status !== 503 || tries <= 1) return res;
   const wait = Math.min(Math.max(Number(res.headers.get('retry-after')) || 1, 0.5), 5) * 1000;
   await new Promise((done) => setTimeout(done, wait));
@@ -113,8 +117,17 @@ async function loadWave(url: string): Promise<Wave | null> {
   return task;
 }
 
+/** A clip's volume points as the waveform takes them: as the clip shows them, where its drawn left edge is, and its scale. */
+export interface WaveLevels {
+  /** its points along it on the film (lib/clip-volume clipKeys) */
+  keys: readonly ClipKey[];
+  /** how far into the clip its drawn left edge is (ms): a clip drawn trimmed live starts later */
+  offsetMs: number;
+  pxPerMs: number;
+}
+
 export function BlockWaveform({
-  url, width, height, color, clipColor = color, volume = 1, inMs = 0, durMs, visiblePx, reverse = false,
+  url, width, height, color, clipColor = color, volume = 1, levels, inMs = 0, durMs, visiblePx, reverse = false,
 }: {
   url: string;
   width: number;
@@ -128,6 +141,8 @@ export function BlockWaveform({
   clipColor?: string;
   /** The clip's volume, linear (1 as is, 0 silent): each peak is drawn that much louder or quieter. */
   volume?: number;
+  /** Its volume points, when it has any: each column drawn at its moment's level too, as it is heard. */
+  levels?: WaveLevels;
   /**
    * Draw only this stretch (px within the clip). Zoomed in, a clip can be tens of thousands of pixels wide and only a
    * slice is on screen: a canvas over the whole clip would be stretched past the limit (blurry) or burn memory on what
@@ -170,6 +185,10 @@ export function BlockWaveform({
   const shape = `${inMs}:${durMs}:${width}:${from}:${sliceW}:${reverse}`;
   const columnsOf = React.useRef<{ wave: Wave; shape: string; columns: number[] } | null>(null);
   const drawnSize = React.useRef('');
+  /* the points as a value: a clip drawn again with the same points draws nothing again */
+  const levelsKey = levels?.keys.length ? `${levels.offsetMs}:${levels.pxPerMs}:${levels.keys.map((k) => `${k.ms},${k.level},${k.ease ?? ''}`).join(';')}` : '';
+  const levelsNow = React.useRef(levels);
+  levelsNow.current = levels;
   React.useEffect(() => {
     const el = ref.current;
     if (!el || !wave?.peaks.length || sliceW <= 0 || height <= 0) return undefined;
@@ -207,9 +226,14 @@ export function BlockWaveform({
          draws */
       const clipped = new Path2D();
       let clips = false;
+      /* each column's moment on the clip (ms into it on the film), for its level among the points */
+      const lv = levelsKey ? levelsNow.current : undefined;
+      const points = lv && lv.pxPerMs > 0 ? lv.keys.map((k): readonly [number, number, string?] => (k.ease ? [k.ms, k.level, k.ease] : [k.ms, k.level])) : null;
+      const pxPerCol = sliceW / drawW;
       ctx.beginPath();
       for (let x = 0; x < drawW; x += 1) {
-        const { barPx, clipPx } = waveBarPx(columns[x]!, volume, height);
+        const level = points ? levelAt(points, lv!.offsetMs + (from + (x + 0.5) * pxPerCol) / lv!.pxPerMs) : 1;
+        const { barPx, clipPx } = waveBarPx(columns[x]!, volume * level, height);
         ctx.rect(x, height - barPx + clipPx, 1, barPx - clipPx);
         if (clipPx > 0) { clipped.rect(x, height - barPx, 1, clipPx); clips = true; }
       }
@@ -222,7 +246,7 @@ export function BlockWaveform({
     };
     const timer = window.setTimeout(() => drawSoon(el, draw), !repaint && performance.now() - drawnAt.current < BURST_MS ? BURST_MS : 0);
     return () => { window.clearTimeout(timer); waiting.delete(el); };
-  }, [wave, width, height, color, clipColor, volume, inMs, durMs, from, to, sliceW, shape, theme, reverse]);
+  }, [wave, width, height, color, clipColor, volume, levelsKey, inMs, durMs, from, to, sliceW, shape, theme, reverse]);
 
   /* while its waveform is worked out, a faint pulse where it will be: the clip has a sound, coming */
   if (unanswered && sliceW > 0) {
@@ -239,6 +263,7 @@ export function BlockWaveform({
     <canvas
       ref={ref}
       data-wave-volume={volume}
+      data-wave-keys={levels?.keys.length || undefined}
       className="pointer-events-none absolute bottom-0"
       style={{ left: from, width: sliceW, height, color }}
     />

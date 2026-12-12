@@ -42,8 +42,15 @@ export function useToast(): ToastState {
   return React.useMemo(() => ({ current, show, showError, clear }), [current, show, showError, clear]);
 }
 
-export function Toast({ toast }: { toast: ToastMessage | null }) {
+/** The part of the window the pill is centered in, by what is kept off each side (px): the editor's room beside the
+    app's chat column (drawn over the page, which would hide half the pill under it). */
+export type ToastRoom = { left: number; right: number; bottom: number };
+
+export function Toast({ toast, room }: { toast: ToastMessage | null; room?: ToastRoom }) {
   if (!toast) return null;
+  /* the middle of the room: left + (width - left - right) / 2 */
+  const placed: React.CSSProperties = room ? { left: `calc((100% + ${room.left - room.right}px) / 2)`, bottom: 24 + room.bottom,
+    maxWidth: `calc(100% - ${room.left + room.right + 32}px)` } : {};
   return (
     <div
       /* keyed by the text so a new message rises again instead of swapping silently */
@@ -52,7 +59,7 @@ export function Toast({ toast }: { toast: ToastMessage | null }) {
       className={`pointer-events-none fixed bottom-6 left-1/2 z-[10200] -translate-x-1/2 rounded-full border bg-[var(--bg-raised)] px-4 py-2 text-[12.5px] font-medium shadow-[var(--shadow-lg)] ${
         toast.error ? 'border-[var(--err)]/40 text-[var(--err)]' : 'border-[var(--border)] text-[var(--text)]'
       }`}
-      style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
+      style={{ ...placed, animation: 'openfilm-rise 0.16s ease-out both' }}
     >
       {toast.text}
       {toast.action ? (

@@ -126,13 +126,20 @@ export async function open(target, opts = {}) {
   const graded = new Map();
   /** @type {{ key: typeof import('openfilm/kernel/seekable').gradeKey, range: typeof import('openfilm/kernel/seekable').gradeRange } | null} seekable.mjs's names of graded copies, once it is loaded */
   let keyOf = null;
+  // Use the same color tags for nested pages and composition checks as Studio's video.
+  // Explicit grades and the render's own media substitutions still take priority.
+  const matrix = process.platform === 'win32' ? await import('openfilm/kernel/seekable') : null;
   const site = await serve(loc.root, {
     film: decodeURI(loc.main),
     timeline: opts.timeline,
     renderRanges: opts.renderRanges,
-    prepare: opts.prepare,
+    skipMissingAudio: opts.skipMissingAudio,
+    pictureOnly: opts.pictureOnly,
+    prepare: (file, query, source) => opts.prepare?.(file, query, source)
+      ?? (!query?.has('of-grade') ? matrix?.preparePreviewMatrix(source, loc.root) : undefined),
     onSource: opts.onSource,
-    swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null,
+    swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file)
+      ?? (source && !query?.has('of-grade') ? matrix?.readyPreviewMatrix(source, loc.root) : null) ?? null,
     missed: opts.missed,
     grade: opts.grade ?? ((file, luts, time) => {
       const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range);

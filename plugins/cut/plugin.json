@@ -246,7 +246,6 @@
       "workbench": "cut",
       "start": true,
       "web": true,
-      "fixedLayout": true,
       "history": true,
       "formerly": ["edit"],
       "blocks": [
@@ -739,6 +738,19 @@
               "ja": "速度：選択したクリップ、またはフィルム全体",
               "ko": "속도: 선택한 클립 또는 필름 전체",
               "es": "Velocidad: los clips seleccionados o toda la película"
+            }
+          },
+          {
+            "id": "speed-handles",
+            "tab": "timeline",
+            "keys": ["r"],
+            "premiere": ["r"],
+            "title": {
+              "en": "Change speed by dragging edges",
+              "zh-CN": "拖动边缘变速",
+              "ja": "端をドラッグして速度を変更",
+              "ko": "가장자리를 드래그해 속도 변경",
+              "es": "Cambiar la velocidad arrastrando los bordes"
             }
           },
           {

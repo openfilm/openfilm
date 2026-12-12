@@ -121,7 +121,7 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
   /* a block and its seam, the seam on the main block's side of it as they are drawn */
   const withSeam = (block: BlockSpec, style: React.CSSProperties) => (before(block) ? [slot(block, style), seam(block)] : [seam(block), slot(block, style)]);
   return (
-    <section ref={colRef} inert={!shown} aria-hidden={!shown} className="relative flex min-h-0 min-w-0 flex-col bg-[var(--dock-line)]"
+    <section ref={colRef} inert={!shown} aria-hidden={!shown} data-host-panel="" className="relative flex min-h-0 min-w-0 flex-col bg-[var(--dock-line)]"
       style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...places.among, ...(shown ? null : HIDDEN) }}>
       <div ref={rowRef} className="relative flex min-h-0 min-w-0 flex-1 flex-row" style={{ order: 2 * tops.length }}>
         {spec.blocks.filter((block) => block === center || beside.includes(block)).flatMap((block) => (!isThere(block) ? []

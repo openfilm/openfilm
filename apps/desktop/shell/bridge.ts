@@ -15,6 +15,7 @@ import { linkIntoPart, referenceIntoPart, referenceOutOfPart } from 'openfilm/st
 import { answerPartTabs, partTabs, setPartAim, setRunningTurns, showPart, type PartAimBy, type PartTabsAsk, type PartTabsShown, type PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
 import { macInset, windowsInset } from '../src/titlebar.mjs';
+import { windowRect } from '../src/page-zoom.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
 import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
@@ -29,7 +30,8 @@ interface Native {
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
-  capture(rect: { x: number; y: number; width: number; height: number }): Promise<string | null>;
+  /* base64: a JPEG, or a PNG with `lossless` */
+  capture(rect: { x: number; y: number; width: number; height: number }, how?: { lossless?: boolean }): Promise<string | null>;
   agents: NonNullable<StudioHost['agents']>;
   /* the connectors (src/connectors.mjs) */
   connectors: NonNullable<StudioHost['connectors']>;
@@ -557,12 +559,18 @@ export const host: StudioHost = {
   /* after any reference still being pictured, so one closed at once is not put back after */
   unrefer: (reference) => { pictured = pictured.then(() => unrefer.set(toChat(reference))); },
   /* a part of the window as it is on screen, the overlays that ask to step aside hidden meanwhile (withPicture's way) */
-  capture: async (rect) => {
+  capture: async (rect, how) => {
     document.documentElement.toggleAttribute('data-capturing', true);
     try {
       await nextFrame();
-      const jpeg = await native.capture(rect).catch(() => null);
-      return jpeg ? `data:image/jpeg;base64,${jpeg}` : null;
+      const lossless = how?.lossless === true;
+      const data = await native.capture(rect, lossless ? { lossless } : undefined).catch(() => null);
+      if (!data) return null;
+      /* what the app took (main.mjs: the rect in the window's px, its edges rounded), in the page's px again */
+      const z = native.zoomFactor();
+      const w = windowRect(rect, z);
+      how?.taken?.({ x: w.x / z, y: w.y / z, width: w.width / z, height: w.height / z });
+      return `data:image/${lossless ? 'png' : 'jpeg'};base64,${data}`;
     } finally {
       document.documentElement.toggleAttribute('data-capturing', false);
     }

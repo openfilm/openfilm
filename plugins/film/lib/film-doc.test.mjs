@@ -283,6 +283,15 @@ test('a place (its box) is checked', () => {
   assert.equal(problems(film({ src: 'a.mp4', box: { x: -20, y: 30.5, h: 200, r: -15 } })), '');
 });
 
+test('caption paths round trip URL metacharacters exactly once, like clip paths', () => {
+  for (const src of ['captions/cut #1.vtt', '100%? yes.vtt', 'literal%23.vtt', 'https://example.org/a.vtt?v=1']) {
+    const text = filmHtml({ tracks: [{ clips: [], captions: { kind: 'captions', src } }] });
+    const { doc, problems } = readFilmFile(text);
+    assert.deepEqual(problems, []);
+    assert.equal(doc.tracks[0].captions.src, src);
+  }
+});
+
 test('clipSpan: trims, speed, stills and pages', () => {
   assert.deepEqual(clipSpan({ src: 'a.mp4', time: [2, 8], speed: 2 }, 10), { from: 2, to: 8, speed: 2, length: 3 });
   assert.deepEqual(clipSpan({ src: 'a.mp4' }, 10), { from: 0, to: 10, speed: 1, length: 10 });
@@ -290,9 +299,9 @@ test('clipSpan: trims, speed, stills and pages', () => {
   assert.throws(() => clipSpan({ src: 'a.png', time: [4] }, undefined, 'w'), /a still has no length of its own/);
   assert.throws(() => clipSpan({ src: 'a.mp4', time: [2, 12] }, 10, 'w'), /#t=2,12 ends past the file's length of 10 s/);
   /* a trim to the end, written to the millisecond (65 frames at 30 fps): the file's end, not past it */
-  assert.deepEqual(clipSpan({ src: 'a.mp4', time: [0, 2.167] }, 65 / 30), { from: 0, to: 2.167, speed: 1, length: 2.167 });
+  assert.deepEqual(clipSpan({ src: 'a.mp4', time: [0, 2.167] }, 65 / 30), { from: 0, to: 2.167, speed: 1, length: 2.167, lastSeek: 65 / 30 - 0.0021 });
   assert.equal(clipSpan({ src: 'a.mp4', time: [2.167, 2.167] }, 65 / 30).length, 0);
-  assert.throws(() => clipSpan({ src: 'a.mp4', time: [0, 2.168] }, 65 / 30, 'w'), /#t=0,2.168 ends past the file's length/);
+  assert.equal(clipSpan({ src: 'a.mp4', time: [0, 2.168] }, 65 / 30).lastSeek, 65 / 30 - 0.0021);
   /* a length the timeline reads as 8.063 (whole milliseconds, rounded down), its end written 8.064: 0.8 ms past, the file's end */
   assert.equal(clipSpan({ src: 'a.mp4', time: [0, 8.064] }, 8.0632).to, 8.064);
   assert.equal(clipSpan({ src: 'a.mp4', time: [0, 8.064] }, 8.063991).to, 8.064);
@@ -313,6 +322,28 @@ test('clipSpan: trims, speed, stills and pages', () => {
   assert.deepEqual(['s/a.html', 'a.mp4', 'b.png', 'c.mp3', 'x.txt'].map(clipKind), ['page', 'video', 'still', 'sound', null]);
   /* Voice Memos' QuickTime Audio (iOS 26) and Core Audio's CAF are sounds too */
   assert.deepEqual(['memo.qta', 'take.caf', 'say.aifc'].map(clipKind), ['sound', 'sound', 'sound']);
+});
+
+test('a small difference between the edit and playable duration holds the last frame without moving the cut', () => {
+  const native = 73.955011;
+  const video = { id: 'episode-1', src: 'episode.mp4', time: [0, 73.967] };
+  const span = clipSpan(video, native);
+  assert.equal(span.length, 73.967);
+  assert.equal(span.lastSeek, native - 0.0021);
+  assert.equal(sourceAt(span, 50, video), 50);
+  assert.ok(sourceAt(span, 73.966, video) < native);
+  assert.ok(sourceAt(span, 0, { ...video, reverse: true }) < native);
+  const slow = clipSpan({ ...video, time: [73.94, 73.967], speed: 0.1 }, native);
+  assert.ok(Math.abs(slow.length - 0.27) < 1e-9);
+  assert.ok(sourceAt(slow, 0.26, video) >= slow.from && sourceAt(slow, 0.26, video) < native);
+  assert.deepEqual(video.time, [0, 73.967]);
+  for (const src of ['a.mp4', 'a.wav']) {
+    assert.equal(clipSpan({ src, time: [0, 1.05] }, 1).length, 1.05);
+    assert.throws(() => clipSpan({ src, time: [0, 1.051] }, 1), /ends past/);
+    assert.throws(() => clipSpan({ src, time: [1, 1.01] }, 1), /starts past/);
+    assert.throws(() => clipSpan({ src, time: [1.001, 1.01] }, 1), /starts past/);
+    assert.throws(() => clipSpan({ src, time: [1.1] }, 1), /starts past/);
+  }
 });
 
 test('pictureRect: a video or still is its box; a page is fitted whole inside its box, centered', () => {

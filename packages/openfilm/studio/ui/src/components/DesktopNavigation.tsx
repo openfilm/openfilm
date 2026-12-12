@@ -1,14 +1,15 @@
 /**
  * The desktop sidebar: a search at its top; its pages (the projects, the Community, the library), each shown right of
  * it in place of the chat and the editor (shell/top-bar); pinned conversations, then the person's projects and their
- * other conversations; a share on its way (PublishingNotice) and the app's update above the account at its foot.
+ * other conversations; a share on its way (PublishingNotice), a disk short of room (StorageNotice) and the app's update
+ * above the account at its foot.
  *
  * Under Projects, a project's row is its folder (open while its conversations show, shut, a line across it, while they
  * are folded; pointed at it stays a folder) and its name; a click on it folds or unfolds its conversations, listed under it in line with its
  * name, a gap between one project and the next, and pointed at, More (rename, show its folder, take it off this list: the
  * sidebar's only, the projects list keeps it, and opening it again brings it back here) and New
  * chat come at its right. Projects and conversations are dragged into the order the person wants (lib/sidebar-state
- * keeps it; what was never dragged comes first, a new one on top): a project among the projects, a conversation within
+ * keeps it; what was never dragged comes first, the newest on top, whatever tabs are open): a project among the projects, a conversation within
  * its project or among the pinned, onto Pinned to pin it, a pinned one back onto its project to unpin it there.
  * A conversation's row is its name, lit while it is the one shown (its project is not); pointed
  * at, More (pin, rename, archive, delete) comes at its right, in place of its light: an agent working in it (breathing),
@@ -19,12 +20,13 @@
  * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
-import { ChevronDown, FolderClosed, FolderOpen, Folders, LibraryBig, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, LibraryBig, MoreHorizontal, Pencil, Plus, Search, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { onProjectRenamed } from '@/lib/projects-page';
+import { warmCommunityMedia } from '@/lib/project-sources';
 import { renameProjectError } from '@/lib/rename-error';
 import { inOrder, moveInList, useCollapsedSidebarSections, useOpenProjects, useSidebarOrder } from '@/lib/sidebar-state';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -32,6 +34,7 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useHostTabs } from './ProjectCard';
 import { PublishingNotice } from './PublishingNotice';
+import { StorageNotice } from './StorageNotice';
 import { UpdateNotice } from './UpdateNotice';
 import styles from './DesktopNavigation.module.css';
 
@@ -254,10 +257,14 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   footer: React.ReactNode;
 }) {
   const t = useT();
-  const { tabs, self } = useHostTabs();
+  const { tabs, self, offSidebar = [] } = useHostTabs();
+  const panel = React.useRef<HTMLElement>(null);
   const [projects, setProjects] = React.useState<Project[]>(keptProjects);
   const [failed, setFailed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  /* the conversation clicked, lit at once while it opens: another project's page not kept is made ready out of sight,
+     this one staying in front until it is drawn (apps/desktop main.mjs frameOptions), a second or so */
+  const [opening, setOpening] = React.useState<{ project: string; session: string | null } | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
@@ -284,22 +291,30 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   /* the projects read again when the tabs change (one opened or closed elsewhere) and when this page is shown again:
      every page's list is the same, so going from one to another never changes it */
   const tabProjects = tabs.map(tab => tab.projectId).join('\n');
-  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.offSidebar && !project.missing)), []);
+  /* Removing a project in Projects takes it off both lists. The sidebar can also hide a project on its own. */
+  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.missing)), []);
   React.useEffect(() => {
     let live = true;
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [load, tabProjects, shownAgain]);
-  /* projects deleted, in this page or another (main.mjs closeGoneTabs): off the tree at once, the home's too before it
-     is shown in place of the project deleted */
+  /* projects deleted or taken off the list, in this page or another (main.mjs closeGoneTabs): off the tree at once, the
+     home's too before it is shown in place of the project deleted */
   React.useEffect(() => studioHost?.tabs?.onGone?.(ids => {
     const gone = new Set(ids);
     setProjects(list => (list.some(item => gone.has(item.id)) ? list.filter(item => !gone.has(item.id)) : list));
   }), []);
   /* renamed here or anywhere else on this page (the projects, the open project's title) */
   React.useEffect(() => onProjectRenamed(project => setProjects(list => list.map(item => (item.id === project.id ? project : item)))), []);
-  /* kept as it is now (read, renamed, taken off), for the next time the app opens */
-  React.useEffect(() => { try { localStorage.setItem(LIST_KEY, JSON.stringify(projects)); } catch { /* shown when read, then */ } }, [projects]);
+  /* Keep only visible rows in the startup cache so a removed project doesn't flash up while loading.
+     The desktop also reports tab progress, which needn't rewrite the cache. */
+  const hiddenIds = offSidebar.join('\n');
+  const visibleProjects = React.useMemo(() => {
+    if (!hiddenIds) return projects;
+    const hidden = new Set(hiddenIds.split('\n'));
+    return projects.filter(project => !hidden.has(project.id));
+  }, [projects, hiddenIds]);
+  React.useEffect(() => { try { localStorage.setItem(LIST_KEY, JSON.stringify(visibleProjects)); } catch { /* shown when read, then */ } }, [visibleProjects]);
   /* the tree scrolled as the other pages' are (SCROLL_KEY): told by the one in front, taken up by the others */
   const tree = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -339,12 +354,16 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const leave = () => onPage(null);
   const toggle = (id: string) => setOpen(id, !expanded.has(id));
   const openChat: OpenChat = async (project, session) => {
+    const asked = { project, session };
+    setOpening(asked);
     try {
       const opened = await studioHost?.conversations?.open(project, session);
       if (opened === false) setError(t('desktopNavigation.openChatFailed'));
       else leave();
     } catch {
       setError(t('desktopNavigation.openChatFailed'));
+    } finally {
+      setOpening(now => (now === asked ? null : now));
     }
   };
 
@@ -368,31 +387,18 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
       setError(renameProjectError(e, name, t));
     }
   };
-  /* off this list (the sidebar's only: the projects list keeps it), its tab closed; the project shown here too: its page
-     goes once it is off (the next tab, or the projects, in its place) */
-  const unlist = async (id: string, tab?: HostTab) => {
-    const here = tab !== undefined && tab.id === self;
-    try {
-      if (tab && !here) studioHost?.tabs?.close(tab.id);
-      await api.offSidebar(id);
-      setProjects(list => list.filter(item => item.id !== id));
-      if (here) { onDismiss(); studioHost?.tabs?.close(tab.id); }
-    } catch {
-      setError(t('projects.removeFromListFailed'));
-    }
-  };
-
-  // Open projects retain their native tab order, followed by the rest of the project library; then the order dragged.
-  const projectsById = new Map(projects.map(project => [project.id, project]));
-  const tabRows: { id: string; name: string; path?: string; tab?: HostTab }[] = tabs.map(tab => {
-    const project = projectsById.get(tab.projectId);
-    return { id: tab.projectId, name: project?.name || tab.title || t('project.untitled'), path: project?.path, tab };
-  });
-  const openIds = new Set(tabRows.map(row => row.id));
-  for (const project of projects) {
-    if (!openIds.has(project.id)) tabRows.push({ id: project.id, name: project.name || t('project.untitled'), path: project.path });
-  }
-  const rows = inOrder(tabRows, row => row.id, order.projects);
+  /* The newest project first (when its folder was made), whatever tabs are open or were opened last, so the list never
+     moves under the person; then the order dragged. A tab whose project the list has not read yet (one just made) is on
+     top, as a new one is (people's reports, 2026-12-08: "PLEASE FIX THE TABS SO THAT THEY ARE ORDERED") */
+  const tabOf = new Map(tabs.map(tab => [tab.projectId, tab]));
+  const listedIds = new Set(visibleProjects.map(project => project.id));
+  const newest = [...visibleProjects].sort((a, b) => ((b.createdAt ?? b.openedAt) - (a.createdAt ?? a.openedAt)) || a.id.localeCompare(b.id));
+  const baseRows: { id: string; name: string; path?: string; tab?: HostTab }[] = [
+    ...[...tabOf.values()].filter(tab => !listedIds.has(tab.projectId))
+      .map(tab => ({ id: tab.projectId, name: tab.title || t('project.untitled'), tab })),
+    ...newest.map(project => ({ id: project.id, name: project.name || t('project.untitled'), path: project.path, tab: tabOf.get(project.id) })),
+  ];
+  const rows = inOrder(baseRows, row => row.id, order.projects);
   const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain);
   /* a project's conversations under its heading: neither archived nor pinned, in the order dragged */
   const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned),
@@ -468,7 +474,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const conversationRow = (id: string, session: Session, zone: string, key?: string) => {
     const dragged = drag?.kind === 'chat' && drag.projectId === id && drag.sessionId === session.id;
     return <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session} draft={key === undefined}
-      active={id === projectId && !page && session.id === chats.list(id)?.current}
+      active={opening ? opening.project === id && (opening.session ?? NEW_CHAT) === session.id : id === projectId && !page && session.id === chats.list(id)?.current}
       onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onChange={change}
       dropKey={key} dragged={dragged} dropEdge={key !== undefined && !dragged && drop?.zone === zone && drop.key === key ? drop.edge : undefined}
       onDragStart={event => startDrag(event, { kind: 'chat', projectId: id, sessionId: session.id, pinned: Boolean(session.pinned) })}
@@ -486,10 +492,12 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const place = (id: SidePage, icon: React.ReactNode, label: string) => (
     <button type="button" className={styles.place} data-navigation-page={id} aria-current={page === id ? 'page' : undefined}
       /* a place shows itself: clicked again it stays (the Community from its first page), never back to where one was */
-      onClick={() => onPage(id)}>{icon}{label}
+      onClick={() => onPage(id)}
+      /* the Community's films' pictures come from its CDN: the connection opened as the pointer comes to it */
+      onPointerEnter={id === 'community' ? warmCommunityMedia : undefined}>{icon}{label}
     </button>
   );
-  return <section className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
+  return <section ref={panel} className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
     <button type="button" className={styles.search} data-navigation-search aria-haspopup="dialog" aria-keyshortcuts="Meta+K" onClick={onSearch}>
       <Search size={15} aria-hidden /><span>{t('desktopNavigation.search')}</span><kbd>{SEARCH_KEY}</kbd>
     </button>
@@ -545,12 +553,15 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           const moving = drag?.kind === 'project' && drag.id === id;
           const FolderIcon = isExpanded ? FolderOpen : FolderClosed;
           const items: ContextMenuEntry[] = [
-            { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(id) },
-            { id: 'reveal', label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
-            { id: 'archived', label: t('desktopNavigation.archivedChats'), shortcut: 'A', onSelect: () => onArchived(id) },
-            ...(tab ? [{ id: 'close', label: t('desktopNavigation.closeTab'), shortcut: 'W', onSelect: () => { if (tab.id === self) onDismiss(); studioHost?.tabs?.close(tab.id); } }] : []),
-            { id: 'sep', separator: true },
-            { id: 'unlist', label: t('desktopNavigation.removeFromList'), shortcut: 'D', danger: true, onSelect: () => void unlist(id, tab) },
+            { id: 'rename', icon: <Pencil aria-hidden />, label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(id) },
+            { id: 'reveal', icon: <FolderOpen aria-hidden />, label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
+            { id: 'sep-chats', separator: true },
+            { id: 'archived', icon: <Archive aria-hidden />, label: t('desktopNavigation.archivedChats'), shortcut: 'A', onSelect: () => onArchived(id) },
+            { id: 'sep-remove', separator: true },
+            { id: 'remove', icon: <X aria-hidden />, label: t('desktopNavigation.removeProject'), onSelect: () => {
+              if (tab?.id === self) onDismiss();
+              studioHost?.tabs?.removeFromSidebar(id);
+            } },
           ];
           return <div key={id} className={styles.group} data-navigation-project-group={id} data-dragging={moving || undefined}
             data-drop-edge={drop?.zone === 'projects' && drop.key === id && !moving ? drop.edge : undefined}
@@ -590,8 +601,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     </div>
     {error && <p role="status" className={styles.notice}>{error}</p>}
     <PublishingNotice />
+    <StorageNotice />
     <UpdateNotice />
     <footer data-navigation-footer className={styles.footer}>{footer}</footer>
-    {menu && <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} />}
+    {menu && <ContextMenu container={panel.current ?? undefined} x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} />}
   </section>;
 }

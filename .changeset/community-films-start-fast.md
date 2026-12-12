@@ -1,0 +1,5 @@
+---
+"openfilm": patch
+---
+
+Films in the Community start playing much sooner. The player no longer downloads and throws away a test piece of the smallest size before it starts: it starts at the size this computer's connection carried last (kept between films and visits; 480p on a first visit) and climbs from there, holding a minute ahead instead of 30 seconds. A film card the pointer rests on opens the connection to the Community's media and reads the film's playlists, its first size's init piece and, once the pointer stays, its first piece, so a click plays at once (measured behind a proxy: 4.7–6.1 s to the first frame before, 3.6 s now without a hover, 0.26–0.41 s after one). The billboard starts no larger than the connection carries, the next film of a collection is read during its "Up next" countdown, nothing read for a card on the way competes with the film's first piece once it is opened, and a film page's chapter pictures wait until it has started. A film's 说明 and the boards beside it are read over Studio's one kept connection to the service rather than a new one each time (about 10 s to 1.7 s behind a proxy).

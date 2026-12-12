@@ -10,10 +10,13 @@
  *                       went (turnLogForFile): never a word the person or the agent wrote, a tool's title, command,
  *                       input or output, or anything from the person's files
  *   agents/codex.txt    Codex's own warnings and errors around each of its problems, from its log database
+ *   crashes/…           on macOS, the system's reports of the desktop app's crashes in those days (its own process, its
+ *                       helpers, and what it started: Studio, its browser): what a crash leaves nowhere else, with the
+ *                       crashed thread's frames. The machine's identifiers in them are taken out
  *
  * Everything in it is redacted as problems are (the home folder as ~, no keys, tokens or email addresses).
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
@@ -29,6 +32,59 @@ const TURN_MAX = 2 << 20;
 /** Codex's log around a problem: from this long before it to this long after. */
 const CODEX_BEFORE_S = 120;
 const CODEX_AFTER_S = 15;
+
+/** How many of the app's crash reports go in (the newest), and the most of each. */
+const CRASHES_MAX = 5;
+const CRASH_MAX = 1 << 20;
+/** Where macOS keeps the person's crash reports (null elsewhere). */
+const CRASH_DIR = process.platform === 'darwin' ? join(homedir(), 'Library', 'Logs', 'DiagnosticReports') : null;
+/* a report of one of the desktop app's processes: the app named, or the group of processes it belongs to (`coalition`,
+   the app's for each process it started): the app's (dev.openfilm.desktop), OpenFilm Dev's and the bench's (.dev, .bench
+   after it) */
+const APP_CRASH = /"?(?:coalitionName|bundleID|Coalition|Identifier)"?[ \t]*:[ \t]*"?dev\.openfilm\.desktop(?:\.[\w-]+)*["\s]/;
+/* what in a report names the machine rather than the crash */
+const MACHINE_IDS = /("(?:crashReporterKey|deviceIdentifierForVendor|sleepWakeUUID|bootSessionUUID)"\s*:\s*")[^"]*"/g;
+const MACHINE_LINES = /^((?:Anonymous UUID|Sleep\/Wake UUID|CrashReporter Key):[ \t]*).*$/gm;
+
+/**
+ * The desktop app's crash reports macOS kept in the last `days` before `now`, the newest first (at most CRASHES_MAX):
+ * each its file's name and its text, the machine's identifiers taken out and redacted as problems are. None where there
+ * are none, or no place for them (not macOS).
+ * @param {{ dir?: string | null, days?: number, now?: Date }} [options]
+ * @returns {{ name: string, text: string }[]}
+ */
+export function appCrashReports({ dir = CRASH_DIR, days = KEEP_DAYS, now = new Date() } = {}) {
+  if (!dir || !existsSync(dir)) return [];
+  const since = now.getTime() - days * 86_400_000;
+  /** @type {{ name: string, file: string, at: number }[]} */
+  const found = [];
+  let names = [];
+  try { names = readdirSync(dir); } catch { return []; }
+  for (const name of names) {
+    if (!/\.(ips|crash)$/i.test(name)) continue;
+    const file = join(dir, name);
+    try {
+      const info = statSync(file);
+      if (!info.isFile() || info.mtimeMs < since || info.mtimeMs > now.getTime() + 60_000) continue;
+      /* whose it is is said in its first lines */
+      const fd = openSync(file, 'r');
+      const head = Buffer.alloc(16384);
+      let read = 0;
+      try { read = readSync(fd, head, 0, head.length, 0); } finally { closeSync(fd); }
+      if (APP_CRASH.test(head.subarray(0, read).toString('utf8'))) found.push({ name, file, at: info.mtimeMs });
+    } catch { /* unreadable */ }
+  }
+  return found.sort((a, b) => b.at - a.at).slice(0, CRASHES_MAX).flatMap(({ name, file }) => {
+    try {
+      const text = readFileSync(file, 'utf8');
+      const kept = text.length > CRASH_MAX ? text.slice(0, CRASH_MAX) : text;
+      /* the home folder as a report's JSON writes it (`\/Users\/name`), where the system did not already put USER */
+      const home = homedir(), escaped = home.split('/').join('\\/');
+      const own = home.length > 1 ? kept.split(escaped).join('~') : kept;
+      return [{ name, text: redact(own.replace(MACHINE_IDS, '$1(hidden)"').replace(MACHINE_LINES, '$1(hidden)')) }];
+    } catch { return []; }
+  });
+}
 
 /** A path a problem wrote with the home folder as ~, back to where it is. @param {string} path */
 const expand = (path) => (path.startsWith('~') ? join(homedir(), path.slice(1)) : path);
@@ -110,10 +166,10 @@ export function diagnosticsName(now) {
 }
 
 /**
- * Write the diagnostic file; → where it is.
- * @param {{ report: string, conversations?: boolean, folder?: string, home?: string, appLogs?: string | null, now?: Date }} options
+ * Write the diagnostic file; → where it is. `crashes`: where the system keeps crash reports (appCrashReports).
+ * @param {{ report: string, conversations?: boolean, folder?: string, home?: string, appLogs?: string | null, crashes?: string | null, now?: Date }} options
  */
-export async function exportDiagnostics({ report, conversations = false, folder = exportsDefault(), home = studioHomeDir(), appLogs = process.env.OPENFILM_APP_LOGS ?? null, now = new Date() }) {
+export async function exportDiagnostics({ report, conversations = false, folder = exportsDefault(), home = studioHomeDir(), appLogs = process.env.OPENFILM_APP_LOGS ?? null, crashes = CRASH_DIR, now = new Date() }) {
   /** @type {{ name: string, data: Buffer }[]} */
   const entries = [];
   const add = (/** @type {string} */ name, /** @type {string} */ text) => entries.push({ name, data: Buffer.from(text) });
@@ -143,6 +199,10 @@ export async function exportDiagnostics({ report, conversations = false, folder 
     const text = await codexLogAround(dir, codex.slice(-TURNS_MAX).map((p) => Date.parse(p.t)).filter(Number.isFinite));
     if (text) add('agents/codex.txt', text);
   }
+
+  /* the app's crashes: a crash of its own process leaves no problem and no line in a log (2026-12-11, a person's Mac
+     quit with only the system's dialog to show for it) */
+  for (const { name, text } of appCrashReports({ dir: crashes, days: KEEP_DAYS, now })) add(`crashes/${name}`, text);
 
   await mkdir(folder, { recursive: true });
   const out = join(folder, diagnosticsName(now));

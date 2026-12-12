@@ -20,6 +20,7 @@ import { copyFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { HttpError, json, readJson, sharedHome, writeAtomic } from 'openfilm/plugin-server';
 import { parseCanvas } from './boards.mjs';
+import { named, namingOf } from './home.mjs';
 
 const NAME_MAX = 80;
 const TEMPLATES_MAX = 200;
@@ -175,16 +176,20 @@ export async function templatesRoute(req, res, parts) {
 
 /**
  * A project's `canvas-templates[/:tid]`: one kept from its canvas, one laid down on it. True when it was this route.
+ * `home`: the part of the project asking (home.mjs; none, the project itself), whose page names the board's files from
+ * where it is: what it sends is read so, and what is laid down is copied into the project's assets/, named so for it.
  * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest
+ * @param {Partial<import('./home.mjs').Home>} [home]
  */
-export async function projectTemplatesRoute(req, res, root, rest) {
+export async function projectTemplatesRoute(req, res, root, rest, home = {}) {
   const [head, id, more] = rest.split('/');
   if (head !== 'canvas-templates' || more !== undefined || req.method !== 'POST') return false;
+  const naming = namingOf({ part: home.part ?? '' });
   if (id === undefined) {
     const body = /** @type {{ name?: unknown, nodes?: unknown, edges?: unknown }} */ (await readJson(req));
-    json(res, 200, { template: await saveTemplate(root, String(body.name ?? ''), { nodes: body.nodes, edges: body.edges }) });
+    json(res, 200, { template: await saveTemplate(root, String(body.name ?? ''), named({ nodes: body.nodes, edges: body.edges }, naming.in)) });
     return true;
   }
-  json(res, 200, await useTemplate(root, decodeURIComponent(id)));
+  json(res, 200, named(await useTemplate(root, decodeURIComponent(id)), naming.out));
   return true;
 }

@@ -175,6 +175,65 @@ test('an outside write refreshes the open timeline and preview even when its fir
   assert.equal(page.url(), original);
 });
 
+test('unreadable media and a bad trim leave the other tracks visible and recover after repair', { timeout: 40_000 }, async (t) => {
+  const edit = (time) => filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [
+    { clips: [{ id: 'voice', src: 'voice.wav', time }] },
+    { clips: [{ id: 'card', src: 'card.html', time: [0, 4] }] },
+  ] });
+  const { root, page } = await open(t, 'Repair media', async ({ root }) => {
+    await writeFile(join(root, 'voice.wav'), 'incomplete');
+    await writeFile(join(root, 'film.html'), edit([0]));
+  });
+  const picture = shown(page).getByRole('heading', { name: 'Before' });
+  const unknown = page.locator('[data-preview-duration]');
+  const warning = page.locator('[data-preview-trim]');
+  await unknown.waitFor({ timeout: 10_000 });
+  assert.match(await unknown.innerText(), /voice\.wav/);
+  await picture.waitFor({ timeout: 3000 });
+  // One second of 8 kHz mono PCM, with a requested out point 200 ms beyond it.
+  const wav = Buffer.alloc(16044);
+  wav.write('RIFF', 0); wav.writeUInt32LE(16036, 4); wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write('data', 36); wav.writeUInt32LE(16000, 40);
+  await writeFile(join(root, 'voice.wav'), wav);
+  await writeFile(join(root, 'film.html'), edit([0, 1.2]));
+  await warning.waitFor({ timeout: 10_000 });
+  assert.match(await warning.innerText(), /voice\.wav/);
+  await picture.waitFor({ timeout: 3000 });
+  await writeFile(join(root, 'film.html'), edit([0, 1.012]));
+  await warning.waitFor({ state: 'detached', timeout: 6000 });
+  await picture.waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('[data-viewer-pane] [role="alert"], [data-preview-duration]').count(), 0);
+});
+
+test('a missing page script leaves the other track visible and recovers when the script returns', { timeout: 30_000 }, async (t) => {
+  const title = 'pages/intro/title.html';
+  const { root, page } = await open(t, 'Missing page script', async ({ root }) => {
+    await mkdir(join(root, 'pages/intro'), { recursive: true });
+    await mkdir(join(root, 'lib'));
+    await writeFile(join(root, title), `<!doctype html><body><h1></h1>
+      <script src="../../lib/motion-kit.js"></script>
+      <script>window.film = motionKit()</script></body>`);
+    await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [
+      { clips: [{ id: 'title', src: title, time: [0, 4] }] },
+      { clips: [{ id: 'card', src: 'card.html', time: [0, 4] }] },
+    ] }));
+  });
+  const warning = page.locator('[data-preview-missing-script]');
+  await warning.waitFor({ timeout: 15_000 });
+  assert.match(await warning.innerText(), /motion-kit\.js/);
+  await shown(page).getByRole('heading', { name: 'Before' }).waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('[data-viewer-pane] [role="alert"]').count(), 0);
+
+  await writeFile(join(root, 'lib/motion-kit.js'), `function motionKit() {
+    return { duration: 4, frame() { document.querySelector('h1').textContent = 'Recovered title'; } };
+  }`);
+  await shown(page, title).getByRole('heading', { name: 'Recovered title' }).waitFor({ timeout: 6000 });
+  await warning.waitFor({ state: 'detached', timeout: 3000 });
+  assert.equal(await page.locator('[data-viewer-pane] [role="alert"]').count(), 0);
+});
+
 test('the viewer shows the transport and film duration while its first frame loads', { timeout: 30_000 }, async (t) => {
   const release = Promise.withResolvers();
   try {
@@ -277,6 +336,53 @@ test('an edit made on the timeline while the picture of a film written on disk i
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(await filmFrame.locator('iframe[src*="/card3.html"]').count(), 0, 'nor comes back into it');
   await shown(page, 'card2.html').getByRole('heading', { name: 'Ready together' }).waitFor({ timeout: 2000 });
+});
+
+test('the export tray separates preparation milestones from overall progress and waits for the first measurement', { timeout: 30_000 }, async (t) => {
+  let phaseProgress = null;
+  const { page } = await open(t, 'Export preparation', async ({ page, address }) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'history', (route) => {
+      const now = Date.now();
+      return route.fulfill({ json: { exports: [{ id: 'movie', project: address.split('/').at(-1), kind: 'video', label: 'H.264',
+        status: 'running', phase: 'preparing', phaseAt: now, phaseProgress, progress: (phaseProgress ?? 0) * 0.03, at: now }] } });
+    });
+  });
+  const trigger = page.locator('[data-export-queue-trigger]');
+  const tray = page.locator('[data-export-queue]');
+  await trigger.getByText('Preparing export', { exact: true }).waitFor();
+  await trigger.click();
+  assert.equal(await tray.getByRole('progressbar').getAttribute('aria-valuenow'), null);
+  assert.doesNotMatch(await tray.innerText(), /0%/);
+
+  phaseProgress = 0.2;
+  await page.reload();
+  await trigger.getByText('0.6%', { exact: true }).waitFor();
+  await trigger.click();
+  await tray.getByText('Preparation 20%', { exact: true }).waitFor();
+  assert.equal(await tray.getByRole('progressbar', { name: 'Planning the render' }).getAttribute('aria-valuenow'), '0.6');
+});
+
+test('the export tray identifies draft layer processing after frames finish and before media preparation', { timeout: 30_000 }, async (t) => {
+  let progress = 0.845;
+  const { page } = await open(t, 'Draft export', async ({ page, address }) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'history', (route) => {
+      const now = Date.now();
+      return route.fulfill({ json: { exports: [{ id: 'draft', project: address.split('/').at(-1), kind: 'nle', label: 'CapCut',
+        status: 'running', phase: 'encoding', phaseAt: now, framesDone: 100, framesTotal: 100, progress,
+        phaseProgress: progress < 0.9 ? 0.65 : null, at: now }] } });
+    });
+  });
+  const trigger = page.locator('[data-export-queue-trigger]');
+  const tray = page.locator('[data-export-queue]');
+  await trigger.getByText('84.5%', { exact: true }).waitFor();
+  await trigger.click();
+  assert.equal(await tray.getByRole('progressbar', { name: 'Processing draft layers' }).getAttribute('aria-valuenow'), '84.5');
+  assert.doesNotMatch(await tray.innerText(), /Almost done|frames left/);
+  progress = 0.9;
+  await page.reload();
+  await trigger.getByText('90%', { exact: true }).waitFor();
+  await trigger.click();
+  await tray.getByRole('progressbar', { name: 'Processing media' }).waitFor();
 });
 
 test('the export tray shows the whole export on one bar while muxing, the step on hover and the time so far, and names the step when progress stops', { timeout: 30_000 }, async (t) => {

@@ -339,11 +339,8 @@ export function PromptWithPills({
   display,
   onReveal,
   revealLabel,
-  pictures,
 }: {
   display: PromptDisplay;
-  /** Pictures kept apart from the pills, by pill id (a file brought in keeps its thumbnail with the message's attachments). */
-  pictures?: ReadonlyMap<string, string>;
   /** Clicking a pill in history: seek to its moment and point it out in the picture, as in the editor. */
   onReveal?: (reference: StoredPromptReference) => void;
   revealLabel?: string;
@@ -363,10 +360,8 @@ export function PromptWithPills({
         if (segment.kind === 'text') {
           return <React.Fragment key={index}>{segment.value}</React.Fragment>;
         }
-        const kept = byId.get(segment.id);
-        if (!kept) return null;
-        const picture = kept.image ? undefined : pictures?.get(kept.id);
-        const reference = picture ? { ...kept, image: { src: picture } } : kept;
+        const reference = byId.get(segment.id);
+        if (!reference) return null;
         const reveal = onRevealRef && canRevealPill(reference) ? onRevealRef : undefined;
         const open = reveal ? () => reveal(reference) : undefined;
         return (

@@ -8,12 +8,12 @@
  * person's edits still has the old values everywhere the person changed since, so it is closest to that older version.
  * Then each unit (a clip there or not, a field, a key of its box or attributes, an overrides entry, each property of
  * the entry, each key of its style, the track a clip is on, a track's flag, a caption track, the tracks' order, the
- * stage) is merged:
+ * stage, each of the film's @keyframes) is merged:
  * changed by the writer only, the writer's; by the person (or Studio) only, theirs; by both, differently, the person's.
  */
 import { createHash } from 'node:crypto';
 import { readFilm } from '../lib/film-doc.mjs';
-import { FLAGS, NONE, alike, canon, captionsUnit, clipUnits, clipsById as byId, differing, entryName, entryOf, isRecord, loneEntries, orDefault, unitsOf } from '../lib/film-diff.mjs';
+import { FLAGS, NONE, alike, canon, captionsUnit, clipUnits, clipsById as byId, differing, entryName, entryOf, isRecord, keyframesOwner, loneEntries, orDefault, unitsOf } from '../lib/film-diff.mjs';
 
 /* what a film's units are and how two films differ in them are the film's own (plugins/film/lib/film-diff.mjs), shared with
    the history's summaries and the editor's undo; these stay named here for what imports them from here */
@@ -36,11 +36,12 @@ const holds = (/** @type {Track} */ t, /** @type {Set<string>} */ ids) => t.clip
 
 /**
  * A film as Studio keeps it among its versions: its stage and each clip as JSON, by track, with the track's flags
- * and its `<track>` when it is a caption track (`captions`, as JSON; '' for a track of clips). A
+ * and its `<track>` when it is a caption track (`captions`, as JSON; '' for a track of clips), and its @keyframes (by
+ * name, as JSON; NONE for none: a keyframe dragged in Studio is an edit of the person's like any). A
  * track alike in the version before is that version's (the same object), so a version of a long film costs only what
  * changed; and versions are compared clip by clip as strings first (`compare`), which is quick.
  * @typedef {{ flags: string, captions: string, ids: string[], clips: string[] }} KeptTrack
- * @typedef {{ stage: string, tracks: KeptTrack[] }} KeptFilm
+ * @typedef {{ stage: string, tracks: KeptTrack[], keyframes: string }} KeptFilm
  */
 
 /** `film` as kept, sharing what is alike with `before` (the version before it). @returns {KeptFilm} */
@@ -63,14 +64,18 @@ export function keepFilm(/** @type {FilmValue} */ film, /** @type {KeptFilm | nu
     const old = new Map(was.clips.map((c) => [c, c]));
     return { flags, captions, ids, clips: clips.map((c) => old.get(c) ?? c) };
   });
-  return { stage: film.stage === undefined ? NONE : JSON.stringify(film.stage), tracks };
+  const keyframes = film.keyframes && Object.keys(film.keyframes).length ? canon(film.keyframes) : NONE;
+  return { stage: film.stage === undefined ? NONE : JSON.stringify(film.stage), tracks, keyframes: before?.keyframes === keyframes ? before.keyframes : keyframes };
 }
 
 /** A film kept back as its value. @returns {FilmValue} */
 export function keptValue(/** @type {KeptFilm} */ kept) {
   const tracks = kept.tracks.map((t) => /** @type {Track} */ ({ clips: t.clips.map((c) => JSON.parse(c)), ...Object.fromEntries(t.flags ? t.flags.split(' ').map((f) => [f, true]) : []), ...(t.captions ? { captions: JSON.parse(t.captions) } : {}) }));
-  return kept.stage === NONE ? { tracks } : { stage: JSON.parse(kept.stage), tracks };
+  const keyframes = keptKeyframes(kept);
+  return { ...(kept.stage === NONE ? {} : { stage: JSON.parse(kept.stage) }), tracks, ...(keyframes ? { keyframes } : {}) };
 }
+/** A kept film's @keyframes, by name (undefined: none; a film kept before they were, too). @returns {Record<string, string> | undefined} */
+const keptKeyframes = (/** @type {KeptFilm} */ kept) => (kept.keyframes && kept.keyframes !== NONE ? JSON.parse(kept.keyframes) : undefined);
 
 /** @type {WeakMap<KeptTrack, string>} */
 const trackHashes = new WeakMap();
@@ -81,13 +86,13 @@ export function keptHash(/** @type {KeptFilm} */ kept) {
     if (!h) trackHashes.set(t, (h = hashOf(`${t.flags}\n${t.captions}\n${t.clips.join('\n')}`)));
     return h;
   };
-  return hashOf(`${kept.stage}\n${kept.tracks.map(of).join('\n')}`);
+  return hashOf(`${kept.stage}\n${kept.keyframes ?? NONE}\n${kept.tracks.map(of).join('\n')}`);
 }
 /** How many clips a kept film has. */
 export const keptClips = (/** @type {KeptFilm} */ kept) => kept.tracks.reduce((n, t) => n + t.ids.length, 0);
-/** A kept film's size in bytes, as far as its strings go (`only`: just these tracks). */
-export const keptSize = (/** @type {KeptFilm} */ kept, /** @type {(t: KeptTrack) => boolean} */ only = () => true) =>
-  kept.stage.length + kept.tracks.filter(only).reduce((n, t) => n + t.clips.reduce((m, c) => m + c.length, 0), 0);
+/** A kept film's size in bytes, as far as its strings go (`only`: just these tracks; `keyframes`: with its keyframes). */
+export const keptSize = (/** @type {KeptFilm} */ kept, /** @type {(t: KeptTrack) => boolean} */ only = () => true, keyframes = true) =>
+  kept.stage.length + (keyframes ? kept.keyframes?.length ?? 0 : 0) + kept.tracks.filter(only).reduce((n, t) => n + t.clips.reduce((m, c) => m + c.length, 0), 0);
 
 /** @type {WeakMap<KeptTrack, string>} */
 const trackClips = new WeakMap();
@@ -121,6 +126,11 @@ export function compare(w, v, cache = {}) {
   let n = 0;
   for (const id of lone) if (at.has(id)) n += 1 + (cache.changed?.get(id) ?? 0);
   if (v.stage !== w.stage && !alike(parse(v.stage), parse(w.stage))) { n++; apart.push('stage'); }
+  /* the @keyframes, by name: one there in one alone, or with another body, is a unit apart */
+  if ((v.keyframes ?? NONE) !== (w.keyframes ?? NONE)) {
+    const kv = keptKeyframes(v) ?? {}, kw = keptKeyframes(w) ?? {};
+    for (const name of new Set([...Object.keys(kv), ...Object.keys(kw)])) if (kv[name] !== kw[name]) { n++; apart.push(`keyframes\0${name}`); }
+  }
   /* the caption tracks, by file: one there in one alone, or with another <track> or flags, is a unit apart */
   const captionsOf = (/** @type {KeptFilm} */ f) => new Map(f.tracks.filter((t) => t.captions).map((t) => [JSON.parse(t.captions).src, `${t.flags}\n${t.captions}`]));
   const [cw, cv] = [captionsOf(w), captionsOf(v)];
@@ -301,7 +311,10 @@ function newValueIn(write, versions, keys) {
   const kept = (/** @type {KeptFilm} */ k) => part(keptValue(ids.has('') ? k : { ...k, tracks: k.tracks.filter((t) => t.ids.some((id) => ids.has(id)) || (t.captions && ids.has(JSON.parse(t.captions).src))) }));
   const w = part(write);
   const all = versions.map(kept);
-  return keys.some((k) => w.has(k) && all.every((v) => !alike(w.get(k), v.get(k))));
+  /* a clip named that the write has: what it holds (a clip the person removed, put back changed, is the writer's own;
+     not where it is, which other clips make) */
+  const wide = keys.flatMap((k) => (k.startsWith('clip\0') && w.has(k) ? [...w.keys()].filter((u) => u.split('\0')[1] === k.slice(5) && !/^(clip|track)\0/.test(u)) : [k]));
+  return wide.some((k) => w.has(k) && all.every((v) => !alike(w.get(k), v.get(k))));
 }
 
 /** `film` with its clips' ids changed as `ids` says (a copy). */
@@ -401,6 +414,19 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
       }
       return out;
     };
+    /* whether versions `i` and `at` differ in the unit `k` */
+    /** @type {Map<string, Set<string>>} */
+    const apartOf = new Map();
+    const changedAt = (/** @type {string} */ k, /** @type {number} */ i, /** @type {number} */ at) => {
+      if (i === at) return false;
+      let d = apartOf.get(`${i} ${at}`);
+      if (!d) {
+        const c = compare(versions[i], versions[at]);
+        d = new Set([...c.apart, ...c.moved.map((id) => `track\0${id}`), ...(c.distance > c.apart.length + c.moved.length ? ['order'] : [])]);
+        apartOf.set(`${i} ${at}`, d);
+      }
+      return d.has(k);
+    };
     for (let n = acks.length - 1; n >= 0; n--) {
       const { index: at, keys, latest } = acks[n];
       const c = all[at];
@@ -423,7 +449,15 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
         /* what it named that the person changed again since stays the person's */
         const since = compare(keepFilm(ours), versions[at]);
         const again = keys.filter((k) => owns(k) && (since.apart.includes(k) || since.moved.some((id) => k === `track\0${id}`)));
-        return { index: at, doubt: new Set([...unsure(at, keys.filter((k) => !again.includes(k))), ...again, ...gapped(at)]), note: n, tied };
+        /* a write with none of the person's edits it was told of (none where the version it is otherwise nearest
+           differs), that puts what it named back as it was before them (a clip they added left out, one they removed
+           there as it was), is a copy from before them, told or not: there, the person's stand. Running a script again
+           from its own stale list can undo edits even after the agent has heard about them. Preserve new values
+           supplied by that script. */
+        const theirsEdit = keys.some((k) => !theirsNamed.includes(k) && changedAt(k, index, at));
+        const back = latest || theirsEdit ? [] : theirsNamed.filter((k) => owns(k) && stale(theirs, versions, at, [k], over)
+          && !(k.startsWith('clip\0') && newValueIn(theirs, versions, [k])));
+        return { index: at, doubt: new Set([...unsure(at, keys.filter((k) => !again.includes(k) && !back.includes(k))), ...again, ...back, ...gapped(at)]), note: n, tied };
       }
     }
     /* a write exactly as an older version, or with only what Studio's film changed since (its copy was newer): a
@@ -541,11 +575,15 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
   /** @type {Doubt} */
   const unsure = { all: doubt, mine: owns, forPerson: new Set(), has: (k) => doubt.has(k) || doubt.has(`clip\0${k.split('\0')[1]}`) || (entryOf(k) !== '' && doubt.has(entryOf(k))) };
   const B = byId(base), O = byId(ours), W = byId(theirs);
+  /* the clips whose own keyframes the person changed: changed, as by a field (a keyframe dragged keeps its clip) */
+  const kb = base.keyframes ?? {}, ko = ours.keyframes ?? {};
+  const all = [...new Set([...B.keys(), ...O.keys(), ...W.keys()])];
+  const dragged = new Set(Object.keys({ ...kb, ...ko }).filter((n) => kb[n] !== ko[n] && owns(`keyframes\0${n}`)).map((n) => keyframesOwner(n, all)));
   /** @type {Map<string, Clip>} the result's clips */
   const clips = new Map();
   /** clips placed as ours places them: ones the writer lacks, and ones the person moved */
   const placeOurs = new Set(/** @type {string[]} */ ([]));
-  for (const id of new Set([...B.keys(), ...O.keys(), ...W.keys()])) {
+  for (const id of all) {
     const b = B.get(id)?.clip, o = O.get(id)?.clip, w = W.get(id)?.clip;
     if (o && w) {
       /* most clips: changed by the writer only, or alike on both sides */
@@ -559,7 +597,7 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
     if (o) {
       /* the writer removed it: so it goes, unless the person changed it since; one added since the base, or there in
          some of the versions as near and not others, stays (nothing is lost) */
-      const person = (b !== undefined && !alike(o, b) && unitsApart(o, b).keys.some(owns)) || [...doubt].some((k) => k.split('\0')[1] === id && owns(k));
+      const person = (b !== undefined && !alike(o, b) && unitsApart(o, b).keys.some(owns)) || [...doubt].some((k) => k.split('\0')[1] === id && owns(k)) || dragged.has(id);
       if (b && !doubt.has(`clip\0${id}`) && !person) continue;
       clips.set(id, structuredClone(o));
       placeOurs.add(id);
@@ -622,7 +660,56 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
   }
   film = { ...film, tracks: [...film.tracks] };
   mergeCaptions(film, base, ours, theirs, kept, doubt, owns);
+  mergeKeyframes(film, base, ours, theirs, kept, doubt, owns);
   return { value: film, kept: [...kept].filter((k) => owns(k) || unsure.forPerson.has(k)) };
+}
+
+/**
+ * The film's @keyframes merged into `film`, one by name (`keyframes␀name`), as a caption track is: a keyframe the
+ * person dragged in Studio stands over a write from an older copy, as any edit of theirs (a user, 2026-12-12: what
+ * they changed and did not tell the agent of was undone). A clip's own (`<clip id>--…`) go with it: where its clip is
+ * kept out or put back, its keyframes are not named apart. None on any side: the film has none said (film.html's
+ * stay as they are).
+ * @param {FilmValue} film @param {FilmValue} base @param {FilmValue} ours @param {FilmValue} theirs
+ * @param {Set<string>} kept @param {Set<string>} doubt @param {(k: string) => boolean} owns
+ */
+function mergeKeyframes(film, base, ours, theirs, kept, doubt, owns) {
+  if (!base.keyframes && !ours.keyframes && !theirs.keyframes) return;
+  const [KB, KO, KW] = [base, ours, theirs].map((f) => f.keyframes ?? {});
+  /** @type {Record<string, string>} */
+  const out = {};
+  /** @type {string[]} */
+  const named = [];
+  /* the clips the film has, and had: a clip's own keyframes go with it */
+  const now = new Set(film.tracks.flatMap((t) => t.clips.map((c) => c.id)));
+  const ids = [...new Set([...base.tracks, ...ours.tracks, ...theirs.tracks].flatMap((t) => t.clips.map((c) => c.id)))];
+  /* in the writer's order, then those only ours has */
+  for (const name of new Set([...Object.keys(KW), ...Object.keys(KO)])) {
+    const key = `keyframes\0${name}`;
+    const b = KB[name], o = KO[name], w = KW[name];
+    if (o !== undefined && w !== undefined) {
+      const got = pick(b, o, w, doubt.has(key), owns(key));
+      if (got.from === 'o' && got.v !== w) named.push(key);
+      out[name] = /** @type {string} */ (got.v);
+    } else if (o !== undefined) {
+      /* the writer removed them: so they go, unless the person changed them since; ones added since the base stay;
+         a clip's, with its clip gone */
+      const of = keyframesOwner(name, ids);
+      if (of && !now.has(of)) continue;
+      if (b !== undefined && !doubt.has(key) && !(o !== b && owns(key))) continue;
+      named.push(key);
+      out[name] = o;
+    } else if (w !== undefined) {
+      /* the person removed them; or a write did, and the writer has them as they were; or the writer added them */
+      if ((b !== undefined || doubt.has(key)) && owns(key)) { named.push(key); continue; }
+      if (b !== undefined && w === b && !doubt.has(key)) continue;
+      out[name] = w;
+    }
+  }
+  /* a clip's own, with the clip named (kept out, or kept): the clip says it */
+  const said = [...kept].filter((k) => k.startsWith('clip\0')).map((k) => k.slice(5));
+  for (const key of named) if (!keyframesOwner(key.slice(10), said)) kept.add(key);
+  film.keyframes = out;
 }
 
 /**

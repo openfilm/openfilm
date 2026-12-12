@@ -16,11 +16,13 @@ function releaseFolder(version, change = {}) {
     [`OpenFilm-${version}-arm64-mac.zip`]: 'arm zip', 'OpenFilm-arm64.dmg': 'arm dmg',
     [`OpenFilm-${version}-x64-mac.zip`]: 'x64 zip', 'OpenFilm-x64.dmg': 'x64 dmg',
     'OpenFilm-Setup-x64.exe': 'exe', 'OpenFilm-Setup-x64.exe.blockmap': 'map',
+    'OpenFilm-x64.AppImage': 'appimage', 'OpenFilm-x64.deb': 'deb',
   };
   const feeds = {
     'latest-mac-arm64.yml': feed(version, [[`OpenFilm-${version}-arm64-mac.zip`, files[`OpenFilm-${version}-arm64-mac.zip`]], ['OpenFilm-arm64.dmg', files['OpenFilm-arm64.dmg']]]),
     'latest-mac-x64.yml': feed(version, [[`OpenFilm-${version}-x64-mac.zip`, files[`OpenFilm-${version}-x64-mac.zip`]], ['OpenFilm-x64.dmg', files['OpenFilm-x64.dmg']]]),
     'latest-win-x64.yml': feed(version, [['OpenFilm-Setup-x64.exe', files['OpenFilm-Setup-x64.exe']]]),
+    'latest-linux-x64.yml': feed(version, [['OpenFilm-x64.AppImage', files['OpenFilm-x64.AppImage']], ['OpenFilm-x64.deb', files['OpenFilm-x64.deb']]]),
   };
   for (const [name, text] of Object.entries({ ...files, ...feeds, ...change })) if (text !== null) writeFileSync(join(dir, name), text);
   return dir;
@@ -45,9 +47,11 @@ test('a feed\'s version and files', () => {
 test('a release is whole: every target\'s feed, for this version, and each file it lists as listed', async () => {
   const good = await checkRelease(releaseFolder('0.4.2'), '0.4.2');
   assert.deepEqual(good.problems, []);
-  assert.deepEqual(good.files.slice(-3).map((f) => f.name), ['latest-mac-arm64.yml', 'latest-mac-x64.yml', 'latest-win-x64.yml']);
+  assert.deepEqual(good.files.slice(-4).map((f) => f.name), ['latest-linux-x64.yml', 'latest-mac-arm64.yml', 'latest-mac-x64.yml', 'latest-win-x64.yml']);
   assert.match((await checkRelease(releaseFolder('0.4.2'), '0.4.3')).problems.join('\n'), /is for 0\.4\.2, not 0\.4\.3/);
   assert.match((await checkRelease(releaseFolder('0.4.2', { 'latest-win-x64.yml': null }), '0.4.2')).problems.join('\n'), /no latest-win-x64\.yml/);
+  assert.match((await checkRelease(releaseFolder('0.4.2', { 'latest-linux-x64.yml': null }), '0.4.2')).problems.join('\n'), /no latest-linux-x64\.yml/);
+  assert.match((await checkRelease(releaseFolder('0.4.2', { 'OpenFilm-x64.deb': null }), '0.4.2')).problems.join('\n'), /OpenFilm-x64\.deb is in a feed and not in the folder/);
   assert.match((await checkRelease(releaseFolder('0.4.2', { 'OpenFilm-arm64.dmg': 'other' }), '0.4.2')).problems.join('\n'), /OpenFilm-arm64\.dmg is not the file its feed lists/);
   assert.match((await checkRelease(releaseFolder('0.4.2', { 'OpenFilm-Setup-x64.exe': null }), '0.4.2')).problems.join('\n'), /OpenFilm-Setup-x64\.exe is in a feed and not in the folder/);
 });
@@ -59,17 +63,17 @@ test('uploaded once, feeds and release.json last; the same bytes kept, other byt
   bucket.put = (key, ...rest) => { order.push(key); return put(key, ...rest); };
   const quiet = () => {};
   const first = await uploadRelease(releaseFolder('0.4.2'), '0.4.2', bucket, { log: quiet, commit: 'abc' });
-  assert.equal(first.uploaded.length, 9);
+  assert.equal(first.uploaded.length, 12);
   assert.equal(order.at(-1), 'desktop/0.4.2/release.json');
-  assert.deepEqual(order.slice(-4, -1), ['desktop/0.4.2/latest-mac-arm64.yml', 'desktop/0.4.2/latest-mac-x64.yml', 'desktop/0.4.2/latest-win-x64.yml']);
+  assert.deepEqual(order.slice(-5, -1), ['desktop/0.4.2/latest-linux-x64.yml', 'desktop/0.4.2/latest-mac-arm64.yml', 'desktop/0.4.2/latest-mac-x64.yml', 'desktop/0.4.2/latest-win-x64.yml']);
   const manifest = JSON.parse(bucket.objects.get('desktop/0.4.2/release.json').bytes);
   assert.equal(manifest.commit, 'abc');
-  assert.equal(manifest.files.length, 9);
+  assert.equal(manifest.files.length, 12);
   assert.equal(bucket.objects.get('desktop/0.4.2/OpenFilm-arm64.dmg').sha512, sha('arm dmg'));
 
   const again = await uploadRelease(releaseFolder('0.4.2'), '0.4.2', bucket, { log: quiet });
   assert.deepEqual(again.uploaded, []);
-  assert.equal(again.kept.length, 9);
+  assert.equal(again.kept.length, 12);
 
   const rebuilt = releaseFolder('0.4.2', { 'OpenFilm-Setup-x64.exe.blockmap': 'another map' });
   await assert.rejects(uploadRelease(rebuilt, '0.4.2', bucket, { log: quiet }), /already in test-downloads with other bytes/);

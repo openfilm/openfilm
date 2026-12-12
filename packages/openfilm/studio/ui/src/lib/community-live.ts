@@ -37,6 +37,8 @@ const eraHearers = new Set<() => void>();
 
 /** Whether Studio hears the Community's changes as they happen now. */
 export const communityLive = () => live;
+/** How many times what the Community lists changed while this page was open (useCommunityIndexEra, outside React). */
+export const communityIndexEra = () => indexEra;
 
 /** Hears each change; returns how it stops. */
 export function onCommunityChange(fn: (change: CommunityChange) => void): () => void {

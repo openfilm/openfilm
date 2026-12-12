@@ -8,6 +8,10 @@
  * maintainers reviewed them (`manifest`): the list the service gives must have that digest, and every file fetched
  * must have the size and SHA-256 the list says, or nothing is kept. A path that leaves the folder, or names one of
  * Studio's own files that is not part of a film, is refused.
+ *
+ * Asked over Studio's one kept connection to the service (service-fetch.mjs serviceFetch: its listing and its files,
+ * on the service's own address), not a new one each time: through a proxy a new connection cost 1–1.5 s before the
+ * first byte, and a film's page waited about 10 s for its 说明 (2026-12-11).
  */
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
@@ -18,6 +22,7 @@ import { pipeline } from 'node:stream/promises';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
 import { PROJECT_DIR, namesPath, projectMarks, projectShares } from '../../src/project-folder.mjs';
 import { FetchError } from './fetch-error.mjs';
+import { serviceFetch } from './service-fetch.mjs';
 import { serviceUrl } from './providers/common.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
@@ -93,7 +98,7 @@ const listings = new Map();
  * @param {{ owner: string, name: string, manifest: string | null }} film
  * @param {{ signal?: AbortSignal, fetch?: typeof fetch }} [options]
  */
-async function listHosted(film, { signal, fetch: get = fetch } = {}) {
+async function listHosted(film, { signal, fetch: get = serviceFetch } = {}) {
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
   let listed;
   try {
@@ -125,7 +130,7 @@ async function listHosted(film, { signal, fetch: get = fetch } = {}) {
 
 /** listHosted, its answer kept a few minutes (only as the service answers it: a `fetch` of one's own asks each time) */
 function listHostedKept(/** @type {{ owner: string, name: string, manifest: string | null }} */ film, /** @type {{ signal?: AbortSignal, fetch?: typeof fetch }} */ options = {}) {
-  if (options.fetch && options.fetch !== fetch) return listHosted(film, options);
+  if (options.fetch && options.fetch !== serviceFetch && options.fetch !== fetch) return listHosted(film, options);
   const key = `${film.owner}/${film.name}#${film.manifest ?? ''}`;
   const kept = listings.get(key);
   if (kept && Date.now() - kept.at < LISTED_FOR) return kept.read;
@@ -165,7 +170,7 @@ async function fetchListed(get, file, to, signal, onBytes) {
  * @param {{ library: string, onProgress?: (p: { phase: 'lookup' | 'download', percent: number | null, bytes: number, total: number | null }) => void,
  *   signal?: AbortSignal, maxBytes?: number, fetch?: typeof fetch, only?: (file: { path: string, bytes: number }) => boolean }} options
  */
-export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 1100 * 1024 * 1024, fetch: get = fetch, only }) {
+export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 1100 * 1024 * 1024, fetch: get = serviceFetch, only }) {
   try { requireOutsideInstallation(library); }
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
@@ -210,7 +215,7 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
  * @param {{ owner: string, name: string, manifest: string | null }} film @param {string} path @param {string} folder
  * @param {{ signal?: AbortSignal, fetch?: typeof fetch, maxBytes?: number }} [options]
  */
-export async function fetchHostedFile(film, path, folder, { signal, fetch: get = fetch, maxBytes = 64 * 1024 * 1024 } = {}) {
+export async function fetchHostedFile(film, path, folder, { signal, fetch: get = serviceFetch, maxBytes = 64 * 1024 * 1024 } = {}) {
   const { files } = await listHostedKept(film, { signal, fetch: get });
   const file = files.find((f) => f.path === path);
   if (!file) throw new FetchError('The film has no such file.', 404, 'access');

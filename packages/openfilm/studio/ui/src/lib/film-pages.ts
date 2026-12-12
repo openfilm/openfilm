@@ -22,10 +22,13 @@ export interface FilmPlayback { master: string; preview?: string; frames?: FilmF
  */
 export type FilmExample = Example & {
   contents?: FilmContents; playback?: FilmPlayback; at?: string; tags?: string[]; language?: string; spoken?: string;
+  /** the models it was made with, as its author or a reviewer named them (lib/film-models) */
+  models?: string[];
   /** its 说明's beginning as the index carries it (studio/server/examples.mjs readmeOf) */
   readme?: import('./film-readme').ReadmePreview;
-  /** where Studio keeps its poster (studio/server community-pictures.mjs), and its look once kept: shown at once while it comes */
-  picture?: string; look?: PictureLook;
+  /** where Studio keeps its poster (studio/server community-pictures.mjs), and its look once kept: shown at once while it comes;
+   *  `pictureAt`: its own address on the Community's CDN while Studio has not kept it, fetched from there (CardPicture `direct`) */
+  picture?: string; pictureAt?: string; look?: PictureLook;
 };
 /** A picture's look as Studio keeps it: its colour, itself 16 wide (a JPEG's data address), shown blurred, and its shape (width over height). */
 export interface PictureLook { color: string; lqip: string; shape?: number }

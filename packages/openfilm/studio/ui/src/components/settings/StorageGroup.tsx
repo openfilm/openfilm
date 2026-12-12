@@ -26,6 +26,7 @@ import { studioHost } from '@/lib/host';
 import { refreshSaved } from '@/lib/saved';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsItem, SettingsSwitch, settingsError } from './ui';
+import { takeOffList } from '@/lib/project-listing';
 
 type Which = keyof StudioLocations;
 /* the projects folder (null: its default); the library to where it belongs, or to a place of its own (`to`; null:
@@ -40,6 +41,11 @@ export function size(bytes: number): string {
 /** Bytes a folder takes, down to nothing: GB, MB, or 0. */
 function amount(bytes: number): string {
   return bytes < 5e5 ? '0 MB' : size(bytes);
+}
+
+/** The cache's budget as a round figure: 20 GB, not 20.0 GB; MB below one. */
+function budgetSize(bytes: number): string {
+  return bytes >= 1e9 ? `${Number((bytes / 1e9).toFixed(1))} GB` : size(bytes);
 }
 
 /* OpenFilm's areas, as the sidebar has them (its projects, those linked from elsewhere, the library, the person's
@@ -253,7 +259,13 @@ export function StorageAreaPage({ area }: { area: StorageArea }) {
                   <IconAction label={t('settings.storage.showIn')} onClick={() => void api.revealProject(p.id).catch(() => {})}><FolderOpen size={15} aria-hidden /></IconAction>
                   {linked ? (
                     <IconAction label={`${t('settings.storage.unlist')}: ${t('settings.storage.unlistHint')}`} disabled={busy !== null}
-                      onClick={() => void run(p.id, async () => { await api.unlistProject(p.id); changed(); })}><ListX size={15} aria-hidden /></IconAction>
+                      onClick={() => void run(p.id, async () => {
+                        /* off the list, the Projects page's and the sidebar's, its tab closed (lib/project-listing) */
+                        const { working, failed } = await takeOffList([p.id]);
+                        if (working.length) throw new Error(t('projects.agentRunningRemove'));
+                        if (failed.length) throw new Error(t('projects.removeFromListFailed'));
+                        changed();
+                      })}><ListX size={15} aria-hidden /></IconAction>
                   ) : null}
                   <IconAction label={t('settings.storage.delete')} danger disabled={busy !== null}
                     onClick={() => setAsking({ title: t('settings.storage.deleteTitle').replace('{name}', p.name), description: t('settings.storage.deleteDesc'),
@@ -380,7 +392,8 @@ function AutoCleanRow() {
       title={t('settings.storage.auto')}
       description={(
         <>
-          {t('settings.storage.autoHint').replace('{cache}', String(auto.cacheDays)).replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays))}
+          {t('settings.storage.autoHint').replace('{cache}', String(auto.cacheDays)).replace('{budget}', budgetSize(auto.budget ?? 20e9))
+            .replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays))}
           {auto.on && auto.last && auto.last.freed >= SHOWN ? <span className="mt-1 block text-[13px] text-[var(--text-faint)]">{t('settings.storage.autoLast').replace('{when}', when).replace('{size}', amount(auto.last.freed))}</span> : null}
         </>
       )}

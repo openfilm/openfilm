@@ -4,7 +4,7 @@ export const OPENFILM_MODELS = Object.freeze([
   { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
   { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
   { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku 5.5' },
-  { id: 'openai/gpt-6.2-astra', name: 'GPT-6.2 Astra' },
+  { id: 'openai/gpt-6.3-astra', name: 'GPT-6.3 Astra' },
   { id: 'openai/gpt-6.2-sol', name: 'GPT-6.2 Sol' },
   { id: 'openai/gpt-6.1-terra', name: 'GPT-6.1 Terra' },
   { id: 'openai/gpt-6-luna', name: 'GPT-6 Luna' },

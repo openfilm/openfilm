@@ -28,7 +28,10 @@ export function readWindowState(dir) {
     chatWidth: finite(raw.chatWidth) ? Math.max(CHAT_MIN, Math.round(raw.chatWidth)) : CHAT_DEFAULT,
     chatOpen: raw.chatOpen !== false,
     /* the tabs as left (tabs.mjs reads them with care) */
-    tabs: raw.tabs && typeof raw.tabs === 'object' && Array.isArray(raw.tabs.tabs) ? { tabs: raw.tabs.tabs.slice(0, 50), active: Number(raw.tabs.active) || 0 } : null,
+    tabs: raw.tabs && typeof raw.tabs === 'object' && Array.isArray(raw.tabs.tabs) ? {
+      tabs: raw.tabs.tabs.slice(0, 50), active: Number(raw.tabs.active) || 0,
+      ...(Array.isArray(raw.tabs.offSidebar) ? { offSidebar: raw.tabs.offSidebar.filter(id => typeof id === 'string' && id) } : {}),
+    } : null,
     /* the language Studio was last shown in, for what the app shows before a page is up */
     language: typeof raw.language === 'string' && raw.language.length <= 20 ? raw.language : null,
     /* the editors in windows of their own, where each was and whether it was open (workbench-windows.mjs reads them with care) */

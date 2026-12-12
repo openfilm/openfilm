@@ -15,17 +15,17 @@ export function readExportRanges(parts: readonly ExportRangeDraft[], totalMs: nu
   return ranges;
 }
 
-/** Visible missing footage that intersects at least one selected interval. Timeline blocks use milliseconds. */
-export function missingPicturesInRanges(
-  blocks: readonly { src: string; startMs: number; endMs: number }[],
-  ranges: readonly (readonly [number, number])[],
-): string[] {
+/** One warning per source, limited to the selected intervals. Timeline blocks use milliseconds. */
+export interface MissingMediaClip { src: string; startMs: number; endMs: number; skipAudio: boolean }
+export function missingExportMedia(blocks: readonly MissingMediaClip[], ranges: readonly (readonly [number, number])[] | null) {
   const files = new Set<string>();
+  let audioOnly = true;
   for (const block of blocks) {
-    if (block.endMs <= block.startMs) continue;
-    if (ranges.some(([from, to]) => from < block.endMs / 1000 && to > block.startMs / 1000)) files.add(block.src);
+    if (ranges && (block.endMs <= block.startMs || !ranges.some(([from, to]) => from < block.endMs / 1000 && to > block.startMs / 1000))) continue;
+    files.add(block.src);
+    if (!block.skipAudio) audioOnly = false;
   }
-  return [...files];
+  return { files: [...files], audioOnly: audioOnly && files.size > 0 };
 }
 
 /** Each destination gets either one job per stretch or one job with an ordered selection. */

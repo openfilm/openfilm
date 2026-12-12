@@ -24,34 +24,64 @@ export const MEDIA_IN_FLIGHT = 2;
 export const PAGES_IN_FLIGHT = 1;
 export const PAGE_PICTURES_IN_FLIGHT = 2;
 
-/** `first`: what waits there goes before `then` */
-type Priority = 'visible' | 'normal' | 'background';
+/** A thumbnail's index goes with visible pictures, including when those pictures wait for playback to stop. */
+type Priority = 'visible' | 'thumbnail' | 'normal' | 'background';
+type Job = { start: () => void; defer: boolean };
 type Line = {
-  running: number; most: number; picturesFirst: boolean;
-  visible: Array<() => void>; first: Array<() => void>; then: Array<() => void>; background: Array<() => void>;
+  running: number; most: number;
+  visible: Job[]; facts: Job[]; pictures: Job[]; background: Job[];
 };
-const files: Line = { running: 0, most: MEDIA_IN_FLIGHT, picturesFirst: false, visible: [], first: [], then: [], background: [] };
-const pages: Line = { running: 0, most: PAGES_IN_FLIGHT, picturesFirst: true, visible: [], first: [], then: [], background: [] };
-const pagePictures: Line = { running: 0, most: PAGE_PICTURES_IN_FLIGHT, picturesFirst: true, visible: [], first: [], then: [], background: [] };
+const makeLine = (most: number): Line => ({ running: 0, most, visible: [], facts: [], pictures: [], background: [] });
+const files = makeLine(MEDIA_IN_FLIGHT);
+const pages = makeLine(PAGES_IN_FLIGHT);
+const pagePictures = makeLine(PAGE_PICTURES_IN_FLIGHT);
 
 /** A request about a web page (its `path`) is drawn in the headless browser: its pictures in a line, its facts in another. */
 const lineOf = (url: string, picture = false): Line => (/\.html?$/i.test(new URL(url, 'http://studio').searchParams.get('path') ?? '') ? (picture ? pagePictures : pages) : files);
 
-/** Wait for a turn, run, give the turn on. `still`: asked when the turn comes; false skips it (not wanted any more). */
-async function inTurn<T>(run: () => Promise<T>, line: Line, picture: boolean, priority: Priority, still?: () => boolean): Promise<T | undefined> {
-  if (line.running >= line.most) {
-    const waiting = priority === 'visible' ? line.visible : priority === 'background' ? line.background
-      : picture === line.picturesFirst ? line.first : line.then;
-    await new Promise<void>((go) => waiting.push(go));
-  } else line.running += 1;
-  try {
-    if (still && !still()) return undefined;
-    return await run();
-  } finally {
-    const next = line.visible.shift() ?? line.first.shift() ?? line.then.shift() ?? line.background.shift();
-    if (next) next();
-    else line.running -= 1;
+let holds = 0;
+
+/** During playback, finish work in flight and leave pictures and background scans queued. Only the last release resumes them. */
+export function holdMediaQueue(): () => void {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (!holds) for (const line of [files, pages, pagePictures]) drain(line);
+  };
+}
+
+function nextJob(line: Line) {
+  if (!holds) return line.visible.shift() ?? line.facts.shift() ?? line.pictures.shift() ?? line.background.shift();
+  /* A visible probe can still pass pictures waiting in the same line. */
+  const at = line.visible.findIndex((job) => !job.defer);
+  return at < 0 ? line.facts.shift() : line.visible.splice(at, 1)[0];
+}
+
+function drain(line: Line) {
+  while (line.running < line.most) {
+    const next = nextJob(line);
+    if (!next) return;
+    line.running += 1;
+    next.start();
   }
+}
+
+/** Wait for a turn, run, give the turn on. `still`: asked when the turn comes; false skips it (not wanted any more). */
+function inTurn<T>(run: () => Promise<T>, line: Line, picture: boolean, priority: Priority, still?: () => boolean): Promise<T | undefined> {
+  const waiting = priority === 'visible' || priority === 'thumbnail' ? line.visible : priority === 'background' ? line.background
+    : picture ? line.pictures : line.facts;
+  const defer = picture || priority === 'background' || priority === 'thumbnail';
+  const execute = async () => (still && !still() ? undefined : run());
+  return new Promise<T | undefined>((resolve) => {
+    waiting.push({ start: () => resolve(execute()), defer });
+    if (!holds || !defer) drain(line);
+  }).finally(() => {
+    line.running -= 1;
+    drain(line);
+  });
 }
 
 /** `fetch`, waiting its turn among the media requests. */

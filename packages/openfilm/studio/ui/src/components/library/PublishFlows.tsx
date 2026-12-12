@@ -189,7 +189,11 @@ function NewPack({ sort, onMade, onBack }: { /** the sort asked for from Publish
  * A project to publish as a film: each with its picture, as the projects page shows them, the one open now (`open`)
  * first and said so.
  */
-function PickFilm({ open, onPicked, onClose }: { open?: string | undefined; onPicked: (projectId: string) => void; onClose: () => void }) {
+export function PickFilm({ open, onPicked, onClose, head, title, note }: {
+  open?: string | undefined; onPicked: (projectId: string) => void; onClose: () => void;
+  /** said in place of publishing one (a film's project changed while it is edited): the window's name, its line, its note */
+  head?: string; title?: string; note?: string;
+}) {
   const t = useT();
   const language = useLanguage();
   const [projects, setProjects] = React.useState<Project[] | null>(null);
@@ -197,10 +201,10 @@ function PickFilm({ open, onPicked, onClose }: { open?: string | undefined; onPi
     void api.projects().then((list) => setProjects(list.filter((p) => !p.missing).sort((a, b) => Number(b.id === open) - Number(a.id === open) || b.openedAt - a.openedAt)), () => setProjects([]));
   }, [open]);
   return (
-    <Shell kind="pick-film" title={t('publish.titleFilm')} onClose={onClose}>
+    <Shell kind="pick-film" title={head ?? t('publish.titleFilm')} onClose={onClose}>
       <section data-publish-pick="film">
-        <h3 className="text-[18px] font-semibold text-[var(--text)]">{t('publish.pickFilmTitle')}</h3>
-        <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{t('publish.pickFilmNote')}</p>
+        <h3 className="text-[18px] font-semibold text-[var(--text)]">{title ?? t('publish.pickFilmTitle')}</h3>
+        <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{note ?? t('publish.pickFilmNote')}</p>
         {projects === null ? <p className="mt-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>
           : !projects.length ? <p className="mt-6 text-[14px] text-[var(--text-muted)]">{t('works.pickFilmNone')}</p> : (
             <ul className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">

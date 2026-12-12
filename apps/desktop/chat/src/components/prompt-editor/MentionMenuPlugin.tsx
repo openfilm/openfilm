@@ -23,13 +23,17 @@ import {
 } from '@lexical/react/LexicalTypeaheadMenuPlugin';
 import {
   $createTextNode,
+  $getSelection,
   $insertNodes,
+  $isRangeSelection,
+  $setSelection,
   COMMAND_PRIORITY_CRITICAL,
   KEY_ESCAPE_COMMAND,
   type LexicalEditor,
+  type EditorState,
   type TextNode,
 } from 'lexical';
-import { FileText, Image as ImageIcon, Music, Search, Settings2, Video } from 'lucide-react';
+import { FileText, Folder, Image as ImageIcon, Music, Search, Settings2, Video } from 'lucide-react';
 import { PILL_ICON } from './PromptPill';
 import { $createPromptReferenceNode } from './PromptReferenceNode';
 import {
@@ -46,12 +50,8 @@ export interface MentionMenuConfig {
   providers: MentionProvider[];
   /** The menu's accessible name (it is a listbox). */
   label: string;
-  /**
-   * Called when the menu opens.
-   *
-   * The file list is fetched only then: most sessions never mention a file.
-   */
-  onOpen?: () => void;
+  /** Load the project's entries when an @ query starts, even if it has no matches yet. */
+  onMention?: () => Promise<void>;
 }
 
 /** Lexical requires options to subclass MenuOption (it attaches a ref for scrolling). */
@@ -64,7 +64,7 @@ class MentionMenuOption extends MenuOption {
   }
 }
 
-export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfig) {
+export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuConfig) {
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = React.useState('');
   /* which character opened the menu: `@` points at things, `/` names a skill */
@@ -85,24 +85,48 @@ export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfi
      on a new providers array. */
   const providersRef = React.useRef(providers);
   providersRef.current = providers;
-  const onOpenRef = React.useRef(onOpen);
-  onOpenRef.current = onOpen;
-  const handleOpen = React.useCallback(() => onOpenRef.current?.(), []);
+  const onMentionRef = React.useRef(onMention);
+  onMentionRef.current = onMention;
+  const mentionAt = React.useRef<number | null>(null);
+  const pending = React.useRef<{ state: EditorState; query: string; matched: boolean } | null>(null);
+  const [loaded, setLoaded] = React.useState(0);
   const handleQueryChange = React.useCallback((value: string | null) => setQuery(value ?? ''), []);
 
   const triggerFn = React.useCallback((text: string): MenuTextMatch | null => {
     const trigger = matchMentionTrigger(text, charsRef.current);
+    if (trigger?.char !== '@') { mentionAt.current = null; pending.current = null; }
     if (!trigger) return null;
+    const matched = buildMentionMenu(providersRef.current, trigger.query, trigger.char).length > 0;
+    if (trigger.char === '@' && onMentionRef.current) {
+      if (mentionAt.current !== trigger.leadOffset) {
+        mentionAt.current = trigger.leadOffset;
+        pending.current = { state: editor.getEditorState(), query: trigger.query, matched };
+        void onMentionRef.current().then(() => setLoaded(n => n + 1));
+      } else if (pending.current) pending.current = { state: editor.getEditorState(), query: trigger.query, matched };
+    }
     /* No matches, no menu: an open menu takes the arrow keys, so an empty one would lock
        them while the user probably wants to move the caret. */
-    if (buildMentionMenu(providersRef.current, trigger.query, trigger.char).length === 0) return null;
+    if (!matched) return null;
     setChar(trigger.char);
     return {
       leadOffset: trigger.leadOffset,
       matchingString: trigger.query,
       replaceableString: trigger.replaceableString,
     };
-  }, []);
+  }, [editor]);
+
+  /* Lexical checks the trigger only on editor updates, not when the file list arrives.
+     Recheck the same caret only if the latest query gained or lost its first match. */
+  React.useEffect(() => {
+    const last = pending.current;
+    pending.current = null;
+    if (!last || last.state !== editor.getEditorState() || !editor.getRootElement()?.matches(':focus')) return;
+    if (last.matched === (buildMentionMenu(providersRef.current, last.query, '@').length > 0)) return;
+    editor.update(() => {
+      const selection = $getSelection();
+      if ($isRangeSelection(selection) && selection.isCollapsed()) $setSelection(selection.clone());
+    });
+  }, [editor, loaded]);
 
   const onSelectOption = React.useCallback(
     (option: MentionMenuOption, nodeToReplace: TextNode | null, closeMenu: () => void) => {
@@ -145,7 +169,6 @@ export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfi
       options={options}
       onQueryChange={handleQueryChange}
       onSelectOption={onSelectOption}
-      onOpen={handleOpen}
       triggerFn={triggerFn}
       /* The menu must get Enter first: the composer's Enter-to-send is HIGH, so without
          CRITICAL, Enter with the menu open would send the unfinished message. */
@@ -335,7 +358,7 @@ function MentionMenu({
         </div>
       );
     }
-    const Icon = item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
+    const Icon = item.icon === 'folder' ? Folder : item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
     if (option.entry.detailed) {
       /* a name over a line about it: the skill's tile, its name and where it comes from, then what it does */
       return (

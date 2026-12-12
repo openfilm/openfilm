@@ -18,14 +18,28 @@ export async function checkDolbyPicture(film, root, entry, ranges, fps, samples,
     .filter(c => c.kind === 'video' && !c.missing && !c.hidden && !c.disabled && c.end > c.at)
     .map(c => ({ id: c.id, src: c.src, at: c.at, end: c.end })));
   const reach = samples > 1 ? Math.abs(shutter) / (2 * fps) : 0;
-  const candidates = [];
+  const selected = [];
+  const files = new Set();
   for (const clip of clips) {
     if (!ranges.some(r => clip.at <= (r.last - 1) / fps + reach && clip.end > r.first / fps - reach)) continue;
     signal?.throwIfAborted();
     let file;
     try { file = fileOf(root, entry, srcHref(clip.src)); } catch { continue; }
-    if (await dolbyProfile5(file, signal)) candidates.push(clip);
+    files.add(file);
+    selected.push({ clip, file });
   }
+  // Probe each source once, with the same concurrency as audio metadata. Only the picture checks need the stage in order.
+  const pending = files.values();
+  const profile5 = new Set();
+  const probe = async () => {
+    for (const file of pending) {
+      signal?.throwIfAborted();
+      if (await dolbyProfile5(file, signal)) profile5.add(file);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, files.size) }, probe));
+  signal?.throwIfAborted();
+  const candidates = selected.filter(({ file }) => profile5.has(file)).map(({ clip }) => clip);
   if (!candidates.length) return;
   for (const { first, last } of ranges) {
     for (let frame = first; frame < last; frame++) {

@@ -20,6 +20,17 @@ const file = (path, size) => { writeFileSync(path, Buffer.alloc(size, 7)); retur
 const noClone = async () => { throw Object.assign(new Error('no clones here'), { code: 'ENOTSUP' }); };
 const otherDisk = async () => { throw Object.assign(new Error('another disk'), { code: 'EXDEV' }); };
 
+test('a folder cannot be copied or linked into itself or a descendant', async () => {
+  const root = project();
+  try {
+    for (const mode of ['copy', 'link', 'auto']) {
+      for (const source of [root, join(root, 'assets')]) {
+        await assert.rejects(bringIn(root, 'assets', [source], mode), /inside itself/);
+      }
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('unasked, media comes in as a file of the project\'s own when that takes no room: a clone', async () => {
   const root = project();
   const from = file(join(outside(), 'clip.mp4'), 5000);

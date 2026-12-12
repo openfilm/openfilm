@@ -115,7 +115,7 @@ async function checkNavigation(page, chat, output) {
   await page.locator('[data-viewer-pane]').waitFor();
   assert.equal(await edit.getAttribute('aria-selected'), 'true');
   assert.equal(await sidebar.isVisible(), false);
-  /* Cut's layouts (as declared, or for vertical films, and the saved ones) once, not the rearranging editor's */
+  /* Cut's layout menu once: its presets, Edit layout and the saved ones */
   assert.equal(await header.locator('[data-layout-trigger]').count() + await actions.locator('[data-layout-trigger][aria-haspopup="dialog"]').count(), 1);
   await cutSettings.waitFor();
   assert.deepEqual(await edit.evaluate(tab => {
@@ -261,16 +261,15 @@ async function checkNavigation(page, chat, output) {
   const opened = await until(async () => page.context().pages().find(p => p.url() !== currentProject && /\/projects\//.test(p.url())));
   await opened.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   const otherSidebar = await openSidebar(opened);
-  const currentRow = otherSidebar.locator('[data-project-tab]').filter({ has: opened.locator('[data-navigation-project][aria-current="page"]') });
-  await currentRow.hover();
-  await currentRow.locator('[data-project-more]').click();
-  await opened.getByRole('menuitem', { name: 'Close tab' }).click();
+  const openedId = new URL(opened.url()).pathname.split('/').pop();
+  await otherSidebar.locator(`[data-navigation-project="${openedId}"]`).hover();
+  await otherSidebar.locator(`[data-project-more="${openedId}"]`).click();
+  await opened.getByRole('menuitem', { name: 'Remove project', exact: true }).click();
   await until(async () => opened.isClosed());
   await openSidebar(page);
-  const active = navigator.locator('[data-navigation-project][aria-current="page"]');
-  assert.equal(await active.getAttribute('data-navigation-project'), new URL(currentProject).pathname.split('/').pop());
-  await active.click();
-  await sidebar.waitFor({ state: 'hidden' });
+  await navigator.locator(`[data-navigation-project="${openedId}"]`).waitFor({ state: 'detached' });
+  await navigator.locator('[data-navigation-session="rough-cut"][aria-current="page"]').waitFor();
+  await closeSidebar(page);
   await header.locator('[data-conversation-title="rough-cut"]').waitFor();
   const closeCanvas = titlebar.locator('[data-close-workbench="canvas"]');
   const selectedEdit = titlebar.locator('[data-workbench-tab="cut"][aria-selected="true"]');
@@ -598,6 +597,60 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await starterAssets.click();
     await page.locator('[data-workspace-library]').waitFor();
     assert.equal(await composerAssets.getAttribute('aria-pressed'), 'true');
+  } finally {
+    await browser?.close();
+    if (app) await quit(app.child);
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test('Remove project hides only the sidebar row until the project is reopened, with or without an open tab', { timeout: 90_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'of-desktop-sidebar-remove-'));
+  let app, browser;
+  try {
+    prepare(dir);
+    app = await launch({ dir, cdpPort: await port() });
+    await waitForCdp(app.cdp);
+    browser = await chromium.connectOverCDP(app.cdp);
+    const context = browser.contexts()[0];
+    await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
+    const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
+    const home = await pageAt('/');
+    await home.locator('[data-project-browser]').waitFor();
+    const response = await fetch(`${run.origin}/api/projects`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ name: 'Sidebar film' }),
+    });
+    assert.ok(response.ok);
+    const { project: { id } } = await response.json();
+    const row = `[data-navigation-project="${id}"]`;
+    const card = home.locator(`[data-browser-item="project:${id}"]`);
+    const open = async () => {
+      await card.dblclick();
+      const page = await pageAt(`/projects/${id}`);
+      await page.locator(`[data-project-tab] ${row}`).waitFor();
+      return page;
+    };
+
+    // A listed project with no tab can be removed via the row's context menu.
+    await home.reload();
+    await home.locator('[data-project-sidebar-trigger]').first().click();
+    await home.locator(row).click({ button: 'right' });
+    await home.getByRole('menuitem', { name: 'Remove project', exact: true }).click();
+    await home.locator(row).waitFor({ state: 'detached' });
+    const page = await open();
+
+    // The same command in More closes the tab, leaving its card available on the Projects page.
+    await page.locator(row).hover();
+    await page.locator(`[data-project-more="${id}"]`).click();
+    const remove = page.getByRole('menuitem', { name: 'Remove project', exact: true });
+    assert.equal(await remove.evaluate(button => button.previousElementSibling?.getAttribute('role')), 'separator');
+    await remove.click();
+    await until(async () => page.isClosed());
+    await home.locator('[data-project-sidebar][data-docked]').waitFor();
+    await home.locator(row).waitFor({ state: 'detached' });
+    assert.deepEqual(await home.evaluate(async () => (await window.openfilmNative.tabs.list()).tabs), []);
+    await open();
   } finally {
     await browser?.close();
     if (app) await quit(app.child);

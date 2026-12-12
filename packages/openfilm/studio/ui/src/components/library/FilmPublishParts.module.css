@@ -21,9 +21,19 @@
 
 /* ---- its cover: the project's, as its card shows it; a picture of one's own put in its place beside it */
 .cover { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; }
-.coverBig { position: relative; flex: none; width: min(100%, 320px); margin: 0; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px var(--border); }
-.coverBig img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.coverNone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; background: var(--bg-field); color: var(--text-faint); font-size: 12.5px; }
+/* the cover whole, in its own shape (a 4:3 film's is 4:3), at most 320 × 240: cut to 16:9, a 4:3 cover lost its top and
+   its foot (River, 2026-12-10: "sharing to the Community, why is the cover cropped again? It is the film's own cover"); none yet, a 16:9 place */
+.coverBig { position: relative; flex: none; max-width: 100%; margin: 0; overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px var(--border); }
+.coverBig img { display: block; width: auto; height: auto; max-width: 320px; max-height: 240px; }
+.coverOpen { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.coverOpen:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: -2px; }
+/* the cover large, over the page (FilmCoverPicker CoverLarge): as large as the window allows (the room less its padding,
+   56 + 32 px high), in its own shape (--ratio), never past the larger picture's own width (--most) */
+.coverLarge { position: fixed; inset: 0; z-index: 10090; display: flex; align-items: center; justify-content: center; padding: 56px 32px 32px; background: rgb(0 0 0 / .8); backdrop-filter: blur(2px); outline: none; }
+.coverLarge img { display: block; width: min(100%, calc((100dvh - 88px) * var(--ratio, 1.7778)), var(--most, 100vw)); height: auto; aspect-ratio: var(--ratio, auto); max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 20px 60px rgb(0 0 0 / .5), 0 0 0 .5px rgb(255 255 255 / .12); }
+.coverLargeClose { position: absolute; top: 20px; right: 20px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 999px; background: rgb(255 255 255 / .1); color: rgb(255 255 255 / .8); transition: background-color .12s ease, color .12s ease; }
+.coverLargeClose:hover { background: rgb(255 255 255 / .2); color: #fff; }
+.coverNone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: min(100vw - 64px, 320px); aspect-ratio: 16 / 9; background: var(--bg-field); color: var(--text-faint); font-size: 12.5px; }
 .coverBusy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .38); color: #fff; }
 .coverSide { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 200px; }
 .coverHint { margin: 0; color: var(--text-faint); font-size: 12px; line-height: 1.55; }
@@ -119,7 +129,6 @@
 /* as Markdown, the box fills the window down to its foot */
 .page:has(> .markdown) { display: flex; flex-direction: column; padding-bottom: 4px; }
 .markdown { display: block; flex: 1; width: 100%; min-height: 320px; padding: 14px 16px; border: 0; border-radius: 10px; outline: 0; resize: none; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); color: var(--text); font: 13px/21px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.markdown:focus { box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* picking the article: the person's own, then any by its link */
 .pickList { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
@@ -139,7 +148,6 @@
 .pickLink > span { display: flex; gap: 8px; }
 .pickLink input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; transition: border-color .12s ease; }
 .pickLink input:hover { border-color: var(--text-faint); }
-.pickLink input:focus { border-color: var(--accent); }
 .pickLink input::placeholder { color: var(--text-faint); }
 .pickLink .warn { margin: 0; }
 

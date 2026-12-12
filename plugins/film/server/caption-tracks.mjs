@@ -214,8 +214,8 @@ async function subtitlesTrack(root, name, clips = null) {
 
 /**
  * The captions of what is said kept in step with the film, from its transcripts as they are (a voice made with its
- * words timed has one; nothing is transcribed here). With no such track in the film, and none made before (a file of
- * them in captions/ the film has no track for is one the person took out), a track of them is put on top once
+ * words timed has one; nothing is transcribed here). With no caption track in the film at all, and none made before (a
+ * file of them in captions/ the film has no track for is one the person took out), a track of them is put on top once
  * something is said. One in the film still as Studio wrote it (untouchedSpeech) is written again when what is said
  * changes, its look kept (a cue's own look goes: the cues are new); one the person changed by hand is theirs. Either
  * write is Studio's own, so the agents are told of it (person-edits.mjs studioWrote).
@@ -252,7 +252,7 @@ export async function syncSpeechCaptions(root, { name, label }) {
       const next = writeVtt(said);
       if (next === writeVtt(was)) return {};
       await writeAtomic(captionFile(root, speech.src), next);
-      studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);
+      studioWrote(root, `file\0${speech.src}`, `OpenFilm's automatic captions wrote ${speech.src} again to match what is said in the film now.`);
       return { updated: speech.src };
     }
     if (JSON.stringify(was.cues) === JSON.stringify(said.cues)) return {};
@@ -260,17 +260,21 @@ export async function syncSpeechCaptions(root, { name, label }) {
     const next = writeVtt({ ...was, notes: said.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)), styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
     if (next === writeVtt(was)) return {};
     await writeAtomic(captionFile(root, speech.src), next);
-    studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);
+    studioWrote(root, `file\0${speech.src}`, `OpenFilm's automatic captions wrote ${speech.src} again to match what is said in the film now.`);
     return { updated: speech.src };
   }
   if (!said.cues.length) return {};
+  /* a film with captions of its own (written by the person, or by another tool from what is said) is theirs: a track of
+     Studio's on top would show the same words twice (#646) */
+  if (doc.tracks.some((t) => t.captions)) return {};
   for (const f of await readdir(join(root, CAPTIONS_FOLDER)).catch(() => [])) {
     const vtt = f.endsWith('.vtt') ? await read(`${CAPTIONS_FOLDER}/${f}`) : null;
     if (vtt && madeOfSpeech(vtt)) return {};
   }
   const made = await subtitlesTrack(root, name ?? label);
-  await editProjectFilm(root, null, [{ op: 'captions', at: 0, captions: { src: made.src, kind: 'captions', label } }]);
-  /* made by Studio, not asked for: the agent is told, so a film.html it wrote from an earlier copy is not a surprise */
-  studioWrote(root, `track\0${made.src}`, `Studio added a caption track of what is said to film.html: ${made.src}.`);
+  /* made by Studio, not asked for: Studio's own edit, not the person's; the agent is told, so a film.html it wrote from
+     an earlier copy is not a surprise */
+  await editProjectFilm(root, null, [{ op: 'captions', at: 0, captions: { src: made.src, kind: 'captions', label } }], { by: 'studio' });
+  studioWrote(root, `track\0${made.src}`, `OpenFilm's automatic captions added a caption track of what is said to film.html: ${made.src}.`);
   return { made: made.src };
 }

@@ -21,11 +21,11 @@ export interface OpenFilm {
   root: string; entry: string; dir: string; name: string;
   film: import('./host.mjs').FilmPage;
   browser: import('playwright-core').Browser;
-  site: { url: string; close(): Promise<void> };
+  site: Awaited<ReturnType<typeof import('./host.mjs').serve>>;
   close(): Promise<void>;
 }
 /** `playable`: the picture is wanted, so footage the browser does not decode is served as a copy it plays (the film's video clips, or these files). */
-export declare function open(target: string, opts?: { prepare?: import('./host.mjs').PrepareMedia; browser?: OpenFilm['browser']; root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; signal?: AbortSignal }): Promise<OpenFilm>;
+export declare function open(target: string, opts?: { prepare?: import('./host.mjs').PrepareMedia; browser?: OpenFilm['browser']; root?: string; timeline?: string; renderRanges?: [number, number][]; skipMissingAudio?: boolean; pictureOnly?: boolean; playable?: boolean | string[]; signal?: AbortSignal }): Promise<OpenFilm>;
 /** The film's sound from `from` seconds on, as clips to mix: its sound clips and its videos' own sound. */
 export declare function filmSound(s: OpenFilm, from: number, signal?: AbortSignal, requiredRanges?: readonly { from: number; to: number }[]): Promise<MixClip[]>;
 export declare class UsageError extends Error {}

@@ -9,8 +9,8 @@ import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createExports, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
-import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
+import { chipCodec, createExports, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
+import { chipMaster, encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, levelKeyframes, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -18,6 +18,7 @@ import { RELOCATE_XML } from './xmeml-relocation.mjs';
 import { pptxParts } from './slides.mjs';
 import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
 import { zipFiles } from 'openfilm/kernel/server/zip';
+import { kill as killOwnProbe } from '../lib/shared.mjs';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml, levelAt } from '../lib/film-doc.mjs';
@@ -27,6 +28,20 @@ import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 };
+
+test('Windows software masters skip hardware probes without changing other export choices', () => {
+  for (const codec of ['h264', 'hevc']) {
+    for (const maker of ['nvenc', 'qsv', 'amf', 'mf']) {
+      assert.equal(chipMaster(`${codec}_${maker}`), false, 'revisit Windows master selection when a chip is calibrated');
+    }
+    assert.equal(chipCodec(codec, 'master', 'win32'), null);
+    for (const quality of ['standard', 'high']) assert.equal(chipCodec(codec, quality, 'win32'), codec);
+    assert.equal(chipCodec(codec, 'master', 'darwin'), codec);
+  }
+  for (const codec of ['prores422hq', 'prores4444']) assert.equal(chipCodec(codec, 'master', 'darwin'), 'prores');
+  assert.equal(chipCodec('vp9', 'high', 'win32'), null);
+});
+
 /** The processes started by `parent` whose command matches `pattern`: pgrep's, or on Windows the system's process list. */
 function children(parent, pattern) {
   if (process.platform !== 'win32') return spawnSync('pgrep', ['-P', String(parent), '-f', pattern], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).map(Number);
@@ -150,6 +165,56 @@ async function parseXml(texts, query = () => null) {
   }
 }
 const frameCount = (file) => parseInt(execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]).toString(), 10);
+
+test('H.264 skips a missing timed soundtrack while keeping the picture, full length and any other sound', ffmpeg, async () => {
+  for (const withTone of [false, true]) {
+    const name = withTone ? 'Missing music with voice' : 'Missing music alone';
+    const folder = join(scratch, name);
+    mkdirSync(join(folder, 'assets'), { recursive: true });
+    cpSync(join(root, 'title.html'), join(folder, 'title.html'));
+    if (withTone) cpSync(join(root, 'assets', 'tone.wav'), join(folder, 'assets', 'tone.wav'));
+    // The missing music ends half a second after the picture and is the only clip defining the film's end.
+    const markup = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'title', src: 'title.html', time: [0, 1] }] },
+      { clips: [{ id: 'music', src: 'assets/offline.mp3', time: [27, 28.5] }] },
+      ...(withTone ? [{ clips: [{ id: 'voice', src: 'assets/tone.wav', time: [0, 1] }] }] : []),
+    ] });
+    writeFileSync(join(folder, 'film.html'), markup);
+    const { out } = await exported({ kind: 'video', codec: 'h264', fps: 10, hardware: false }, name, folder);
+    assert.equal(probe(out, 'stream=codec_name'), 'h264');
+    assert.equal(frameCount(out), 15, 'the 1.5 s music clip still sets the duration at 10 fps');
+    assert.ok(near(firstFrame(out).at(160, 140), [17, 34, 51]), 'the title page is visible');
+    if (withTone) {
+      const pcm = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.1', '-i', out, '-t', '0.5', '-ac', '1', '-f', 's16le', '-']);
+      assert.ok(new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2).some((n) => Math.abs(n) > 500), 'the other track is audible');
+    }
+    assert.equal(readFileSync(join(folder, 'film.html'), 'utf8'), markup);
+    assert.equal(existsSync(join(folder, 'assets', 'offline.mp3')), false);
+  }
+});
+
+test('a 12 ms tail at a cut exports without a black frame, even in slow motion or a rendered XML layer', ffmpeg, async () => {
+  const dir = join(scratch, 'Tail at cut');
+  mkdirSync(dir);
+  for (const color of ['red', 'blue']) {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=160x90:r=30:d=1`,
+      '-pix_fmt', 'yuv420p', '-c:v', 'libx264', join(dir, color + '.mp4')]);
+  }
+  const text = filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { src: 'red.mp4', id: 'end', time: [0.9, 1.012], speed: 0.5, style: 'filter: brightness(0.9)' },
+    { src: 'blue.mp4', id: 'next', at: 0.224, time: [0, 0.2] },
+  ] }] });
+  writeFileSync(join(dir, 'film.html'), text);
+  const movie = await exported({ kind: 'video', fps: 60, hardware: false }, 'Tail movie', dir);
+  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', movie.out, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  assert.equal(pixels.length, 25 * 3);
+  for (let i = 0; i < 25; i++) assert.ok(pixels[3 * i + (i < 14 ? 0 : 2)] > 150, `frame ${i} is missing its picture`);
+  const xml = await exported({ kind: 'nle', format: 'xml', fps: 60, media: 'copy', footage: 'render' }, 'Tail edit', dir);
+  const file = xml.outputs.find(file => file.endsWith('.xml'));
+  const content = readFileSync(file, 'utf8');
+  assert.match(content, /<start>0<\/start>\s*<end>13<\/end>/, 'the rendered layer reaches the next clip on the sequence grid');
+  assert.equal(readFileSync(join(dir, 'film.html'), 'utf8'), text);
+});
 
 test('a 16× clip exports its trimmed picture and pitch-preserved sound at the shortened duration', ffmpeg, async () => {
   const folder = join(scratch, 'Fast');
@@ -782,6 +847,34 @@ test('a GIF at the width asked, looping', ffmpeg, async () => {
   const head = readFileSync(done.out);
   assert.equal(head.subarray(0, 6).toString(), 'GIF89a');
   assert.deepEqual([head.readUInt16LE(6), head.readUInt16LE(8)], [160, 90]);
+});
+
+test('picture-only deliveries ignore an offline timed sound and the GIF retains both sides of a hard cut', ffmpeg, async () => {
+  const dir = join(scratch, 'Picture outputs');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'card.html'), `<body style="margin:0"><script>window.film={duration:1,width:160,height:90,
+    frame(t){document.body.style.background=t<0.5?'red':'blue'}}</script>`);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+    { clips: [{ id: 'picture', src: 'card.html' }] }, { clips: [{ id: 'music', src: 'offline.wav', time: [0, 1] }] },
+  ] }));
+  const queue = createExports();
+  try {
+    const jobs = queue.startAll(project('Pictures', dir), { folder: exportsRoot(), jobs: [
+      { kind: 'gif', width: 160, fps: 10 }, { kind: 'poster', at: 0.7 }, { kind: 'stills', at: [0.2, 0.7] },
+      { kind: 'slides', format: 'pptx' }, { kind: 'video', codec: 'png', fps: 10 },
+    ] });
+    const done = await Promise.all(jobs.map(job => ended(queue, job)));
+    for (const job of done) assert.equal(job.status, 'done', `${job.kind}: ${job.error}`);
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', done[0].out, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    assert.ok(pixels[0] > 160 && pixels.at(-1) > 160, 'GIF begins red and ends blue');
+    assert.ok(firstFrame(done[1].out).at(1, 1)[2] > 160);
+    assert.equal(zipNames(done[2].out).names.length, 2);
+    assert.ok(zipNames(done[3].out).names.includes('ppt/slides/slide1.xml'));
+    assert.equal(zipNames(done[4].out).names.length, 10);
+    const sound = await ended(queue, queue.start(project('Sound', dir), { kind: 'audio' }));
+    assert.equal(sound.status, 'failed');
+    assert.match(sound.error, /offline.wav/);
+  } finally { await queue.stopAll(); }
 });
 
 test('the sound: the mix and the stems, by where each sound is, each named for what it is', ffmpeg, async () => {
@@ -1663,9 +1756,12 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
   const bed = info.tracks.find((t) => t.type === 'audio' && t.segments.some((s) => materials.get(s.material_id)?.path.endsWith('bed.wav')));
   assert.ok(bed, 'the standalone music track remains on the timeline');
   assert.equal(bed.attribute, 1);
-  const text = info.tracks.find((t) => t.type === 'text');
+  const text = info.tracks.filter((t) => t.type === 'text' && t.flag === 1);
+  assert.equal(text.length, 2, 'the two lines share 100 ms and need independent subtitle lanes');
   assert.deepEqual(info.materials.texts.map((m) => JSON.parse(m.content).text), CUES.map((c) => c.text));
-  assert.deepEqual(text.segments.map((s) => s.target_timerange.start), [0, 800_000]);
+  assert.deepEqual(text.flatMap((t) => t.segments.map((s) => s.target_timerange)), [
+    { start: 0, duration: 920_000 }, { start: 800_000, duration: 800_000 },
+  ]);
   /* a drafts folder that refuses the write: the draft in the exports folder, said so, rather than no draft */
   if (process.platform === 'win32' || process.getuid?.() === 0) return;
   chmodSync(drafts, 0o555);
@@ -1696,8 +1792,13 @@ document.body.style.background=${clearAt === null ? 'false' : `Math.abs(t-${clea
     const done = await ended(exports, exports.start(project('Opaque', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false, ...(alpha ? { alpha } : {}) }));
     assert.equal(done.status, 'done', done.error);
     /* each page is drawn once as the browser drew it, its alpha read after: what was drawn stays counted */
-    const progress = seen.filter((j) => j.id === done.id && j.status === 'running').map((j) => j.progress);
+    const running = seen.filter((j) => j.id === done.id && j.status === 'running');
+    const progress = running.map((j) => j.progress);
     assert.deepEqual(progress.filter((v, i) => i && v < progress[i - 1]), [], 'progress never goes back');
+    const post = running.filter((j) => j.phase === 'encoding' && j.phaseProgress != null);
+    assert.ok(post.some((j) => j.framesDone === j.framesTotal && j.progress < 0.88 && j.etaMs === null), 'the last layer still needs finishing');
+    assert.equal(post.at(-1)?.progress, 0.88);
+    assert.equal(running.find((j) => j.progress === 0.9)?.phaseProgress, null);
     return (name) => join(dirname(done.out), 'media', name);
   };
   const auto = await media();
@@ -1902,20 +2003,79 @@ ${breaks ? "if(t>1)throw new Error('the page broke');" : ''}document.body.style.
 });
 
 /** A film of three pages long enough to be ended partway, for a draft. */
-function threePages(name) {
+function threePages(t, name, { stall = false } = {}) {
   const dir = join(scratch, name);
   mkdirSync(dir, { recursive: true });
   const page = (hue) => `<!doctype html><body style="margin:0;width:320px;height:180px"><script>window.film={duration:4,width:320,height:180,frame(t){
+${stall ? 'if(t>=1.2)return new Promise(()=>{});' : ''}
 document.body.style.background='hsl('+Math.round(${hue}+t*60)+',70%,40%)'}}</script></body>`;
   for (const [i, id] of ['a', 'b', 'c'].entries()) writeFileSync(join(dir, `${id}.html`), page(i * 100));
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ src: 'a.html', id: 'a' }, { src: 'b.html', id: 'b', at: 4 }, { src: 'c.html', id: 'c', at: 8 }] }] }));
   const drafts = join(scratch, `${name} drafts`);
   mkdirSync(drafts, { recursive: true });
-  return { dir, drafts, exports: createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) }) };
+  const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
+  // A failed or timed-out test must not leave its draft worker running into the next test.
+  t.after(() => exports.stopAll());
+  return { dir, drafts, exports };
 }
 
-test('剪映: the pages\' browsers, ended partway as a crash would end them, are started again and the draft is whole', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async () => {
-  const { dir, exports } = threePages('Crashing browsers');
+const draftFixtureExitTest = 'a draft test that leaves a live browser stops its own pool before exiting';
+const activeDraftMarker = 'draft cleanup probe reached real active browser';
+test(draftFixtureExitTest, { ...ffmpeg, timeout: 70_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  if (process.env.OPENFILM_DRAFT_EXIT_PROBE === '1') {
+    const { dir, exports } = threePages(t, 'Stalled draft', { stall: true });
+    const job = exports.start(project('Stalled draft', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
+    const reached = await until(exports, job.id, (j) => j.status !== 'waiting' && (j.status !== 'running' || (j.framesDone ?? 0) > 20));
+    assert.equal(reached.status, 'running', reached.error);
+    const [worker] = children(process.pid, 'render-worker');
+    assert.ok(worker && children(worker, 'chrom').length > 0, 'a real draft pool owns browsers');
+    console.log(activeDraftMarker);
+    // Leave a running job deliberately, as an early test failure would. Cleanup belongs to the fixture.
+    return;
+  }
+
+  const env = { ...process.env, OPENFILM_DRAFT_EXIT_PROBE: '1' };
+  delete env.NODE_TEST_CONTEXT; // Start a new test runner, not a serialized child of this one.
+  const child = spawn(process.execPath, [
+    '--test', '--experimental-test-isolation=none', '--test-reporter=spec',
+    '--test-name-pattern', `^${draftFixtureExitTest}$`, fileURLToPath(import.meta.url),
+  ], {
+    env,
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let reached = false;
+  let stoppedOutside = false;
+  const stopProbe = () => {
+    if (!child.pid || child.exitCode != null || child.signalCode != null) return;
+    if (process.platform === 'win32') killOwnProbe(child);
+    else try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+  };
+  const expire = () => { stoppedOutside = true; stopProbe(); };
+  let guard = setTimeout(expire, 45_000);
+  t.after(() => { clearTimeout(guard); stopProbe(); });
+  child.stdout.on('data', (data) => {
+    output += data;
+    if (!reached && output.includes(activeDraftMarker)) {
+      reached = true;
+      clearTimeout(guard);
+      guard = setTimeout(expire, 16_000);
+    }
+  });
+  child.stderr.on('data', (data) => { output += data; });
+  const { code, signal } = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+  clearTimeout(guard);
+  assert.ok(reached, `no real active draft reached: ${output.slice(-1600)}`);
+  assert.equal(stoppedOutside, false, `live draft prevented natural child exit: ${output.slice(-1600)}`);
+  assert.deepEqual({ code, signal }, { code: 0, signal: null }, output.slice(-1600));
+});
+
+test('剪映: the pages\' browsers, ended partway as a crash would end them, are started again and the draft is whole', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  const { dir, exports } = threePages(t, 'Crashing browsers');
   const job = exports.start(project('Crashing browsers', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
   /* every browser the pages are drawing in, ended at once */
@@ -1929,8 +2089,8 @@ test('剪映: the pages\' browsers, ended partway as a crash would end them, are
   for (const id of ['a', 'b', 'c']) assert.equal(frameCount(join(dirname(done.out), 'media', `${id}.mov`)), 120, `${id}: every frame`);
 });
 
-test('剪映: the process drawing the pages, ended partway, fails the draft with the reason and leaves nothing', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async () => {
-  const { dir, drafts, exports } = threePages('Crashing drawer');
+test('剪映: the process drawing the pages, ended partway, fails the draft with the reason and leaves nothing', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  const { dir, drafts, exports } = threePages(t, 'Crashing drawer');
   const job = exports.start(project('Crashing drawer', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
   const [worker] = children(process.pid, 'render-worker');
@@ -1942,8 +2102,8 @@ test('剪映: the process drawing the pages, ended partway, fails the draft with
   assert.deepEqual(readdirSync(drafts), [], 'no draft, and no part of one');
 });
 
-test('剪映: a draft cancelled partway stops drawing at once, its browsers closed, nothing left', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async () => {
-  const { dir, drafts, exports } = threePages('Cancelled draft');
+test('剪映: a draft cancelled partway stops drawing at once, its browsers closed, nothing left', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  const { dir, drafts, exports } = threePages(t, 'Cancelled draft');
   const job = exports.start(project('Cancelled draft', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
   const [worker] = children(process.pid, 'render-worker');
@@ -2492,6 +2652,102 @@ test('a project\'s export takes the files of a linked folder the film uses, as f
   assert.ok(!existsSync(join(copied, 'assets', 'linked', 'unused.mp4')) && !existsSync(join(copied, 'assets', 'linked', 'day2', 'unused.wav')));
 });
 
+test('a project export from a timeline keeps its parent library, layout and settings in both forms', async () => {
+  const dir = fullProject();
+  const child = join(dir, 'timelines', 'Cut');
+  const put = (rel, text) => { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), text); };
+  const film = filmHtml({ tracks: [
+    { clips: [{ src: '窗外.html', id: 'window', time: [0, 1] }] },
+    { clips: [{ src: "../../assets/linked/singer's song.mp3", id: 'song', time: [27, 136] }] },
+  ] });
+  put('timelines/Cut/film.html', film);
+  put('timelines/Cut/窗外.html', '<script src="../../lib/motion%20kit.js?v=1"></script>');
+  put('lib/motion kit.js', 'window.MotionKit = {};');
+  put("../Library/singer's song.mp3", 'the song');
+  put('timelines/Teaser/film.html', filmHtml({ tracks: [{ clips: [{ id: 'episode-1', src: '../../assets/linked/episode.mp4', time: [0, 73.967] }] }] }));
+  put('../Library/episode.mp4', 'only in the other timeline');
+  put('../Library/episode.zh.vtt', 'WEBVTT');
+  put('scratch/film.html', filmHtml({ tracks: [{ clips: [{ src: '../assets/linked/unused.mp3', id: 'unused' }] }] }));
+  put('../Library/unused.mp3', 'unrelated');
+  symlinkSync(join(dir, '..', 'Library'), join(dir, 'assets', 'linked'), 'junction');
+  put('.openfilm/timelines.json', '{"names":{"Cut":"Window"}}');
+  put('timelines/Cut/.openfilm/settings.json', '{}');
+  put('timelines/Cut/.openfilm/markers.json', '[]');
+  put('timelines/Cut/.openfilm/subtitles.json', '{}');
+  put('timelines/Cut/.openfilm/id', 'private');
+  put('timelines/Cut/.openfilm/cache/poster.jpg', 'cache');
+  put('timelines/Cut/.openfilm/chat/session.json', 'private');
+  put('timelines/Old/film.html', filmHtml({ tracks: [{ clips: [{ src: 'old.mp3', id: 'old' }] }] }));
+  put('scratch.html', '<script src="unused.js"></script>');
+
+  const sizes = await projectSizes(child);
+  assert.deepEqual(sizes, await projectSizes(dir));
+  const zip = await exported({ kind: 'project' }, 'Timeline gift', child);
+  const entries = zipEntries(zip.out);
+  assert.equal(zipNames(zip.out).names.length, entries.size);
+  const copy = await exported({ kind: 'project', as: 'folder' }, 'Timeline gift', child);
+  assert.equal(copy.bytes, sizes.work);
+  for (const name of ['film.html', 'timelines/Cut/film.html', 'timelines/Cut/窗外.html', 'lib/motion kit.js',
+    "assets/linked/singer's song.mp3", 'timelines/Teaser/film.html', 'assets/linked/episode.mp4', 'assets/linked/episode.zh.vtt',
+    '.openfilm/timelines.json', 'timelines/Cut/.openfilm/settings.json',
+    'timelines/Cut/.openfilm/markers.json', 'timelines/Cut/.openfilm/subtitles.json']) {
+    const original = readFileSync(join(dir, name));
+    assert.deepEqual(entries.get('Timeline gift/' + name), original, name);
+    assert.deepEqual(readFileSync(join(copy.out, name)), original, name);
+  }
+  for (const name of ['assets/linked/unused.mp3', 'timelines/Cut/.openfilm/id',
+    'timelines/Cut/.openfilm/cache/poster.jpg', 'timelines/Cut/.openfilm/chat/session.json']) {
+    assert.ok(!entries.has('Timeline gift/' + name) && !existsSync(join(copy.out, name)), name);
+  }
+});
+
+test('a project export reports an incomplete unpacked timeline without reading above its root', async () => {
+  const dir = fullProject();
+  writeFileSync(join(dir, 'film.html'), filmHtml({ tracks: [
+    { clips: [{ src: '窗外.html', id: 'window' }, { src: '../outside.html', id: 'outside' }] },
+    { clips: [{ src: '../../assets/song.mp3', id: 'song', time: [27, 136] }] },
+  ] }));
+  writeFileSync(join(dir, '..', 'outside.html'), '<script src="private.js"></script>');
+  writeFileSync(join(dir, '窗外.html'), `
+    <script src="../../lib/motion-kit.js"></script>
+    <script type="module" src="local%20code.js?v=2#part"></script>
+    <script src="//example.org/remote.js"></script><script src="https://example.org/remote.js"></script>
+    <script src="data:text/javascript,window.value=1"></script>
+    <script type="application/json" src="not-code.json"></script>
+    <script data-note="sample src='not-a-script.js'"></script>
+    <!-- <script src="unused.js"></script> -->
+    <script>const example = '<script src="example.js">';</script>
+    <template><script src="template.js"></script></template>`);
+  const queue = createExports();
+  for (const as of ['zip', 'folder']) {
+    const job = await ended(queue, queue.start(project('Incomplete', dir), { kind: 'project', as }));
+    assert.equal(job.status, 'failed');
+    assert.deepEqual(job.missingProjectFiles?.toSorted(),
+      ['../outside.html', '../../assets/song.mp3', '../../lib/motion-kit.js', 'local code.js'].toSorted());
+    assert.deepEqual(job.outputs, []);
+  }
+});
+
+test('a project export checks the selected timeline and its nested films but leaves static sites alone', async () => {
+  const dir = fullProject();
+  const child = join(dir, 'timelines', 'Cut');
+  mkdirSync(join(dir, 'timelines', 'Intro'), { recursive: true });
+  mkdirSync(child);
+  writeFileSync(join(child, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: '../Intro/film.html', id: 'intro' }] }] }));
+  writeFileSync(join(dir, 'timelines', 'Intro', 'film.html'),
+    filmHtml({ tracks: [{ clips: [{ src: 'page.html', id: 'page' }] }] }));
+  writeFileSync(join(dir, 'timelines', 'Intro', 'page.html'), '<script src=../../lib/required.js></script>');
+  const queue = createExports();
+  const job = await ended(queue, queue.start(project('Nested', child), { kind: 'project' }));
+  assert.equal(job.status, 'failed');
+  assert.deepEqual(job.missingProjectFiles, ['lib/required.js']);
+  writeFileSync(join(dir, 'timelines', 'Intro', 'page.html'), '<base href="https://example.org/"><script src="remote.js"></script>');
+  await exported({ kind: 'project' }, 'Remote base', child);
+  rmSync(join(dir, 'film.html'));
+  writeFileSync(join(dir, 'index.html'), '<script src="built-on-deploy.js"></script>');
+  await exported({ kind: 'project' }, 'Static', dir);
+});
+
 test('a project export takes a timeline file whose name the disk keeps with its accents written another way', async (t) => {
   const dir = fullProject();
   /* on the disk as a letter and an accent after it; in the film as the one character an agent types */
@@ -2503,6 +2759,29 @@ test('a project export takes a timeline file whose name the disk keeps with its 
   writeFileSync(join(dir, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: written, id: 'voice', time: [0, 1] }] }] }));
   const zipped = await exported({ kind: 'project' }, 'Accents', dir);
   assert.ok([...zipEntries(zipped.out).keys()].some((name) => name.normalize('NFC') === `Accents/${written}`), 'the recording is in the export');
+});
+
+test('a project export resolves another spelling of a linked directory only on a disk that opens it', async () => {
+  const dir = fullProject();
+  const library = join(dir, '..', 'Library');
+  mkdirSync(library);
+  writeFileSync(join(library, 'film.mp4'), 'the take');
+  addLinkedPlaces([library]);
+  symlinkSync(library, join(dir, 'assets', 'Café'), 'junction');
+  const stored = 'assets/Café/film.mp4';
+  const alias = 'assets/cafe\u0301/film.mp4';
+  const film = (src) => filmHtml({ tracks: [{ clips: [{ src, id: 'shot' }] }] });
+  writeFileSync(join(dir, 'film.html'), film(alias));
+  const files = () => projectFiles(dir, []).then((list) => list.filter((entry) => entry.name.endsWith('/film.mp4')));
+  if (!existsSync(join(dir, alias))) {
+    assert.equal((await files()).length, 0);
+    return;
+  }
+  assert.equal((await files()).length, 1);
+  mkdirSync(join(dir, 'timelines', 'First'), { recursive: true });
+  writeFileSync(join(dir, 'timelines', 'First', 'film.html'), film('../../' + stored));
+  const entries = zipEntries((await exported({ kind: 'project' }, 'Linked accents', dir)).out);
+  assert.deepEqual([...entries].filter(([name]) => name.endsWith('/film.mp4')).map(([, bytes]) => bytes.toString()), ['the take']);
 });
 
 test('a project export reports offline audio sources before producing a ZIP or folder', async () => {
@@ -2698,7 +2977,10 @@ test('a caption-only edit gets the duration of the captions its editor can repre
   assert.equal(draft.status, 'done', draft.error);
   const info = JSON.parse(readFileSync(draft.out, 'utf8'));
   assert.equal(info.duration, 1500000);
-  assert.deepEqual(info.tracks[0].segments.map((s) => s.target_timerange), [
+  const subtitles = info.tracks.filter((t) => t.type === 'text' && t.flag === 1);
+  assert.equal(subtitles.length, 2);
+  assert.ok(subtitles[1].segments[0].clip.transform.y > subtitles[0].segments[0].clip.transform.y);
+  assert.deepEqual(subtitles.flatMap((t) => t.segments.map((s) => s.target_timerange)), [
     { start: 100000, duration: 1400000 }, { start: 700000, duration: 200000 },
   ]);
   // A timeline with only a sidecar, or with no visible cue at all, still has no editable contents.

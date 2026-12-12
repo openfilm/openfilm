@@ -57,7 +57,10 @@ let savedRaw = /** @type {unknown} */ (null);
  *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true, homeOnly?: true,
  *   contents?: { parts: string[], files: number | null, bytes: number | null },
  *   playback?: { master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } },
+ *   posterFile?: string, look?: import('./community-pictures.mjs').PictureLook,
  *   readme?: { text: string, whole: boolean, languages?: string[] } }} Example
+ * `posterFile`: its poster's own address on the Community's media, beside its playback (posterFileOf)
+ * `look`: its poster's look as the index carries it (indexLook), until Studio has drawn its own
  *   `shared`: someone shared it from OpenFilm (its `owner` is their name in the Community, not a GitHub login);
  *   `readme`: its 说明's beginning as the index carries it, shown the moment its page opens (`whole`: that is all of it),
  *   and the languages it was also written in;
@@ -100,6 +103,35 @@ export function exampleSeconds(value) {
 }
 
 /**
+ * A listed film's poster's own address on the Community's media: beside its playback (`…/films/<owner>/<name>/v<n>/
+ * master.m3u8`), named by its SHA-256 as the index says it (`picture-<sha256>.jpg`: the service's film-media.ts), a
+ * CDN's address that never changes. Null when it has no playback there, or the index names no poster.
+ * @param {unknown} poster the index's `poster` ({ sha256 }) @param {string | undefined} master
+ * @returns {string | null}
+ */
+export function posterFileOf(poster, master) {
+  const sha = poster && typeof poster === 'object' ? /** @type {{ sha256?: unknown }} */ (poster).sha256 : null;
+  if (typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha) || typeof master !== 'string') return null;
+  const beside = /^(https:\/\/[^/?#]+\/films\/[^/?#]+\/[^/?#]+\/)v\d+\/[^?#]+$/.exec(master);
+  return beside ? `${beside[1]}picture-${sha}.jpg` : null;
+}
+
+/**
+ * A picture's look as the index carries it (a film's `poster.look`, a post's `cover.look`): what the service drew of
+ * it as it was listed, its colour, itself 16 wide (a JPEG, shown blurred) and its width over its height, so a card the
+ * first time shows its colour and shape at once, as Studio shows one it has drawn itself (community-pictures.mjs), while
+ * the picture comes. Null when it carries none, or one not well formed.
+ * @param {unknown} said @returns {import('./community-pictures.mjs').PictureLook | null}
+ */
+export function indexLook(said) {
+  const l = /** @type {{ color?: unknown, lqip?: unknown, shape?: unknown } | null} */ (said && typeof said === 'object' ? said : null);
+  const { color, lqip, shape } = l ?? {};
+  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || typeof lqip !== 'string' || lqip.length > 6000
+    || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(lqip)) return null;
+  return { color: color.toLowerCase(), lqip, ...(typeof shape === 'number' && shape >= 0.1 && shape <= 10 ? { shape: Math.round(shape * 1000) / 1000 } : {}) };
+}
+
+/**
  * The examples an index lists, each with the address that fetches it: the films shared from OpenFilm, their files
  * with OpenFilm's service (fetch-hosted.mjs), which is asked for them with the digest the index says they have. Each
  * is told by its account and its name, as two accounts may each have a film of one name. A film listed from a
@@ -129,6 +161,8 @@ export function readExamples(raw) {
     const contents = parts.length || count(hosted.files) != null ? { parts, files: count(hosted.files), bytes: count(hosted.bytes) } : null;
     /* where anyone plays it, once the Community put it there (its HLS, a preview for its card, its frames for the bar) */
     const playback = playbackOf(entry.playback);
+    const posterFile = posterFileOf(entry.poster, playback?.master);
+    const look = indexLook(entry.poster?.look);
     const readme = readmeOf(entry.readme);
     out.push({
       id: `${owner}.${name}`,
@@ -137,6 +171,8 @@ export function readExamples(raw) {
       ...(wordsOf(entry.words) ? { words: wordsOf(entry.words) } : {}),
       poster,
       video: playback?.preview ?? null,
+      ...(posterFile ? { posterFile } : {}),
+      ...(look ? { look } : {}),
       duration: exampleSeconds(entry.duration),
       url: hostedAddress(owner, name, manifest),
       category: typeof entry.category === 'string' && /^[\w-]{1,30}$/.test(entry.category) ? entry.category : null,
@@ -144,11 +180,13 @@ export function readExamples(raw) {
       owner,
       shared: true,
       ...(i >= ordinary.length ? { homeOnly: true } : {}),
-      /* when it was first listed, its tags, the language of its words and what is spoken in it */
+      /* when it was first listed, its tags, the language of its words and what is spoken in it, the models it was made with */
       ...(typeof entry.at === 'string' && Number.isFinite(Date.parse(entry.at)) ? { at: new Date(entry.at).toISOString() } : {}),
       ...(tagsOf(entry.tags).length ? { tags: tagsOf(entry.tags) } : {}),
       ...(typeof entry.language === 'string' && LANGUAGE.test(entry.language) ? { language: entry.language } : {}),
       ...(typeof entry.spoken === 'string' && (entry.spoken === 'none' || LANGUAGE.test(entry.spoken)) ? { spoken: entry.spoken } : {}),
+      /* the models it was made with, as its author or a reviewer named them */
+      ...(modelsOf(entry.models).length ? { models: modelsOf(entry.models) } : {}),
       ...(contents ? { contents } : {}),
       ...(playback ? { playback } : {}),
       ...(readme ? { readme } : {}),
@@ -187,6 +225,10 @@ function readmeOf(raw) {
 /** A film's tags: up to 8 words. @param {unknown} raw */
 function tagsOf(raw) {
   return Array.isArray(raw) ? [...new Set(raw.filter((t) => typeof t === 'string' && t.trim() && t.trim().length <= 24).map((t) => t.trim()))].slice(0, 8) : [];
+}
+/** The models a film was made with (Claude Opus 5.5, Seedance 2.0…): up to 8, each a line of at most 40 characters. @param {unknown} raw */
+function modelsOf(raw) {
+  return Array.isArray(raw) ? [...new Set(raw.filter((m) => typeof m === 'string' && /^[^\p{Cc}\p{Cf}]{1,40}$/u.test(m.trim())).map((m) => m.trim()))].slice(0, 8) : [];
 }
 /** A language's words: `{ en, zh-CN, … }`, each a short line; English must be there. @param {unknown} v @param {number} max */
 const words = (v, max) => {
@@ -298,8 +340,9 @@ export function readFeatured(raw) {
 /**
  * A tutorial the Community lists (its index's `tutorials`): its words, licence, how long it is and how many pictures
  * it holds, the film it goes with; its Markdown and pictures are fetched when it is opened (community-share.mjs).
- * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string, cover: boolean, coverDrawn?: boolean }} Tutorial
- *   `cover`: false for a post of words only; `coverDrawn`: its cover is one of OpenFilm's drawn ones, not a picture of its own
+ * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string, cover: boolean, coverDrawn?: boolean, look?: import('./community-pictures.mjs').PictureLook }} Tutorial
+ *   `cover`: false for a post of words only; `coverDrawn`: its cover is one of OpenFilm's drawn ones, not a picture of its own;
+ *   `look`: its cover's look as the index carries it (indexLook), until Studio has drawn its own
  */
 
 /**
@@ -322,6 +365,7 @@ export function readTutorials(raw) {
       license: typeof t.license === 'string' ? t.license : 'CC0-1.0', version: Number.isInteger(t.version) ? t.version : 1,
       length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
       ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),
+      ...(t.cover && indexLook(t.cover.look) ? { look: indexLook(t.cover.look) } : {}),
       ...(typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at)) ? { at: t.at } : {}),
       ...(wordsOf(t.words) ? { words: wordsOf(t.words) } : {}),
     }];

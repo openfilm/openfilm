@@ -27,7 +27,7 @@ import { MenuSelect } from '../MenuSelect';
 import { ago } from './CommunitySocial';
 import { Card, CommentThreads, Metrics, answered, compact, useCommentsOn } from './StudioParts';
 import { Toast, useToast } from '../Toast';
-import { FirstWork, TONE, kindOf, readDrafts, useGets, useMyWorks, type WorkLook } from './MyWorks';
+import { FirstWork, TONE, kindOf, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
 import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
@@ -166,11 +166,26 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   const likes = live.reduce((n, w) => n + counts(w).likes, 0);
   const comments = live.reduce((n, w) => n + counts(w).comments, 0);
   const inReview = works.filter((w) => w.state === 'reviewing' || w.state === 'uploading').length;
-  /* what needs the person first: changes asked for, then reviews under way (the longest waiting first), then drafts */
-  const asked = works.filter((w) => w.state === 'changes' || w.pending === 'changes');
-  const waiting = works.filter((w) => !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'))
+  /* what needs the person first: an upload that stopped, changes asked for, then reviews under way (the longest
+     waiting first), then drafts */
+  const stopped = works.filter(stoppedOf);
+  const asked = works.filter((w) => !stopped.includes(w) && (w.state === 'changes' || w.pending === 'changes'));
+  const waiting = works.filter((w) => !stopped.includes(w) && !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'))
     .sort((a, b) => ((a.versions[0]?.at ?? a.at) < (b.versions[0]?.at ?? b.at) ? -1 : 1));
   const todo: Array<{ key: string; row: React.ReactNode; title: string }> = [
+    ...stopped.map((w) => {
+      const l = look(w);
+      return {
+        key: w.key, title: l.title,
+        row: (
+          <button type="button" onClick={() => openWork(w)} data-studio-todo={w.key}>
+            <span className={styles.thumb}>{l.cover}</span>
+            <span className={styles.todoWords}><b>{l.title}</b><small className={styles.todoWhy}>{t('works.interruptedTitle')}</small></span>
+            <span className={styles.todoGo}>{t('works.resume')}</span>
+          </button>
+        ),
+      };
+    }),
     ...asked.map((w) => {
       const l = look(w);
       return {
@@ -239,7 +254,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
                       <b>{l.title}</b>
                       <span className={styles.latestLine}>
                         <span className={`${STATE} ${TONE[latest.state]}`}>{t(`works.${latest.state}`)}</span>
-                        <span>{t(`works.kind_${kindOf(latest)}`)} · v{latest.version} · {when(latest.at)}</span>
+                        <span>{[t(`works.kind_${kindOf(latest)}`), versioned(latest) ? `v${latest.version}` : null, when(latest.at)].filter(Boolean).join(' · ')}</span>
                       </span>
                       <span className={styles.latestActions}>
                         <button type="button" className={styles.ghost} onClick={() => openWork(latest)}>{t('works.details')}</button>

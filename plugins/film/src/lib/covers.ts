@@ -60,6 +60,8 @@ export function shapeOf(stage: { w: number; h: number }): CoverShape {
   return COVER_SHAPES.reduce((best, s) => (Math.abs(Math.log(s.w / s.h / r)) < Math.abs(Math.log(best.w / best.h / r)) ? s : best));
 }
 
+export * from './cover-sizes';
+
 /** The shapes offered first for a film of this stage: a tall film's tall ones, a wide film's wide one and the 3:4 feed's. */
 export function suggestedShapes(stage: { w: number; h: number } | null | undefined): CoverShape['id'][] {
   return stage && stage.h > stage.w ? ['portrait', 'vertical'] : ['portrait', 'landscape'];
@@ -192,8 +194,13 @@ export const coversApi = {
   make: (projectId: string, ask: { name: string; stage: { w: number; h: number }; look?: string; from?: string; still?: string } & CoverOrigin) =>
     covers<{ folder: string }>(projectId, 'covers', ask),
   open: (projectId: string, folder: string) => covers<{ project: { id: string } }>(projectId, 'covers/open', { folder }),
-  /** a moment of the film as the cover's picture: drawn here, or `still` as the editor's own player showed it (a data URL) */
-  frame: (projectId: string, folder: string, at: number, still?: string) => covers<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at, ...(still ? { still } : {}) }),
+  /**
+   * a moment of the film as the cover's picture: drawn here, or `still` as the editor's own player showed it (a data URL),
+   * kept at the size it was taken; `place`, where on the cover's stage (its px) the part of the screen taken is: drawn
+   * there pixel for pixel, its edges carried out over the rest of the stage
+   */
+  frame: (projectId: string, folder: string, at: number, still?: string, place?: { x: number; y: number; w: number; h: number }) =>
+    covers<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at, ...(still ? { still, ...(place ? { place } : {}) } : {}) }),
   /** the moments taken from the editor's player drawn again sharp, once a design is set: the covers changed */
   sharpen: (projectId: string, folders: string[]) => covers<{ folders: string[] }>(projectId, 'covers/sharpen', { folders }),
   /** the page the frames are taken from opened ahead (sharp enough for a cover of `stage`), so the first is quick */
@@ -204,6 +211,8 @@ export const coversApi = {
   /** a cover put back as it was (its film.html then), or one made in a cancelled design taken away */
   restore: (projectId: string, folder: string, text: string) => covers<object>(projectId, 'covers/restore', { folder, text }),
   discard: (projectId: string, folder: string) => covers<object>(projectId, 'covers/discard', { folder }),
+  /** the cover drawn as its export would be (a PNG's data URL), to look at large */
+  still: (projectId: string, folder: string) => covers<{ url: string }>(projectId, 'covers/still', { folder }),
   /** covers drawn as pictures: into `folder` (none: the exports folder), shown there unless `reveal` is false */
   draw: (projectId: string, folders: string[], format: 'jpg' | 'png' = 'jpg', where: { folder?: string; reveal?: boolean } = {}) =>
     covers<{ files: string[] }>(projectId, 'covers/draw', { folders, format, ...where }),

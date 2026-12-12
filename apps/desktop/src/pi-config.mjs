@@ -272,17 +272,15 @@ export function failureText(said) {
 }
 
 /**
- * Pi trying a model service again after it failed (its `auto_retry_start`), as the notice the chat shows: a service that
- * sent nothing in time in plain words, anything else with Pi's own.
+ * Pi trying a model service again after it failed (its `auto_retry_start`), as the notice the chat shows, or null. A
+ * plain retry (the connection dropped, nothing came in time, the service failed) says nothing: it is the app's own
+ * business, and when every try fails the turn ends on that failure, which the chat shows (the model log keeps each
+ * try). A request refused as too large is said, as the next one carries fewer pictures.
  */
 export function retryNotice(event) {
   const said = String(event?.errorMessage ?? '').trim();
-  const again = `trying again (${event?.attempt ?? 1} of ${event?.maxAttempts ?? 1}).`;
-  if (isModelConnectionError(said)) return { sessionUpdate: 'notice', severity: 'warning', title: `Connection to the model service was interrupted; ${again}`, _meta: { openfilm: { noticeKey: 'composer.modelConnectionRetry' } } };
-  if (GATEWAY_TIMEOUT.test(said)) return { sessionUpdate: 'notice', severity: 'warning', title: `The model service took too long to respond; ${again}`, _meta: { openfilm: { noticeKey: 'composer.modelTimeoutRetry' } } };
-  if (TOO_LARGE.test(said)) return { sessionUpdate: 'notice', severity: 'warning', title: `The request was too large for the model service; ${again.replace(/\.$/, '')} with half of the older pictures left out.` };
-  if (TIMED_OUT.test(said)) return { sessionUpdate: 'notice', severity: 'warning', title: `The model request timed out; ${again}`, description: said };
-  return { sessionUpdate: 'notice', severity: 'warning', title: `The model service failed; ${again}`, ...(said ? { description: said } : {}) };
+  if (!TOO_LARGE.test(said)) return null;
+  return { sessionUpdate: 'notice', severity: 'warning', title: `The request was too large for the model service; trying again (${event?.attempt ?? 1} of ${event?.maxAttempts ?? 1}) with half of the older pictures left out.` };
 }
 
 /** How full the context is after an answer (ACP usage_update): what the conversation takes, of the model's window. */

@@ -85,6 +85,40 @@ test('analysis fingerprints distinguish replaced media even when its name, size 
   } finally { await site.close(); rmSync(root,{recursive:true,force:true}); }
 });
 
+test('Windows frame clock and media facts recheck a junction even when the source has already been probed', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  try { execFileSync('ffprobe', ['-version'], { stdio: 'ignore', windowsHide: true }); }
+  catch { return t.skip('no ffprobe'); }
+  const dir = mkdtempSync(join(tmpdir(), 'of-clock-links-'));
+  const home = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = join(dir, 'home');
+  const root = join(dir, 'project'), link = join(root, 'assets', 'reel');
+  const local = join(root, 'local'), away = join(dir, 'outside');
+  let site;
+  t.after(async () => {
+    await site?.close();
+    if (home === undefined) delete process.env.OPENFILM_HOME;
+    else process.env.OPENFILM_HOME = home;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  for (const folder of [local, away]) {
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'take.y4m'), 'YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420jpeg\nFRAME\n000000');
+  }
+  symlinkSync(local, link, 'junction');
+  site = await serve(root);
+  const ask = route => fetch(`${site.url}/__film/${route}?of=assets/reel/take.y4m`).then(r => r.json());
+  const probe = () => Promise.all([ask('frame-duration'), ask('media-facts')]);
+  const [clock, facts] = await probe();
+  assert.equal(clock.seconds, .04);
+  assert.deepEqual([facts.w, facts.h], [2, 2]);
+  fs.unlinkSync(link);
+  symlinkSync(away, link, 'junction');
+  assert.deepEqual(await probe(), [{ seconds: null }, null]);
+});
+
 test('cancelled media requests close their files so the project can be renamed', { timeout: 10000 }, async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-host-cancel-'));
   const root = join(scratch, 'film');
@@ -659,6 +693,22 @@ const flakyCapture = (fails, error) => {
   page.page = { evaluate: async () => { page.waited++; } };
   return page;
 };
+
+test('a revealed video with a seek listener gets a fresh picture without seeking again', async () => {
+  const page = flakyCapture(0, '');
+  page.pageReveals = true;
+  page.unobservedReveals = async () => false;
+  page.cdp.send = async () => ({ data: Buffer.from(++page.asked === 1 ? 'stale' : 'visible').toString('base64') });
+  page.page.evaluate = async (task) => {
+    assert.doesNotMatch(String(task), /__filmRefreshPageReveals/);
+    page.waited++;
+  };
+  assert.equal(String(await page.capture()), 'visible');
+  assert.equal(page.asked, 2);
+  assert.equal(String(await page.capture()), 'visible');
+  assert.equal(page.asked, 3);
+  assert.equal(page.waited, 1);
+});
 
 test('a frame whose picture Chromium could not give is asked for again after two frames', async () => {
   const empty = 'cdpSession.send: Protocol error (Page.captureScreenshot): Unable to capture screenshot';

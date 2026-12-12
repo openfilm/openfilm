@@ -45,7 +45,7 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
 - Put a new clip on a track that is free at its time and holds clips like it: titles with titles, footage with footage, sound with sound. Add a track only for a clip that must be over or under one already there at that time, and leave no track empty.
 - A track the person `locked` is theirs: change nothing on it. A `hidden` track shows and plays nothing; a `muted` one plays no sound.
 - A clip is an element: `<iframe>` a page, `<video>`, `<img>` a picture, `<audio>` a sound.
-  - `src`: its file, relative to film.html. `#t=in,out` says which seconds of it play, `#t=in` to its end; without it, all of them. A picture, or a page without a `duration`, needs `#t=0,length`: how long it stays. A file with several sounds (a recording with the microphone and the computer's sound apart): an `<audio>` of it plays its first, or the one `#track=` names by number (`#t=12,15&track=2`); a `<video>`'s own sound is its first.
+  - `src` is the file relative to film.html. Use `#t=in,out` for an excerpt. To play through the end of a video or sound, write `#t=in` or omit the fragment for the full file. Avoid computing an out point from a rounded duration or frame count. A picture, or a page without a `duration`, needs `#t=0,length` to say how long it stays. For files with several sounds, an `<audio>` plays the first sound or the one `#track=` names by number (`#t=12,15&track=2`). A `<video>` plays the first sound.
   - `at`: where it starts in the film, in seconds; without it, 0.
   - `left`, `top`, `width`, `height` in its `style` (px) and `rotate` (degrees, clockwise): where it sits. Without them, a video or picture is the stage, and a page is its own size, centered. With only `width` or `height`, the other keeps its proportions.
   - Its look is CSS, in `class` or `style`: a video or picture fits whole in its box unless you say otherwise (`object-fit: cover` crops it to the box).
@@ -88,7 +88,7 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
 - A heavy picture (a path tracer) takes its samples inside `frame(t, { sample, samples, preview })`, each seeded by its number: few when `preview` is true (Studio, `openfilm film look`), all of them otherwise; a long frame calls `window.filmHost?.progress?.()` as it goes (SPEC.md §3).
 - A page has no sound: every sound is a clip in film.html. A shot's sound effect goes at the film second it plays: the page clip's `at`, plus the page's t, less the clip's in point (a hit at t = 2 in a clip at 5 goes at 7). When you move the page clip, move its sounds with it.
 
-The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself; never draw subtitles in a page.
+The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself, unless the film has a caption track already; never draw subtitles in a page.
 
 ## Timelines
 
@@ -105,18 +105,16 @@ In the app the person points at the film in Studio, and you point back, with lin
 ## Seeing it
 
 <!-- in the app -->
-Studio plays each change live, as it will be exported. A video file is the person's to make, from Studio's Export: make none yourself, and when they ask for one, tell them it is there.
+Studio plays each change live, as it will be exported, and the person exports a video from Studio's Export. Render one yourself, `openfilm film render` in the film's folder, only when they ask you for a video file (Export failed for them, say), never on your own nor to check your work: `openfilm film look` does that. Link the file it writes.
 
 <!-- in a terminal -->
 Studio plays each change live, as it will be exported: render a video only when the person asks for a file.
 
 <!-- everywhere -->
-
 `openfilm film look 4.5`, in the film's folder, is one frame at full size, and `openfilm film look 0.3 2.6 8.4-8.8` several moments in one sheet, a frame for each time and three across each stretch. After a change, name the moments it touches (where a clip now starts, a cut, a title on screen) and look at them in one sheet. `openfilm film look 3-6` is a dense sheet of a stretch, for movement through it, and `openfilm film look` alone a contact sheet of the whole film, for when the person asks to check the film or a longer piece of work is done: each draws twelve frames and takes about twice as long as a few moments. A sheet shows the sound under it, and every look checks that the same t draws the same picture. `openfilm film look assets/a.mp4` is a media file. Reading a picture it saves shows it to you. Each look is a turn: look as closely as the work needs, and footage that speaks by its words (`openfilm media get asr`) before its frames.
 
 Studio plays and exports a film as it is mixed, each sound as loud as its file at its clip's volume, unless the person picks a loudness at export. Make the mix right in the film: `openfilm film look --loudness=-14 --apply` says how far it is from online video's loudness, sets every sound's volume for the one change that brings it there (or as close as its peaks let volume bring it; a clip's fades and volume over time go with its volume), and says where the mix lands: the mix is done. Without `--apply` it only says the new volumes.
 
-<!-- in a terminal -->
 Render with `openfilm film render --loudness` only when the person asks for a delivery loudness (`-14` online video, `-16` a podcast, `-23` broadcast). After a render, `openfilm film look --full` watches every frame of the rendered film for white flashes, jumping frames, still pictures and black.
 
 A render that stopped on its own (a crash or the computer asleep) is resumed by running it again with the same options: it draws only what it had not finished. Cancelling on purpose clears its chunks.

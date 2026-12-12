@@ -19,6 +19,7 @@ export interface MentionItem {
   id: string;
   /** The kind of reference it yields; the menu draws the same icon as the pill. */
   kind: PromptReferenceKind;
+  icon?: 'folder';
   label: string;
   /** The small text after the label: a file size, a timecode. */
   detail?: string;
@@ -187,7 +188,7 @@ export const MENTION_MENU_LIMIT = 20;
 /**
  * Flattens the providers into the menu's rows.
  *
- * Groups stay together, each one kind of thing; sorting happens only within a group. Each
+ * Groups stay together, each one kind of thing. Each
  * group is cut on its own, so a long one (files) never pushes a later one out of the menu.
  */
 export function buildMentionMenu(providers: MentionProvider[], query: string, char: MentionTriggerChar = '@'): MentionEntry[] {
@@ -222,6 +223,19 @@ export function buildMentionMenu(providers: MentionProvider[], query: string, ch
         item: { id: footer.id, kind: 'skill', label: footer.label, action: true, select: () => { footer.run(); return null; } },
         providerId: provider.id, groupLabel: provider.groupLabel, firstOfGroup: false, footer: true,
       });
+    }
+  }
+  // Typing a folder name also matches the paths of all its children. Enter should
+  // pick the folder before a file found only through its parent directory.
+  if (query && char === '@') {
+    const files = entries.findIndex(e => e.providerId === 'asset');
+    const folders = entries.findIndex(e => e.providerId === 'folders');
+    if (files >= 0 && folders > files) {
+      const nameScore = (label: string) => label.toLowerCase() === query.toLowerCase() ? -1 : scoreMentionText(label, query) ?? Infinity;
+      if (nameScore(entries[folders]!.item.label) < nameScore(entries[files]!.item.label)) {
+        const group = entries.splice(folders, entries.filter(e => e.providerId === 'folders').length);
+        entries.splice(files, 0, ...group);
+      }
     }
   }
   return entries;

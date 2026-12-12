@@ -93,6 +93,7 @@ function fileParts(files: string[], conversations: boolean, t: (key: string) => 
     ...(logs ? [t('settings.report.partLogs').replace('{count}', String(logs))] : []),
     ...(turns ? [t(conversations ? 'settings.report.partTurnsWords' : 'settings.report.partTurns').replace('{count}', String(turns))] : []),
     ...(files.includes('agents/codex.txt') ? [t('settings.report.partCodex')] : []),
+    ...(count('crashes/') ? [t('settings.report.partCrashes').replace('{count}', String(count('crashes/')))] : []),
   ];
 }
 

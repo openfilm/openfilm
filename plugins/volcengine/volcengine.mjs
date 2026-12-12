@@ -27,6 +27,8 @@ const MODELS = {
 };
 
 const RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
+/** The shortest reference clip Seedance takes, 2.0 and 2.5 alike (https://docs.volcengine.com/docs/ark/create-video-generation-task-api). */
+const MIN_CLIP_SECONDS = 2;
 const SEEDANCE_20 = { seconds: /** @type {[number, number]} */ ([4, 15]), refs: 9, clips: 3, voice: 3, voiceNeedsVisual: /** @type {const} */ (true), maxClipSeconds: 15 };
 
 /**
@@ -143,6 +145,10 @@ async function video(args, ctx) {
 
   const durations = await Promise.all(clips.map(async (src) => ctx.root ? mediaSeconds(ctx.root, src) : mp4Facts(await ctx.read(src))?.seconds ?? null));
   const total = durations.reduce((/** @type {number} */ sum, n) => sum + (n ?? 0), 0);
+  /* Ark takes clips of 2 s or more (its create-task page, every Seedance) and refuses one under 1.8 s once it is sent
+     (2.0 Fast, 2026-12-11: a 1.43 s clip): said here, before anything is uploaded or asked */
+  const short = durations.findIndex((n) => n !== null && n < MIN_CLIP_SECONDS - 0.2);
+  if (short >= 0) throw new Error(`--video: Seedance takes clips of at least ${MIN_CLIP_SECONDS} s, and ${clips[short]} is ${Math.round(/** @type {number} */ (durations[short]) * 100) / 100} s: give a longer part of it.`);
   if (total > spec.maxClipSeconds + 0.05) throw new Error(`--video: Seedance takes up to ${spec.maxClipSeconds} s of clips in all, and these are ${Math.round(total * 10) / 10} s: trim them to the parts to follow.`);
 
   /* a clip of its own length when a reference clip may be edited or continued (2.5 decides from the prompt) */

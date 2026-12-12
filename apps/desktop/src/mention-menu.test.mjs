@@ -2,6 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MENTION_MENU_LIMIT, buildMentionMenu, matchMentionTrigger } from '../chat/src/components/prompt-editor/mention-menu.ts';
 
+test('a folder name wins over a match in the path of a file inside it', () => {
+  const item = (label, path) => ({ id: path, label, kind: 'file', keywords: [path], select: () => null });
+  const providers = [
+    { id: 'asset', items: [item('shot.mp4', 'assets/拍摄 #1/shot.mp4')] },
+    { id: 'folders', items: [item('拍摄 #1', 'assets/拍摄 #1'), item('day', 'assets/拍摄 #1/day')] },
+  ];
+  const names = q => buildMentionMenu(providers, q).map(e => e.item.label);
+  assert.deepEqual(names('拍摄'), ['拍摄 #1', 'day', 'shot.mp4']);
+  assert.deepEqual(names('shot'), ['shot.mp4']);
+  assert.deepEqual(names(''), ['shot.mp4', '拍摄 #1', 'day']);
+});
+
 test('`@` points at things and `/` names a skill: each opens only its own groups', () => {
   assert.deepEqual(matchMentionTrigger('@'), { char: '@', leadOffset: 0, query: '', replaceableString: '@' });
   /* `/` only for a menu that answers to it */

@@ -16,6 +16,15 @@ test('what changed between two films, by clip: added, removed, edited in any of 
   assert.deepEqual(filmDiff(null, film([[clip('a')]])), { added: ['a'], removed: [], edited: [], stage: false }, 'from nothing: all added, no stage change');
 });
 
+test('a clip\'s keyframes are its own: one dragged is that clip edited (the longest id they start with); keyframes of the film\'s own, or of a clip added or removed, edit no clip', () => {
+  const kf = (end) => `0% { opacity: 0 } 100% { opacity: ${end} }`;
+  const moving = (keyframes, tracks = [[clip('a'), clip('a--b')]]) => ({ ...film(tracks), keyframes });
+  assert.deepEqual(filmDiff(moving({ 'a--b--opacity': kf(1) }), moving({ 'a--b--opacity': kf(0.5) })), { added: [], removed: [], edited: ['a--b'], stage: false });
+  assert.deepEqual(filmDiff(moving({ 'a--opacity': kf(1) }), moving({})), { added: [], removed: [], edited: ['a'], stage: false });
+  assert.deepEqual(filmDiff(moving({ rise: kf(1) }), moving({ rise: kf(0.5) })), { added: [], removed: [], edited: [], stage: false });
+  assert.deepEqual(filmDiff(moving({ 'a--opacity': kf(1) }), moving({}, [[clip('a--b')]])), { added: [], removed: ['a'], edited: [], stage: false });
+});
+
 test('the clips of a film by id, with their track', () => {
   assert.deepEqual([...clipsById(film([[clip('a')], [clip('b'), clip('c')]]))].map(([id, { t }]) => [id, t]), [['a', 0], ['b', 1], ['c', 1]]);
 });

@@ -101,10 +101,15 @@ interface AppBridge {
   draftRefsInStudio(references: Reference[]): void;
   /** what the pointer is over in Studio (null: nothing it points at): pills pointing at the same thing light up */
   onStudioHover(listener: (reference: Reference | null) => void): () => void;
-  /** the skills an empty conversation offers (Studio's, with a cover, not turned off), in their order */
-  /** the project's files (Studio's listing), for the @ menu */
-  /** the project's files: its media (`files`), its pages, and the rest of its folder (`others`) */
-  projectFiles(): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }>; others?: Array<{ path: string; kind: string; size: number }> }>;
+  /** Project-relative files and folders, including empty folders, for the @ menu. */
+  projectFiles(): Promise<{
+    files: Array<{ path: string; kind: string; size: number }>;
+    pages?: Array<{ path: string; size: number }>;
+    others?: Array<{ path: string; kind: string; size: number }>;
+    folders?: string[];
+    otherFolders?: string[];
+    links?: Record<string, { missing?: boolean }>;
+  }>;
   onSelection(listener: (selection: ReferenceSelection) => void): () => void;
   setChatWidth(width: number, done?: boolean): void;
   setChatOpen(open: boolean): void;
