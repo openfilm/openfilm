@@ -250,9 +250,17 @@ export const broken = (encoder) => { tried.set(encoder, Promise.resolve(false));
 /**
  * The first hardware encoder for H.264, HEVC or ProRes that works here, or null.
  * @param {ChipCodec} codec @param {Set<string>} have @param {string} [platform]
+ * @param {{ w: number, h: number }} [qualitySize] A delivery that will use quality mode when available.
  */
-export async function hardwareEncoder(codec, have, platform = process.platform) {
-  for (const encoder of HARDWARE[platform]?.[codec] ?? []) if (have.has(encoder) && await works(encoder)) return encoder;
+export async function hardwareEncoder(codec, have, platform = process.platform, qualitySize) {
+  for (const encoder of HARDWARE[platform]?.[codec] ?? []) {
+    if (!have.has(encoder)) continue;
+    // On AMF each mode starts a separate driver session. A successful QVBR trial already
+    // proves the requested path works. Keep bitrate-only callers and failures independent.
+    if (platform === 'win32' && qualitySize && encoder.endsWith('_amf') && !tried.has(encoder)
+        && await holdsQuality(encoder, qualitySize) && !tried.has(encoder)) return encoder;
+    if (await works(encoder)) return encoder;
+  }
   return null;
 }
 

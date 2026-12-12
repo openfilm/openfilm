@@ -542,7 +542,8 @@ const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ group
   for (const { times, limit } of groups) {
     let movingFrames = 0;
     for (let i = 0; i < times.length; i++) {
-      // Once this page-only grid must be drawn whole, its remaining picture identities cannot affect a plan.
+      // Each moving frame needs its own picture, even if all the static pictures were drawn before.
+      // Once this grid must be drawn whole, its remaining picture identities cannot affect a plan.
       // Still visit the last time so the next grid starts from the same requested clock.
       if (limit && movingFrames >= limit && i + 1 < times.length) { out.push(null); continue; }
       const t = times[i];
@@ -554,18 +555,21 @@ const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ group
       const parts = [];
       for (const c of W.__filmEditor.stage.clips()) {
         if (c.kind !== 'page' || !c.el || c.el.style.visibility !== 'visible') continue;
-        parts.push(c.id, c.el.getAttribute('style') ?? '');
         /** @type {Document | undefined} */
         const d = c.win?.document;
         if (!d) { moving = true; break; }
-        parts.push(d.documentElement.outerHTML);
         if (d.querySelector('canvas, video, iframe, object, embed, animate, animateTransform, animateMotion, set')) moving = true;
         else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
         if (moving) break;
+        parts.push(c.id, c.el.getAttribute('style') ?? '', d.documentElement.outerHTML);
+      }
+      if (moving) {
+        out.push(null);
+        movingFrames++;
+        continue;
       }
       for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
-      out.push(moving ? null : parts.length ? digest(parts.join('\u0001')) : 0);
-      if (moving) movingFrames++;
+      out.push(parts.length ? digest(parts.join('\u0001')) : 0);
     }
   }
   return out;
@@ -659,7 +663,7 @@ const worthPictures = (pictures, frames, mp, workers) => pictures * COST.picture
  * few milliseconds a frame. A frame whose pages move by themselves (a canvas, a video, an animation running) is a
  * picture of its own.
  * @param {{ page: import('playwright-core').Page }} pages @param {number} f0 @param {number} f1 @param {number} fps @param {number} duration
- * @param {{ film: Film, grid: number, pixels: number, workers: number }} [plan] An aligned page-only grid can stop once its distinct moving pictures alone rule out composition.
+ * @param {{ film: Film, grid: number, pixels: number, workers: number, overFootage?: boolean }} [plan] Stop checking an aligned grid when its moving pictures alone rule out composition.
  * @returns {Promise<Int32Array>}
  */
 export async function pageStates(pages, f0, f1, fps, duration, plan) {
@@ -669,7 +673,9 @@ export async function pageStates(pages, f0, f1, fps, duration, plan) {
   let next = 1;
   // With footage at the edges, composeRuns can extend a caption-only grid. Explicit page layers use exact grid edges.
   const optimize = plan && plan.grid > 0 && plan.film.layers.some((l) => l.kind === 'page');
-  const footage = optimize ? plan.film.layers.filter((l) => l.kind !== 'page').sort((a, b) => a.at - b.at) : [];
+  // Explicit pages keep composeRuns on the grid even over footage. A refused video can only
+  // disqualify more grids. Every skipped time still gets a unique state for composeChecked.
+  const footage = optimize && !plan.overFootage ? plan.film.layers.filter((l) => l.kind !== 'page').sort((a, b) => a.at - b.at) : [];
   let clip = 0, lastEnd = -Infinity;
   const grid = optimize ? plan.grid : 240;
   /** @type {Map<number, number>} */ const limits = new Map();
@@ -1444,15 +1450,16 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
  * Footage a render's browser is given as a copy it shows as it is (`asIs`, composeLayers) is checked as the page plays
  * its file, and composed in its copy's colors, which the frames the browser draws show.
  * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
+ *   calibration?: import('./host.mjs').FilmPage,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
  *   signal?: AbortSignal, progress?: (share: number) => void,
  *   onFallback?: (from: number, to: number, reason: string) => void, cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress }) {
+export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress, calibration }) {
   const { FilmPage } = await import('./host.mjs');
   /** @type {import('./host.mjs').FilmPage | null} */
-  let drawn = await FilmPage.open(browser, site.url, entry, { scale });
+  let drawn = calibration ?? await FilmPage.open(browser, site.url, entry, { scale });
   /** @type {import('./host.mjs').FilmPage | null} */
   let pages = null;
   /** @type {string | null} */
@@ -1491,7 +1498,8 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
        load the footage or advance the film once per frame to discover that. */
     const alone = pages = film.hasOverlays ? await FilmPage.open(browser, site.url, entry, { scale, transparent: true }) : null;
     if (alone) await pagesAlone(alone);
-    const pagePlan = process.platform === 'darwin' ? { film, grid: second, pixels: size.w * size.h, workers } : undefined;
+    const pagePlan = process.platform === 'darwin' || process.platform === 'win32'
+      ? { film, grid: second, pixels: size.w * size.h, workers, overFootage: process.platform === 'win32' } : undefined;
     const states = alone ? await pageStates(alone, f0, f1, rate.fps, end, pagePlan) : new Int32Array(f1 - f0);
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();

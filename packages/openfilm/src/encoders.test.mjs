@@ -94,6 +94,42 @@ test('AMF quality trials and retries at small sizes leave full-size exports alon
   }
 });
 
+test('Windows AMF quality selection skips only the redundant rate trial and remembers failed modes', async (t) => {
+  const trials = [];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    const codec = args[args.indexOf('-c:v') + 1];
+    const quality = args.includes('-qvbr_quality_level');
+    trials.push([codec, quality]);
+    done(quality && args.includes('testsrc2=size=320x180:rate=30') ? new Error('unsupported') : null);
+  });
+  syncBuiltinESMExports();
+  try {
+    const fresh = await import('./encoders.mjs?amf-first');
+    const full = { w: 1920, h: 1080 }, small = { w: 320, h: 180 };
+    const select = (codec, size, ...names) => fresh.hardwareEncoder(codec, new Set(names), 'win32', size);
+    for (const preferred of ['h264_nvenc', 'h264_qsv']) {
+      assert.equal(await select('h264', full, 'h264_amf', preferred), preferred);
+      assert.deepEqual(trials.splice(0), [[preferred, false]]);
+    }
+    const choose = () => select('h264', full, 'h264_amf');
+    assert.deepEqual(await Promise.all([choose(), choose()]), ['h264_amf', 'h264_amf']);
+    assert.equal(await fresh.holdsQuality('h264_amf', full), true);
+    assert.deepEqual(trials.splice(0), [['h264_amf', true]]);
+    assert.equal(await select('h264', undefined, 'h264_amf'), 'h264_amf');
+    assert.deepEqual(trials.splice(0), [['h264_amf', false]]);
+    assert.equal(await select('hevc', small, 'hevc_amf'), 'hevc_amf');
+    assert.equal(await fresh.holdsQuality('hevc_amf', small), false);
+    assert.deepEqual(trials.splice(0), [['hevc_amf', true], ['hevc_amf', false]]);
+    fresh.broken('h264_amf');
+    assert.equal(await choose(), null);
+    assert.equal(await select('h264', full, 'h264_amf', 'h264_mf'), 'h264_mf');
+    assert.deepEqual(trials, [['h264_mf', false]]);
+  } finally {
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test('a chip\'s delivery: at its bitrate, or held to a quality with a bitrate\'s options for a file past two and a half times it', () => {
   const more = ['-colorspace', 'bt709'];
   const byRate = chipDelivery('h264_nvenc', 8e6, { gop: 60 }, more);

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
-import { acquireNvencSlot, alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
+import { acquireNvencSlot, alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareDecoding, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
 import { memoryError } from 'openfilm/kernel/browser-memory';
 import { repeatMedia } from './repeat-media.mjs';
 import { encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
@@ -404,9 +404,16 @@ export async function render(args, opts = {}) {
       }
     } catch { opts.signal?.throwIfAborted(); }
   }
-  /* Composition uses a page at the requested scale. Release the metadata page before opening it.
-     An explicitly straight render can do its checks in the metadata page it already has. */
-  if (!metal && !reuseProbe && (tryCompose || !tryStraight)) await probe.film.close();
+  // Windows has not sought the metadata page for Dolby checks. At native scale a plain media
+  // timeline needs that exact page for calibration. composeFilm owns and closes it from here.
+  const calibration = process.platform === 'win32' && tryCompose && scale === 1 && !pool && !grades.length
+    && mediaOnlyTimeline(source?.timeline) ? probe.film : undefined;
+  // Overlap the process's single decoder trial with footage calibration. Both reading paths
+  // still await its pixel comparison before using any device.
+  if (process.platform === 'win32' && tryStraight && !pool && plain.size && !opts.signal?.aborted) {
+    hardwareDecoding().catch(() => {});
+  }
+  if (!metal && !reuseProbe && !calibration && (tryCompose || !tryStraight)) await probe.film.close();
   let cameraCopies = new Map();
   if (tryCompose && opts.seekable !== false && process.platform === 'darwin') {
     try {
@@ -424,7 +431,7 @@ export async function render(args, opts = {}) {
   /** @type {{ from: number, to: number, reason: string }[]} */
   const unsupported = [];
   const composing = tryCompose
-    ? await composeFilm({ browser, site, entry, root, dir, renderer, signal: opts.signal, progress: (share) => prepared(0.28 + share * 0.18), timeline: source?.timeline, scale, size, rate, f0, f1, end, second,
+    ? await composeFilm({ browser, site, entry, root, dir, renderer, calibration, signal: opts.signal, progress: (share) => prepared(0.28 + share * 0.18), timeline: source?.timeline, scale, size, rate, f0, f1, end, second,
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)), graded: gradedSource, asIs: playedAsIs, cameraCopies, onFallback: opts.onChunkRoute && ((from, to, reason) => { unsupported.push({ from, to, reason }); }) }).catch(async (error) => {
         if (!opts.signal?.aborted && !(error instanceof PagePlanningTimeout)) return null;
         try { await probe.close(); } finally { await pool?.give(lent, { retire: true }); }
@@ -813,7 +820,11 @@ export async function render(args, opts = {}) {
       tabs.push(tab);
       return tab;
     };
-    const opening = metal ? [] : engines.map((b, i) => i === 0 && reuseProbe ? Promise.resolve(probe.film) : openTab(b));
+    // If FFmpeg owns every chunk, the drawing tab is only needed on fallback. Open it
+    // after preparing the refused clips so it sees any replacement browser copies.
+    const deferTab = process.platform === 'win32' && !pool && !alpha && !opts.keepsChange && !ahead
+      && workers === 1 && chunks.length > 0 && chunks.every(c => composedPlans.has(c) || plans.has(c));
+    const opening = metal || deferTab ? [] : engines.map((b, i) => i === 0 && reuseProbe ? Promise.resolve(probe.film) : openTab(b));
     // A complex page film can start on its already loaded tab while the other
     // contexts load their scripts and fonts. All workers share the same queue.
     const stagger = reuseProbe && !metal && !ahead;
@@ -1166,6 +1177,7 @@ export async function render(args, opts = {}) {
             console.error(`openfilm film render: ${shown(file)}: a copy the browser shows as it is ${why ? `was not made (${why})` : 'could not be made'}, so its middle tones are drawn lifted where ffmpeg could not compose it`);
           } }).catch(() => new Map())]);
           left.push(...refused);
+          if (deferTab && !pages.length) pages.push(await unlessCancelled(openTab(browser)));
           await unlessCancelled(Promise.all(pages.map((film) => draw(film)())));
         }
       } catch (e) {

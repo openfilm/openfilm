@@ -5,8 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync } from 'node:zlib';
-import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
@@ -185,6 +186,55 @@ test('composed where every picture on is composed with pages only over them, and
   /* a short last stretch whose pictures are drawn for the stretches before costs only its frames: composed */
   const tail = Int32Array.from({ length: 95 }, (_, f) => (f < 60 ? 1 : 2));
   assert.deepEqual(composeRuns(film, tail, 0, 95, fps, 9.5, { grid: 30, least: 30, pixels: 2160 * 3840, workers: 3 }), [{ a: 0, b: 95, composed: true }]);
+});
+
+test('moving pages over footage stop planning only after the grid is too expensive to compose', async () => {
+  const fps = 30000 / 1001, f0 = 43, f1 = f0 + 125, duration = f1 / fps;
+  const title = layer({ id: 'title', kind: 'page', track: 0, look: null });
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [title, layer({})] };
+  const how = { grid: 30, least: 30, pixels: 640 * 360, workers: 3 };
+  const plan = { ...how, film, overFootage: true };
+  // Run the actual browser callback in its own realm. Five moving frames and a previously
+  // drawn title still fit. Six moving frames alone exceed the budget, even if the rest stand.
+  const read = async (options, failAt = -1) => {
+    const calls = [];
+    let f, moving, markup = 0, captions = 0;
+    const doc = {
+      querySelector: () => moving && f % 2 === 0,
+      getAnimations: () => moving ? [{ effect: { getComputedTiming: () => ({ progress: 0 }) } }] : [],
+      documentElement: { get outerHTML() { markup++; return f >= 66 && f !== 89 ? 'B' : 'A'; } },
+    };
+    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '' }, win: { document: doc } };
+    const window = {
+      __filmEditor: { stage: { clips: () => [clip] } },
+      film: { frame(t) {
+        f = Math.round(t * fps) - f0;
+        if (f === failAt) throw new Error('page failed at ' + f);
+        moving = (f >= 30 && f < 35) || (f >= 60 && f < 66) || f >= 120;
+      } },
+      filmHost: { settle: () => calls.push(f) },
+    };
+    const document = { querySelectorAll: () => { captions++; return []; } };
+    const page = { evaluate: (fn, groups) => runInNewContext(`(${fn})(groups)`, { window, document, groups }) };
+    const states = await pageStates({ page }, f0, f1, fps, duration, options);
+    return { states, calls, markup, captions, runs: composeRuns(film, states, f0, f1, fps, duration, how) };
+  };
+  const full = await read(undefined), fast = await read(plan);
+  assert.equal(full.calls.length, 125);
+  assert.deepEqual(fast.runs, full.runs);
+  assert.deepEqual(fast.runs.map(r => [r.a - f0, r.b - f0, r.composed]), [
+    [0, 60, true], [60, 90, false], [90, 120, true], [120, 125, false],
+  ]);
+  // Settle the last time of both the full grid and the five-frame tail.
+  assert.deepEqual(fast.calls, full.calls.filter(f => f < 66 || (f >= 89 && f <= 120) || f === 124));
+  assert.equal(fast.markup, 86);
+  assert.equal(fast.captions, fast.markup);
+  assert.equal(new Set(fast.states.subarray(60, 89)).size, 29);
+  assert.equal(fast.states[89], fast.states[0]);
+  assert.notEqual(fast.states[90], fast.states[0]);
+  assert.equal(fast.states[90], fast.states[119]);
+  assert.deepEqual((await read({ ...plan, overFootage: false })).calls, full.calls);
+  await assert.rejects(read(plan, 89), /page failed at 89/);
 });
 
 test('hasCompositionWindow agrees with composeRuns at fractional rates, cut edges and short tails', () => {
