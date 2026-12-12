@@ -685,6 +685,7 @@
     "folderDocuments": "書類",
     "folderPictures": "ピクチャ",
     "stripFit": "全体を表示",
+    "stripSourcePreview": "破線の付いた画像はメイントラックの素材の一時プレビューです",
     "stripZoom": "スクロールで拡大縮小・横スワイプで移動"
   },
   "exportDialog": {

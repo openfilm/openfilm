@@ -690,6 +690,7 @@
     "folderDocuments": "文稿",
     "folderPictures": "图片",
     "stripFit": "显示全片",
+    "stripSourcePreview": "带虚线的是主轨素材的临时预览",
     "stripZoom": "滚动缩放 · 左右滑动平移"
   },
   "exportDialog": {

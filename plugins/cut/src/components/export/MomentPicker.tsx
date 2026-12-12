@@ -14,6 +14,7 @@ import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { cleanMoments, everyCount, everyMoments, filmFrameUrl, momentAt, sameFrame, sceneMiddles } from '../../lib/export-moments';
 import { filmFrameBox, formatFilmTime, formatTimecode, type FilmFrameBox, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill } from './FilmStrip';
+import type { StripPreview } from '../../lib/export-strip-preview';
 
 /** How wide every picture is drawn: the large one's width, the strip's and the list's shown smaller. */
 /** The intervals "every few seconds" offers. */
@@ -21,6 +22,7 @@ const EVERY_SECONDS = [1, 2, 3, 5, 10, 15, 30, 60];
 
 export interface MomentPickerProps {
   projectId: string;
+  stripPreview?: StripPreview;
   revision?: string | null | undefined;
   totalMs: number;
   fps: number;
@@ -57,7 +59,7 @@ export function MomentPicker(props: MomentPickerProps) {
   const thumb = (ms: number) => filmFrameUrl(projectId, ms, THUMB_W);
   const still = { url: url(cursor), thumb: thumb(cursor) };
   const frames = useFilmFrames(projectId, still, [
-    ...[...cells].sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor)).map(thumb),
+    ...cells.map(thumb),
     ...value.map(thumb),
   ], props.revision);
   /* while the moment's picture is drawn, the last one stays (a strip frame only before there was one) */
@@ -155,6 +157,7 @@ export function MomentPicker(props: MomentPickerProps) {
               fps={fps}
               ratio={props.stage.w / Math.max(1, props.stage.h)}
               frameSrc={(ms) => frames.get(thumb(ms))}
+              preview={props.stripPreview}
               onCells={setCells}
               playhead={cursor}
               onPlayhead={(ms) => { setCursor(ms); if (selected != null && !sameFrame(selected, ms, fps)) setSelected(null); }}
@@ -164,7 +167,7 @@ export function MomentPicker(props: MomentPickerProps) {
               onMoveMark={move}
               snaps={snaps}
               label={m('strip')}
-              labels={{ fit: t('plugin.cut.exportCenter.stripFit'), zoom: t('plugin.cut.exportCenter.stripZoom') }}
+              labels={{ fit: t('plugin.cut.exportCenter.stripFit'), zoom: t('plugin.cut.exportCenter.stripZoom'), preview: t('plugin.cut.exportCenter.stripSourcePreview') }}
             />
             <Picked
               value={value}

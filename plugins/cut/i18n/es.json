@@ -685,6 +685,7 @@
     "folderDocuments": "Documentos",
     "folderPictures": "Imágenes",
     "stripFit": "Ver todo",
+    "stripSourcePreview": "La línea discontinua indica una vista previa temporal del original.",
     "stripZoom": "Desplaza para ampliar · desliza de lado para moverte"
   },
   "exportDialog": {

@@ -108,6 +108,7 @@ import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
 import { startExportSnapshot, type ExportSnapshot } from '../lib/export-snapshot';
+import { stripPreview } from '../lib/export-strip-preview';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
 import { RetimeFilmDialog } from './RetimeFilmDialog';
 import { ExportTray, type ExportTrayHandle } from './export/ExportTray';
@@ -5257,6 +5258,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     () => (film.film ? filmShape(film.film as unknown as FilmDoc, info?.spans ?? [], mediaFacts) : null),
     [film.film, info, mediaFacts],
   );
+  const exportStripPreview = React.useMemo(() => {
+    if (!exportOpen || !film.rev || candidate || filmProblem || previewError || !/^Win/i.test(navigator.platform)) return;
+    return stripPreview(projectId, timelineTracks, mtimeOf, strips, loadedThumbs, mediaTrouble);
+  }, [exportOpen, film.rev, candidate, filmProblem, previewError, projectId, timelineTracks, mtimeOf, strips, loadedThumbs, mediaTrouble]);
 
   /* what the shell reaches of the edit when it needs it (shell/frame): the picture drawn again, the files the film
      plays; what changing the workbench shown asks of the edit (playing stopped); what the
@@ -5956,6 +5961,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       <ExportCenter
         covers={{ projectId, list: coverList?.covers ?? [], main: coverList?.main ?? null, edit: () => coverTile.open() }}
         open={exportOpen}
+        stripPreview={exportStripPreview}
         snapshot={exportTarget?.kind === 'film' ? exportTarget.snapshot : null}
         onClose={() => setExportTarget(null)}
         projectId={projectId}

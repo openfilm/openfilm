@@ -690,6 +690,7 @@
     "folderDocuments": "Documents",
     "folderPictures": "Pictures",
     "stripFit": "Show all",
+    "stripSourcePreview": "Dashed lines mark temporary source previews.",
     "stripZoom": "Scroll to zoom · swipe sideways to move"
   },
   "exportDialog": {

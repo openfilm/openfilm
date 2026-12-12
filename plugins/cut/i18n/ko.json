@@ -685,6 +685,7 @@
     "folderDocuments": "문서",
     "folderPictures": "사진",
     "stripFit": "전체 보기",
+    "stripSourcePreview": "점선이 표시된 이미지는 메인 트랙 원본의 임시 미리보기입니다.",
     "stripZoom": "스크롤로 확대/축소 · 옆으로 밀어 이동"
   },
   "exportDialog": {

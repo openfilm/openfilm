@@ -16,14 +16,16 @@
  * drag, and a drag held at an end carries the view along. The frames are fixed per zoom level, so panning and zooming
  * back ask the server for nothing new; one not drawn yet shows a wider level's.
  *
- * Every picture is the server's (pageframes.mjs), the film drawn as an export draws it. The stage has priority.
- * On Windows the strip can start while the stage loads (`useFilmFrames`).
+ * The server draws each requested frame as an export draws it. On Windows the overview can first show marked
+ * pictures borrowed from the editor's main track. They never enter the frame cache or the stage.
  */
 import { Loader2 } from 'lucide-react';
 import React from 'react';
 
 import { formatFilmTime, formatTimecode, snapToFrame, stepFrames, type FilmFrameBox } from '@openfilm/film/page';
 import { filmFrames, type StageFrame } from '../../lib/export-frames';
+import { stripOrder, type StripPreview } from '../../lib/export-strip-preview';
+import { parseStripCell, stripCellStyle } from '../../lib/thumb-strips';
 import { momentAt } from '../../lib/export-moments';
 
 /** A stretch on the strip, film ms. */
@@ -166,7 +168,7 @@ const EDGE = 24;
  * The film as one strip of frames. See the file's head for what a press, a drag and the keys do.
  */
 export function FilmStrip({
-  totalMs, fps, ratio, frameSrc, onCells, playhead, onPlayhead,
+  totalMs, fps, ratio, frameSrc, preview, onCells, playhead, onPlayhead,
   parts, active = 0, onActive, onPart, marks, selectedMark, onMark, onMoveMark,
   snaps = [], label, labels,
 }: {
@@ -176,6 +178,7 @@ export function FilmStrip({
   ratio: number;
   /** the picture drawn of the film at a moment, once it is */
   frameSrc: (ms: number) => string | undefined;
+  preview?: StripPreview;
   /** the moments the strip's frames show, as they change with its width and zoom: the pictures to ask for */
   onCells: (ms: readonly number[]) => void;
   /** the moment shown above */
@@ -196,7 +199,7 @@ export function FilmStrip({
   snaps?: readonly number[];
   label: string;
   /** the handles' names, the button that shows the whole film again, the line on how to zoom */
-  labels?: { from?: string; to?: string; fit?: string; zoom?: string };
+  labels?: { from?: string; to?: string; fit?: string; zoom?: string; preview?: string };
 }) {
   const [outer, size] = useSize<HTMLDivElement>();
   const inset = parts ? HANDLE : 0;
@@ -247,10 +250,15 @@ export function FilmStrip({
     for (let i = first; i <= last; i++) list.push({ i, ms: momentAt((i + 0.5) * step, totalMs, fps) });
     return list;
   }, [n0, level, step, v.from, v.span, totalMs, fps]);
-  const wanted = React.useMemo(() => {
-    const mid = v.from + v.span / 2;
-    return cells.map((c) => c.ms).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-  }, [cells]); // eslint-disable-line react-hooks/exhaustive-deps
+  const previews = React.useMemo(() => {
+    const shots = new Map<number, string>();
+    if (preview && !zoomed && step >= frame) for (const { i, ms } of cells) {
+      const shot = preview(ms, i * step, (i + 1) * step);
+      if (shot) shots.set(ms, shot);
+    }
+    return shots;
+  }, [cells, step, frame, zoomed, preview]);
+  const wanted = stripOrder(cells.map(c => c.ms), playhead, previews);
   const cellKey = wanted.join(',');
   React.useEffect(() => { onCells(wanted); }, [cellKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const cellSrc = (i: number, ms: number) => {
@@ -264,6 +272,11 @@ export function FilmStrip({
     }
     return undefined;
   };
+  const pictures = cells.map(({ i, ms }) => {
+    const src = cellSrc(i, ms);
+    return { i, src, shot: src ? undefined : previews.get(ms) };
+  });
+  const cellWidth = Math.ceil((step / v.span) * trackW) + 0.5;
 
   const [drag, setDrag] = React.useState<Drag | null>(null);
   const dragging = React.useRef(false);
@@ -511,11 +524,15 @@ export function FilmStrip({
         style={{ height: h }}
       >
         <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[7px] bg-black">
-          {cells.map(({ i, ms }) => {
-            const src = cellSrc(i, ms);
+          {pictures.map(({ i, src, shot }) => {
+            const tile = shot && parseStripCell(shot);
             return (
-              <div key={`${level}:${i}`} className="absolute inset-y-0 overflow-hidden" style={{ left: x(i * step), width: Math.ceil((step / v.span) * trackW) + 0.5 }}>
+              <div key={`${level}:${i}`} className="absolute inset-y-0 overflow-hidden" style={{ left: x(i * step), width: cellWidth }}>
                 {src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" />
+                  : shot ? <div data-source-preview="" className="absolute inset-0 border-b-2 border-dashed border-white/90">
+                    {tile ? <span className="absolute inset-0 opacity-65" style={stripCellStyle(tile, cellWidth, h)} />
+                      : <img src={shot} alt="" draggable={false} className="h-full w-full object-cover opacity-65" />}
+                  </div>
                   : <div className="h-full border-r border-black/30 bg-white/10 motion-safe:animate-pulse" />}
               </div>
             );
@@ -593,6 +610,9 @@ export function FilmStrip({
       {/* under the strip, always the same height (the picture above never jumps): zoomed in, the whole film as a bar with
           what is shown on it, and the way back to all of it; else, while the pointer is on the strip, how to zoom */}
       <div className="flex h-3 min-w-0 items-center gap-2" style={{ paddingLeft: inset, paddingRight: zoomed ? 0 : inset }}>
+        {pictures.some(p => p.shot) && (
+          <span className="shrink-0 text-[10.5px] leading-3 text-[var(--text-muted)]">{labels?.preview}</span>
+        )}
         {zoomed ? (
           <>
             <div ref={rail} aria-hidden onPointerDown={grabRail} className="relative h-3 min-w-0 flex-1 cursor-pointer touch-none">
@@ -614,7 +634,7 @@ export function FilmStrip({
             </button>
           </>
         ) : labels?.zoom ? (
-          <span className="ml-auto text-[10.5px] leading-3 text-[var(--text-faint)] opacity-0 transition-opacity duration-200 group-hover/strip:opacity-100 motion-reduce:transition-none">
+          <span className="ml-auto truncate text-[10.5px] leading-3 text-[var(--text-faint)] opacity-0 transition-opacity duration-200 group-hover/strip:opacity-100 motion-reduce:transition-none">
             {labels.zoom}
           </span>
         ) : null}

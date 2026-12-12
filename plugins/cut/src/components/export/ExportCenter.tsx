@@ -47,6 +47,7 @@ import resolveIcon from '../../assets/editors/resolve.png';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill, type StripPart } from './FilmStrip';
 import { MomentPicker } from './MomentPicker';
 import { exportSnapshotAt, type ExportSnapshot } from '../../lib/export-snapshot';
+import type { StripPreview } from '../../lib/export-strip-preview';
 import { ExportSelectionPreview } from './ExportSelectionPreview';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
@@ -245,6 +246,7 @@ function codecAvailable(codec: ExportVideoCodec, can: ExportCapabilities | null)
 
 export interface ExportCenterProps {
   open: boolean;
+  stripPreview?: StripPreview;
   snapshot?: ExportSnapshot | null;
   onClose: () => void;
   projectId: string;
@@ -901,7 +903,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const stageShown = dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length);
   const frames = useFilmFrames(props.projectId, drawFrames && stageShown ? still : null, !drawFrames ? [] : [
     ...(dest === 'alpha' && blocks.length ? alphaCards.map((b) => thumbUrl(cardMs(b))) : []),
-    ...(stripShown ? [...stripCells].sort((a, b) => Math.abs(a - stillMs) - Math.abs(b - stillMs)).map(thumbUrl) : []),
+    ...(stripShown ? stripCells.map(thumbUrl) : []),
   ], props.displayedRevision);
   /* while the picked moment's picture loads, its strip frame's (or the last one shown) stands in */
   const stillSrc = useStill(frames, still, () => (stripCells.length
@@ -1597,6 +1599,7 @@ export function ExportCenter(props: ExportCenterProps) {
     stageBody = drawFrames ? (
       <MomentPicker
         revision={props.displayedRevision}
+        stripPreview={props.stripPreview}
         projectId={props.projectId}
         totalMs={totalMs}
         fps={projectFps}
@@ -1736,6 +1739,7 @@ export function ExportCenter(props: ExportCenterProps) {
         fps={projectFps}
         ratio={stage.w / Math.max(1, stage.h)}
         frameSrc={(ms) => frames.get(thumbUrl(ms))}
+        preview={props.stripPreview}
         onCells={setStripCells}
         playhead={stillMs}
         onPlayhead={(ms) => { playSelection(null); setPeekMs(ms); }}
@@ -1745,7 +1749,7 @@ export function ExportCenter(props: ExportCenterProps) {
         onPart={editPart}
         snaps={boundaryMs}
         label={x('stripHint')}
-        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom') }}
+        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom'), preview: x('stripSourcePreview') }}
       />
     </>
   ) : null;
