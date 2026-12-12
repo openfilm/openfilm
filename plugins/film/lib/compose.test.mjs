@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import child, { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeParts, composePlan, composeRuns, composeWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, hasCompositionWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
@@ -16,6 +17,76 @@ import { open } from './shared.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
+
+test('composeLayers probes selected files once in bounded parallel and keeps layer order and fallback checks', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'film-layer-probes-'));
+  const asked = [];
+  let busy = 0, peak = 0;
+  const mock = t.mock.method(child, 'execFile', (name, args, { signal }, reply) => {
+    assert.equal(name, 'ffprobe');
+    const file = basename(args.at(-1));
+    asked.push(file);
+    assert.equal(args.includes('-read_intervals'), file === 'photo.png');
+    peak = Math.max(peak, ++busy);
+    const done = setImmediate(() => {
+      busy--;
+      signal?.removeEventListener('abort', abort);
+      if (file === 'unreadable.mp4') { reply(new Error('ffprobe failed')); return; }
+      const streams = file === 'song.mp4' ? [] : [{ codec_name: 'unsupported' }];
+      reply(null, JSON.stringify({ streams, frames: [{ side_data_list: [{ side_data_type: 'ICC profile' }] }] }));
+    });
+    const abort = () => { clearImmediate(done); busy--; reply(signal.reason); };
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+  t.after(() => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+    rmSync(root, { recursive: true, force: true });
+  });
+  syncBuiltinESMExports();
+  const grade = { src: 'original.mp4', style: '--of-lut: url(look.cube);' };
+  const clips = [
+    { id: 'before', at: 0, end: 1 }, { id: 'first', at: 0, end: 1.01 }, { id: 'repeat', src: './first.mp4' },
+    { id: 'photo', src: 'photo.png' }, { id: 'again', src: './photo.png' }, { id: 'song' },
+    { id: 'page', src: 'title.html' }, { id: 'last', at: 1.5 }, { id: 'after', at: 1.51 },
+    { id: 'remote', src: 'https://example.invalid/local.mp4' }, { id: 'missing' },
+    { id: 'graded', ...grade }, { id: 'gradedAgain', ...grade }, { id: 'unreadable' },
+  ].map(c => ({ src: c.id + '.mp4', at: 1, end: 3, ...c }));
+  for (const file of ['before.mp4', 'first.mp4', 'photo.png', 'song.mp4', 'last.mp4', 'after.mp4', 'local.mp4', 'original.mp4', 'unreadable.mp4']) {
+    writeFileSync(join(root, file), '');
+  }
+  const timeline = filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: clips.map(({ id, src, style }) => ({ id, src, style, time: [0, 3] })) }] });
+  const layers = clips.map(({ id, src, at, end }, order) => ({
+    id, track: 1, order, at, end, kind: src.endsWith('.png') ? 'still' : src.endsWith('.html') ? 'page' : 'video',
+    rect: [0, 0, 640, 360], w: 640, h: 360, fit: 'cover', position: '50% 50%', filter: 'none', why: [],
+  }));
+  const film = { page: { evaluate: async () => ({ depth: 'none', picture: 'none', ground: 'rgb(0, 0, 0)', layers }) } };
+  const run = options => composeLayers(film, {
+    root, entry: 'film.html', timeline, rate: { fps: 2, num: 2, den: 1 }, duration: 3, f0: 2, f1: 4,
+    cameraCopies: new Map([[join(root, 'last.mp4'), join(root, 'copy.mp4')]]),
+    graded: () => ({ file: join(root, 'graded.mp4'), from: 0 }), ...options,
+  });
+  const cancel = new AbortController();
+  const stopped = run({ signal: cancel.signal });
+  await new Promise(setImmediate);
+  cancel.abort();
+  await assert.rejects(stopped, { name: 'AbortError' });
+  assert.deepEqual(asked, ['first.mp4', 'photo.png', 'song.mp4']);
+  assert.equal(busy, 0);
+  asked.length = 0;
+  const progress = [];
+  const result = await run({ onLayer: (index, total) => progress.push([index, total]) });
+  assert.equal(peak, 3);
+  assert.deepEqual(progress, clips.map((_, i) => [i, clips.length]));
+  assert.deepEqual(asked, ['first.mp4', 'photo.png', 'song.mp4', 'copy.mp4', 'original.mp4', 'unreadable.mp4', 'graded.mp4']);
+  assert.deepEqual(result.layers.map(l => l.id), ['first', 'repeat', 'photo', 'again', 'page', 'last', 'remote', 'missing', 'graded', 'gradedAgain', 'unreadable']);
+  assert.deepEqual(result.layers.find(l => l.id === 'unreadable').why, ['a video not read']);
+  assert.deepEqual(result.layers.find(l => l.id === 'photo').why, ['a still with an embedded color profile']);
+  for (const id of ['remote', 'missing']) assert.deepEqual(result.layers.find(l => l.id === id).why, ['a file not here']);
+  assert.equal(await run({ cameraCopies: new Map([[join(root, 'last.mp4'), join(root, 'song.mp4')]]) }), null);
+  const whole = await run({ f0: undefined, f1: undefined });
+  assert.ok(whole.layers.some(l => l.id === 'before') && whole.layers.some(l => l.id === 'after'));
+});
 
 /**
  * Each frame's PSNR between two renders, in dB (99 where they are the same). The test's lossless format tags no colour,
@@ -114,6 +185,39 @@ test('composed where every picture on is composed with pages only over them, and
   /* a short last stretch whose pictures are drawn for the stretches before costs only its frames: composed */
   const tail = Int32Array.from({ length: 95 }, (_, f) => (f < 60 ? 1 : 2));
   assert.deepEqual(composeRuns(film, tail, 0, 95, fps, 9.5, { grid: 30, least: 30, pixels: 2160 * 3840, workers: 3 }), [{ a: 0, b: 95, composed: true }]);
+});
+
+test('hasCompositionWindow agrees with composeRuns at fractional rates, cut edges and short tails', () => {
+  // With one composable background and no overlay costs, the known blockers alone decide the result.
+  const check = (fps, f0, frames, spans, expected, duration = (f0 + frames) / fps) => {
+    const grid = Math.round(fps), f1 = f0 + frames;
+    const blockers = spans.map(([a, b]) => layer({ at: (f0 + a) / fps, end: (f0 + b) / fps, look: null, why: ['mask'] }));
+    const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [layer({ end: duration }), ...blockers] };
+    const runs = composeRuns(film, new Int32Array(frames), f0, f1, fps, duration, { grid, least: grid, pixels: 640 * 360, workers: 1 });
+    const composed = runs.some(run => run.composed);
+    const context = JSON.stringify({ fps, f0, frames, spans, duration, runs });
+    assert.equal(composed, expected, context);
+    assert.equal(hasCompositionWindow(blockers, f0, f1, fps, duration, grid), composed, context);
+  };
+  for (const fps of [29.97, 30000 / 1001, 30]) {
+    for (const f0 of [0, 43]) {
+      check(fps, f0, 1, [], false);
+      check(fps, f0, 29, [], false);
+      check(fps, f0, 30, [[-3, 0], [30, 31]], true);
+      check(fps, f0, 30, [[13.1, 13.9]], true); // Entirely between sampled frames.
+      check(fps, f0, 30, [[29, 30]], false);
+      check(fps, f0, 59, [[0, 1]], false); // The 29-frame tail cannot start its own run.
+      check(fps, f0, 59, [[30, 31]], true);
+      check(fps, f0, 60, [[-2, 30]], true);
+      check(fps, f0, 60, [[29, 30.1]], false);
+      check(fps, f0, 95, [[60, 95], [3, 25], [0, 30]], true); // Unsorted, overlapping blockers.
+      check(fps, f0, 95, [[60, 95], [30, 31], [0, 30]], false);
+      // The renderer clamps its last sample to just before the end of a short source.
+      check(fps, f0, 30, [[29, 30]], true, (f0 + 29) / fps + 0.00005);
+    }
+  }
+  check(1, 7, 1, [], true);
+  check(1, 7, 1, [[0, 1]], false);
 });
 
 test('a plan: each clip on its frames from the second it shows, the pages\' pictures over the frames each is on', () => {

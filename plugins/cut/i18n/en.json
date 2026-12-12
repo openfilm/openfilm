@@ -760,6 +760,13 @@
       "saving": "Saving output",
       "subtitles": "Exporting subtitles"
     },
+    "preparation": {
+      "reading": "Reading timeline",
+      "planning": "Planning the render",
+      "media": "Preparing media",
+      "starting": "Starting the render",
+      "progress": "Preparation {n}%"
+    },
     "queued": "Waiting…",
     "waitingCount": "{n} waiting",
     "remaining": "About {time} of frames left",
