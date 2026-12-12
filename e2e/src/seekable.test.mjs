@@ -788,7 +788,7 @@ test('a list naming a color transform file is evaluated whole into one LUT: the 
   }
 });
 
-test('a graded file replaced with the same size and timestamp gets a new copy in the same project', () => {
+test('a graded file replaced with the same size and timestamp gets a new copy in the same project', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-graded-identity-'));
   try {
     const file = join(root, 'graded.mp4'), lut = join(root, 'view.cube'), next = join(root, 'new.mp4');
@@ -805,7 +805,15 @@ test('a graded file replaced with the same size and timestamp gets a new copy in
     const hlg = key();
     assert.notEqual(hlg, sdr, 'replacement at the same path');
     assert.equal(key(), hlg, 'an unchanged replacement reuses the grade');
+    const previous = statSync(file, { bigint: true });
+    // NTFS can timestamp both writes in one tick. The source revision needs a distinct change time.
+    if (process.platform === 'win32') await new Promise(resolve => setTimeout(resolve, 50));
     put(file, 'SDR3');
+    const changed = statSync(file, { bigint: true });
+    assert.equal(changed.ino, previous.ino);
+    assert.equal(changed.size, previous.size);
+    assert.equal(changed.mtimeNs, previous.mtimeNs);
+    assert.notEqual(changed.ctimeNs, previous.ctimeNs);
     const revised = key();
     assert.notEqual(revised, hlg, 'in-place change with identical size and restored mtime');
     assert.equal(key(), revised);

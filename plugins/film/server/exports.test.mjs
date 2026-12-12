@@ -2774,7 +2774,7 @@ test('an unreadable source in a nested audio clip keeps its full clip name and p
   assert.deepEqual(failed.unavailableMedia, { clip: 'compound/voice', source: 'timelines/乙/声源.wav', reason: 'unreadable' });
   assert.deepEqual(failed.outputs, []);
 
-  cpSync(join(root, 'assets/tone.wav'), source);
+  writeFileSync(source, readFileSync(join(root, 'assets/tone.wav')));
   const retried = await ended(queue, queue.start(project('Nested recording', dir), ask));
   assert.equal(retried.status, 'done', retried.error);
 });
