@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, setOnSidebar, unlistProject, ProjectError } from '../../../packages/openfilm/studio/server/projects.mjs';
@@ -22,6 +22,41 @@ test('opening a new folder makes it a project: .openfilm/ with an id, kept out o
   assert.equal(p.missing, false, 'a project with no film yet is no missing one');
   assert.equal(readFileSync(join(p.path, '.openfilm', 'id'), 'utf8').trim(), p.id);
   assert.equal(readFileSync(join(p.path, '.openfilm', '.gitignore'), 'utf8'), '*\n');
+});
+
+test('a hidden .gitignore does not prevent reopening a project on Windows', { skip: process.platform !== 'win32' }, async () => {
+  const project = await openProject(join(scratch, 'Shared project'));
+  const file = join(project.path, '.openfilm', '.gitignore');
+  execFileSync('attrib.exe', ['+H', file], { windowsHide: true });
+  const before = statSync(file).mtimeMs;
+  assert.equal((await openProject(project.path, { create: false })).id, project.id);
+  assert.equal(statSync(file).mtimeMs, before);
+});
+
+test('reopening creates a missing .gitignore but a directory in its place is still an error', async () => {
+  const project = await openProject(join(scratch, 'External'));
+  const file = join(project.path, '.openfilm', '.gitignore');
+  rmSync(file);
+  await openProject(project.path, { create: false });
+  assert.equal(readFileSync(file, 'utf8'), '*\n');
+  rmSync(file);
+  mkdirSync(file);
+  await assert.rejects(openProject(project.path), e => e.path === file);
+});
+
+test('opening, locating and discovering a project keep its existing .gitignore', async () => {
+  const project = await openProject(join(scratch, 'External'));
+  const ignore = join('.openfilm', '.gitignore');
+  const rules = '# Project metadata\n*\n';
+  writeFileSync(join(project.path, ignore), rules);
+  await openProject(project.path);
+  const moved = join(scratch, 'Moved');
+  renameSync(project.path, moved);
+  await locateProject(project.id, moved);
+  const found = join(process.env.OPENFILM_LIBRARY, 'Found');
+  cpSync(moved, found, { recursive: true });
+  assert.ok((await listProjects()).some(p => p.name === 'Found'));
+  for (const dir of [moved, found]) assert.equal(readFileSync(join(dir, ignore), 'utf8'), rules);
 });
 
 test('an existing film.html is never touched, and reopening keeps the id and moves it to the top', async () => {

@@ -177,6 +177,21 @@ async function folderId(/** @type {string} */ folder, /** @type {StudioState} */
   return id;
 }
 
+/** A NAS can mark dotfiles hidden. Windows rejects truncating a hidden file, even when its contents are unchanged. */
+async function ensureProjectDir(/** @type {string} */ folder) {
+  const file = join(folder, TOOL_DIR, '.gitignore');
+  const existing = await lstat(file).catch(e => {
+    if (e.code !== 'ENOENT') throw e;
+    return null;
+  });
+  if (existing?.isFile()) return;
+  await mkdir(dirname(file), { recursive: true });
+  /* Another Studio may have created it since the check. Never overwrite it or a link in its place. */
+  await writeFile(file, '*\n', { flag: 'wx' }).catch(async e => {
+    if (e.code !== 'EEXIST' || !(await lstat(file)).isFile()) throw e;
+  });
+}
+
 /**
  * Open a folder as a project: it is made when missing, and given an id when it has none (`.openfilm/id`: what makes it a
  * project, src/project-folder.mjs); nothing of the work is written (no film: the edit starts one when the film is first
@@ -188,15 +203,18 @@ async function folderId(/** @type {string} */ folder, /** @type {StudioState} */
 export async function openProject(path, { create = true } = {}) {
   const asked = resolve(path);
   refuse(asked);
-  if (existsSync(asked) && !statSync(asked).isDirectory()) throw new ProjectError(`${asked} is a file; a project is a folder`);
-  if (!create && !existsSync(asked)) throw new ProjectError('That folder does not exist.', 404, 'not-found');
-  if (!create && !isProjectFolder(asked)) throw new ProjectError('That folder is not a project yet.', 409, 'not-project');
-  if (!isProjectFolder(asked)) requireNewProjectFolder(asked);
-  await mkdir(join(asked, TOOL_DIR), { recursive: true });
+  const info = statSync(asked, { throwIfNoEntry: false });
+  if (info && !info.isDirectory()) throw new ProjectError(`${asked} is a file; a project is a folder`);
+  if (!create && !info) throw new ProjectError('That folder does not exist.', 404, 'not-found');
+  if (!isProjectFolder(asked)) {
+    if (!create) throw new ProjectError('That folder is not a project yet.', 409, 'not-project');
+    requireNewProjectFolder(asked);
+  }
+  if (!info) await mkdir(asked, { recursive: true });
   /* one folder is one project however it is reached (through a link; /var and /private/var on macOS) */
   const folder = realpathSync(asked);
   refuse(folder);
-  await writeFile(join(folder, TOOL_DIR, '.gitignore'), '*\n');
+  await ensureProjectDir(folder);
   return exclusive(async () => {
     const state = await readState();
     const id = await folderId(folder, state);
@@ -310,8 +328,7 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
     await rebaseCopyLinks(source.path, staging);
     const lost = projectMarks().find((mark) => existsSync(join(source.path, mark)) && !existsSync(join(staging, mark)));
     if (lost) throw new ProjectError(`The project’s ${lost} could not be copied.`, 409);
-    await mkdir(join(staging, TOOL_DIR), { recursive: true });
-    await writeFile(join(staging, TOOL_DIR, '.gitignore'), '*\n');
+    await ensureProjectDir(staging);
 
     return await exclusive(async () => {
       const state = await readState();
@@ -388,8 +405,7 @@ async function followLibrary(state) {
   let changed = state.recent.length !== before;
   for (const found of libraryProjects(real)) {
     if (state.recent.some((r) => r.path === found)) continue;
-    await mkdir(join(found, TOOL_DIR), { recursive: true });
-    await writeFile(join(found, TOOL_DIR, '.gitignore'), '*\n');
+    await ensureProjectDir(found);
     const id = await folderId(found, state);
     changed = true;
     /* folderId gave a copy its own id, so a listed one with this id is this project, moved */
@@ -620,8 +636,7 @@ export async function locateProject(id, path) {
     if (!isProjectFolder(folder)) throw new ProjectError('That folder is not a project.', 409, 'not-project');
     const other = state.recent.find((r) => r.id !== id && (r.path === folder || sameFolder(r.path, folder)));
     if (other) throw new ProjectError(`That folder is already in the list, as “${basename(other.path)}”.`, 409, 'listed');
-    await mkdir(join(folder, TOOL_DIR), { recursive: true });
-    await writeFile(join(folder, TOOL_DIR, '.gitignore'), '*\n');
+    await ensureProjectDir(folder);
     /* the folder carries the project's id: a copy made of it later is told apart from it (folderId) */
     let had = '';
     try { had = (await readFile(join(folder, TOOL_DIR, 'id'), 'utf8')).trim(); } catch { /* none yet */ }
