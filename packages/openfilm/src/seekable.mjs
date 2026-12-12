@@ -45,7 +45,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSy
 import { open, rename, rm, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, sep } from 'node:path';
-import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
+import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
@@ -624,7 +624,7 @@ async function makeCopy(file, out, need, signal, fine = false) {
    * `target` must keep growing: one that does not for STALL_MS is stopped.
    * @param {string[]} input @param {string[]} coding @param {string} target @param {boolean} chip @param {Record<string, string>} [where]
    */
-  const encode = async (input, coding, target, chip, where = {}) => {
+  const encode = async (input, coding, target, chip, where = {}) => withNvencSlot(coding, async () => {
     /* cancelled a moment before this encoder: none is started */
     if (signal?.aborted) throw new Error('cancelled');
     const copied = coding[0] === '-c' && coding[1] === 'copy';
@@ -653,7 +653,7 @@ async function makeCopy(file, out, need, signal, fine = false) {
       }, 1000);
     });
     try { await Promise.race([run.done, hung]); } finally { clearInterval(watch); signal?.removeEventListener('abort', stop); }
-  };
+  }, signal);
   const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding) => {
     const chip = Boolean(encoder) || decoding.length > 0;
     /* a chip that hung is not tried again for this copy: straight to the processor */

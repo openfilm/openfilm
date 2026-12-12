@@ -96,7 +96,7 @@ import { externalDestination, requireDestination, observeStage, discardStage, qu
 import { publishFile, publishFolder, removePublishedFile, renameSafely } from './export-publish.mjs';
 export { renameSafely } from './export-publish.mjs';
 import { recoverMoviePairs } from './movie-pair.mjs';
-import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from 'openfilm/kernel/encoders';
+import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open, rangeArgument } from '../lib/shared.mjs';
 import { browserBacklog, minuteFramePace } from './picture-eta.mjs';
 import { AS_DRAWN, defaultWorkers, drawingMemory, machine, moreWorkers, renderWorkerLimit } from '../lib/render.mjs';
@@ -2993,7 +2993,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         }
         const encode = async (/** @type {string | null} */ chip) => {
           const { encoder, format } = await made(chip);
-          await run(['-i', from, '-map', '0:v:0', '-an', '-vf', pix, '-r', ffmpegRate(exactRate(fps)), ...format.video, ...H264_709, to], stop.signal);
+          await withNvencSlot(encoder, () => run(['-i', from, '-map', '0:v:0', '-an', '-vf', pix, '-r', ffmpegRate(exactRate(fps)), ...format.video, ...H264_709, to], stop.signal), stop.signal);
           return encoder;
         };
         try {
