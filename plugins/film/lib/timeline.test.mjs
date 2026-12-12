@@ -476,9 +476,10 @@ test('an editor\'s preview asks for a video clip\'s file with the part the clip 
   writeFileSync(join(dir, 'film.html'), filmHtml(value));
   /** @type {(string | null)[]} the part each request for the video's picture said */
   const asked = [];
-  const site = await serve(dir, { swap: (file, query) => {
+  // Count real picture requests. Mac also consults swap for a copy's packet clock.
+  const site = await serve(dir, { prepare: (file, query) => {
     if (file.endsWith('clip.mp4') && !query?.has('sound')) asked.push(query?.get('of-time') ?? null);
-    return null;
+    return undefined;
   } });
   const browser = await launch();
   try {
@@ -953,6 +954,7 @@ test('a browser that never shows a film\'s video frames: after a few, the film i
     const film = await FilmPage.open(browser, site.url, 'film.html', { onVideoNotShown: async () => { asked++; return true; } });
     await film.page.evaluate(() => { HTMLVideoElement.prototype.requestVideoFrameCallback = () => 0; });
     await film.seek(0.5);
+    assert.deepEqual(await film.page.evaluate(() => window.__filmVideos()), { shown: 0, unshown: 1 });
     await film.seek(1.5);
     await assert.rejects(film.seek(2.5), (e) => e instanceof VideoNotShown && /never showed the film's video frames \(3 sought\)/.test(e.message));
     assert.equal(asked, 1);

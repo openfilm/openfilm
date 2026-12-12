@@ -449,7 +449,8 @@ function retryVideoTime(v, requested, retry, limits) {
  * is done. Not knowing, a frame presented before the seek is done is taken for the old one when it is nearer where the
  * video was. Whether the frame was seen on screen (false: every try ran out, or the file has no picture).
  */
-async function showVideoAt(v, t, frame = null, packet = null, limits = null) {
+async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
+  const v = c.el;
   /* a seek still under way (the start a video was woken at, see wake): its `seeked` and its frame would be taken for
      this one's, and the picture captured was the earlier time's */
   if (v.seeking) await new Promise((done) => { v.addEventListener('seeked', done, { once: true }); setTimeout(done, 10000); });
@@ -462,12 +463,20 @@ async function showVideoAt(v, t, frame = null, packet = null, limits = null) {
     }
     return false;
   }
-  /* the same time again (to the microsecond the element keeps): no seek, nothing new to present (a seek there would
-     present nothing, and the wait would run out) */
+  const exactPresentation = v.ownerDocument.defaultView.filmHost?.pictureClock;
+  const callback = typeof v.requestVideoFrameCallback === 'function';
+  // The first seek can already be within SAME_TIME after loading a trimmed clip on Mac.
+  // Only reuse it if the compositor has shown the decoded frame. A silent decoder still
+  // needs the usual bounded retries so it cannot mask every subsequent missing picture.
   let missed = null;
   if (!v.seeking && Math.abs(v.currentTime - t) < SAME_TIME && v.readyState >= 2) {
     missed = missedFrameEdge(v, t, frame, packet);
-    if (!missed) return true;
+    if (!missed) {
+      if (!exactPresentation || !callback) return true;
+      const decoded = heldAt(v);
+      if (c.presented != null && (decoded != null ? sameFrame(c.presented * 1e6, decoded * 1e6)
+        : frame && landsIn(c.presented, t, frame, null))) return true;
+    }
   }
   const before = v.currentTime;
   let sought = false;
@@ -475,7 +484,6 @@ async function showVideoAt(v, t, frame = null, packet = null, limits = null) {
   let held = null;
   /* the frame a seek to t lands in (see landsIn); without the frame's length, the old frame is the one nearer where
      the video was than where it is sought (a frame there would look the same) */
-  const exactPresentation = v.ownerDocument.defaultView.filmHost?.pictureClock;
   const right = (m) => {
     if (exactPresentation) {
       if (!sought) return false;
@@ -486,7 +494,6 @@ async function showVideoAt(v, t, frame = null, packet = null, limits = null) {
     }
     return frame ? landsIn(m, t, frame, held) : sought || Math.abs(m - t) <= Math.abs(m - before);
   };
-  const callback = typeof v.requestVideoFrameCallback === 'function';
   /* the last frame said presented, by any try: the one on screen */
   let onScreen = null;
   /* a seek made just after the file loaded can decode its frame and never present it (Chromium): the picture stays on
@@ -541,7 +548,7 @@ async function showVideoAt(v, t, frame = null, packet = null, limits = null) {
       // Resubmit only after a measured packet expiry. The fallback has no limits, so it cannot recurse again.
       if (shown && missed?.expiredAt != null && limits) {
         const restored = await refreshHeldPresentation(v, t + missed.by, limits);
-        if (restored === false) return showVideoAt(v, t, frame, packet);
+        if (restored === false) return showVideoAt(c, t, frame, packet);
       }
       return shown;
     }
@@ -2504,7 +2511,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
        the page's): the same t drew two pictures */
     if (appears) await frames(2);
     /* one without a picture (a sound in a video clip) has no frame to show */
-    if (await showVideoAt(c.el, want, clock === undefined ? await frameOf(c) : clock, packetClocks.get(url(c.row.src).pathname), c.span)) videoSeen.shown++;
+    if (await showVideoAt(c, want, clock === undefined ? await frameOf(c) : clock, packetClocks.get(url(c.row.src).pathname), c.span)) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
     gradeLive(c);
     return;
