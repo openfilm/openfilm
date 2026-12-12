@@ -465,6 +465,16 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
   }
   const exactPresentation = v.ownerDocument.defaultView.filmHost?.pictureClock;
   const callback = typeof v.requestVideoFrameCallback === 'function';
+  // Windows can preload a cut at exactly its first requested picture. Seeking to the same
+  // nudged time again produces no new presentation callback and costs a full retry timeout.
+  // Require both the decoder and the compositor to report the requested frame boundary.
+  const host = v.ownerDocument.defaultView.filmHost;
+  if (host?.reuseWakeFrame && callback && v.paused && t > 0 && c.wokeAt === t
+      && sameFrame(v.currentTime * 1e6, (t + host.seekNudge) * 1e6)
+      && c.presented != null && sameFrame(c.presented * 1e6, t * 1e6)) {
+    const decoded = heldAt(v);
+    if (decoded != null && sameFrame(decoded * 1e6, t * 1e6) && sameFrame(decoded * 1e6, c.presented * 1e6)) return true;
+  }
   // The first seek can already be within SAME_TIME after loading a trimmed clip on Mac.
   // Only reuse it if the compositor has shown the decoded frame. A silent decoder still
   // needs the usual bounded retries so it cannot mask every subsequent missing picture.

@@ -59,7 +59,7 @@ function FilmDate(...a){const d=a.length?new D(...a):new D(calendarTime());retur
 // Not reached from here: a 2D context in a worker, and DOM text, whose `font-size` takes the same road.
 export const FONT_GRID = `(()=>{const SIZE=/^((?:[^"'(),\\/]*?\\s)?)\\+?((?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)px(?=[\\s\\/"'])/i;for(const C of[self.CanvasRenderingContext2D,self.OffscreenCanvasRenderingContext2D]){const d=C&&Object.getOwnPropertyDescriptor(C.prototype,'font');if(!d||!d.set||d.set.__film)continue;const set=function(v){const s=String(v),m=SIZE.exec(s);d.set.call(this,m&&m[2]>=1?m[1]+Math.round(m[2]*32)/32+'px'+s.slice(m[0].length):s)};set.__film=true;Object.defineProperty(C.prototype,'font',{configurable:true,enumerable:true,get:d.get,set})}})();`;
 // Before any page script: the host flag, the seek fix, the clock and the font sizes above.
-export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
+export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'},reuseWakeFrame:${process.platform === 'win32'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
 // For a host that keeps a film's pages open while a person watches (Studio's preview), after HOST_FLAG: how many WebGL
 // contexts the page has made, as `filmHost.gl`. A browser gives one process only so many (16), and takes the oldest
 // away past that, so the timeline keeps few of the pages that draw in 3D open at once, and many more of those that made

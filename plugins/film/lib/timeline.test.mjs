@@ -853,6 +853,59 @@ test('Mac exact seeks wait for the decoded neighbor when the old frame callback 
   }
 });
 
+test('Windows exact seeks reuse a decoded cut only when its first frame was also presented', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = footage('of-wake-frame-');
+  const clips = [10, 20, 30].map((at) => ({ id: `v${at}`, src: 'a.mp4', at, time: [1, 2] }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const s = await open(dir);
+  try {
+    const seen = await s.film.page.evaluate(async (cuts) => {
+      const results = [];
+      for (const [i, { id, at }] of cuts.entries()) {
+        const v = document.getElementById(id);
+        // Keep real Windows seeks and decoding. Control which pictures the compositor reports.
+        const pending = new Map();
+        let handle = 0;
+        v.requestVideoFrameCallback = (cb) => { pending.set(++handle, cb); return handle; };
+        v.cancelVideoFrameCallback = (key) => pending.delete(key);
+        const present = (mediaTime) => {
+          const callbacks = [...pending.values()];
+          pending.clear();
+          for (const cb of callbacks) cb(0, { mediaTime });
+        };
+        const loaded = new Promise((done) => v.addEventListener('loadeddata', done, { once: true }));
+        await window.film.frame(at - 0.25);
+        await loaded;
+        if (v.seeking) await new Promise((done) => v.addEventListener('seeked', done, { once: true }));
+        const frame = new VideoFrame(v);
+        const decoded = frame.timestamp;
+        frame.close();
+        const first = [1, null, 0.9][i];
+        if (first != null) present(first);
+        // A redundant seek has no callback. Only the retry gets a fresh presentation.
+        const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+        let seeks = 0;
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: clock.get, set(value) {
+          clock.set.call(this, value);
+          if (++seeks === 2) queueMicrotask(() => present(1));
+        } });
+        const before = window.__filmVideos().shown;
+        await window.film.frame(at);
+        results.push({ first, decoded, seeks, shown: window.__filmVideos().shown - before });
+      }
+      return results;
+    }, clips);
+    assert.deepEqual(seen, [
+      { first: 1, decoded: 1_000_000, seeks: 0, shown: 1 },
+      { first: null, decoded: 1_000_000, seeks: 2, shown: 1 },
+      { first: 0.9, decoded: 1_000_000, seeks: 2, shown: 1 },
+    ]);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('an exact frame of a video sought there waits for its own frame on screen, not one presented before the seek was done', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
   const dir = footage('of-sought-frame-');
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mp4', at: 1, time: [0, 4] }] }] }));
