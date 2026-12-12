@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-Community films are edited, not given new versions. In Works a film, a pack and a post have Edit, no version number and a History tab; plugins and skills keep Publish a new version. Editing a film opens it as the Community lists it (its description, models, tags, languages and chapters), or as it was last sent while a change is in review, and sends the changes for review; a change still in review can be taken back from the page, and the changes given up. A film is always made from a project: the one here it was shared from, found wherever its folder went (a copy of it is another film), or one the person picks, here or while editing; the page says whether the project changed since the film went out. The video sent is always the project's own export: a video file of one's own can no longer be uploaded in its place. In the Translation tab the author's own language is read only (it changes with Edit and is reviewed again). The Community's film player shows a video that is not 16:9 with black bars, as YouTube does, instead of its blurred poster.

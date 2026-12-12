@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-The cover design's templates, text and stickers work as they should, and offer more. A sticker or text template added to a cover now shows on it and in its export: it is shown at the middle of its own motion, where a sticker that pops in used to be invisible. Stickers can be added while the asset library's disk is away, since only your own saved things need it. A template's word fields show its own words until you change them. Picking word art while a line of text is selected restyles that line instead of adding a second one. Whatever you add comes in selected, and clicking a field on the right keeps it selected, so you can type straight away. The Text tab offers the library's 75 text templates (titles, name tags, captions and news, explainers, social, variety, shopping) beside its word art, and each picked template's words and color can be changed on the right. Word art, text templates and stickers are grouped by their pack's sections, with two rows of each and All to see the rest, designed stickers before the emoji, and stickers can be searched by name in any language. The Picture section has no frame and no film time.
