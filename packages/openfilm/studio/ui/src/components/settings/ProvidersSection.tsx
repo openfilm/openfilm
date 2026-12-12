@@ -42,7 +42,8 @@ const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5
 
 /**
  * Every service as chips: OpenFilm's own first, then the connected ones (with a dot), the recommended ones, each part in
- * the default order (lib/providers providerOrder); then `local` (this computer's models), and "N more" opening the rest.
+ * the default order (lib/providers providerOrder); then `local` (this computer's models, the person's ComfyUI), and "N
+ * more" opening the rest.
  * A chip opens the service's card (`onOpen` with its id).
  */
 export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {
@@ -51,8 +52,8 @@ export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOp
   const rows = foldGroups(hook.state?.providers ?? []);
   /* OpenFilm's own first, then the others */
   const own = rows.find((p) => p.id === 'openfilm');
-  /* Local services has its own chip (`local`) */
-  const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local'));
+  /* Local services and ComfyUI, on the person's own computer, have chips of their own (`local`) */
+  const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local' && p.id !== 'comfyui'));
   const [all, setAll] = React.useState(false);
   const chip = (p: OwnProvider) => (
     <button key={p.id} type="button" onClick={() => onOpen(p.id)}

@@ -18,6 +18,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
+import { carryLocalMedia } from '@/lib/local-media';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
 import { refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing } from '@/lib/saved';
 import type { Viewed } from '../viewer/AssetViewer';
@@ -1508,7 +1509,7 @@ function PresetClipCard({ file, picked, onPick, onAdd, onDrop }: { file: Workspa
   const secs = file.durationMs ? `${(file.durationMs / 1000).toFixed(1)}` : null;
   return (
     <div data-saved-card={file.path} data-preset-clip="" className="group relative min-w-0 cursor-default select-none" draggable aria-label={file.name}
-      onDragStart={(e) => { setResourceDragData(e.dataTransfer, { ...file, saved: file.path }); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; }}
+      onDragStart={(e) => { setResourceDragData(e.dataTransfer, { ...file, saved: file.path }); carryLocalMedia(e.dataTransfer, [file.path]); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; }}
       onDragEnd={() => clearResourceDrag()} onClick={(e) => { if (e.detail < 2) onPick(); }}>
       <div className={`relative aspect-video overflow-hidden rounded-md bg-[var(--bg-field)] ${picked ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-transparent group-hover:ring-[var(--text-faint)]'}`}>
         {picture ? <img src={picture} alt="" draggable={false} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : null}
@@ -1539,7 +1540,7 @@ function SavedCard({ file, picked, onPick, onAdd }: { file: WorkspaceResource; p
     : file.kind === 'image' ? savedSources.file(file) : undefined;
   return (
     <div data-saved-card={file.path} className="group relative min-w-0 cursor-default select-none" draggable aria-label={file.name}
-      onDragStart={(e) => { setResourceDragData(e.dataTransfer, { ...file, saved: file.path }); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; }}
+      onDragStart={(e) => { setResourceDragData(e.dataTransfer, { ...file, saved: file.path }); carryLocalMedia(e.dataTransfer, [file.path]); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; }}
       onDragEnd={() => clearResourceDrag()} onClick={(e) => { if (e.detail < 2) onPick(); }}>
       <div className={`relative aspect-video overflow-hidden rounded-md bg-[var(--bg-field)] ${picked ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-transparent group-hover:ring-[var(--text-faint)]'}`}>
         {picture ? <img src={picture} alt="" draggable={false} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />

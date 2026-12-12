@@ -26,7 +26,7 @@ import { readReference, type Reference, type ReferenceCard, type ReferenceImage,
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ImportProgress } from '@/components/MediaPool';
-import type { SettingsSection } from '@/components/settings/SettingsModal';
+import type { SettingsPlace, SettingsSection } from '@/components/settings/SettingsModal';
 import { pluginApi, type PluginApi } from '@/lib/plugin-api';
 import { frames, frameStore } from '@/shell/frame';
 import { OPEN_SETTINGS_EVENT } from '@/components/settings/use-settings';
@@ -180,8 +180,8 @@ export function toast(message: string, options: { error?: boolean } = {}): void 
   if (options.error) shown?.showError(message); else shown?.show(message);
 }
 
-/** Open OpenFilm's Settings, on one of its sections (`models`: the services that make media). */
-export function openSettings(section: SettingsSection = 'general'): void {
+/** Open OpenFilm's Settings, on one of its sections (`models`: the services that make media; `storage`: General's Storage page). */
+export function openSettings(section: SettingsPlace = 'general'): void {
   const frame = frameStore.get();
   /* a project's page: its frame's Settings; the home (its Community): the page's own, told by an event (use-settings) */
   if (frame) frame.setSettingsOpen(section);
@@ -495,7 +495,7 @@ export { partNow, partsAll, provideParts, usePart, onParts, type PartName, type 
 export { projectCalls, chromiumBased } from './base';
 export { libraryBox, isClipMotion, fromLibrary, type Grade, type LibraryNames } from '@/lib/library';
 export * from '@/lib/key-press';
-export { fileRef, stillUrl } from '@/lib/file-refs';
+export { fileRef, frameUrl, stillUrl } from '@/lib/file-refs';
 export { referenceOf } from '@/lib/own-references';
 export { useSavedLooks, type SavedLook } from '@/lib/saved-looks';
 export { PLAIN } from '@/lib/plain-picture';

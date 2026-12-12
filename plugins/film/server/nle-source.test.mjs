@@ -26,6 +26,77 @@ const sound = { id: 'sound', src: picture.src, path: picture.path, at: 1, from: 
 const sourcePlan = (options = {}, p = picture) => planNleTimeline({ stage: { w: 160, h: 90 }, duration: 4, pictures: [p], sounds: [sound] },
   { title: 'Source', fps: 30, audio: 'clips', media: 'link', mediaDir: '/out/media', footage: 'source', ...options });
 
+function tailPlan({ duration, from, to = duration, speed = 1, fps = 30, sourceFps = 30 }) {
+  const media = { src: 'take.mp4', path: '/p/take.mp4', facts: { ...facts, duration, fps: sourceFps }, at: 0, from, speed };
+  const end = (to - from) / speed;
+  return planNleTimeline({ stage: { w: 160, h: 90 }, duration: end, pictures: [{ ...picture, ...media, end }],
+    sounds: [{ ...sound, ...media, to }] },
+  { title: 'Tail', fps, audio: 'clips', audioTracks: 'source', media: 'copy', mediaDir: '/out/media', footage: 'auto', editable: true });
+}
+
+test('a slow last frame keeps both the picture and its recording on the original timeline cuts', () => {
+  for (const [duration, from, speed, frames] of [[73.955011, 73.944, 0.1, 3], [1, 0.983, 0.25, 2], [1, 0.99, 0.5, 1]]) {
+    const plan = tailPlan({ duration, from, speed });
+    assert.equal(plan.durationFrames, frames);
+    assert.equal(plan.video.length, 1);
+    assert.equal(plan.audio.length, 1);
+    for (const track of [...plan.video, ...plan.audio]) {
+      const [clip] = track.clips;
+      assert.deepEqual([clip.start, clip.end], [0, frames]);
+      assert.ok(clip.in < clip.out && clip.out <= plan.files[0].durationFrames);
+    }
+    assert.match(fcpxmlDocument(plan), new RegExp('duration="' + frames + '/30s"'));
+    for (const app of ['jianying', 'capcut']) {
+      const { info } = jianyingDraft(plan, { app, name: 'Tail', root: '/out', folder: '/out/Tail' });
+      assert.equal(info.tracks.length, 1);
+      const [segment] = info.tracks[0].segments;
+      assert.equal(segment.volume, sound.volume);
+      assert.equal(segment.target_timerange.duration, Math.round(frames * 1e6 / 30));
+      const source = segment.source_timerange;
+      assert.equal(source.start, Math.round(from * 1e6));
+      assert.ok(source.duration > 0 && source.start + source.duration <= Math.round(duration * 1e6));
+    }
+  }
+});
+
+test('a 60 fps cut in the final 24 fps frame has a playable source range in XML and OTIO', () => {
+  const plan = tailPlan({ duration: 1, from: 0.983, fps: 60, sourceFps: 24 });
+  const cuts = [...xmemlDocument(plan).matchAll(/<in>(\d+)<\/in>\s*<out>(\d+)<\/out>/g)];
+  assert.ok(cuts.length >= 2);
+  for (const cut of cuts) assert.deepEqual(cut.slice(1), ['23', '24']);
+  for (const track of otioDocument(plan).tracks.children) {
+    const [clip] = track.children;
+    assert.equal(clip.source_range.start_time.value, 23);
+    const { duration } = clip.source_range;
+    assert.equal(duration.value / duration.rate, 1 / 60);
+  }
+});
+
+test('the original source length does not grow when converted through a slower edit rate', () => {
+  const plan = tailPlan({ duration: 3 / 60, from: 0, fps: 30, sourceFps: 60 });
+  const xml = xmemlDocument(plan);
+  assert.match(xml, /<end>2<\/end>\s*<in>0<\/in>\s*<out>3<\/out>/);
+  assert.match(xml, /<file [^>]*>[\s\S]*?<duration>3<\/duration>/);
+  for (const track of otioDocument(plan).tracks.children) {
+    const [clip] = track.children;
+    assert.equal(clip.media_references.MAIN.available_range.duration.value, 3);
+    assert.equal(clip.source_range.duration.value, 3);
+  }
+});
+
+test('an accepted tail keeps its timeline edge without extending the source or inventing a cut past EOF', () => {
+  const plan = tailPlan({ duration: 1, from: 0, to: 1.05, fps: 60 });
+  assert.equal(plan.files[0].durationFrames, 60);
+  for (const track of [...plan.video, ...plan.audio]) {
+    const [clip] = track.clips;
+    assert.deepEqual([clip.end, clip.out], [63, 60]);
+  }
+  for (const from of [1, 1.01]) {
+    const invalid = tailPlan({ duration: 1, from, to: 1.05, fps: 60 });
+    assert.deepEqual([invalid.video, invalid.audio], [[], []]);
+  }
+});
+
 test('original mode keeps plain retimed video as one complete source, without rendering or transcoding', () => {
   for (const media of ['link', 'copy']) {
     const plan = sourcePlan({ media });
@@ -204,6 +275,7 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
       { id: 'shot', src: 'assets/Camera Original.mp4', at: 1, time: [2, 8], speed: 2,
         box: { x: 10, y: 10, w: 140, h: 70 } },
+      { id: 'tail', src: 'assets/Camera Original.mp4', at: 4, time: [11.9, 12.012] },
     ] }] }));
     const digest = async (file) => createHash('sha256').update(await readFile(file)).digest('hex');
     const hash = await digest(original);
@@ -220,6 +292,12 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
       }
       assert.equal(done.status, 'done', done.error);
       const text = await readFile(done.out, 'utf8');
+      const moveNote = join(dirname(done.out), 'Moving the draft.txt');
+      if (format === 'capcut' && media === 'copy') {
+        const note = await readFile(moveNote, 'utf8');
+        assert.match(note, /manually relink them to the copies in media/);
+        assert.ok(note.includes('手动重新链接到 media'));
+      } else assert.ok(!(await readdir(dirname(done.out))).includes('Moving the draft.txt'));
       const sources = done.outputs.filter((file) => /\.mp4$/i.test(file));
       assert.ok(!done.outputs.some((file) => /\.(mov|wav)$/i.test(file)), 'no clip rendering or audio segmentation');
       if (media === 'copy') {
@@ -241,7 +319,9 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
       }
       if (format === 'jianying' || format === 'capcut') {
         const draft = JSON.parse(text);
-        const clip = draft.tracks.find((track) => track.type === 'video').segments[0];
+        const [clip, tail] = draft.tracks.find((track) => track.type === 'video').segments;
+        assert.deepEqual(tail.source_timerange, { start: 11_900_000, duration: 100_000 });
+        assert.deepEqual(tail.target_timerange, { start: 4_000_000, duration: 100_000 });
         assert.deepEqual(clip.source_timerange, { start: 2_000_000, duration: 6_000_000 });
         assert.equal(clip.speed, 2);
         assert.equal(draft.materials.videos[0].duration, 12_000_000);
@@ -254,12 +334,16 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
         }
         const doc = JSON.parse(text);
         const clip = walk(doc).find((n) => n?.OTIO_SCHEMA === 'Clip.2');
+        const tail = walk(doc).find((n) => n?.OTIO_SCHEMA === 'Clip.2' && n.name === 'tail');
+        assert.deepEqual([tail.source_range.start_time.value, tail.source_range.duration.value], [357, 3]);
         /* the 2× clip plays six seconds of its file in three on the timeline: three seconds long, from two in */
         assert.deepEqual([clip.source_range.start_time.value, clip.source_range.duration.value], [60, 90]);
         assert.equal(clip.effects[0].time_scalar, 2);
         assert.equal(walk(doc).find((n) => n?.OTIO_SCHEMA === 'ExternalReference.1').available_range.duration.value, 360);
       } else {
         assert.match(text, format === 'xml' ? /<duration>360<\/duration>/ : /duration="360\/30s"/);
+        assert.match(text, format === 'xml' ? /<name>tail<\/name>[\s\S]*?<in>357<\/in>\s*<out>360<\/out>/
+          : /<clip [^>]*name="tail"[^>]*start="357\/30s" duration="3\/30s"/);
       }
     }
     assert.equal(await digest(original), hash, 'export never alters the original');

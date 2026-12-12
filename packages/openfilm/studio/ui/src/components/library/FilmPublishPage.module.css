@@ -15,11 +15,12 @@
 .card { padding: 20px 22px 22px; border-radius: 14px; background: var(--bg-panel); box-shadow: inset 0 0 0 1px var(--border); }
 .card > h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 14px; color: var(--text); font-size: 15px; font-weight: 650; }
 .card > h2 small { color: var(--text-faint); font-size: 12.5px; font-weight: 400; }
+/* a film edited: the project it is made from, how it stands, another picked */
 .hint { margin: -8px 0 14px; color: var(--text-faint); font-size: 12.5px; line-height: 1.55; }
 
 /* a field as a box: its name and whether it must be filled, what is written, how much */
 .field { position: relative; display: block; padding: 10px 14px 12px; border-radius: 10px; background: var(--bg-app); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); cursor: text; transition: box-shadow .12s ease; }
-.field:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+/* no ring of the accent round a box being written in: the caret says where (River, 2026-12-10: "也没必要高亮边框") */
 .field[data-over] { box-shadow: inset 0 0 0 1.5px var(--warn, #ff8a4c); }
 .field + .field, .fieldFoot + .field { margin-top: 14px; }
 .label { display: flex; gap: 8px; color: var(--text-muted); font-size: 12.5px; }
@@ -55,7 +56,6 @@
 .moreBody { padding-bottom: 22px; }
 .plainInput { width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13.5px; transition: border-color .12s ease; }
 .plainInput:hover { border-color: var(--text-faint); }
-.plainInput:focus { border-color: var(--accent); }
 .plainInput::placeholder { color: var(--text-faint); }
 
 /* a row of 更多: its name (and a word on it) at the left */
@@ -66,7 +66,6 @@
 @container (max-width: 640px) { .row { grid-template-columns: minmax(0, 1fr); gap: 6px; } .rowName { padding-top: 0; } }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 36px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-field); cursor: text; transition: border-color .12s ease; }
 .tags:hover { border-color: var(--text-faint); }
-.tags:focus-within { border-color: var(--accent); }
 .tag { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 6px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 12.5px; }
 .tag button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--text-faint); }
 .tag button:hover { background: var(--bg-hover); color: var(--text); }
@@ -108,6 +107,12 @@
 .statusTools button { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 12.5px; font-weight: 500; }
 .statusTools button:hover:not(:disabled) { text-decoration: underline; }
 .statusTools button:disabled { opacity: .45; }
+/* a film edited: the project that replaces its video, or the one offered, and what can be done of it */
+.replaceLine { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
+.replaceLine span { flex: 1 1 100%; }
+.replaceLine button { color: var(--accent); font-size: 12.5px; font-weight: 500; }
+.replaceLine button:hover:not(:disabled) { text-decoration: underline; }
+.replaceLine button:disabled { opacity: .45; }
 .progressLine { display: flex; align-items: center; gap: 12px; }
 .progressLine .progress { flex: 1; }
 .progressLine button { flex: none; color: var(--text-muted); font-size: 12.5px; font-weight: 550; }

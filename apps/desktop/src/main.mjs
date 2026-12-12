@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -18,12 +18,12 @@ import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfi
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
-import { childEnvironment, lastPathSource, loginShellEnvironment } from './environment.mjs';
+import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
 import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
-import { createPagePresentation, keepPainted, paintPage, preparePage, revealPage, syncPagePointer } from './page-presentation.mjs';
+import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, revealPage, syncPagePointer } from './page-presentation.mjs';
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
@@ -68,8 +68,8 @@ const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** The page's zoom (View → Zoom In / Out, the same for each tab), which the window's buttons follow (titlebar.mjs) */
 let titlebarZoom = 1;
-/** Windows' window buttons over the top bar: the board's color, and the text's; as tall as the bar is on screen */
-const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#eeeeee', symbolColor: t === 'dark' ? '#ebebed' : '#1c1c1c', height: windowsButtonsHeight(titlebarZoom) });
+/** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
+const overlayColours = (t) => ({ color: '#00000000', symbolColor: t === 'dark' ? '#a3a3a3' : '#525252', height: windowsButtonsHeight(titlebarZoom) });
 
 /* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
    launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
@@ -98,6 +98,17 @@ const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
 mkdirSync(LOGS, { recursive: true });
 const log = (line) => { try { appendFileSync(join(LOGS, 'studio.log'), line); } catch { /* no log */ } };
+/*
+ * How far opening had come, and when (ms since the app's process started), one line a step in studio.log, once each:
+ * `launch: window shown +1840 ms`. A person's "it takes a minute to open" then says from their log which step held it
+ * (2026-12-11: a partner's 0.5.5 took about a minute after a double-click, and no log said where).
+ */
+const launchSteps = new Set();
+const launched = (step) => {
+  if (launchSteps.has(step)) return;
+  launchSteps.add(step);
+  log(`launch: ${step} +${Math.round(performance.now())} ms (${app.getVersion()})\n`);
+};
 const studioProblem = (step, what, code) => {
   recordProblem({ area: 'studio', step, what, code, version: app.getVersion() }, { file: STUDIO_PROBLEMS });
 };
@@ -132,6 +143,7 @@ if (!app.requestSingleInstanceLock()) {
 } else if (mac && app.isPackaged && stepAside({ dir: DATA, version: app.getVersion(), bundleId: IDENTITY.bundleId, execPath: process.execPath, argv: process.argv })) {
   /* opened while the update quitting started is being installed: running now would stop it, so the new version opens
      when it is done (update-launch.mjs) */
+  launched('an update is being installed: the new version opens when it is done');
   app.exit(0);
 } else {
   app.on('second-instance', (_event, argv) => { focusWindow(); links.came(linkFromArgv(argv, SCHEME)); });
@@ -250,6 +262,31 @@ function focusWindow() {
   win.focus();
 }
 
+/** Whether the main window's page `id` is the one shown, in a window in front (one covered or minimized draws nothing, rightly). */
+const mainPageInFront = (id) => Boolean(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() && pagePresentation?.currentId() === id;
+
+/**
+ * The windows' pages checked for a picture when what they drew into may be gone (page-presentation createPictureChecks):
+ * the page shown in the window in front, drawn again, then loaded anew if it still gives none; each step said in the
+ * log with why it was checked.
+ */
+const pictureChecks = createPictureChecks({
+  check(w, why) {
+    const said = (line) => log(`${new Date().toISOString()} ${why}: ${line}`);
+    if (w === win) {
+      const id = pagePresentation?.currentId();
+      const v = id == null ? null : views.get(id);
+      if (v && !v.webContents.isDestroyed()) void keepPaintedOnce(v.webContents, { visible: () => mainPageInFront(id), log: said });
+      return;
+    }
+    const bench = [...benchPages.values()].find((b) => b.window === w);
+    if (!bench || bench.view.webContents.isDestroyed()) return;
+    void keepPaintedOnce(bench.view.webContents, { visible: () => !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused(), log: said });
+  },
+});
+/** Every window of the app's, to be checked for a picture once in front, for `why`. */
+const checkEveryPicture = (why) => pictureChecks.suspect([win, ...[...benchPages.values()].map((b) => b.window)], why);
+
 /** The window's client area size; on Linux fullscreen, guard against stale menu-bar height subtraction. */
 function contentDimensions(target = win) {
   const viewBounds = target.contentView?.getBounds?.();
@@ -364,12 +401,18 @@ function tellTabs() {
   if (!tabs) return;
   const list = tabs.list();
   showDockProgress(list);
-  broadcast('desktop:tabs', list);
+  broadcast('desktop:tabs', { tabs: list, offSidebar: tabs.offSidebar() });
   saveState();
 }
 
 function presentation() {
   if (pagePresentation) return pagePresentation;
+  /* a project's page is raised as soon as its top bar is there: what has not come yet holds its place and says it is
+     loading (its chat's spinner, its editor's place while the chat reads, shell/workbenches EditorPending; a workbench's
+     box while its module loads; the film's picture while it draws). Kept out of sight until all of it was drawn, a
+     project opened late, with nothing to show the click was taken (River, 2026-12-12: "why does opening a project take
+     so long with nothing happening, shouldn't a double click open it at once", then "click and it goes at once; what
+     has not loaded yet holds its place with a loading hint") */
   const frameOptions = id => ({ readySelector: id === HOME ? '[data-titlebar]' : `[data-project-navigation-ready="${tabs?.get(id)?.projectId}"], [data-page-ready="error"]` });
   const stage = (id, v, paint) => {
     // Restoring a hidden NSView invalidates its old surface. Refresh it underneath the outgoing page first.
@@ -404,8 +447,7 @@ function presentation() {
       if (!win) return;
       revealPage(win.contentView, v, views.values());
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
-      const front = () => Boolean(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() && pagePresentation?.currentId() === id;
-      void keepPainted(v.webContents, { visible: front, log });
+      void keepPaintedOnce(v.webContents, { visible: () => mainPageInFront(id), log });
       if (mac) v.webContents.setBackgroundThrottling(true);
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
@@ -510,10 +552,11 @@ async function closeTab(id) {
 }
 
 /**
- * Projects gone (deleted, here or elsewhere; their folders gone): their tabs close without asking, all those told within
- * a moment together, and none can be opened again (tabs.mjs `closeProjects`). Each page of such a project says so, and
- * the page that deleted them says which. The one in front among them, the window shows the projects (HOME, its
- * Projects page), where the person was deleting it, never another project's page brought forward.
+ * Projects gone (deleted, here or elsewhere; their folders gone; taken off the list, which the Projects page and the
+ * sidebar share, lib/project-listing, one an agent is at work in kept on it): their tabs close without asking, all those
+ * told within a moment together, and none can be opened again (tabs.mjs `closeProjects`). Each page of such a project
+ * says so, and the page that deleted them says which. The one in front among them, the window shows the projects
+ * (HOME, its Projects page), where the person was deleting it, never another project's page brought forward.
  */
 const goneProjects = new Set();
 let goneTimer = /** @type {NodeJS.Timeout | null} */ (null);
@@ -530,7 +573,7 @@ function closeGoneTabs() {
   broadcast('desktop:projects:gone', ids);
   const before = tabs.activeId();
   const { closed, front } = tabs.closeProjects(ids);
-  if (!closed.length) return;
+  if (!closed.length) { saveState(); return; }
   for (const id of closed) presentation().retire(id);
   for (const projectId of ids) { browser?.closeProject(projectId); browserDoor?.forget(projectId); }
   closeBenchesOf(ids);
@@ -618,8 +661,15 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
   benchPages.set(benchKey(projectId, workbench), bench);
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
   v.webContents.on('render-process-gone', (_event, details) => {
-    if (details.reason !== 'clean-exit' && !quitting) setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
+    if (details.reason === 'clean-exit' || quitting) return;
+    const what = `Editor window's page renderer exited (${details.reason}, ${details.exitCode})`;
+    log(`${new Date().toISOString()} ${what}\n`);
+    studioProblem('page renderer', what, String(details.exitCode));
+    setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
   });
+  /* back from the Dock, its page is checked for a picture; one to be checked is, as it comes to the front */
+  w.on('restore', () => pictureChecks.suspect([w], 'window restored'));
+  w.on('focus', () => pictureChecks.focused(w));
   const moved = () => {
     if (w.isDestroyed() || w.isMaximized() || w.isFullScreen() || w.isMinimized()) return;
     benches.moved(projectId, workbench, w.getBounds());
@@ -722,11 +772,16 @@ function openInTabs(to) {
 }
 
 /**
- * The tabs open when the window opens: those left last time (none, when the last were closed: the projects), else, the
- * first time, the last project's; none: the projects.
+ * The window opens on the projects (HOME, its Projects page), with no project open, whatever was open last time.
+ * The tabs from the last session can be opened
+ * again (File › Reopen Closed Tab), the one in front last first. Only of projects on the list, which the Projects page
+ * and the sidebar share: a tab of one taken off it, as of one gone, is not opened again (River, 2026-12-10: "the
+ * projects are all empty, so how can the sidebar still have projects"). Their editors in windows of their own go with
+ * them (restoreBenches).
  */
 async function openTabs() {
-  const listed = (await studioApi(ALL_PROJECTS).catch(() => null))?.projects;
+  const listed = (await studioApi('/api/projects').catch(() => null))?.projects;
+  launched(listed ? `projects listed (${listed.length})` : 'projects not listed');
   const projects = listed?.filter((p) => !projectGone(listed, p.id)) ?? [];
   tabs = createTabs({ saved: state.tabs ?? null });
   /* A failed project-list request leaves the saved tabs available for another try. */
@@ -734,57 +789,13 @@ async function openTabs() {
     const known = new Set(projects.map((p) => p.id));
     tabs.closeProjects(tabs.list().map((t) => t.projectId).filter((id) => !known.has(id)));
   }
-  if (!tabs.list().length && !state.tabs && projects[0]) tabs.open({ projectId: projects[0].id, title: projects[0].name });
+  /* Keep the previous tabs available to reopen, without treating startup as a sidebar removal. */
   const front = tabs.activeId();
-  if (front) void Promise.resolve(showTab(front)).then(() => warmTabs());
-  else { showPage(HOME); tellTabs(); }
-}
-
-/**
- * The pages of the tabs left open last time, made ready behind the one in front once it is up, one after another (the
- * KEEP_PAGES nearest it first): the first time the person goes to one of them, it is there at once, not loaded then.
- */
-async function warmTabs() {
-  await new Promise((done) => setTimeout(done, 2000));
-  const list = tabs?.list() ?? [];
-  const at = list.findIndex((t) => t.active);
-  const behind = list.filter((t) => !t.active).sort((a, b) => Math.abs(list.indexOf(a) - at) - Math.abs(list.indexOf(b) - at)).slice(0, KEEP_PAGES);
-  for (const tab of behind) {
-    if (!win || quitting || !tabs?.get(tab.id) || views.has(tab.id)) continue;
-    if (await presentation().warm(tab.id)) await drawnBehind(tab.id);
-  }
-}
-
-/** How long a page made ready behind is let draw its film before it is put out of sight. */
-const FILM_WARM_MS = 8000;
-/**
- * A page made ready behind the one in front, let draw on there until its film has drawn its first picture (Studio's
- * `data-film-drawn`): a page out of sight draws nothing, its film neither, and would show "Drawing the first frame"
- * when it comes to the front. Then out of sight, unless it is the one coming to the front meanwhile.
- */
-async function drawnBehind(id) {
-  const v = views.get(id);
-  const front = () => pagePresentation?.currentId() === id || pagePresentation?.wantedId() === id;
-  if (!v || !win || v.webContents.isDestroyed() || front()) return;
-  win.contentView.addChildView(v, 0);
-  v.setVisible(true);
-  v.webContents.setBackgroundThrottling(false);
-  let timer;
-  try {
-    await Promise.race([
-      v.webContents.executeJavaScript(`new Promise((done) => {
-        const drawn = () => document.querySelector('[data-film-drawn]') !== null;
-        if (drawn()) return done(true);
-        const seen = new MutationObserver(() => { if (drawn()) { seen.disconnect(); done(true); } });
-        seen.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-film-drawn'] });
-        setTimeout(() => { seen.disconnect(); done(false); }, ${FILM_WARM_MS});
-      })`),
-      new Promise((done) => { timer = setTimeout(done, FILM_WARM_MS + 500); }),
-    ]);
-  } catch { /* put out of sight below */ } finally { clearTimeout(timer); }
-  if (v.webContents.isDestroyed() || views.get(id) !== v || front()) return;
-  v.setVisible(false);
-  v.webContents.setBackgroundThrottling(true);
+  for (const t of tabs.list()) if (t.id !== front) tabs.close(t.id, { keepOnSidebar: true });
+  if (front) tabs.close(front, { keepOnSidebar: true });
+  /* the first page drawn: the window is of use, on the projects page */
+  void showPage(HOME).then((shown) => launched(shown ? 'first page drawn' : 'first page not drawn'));
+  tellTabs();
 }
 
 /** The projects the chat's agents work in, and wait for an answer in, by Studio's ids (from their folders), on each tab. */
@@ -912,17 +923,29 @@ function setTheme(next) {
 /** @type {Tray | null} */
 let tray = null;
 let trayLanguage = null;
-async function showTray() {
+function showTray() {
   if (!windows || !win || quitting) return;
   if (!tray) {
-    /* from source the repository's icon; installed, the program's own (resedit wrote it into OpenFilm.exe) */
-    const own = here('../build/icon.ico');
-    const icon = existsSync(own) ? nativeImage.createFromPath(own)
-      : await app.getFileIcon(process.execPath, { size: 'normal' }).catch(() => nativeImage.createEmpty());
-    if (tray || !win || quitting) return;
-    tray = new Tray(icon);
+    /* The transparent mark from shell/index.html, in the taskbar's ink. Read the system theme before
+       setTheme overrides Electron's nativeTheme for Studio's menus and dialogs. */
+    const icon = (dark) => here(dark ? './tray-white.png' : './tray-black.png');
+    let dark = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+    tray = new Tray(icon(dark));
     tray.setToolTip(PRODUCT_NAME);
     tray.on('click', () => focusWindow());
+    /* Windows broadcasts WM_SETTINGCHANGE in bursts. The taskbar can switch independently of the app. */
+    let pending;
+    win.hookWindowMessage(0x001a, () => {
+      clearTimeout(pending);
+      pending = setTimeout(async () => {
+        const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+        const settings = await regQuery(key, 1500, ['REG_DWORD']);
+        const light = Number(settings?.values.SystemUsesLightTheme);
+        if (quitting || !tray || (light !== 0 && light !== 1) || dark === (light === 0)) return;
+        dark = light === 0;
+        tray.setImage(icon(dark));
+      }, 250);
+    });
   }
   const language = appLanguage(state.language, app.getPreferredSystemLanguages());
   if (language === trayLanguage) return;
@@ -1090,6 +1113,7 @@ async function runStudio(env, ffmpegSetup) {
   if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
+  launched('Studio started');
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
   /* the first time, the tabs (and the editors left in windows of their own); a Studio started again: each page stays where it was */
@@ -1122,6 +1146,7 @@ async function studioBusy() {
 }
 
 async function start() {
+  launched('app ready');
   /* updates (updates.mjs): Restart waits while an agent's turn runs or Studio exports, either would be lost */
   updates = startUpdates({
     dataDir: DATA,
@@ -1145,11 +1170,13 @@ async function start() {
   });
   /* an update quitting did not install is installed now, before anything else opens (update-launch.mjs) */
   const launch = await updates.installAtLaunch({ language: state.language });
-  if (launch.installing) return;
+  if (launch.installing) { launched('installing an update first'); return; }
+  launched('update to install looked for');
   /* Windows' registered apps, read from now on: the first look at the agents and a conversation reopened at once wait for them */
   if (windows) void firstWindowsApps();
 
   const shellEnv = await loginShellEnvironment();
+  launched('shell environment read');
   const appNode = nodeRuntime();
   const env = childEnvironment({
     shell: shellEnv,
@@ -1226,6 +1253,15 @@ async function start() {
   win.on('unmaximize', syncLayout);
   /* the taskbar button a turn's notification set flashing (noticeTurn) stops once the window is in front */
   if (!mac) win.on('focus', () => win?.flashFrame(false));
+  /* what the pages drew into may be gone: each window's page checked for a picture once it is in front
+     (page-presentation createPictureChecks), back from the Dock, the computer awake or unlocked, a screen added or
+     taken away (a Mac with two graphics chips may change chip) */
+  win.on('focus', () => { if (win) pictureChecks.focused(win); });
+  win.on('restore', () => { if (win) pictureChecks.suspect([win], 'window restored'); });
+  powerMonitor.on('resume', () => checkEveryPicture('computer awake'));
+  powerMonitor.on('unlock-screen', () => checkEveryPicture('screen unlocked'));
+  screen.on('display-added', () => checkEveryPicture('screen added'));
+  screen.on('display-removed', () => checkEveryPicture('screen taken away'));
   win.on('resized', () => { layout(); saveState(); });
   win.on('moved', saveState);
   /* the main window's pages only: an editor's own window says its own (openBench) */
@@ -1244,7 +1280,7 @@ async function start() {
   });
   /* the computer shutting down or signing out: nothing held back */
   if (windows) win.on('session-end', () => markQuitting());
-  void showTray();
+  showTray();
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
   browser = createBrowser({
@@ -1298,7 +1334,7 @@ async function start() {
     state = { ...state, language: next.slice(0, 20) };
     try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
     showMenu();
-    void showTray();
+    showTray();
   });
   /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
   ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));
@@ -1447,14 +1483,36 @@ async function start() {
         if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });
       } catch { /* told once it is shown, below */ }
     }
-    if (!await showTab(target.id) || tabs.activeId() !== target.id) return false;
-    if (!up) views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId, ...first });
+    let told = false;
+    const tell = () => {
+      const contents = views.get(target.id)?.webContents;
+      if (told || !contents || contents.isDestroyed()) return;
+      told = true;
+      contents.send('desktop:conversations:select', { projectId, sessionId, ...first });
+    };
+    const before = views.get(target.id);
+    const shown = showTab(target.id);
+    /* a page made for it now is told as soon as its document is there (its chat takes it once it has read its record,
+       shell/bridge pendingConversation), so the conversation its chat opens is that one, a new one too; told only once
+       in front, it drew the one before and then changed */
+    const made = !up && !before ? views.get(target.id)?.webContents : null;
+    if (made && !made.isDestroyed()) made.once('did-finish-load', () => { if (views.get(target.id)?.webContents === made) tell(); });
+    if (!await shown || tabs.activeId() !== target.id) return false;
+    if (!up) tell();
     return true;
   });
-  tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
+  tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [], offSidebar: tabs?.offSidebar() ?? [] }));
   tabHandle('desktop:tabs:new', (_self, { projectId }) => { newTab(projectId); return { ok: true }; });
   tabHandle('desktop:tabs:show', (_self, { id }) => { showTab(String(id)); return { ok: true }; });
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
+  tabHandle('desktop:tabs:remove-from-sidebar', (_self, { projectId }) => {
+    if (!tabs || typeof projectId !== 'string' || !projectId) return;
+    const tab = tabs.byProject(projectId);
+    /* A working tab is removed only once the person confirms closing it. */
+    if (tab) return closeTab(tab.id);
+    tabs.hideFromSidebar(projectId);
+    tellTabs();
+  });
   tabHandle('desktop:tabs:move', (_self, { id, index }) => { if (tabs?.move(String(id), Number(index))) tellTabs(); return { ok: true }; });
   /* what a page shows now: its project's title, an export's progress; or its project gone */
   tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone }) => {
@@ -1477,7 +1535,7 @@ async function start() {
     tellTabs();
     return { ok: true };
   });
-  /* projects this page deleted: their tabs close together (projectsGone) */
+  /* projects this page deleted or took off the list: their tabs close together (projectsGone) */
   tabHandle('desktop:tabs:gone', (_self, { projectIds }) => {
     if (Array.isArray(projectIds)) projectsGone(projectIds.filter((id) => typeof id === 'string'));
     return { ok: true };
@@ -1853,14 +1911,17 @@ async function start() {
   /* on the window of the page that asks (an editor's own one: its export's "Save to") */
   ipcMain.handle('desktop:pick-folder', (event, options) => (fromPage(event) ? pickFolder(options, pageOf(event.sender)?.window) : null));
   ipcMain.handle('desktop:pick-files', (event, options) => (fromPage(event) ? pickFiles(options, pageOf(event.sender)?.window) : []));
-  /* a picture of part of the window (the viewer, for a reference in the chat): what the person sees, as JPEG */
-  ipcMain.handle('desktop:capture', async (event, rect) => {
+  /* a picture of part of the window (the viewer, for a reference in the chat): what the person sees at the screen's
+     pixels, as JPEG; as PNG with `how.lossless` (a moment kept as a cover's picture, drawn again pixel for pixel: Cut's
+     cover design; a JPEG's color is half as fine, and a red line went soft) */
+  ipcMain.handle('desktop:capture', async (event, rect, how) => {
     if (!fromPage(event) || !rect || typeof rect !== 'object') return null;
     /* given in the page's px, taken in the window's (page-zoom.mjs) */
     const box = windowRect({ x: Number(rect.x), y: Number(rect.y), width: Number(rect.width), height: Number(rect.height) }, event.sender.getZoomFactor());
     if (!Object.values(box).every((n) => Number.isFinite(n)) || box.width < 2 || box.height < 2 || box.width > 8000 || box.height > 8000) return null;
     const image = await event.sender.capturePage(box).catch(() => null);
-    return image && !image.isEmpty() ? image.toJPEG(88).toString('base64') : null;
+    if (!image || image.isEmpty()) return null;
+    return (how?.lossless === true ? image.toPNG() : image.toJPEG(88)).toString('base64');
   });
 
   ipcMain.handle('desktop:update-restart', (event) => (fromPage(event) ? updates?.restart() : { ok: false }));
@@ -1906,6 +1967,7 @@ async function start() {
   showMenu();
 
   win.show();
+  launched('window shown');
   /** @type {Promise<string | null> | undefined} */
   let ffmpegSetup;
   if (needFfmpeg && !ffmpegIn(ffmpegHere)) {
@@ -1954,6 +2016,17 @@ process.on('SIGTERM', () => app.quit());
 app.on('activate', () => focusWindow());
 app.on('window-all-closed', () => app.quit());
 app.on('child-process-gone', (_event, details) => {
+  /* the GPU process gone (a driver's fault, the graphics chip out of memory): Chromium starts another, and every page
+     is to draw into it. Said in the log and among the problems (Settings → Developer's report): a Mac user's window
+     went black now and then on 0.5.5 and nothing said why (2026-12-10). The pages are checked for a picture once the
+     new one has had a moment to start */
+  if (!quitting && details.type === 'GPU' && details.reason !== 'clean-exit') {
+    const what = `GPU process gone (${details.reason}, ${details.exitCode})`;
+    log(`${new Date().toISOString()} ${what}\n`);
+    studioProblem('GPU process', what, String(details.exitCode));
+    setTimeout(() => checkEveryPicture('GPU process gone'), 1000);
+    return;
+  }
   if (quitting || details.type !== 'Utility' || details.reason === 'clean-exit') return;
   if (details.name !== 'OpenFilm Studio' && details.serviceName !== 'OpenFilm Studio') return;
   const { reason, exitCode, systemErrorCode } = details;

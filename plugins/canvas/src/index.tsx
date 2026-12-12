@@ -7,12 +7,17 @@
  * on it, a node to show, a board to lay down: an example's, which its page in the Community copied into the project)
  * comes to its own. It shows itself (`open`, a link to the board shown) when an agent changes its board or a board is
  * laid down.
+ *
+ * Its boards are the project's, whichever of its timelines is shown (each a project of its own to Studio, with a page
+ * of its own kept behind the one in front: server home.mjs). Only the one in the page in front (and its conversation's)
+ * takes what others give the canvas (the library's files, links), as the edit's does: the paths it is given are that
+ * page's.
  */
 import * as React from 'react';
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { useProject, useProvide, useT } from 'openfilm/studio/react';
-import { addPluginWords, addTo, chat, open, openSettings, parseLink, project, toast } from 'openfilm/studio';
+import { ConversationScope, usePageInFront, useProject, useProvide, useT } from 'openfilm/studio/react';
+import { addPluginWords, addTo, chat, open, openSettings, parseLink, project, toast, type Workbench } from 'openfilm/studio';
 import { readCanvasDoc, type CanvasDoc } from './lib/canvas';
 import { nodeReference } from './lib/node-reference';
 import { canvasApi } from './lib/canvas-api';
@@ -34,10 +39,17 @@ const fileOfBoard = (board: string) => (board === 'main' ? BOARD_FILES[0]! : `.o
 const showError = (message: string) => toast(message, { error: true });
 const notice = (message: string) => toast(message);
 
+/** What the canvas takes from others, said while it is there. */
+function Provide({ workbench }: { workbench: Workbench }) {
+  useProvide('canvas', workbench);
+  return null;
+}
+
 /** The board of the project `projectId`, with what Studio shows of it. */
 function Canvas({ projectId, conversation }: { projectId: string; conversation: string | null }) {
   const t = useT();
   const state = useProject(projectId);
+  const front = usePageInFront(projectId);
   /* what is asked of the canvas, each time anew (`n`): files put on it, a node to show (a link to its board,
      `.openfilm/canvas.json#<node>`), a board to lay down */
   const [addFiles, setAddFiles] = React.useState<{ paths: string[]; n: number } | null>(null);
@@ -48,7 +60,7 @@ function Canvas({ projectId, conversation }: { projectId: string; conversation: 
   /* the board shown: a link to it shows the canvas as it is (the board kept, nothing selected) */
   const board = React.useRef('main');
   const showSelf = React.useCallback(() => open(fileOfBoard(board.current)), []);
-  useProvide('canvas', {
+  const workbench: Workbench = {
     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
     command: (command) => {
       if (command.type !== 'take-example') return;
@@ -68,13 +80,14 @@ function Canvas({ projectId, conversation }: { projectId: string; conversation: 
       const board = read ? boardOfFile(read.path) : null;
       if (read && board) setFocus({ id: read.fragment, board, n: Date.now() });
     },
-  });
-  if (!state) return <CanvasLoading />;
+  };
+  if (!state) return <>{front ? <Provide workbench={workbench} /> : null}<CanvasLoading /></>;
   const refer = chat.refer;
   return (
     <LoadBoundary title={t('plugin.canvas.canvas.loadFailed')} action={t('plugin.canvas.canvas.reload')}>
+      {front ? <Provide workbench={workbench} /> : null}
       <React.Suspense fallback={<CanvasLoading />}>
-        <CanvasView shown={state.shown === 'canvas'} projectId={projectId} conversation={conversation} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
+        <CanvasView shown={state.shown === 'canvas'} front={front} projectId={projectId} conversation={conversation} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
           onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('models')}
           focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
           onSendToFilm={(list) => { addTo('cut', list.map((file) => file.path), { show: true }); }} onReveal={(path) => project(projectId).showFile(path)}
@@ -98,7 +111,9 @@ export default class CanvasWorkbench extends HTMLElement {
     this.style.display = 'contents';
     /* ids made in this root are told apart from the shell's (React's useId counts from the start in each root) */
     this.#root = createRoot(this, { identifierPrefix: 'canvas-' });
-    this.#root.render(<StrictMode><Canvas projectId={projectId} conversation={conversation} /></StrictMode>);
+    /* in its conversation's scope: kept behind another conversation's, it is no more in front than a page behind is
+       (usePageInFront) */
+    this.#root.render(<StrictMode><ConversationScope.Provider value={conversation}><Canvas projectId={projectId} conversation={conversation} /></ConversationScope.Provider></StrictMode>);
   }
 
   disconnectedCallback(): void {

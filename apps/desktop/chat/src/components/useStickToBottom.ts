@@ -31,7 +31,7 @@ export type StickToBottom = {
    * subscription would try once on the first frame, miss, and never follow.
    */
   viewportRef: (node: HTMLDivElement | null) => void;
-  /** The viewport box itself, for other hooks (the tail spacer) to measure. */
+  /** The viewport box itself, for rows that keep their place when they open (they move its scrollTop). */
   viewport: HTMLDivElement | null;
   /** Goes on the box that wraps all messages (a callback ref, so a swapped content box is picked up). */
   contentRef: (node: HTMLDivElement | null) => void;
@@ -41,7 +41,7 @@ export type StickToBottom = {
    * Pins to the bottom again and resumes following. Called on send and on "Back to latest".
    *
    * `smooth` glides instead of jumping, since a jump looks like a page reload. The glide
-   * re-measures the bottom every frame, because the new bubble and the spacer grow meanwhile.
+   * re-measures the bottom every frame, because the new bubble and the reply grow meanwhile.
    */
   scrollToBottom: (opts?: { smooth?: boolean }) => void;
   /**
@@ -65,14 +65,18 @@ export type StickToBottom = {
 export const StickToBottomContext = React.createContext<StickToBottom | null>(null);
 
 /**
- * Give the live reply room to grow without moving the prompt. Once it fills the
- * viewport, keep the tallest layout so shorter status and tool rows don't pull it back.
+ * While a reply runs, its turn never gets shorter.
  *
- * Keep this space through settlement. The next turn releases it, and a width change
- * remeasures it because text wraps differently. Opening a composer notice only changes height.
+ * The view follows the bottom, so a status line that goes or a row that folds would pull the whole column down
+ * and the next row would push it back up: a jiggle on every step. The turn keeps the tallest height it has had
+ * until it settles, then takes its own height again; a width change measures afresh, since text wraps differently.
+ *
+ * A hold, never extra room. The turn used to be given at least the whole viewport, so every message sent went to
+ * the top of the view with the conversation gone above it and an empty screen below. Now a message sent goes
+ * under the last one, as in Claude's and Codex's apps, and the view moves only as far as the new lines need
+ * (River, 2026-12-10: messages are not pushed to the top on every send).
  */
-export function useTailSpacer(
-  viewport: HTMLDivElement | null,
+export function useLiveTurnHold(
   pinIfFollowing: () => void,
   active = false,
 ): { lastTurnRef: (node: HTMLDivElement | null) => void } {
@@ -80,62 +84,59 @@ export function useTailSpacer(
   const observer = React.useRef<ResizeObserver | null>(null);
   const activeRef = React.useRef(active);
   activeRef.current = active;
-  const watched = React.useRef(false);
   const tallest = React.useRef(0);
-  const viewportWidth = React.useRef(0);
+  const width = React.useRef(0);
 
   const measure = React.useCallback(() => {
     const node = lastTurn.current;
-    if (!viewport || !node) return;
-    if (activeRef.current) watched.current = true;
-    if (!watched.current || !viewport.clientWidth || !viewport.clientHeight) return;
-
-    if (viewportWidth.current !== viewport.clientWidth) {
-      viewportWidth.current = viewport.clientWidth;
+    if (!node) return;
+    if (!activeRef.current) {
+      tallest.current = 0;
+      if (node.style.minHeight) {
+        node.style.minHeight = '';
+        pinIfFollowing();
+      }
+      return;
+    }
+    const box = node.getBoundingClientRect();
+    if (!box.width) return;
+    if (width.current !== box.width) {
+      width.current = box.width;
       tallest.current = 0;
       node.style.minHeight = '';
     }
-    if (activeRef.current) {
-      const height = node.getBoundingClientRect().height;
-      const previousMinimum = Number.parseFloat(node.style.minHeight) || 0;
-      if (height > previousMinimum) tallest.current = Math.max(tallest.current, height);
-    }
-    const { paddingTop, paddingBottom } = getComputedStyle(viewport);
-    /* The box's real height, rounded down, not `clientHeight`: that is a whole pixel, and on a zoomed page the box
-       is not. Rounded up, the turn was a fraction taller than its room and a short conversation had a scrollbar. */
-    const height = viewport.getBoundingClientRect().height;
-    const available = Math.floor(height - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom));
-    const next = `${Math.max(tallest.current, available)}px`;
+    /* Taller than the hold: the content grew past it, so that is the new hold */
+    const height = node.getBoundingClientRect().height;
+    if (height > (Number.parseFloat(node.style.minHeight) || 0)) tallest.current = Math.max(tallest.current, height);
+    const next = tallest.current ? `${tallest.current}px` : '';
     if (node.style.minHeight !== next) {
       node.style.minHeight = next;
       pinIfFollowing();
     }
-  }, [viewport, pinIfFollowing]);
+  }, [pinIfFollowing]);
 
   React.useLayoutEffect(() => { measure(); }, [active, measure]);
 
   React.useLayoutEffect(() => {
-    if (!viewport) return undefined;
     const ro = new ResizeObserver(() => measure());
     observer.current = ro;
-    ro.observe(viewport);
     if (lastTurn.current) ro.observe(lastTurn.current);
     measure();
     return () => {
       observer.current = null;
       ro.disconnect();
     };
-  }, [measure, viewport]);
+  }, [measure]);
 
-  /* A callback ref: each new turn becomes the last one, so the previous turn's min-height
+  /* A callback ref: each new turn becomes the last one, so the previous turn's hold
      is cleared and the observer moves to the new box. */
   const lastTurnRef = React.useCallback((node: HTMLDivElement | null) => {
     const previous = lastTurn.current;
     if (previous && previous !== node) {
       observer.current?.unobserve(previous);
       previous.style.minHeight = '';
-      watched.current = false;
       tallest.current = 0;
+      width.current = 0;
     }
     lastTurn.current = node;
     if (node) observer.current?.observe(node);
@@ -206,7 +207,7 @@ export function useStickToBottom(): StickToBottom {
     skipPin.current = true;
     following.current = false;
     const gen = ++skipGen.current;
-    /* The content grows on the click frame and the spacer shrinks on the next, so both
+    /* The content grows on the click frame and the running turn's hold may follow on the next, so both
        observations are skipped. On repeated clicks only the last one counts. */
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -283,7 +284,7 @@ export function useStickToBottom(): StickToBottom {
       if (skipPin.current) {
         /* Only update `atBottom`; do not resume following or clear the flag. This height
            change came from a click, not from content growing; sync() would resume
-           following while still at the bottom, and the spacer frame would pin again. */
+           following while still at the bottom, and the hold's frame would pin again. */
         const near = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
         setAtBottom((was) => (was === near ? was : near));
         return;

@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
   /* files the person picks (the media pane's Import): their paths, none when cancelled */
   pickFiles: (options) => ipcRenderer.invoke('desktop:pick-files', options ?? null),
   /* part of the window as a JPEG (base64), for a reference's picture: null when it could not be taken */
-  capture: (rect) => ipcRenderer.invoke('desktop:capture', rect),
+  capture: (rect, how) => ipcRenderer.invoke('desktop:capture', rect, how),
 
   /* the window's tabs (tabs.mjs), drawn by the page in Studio's top bar */
   conversations: {
@@ -53,9 +53,10 @@ contextBridge.exposeInMainWorld('openfilmNative', {
   },
   tabs: {
     list: () => ipcRenderer.invoke('desktop:tabs:list'),
-    onChange: on('desktop:tabs'),
+    onChange: (listener) => on('desktop:tabs')(({ tabs, offSidebar }) => listener(tabs, offSidebar)),
     show: (id) => ipcRenderer.invoke('desktop:tabs:show', { id }),
     close: (id) => ipcRenderer.invoke('desktop:tabs:close', { id }),
+    removeFromSidebar: (projectId) => ipcRenderer.invoke('desktop:tabs:remove-from-sidebar', { projectId }),
     open: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId }),
     move: (id, index) => ipcRenderer.invoke('desktop:tabs:move', { id, index }),
     report: (state) => ipcRenderer.invoke('desktop:tabs:report', state ?? {}),

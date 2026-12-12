@@ -146,6 +146,51 @@ export async function keepPainted(contents, { visible = () => true, firstMs = 2_
   return 'reloaded';
 }
 
+/** The checks of each page running now (keepPaintedOnce). */
+const checking = new WeakMap();
+
+/** keepPainted, one check at a time for a page: one asked while another runs is that one. */
+export function keepPaintedOnce(contents, options) {
+  let running = checking.get(contents);
+  if (!running) {
+    running = keepPainted(contents, options).finally(() => checking.delete(contents));
+    checking.set(contents, running);
+  }
+  return running;
+}
+
+/**
+ * Windows whose page may have lost what it drew into (the GPU process gone, the window back from the Dock, the computer
+ * awake or unlocked, a screen added or taken away), each checked for a picture once it is in front: at once when it
+ * is, else when it next takes the focus. A window behind or minimized draws nothing, rightly, and is not checked
+ * until then. A Mac user's window on 0.5.5 went black now and then, and nothing in the log said why (2026-12-10).
+ * `check(window, why)` does the checking (keepPaintedOnce on the page it shows).
+ */
+export function createPictureChecks({ check }) {
+  const pending = new WeakMap();
+  const run = (w) => {
+    const why = pending.get(w);
+    if (why === undefined) return false;
+    if (w.isDestroyed()) { pending.delete(w); return false; }
+    if (!w.isVisible() || w.isMinimized() || !w.isFocused()) return false;
+    pending.delete(w);
+    check(w, why);
+    return true;
+  };
+  return {
+    /** These windows' pages are to be checked, for `why` (said in the log if one shows nothing). */
+    suspect(windows, why) {
+      for (const w of windows) {
+        if (!w || w.isDestroyed()) continue;
+        if (!pending.has(w)) pending.set(w, why);
+        run(w);
+      }
+    },
+    /** A window took the focus: its page checked if it was to be. */
+    focused: run,
+  };
+}
+
 /** Runs inside the loaded page. A hidden/throttled renderer may not produce animation frames. */
 export function waitForPageFrame(timeoutMs, readySelector = null) {
   return new Promise((resolve) => {

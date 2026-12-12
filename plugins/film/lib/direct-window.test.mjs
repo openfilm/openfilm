@@ -7,7 +7,7 @@ import child from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { layersOf } from './direct.mjs';
 
-test('Mac direct calibration probes only selected trims, retaining unbounded media and layer clocks', {
+test('Mac direct calibration keeps layer clocks and probes open-ended clips only if they can start in time', {
   skip: process.platform !== 'darwin',
 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'of-range-read-'));
@@ -34,9 +34,9 @@ test('Mac direct calibration probes only selected trims, retaining unbounded med
   syncBuiltinESMExports();
   for (const name of names) await writeFile(join(root, name + '.mp4'), '');
   for (const [ranges, sources] of [
-    [undefined, names], [[], names], [[[0, 2]], ['a', 'unknown']],
-    [[[2, 4]], ['b', 'unknown']], [[[0, 1], [4, 5]], ['a', 'c', 'unknown']],
-    [[[1.99, 2.01]], ['a', 'b', 'unknown']],
+    [undefined, names], [[], names], [[[0, 2]], ['a']],
+    [[[2, 4]], ['b']], [[[0, 1], [4, 5]], ['a', 'c']],
+    [[[1.99, 2.01]], ['a', 'b']], [[[5, 6]], ['c']], [[[0, 1], [7, 8]], ['a', 'unknown']],
   ]) {
     visited.length = 0;
     const result = await layersOf({ page: { evaluate: async () => facts } }, root, 'film.html', undefined, timeline, ranges);

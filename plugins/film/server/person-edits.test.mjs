@@ -290,7 +290,7 @@ test('a note of the person\'s edits given out but never passed on is given again
   assert.match(tell(root), /since you last looked: (?=.*clip title at)(?=.*clip u at)/);
   assert.equal(tell(root), null);
 });
-test('E1, readd.mjs: told, the agent\'s return to the values from before the person\'s edit is taken as meant; untold, it is put right', async () => {
+test('E1, readd.mjs: told or not, the agent\'s return to the values from before the person\'s edit is an older copy\'s; a clip the person removed, put back changed, is its own (a user, 2026-12-12: "我做的内容如果没和openfilm说，就是会被覆盖")', async () => {
   const root = await project(F([page('t', { at: 1 }), page('b', { at: 5 })]));
   await editProjectFilm(root, null, [{ op: 'set', clip: 't', field: 'at', value: 4 }, { op: 'remove', clip: 'b' }]);
   const back = F([page('t', { at: 1 }), page('b', { at: 5 })]);
@@ -301,8 +301,10 @@ test('E1, readd.mjs: told, the agent\'s return to the values from before the per
   assert.match(tell(root), /(?=.*clip b)(?=.*clip t at)/);
   write(root, F([page('t', { at: 1 }), page('b', { at: 5, class: 'again' })]));
   await settleProjectFilm(root);
-  assert.equal(clip(read(root), 't').at, 1);
+  assert.equal(clip(read(root), 't').at, 4);
   assert.deepEqual(ids(read(root)), [['t', 'b']]);
+  assert.equal(clip(read(root), 'b').class, 'again');
+  assert.match(tell(root), /stand over what you wrote: clip t at\./);
 });
 test('E2: an older copy is put right however often it comes, a write with the person\'s value changing nothing', async () => {
   const start = F([page('title', { at: 1 })]);
@@ -343,7 +345,7 @@ test('attacks 1, 2: an agent in a terminal that never ran `openfilm` before its 
   assert.equal(clip(read(root), 't').at, 4);
 });
 
-test('attack 4, N1: told of some edits, the agent writing them back is taken; the person\'s edits made after the note stay', async () => {
+test('attack 4, N1: told of some edits, the agent writing them back as they were is an older copy, and the person\'s edits made after the note stay', async () => {
   const start = F([page('t', { at: 1 }), page('u', { at: 5 }), page('v', { at: 8 })]);
   const root = await project(start);
   await editProjectFilm(root, null, [{ op: 'set', clip: 't', field: 'at', value: 4 }, { op: 'set', clip: 'u', field: 'at', value: 7 }]);
@@ -354,9 +356,11 @@ test('attack 4, N1: told of some edits, the agent writing them back is taken; th
   await editProjectFilm(root, null, [{ op: 'set', clip: 'v', field: 'at', value: 2 }]);
   write(root, start);
   await settleProjectFilm(root);
-  assert.deepEqual([clip(read(root), 't').at, clip(read(root), 'u').at, clip(read(root), 'v').at], [1, 5, 2]);
-  /* another agent is told of what still stands over that write: the person's v */
-  assert.match(tell(root, 'pid:9'), /clip v at/);
+  assert.deepEqual([clip(read(root), 't').at, clip(read(root), 'u').at, clip(read(root), 'v').at], [4, 7, 2]);
+  /* told why: it put them back as they were before the person's edits */
+  assert.match(tell(root, 'app:c1'), /stand over what you wrote: (?=.*clip t at)(?=.*clip u at).*taken for an older copy/);
+  /* another agent is told of what still stands over that write */
+  assert.match(tell(root, 'pid:9'), /(?=.*clip t at)(?=.*clip u at)/);
 });
 test('attack 5: two agents in two terminals: one having the edit does not let the other\'s older copy through', async () => {
   const start = F([page('t', { at: 1 }), page('u', { at: 5 })]);
@@ -379,7 +383,7 @@ test('attack 6: an agent that read the person\'s value and then changes it: its 
   await settleProjectFilm(root);
   assert.equal(clip(read(root), 't').at, 6);
 });
-test('attack 7: a new edit after a note is kept anew over the told agent\'s write; the others it was told of are its', async () => {
+test('attack 7: a new edit after a note is kept anew over the told agent\'s write; the others it was told of, written back as they were, stay the person\'s', async () => {
   const start = F([page('t', { at: 1 }), page('u', { at: 5 })]);
   const root = await project(start);
   await editProjectFilm(root, null, [{ op: 'set', clip: 't', field: 'at', value: 4 }, { op: 'set', clip: 'u', field: 'at', value: 7 }]);
@@ -389,9 +393,14 @@ test('attack 7: a new edit after a note is kept anew over the told agent\'s writ
   await editProjectFilm(root, null, [{ op: 'set', clip: 't', field: 'at', value: 8 }]);
   write(root, start);
   await settleProjectFilm(root);
-  assert.deepEqual([clip(read(root), 't').at, clip(read(root), 'u').at], [8, 5]);
+  assert.deepEqual([clip(read(root), 't').at, clip(read(root), 'u').at], [8, 7]);
+  /* told so, a value of its own is its */
+  assert.match(tell(root), /stand over what you wrote: (?=.*clip t at)(?=.*clip u at)/);
+  write(root, F([page('t', { at: 1 }), page('u', { at: 3 })]));
+  await settleProjectFilm(root);
+  assert.equal(clip(read(root), 'u').at, 3);
 });
-test('N3, N4: the told agent\'s value sticks, whatever names the commands go by (an old conversation, a new pid each time)', async () => {
+test('N3, N4: the told agent\'s own value sticks, whatever names the commands go by (an old conversation, a new pid each time); what it puts back as it was before stays the person\'s', async () => {
   const start = F([page('t', { at: 1 }), page('u', { at: 5 })]);
   const root = await project(start);
   tell(root, 'app:yesterday');
@@ -403,12 +412,12 @@ test('N3, N4: the told agent\'s value sticks, whatever names the commands go by 
   assert.ok(tell(root, 'pid:2'));
   write(root, nine);
   await settleProjectFilm(root);
-  assert.equal(clip(read(root), 't').at, 9);
-  /* the writer has what Studio keeps: nothing is left to tell */
-  assert.equal(tell(root, 'pid:3'), null);
+  /* 9 is its own, a value the film never had; 5 is u as it was before the person's edit */
+  assert.deepEqual([clip(read(root), 't').at, clip(read(root), 'u').at], [9, 7]);
+  assert.match(tell(root, 'pid:3'), /stand over what you wrote: clip u at\./);
   write(root, F([page('t', { at: 9, class: 'x' }), page('u', { at: 5 })]));
   await settleProjectFilm(root);
-  assert.equal(clip(read(root), 't').at, 9);
+  assert.deepEqual([clip(read(root), 't').at, clip(read(root), 'u').at], [9, 7]);
 });
 test('N5: a version the person saves does not end the keeping: an older copy after it is still put right', { timeout: 30_000 }, async () => {
   const { project: made } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Saved') } })).json();
@@ -531,7 +540,7 @@ test('G, g.mjs: a film.html cut short that still reads is waited on until its by
   assert.equal(clip(read(root), 'p0').at, 0.5);
 });
 
-test('H: the person\'s undo is their latest edit: the agent\'s width written again over it loses until it is told, then stands', async () => {
+test('H: the person\'s undo is their latest edit: the agent\'s width written again over it loses, told or not (it is a width the film had); a new one stands once told', async () => {
   const start = F([page('title', { at: 0 })]);
   const root = await project(start);
   await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'title', prop: 'box', value: { x: 300, y: 0, w: 640, h: 360 } }] }]);
@@ -550,7 +559,12 @@ test('H: the person\'s undo is their latest edit: the agent\'s width written aga
   assert.ok(tell(root));
   write(root, again);
   await settleProjectFilm(root);
-  assert.equal(clip(read(root), 'title').box.w, 1200);
+  assert.equal(clip(read(root), 'title').box.w, 640);
+  assert.match(tell(root), /stand over what you wrote: clip title box\.w\./);
+  again.tracks[0].clips[0].box.w = 1100;
+  write(root, again);
+  await settleProjectFilm(root);
+  assert.equal(clip(read(root), 'title').box.w, 1100);
 });
 
 test('I: a page the person made is put back over a write without it; once the agent has written it, its edits stand', async () => {
@@ -613,6 +627,86 @@ test('L: a long film merges in reasonable time', { timeout: 60_000 }, async () =
   assert.ok(ms < 15_000, `${Math.round(ms)} ms`);
 });
 
+test('told of the person\'s edits, an agent whose script writes film.html whole from its own list again loses none of them: a value put back, a clip they added left out; it is told why, and its own change stands (a user, 2026-12-12: "我做的内容如果没和openfilm说，就是会被覆盖")', async () => {
+  const listed = (title = 1) => F([page('title', { at: title })], [{ id: 'vo', src: 'vo.mp3', at: 0, time: [0, 8] }]);
+  const root = await project(listed());
+  assert.equal(tell(root, 'app:c1'), null);
+  /* the person moves the title, and drags music in, saying nothing in the chat */
+  await editProjectFilm(root, null, [{ op: 'set', clip: 'title', field: 'at', value: 3 }, { op: 'insert', track: 1, clip: { id: 'music', src: 'music.mp3', at: 10, time: [0, 5] } }]);
+  /* the result of the agent's next step tells it */
+  assert.match(tell(root, 'app:c1'), /since you last looked: (?=.*clip title at: now 3)(?=.*clip music added)/);
+  /* its script writes the film from its list again, as it was; and again */
+  for (let i = 0; i < 2; i++) {
+    write(root, listed());
+    await settleProjectFilm(root);
+    assert.equal(clip(read(root), 'title').at, 3);
+    assert.equal(clip(read(root), 'music')?.src, 'music.mp3');
+    assert.match(tell(root, 'app:c1'), /stand over what you wrote: (?=.*clip title at)(?=.*clip music).*taken for an older copy/);
+  }
+  /* it moves the title itself, to where the film never had it: its; the music stays */
+  write(root, listed(2));
+  await settleProjectFilm(root);
+  assert.equal(clip(read(root), 'title').at, 2);
+  assert.equal(clip(read(root), 'music')?.src, 'music.mp3');
+});
+test('what Studio writes by itself (a caption track of what is said) is no edit of the person\'s: the agent is told OpenFilm did it, and an older copy without it keeps it (a user, 2026-12-12: "到底是谁做的呢？")', async () => {
+  const root = await project(F([{ id: 'vo', src: 'vo.mp3', at: 0, time: [0, 4] }]));
+  assert.equal(tell(root, 'app:c1'), null);
+  await editProjectFilm(root, null, [{ op: 'captions', at: 0, captions: { src: 'captions/Captions.vtt', kind: 'captions', label: 'Captions' } }], { by: 'studio' });
+  personEdits.studioWrote(root, 'track\0captions/Captions.vtt', 'OpenFilm\'s automatic captions added a caption track of what is said to film.html: captions/Captions.vtt.');
+  const line = tell(root, 'app:c1');
+  assert.doesNotMatch(line, /The person changed/);
+  assert.match(line, /^Done by OpenFilm itself, not by the person nor by you: OpenFilm's automatic captions added a caption track/);
+  /* the agent's older copy, without it, moving its voice: both */
+  write(root, F([{ id: 'vo', src: 'vo.mp3', at: 2, time: [0, 4] }]));
+  await settleProjectFilm(root);
+  assert.equal(read(root).tracks.find((t) => t.captions)?.captions.src, 'captions/Captions.vtt');
+  assert.equal(clip(read(root), 'vo').at, 2);
+  assert.equal(tell(root, 'app:c1'), null);
+});
+test('a clip Studio points at its file found moved (media reconnected unasked) is Studio\'s doing, told as OpenFilm\'s; a move the person makes in Studio is theirs', async () => {
+  const { repoint } = await import('../server.mjs');
+  const root = await project(F([{ id: 'pic', src: 'a.png', at: 0 }]));
+  assert.equal(tell(root, 'app:c1'), null);
+  assert.equal(await repoint(root, 'a.png', 'pics/a.png', { by: 'studio' }), 1);
+  const line = tell(root, 'app:c1');
+  assert.doesNotMatch(line, /The person changed/);
+  assert.match(line, /^Done by OpenFilm itself.*OpenFilm found a\.png moved to pics\/a\.png/);
+  assert.equal(await repoint(root, 'pics/a.png', 'b.png'), 1);
+  assert.match(tell(root, 'app:c1'), /The person changed these in Studio since you last looked: clip pic src: now "b\.png"/);
+});
+test('a keyframe the person drags in Studio is their edit: an older copy keeps it and the agent is told what it is now; told, a script writing the old one back is an older copy too; a keyframe of the agent\'s own stands (a user, 2026-12-12: "我做的内容如果没和openfilm说，就是会被覆盖")', async () => {
+  const opacity = (end) => ({ opacity: [{ t: 0, v: 0 }, { t: 1, v: end }] });
+  const body = (end) => `0% { opacity: 0 } 100% { opacity: ${end} }`;
+  const motion = (end) => editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'title', prop: 'motion', value: opacity(end) }] }]);
+  const root = await project(F([page('title', { time: [0, 4] })]));
+  assert.equal(tell(root, 'app:c1'), null);
+  await motion(1);
+  assert.match(tell(root, 'app:c1'), /since you last looked: .*@keyframes title--opacity: now \{ 0% \{ opacity: 0 \} 100% \{ opacity: 1 \} \}/);
+  const copy = read(root);
+  /* the person drags the last keyframe down, saying nothing; the agent, from its copy, moves the title */
+  await motion(0.5);
+  const moved = structuredClone(copy);
+  clip(moved, 'title').box.x = 100;
+  write(root, moved);
+  await settleProjectFilm(root);
+  assert.equal(read(root).keyframes['title--opacity'], body(0.5));
+  assert.equal(clip(read(root), 'title').box.x, 100);
+  assert.match(tell(root, 'app:c1'), /@keyframes title--opacity/);
+  /* told: its script writes the film from its copy again, the old keyframe in it */
+  write(root, moved);
+  await settleProjectFilm(root);
+  assert.equal(read(root).keyframes['title--opacity'], body(0.5));
+  assert.match(tell(root, 'app:c1'), /stand over what you wrote: @keyframes title--opacity.*taken for an older copy/);
+  /* its own value, which the film never had, and a keyframes of its own beside: both stand */
+  const own = read(root);
+  own.keyframes['title--opacity'] = body(0.8);
+  own.keyframes.rise = 'from { translate: 0 20px } to { translate: 0 0 }';
+  write(root, own);
+  await settleProjectFilm(root);
+  assert.deepEqual(read(root).keyframes, { 'title--opacity': body(0.8), rise: 'from { translate: 0 20px } to { translate: 0 0 }' });
+  assert.equal(tell(root, 'app:c1'), null);
+});
 test('the note names only what the person changed: a default Studio leaves out (at 0) is not a change of theirs', async () => {
   const root = mkdtempSync(join(scratch, 'p-'));
   const agent = (cls) => filmHtml(F([page('t1', { at: 0, overrides: [{ at: '#title', t: [0, 0] }], ...(cls ? { class: cls } : {}) }), page('u', { at: 5 })]));

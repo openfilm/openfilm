@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { channel } from 'node:diagnostics_channel';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -77,6 +78,24 @@ test('alpha analysis keeps a one-level shadow, all frames and the exact opaque r
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('alpha analysis distinguishes one almost opaque pixel and a clear hold on a sparse fractional clock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-alpha-holds-'));
+  try {
+    const file = join(dir, 'holds.mov'), size = 320 * 180 * 4;
+    const raw = Buffer.alloc(5 * size, 255);
+    raw[2 * size - 1] = 254; // Last pixel of the second picture.
+    raw.fill(0, 3 * size, 4 * size);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '320x180', '-r', '30000/1001', '-i', '-',
+      '-vf', 'setpts=2*PTS', '-fps_mode', 'passthrough', '-c:v', 'png', file], { input: raw });
+    const result = await draftAlpha(file, new AbortController().signal, 29.97);
+    assert.deepEqual(result, {
+      frames: 5, crop: { x: 0, y: 0, w: 320, h: 180 },
+      spans: [{ opaque: true, from: 0, to: 2 }, { opaque: false, from: 2, to: 4 }, { opaque: true, from: 4, to: 6 },
+        { opaque: false, from: 6, to: 8 }, { opaque: true, from: 8, to: 9 }],
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a sparse page is cut to the box its frames draw, grown to even edges, in one pass: every pixel and time kept, alpha=1 included, in either codec', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-crop-'));
   try {
@@ -139,19 +158,69 @@ test('a draft\'s transparent picture is QuickTime Animation where most of it sta
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('short transparent layers reuse the winning full sample with identical RGBA, codec and packet timing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-reuse-'));
+  const file = join(dir, 'input.mov'), expected = join(dir, 'expected.mov'), out = join(dir, 'out.mov');
+  try {
+    for (const kept of [11, 12, 30, 31]) {
+      const sparse = kept <= 12;
+      const source = sparse
+        ? 'color=black@0:s=320x180:r=30000/1001,format=rgba,drawbox=x=40:y=40:w=200:h=100:color=0x3060c0c0:t=fill:replace=1,drawbox=x=40:y=40:w=8:h=8:color=white:t=fill:enable=gt(mod(n\\,2)\\,0)'
+        : 'gradients=s=320x180:r=25:speed=0.08:seed=1,format=rgba,colorchannelmixer=aa=0.6';
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', source, ...(sparse ? ['-vf', 'setpts=3*N+floor(N/3)'] : []),
+        '-frames:v', String(kept), '-fps_mode', 'passthrough', '-c:v', 'png', file]);
+      const how = { fps: sparse ? 29.97 : 25, crop: sparse ? { x: 38, y: 38, w: 204, h: 104 } : null,
+        premultiply: true, signal: new AbortController().signal };
+      const codec = await draftCodec(file, kept, how);
+      assert.equal(codec, kept === 12 ? 'qtrle' : 'png');
+      await finishDraftPicture(file, expected, { ...how, codec });
+      const children = [];
+      const watch = ({ process }) => children.push(process);
+      channel('child_process').subscribe(watch);
+      try {
+        assert.equal(await finishDraftPicture(file, out, { ...how, codec: 'auto', kept }), codec);
+      } finally { channel('child_process').unsubscribe(watch); }
+      assert.equal(children.filter((child) => child.spawnargs.includes('-vf')).length, kept < 12 ? 1 : kept > 30 ? 3 : 2,
+        `${kept} pictures: encode only when needed`);
+      assert.equal(codecOf(out), codec);
+      assert.equal(clockOf(out), clockOf(file));
+      assert.equal(clockOf(out), clockOf(expected));
+      assert.deepEqual(frames(out), frames(expected));
+      assert.deepEqual(readdirSync(dir).sort(), ['expected.mov', 'input.mov', 'out.mov']);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a cancelled full-sample comparison leaves no candidates and does not replace the output', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-reuse-cancel-'));
+  try {
+    const file = join(dir, 'input.mov'), out = join(dir, 'out.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=1,format=rgba', '-c:v', 'png', file]);
+    writeFileSync(out, 'previous');
+    const stop = new AbortController();
+    const writing = finishDraftPicture(file, out, { fps: 30, crop: null, premultiply: true, signal: stop.signal, codec: 'auto', kept: 30 });
+    stop.abort();
+    await assert.rejects(writing, { name: 'AbortError' });
+    assert.equal(readFileSync(out, 'utf8'), 'previous');
+    assert.deepEqual(readdirSync(dir).sort(), ['input.mov', 'out.mov']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('successful clip cache invalidates timestamp-preserving dependency replacements and corrupt payloads', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-cache-'));
   try {
     const source = join(dir, 'source.mov'), dependency = join(dir, 'page.html'), out = join(dir, 'output.mov');
-    writeFileSync(source, 'media'); writeFileSync(dependency, 'first');
+    const media = Buffer.alloc((1 << 20) + 1, 37);
+    writeFileSync(source, media); writeFileSync(dependency, 'first');
     let cache = draftCache(dir, 'test-v1'); const key = cache.keyOf({ clip: 'a' });
     await cache.put(key, source, [dependency], { durationFrames: 30 });
     assert.deepEqual(await cache.get(key, out), { durationFrames: 30 });
-    assert.equal(readFileSync(out, 'utf8'), 'media');
+    assert.deepEqual(readFileSync(out), media);
     const original = statSync(dependency); writeFileSync(dependency, 'other'); utimesSync(dependency, original.atime, original.mtime);
     cache = draftCache(dir, 'test-v1'); assert.equal(await cache.get(key, out), null);
     writeFileSync(dependency, 'first');
-    writeFileSync(source, 'wrong');
+    media[media.length - 1] ^= 1;
+    writeFileSync(source, media);
     cache = draftCache(dir, 'test-v1'); assert.equal(await cache.get(key, out), null);
     assert.equal(await draftCache(dir, 'test-v2').get(key, out), null);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -244,6 +313,36 @@ test('an edit made during export cannot label old pixels as the new source, and 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+
+test('Windows draft pages keep all 256 alpha values and their frame times through RGB premultiplication', { skip: process.platform !== 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-alpha-ramp-'));
+  try {
+    const file = join(dir, 'source.mov'), raw = Buffer.alloc(3 * 256 * 4);
+    for (let a = 0; a < 256; a++) {
+      raw.set([0, 255, 0, a], a * 4);
+      raw.set([a, 255 - a, (a * 79) % 256, a], (256 + a) * 4);
+      raw.set([a, 255 - a, (a * 43) % 256, 255], (512 + a) * 4);
+    }
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '16x16', '-r', '30000/1001', '-i', '-',
+      '-vf', 'setpts=2*PTS', '-fps_mode', 'passthrough', '-c:v', 'png', file], { input: raw, windowsHide: true });
+    for (const codec of ['png', 'qtrle']) {
+      const out = join(dir, codec + '.mov');
+      await finishDraftPicture(file, out, { fps: 29.97, crop: null, premultiply: true, codec, signal: new AbortController().signal });
+      assert.equal(codecOf(out), codec);
+      assert.equal(clockOf(out), clockOf(file), codec);
+      const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-pix_fmt', 'rgba', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], { windowsHide: true });
+      assert.equal(pixels.length, raw.length);
+      for (let i = 0; i < raw.length; i += 4) {
+        const a = raw[i + 3];
+        assert.equal(pixels[i + 3], a, `${codec}: alpha ${a}`);
+        for (let c = 0; c < 3; c++) {
+          const expected = Math.round(raw[i + c] * a / 255);
+          assert.ok(Math.abs(pixels[i + c] - expected) <= (a === 0 || a === 255 ? 0 : 1), `${codec}: channel ${c} at alpha ${a}`);
+        }
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('a draft\'s transparent picture is written premultiplied: a half-clear shadow\'s color times its alpha, opaque and clear pixels as they were, every frame kept, in either codec', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-premultiply-'));

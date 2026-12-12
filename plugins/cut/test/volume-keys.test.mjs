@@ -58,13 +58,15 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     assert.equal(v1, 0.5, 'at the level the line had');
     assert.equal((await clipOf()).volume, undefined, 'its volume back to as is: the point has it');
 
-    /* the line through its points, drawn on the hovered clip (or while a point is picked: the new one is) alone;
-       another point with ⌘ further on */
+    /* the line through its points, drawn whether the pointer is on the clip or not (it takes the hand only there),
+       and its waveform drawn as loud as the points say; another point with ⌘ further on */
     await until(async () => (await sound.locator('[data-volume-keys]').count()) === 1, 'the points are drawn');
+    await until(async () => (await sound.locator('canvas[data-wave-keys="1"]').count()) === 1, 'the waveform follows the points');
     await page.keyboard.press('Escape');
     await until(async () => (await sound.locator('[data-volume-key-picked]').count()) === 0, 'Esc lets the new point go');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height + 60);
-    await until(async () => (await sound.locator('[data-volume-keys]').count()) === 0, 'the pointer off the clip, nothing picked: its points are not drawn');
+    await until(async () => (await sound.locator('path[data-volume-line]').count()) === 0, 'the pointer off the clip: its line takes no press');
+    assert.equal(await sound.locator('[data-volume-keys]').count(), 1, 'the pointer off the clip, nothing picked: its points are still drawn');
     await hover();
     await until(async () => (await sound.locator('[data-volume-keys]').count()) === 1, 'hovered again: drawn');
     const keysLine = sound.locator('path[data-volume-line]');
@@ -78,6 +80,22 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     const two = await keysOf();
     assert.ok(Math.abs(two[1][0] - 5.5) < 0.1 && two[1][1] === 0.5, JSON.stringify(two));
 
+    /* how tall the waveform is drawn over its last fifth (px of its canvas): it follows the points */
+    const tailHeight = () => sound.locator('canvas[data-wave-keys]').evaluate((c) => {
+      const ctx = c.getContext('2d');
+      const from = Math.floor(c.width * 0.8);
+      const { data } = ctx.getImageData(from, 0, c.width - from, c.height);
+      const w = c.width - from;
+      let sum = 0;
+      for (let x = 0; x < w; x++) {
+        let top = c.height;
+        for (let y = 0; y < c.height; y++) if (data[(y * w + x) * 4 + 3] > 0) { top = y; break; }
+        sum += c.height - top;
+      }
+      return sum / w;
+    });
+    const tallBefore = await tailHeight();
+
     /* the second dragged down: quieter, at the same time */
     await hover();
     const second = sound.locator('[data-volume-key="1"] circle');
@@ -90,6 +108,7 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     assert.match(await page.locator('[data-volume-keys-tip]').innerText(), /dB · 00:00:04/);
     await page.mouse.up();
     await until(async () => (await keysOf())?.[1][1] < 0.4, 'the point is quieter');
+    await until(async () => (await tailHeight()) < tallBefore * 0.9, 'the waveform after it is drawn lower');
     const lowered = await keysOf();
     assert.equal(lowered[1][0], two[1][0], 'at the same second of the file');
     assert.equal(lowered[0][1], 0.5, 'the other point stays');

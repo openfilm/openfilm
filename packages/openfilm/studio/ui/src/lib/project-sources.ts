@@ -15,6 +15,8 @@ import { refreshPlugins, type PluginExample, type PluginTab, type Profile } from
 import type { Featured } from './community-featured.ts';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 import { heardTotals, withExtra } from './community-feed.ts';
+import { communityIndexEra } from './community-live.ts';
+import { preconnect, touchOrigin } from './film-stream.ts';
 
 /** A file a plugin keeps of an example (its board…): the plugin, its workbench, its path in the example, what it holds. */
 export interface ExampleKept { plugin: string; workbench: string; path: string; content: unknown }
@@ -49,6 +51,11 @@ export type FetchJob = {
 };
 /** Whose a skill is: its uid's owner (`openfilm` for OpenFilm's own, else the account its repository is under). */
 export const ownerOf = (skill: { uid: string }) => skill.uid.split('/')[0] ?? '';
+/**
+ * Whose work it is in the Community, the account its page and their page are under: who shared it (`by`, one from
+ * GitHub shared by another account than its repository's owner), else its uid's owner.
+ */
+export const authorOf = (skill: { uid: string; by?: string | undefined }) => skill.by ?? ownerOf(skill);
 /** Who made it, as they write their name: its repository's account (GitHub keeps its case there), else its uid's owner. */
 export const makerOf = (skill: { uid: string; repository?: string }) => /^https:\/\/github\.com\/([\w.-]+)\//i.exec(skill.repository ?? '')?.[1] ?? ownerOf(skill);
 /** One of Discover's, installed or not, made by someone other than OpenFilm: the community's, under its owner's name. */
@@ -60,7 +67,7 @@ export const communityOf = (skill: { uid: string; source: string; core?: true })
  * disagree on it, and it is never got a second time. None when it is someone else's, or installed from Discover.
  */
 export const ownCopyOf = (skill: SkillEntry, skills: readonly SkillEntry[], myName: string | null | undefined): SkillEntry | undefined =>
-  (skill.source === 'official' && !skill.core && skill.installed === false && myName && ownerOf(skill).toLowerCase() === myName.toLowerCase()
+  (skill.source === 'official' && !skill.core && skill.installed === false && myName && authorOf(skill).toLowerCase() === myName.toLowerCase()
     ? skills.find((k) => k.source === 'mine' && k.name === skill.name)
     : undefined);
 
@@ -125,8 +132,10 @@ export type SkillEntry = {
    */
   connector?: string;
   mcpServers?: Record<string, { type: 'http'; url: string }>;
-  /** where its source can be read (a repository's address) */
+  /** where its source can be read (a repository's address; one from GitHub, that repository's when it names none) */
   repository?: string;
+  /** one from GitHub that an account of the Community shared, not its repository's owner: that account (authorOf) */
+  by?: string;
   /** what it needs beyond OpenFilm, by language; the computers it runs on (none: every one), and whether this one is not among them */
   needs?: Record<string, string>; platforms?: Array<'macos' | 'windows' | 'linux'>; elsewhere?: true;
   /** the person's own: where it came from (a link, a folder), or made where it is */
@@ -229,6 +238,29 @@ const seen: { examples: Example[] | null; featured: Featured | null; skills: Map
   examples: homeKept.examples ?? null, featured: homeKept.featured ?? null, skills: new Map(homeKept.skills ? [['', homeKept.skills]] : []),
   catalog: homeKept.catalog ?? null, replaced: {}, stats: homeKept.stats ?? null,
 };
+/*
+ * The Community's films and shelves read once for all who ask at the same time (its page, its tabs, the window's
+ * menu open together), and that read's answer kept a while after: Studio reads them as it opens, and the Community
+ * opened a moment later shows them without asking again. What the Community lists changing (its index era) is read
+ * anew at once; a read that failed is not kept.
+ */
+export const LIST_FRESH_MS = 30_000;
+const listReads = new Map<string, { era: number; done: number | null; read: Promise<unknown> }>();
+function sharedList<T>(name: string, anew: boolean, read: () => Promise<T>, failed: () => T): Promise<T> {
+  const era = communityIndexEra(), was = listReads.get(name);
+  if (!anew && was && was.era === era && (was.done === null || Date.now() - was.done < LIST_FRESH_MS)) return was.read as Promise<T>;
+  const entry: { era: number; done: number | null; read: Promise<unknown> } = { era, done: null, read: Promise.resolve() };
+  const reading = read().then(
+    (value) => { entry.done = Date.now(); return value; },
+    () => { if (listReads.get(name) === entry) listReads.delete(name); return failed(); },
+  );
+  entry.read = reading;
+  listReads.set(name, entry);
+  return reading;
+}
+/** What was read of the Community's lists is let go (tests). */
+export const forgetListReads = (): void => { listReads.clear(); };
+
 const skillReads = new Map<string, number>();
 /* the read of each list started last: one overtaken by a later read answers with that one's, never with what was seen before */
 const skillReading = new Map<string, Promise<SkillEntry[]>>();
@@ -283,10 +315,15 @@ export const sourcesApi = {
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
   news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
-  /** the films the Community lists, with those read past what its index carries (lib/community-feed) */
-  examples: () => call<{ examples: Example[]; more?: { films?: number; head?: number } }>('examples').then((r) => { heardTotals('films', r.more); seen.examples = withExtra('films', r.examples); keepHome({ examples: r.examples }); return seen.examples; }, () => seen.examples ?? []),
-  /** the shelves the Community opens on and the makers it puts forward (studio/server/examples.mjs listFeatured) */
-  featured: () => call<{ featured: Featured }>('community/featured').then((r) => { keepHome({ featured: r.featured }); return (seen.featured = r.featured); }, () => seen.featured ?? { shelves: [], makers: [] }),
+  /** the films the Community lists, with those read past what its index carries (lib/community-feed); the read just
+   *  made shared (sharedList), unless `anew` (one of the person's own deleted here) */
+  examples: ({ anew = false }: { anew?: boolean } = {}) => sharedList('examples', anew,
+    () => call<{ examples: Example[]; more?: { films?: number; head?: number } }>('examples').then((r) => { heardTotals('films', r.more); seen.examples = withExtra('films', r.examples); keepHome({ examples: r.examples }); return seen.examples; }),
+    () => seen.examples ?? []),
+  /** the shelves the Community opens on and the makers it puts forward (studio/server/examples.mjs listFeatured), the read just made shared */
+  featured: () => sharedList('featured', false,
+    () => call<{ featured: Featured }>('community/featured').then((r) => { keepHome({ featured: r.featured }); return (seen.featured = r.featured); }),
+    () => seen.featured ?? { shelves: [], makers: [] }),
   /** an example's folder on this computer, fetched when needed (for an agent to read how it is made) */
   exampleFolder: (id: string) => call<{ folder: string }>(`examples/${encodeURIComponent(id)}/folder`, 'POST').then((r) => r.folder),
   /** an example's canvas, the steps it was made with (null: it has none), fetched with its folder */
@@ -413,10 +450,26 @@ export const sourcesApi = {
     await call<object>(`skills/${encodeURIComponent(uid)}${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'DELETE');
     window.dispatchEvent(new Event(SKILLS_CHANGED));
   },
-  /** asked as Studio opens, so a gallery opened later shows its examples and skills at once */
-  preload: () => { void sourcesApi.examples(); void sourcesApi.featured(); void sourcesApi.skills(null); },
+  /** asked as Studio opens, so a gallery opened later shows its examples and skills at once; the connection to where
+   *  their posters and streams come from opened then too (warmCommunityMedia) */
+  preload: () => { warmCommunityMedia(); void sourcesApi.examples().then(() => warmCommunityMedia()); void sourcesApi.featured(); void sourcesApi.skills(null); },
   locate: (id: string, path: string) => call<{ project: { id: string } }>(`projects/${encodeURIComponent(id)}/locate`, 'POST', { path }).then((r) => r.project),
 };
+
+/**
+ * The connections to where the Community's films' posters, previews and streams come from (its CDN), opened now, both
+ * ways they are asked (a picture's, hls.js's), so the first poster a card shows does not wait for one: as Studio opens
+ * (from the films kept from the last run, then those read) and as the pointer comes to the Community's place. The one
+ * pictures use is used too (a film's master playlist, a few hundred bytes: touchOrigin), so it is still there when the
+ * Community is opened later. Opened only as the Community opened, its first posters waited 1.1–1.5 s more behind a
+ * proxy (2026-12-11).
+ */
+export function warmCommunityMedia(): void {
+  const master = (seen.examples ?? []).map((e) => (e as { playback?: { master?: string } }).playback?.master).find(Boolean);
+  touchOrigin(master);
+  preconnect(master, { pictures: true });
+  preconnect(master);
+}
 
 /** Whether what was pasted looks like a repository's address (the server checks it for real). */
 export function looksLikeRepoUrl(text: string): boolean {

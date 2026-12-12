@@ -213,12 +213,21 @@ const WORDS = /** @type {Record<string, string>} */ ({
   tts: 'voice-over', sts: 'voice changing', music: 'music', sfx: 'sound effects', asr: 'transcripts', cutout: 'backgrounds taken out', image: 'images', 'image-search': 'image search', 'video-search': 'video search',
   video: 'video', translate: 'subtitle translation', 'web-search': 'web search',
 });
-/** The media services `get` can use, by name (none comes first), what each makes, and where the person connects them. */
-export const services = () => `Media services, each used with the person's own key: ${listProviders()
-  .map((p) => ({ name: p.name, makes: p.verbs.filter((v) => WORDS[v]).map((v) => WORDS[v]).join(', ') }))
-  /* Local services, with no model installed, make nothing yet */
-  .filter((p) => p.makes)
-  .sort((a, b) => a.name.localeCompare(b.name)).map((p) => `${p.name} (${p.makes})`).join(', ')}. ${WHERE_TO_CONNECT} ${ADD_ONE()}`;
+/**
+ * The media services `get` can use, by name (none comes first), what each makes, and where the person connects them:
+ * those used with the person's own key, then those on their own computer that take none (Local services, their
+ * ComfyUI), named only while they can run (a model installed, a workflow added).
+ */
+export const services = () => {
+  const listed = (/** @type {Provider[]} */ all) => all
+    .map((p) => ({ name: p.name, makes: p.verbs.filter((v) => WORDS[v]).map((v) => WORDS[v]).join(', ') }))
+    .filter((p) => p.makes)
+    .sort((a, b) => a.name.localeCompare(b.name)).map((p) => `${p.name} (${p.makes})`).join(', ');
+  const all = listProviders();
+  const own = listed(all.filter((p) => p.ready?.()));
+  return `Media services, each used with the person's own key: ${listed(all.filter((p) => !p.ready))}. `
+    + `${own ? `On the person's own computer, free, with no key: ${own}. ` : ''}${WHERE_TO_CONNECT} ${ADD_ONE()}`;
+};
 
 /**
  * How a service that is not built in is added: a provider module of its own, read like the built-in ones, which
@@ -229,6 +238,9 @@ const ADD_ONE = () => `A service not listed is added as a provider: ${join(added
   + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and OpenFilm's own services do (each a plugin of ${pluginsDir()}: <id>/<id>.mjs), `
   + 'written from the service\'s API docs. It never has the key: it names the hosts its key goes to (key.hosts) and writes {key} where the docs put it '
   + '(a header, the address), and its requests go through ctx.door (call does). Once the person adds its key in Settings → Services, it makes media like the others, on the canvas too. '
+  + 'A model server on the person\'s own computer or network (a local video model\'s API, an all-in-one package) takes no key: give its provider `ready: () => true` '
+  + 'and call its address with fetch; it is connected at once, free, and its models are on the canvas. ComfyUI needs no provider: the person adds a workflow '
+  + 'exported from it (Workflow → Export (API)) in Settings → Services → ComfyUI, and each is a model (--via comfyui). '
   + 'Try it with `openfilm media get <verb> --via <id>`.';
 
 /** How long the person has to answer a question about spending. */
@@ -498,8 +510,10 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
 
   const spec = VERBS[verb];
   const said = /** @type {string[]} */ (voiceNote ? [voiceNote] : []);
-  /* OpenFilm's service may run a job up to 21 minutes, and its result is fetched after: wait longer than it can take */
-  const waitSec = provider.id === 'openfilm' ? 50 * 60 : spec.timeoutSec + 60;
+  /* OpenFilm's service may run a job up to 21 minutes, and its result is fetched after: wait longer than it can take.
+     One on the person's own computer (Local services, their ComfyUI) takes what their machine takes: a clip on a home
+     graphics card can take most of an hour, behind what else ComfyUI has queued */
+  const waitSec = provider.id === 'openfilm' ? 50 * 60 : provider.ready ? 3 * 60 * 60 : spec.timeoutSec + 60;
   const clock = deadline(waitSec, signal);
   /** @param {Spend} spend */
   const approve = async (spend) => {
@@ -537,7 +551,8 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   /** @type {RunResult | undefined} */
   let result;
   try {
-    if (verb === 'video' && !yes) {
+    /* one made on the person's own computer spends nothing: nothing to confirm */
+    if (verb === 'video' && !yes && !provider.ready) {
       const words = typeof args.prompt === 'string' ? args.prompt : '';
       const named = (offered.find((m) => m.id === runModel) ?? offered[0])?.name ?? runModel;
       const sizes = videoSpec?.sizes ?? [];

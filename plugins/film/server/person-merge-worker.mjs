@@ -13,7 +13,7 @@ parentPort?.on('message', ({ id, root, input, versions, tracks }) => {
   try {
     const had = projects.get(root) ?? new Map();
     for (const [n, t] of tracks) had.set(n, t);
-    const all = versions.map((/** @type {{ stage: string, tracks: number[] }} */ v) => ({ stage: v.stage, tracks: v.tracks.map((n) => had.get(n)) }));
+    const all = versions.map((/** @type {{ stage: string, keyframes: string, tracks: number[] }} */ v) => ({ stage: v.stage, keyframes: v.keyframes, tracks: v.tracks.map((n) => had.get(n)) }));
     /* only the tracks of these versions stay */
     const used = new Set(versions.flatMap((/** @type {{ tracks: number[] }} */ v) => v.tracks));
     for (const n of had.keys()) if (!used.has(n)) had.delete(n);

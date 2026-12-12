@@ -1,0 +1,214 @@
+// RGB values from texture_external already include the browser's conversion to sRGB.
+// Keep the 56-float layer layout shared with metalParams and metal-render.swift.
+export const COMPOSITE_WGSL = /* wgsl */ `
+struct Layer {
+  box: vec4f,
+  uv: vec4f,
+  style: vec4f,
+  clip: vec4f,
+  ab: vec4f,
+  cd: vec4f,
+  ellipse: vec4f,
+  mask: vec4f,
+  fx: array<vec4f, 6>,
+}
+struct Params {
+  info: vec4u,
+  layers: array<Layer, 3>,
+}
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var video0: texture_external;
+@group(0) @binding(2) var video1: texture_external;
+@group(0) @binding(3) var video2: texture_external;
+@group(0) @binding(4) var linearSampler: sampler;
+@group(0) @binding(5) var overlay: texture_2d<f32>;
+@group(0) @binding(6) var<storage, read_write> packed: array<u32>;
+
+fn grade(c: vec3f, f: vec4f) -> vec3f {
+  let a = f.y;
+  if (f.x == 1.0) { return (c - 0.5) * a + 0.5; }
+  if (f.x == 2.0) { return c * a; }
+  let gray = vec3f(dot(c, vec3f(.213, .715, .072)));
+  if (f.x == 3.0) { return mix(gray, c, a); }
+  if (f.x == 4.0) {
+    let sepia = vec3f(dot(c, vec3f(.393, .769, .189)), dot(c, vec3f(.349, .686, .168)),
+                      dot(c, vec3f(.272, .534, .131)));
+    return mix(c, sepia, a);
+  }
+  let perp = vec3f(dot(c, vec3f(-.213, -.715, .928)), dot(c, vec3f(.143, .140, -.283)),
+                   dot(c, vec3f(-.787, .715, .072)));
+  return mix(gray, c, f.z) + perp * f.w;
+}
+
+fn edge(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+  let d = normalize(b - a);
+  return dot(p - a, vec2f(-d.y, d.x));
+}
+
+fn draw(base: vec3f, pos: vec2f, l: Layer, video: texture_external) -> vec3f {
+  let size = l.box.zw;
+  let origin = l.box.xy + size * (0.5 - l.style.x * 0.5);
+  // Snap half pixels away from zero as the Metal geometry does.
+  let p = (pos - sign(origin) * floor(abs(origin) + 0.5)) / l.style.x;
+  if (any(p < vec2f(0)) || any(p >= size)) { return base; }
+  var alpha = l.style.y;
+  if (l.mask.z == 1.0) {
+    if (any(p < floor(l.clip.xy)) || any(p >= ceil(l.clip.zw))) { return base; }
+  } else if (l.mask.z == 2.0) {
+    alpha *= saturate((l.clip.z - distance(p, l.clip.xy)) * l.style.x + 0.5);
+  } else if (l.mask.z == 3.0) {
+    let d = min(min(edge(p, l.ab.xy, l.ab.zw), edge(p, l.ab.zw, l.cd.xy)),
+                min(edge(p, l.cd.xy, l.cd.zw), edge(p, l.cd.zw, l.ab.xy)));
+    alpha *= saturate(d * l.style.x + 0.5);
+  }
+  if (l.ellipse.z > 0.0) {
+    let r = length((p - l.ellipse.xy) / l.ellipse.zw);
+    alpha *= saturate((l.mask.y - r) / (l.mask.y - l.mask.x));
+  }
+  if (alpha <= 0.0) { return base; }
+  var st: vec2f;
+  if (l.uv.z < 0.0) {
+    let local = pos - l.uv.xy;
+    if (any(local < vec2f(0)) || any(local >= -l.uv.zw)) { return base; }
+    st = local / -l.uv.zw;
+  } else {
+    st = l.uv.xy + (p / size) * l.uv.zw;
+  }
+  var rgb = saturate(textureSampleBaseClampToEdge(video, linearSampler, st).rgb);
+  for (var i = 0u; i < 6u; i++) {
+    let f = l.fx[i];
+    if (f.x == 0.0) { break; }
+    rgb = saturate(grade(rgb, f));
+  }
+  if (l.style.z == 1.0) { rgb = 1.0 - (1.0 - base) * (1.0 - rgb); }
+  return mix(base, rgb, alpha);
+}
+
+fn color(pixel: vec2u) -> vec3f {
+  let p = vec2f(pixel) + 0.5;
+  var c = vec3f(0);
+  if (params.info.z > 0u) { c = draw(c, p, params.layers[0], video0); }
+  if (params.info.z > 1u) { c = draw(c, p, params.layers[1], video1); }
+  if (params.info.z > 2u) { c = draw(c, p, params.layers[2], video2); }
+  if (params.info.w > 0u) {
+    let ink = textureLoad(overlay, pixel, 0);
+    c = c * (1.0 - ink.a) + ink.rgb;
+  }
+  return saturate(c);
+}
+
+// Limited-range BT.709. Average the entire 2x2 block before quantizing either chroma channel.
+fn luma(c: vec3f) -> f32 {
+  return dot(c, vec3f(.2126, .7152, .0722));
+}
+fn uv(c: vec3f) -> vec2f {
+  return 128.0 + (c.br - luma(c)) * vec2f(112.0 / .9278, 112.0 / .7874);
+}
+fn bytes(v: vec4f) -> u32 {
+  let b = vec4u(floor(v + 0.5));
+  return b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u);
+}
+
+// One invocation writes two luma words and one interleaved UV word, without row padding.
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let p = id.xy * vec2u(4, 2);
+  if (any(p >= params.info.xy)) { return; }
+  var y0 = 0u;
+  var y1 = 0u;
+  var left = vec3f(0);
+  var right = vec3f(0);
+  // Keep a single copy of the layer and texture sampling code in the driver shader.
+  for (var i = 0u; i < 8u; i++) {
+    let x = i & 3u;
+    let c = color(p + vec2u(x, i >> 2u));
+    let b = u32(16.5 + 219.0 * luma(c)) << (8u * x);
+    if (i < 4u) { y0 |= b; } else { y1 |= b; }
+    if (x < 2u) { left += c; } else { right += c; }
+  }
+  let stride = params.info.x / 4u;
+  let row = p.y * stride + id.x;
+  packed[row] = y0;
+  packed[row + stride] = y1;
+  packed[(params.info.y + id.y) * stride + id.x] = bytes(vec4f(uv(left * .25), uv(right * .25)));
+}
+`;
+
+// Serialized into an isolated page. The caller owns the VideoFrames, in back-to-front layer order.
+export async function createCompositor(width, height, overlays, shader) {
+  if (!Number.isInteger(width) || width < 4 || width % 4 || !Number.isInteger(height) || height < 2 || height % 2) {
+    throw new Error('NV12 requires a multiple of four pixels per row and even height');
+  }
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter || adapter.info?.isFallbackAdapter) throw new Error('No hardware WebGPU adapter');
+  const device = await adapter.requestDevice();
+  let failure;
+  device.lost.then(info => { failure = new Error(info.message || 'WebGPU device lost'); });
+  device.addEventListener('uncapturederror', event => { failure = new Error(event.error.message); });
+  const check = async () => {
+    const error = await device.popErrorScope();
+    if (error) throw new Error(error.message);
+    if (failure) throw failure;
+  };
+  device.pushErrorScope('validation');
+  const pipeline = await device.createComputePipelineAsync({
+    layout: 'auto', compute: { module: device.createShaderModule({ code: shader }), entryPoint: 'main' },
+  });
+  const layout = pipeline.getBindGroupLayout(0);
+  const data = new ArrayBuffer(16 + 3 * 56 * 4);
+  const info = new Uint32Array(data, 0, 4), values = new Float32Array(data, 16);
+  const uniform = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const bytes = width * height * 3 / 2;
+  const output = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const buffers = Array.from({ length: 2 }, () =>
+    device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
+  let turn = 0;
+  const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
+  const blank = new VideoFrame(new Uint8Array(16), { codedWidth: 2, codedHeight: 2, format: 'RGBA', timestamp: 0 });
+  // Keep just the current overlay on the GPU. A page without overlays binds a one-pixel placeholder.
+  const texture = device.createTexture({ size: overlays.length ? [width, height] : [1, 1], format: 'rgba8unorm',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+  const overlay = texture.createView();
+  let previous = -1;
+  await check();
+  return async function draw(layers, videoFrames, overlayIndex, pipelineRead = false, asBlob = false) {
+    if (failure) throw failure;
+    if (layers.length > 3 || layers.length !== videoFrames.length || layers.some(l => l.params.length !== 56)
+      || !Number.isInteger(overlayIndex) || overlayIndex < -1 || overlayIndex >= overlays.length) throw new Error('Invalid GPU layer plan');
+    device.pushErrorScope('validation');
+    if (overlayIndex >= 0 && previous !== overlayIndex) {
+      const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(overlays[overlayIndex])], { type: 'image/png' }),
+        { premultiplyAlpha: 'premultiply' });
+      try {
+        if (image.width !== width || image.height !== height) throw new Error('Unexpected GPU overlay size');
+        device.queue.copyExternalImageToTexture({ source: image }, { texture, premultipliedAlpha: true }, [width, height]);
+        previous = overlayIndex;
+      } finally { image.close(); }
+    }
+    info.set([width, height, layers.length, Number(overlayIndex >= 0)]);
+    for (let i = 0; i < layers.length; i++) values.set(layers[i].params, i * 56);
+    device.queue.writeBuffer(uniform, 0, data, 0, 16 + layers.length * 56 * 4);
+    const videos = videoFrames.map(source => device.importExternalTexture({ source }));
+    if (!videos.length) videos.push(device.importExternalTexture({ source: blank }));
+    const resources = [{ buffer: uniform }, videos[0], videos[1] ?? videos[0], videos[2] ?? videos[0], sampler, overlay, { buffer: output }];
+    const group = device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ resource, binding })) });
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(Math.ceil(width / 32), Math.ceil(height / 16));
+    pass.end();
+    const readback = buffers[turn++ % buffers.length];
+    encoder.copyBufferToBuffer(output, 0, readback, 0, bytes);
+    device.queue.submit([encoder.finish()]);
+    const pixels = Promise.all([readback.mapAsync(GPUMapMode.READ), check()]).then(() => {
+      try {
+        const range = readback.getMappedRange();
+        // Blob snapshots the bytes before unmap detaches the range. Skip the intermediate copy for POSTs.
+        return pipelineRead && asBlob ? new Blob([range]) : new Uint8Array(range.slice(0));
+      } finally { readback.unmap(); }
+    });
+    pixels.catch(() => {});
+    return pipelineRead ? { pixels } : pixels;
+  };
+}

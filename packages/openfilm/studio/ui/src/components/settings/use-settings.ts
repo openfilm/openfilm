@@ -1,6 +1,6 @@
 import React from 'react';
 import { studioHost } from '../../lib/host';
-import type { SettingsSection } from './SettingsModal';
+import type { SettingsPlace } from './SettingsModal';
 
 /** Asked of any page by `openSettings` (studio/index.ts) where no project's frame is there to open them (the home). */
 export const OPEN_SETTINGS_EVENT = 'openfilm:open-settings';
@@ -11,12 +11,12 @@ export const OPEN_SETTINGS_EVENT = 'openfilm:open-settings';
  * kept in the window (a project's timelines, lib/page-front), only the one in front opens it, so it opens once.
  */
 export function useSettings(front = true) {
-  const [section, setSection] = React.useState<SettingsSection | null>(null);
+  const [section, setSection] = React.useState<SettingsPlace | null>(null);
   const frontRef = React.useRef(front);
   frontRef.current = front;
   React.useEffect(() => studioHost?.settings?.onOpen(() => { if (frontRef.current) setSection('general'); }), []);
   React.useEffect(() => {
-    const open = (e: Event) => { if (frontRef.current) setSection(((e as CustomEvent<SettingsSection | undefined>).detail) ?? 'general'); };
+    const open = (e: Event) => { if (frontRef.current) setSection(((e as CustomEvent<SettingsPlace | undefined>).detail) ?? 'general'); };
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
   }, []);

@@ -131,8 +131,8 @@ Each line in the changelog links its pull request and thanks its author.
 
 All the packages share one version. When changesets reach `main`, the release workflow opens a "Version packages"
 pull request that bumps it and writes the changelogs; merging it publishes `openfilm` to npm (with provenance, from CI
-only). Then a maintainer pushes the tag `v<version>`: the desktop workflow builds the app, signs and notarizes it, and
-puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a maintainer publishes it to a channel
+only). Then a maintainer pushes the tag `v<version>`: the desktop workflow builds the app for macOS (signed and
+notarized), Windows and Linux (`.deb` and AppImage), and puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a maintainer publishes it to a channel
 (beta, or stable, possibly to a share of installs first); the website's download links and the apps' update checks
 follow what each channel names.
 
@@ -207,19 +207,14 @@ that you are taking it, and open one before starting a large change, so nobody d
 ### Which services are built in
 
 A built-in provider reads as a service OpenFilm vouches for: people hand it their keys, their prompts and their
-footage. So we hold one standard for every one:
+footage. So only one kind is built in:
 
-- **An internationally known company, or a leading name in its field**, offering **its own** service (its own models,
-  its own index, its own voices). These can be proposed directly.
-- **Any other service** is welcome to show it belongs: open an issue first, before writing code, with material on
-  - **scale**: the requests it serves, the customers or products that rely on it;
-  - **stability**: its uptime, how long it has run, how it announces changes and retires models;
-  - **privacy and security**: what it keeps of a request, for how long, where, and who can see it (its policy,
-    links to it).
+- **A major company, or a well-known name in its field**, offering **its own** service (its own models, its own
+  index, its own voices). It can be proposed directly, with a pull request.
 
-  We look at it with you, and say yes or no with the reason before you spend time on a pull request.
-- **A service that resells or routes other companies' models** is not built in, however good its API: those models
-  reach OpenFilm through their makers, or through a provider that is already built in.
+No other service is built in, whatever material comes with it, and we don't review proposals for one. Neither is a
+service that resells or routes other companies' models, however good its API: those models reach OpenFilm through
+their makers, or through a provider that is already built in.
 
 Every service, built in or not, works with OpenFilm today through **Settings › Services › Custom services**: any
 HTTP service with its address, a key if it has one, and a few words about it; the agent calls it from there, and the

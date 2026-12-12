@@ -88,6 +88,29 @@ test('references: pictures, clips and recordings by role; clips and recordings o
   await assert.rejects(volcengine.run('video', { prompt: 'p', voice: 'v.mp3', out: 'r' }, ctx(files, 'doubao-seedance-2-0-mini-260615', link)), /needs a reference picture or clip/);
 });
 
+/** A minimal MP4: a movie header of this length. */
+function mp4(seconds) {
+  const box = (type, ...parts) => { const body = Buffer.concat(parts); const head = Buffer.alloc(8); head.writeUInt32BE(8 + body.length); head.write(type, 4, 'ascii'); return Buffer.concat([head, body]); };
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(1000, 12);
+  mvhd.writeUInt32BE(Math.round(seconds * 1000), 16);
+  return new Uint8Array(Buffer.concat([box('ftyp', Buffer.from('isom')), box('moov', box('mvhd', mvhd))]));
+}
+
+test('a reference clip under 2 s is refused before anything is uploaded or asked (Ark refused 1.43 s on 2026-12-11); 1.8 s goes', async () => {
+  seen.length = 0;
+  reply = task(1);
+  const uploaded = [];
+  const link = async (p) => { uploaded.push(p); return `https://relay.example/${p}`; };
+  const files = { 'long.mp4': mp4(4), 'short.mp4': mp4(1.433), 'edge.mp4': mp4(1.8) };
+  await assert.rejects(volcengine.run('video', { prompt: 'p', video: ['long.mp4', 'short.mp4'], out: 'r' }, ctx(files, 'doubao-seedance-2-0-fast-260128', link)),
+    (e) => e.message === '--video: Seedance takes clips of at least 2 s, and short.mp4 is 1.43 s: give a longer part of it.');
+  assert.deepEqual(uploaded, [], 'nothing uploaded');
+  assert.equal(seen.length, 0, 'nothing asked of Ark');
+  const result = await volcengine.run('video', { prompt: 'p', video: 'edge.mp4', out: 'r' }, ctx(files, 'doubao-seedance-2-0-fast-260128', link));
+  assert.equal(result.receipt.referenceSeconds, 1.8);
+});
+
 test('with an address to give, pictures go as addresses; handed off, the clip is its signed address, not fetched', async () => {
   seen.length = 0;
   reply = task(1, { status: 'succeeded', duration: 6, usage: { completion_tokens: 100 } });

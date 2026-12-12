@@ -1,21 +1,93 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import child, { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync } from 'node:zlib';
-import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeParts, composePlan, composeRuns, composeWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FRAMES_709 } from 'openfilm/kernel/encoders';
 import { framing } from '../server/exports.mjs';
-import { render } from './render.mjs';
+import { phoneWorkers, render } from './render.mjs';
 import { open } from './shared.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
+
+test('composeLayers probes selected files once in bounded parallel and keeps layer order and fallback checks', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'film-layer-probes-'));
+  const asked = [];
+  let busy = 0, peak = 0;
+  const mock = t.mock.method(child, 'execFile', (name, args, { signal }, reply) => {
+    assert.equal(name, 'ffprobe');
+    const file = basename(args.at(-1));
+    asked.push(file);
+    assert.equal(args.includes('-read_intervals'), file === 'photo.png');
+    peak = Math.max(peak, ++busy);
+    const done = setImmediate(() => {
+      busy--;
+      signal?.removeEventListener('abort', abort);
+      if (file === 'unreadable.mp4') { reply(new Error('ffprobe failed')); return; }
+      const streams = file === 'song.mp4' ? [] : [{ codec_name: 'unsupported' }];
+      reply(null, JSON.stringify({ streams, frames: [{ side_data_list: [{ side_data_type: 'ICC profile' }] }] }));
+    });
+    const abort = () => { clearImmediate(done); busy--; reply(signal.reason); };
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+  t.after(() => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+    rmSync(root, { recursive: true, force: true });
+  });
+  syncBuiltinESMExports();
+  const grade = { src: 'original.mp4', style: '--of-lut: url(look.cube);' };
+  const clips = [
+    { id: 'before', at: 0, end: 1 }, { id: 'first', at: 0, end: 1.01 }, { id: 'repeat', src: './first.mp4' },
+    { id: 'photo', src: 'photo.png' }, { id: 'again', src: './photo.png' }, { id: 'song' },
+    { id: 'page', src: 'title.html' }, { id: 'last', at: 1.5 }, { id: 'after', at: 1.51 },
+    { id: 'remote', src: 'https://example.invalid/local.mp4' }, { id: 'missing' },
+    { id: 'graded', ...grade }, { id: 'gradedAgain', ...grade }, { id: 'unreadable' },
+  ].map(c => ({ src: c.id + '.mp4', at: 1, end: 3, ...c }));
+  for (const file of ['before.mp4', 'first.mp4', 'photo.png', 'song.mp4', 'last.mp4', 'after.mp4', 'local.mp4', 'original.mp4', 'unreadable.mp4']) {
+    writeFileSync(join(root, file), '');
+  }
+  const timeline = filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: clips.map(({ id, src, style }) => ({ id, src, style, time: [0, 3] })) }] });
+  const layers = clips.map(({ id, src, at, end }, order) => ({
+    id, track: 1, order, at, end, kind: src.endsWith('.png') ? 'still' : src.endsWith('.html') ? 'page' : 'video',
+    rect: [0, 0, 640, 360], w: 640, h: 360, fit: 'cover', position: '50% 50%', filter: 'none', why: [],
+  }));
+  const film = { page: { evaluate: async () => ({ depth: 'none', picture: 'none', ground: 'rgb(0, 0, 0)', layers }) } };
+  const run = options => composeLayers(film, {
+    root, entry: 'film.html', timeline, rate: { fps: 2, num: 2, den: 1 }, duration: 3, f0: 2, f1: 4,
+    cameraCopies: new Map([[join(root, 'last.mp4'), join(root, 'copy.mp4')]]),
+    graded: () => ({ file: join(root, 'graded.mp4'), from: 0 }), ...options,
+  });
+  const cancel = new AbortController();
+  const stopped = run({ signal: cancel.signal });
+  await new Promise(setImmediate);
+  cancel.abort();
+  await assert.rejects(stopped, { name: 'AbortError' });
+  assert.deepEqual(asked, ['first.mp4', 'photo.png', 'song.mp4']);
+  assert.equal(busy, 0);
+  asked.length = 0;
+  const progress = [];
+  const result = await run({ onLayer: (index, total) => progress.push([index, total]) });
+  assert.equal(peak, 3);
+  assert.deepEqual(progress, clips.map((_, i) => [i, clips.length]));
+  assert.deepEqual(asked, ['first.mp4', 'photo.png', 'song.mp4', 'copy.mp4', 'original.mp4', 'unreadable.mp4', 'graded.mp4']);
+  assert.deepEqual(result.layers.map(l => l.id), ['first', 'repeat', 'photo', 'again', 'page', 'last', 'remote', 'missing', 'graded', 'gradedAgain', 'unreadable']);
+  assert.deepEqual(result.layers.find(l => l.id === 'unreadable').why, ['a video not read']);
+  assert.deepEqual(result.layers.find(l => l.id === 'photo').why, ['a still with an embedded color profile']);
+  for (const id of ['remote', 'missing']) assert.deepEqual(result.layers.find(l => l.id === id).why, ['a file not here']);
+  assert.equal(await run({ cameraCopies: new Map([[join(root, 'last.mp4'), join(root, 'song.mp4')]]) }), null);
+  const whole = await run({ f0: undefined, f1: undefined });
+  assert.ok(whole.layers.some(l => l.id === 'before') && whole.layers.some(l => l.id === 'after'));
+});
 
 /**
  * Each frame's PSNR between two renders, in dB (99 where they are the same). The test's lossless format tags no colour,
@@ -116,6 +188,88 @@ test('composed where every picture on is composed with pages only over them, and
   assert.deepEqual(composeRuns(film, tail, 0, 95, fps, 9.5, { grid: 30, least: 30, pixels: 2160 * 3840, workers: 3 }), [{ a: 0, b: 95, composed: true }]);
 });
 
+test('moving pages over footage stop planning only after the grid is too expensive to compose', async () => {
+  const fps = 30000 / 1001, f0 = 43, f1 = f0 + 125, duration = f1 / fps;
+  const title = layer({ id: 'title', kind: 'page', track: 0, look: null });
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [title, layer({})] };
+  const how = { grid: 30, least: 30, pixels: 640 * 360, workers: 3 };
+  const plan = { ...how, film, overFootage: true };
+  // Run the actual browser callback in its own realm. Five moving frames and a previously
+  // drawn title still fit. Six moving frames alone exceed the budget, even if the rest stand.
+  const read = async (options, failAt = -1) => {
+    const calls = [];
+    let f, moving, markup = 0, captions = 0;
+    const doc = {
+      querySelector: () => moving && f % 2 === 0,
+      getAnimations: () => moving ? [{ effect: { getComputedTiming: () => ({ progress: 0 }) } }] : [],
+      documentElement: { get outerHTML() { markup++; return f >= 66 && f !== 89 ? 'B' : 'A'; } },
+    };
+    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '' }, win: { document: doc } };
+    const window = {
+      __filmEditor: { stage: { clips: () => [clip] } },
+      film: { frame(t) {
+        f = Math.round(t * fps) - f0;
+        if (f === failAt) throw new Error('page failed at ' + f);
+        moving = (f >= 30 && f < 35) || (f >= 60 && f < 66) || f >= 120;
+      } },
+      filmHost: { settle: () => calls.push(f) },
+    };
+    const document = { querySelectorAll: () => { captions++; return []; } };
+    const page = { evaluate: (fn, groups) => runInNewContext(`(${fn})(groups)`, { window, document, groups }) };
+    const states = await pageStates({ page }, f0, f1, fps, duration, options);
+    return { states, calls, markup, captions, runs: composeRuns(film, states, f0, f1, fps, duration, how) };
+  };
+  const full = await read(undefined), fast = await read(plan);
+  assert.equal(full.calls.length, 125);
+  assert.deepEqual(fast.runs, full.runs);
+  assert.deepEqual(fast.runs.map(r => [r.a - f0, r.b - f0, r.composed]), [
+    [0, 60, true], [60, 90, false], [90, 120, true], [120, 125, false],
+  ]);
+  // Settle the last time of both the full grid and the five-frame tail.
+  assert.deepEqual(fast.calls, full.calls.filter(f => f < 66 || (f >= 89 && f <= 120) || f === 124));
+  assert.equal(fast.markup, 86);
+  assert.equal(fast.captions, fast.markup);
+  assert.equal(new Set(fast.states.subarray(60, 89)).size, 29);
+  assert.equal(fast.states[89], fast.states[0]);
+  assert.notEqual(fast.states[90], fast.states[0]);
+  assert.equal(fast.states[90], fast.states[119]);
+  assert.deepEqual((await read({ ...plan, overFootage: false })).calls, full.calls);
+  await assert.rejects(read(plan, 89), /page failed at 89/);
+});
+
+test('hasCompositionWindow agrees with composeRuns at fractional rates, cut edges and short tails', () => {
+  // With one composable background and no overlay costs, the known blockers alone decide the result.
+  const check = (fps, f0, frames, spans, expected, duration = (f0 + frames) / fps) => {
+    const grid = Math.round(fps), f1 = f0 + frames;
+    const blockers = spans.map(([a, b]) => layer({ at: (f0 + a) / fps, end: (f0 + b) / fps, look: null, why: ['mask'] }));
+    const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [layer({ end: duration }), ...blockers] };
+    const runs = composeRuns(film, new Int32Array(frames), f0, f1, fps, duration, { grid, least: grid, pixels: 640 * 360, workers: 1 });
+    const composed = runs.some(run => run.composed);
+    const context = JSON.stringify({ fps, f0, frames, spans, duration, runs });
+    assert.equal(composed, expected, context);
+    assert.equal(hasCompositionWindow(blockers, f0, f1, fps, duration, grid), composed, context);
+  };
+  for (const fps of [29.97, 30000 / 1001, 30]) {
+    for (const f0 of [0, 43]) {
+      check(fps, f0, 1, [], false);
+      check(fps, f0, 29, [], false);
+      check(fps, f0, 30, [[-3, 0], [30, 31]], true);
+      check(fps, f0, 30, [[13.1, 13.9]], true); // Entirely between sampled frames.
+      check(fps, f0, 30, [[29, 30]], false);
+      check(fps, f0, 59, [[0, 1]], false); // The 29-frame tail cannot start its own run.
+      check(fps, f0, 59, [[30, 31]], true);
+      check(fps, f0, 60, [[-2, 30]], true);
+      check(fps, f0, 60, [[29, 30.1]], false);
+      check(fps, f0, 95, [[60, 95], [3, 25], [0, 30]], true); // Unsorted, overlapping blockers.
+      check(fps, f0, 95, [[60, 95], [30, 31], [0, 30]], false);
+      // The renderer clamps its last sample to just before the end of a short source.
+      check(fps, f0, 30, [[29, 30]], true, (f0 + 29) / fps + 0.00005);
+    }
+  }
+  check(1, 7, 1, [], true);
+  check(1, 7, 1, [[0, 1]], false);
+});
+
 test('a plan: each clip on its frames from the second it shows, the pages\' pictures over the frames each is on', () => {
   const a = layer({ id: 'a', at: 0, end: 1.5, from: 2, speed: 2 });
   const b = layer({ id: 'b', at: 1.5, end: 10, from: 0, order: 1 });
@@ -125,6 +279,70 @@ test('a plan: each clip on its frames from the second it shows, the pages\' pict
   assert.equal(plan.frames, 20);
   assert.deepEqual(plan.pieces.map((p) => [p.layer.id, p.first, p.frames, Number(p.want.toFixed(3))]), [['a', 0, 5, 4], ['b', 5, 15, 0]]);
   assert.deepEqual(plan.pictures, [{ state: 1, runs: [[0, 2], [10, 20]], at: 10 }]);
+});
+
+test('Main10 device surfaces are downloaded only after frame selection and before rotation and grading', () => {
+  const own = { w: 2160, h: 3840 };
+  const matrix = { side_data_type: 'Display Matrix', rotation: -90,
+    displaymatrix: '\n00000000: 0 65536 0\n00000001: -65536 0 0\n00000002: 141557760 0 1073741824\n' };
+  const stream = { codec_name: 'hevc', pix_fmt: 'yuv420p10le', width: 3840, height: 2160, side_data_list: [matrix] };
+  assert.equal(p010Turn(stream, own), 'clock');
+  const reverse = { ...matrix, rotation: 90, displaymatrix: matrix.displaymatrix.replace('0 65536', '0 -65536').replace(': -65536 0 0', ': 65536 0 0') };
+  assert.equal(p010Turn({ ...stream, side_data_list: [reverse] }, own), 'cclock');
+  for (const change of [{ pix_fmt: 'yuv420p' }, { codec_name: 'h264' }, { width: 1920 },
+    { sample_aspect_ratio: '2:1' }, { side_data_list: [] }, { side_data_list: [matrix, matrix] },
+    { side_data_list: [{ ...matrix, displaymatrix: matrix.displaymatrix.replace('-65536', '65536') }] },
+    { side_data_list: [{ ...matrix, rotation: 90 }] }]) assert.equal(p010Turn({ ...stream, ...change }, own), undefined);
+  const video = layer({ own, p010Turn: 'clock', speed: 1.375, look: { kind: lookKind({
+    ...stream, color_space: 'bt2020nc', color_range: 'tv', color_transfer: 'arib-std-b67', color_primaries: 'bt2020',
+  }), cube: 'test.cube' } });
+  const size = { w: 640, h: 360 }, film = { stage: size, ground: '0x000000', layers: [video] };
+  const plan = composePlan(film, new Int32Array(30), 0, 0, 30, 30, 1);
+  const options = { rate: { num: 30, den: 1, fps: 30 }, size, scale: 1, decoding: ['-hwaccel', 'd3d11va'] };
+  const result = composeGraph(plan, film, { ...options, surfaces: true });
+  assert.equal(result.surfaceFrames, 30);
+  assert.ok(result.inputs.includes('-noautorotate'));
+  assert.match(result.graph, /fps=30.*trim=start_frame=.*hwdownload,format=p010le,format=yuv420p10le,transpose=clock,scale=.*lut3d/);
+  for (const fallback of [options, { ...options, decoding: [], surfaces: true }, { ...options, decoding: ['-hwaccel', 'cuda'], surfaces: true }]) {
+    const graph = composeGraph(plan, film, fallback);
+    assert.equal(graph.surfaceFrames, undefined);
+    assert.ok(!graph.inputs.includes('-noautorotate'));
+    assert.doesNotMatch(graph.graph, /hwdownload|transpose/);
+  }
+  const plenty = { cores: 8, available: 5 * 1024 ** 3 };
+  const busy = { ...plan, pieces: Array(4).fill(plan.pieces[0]) };
+  assert.equal(phoneWorkers(1, [plan, busy], plenty), 2);
+  assert.equal(phoneWorkers(1, [busy, busy], { ...plenty, available: 3 * 1024 ** 3 }), 1);
+  assert.equal(phoneWorkers(1, [plan, busy], { ...plenty, cores: 4 }), 1);
+  assert.equal(phoneWorkers(1, [plan, { ...plan, pieces: [{ layer: layer({}) }] }], plenty), 1);
+});
+
+test('continuous AVC pieces share an input only at exact source ticks with unchanged placement and look', () => {
+  const rate = { num: 30, den: 1, fps: 30 };
+  const pieces = [0, 1, 2, 3].map(i => ({ layer: layer({ id: String(i), order: i, regularAVC: true }),
+    first: 3 * i, frame: 30 + 3 * i, frames: 3, want: (i % 3) / 10 }));
+  const plan = { frames: 12, pieces, pictures: [] };
+  const merged = continuousFootage(plan, rate, 1);
+  assert.deepEqual(merged.pieces, [{ ...pieces[0], frames: 9 }, pieces[3]]);
+  assert.deepEqual(pieces.map(p => p.frames), [3, 3, 3, 3]);
+  assert.equal(merged.frames, plan.frames);
+  for (const change of [{ regularAVC: false }, { file: 'other.mp4' }, { track: 2 }, { speed: 0.5 }, { motion: {} },
+    { packetClock: {} }, { box: { x: 1, y: 0, w: 640, h: 360 } }, { look: { ...pieces[0].layer.look, cube: 'other.cube' } }]) {
+    const altered = { ...plan, pieces: pieces.with(1, { ...pieces[1], layer: layer({ regularAVC: true, ...change }) }) };
+    assert.equal(continuousFootage(altered, rate, 1), altered);
+  }
+  for (const change of [{ first: 2 }, { first: 4 }, { want: 0.100001 }]) {
+    const altered = { ...plan, pieces: pieces.with(1, { ...pieces[1], ...change }) };
+    assert.equal(continuousFootage(altered, rate, 1), altered);
+  }
+  const overlay = { ...plan, pictures: [{ state: 1, runs: [[0, 12]], at: 30 }] };
+  assert.equal(continuousFootage(overlay, rate, 1), overlay);
+  const fractional = { ...plan, pieces: [{ ...pieces[0], frames: 1 }, { ...pieces[1], first: 1, want: 1 / 30 }] };
+  assert.equal(continuousFootage(fractional, rate, 1), fractional);
+  const layers = Array.from({ length: 50 }, (_, i) => layer({ id: String(i), at: i / 10, end: (i + 1) / 10, from: i / 10, regularAVC: true }));
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers };
+  const parts = composeParts(film, new Int32Array(150), 0, 0, 150, 30, 5, { rate, scale: 1 });
+  assert.deepEqual(parts.map(p => [p.a, p.b, composeInputs(p.plan), p.plan.pieces[0].frames]), [[0, 150, 1, 150]]);
 });
 
 test('dense cuts split by input count and preserve the source frame and repeating page at every boundary', () => {
@@ -213,7 +431,8 @@ test('a dense cut and an uncut reference deliver the same decoded frames, exact 
       assert.equal(id, frame);
     }
     // Preserve a requested minimum encoder window even when its cuts cannot all enter one graph.
-    const held = await draw('held.mp4', 13, 5, false, 0);
+    const held = await draw('held.mp4', 13, 5, false, process.platform === 'win32' ? 39 : 0);
+    if (process.platform === 'win32') assert.equal(held[0], reference[0]);
     assert.equal(held[1], reference[1]);
     if (process.platform === 'darwin') {
       // An uncut, rate-limited reference and a dense window containing the same footage and tone.

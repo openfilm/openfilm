@@ -14,6 +14,9 @@
  *
  *   communityPictures(folder)  Studio's pictures, kept in its shared home's cache, until `close()`:
  *     picture(key, address, o)   its JPEG, kept (fetched and drawn the first time); null when it cannot be had
+ *     keptOrAt(key, address, o)  its JPEG when kept; else, for a film a list gave its own address on the Community's
+ *                                media, that address (the browser fetches it from there at once) while it is fetched
+ *                                and kept behind; else as picture
  *     lookOf(key)                its colour and small self, when it is kept; else null
  *     warm(pictures)             fetches ahead those not kept yet, in the background
  *     withFilmPictures(films)    films as their cards show them: where their posters are kept here, their looks
@@ -22,7 +25,14 @@
  *                                in its folder after, and no program holds a file there (on Windows a file ffmpeg reads
  *                                cannot be removed: the folder of a test's home was not, 2026-12-05)
  *
- * `address`: where it is fetched from, or what finds that out (an article's cover: reading the article).
+ * `address`: where it is fetched from, or what finds that out (an article's cover: reading the article). A film's poster
+ * has an address of its own on the Community's media too (its index names it: beside the film's playback,
+ * `picture-<sha256>.jpg`), a CDN's, which never changes: it is fetched from there first, without asking the service
+ * where it is, and the service is asked only when it is not there yet (the service copies it there the first time it
+ * is asked). A poster not kept yet is not waited for by a card: Studio answered each only once it was fetched and drawn,
+ * each holding one of the six connections a browser opens to Studio, so a first visit's twenty posters took 8 s and kept
+ * every other read waiting (2026-12-11); a card now fetches it from the CDN itself, all of them over one connection.
+ * At most DRAWING are drawn at once, the rest waiting their turn: twenty at once were sixty ffmpegs.
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -59,7 +69,10 @@ export function jpegShape(jpeg) {
 const WIDTH = 1280;
 const FRESH_MS = 6 * 3600_000;
 const MAX_BYTES = 25 * 1024 * 1024;
-const AHEAD = 2;
+/* fetched ahead at once: over the one connection to the Community's media, drawn DRAWING at a time */
+const AHEAD = 6;
+/* how many pictures are drawn at once (three ffmpegs each) */
+const DRAWING = 3;
 
 /* ffmpeg's answer as bytes, or null when it gave none; stopped (killed) when `signal` is, answering once it has ended */
 function ffmpeg(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal) {
@@ -99,10 +112,20 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   /** @type {Array<{ key: string, address: PictureAddress }>} */
   const queue = [];
   let running = 0;
+  /** @type {Map<string, string>} a film's poster's own address on the Community's media, by its key, as a list said it */
+  const directs = new Map();
+  /* the drawings going, and those waiting their turn */
+  let drawing = 0;
+  /** @type {Array<() => void>} */
+  const drawWaiting = [];
+  const drawTurn = () => (drawing < DRAWING ? (drawing += 1, Promise.resolve()) : new Promise((/** @type {(v?: void) => void} */ go) => drawWaiting.push(() => { drawing += 1; go(); })));
+  const drawDone = () => { drawing -= 1; drawWaiting.shift()?.(); };
 
   /* a picture as a card shows it (at most 1280 wide), and its look: its colour (itself one pixel) and itself 16 wide;
      the file ffmpeg reads it from is gone when this answers, ffmpeg having ended (killed when Studio closes) */
   async function drawn(/** @type {Buffer} */ raw) {
+    await drawTurn();
+    if (signal.aborted) { drawDone(); return null; }
     await mkdir(folder, { recursive: true });
     const from = join(folder, `.raw-${randomUUID()}`);
     try {
@@ -119,16 +142,25 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
     } finally {
       /* on Windows a file another program has just let go of may still be held a moment (an antivirus reading it) */
       await rm(from, { force: true, recursive: true, maxRetries: 5, retryDelay: 50 });
+      drawDone();
     }
   }
 
-  /* its bytes, fetched (following where it is sent); null when it cannot be had */
-  async function download(/** @type {PictureAddress} */ address) {
+  /* its bytes, fetched (following where it is sent), from its own address first when it has one; null when it cannot be had */
+  async function download(/** @type {PictureAddress} */ address, /** @type {string | undefined} */ direct) {
+    if (direct) {
+      const raw = await bytesFrom(direct).catch(() => null);
+      if (raw || signal.aborted) return raw;
+    }
     const at = typeof address === 'string' ? address : await address();
     if (!at || signal.aborted) return null;
-    /* OpenFilm's service over its kept connection; where it sends (its picture host), by fetch */
+    return bytesFrom(at);
+  }
+
+  /* OpenFilm's service and its media over their kept connections; anywhere else they send, by fetch */
+  async function bytesFrom(/** @type {string} */ at) {
     const res = await serviceFetch(at, { redirect: 'follow', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
-    if (!res.ok) return null;
+    if (!res.ok) { await res.body?.cancel().catch(() => {}); return null; }
     const raw = Buffer.from(await res.arrayBuffer());
     return raw.length && raw.length <= MAX_BYTES ? raw : null;
   }
@@ -136,7 +168,7 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   /* fetched, drawn and kept: the JPEG, null when it cannot be had or Studio closed meanwhile */
   async function fetched(/** @type {string} */ key, /** @type {PictureAddress} */ address) {
     /* waiting for it is given up at once when Studio closes: it holds no file */
-    const raw = await unless(download(address), signal);
+    const raw = await unless(download(address, directs.get(key)), signal);
     if (!raw || signal.aborted) return null;
     const made = await drawn(raw);
     if (!made || signal.aborted) return null;
@@ -173,6 +205,25 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
     return kept;
   }
 
+  /**
+   * A picture kept: its JPEG. Else, when a list gave its own address on the Community's media, that address, while it
+   * is fetched and kept behind (the next time, it is here); else fetched and kept first, as picture. Null when it
+   * cannot be had. @param {string} key @param {PictureAddress} address @param {{ versioned?: boolean }} [o]
+   * @returns {Promise<{ jpeg: Buffer } | { at: string } | null>}
+   */
+  async function keptOrAt(key, address, { versioned = false } = {}) {
+    const file = `${fileOf(key)}.jpg`;
+    const kept = await readFile(file).catch(() => null);
+    if (kept) {
+      if (!versioned && Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) > FRESH_MS) void fetchOnce(key, address);
+      return { jpeg: kept };
+    }
+    const at = directs.get(key);
+    if (at) { void fetchOnce(key, address); return { at }; }
+    const jpeg = await fetchOnce(key, address);
+    return jpeg ? { jpeg } : null;
+  }
+
   /** A kept picture's look (its colour, itself 16 wide, its shape); null when none is kept yet. @param {string} key @returns {Promise<PictureLook | null>} */
   async function lookOf(key) {
     if (looks.has(key)) return looks.get(key) ?? null;
@@ -203,9 +254,13 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   /**
    * Films as their cards show them: each with where Studio keeps its poster (`picture`, naming its version, so a browser
    * keeps it too) and, once it is kept, its look; the first of them not kept yet are fetched ahead.
-   * @template {{ id: string, owner?: string | null | undefined, url?: string | undefined, shared?: boolean | undefined }} F
+   * Each film's poster's own address on the Community's media (`posterFile`, as its index says it) is kept for keptOrAt,
+   * and given as `pictureAt` while it is not kept here: a card fetches it from there itself (over HTTP/2), then asks
+   * Studio for it so it is kept. Through Studio (HTTP/1.1) a browser had a few at a time in flight, each until its
+   * bytes came from the CDN: the first time, a screen's posters came in waves, the last 4.8 s after (2026-12-11).
+   * @template {{ id: string, owner?: string | null | undefined, url?: string | undefined, shared?: boolean | undefined, posterFile?: string | null | undefined }} F
    * @param {F[]} films @param {(owner: string, name: string) => string} posterAt where each poster is fetched from
-   * @returns {Promise<Array<F & { picture?: string, look?: PictureLook }>>}
+   * @returns {Promise<Array<F & { picture?: string, pictureAt?: string, look?: PictureLook }>>}
    */
   async function withFilmPictures(films, posterAt) {
     /** @type {Array<{ key: string, address: PictureAddress }>} */
@@ -214,11 +269,13 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
       if (!film.shared || !film.owner || !film.id.startsWith(`${film.owner}.`)) return film;
       const owner = film.owner;
       const name = film.id.slice(owner.length + 1);
-      const v = versionOf(film.url);
       const key = filmPictureKey(film);
+      const v = key.slice(key.lastIndexOf('@') + 1);
+      if (typeof film.posterFile === 'string') directs.set(key, film.posterFile);
       const look = await lookOf(key);
       if (!look && i < AHEAD_OF_LIST) ahead.push({ key, address: posterAt(owner, name) });
-      return { ...film, picture: `/api/community/films/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/poster?v=${v}`, ...(look ? { look } : {}) };
+      const at = typeof film.posterFile === 'string' && !existsSync(`${fileOf(key)}.jpg`) ? film.posterFile : null;
+      return { ...film, picture: `/api/community/films/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/poster?v=${v}`, ...(at ? { pictureAt: at } : {}), ...(look ? { look } : {}) };
     }));
     warm(ahead);
     return out;
@@ -253,10 +310,12 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   async function close() {
     queue.length = 0;
     stopping.abort();
+    /* those waiting to draw go on, to find it stopped */
+    for (const go of drawWaiting.splice(0)) go();
     await Promise.all([...fetching.values()]);
   }
 
-  return { picture, lookOf, warm, withFilmPictures, withTutorialPictures, close };
+  return { picture, keptOrAt, lookOf, warm, withFilmPictures, withTutorialPictures, close };
 }
 
 /**
@@ -272,9 +331,13 @@ export async function tutorialCover(owner, name, read) {
   return (await read(owner, name))?.cover || null;
 }
 
-/** A film's poster: kept by its owner, name and version (its manifest's address). @param {{ owner?: string | null, id: string, url?: string }} film */
+/**
+ * A film's poster: kept by its owner, name and version (its manifest's address), and the poster's own address when the
+ * index names it (a film shared again with only its words and poster changed keeps its manifest: its new poster is
+ * another picture). @param {{ owner?: string | null, id: string, url?: string, posterFile?: string | null }} film
+ */
 export function filmPictureKey(film) {
-  return `film:${film.id}@${versionOf(film.url)}`;
+  return `film:${film.id}@${versionOf(film.posterFile ? `${film.url} ${film.posterFile}` : film.url)}`;
 }
 
 /** An article's cover: kept by its owner, name and version. @param {string} owner @param {string} name @param {number | string | null | undefined} version */

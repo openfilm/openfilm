@@ -23,6 +23,8 @@ import { useFollow, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { tutorialsApi } from '@/lib/community-tutorials';
 import { showPluginsLine } from '@/lib/plugins-window';
+import { askFilmsMadeWith } from '@/lib/film-models';
+import { ModelMark } from './FilmModelField';
 import { usePlugins } from '@/lib/plugins';
 import { sourcesApi, type ExampleKept } from '@/lib/project-sources';
 import { workUrl } from '@/lib/work-links';
@@ -195,8 +197,10 @@ const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-re
  * pressed, or 查看全部): as tall as the film, each its frame, its name and when it starts; the one playing marked and
  * kept in sight in the list; one pressed plays from there. Closed by its ×.
  */
-function ChaptersPanel({ chapters, frames, playing, onPick, onClose, height, under = false }: {
-  chapters: readonly FilmChapter[]; frames?: FilmFrames | undefined; playing: FilmChapter | null; onPick: (at: number) => void; onClose: () => void; height: number | null;
+function ChaptersPanel({ chapters, frames, pictured = true, playing, onPick, onClose, height, under = false }: {
+  chapters: readonly FilmChapter[]; frames?: FilmFrames | undefined;
+  /** its pictures drawn (else their places, blank, until the film has started: FilmPage `begun`) */
+  pictured?: boolean; playing: FilmChapter | null; onPick: (at: number) => void; onClose: () => void; height: number | null;
   /** under the film (no column beside it) rather than beside it */
   under?: boolean;
 }) {
@@ -220,7 +224,7 @@ function ChaptersPanel({ chapters, frames, playing, onPick, onClose, height, und
         {chapters.map((c, i) => (
           <li key={`${c.from}-${c.title}`} data-film-panel-chapter={c.from}>
             <button type="button" className={styles.panelRow} aria-current={playing && playing.from === c.from ? 'true' : undefined} onClick={() => onPick(c.from)}>
-              <span className={styles.panelPicture}>{frames ? <i style={frameStyle(frames, chapterAt(c), scale)} /> : <em>{String(i + 1).padStart(2, '0')}</em>}</span>
+              <span className={styles.panelPicture}>{frames ? <i style={pictured ? frameStyle(frames, chapterAt(c), scale) : { ...frameStyle(frames, chapterAt(c), scale), backgroundImage: 'none' }} /> : <em>{String(i + 1).padStart(2, '0')}</em>}</span>
               <span className={styles.panelWords}><b>{c.title}</b><time>{timeOf(c.from)}</time></span>
             </button>
           </li>
@@ -244,7 +248,8 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
    * A film not listed yet, as Publish shows it (library/FilmPublishPage): its preview, or once published its page under
    * review. Said over it (`banner`), its 说明 its own (`readme`); nothing to comment on or make one's own yet.
    */
-  pending?: { banner: React.ReactNode; readme: { body: string; picture: (path: string) => string | null } | null } | undefined;
+  /** `readme` undefined: the 说明 the Community has (a film edited with no project, whose README.md stays as listed) */
+  pending?: { banner: React.ReactNode; readme?: { body: string; picture: (path: string) => string | null } | null | undefined } | undefined;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -258,6 +263,15 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const entry = filmEntry(film);
   /* its plays counted as YouTube counts a view (lib/community-views) */
   const plays = useFilmPlays(entry);
+  /* the chapters' pictures (its frames, one picture of them all) asked for once the film has started, or after two
+     seconds: before, they would share the connection with the film's first piece (lib/film-stream) */
+  const [begun, setBegun] = React.useState(false);
+  React.useEffect(() => {
+    setBegun(false);
+    const late = window.setTimeout(() => setBegun(true), 2000);
+    return () => window.clearTimeout(late);
+  }, [film.id]);
+
   const own = Boolean(me && owner && me.toLowerCase() === owner.toLowerCase());
   const official = byOpenFilm(owner);
   const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
@@ -466,7 +480,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           {onBack ? <button type="button" className={styles.back} onClick={onBack}><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button> : null}
           <div ref={stage} className={styles.stage}>
             <FilmPlayer ref={player} src={playable} poster={film.poster} duration={film.duration} chapters={chapters} label={title}
-              top={switcher} empty={empty} onChapter={setChapter} frames={film.playback?.frames} onStart={plays.start} onStop={plays.stop} onChapters={chaptersOpen}
+              top={switcher} empty={empty} onChapter={setChapter} frames={film.playback?.frames} onStart={() => { setBegun(true); plays.start(); }} onStop={plays.stop} onChapters={chaptersOpen}
               onEnded={nextFilm ? () => setEnding(nextFilm) : undefined} />
             {ending && held ? <UpNextCountdown key={ending.id} film={ending} onCancel={() => setEnding(null)} onPlay={() => { setEnding(null); playCollection(held.collection, entryOfFilm(ending)); }} /> : null}
             {shownKept ? (
@@ -477,7 +491,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
           </div>
 
-          {panel && chaptersOpen && !beside ? <ChaptersPanel chapters={chapters} frames={film.playback?.frames} playing={chapter} onPick={seekTo} onClose={() => setPanel(false)} height={CHAPTERS_UNDER_H} under /> : null}
+          {panel && chaptersOpen && !beside ? <ChaptersPanel chapters={chapters} frames={film.playback?.frames} pictured={begun} playing={chapter} onPick={seekTo} onClose={() => setPanel(false)} height={CHAPTERS_UNDER_H} under /> : null}
           <h1 className={styles.title}><SaidIn words={film.words} field="title" text={film.title} /></h1>
           <div className={styles.byline}>
             {owner ? (
@@ -525,6 +539,16 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
             {film.description ? <p className={styles.description}><SaidIn words={film.words} field="description" text={film.description} /></p> : null}
             {film.tags?.length ? <p className={styles.tags} data-film-tags="">{film.tags.map((tag) => <span key={tag} data-film-tag="">#{tag}</span>)}</p> : null}
+            {/* the models it was made with, each the way to the films made with it (not yet listed: only named) */}
+            {film.models?.length ? (
+              <p className={styles.models} data-film-models="">
+                <span className={styles.modelsName}>{t('film.madeWith')}</span>
+                {film.models.map((m) => (pending
+                  ? <span key={m} className={styles.model} data-film-model={m}><ModelMark name={m} size={14} />{m}</span>
+                  : <button key={m} type="button" className={styles.model} title={t('film.madeWithFind').replace('{model}', m)} data-film-model={m}
+                    onClick={() => { askFilmsMadeWith(m); showPluginsLine('examples'); }}><ModelMark name={m} size={14} />{m}</button>))}
+              </p>
+            ) : null}
             {/* the article it was written up in: in sight folded or not, the one way on from the box (lib/film-readme) */}
             {readme?.post ? <div className={styles.readmeArticle}><PostLinkCard post={readme.post} /></div> : null}
             {readme?.blocks.length ? (
@@ -557,7 +581,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
         </main>
 
         <aside className={styles.rail}>
-          {panel && chaptersOpen && beside ? <ChaptersPanel chapters={chapters} frames={film.playback?.frames} playing={chapter} onPick={seekTo} onClose={() => setPanel(false)} height={stageHeight} /> : null}
+          {panel && chaptersOpen && beside ? <ChaptersPanel chapters={chapters} frames={film.playback?.frames} pictured={begun} playing={chapter} onPick={seekTo} onClose={() => setPanel(false)} height={stageHeight} /> : null}
           {held ? <CollectionPanel collection={held.collection} order={held.order} film={film} films={films} now={playingNow} /> : null}
           <UpNext film={film} films={films} />
         </aside>

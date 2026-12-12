@@ -140,7 +140,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
        creator studio is entered from the profile, so it hangs under it: 个人主页 › 创作者中心 › 作品 › a work */
     const own = line === 'me' || line === 'studio' || line === 'publish' || line.startsWith('write:') || line.startsWith('film-publish:') || line.startsWith('code-publish:') || line.startsWith('pack-publish:') ? t('communityHome.profile') : null;
     const studioWay = line.startsWith('write:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('studio.works'), onPick: () => showPluginsLine('publish') }, { label: t('works.choose_lesson') }]
-      : line.startsWith('film-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publishGuide.publish_film') }]
+      : line.startsWith('film-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, ...(line.startsWith('film-publish:@') ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }, { label: t('filmPublish.editTitle') }] : [{ label: t('publishGuide.publish_film') }])]
       : line.startsWith('code-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titleCode') }]
       : line.startsWith('pack-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titlePack') }]
       : line === 'studio' || line === 'publish' ? [

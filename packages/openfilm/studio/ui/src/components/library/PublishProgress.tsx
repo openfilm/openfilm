@@ -38,8 +38,10 @@ export function shortState(t: (key: string) => string, job: ShareJob | null): st
 }
 
 /** The bar's Publish button: on its way, it fills as its step goes and says how far. */
-export function PublishGo({ sharing, className, onClick, disabled = false, data }: {
+export function PublishGo({ sharing, className, onClick, disabled = false, data, label }: {
   sharing: Sharing; className: string; onClick: () => void; disabled?: boolean; data: Record<string, string>;
+  /** what it says in place of Publish (a film edited: 提交审核) */
+  label?: string;
 }) {
   const t = useT();
   const { job, busy } = sharing;
@@ -50,7 +52,7 @@ export function PublishGo({ sharing, className, onClick, disabled = false, data 
       {busy ? <i className={styles.fill} style={share === null ? undefined : { width: `${Math.round(share * 100)}%` }} aria-hidden /> : null}
       <span className={styles.goWords}>
         {busy ? <Loader2 size={15} className={styles.spin} aria-hidden /> : <Upload size={15} aria-hidden />}
-        {busy ? shortState(t, job) : t('articleEditor.publish')}
+        {busy ? shortState(t, job) : label ?? t('articleEditor.publish')}
       </span>
     </button>
   );

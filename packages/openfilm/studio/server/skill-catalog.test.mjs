@@ -8,7 +8,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { approvedWords, trustKeysForTests, trustedWords } from '../../src/trust.mjs';
 import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, setSkillOn, skillsOff, trustedNow, usableSkills } from '../../src/skills.mjs';
 import { setSharedPref, sharedPref } from '../../src/locations.mjs';
-import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, fetchEntry, hostedCommit, indexEntries, replaceSkill, replacements, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, skillsReplaced, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySharers, entrySources, fetchEntry, hostedCommit, indexEntries, replaceSkill, replacements, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, skillsReplaced, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each, whatever the repository. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
@@ -81,6 +81,8 @@ test('one missing skill does not hide successful entries and a stalled index has
   const result = await refreshCatalog({ hosts: gh.hosts });
   assert.deepEqual(result.incomplete, ['openfilm/absent']);
   assert.deepEqual(catalogSkills().map((s) => s.uid), ['openfilm/demo']);
+  /* naming no repository of its own, its source is read where Discover got it: the page links there */
+  assert.equal(catalogSkills()[0].repository, 'https://github.com/openfilm/skill-demo');
   process.env.OPENFILM_SKILLS_INDEX = 'https://example.invalid/index.json';
   const started = Date.now();
   await assert.rejects(refreshCatalog({ timeoutMs: 25, fetch: (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })) }), /timed out/);
@@ -296,6 +298,16 @@ test('another community index the person adds is read after OpenFilm\'s own: nev
   assert.deepEqual(catalog.listed.map((e) => [e.repo, e.commit, e.from ?? null]), [['https://github.com/openfilm/skill-demo', A, null], ['https://github.com/someone/skill-demo', B, other]]);
   assert.deepEqual([...entrySources(catalog)], [['someone/demo', other]]);
   assert.deepEqual(revokedNow(), [], 'only OpenFilm\'s own index withdraws');
+});
+
+test('one from GitHub says who in the Community shared it; another index cannot say so for OpenFilm\'s Community', () => {
+  const at = (name, by) => ({ name, repo: 'https://github.com/hypit-ai/hypit', path: `skills/${name}`, version: '1.0.0', commit: 'a'.repeat(40), ...(by === undefined ? {} : { by }) });
+  const [shared, plain, odd] = indexEntries({ version: 1, skills: [at('hypit', 'user_uiem30en'), at('plain'), at('odd', 'Not An Account!')] });
+  assert.equal(shared?.by, 'user_uiem30en');
+  assert.equal(plain && 'by' in plain, false);
+  assert.equal(odd && 'by' in odd, false, 'a name no account of the Community could have is left out');
+  const other = { ...at('other', 'riverisbuilding'), name: 'other', repo: 'https://github.com/someone/other', from: 'https://example.com/index.json' };
+  assert.deepEqual([...entrySharers({ read: new Date().toISOString(), entries: [/** @type {any} */ (shared), /** @type {any} */ (plain), other] })], [['hypit-ai/hypit', 'user_uiem30en']]);
 });
 
 test('an index entry of a kind this app does not add yet is left out; one with no kind is a skill', () => {

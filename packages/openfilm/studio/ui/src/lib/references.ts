@@ -185,6 +185,8 @@ export function linkIntoPart(link: string, within: string): string | null {
 /** A reference of the part shown, as the chat has it: its link (and so its id) named from the project. */
 export function referenceOutOfPart<R extends Reference>(ref: R, within: string): R {
   if (!within || !ref.link) return ref;
+  // Library folders are shared by every timeline. Their paths are always relative to the whole project.
+  if (ref.owner === 'library' && ref.kind === 'folder') return ref;
   const link = linkOutOfPart(ref.link, within);
   return link === ref.link ? ref : { ...ref, link, ...(ref.id === referenceId(ref.link) ? { id: referenceId(link) } : {}) };
 }
@@ -192,6 +194,7 @@ export function referenceOutOfPart<R extends Reference>(ref: R, within: string):
 /** A reference of the chat's, as the part shown names it; null for one that is not in the part. */
 export function referenceIntoPart<R extends Reference>(ref: R, within: string): R | null {
   if (!within || !ref.link) return ref;
+  if (ref.owner === 'library' && ref.kind === 'folder') return ref;
   const link = linkIntoPart(ref.link, within);
   if (link === null) return null;
   return link === ref.link ? ref : { ...ref, link, ...(ref.id === referenceId(ref.link) ? { id: referenceId(link) } : {}) };

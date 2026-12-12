@@ -522,6 +522,8 @@ export function readSkill(folder, source) {
   /* one of the person's is whose its origin says (kept beside it, skillOrigins) */
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
+  /* where its source is read: what it says, else the GitHub repository Discover got it from */
+  if (!extra.repository && from && !from.via) extra.repository = from.repo;
   const uid = skillUid(source, name, origin);
   /* no actions: a skill is instructions and scripts, what does something for others is a plugin's (src/plugin-check.mjs) */
   return { uid, name, description: (fields.description ?? '').trim(), folder, source, file, scripts: scriptsIn(folder), ...extra,
@@ -547,6 +549,7 @@ function readPluginFolder(folder, source, manifest) {
   if (!extra.repository && manifest.repository && /^https:\/\/[^\s]{4,300}$/.test(manifest.repository)) extra.repository = manifest.repository;
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
+  if (!extra.repository && from && !from.via) extra.repository = from.repo;
   const commands = commandsIn(folder, name), program = programIn(folder), element = elementIn(folder);
   /* the MCP servers it brings: one at a remote address makes it a connector (src/connector-list.mjs) */
   const mcpServers = readMcpServers(folder);

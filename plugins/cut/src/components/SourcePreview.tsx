@@ -4,10 +4,11 @@
  * loaded behind it, so going back costs nothing: Esc, or picking anything on the timeline (the host clears it).
  *
  * While it is up the keys are its own, as a source monitor's: I and O mark the part of the file to use (X lets the
- * marks go), and `,` inserts it at the film's playhead, `.` overwrites there (lib/media-place).
+ * marks go), and `,` inserts it at the film's playhead, `.` overwrites there (lib/media-place); ⌘L (Ctrl+L) puts it in
+ * the message being written in the app's chat, the part marked as a stretch of the file (`#t=`).
  */
 import React from 'react';
-import { ArrowLeftToLine, ArrowRightToLine, BetweenVerticalStart, Expand, Replace } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, BetweenVerticalStart, Expand, MessageSquarePlus, Replace } from 'lucide-react';
 import {
   anchorTime, cuePlain, exactRate, formatTimecode, readVtt, snapToFrame, STILL_DROP_MS, useTimecodeFps,
   voiceTranscriptText, type Anchor,
@@ -34,14 +35,14 @@ function rangeOf(marks: Marks, duration: number): SourceRange | null {
 }
 
 /** What the source's keys and its bar's buttons do. */
-type SourceAction = 'mark-in' | 'mark-out' | 'clear-range' | 'insert-source' | 'overwrite-source';
+type SourceAction = 'mark-in' | 'mark-out' | 'clear-range' | 'insert-source' | 'overwrite-source' | 'refer';
 
 /**
  * The source's keys while it is up (before the editor's own: these are the source monitor's): I / O mark, X lets the
- * marks go, `,` / `.` put the part marked on the film (by default; lib/keymap). Not while typing. `act` does the same
- * for its bar's buttons; it says whether it did anything.
+ * marks go, `,` / `.` put the part marked on the film (by default; lib/keymap), ⌘L puts it in the chat. Not while
+ * typing. `act` does the same for its bar's buttons; it says whether it did anything.
  */
-function useSourceKeys(path: string, time: number, duration: number, onPlace: SourcePreviewProps['onPlace']) {
+function useSourceKeys(path: string, time: number, duration: number, onPlace: SourcePreviewProps['onPlace'], onRefer?: SourcePreviewProps['onRefer']) {
   const [marks, setMarksState] = React.useState<Marks>(() => marksByPath.get(path) ?? { in: null, out: null });
   React.useEffect(() => { setMarksState(marksByPath.get(path) ?? { in: null, out: null }); }, [path]);
   const setMarks = React.useCallback((next: Marks) => { marksByPath.set(path, next); setMarksState(next); }, [path]);
@@ -55,9 +56,10 @@ function useSourceKeys(path: string, time: number, duration: number, onPlace: So
     else if (action === 'mark-out') setMarks({ in: m.in != null && m.in < sec ? m.in : null, out: sec });
     else if (action === 'clear-range') setMarks({ in: null, out: null });
     else if ((action === 'insert-source' || action === 'overwrite-source') && onPlace) onPlace(action === 'insert-source' ? 'insert' : 'overwrite', rangeOf(m, dur));
+    else if (action === 'refer' && onRefer) onRefer(rangeOf(m, dur));
     else return false;
     return true;
-  }, [onPlace, setMarks]);
+  }, [onPlace, onRefer, setMarks]);
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target) || e.defaultPrevented) return;
@@ -121,12 +123,14 @@ function Scrubber({ time, duration, onSeek, label, marks }: { time: number; dura
 }
 
 /** The source's own transport: its scrub line, then the bar the film's viewer has (time, play, and its name). */
-function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks, onAct, canPlace = false, onFullscreen }: {
+function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks, onAct, canPlace = false, canRefer = false, onFullscreen }: {
   time: number; duration: number; playing: boolean; onToggle: () => void; onSeek: (sec: number) => void; disabled?: boolean;
   marks?: Marks;
-  /** its buttons (a source monitor's): mark in and out, then insert or overwrite at the film's playhead */
+  /** its buttons (a source monitor's): mark in and out, then insert or overwrite at the film's playhead, or into the chat */
   onAct?: (action: SourceAction) => boolean;
   canPlace?: boolean;
+  /** the app has a chat: the part marked can go into the message being written */
+  canRefer?: boolean;
   onFullscreen: () => void;
 }) {
   const t = useT();
@@ -149,6 +153,8 @@ function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks,
         {button('insert-source', t('plugin.cut.media.insertSource'), <BetweenVerticalStart size={PANE_ICON} />)}
         {button('overwrite-source', t('plugin.cut.media.overwriteSource'), <Replace size={PANE_ICON} />)}
       </> : null}
+      {/* the part marked into the chat (people, 2026-12-11: a part could go on the timeline but not into the chat) */}
+      {canRefer ? button('refer', t('plugin.cut.media.referSource'), <MessageSquarePlus size={PANE_ICON} />) : null}
     </span>
   ) : null;
   return (
@@ -186,6 +192,8 @@ export interface SourcePreviewProps {
   saved?: boolean;
   /** Put the file on the film at its playhead: the part marked (null: all of it), inserted or over what is there. */
   onPlace?: (mode: 'insert' | 'overwrite', range: SourceRange | null) => void;
+  /** Put the file in the message being written in the app's chat: the part marked (null: all of it). None: no chat. */
+  onRefer?: (range: SourceRange | null) => void;
 }
 
 /** A WebVTT's lines as they read (a transcript, a subtitle file): each one's time, and what it says. */
@@ -233,7 +241,7 @@ export function SourcePreview(props: SourcePreviewProps) {
     : <MediaPreviewPane key={props.file.path} {...props} />;
 }
 
-function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved }: SourcePreviewProps) {
+function MediaPreviewPane({ file, sources, onClose, onPlace, onRefer, withinDialog, saved }: SourcePreviewProps) {
   const t = useT();
   const rootRef = React.useRef<HTMLDivElement>(null);
   const mediaRef = React.useRef<HTMLVideoElement & HTMLAudioElement>(null);
@@ -247,8 +255,8 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
   const src = sources.file(file);
 
   React.useEffect(() => { setPlaying(false); setTime(0); setFailed(false); setDuration((file.durationMs ?? 0) / 1000); }, [file.path, file.durationMs]);
-  /* a still has no part to mark: `,` and `.` put it whole */
-  const { marks, act } = useSourceKeys(file.path, timed ? time : 0, timed ? duration : 0, onPlace);
+  /* a still has no part to mark: `,` and `.` put it whole, ⌘L names it whole */
+  const { marks, act } = useSourceKeys(file.path, timed ? time : 0, timed ? duration : 0, onPlace, onRefer);
 
   const toggle = React.useCallback(() => {
     const media = mediaRef.current;
@@ -360,11 +368,19 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
           marks={marks}
           onAct={act}
           canPlace={Boolean(onPlace)}
+          canRefer={Boolean(onRefer)}
           onFullscreen={() => toggleFullscreen(rootRef.current)}
         />
       ) : (
         <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[12px] text-[var(--text-muted)]">
           <span className="min-w-0 flex-1 truncate">{file.w && file.h ? `${file.w} × ${file.h}` : ''}</span>
+          {onRefer && !failed ? (
+            <Tooltip label={t('plugin.cut.media.referSource')} action="refer">
+              <button type="button" aria-label={t('plugin.cut.media.referSource')} data-source-action="refer" onMouseDown={(e) => e.preventDefault()} onClick={() => act('refer')} className={PANE_BTN}>
+                <MessageSquarePlus size={PANE_ICON} />
+              </button>
+            </Tooltip>
+          ) : null}
           <Tooltip label={t('plugin.cut.viewer.fullscreen')} action="preview-fullscreen">
             <button type="button" aria-label={t('plugin.cut.viewer.fullscreen')} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleFullscreen(rootRef.current)} className={PANE_BTN}>
               <Expand size={PANE_ICON} />
@@ -386,7 +402,7 @@ const CLOCK_PINGS = 5;
  * project's frame grid (plugins/film/server/bridge.js `play`): no message a frame, so a busy editor does not hold the picture.
  * A page clip of Saved plays as the film had it: laid out at its clip's size, with the changes made in it.
  */
-function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: SourcePreviewProps) {
+function PagePreview({ file, sources, onClose, onPlace, onRefer, withinDialog, saved }: SourcePreviewProps) {
   const t = useT();
   const rootRef = React.useRef<HTMLDivElement>(null);
   const frameRef = React.useRef<HTMLIFrameElement>(null);
@@ -474,7 +490,7 @@ function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: S
   const duration = size ? size.duration || STILL_DROP_MS / 1000 : 0;
   /* a page without a duration has no part to mark: it goes with the length a drop gives it */
   const timedPage = Boolean(size?.duration);
-  const { marks, act } = useSourceKeys(file.path, timedPage ? time : 0, timedPage ? duration : 0, onPlace);
+  const { marks, act } = useSourceKeys(file.path, timedPage ? time : 0, timedPage ? duration : 0, onPlace, onRefer);
   const play = React.useCallback(() => {
     if (!size) return;
     const from = time >= duration - 0.05 ? 0 : time;
@@ -569,6 +585,7 @@ function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: S
         marks={marks}
         {...(timedPage ? { onAct: act } : {})}
         canPlace={Boolean(onPlace)}
+        canRefer={Boolean(onRefer)}
         onFullscreen={() => toggleFullscreen(rootRef.current)}
       />
     </div>

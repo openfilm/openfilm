@@ -18,7 +18,7 @@ import { SKILL_ICON } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
 import { isPlugin } from '@/lib/project-plugins';
-import { communityOf, makerOf, ownerOf, seenSkills, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
+import { authorOf, communityOf, makerOf, ownerOf, seenSkills, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
 import { categoryOfSkill } from '@/lib/plugin-profile';
 import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -211,7 +211,7 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
   const entry = skill.source === 'official' && !skill.core ? skillEntry(skill.uid) : null;
   /* the person's own plugin or skill, as the Community lists it: theirs to manage, not to like */
   const myName = useMyName();
-  const own = Boolean(entry && myName && ownerOf(skill).toLowerCase() === myName.toLowerCase());
+  const own = Boolean(entry && myName && authorOf(skill).toLowerCase() === myName.toLowerCase());
   const social = useSocial();
   const reportable = ownerOf(skill) !== 'openfilm' && skill.source !== 'mine' && skill.source !== 'project' && !own;
   const [reporting, setReporting] = React.useState(false);
@@ -320,9 +320,14 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
   );
   const installsText = installs ? t('assetDrawer.installs').replace('{n}', compactCount(installs, lang)) : null;
   const likes = entry ? social.counts[entry]?.likes ?? 0 : 0;
+  /* its maker: who shared it in the Community (one from GitHub another account shared: that account; River, 2026-12-09:
+     the repository's account opened nothing, where the one who shared it was wanted), opening their page there; one
+     another community index lists from GitHub has no account here, so its maker opens their GitHub */
+  const author = skill.source === 'official' && !communityOf(skill) ? 'openfilm' : authorOf(skill);
+  const githubMaker = communityOf(skill) && skill.from && /^https:\/\/github\.com\//i.test(source ?? '') ? `https://github.com/${makerOf(skill)}` : null;
   const maker = communityOf(skill) || skill.source === 'official'
-    ? <WorkMaker name={skill.source === 'official' && !communityOf(skill) ? 'openfilm' : ownerOf(skill)} {...(communityOf(skill) ? { shown: makerOf(skill) } : {})} mark={<MakerMark name={skill.source === 'official' && !communityOf(skill) ? 'openfilm' : ownerOf(skill)} size={24} />}
-        {...(onAuthor && communityOf(skill) ? { onOpen: () => onAuthor(ownerOf(skill)) } : {})} after={<TrustMark skill={skill} />} />
+    ? <WorkMaker name={author} {...(communityOf(skill) && !skill.by ? { shown: makerOf(skill) } : {})} mark={<MakerMark name={author} size={24} />}
+        {...(githubMaker ? { onOpen: () => { window.open(githubMaker, '_blank', 'noreferrer'); } } : onAuthor && communityOf(skill) ? { onOpen: () => onAuthor(author) } : {})} after={<TrustMark skill={skill} />} />
     : <span className="text-[14px] text-[var(--text-muted)]">{t(group)}</span>;
   const sorted = sortDetails(details ?? undefined);
   /* its page as a plugin's: highlights beside what it does, and what to say to the agent (the lines its words have on

@@ -1,10 +1,10 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, setOnSidebar, unlistProject, ProjectError } from '../../../packages/openfilm/studio/server/projects.mjs';
+import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, unlistProject, ProjectError } from '../../../packages/openfilm/studio/server/projects.mjs';
 import { chooseFolder } from '../../../packages/openfilm/src/locations.mjs';
 
 let scratch;
@@ -22,6 +22,41 @@ test('opening a new folder makes it a project: .openfilm/ with an id, kept out o
   assert.equal(p.missing, false, 'a project with no film yet is no missing one');
   assert.equal(readFileSync(join(p.path, '.openfilm', 'id'), 'utf8').trim(), p.id);
   assert.equal(readFileSync(join(p.path, '.openfilm', '.gitignore'), 'utf8'), '*\n');
+});
+
+test('a hidden .gitignore does not prevent reopening a project on Windows', { skip: process.platform !== 'win32' }, async () => {
+  const project = await openProject(join(scratch, 'Shared project'));
+  const file = join(project.path, '.openfilm', '.gitignore');
+  execFileSync('attrib.exe', ['+H', file], { windowsHide: true });
+  const before = statSync(file).mtimeMs;
+  assert.equal((await openProject(project.path, { create: false })).id, project.id);
+  assert.equal(statSync(file).mtimeMs, before);
+});
+
+test('reopening creates a missing .gitignore but a directory in its place is still an error', async () => {
+  const project = await openProject(join(scratch, 'External'));
+  const file = join(project.path, '.openfilm', '.gitignore');
+  rmSync(file);
+  await openProject(project.path, { create: false });
+  assert.equal(readFileSync(file, 'utf8'), '*\n');
+  rmSync(file);
+  mkdirSync(file);
+  await assert.rejects(openProject(project.path), e => e.path === file);
+});
+
+test('opening, locating and discovering a project keep its existing .gitignore', async () => {
+  const project = await openProject(join(scratch, 'External'));
+  const ignore = join('.openfilm', '.gitignore');
+  const rules = '# Project metadata\n*\n';
+  writeFileSync(join(project.path, ignore), rules);
+  await openProject(project.path);
+  const moved = join(scratch, 'Moved');
+  renameSync(project.path, moved);
+  await locateProject(project.id, moved);
+  const found = join(process.env.OPENFILM_LIBRARY, 'Found');
+  cpSync(moved, found, { recursive: true });
+  assert.ok((await listProjects()).some(p => p.name === 'Found'));
+  for (const dir of [moved, found]) assert.equal(readFileSync(join(dir, ignore), 'utf8'), rules);
 });
 
 test('an existing film.html is never touched, and reopening keeps the id and moves it to the top', async () => {
@@ -342,17 +377,20 @@ test('a project removed from the list keeps its files and can be added back by o
   assert.equal(readFileSync(file, 'utf8'), original);
 });
 
-test('a project taken off the desktop sidebar stays on the projects list, and is back on the sidebar once opened', async () => {
+test('the projects list and the desktop sidebar are one list: a project an earlier OpenFilm took off its sidebar alone is on it, and taken off, it leaves both', async () => {
   const p = await createProject('Off the sidebar');
-  await setOnSidebar(p.id, false);
+  /* as 0.5.5 kept a project taken off its sidebar only */
+  const path = join(process.env.OPENFILM_HOME, 'studio.json');
+  const state = JSON.parse(readFileSync(path, 'utf8'));
+  state.recent.find((/** @type {{ id: string }} */ r) => r.id === p.id).offSidebar = true;
+  writeFileSync(path, JSON.stringify(state));
   const [listed] = await listProjects({ listedOnly: true });
-  assert.equal(listed.id, p.id, 'still on the projects list');
-  assert.equal(listed.offSidebar, true);
+  assert.equal(listed.id, p.id, 'on the list');
+  assert.equal(listed.offSidebar, undefined, 'its old sidebar mark is not read');
   await markOpened(p.id);
-  assert.equal((await listProjects({ listedOnly: true }))[0].offSidebar, undefined, 'opened again: back on the sidebar');
-  await setOnSidebar(p.id, false);
-  await setOnSidebar(p.id, true);
-  assert.equal((await projectById(p.id)).offSidebar, undefined);
+  assert.equal((await listProjects({ listedOnly: true }))[0].id, p.id);
+  await unlistProject(p.id);
+  assert.deepEqual(await listProjects({ listedOnly: true }), [], 'off the one list');
 });
 
 test('a project with no film is deleted as any project is: its folder to the recycle bin, off the list', async (t) => {

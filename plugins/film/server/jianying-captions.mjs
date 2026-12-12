@@ -1,34 +1,53 @@
 // @ts-check
-import { installedFontFile } from 'openfilm/kernel/server/fonts';
+import { installedFontFile, installedFonts } from 'openfilm/kernel/server/fonts';
 import { cueLayout } from '../lib/captions.mjs';
 
-/** @typedef {{ css: Record<string, string>, align?: string, settings?: string, render?: boolean }} CaptionLook */
+/** @typedef {{ css: Record<string, string>, align?: string, settings?: string, region?: ReturnType<typeof import('../lib/captions.mjs').regionBox> }} CaptionLook */
 /** @typedef {{ name: string, path: string }} DraftFont */
+/** @typedef {{ width: number, height: number }} Stage */
 
-const length = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(cqmin|cqh|cqw|px|em)$/i;
-const shorthand = /^(?:(italic|normal)\s+)?(?:(bold|normal|\d{3})\s+)?([\d.]+(?:cqmin|cqh|cqw|px|em))(?:\/[\d.]+)?\s+(.+)$/i;
+const length = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(cqmin|cqh|cqw|px|em|rem|%)$/i;
+const shorthand = /^(?:(italic|normal)\s+)?(?:(bold|normal|\d{3})\s+)?([\d.]+(?:cqmin|cqh|cqw|px|em|rem|%))(?:\s*\/\s*([\w.%]+))?\s+(.+)$/i;
 
 /** @param {Record<string, string>} css */
 function captionFont(css) {
-  const [, italic, weight, size, family] = shorthand.exec(css.font ?? '') ?? [];
+  const [, italic, weight, size, leading, family] = shorthand.exec(css.font ?? '') ?? [];
   return {
     family: css['font-family'] ?? family ?? css['--font'] ?? '',
     size: css['font-size'] ?? size ?? css['--size'] ?? '',
+    leading: css['line-height'] ?? leading ?? '',
     weight: css['font-weight'] ?? weight ?? css['--weight'],
     italic: (css['font-style'] ?? italic ?? css['--italic']) === 'italic',
   };
 }
 
-/** @param {readonly { draftLook?: CaptionLook }[]} cues @returns {Promise<Map<string, DraftFont>>} */
+/* One CSS stack may serve Korean and Latin cues. The draft can store just one file per style. */
+const fontKey = (/** @type {string} */ family, /** @type {string} */ text) => /\p{Script=Hangul}/u.test(text) ? '\0ko:' + family : family;
+
+/** @param {readonly { draftLook?: CaptionLook, text?: string }[]} cues @returns {Promise<Map<string, DraftFont>>} */
 export async function jianyingCaptionFonts(cues) {
-  const families = new Set(cues.flatMap((cue) => cue.draftLook ? [captionFont(cue.draftLook.css).family] : []));
+  const families = new Map(cues.map((cue) => {
+    const family = captionFont(cue.draftLook?.css ?? {}).family;
+    return [fontKey(family, cue.text ?? ''), family];
+  }));
   families.delete('');
   /** @type {Map<string, DraftFont>} */
   const fonts = new Map();
-  await Promise.all([...families].map(async (family) => {
-    const names = (family.match(/"[^"]*"|'[^']*'|[^,]+/g) ?? []).map((name) => name.trim().replace(/^["']|["']$/g, ''));
+  /* The kernel checks each CJK font's cmap before giving it a sample. Respect named Korean faces in stack
+     order, then the system sans. Without a verified face, leave the choice to the editor. */
+  const korean = [...families].some(([key, family]) => key !== family)
+    ? (await installedFonts()).filter((f) => f.sample === '한') : [];
+  const aliases = new Map(korean.flatMap((f) => [f.family, ...(f.aliases ?? [])].map((name) => [name.toLowerCase(), f.family])));
+  await Promise.all([...families].map(async ([key, family]) => {
+    let names = (family.match(/"[^"]*"|'[^']*'|[^,]+/g) ?? []).map((name) => name.trim().replace(/^["']|["']$/g, ''));
+    if (key !== family) {
+      names.push('Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR');
+      const face = names.map((name) => aliases.get(name.toLowerCase())).find(Boolean) ?? korean[0]?.family;
+      if (!face) return;
+      names = [face];
+    }
     const font = await installedFontFile(names);
-    if (font) fonts.set(family, font);
+    if (font) fonts.set(key, font);
   }));
   return fonts;
 }
@@ -36,29 +55,43 @@ export async function jianyingCaptionFonts(cues) {
 const clamp = (/** @type {number} */ v) => Math.max(0, Math.min(1, v));
 const round = (/** @type {number} */ v) => Number(v.toFixed(4));
 
-/* Styles the native text representation can retain. Other CSS stays in a separate transparent picture layer. */
-const NATIVE_CSS = new Set(['font', 'font-family', 'font-size', 'font-weight', 'font-style', 'color', 'text-align', 'letter-spacing',
-  '-webkit-text-stroke', '-webkit-text-stroke-width', '-webkit-text-stroke-color', '--font', '--size', '--weight', '--italic', '--color', '--spacing', '--stroke', '--stroke-color']);
-/** @param {CaptionLook | undefined} look @param {ReadonlyMap<string, DraftFont>} fonts */
-export function captionNeedsRendering(look, fonts) {
-  const family = captionFont(look?.css ?? {}).family;
-  return Boolean(look?.render || (look?.settings && /(?:^|\s)(?:line|position|size|region|vertical):/.test(look.settings))
-    || (family && !fonts.has(family) && !/^(?:sans-serif|serif|monospace|system-ui)$/i.test(family))
-    || Object.keys(look?.css ?? {}).some((key) => !NATIVE_CSS.has(key)));
+/** A length in the cue's CSS, in stage pixels. @param {string} value @param {Stage} stage @param {number} em */
+function pixels(value, stage, em) {
+  if (value === '0') return 0;
+  const m = length.exec(value.trim());
+  if (!m) return;
+  const unit = m[2].toLowerCase();
+  const scale = unit === 'px' ? 1 : unit === 'em' ? em : unit === 'rem' ? 16 : unit === '%' ? em / 100
+    : unit === 'cqw' ? stage.width / 100 : unit === 'cqh' ? stage.height / 100 : Math.min(stage.width, stage.height) / 100;
+  const px = Number(m[1]) * scale;
+  return Number.isFinite(px) ? px : undefined;
 }
 
-/** An editable backup keeps the cue's anchor even when its complete appearance needs a rendered layer.
- * @param {CaptionLook | undefined} look @param {{ width: number, height: number }} stage */
-export function captionPosition(look, stage) {
-  if (!look?.settings || !/(?:^|\s)(?:line|position|size):/.test(look.settings)) return { x: 0, y: -0.8 };
-  const box = cueLayout(look.settings);
-  const font = captionFont(look.css);
-  const m = length.exec(font.size);
-  const px = m ? Number(m[1]) * (m[2] === 'px' ? 1 : m[2] === 'cqw' ? stage.width / 100
-    : m[2] === 'cqmin' ? Math.min(stage.width, stage.height) / 100 : stage.height / 100) : stage.height * 0.05;
-  const halfLine = px * 1.25 / stage.height * 50;
-  const y = box.top != null ? box.top + (box.shift === -50 ? 0 : halfLine) : 100 - (box.bottom ?? 4) - halfLine;
-  return { x: round((box.left + box.width / 2) / 50 - 1), y: round(1 - y / 50) };
+/** WebVTT's base style sets 5cqh and a line height of 1.25. @param {ReturnType<typeof captionFont>} font @param {Stage} stage */
+function metrics(font, stage) {
+  const px = Math.max(Math.min(stage.width, stage.height) / 144, pixels(font.size, stage, 16) ?? stage.height * 0.05);
+  const height = pixels(font.leading, stage, px) ?? Number(font.leading) * px;
+  return { px, line: Number.isFinite(height) && height > 0 ? height : px * 1.25 };
+}
+
+/** Height of the explicit lines. A legacy cue without a WebVTT style uses the editor size 6.
+ * @param {CaptionLook | undefined} look @param {Stage} stage @param {string} text */
+export function captionBlockHeight(look, stage, text) {
+  const line = look ? metrics(captionFont(look.css), stage).line : Math.min(stage.width, stage.height) * 6 / 144 * 1.25;
+  return line * text.split(/\r\n?|\n/).length;
+}
+
+/** Region and auto cues stack from the bottom. The editor anchors a block at the centre of all its lines.
+ * @param {CaptionLook | undefined} look @param {Stage} stage @param {string} [text] */
+export function captionPosition(look, stage, text = '') {
+  if (!look) return { x: 0, y: -0.8 };
+  const box = cueLayout(look.settings ?? '', new Set(look.region ? [look.region.id] : []));
+  const region = box.mode === 'region' ? look.region : undefined;
+  const half = Math.min(50, captionBlockHeight(look, stage, text) / stage.height * 50);
+  const x = region ?? box;
+  const y = region ? region.top + region.height - half
+    : box.top != null ? box.top + (box.shift === -50 ? 0 : half) : 100 - (box.bottom ?? 4) - half;
+  return { x: round(clamp((x.left + x.width / 2) / 100) * 2 - 1), y: round(1 - Math.max(half, Math.min(100 - half, y)) / 50) };
 }
 
 /** Solid CSS colors written by the inspector and the built-in caption looks. @param {string | undefined} value */
@@ -97,32 +130,67 @@ export function jianyingShadow(shadow, px) {
   };
 }
 
-/** @param {CaptionLook | undefined} look @param {{ width: number, height: number }} stage @param {ReadonlyMap<string, DraftFont> | undefined} fonts */
-export function jianyingCaptionStyle(look, stage, fonts) {
+/* Preserve the first shadow in a stack. Keep spaces and commas inside the colour, which may appear at either end. */
+/** @param {string} value @param {number} px @param {Stage} stage */
+function captionShadow(value, px, stage) {
+  const tokens = value.split(/,(?![^(]*\))/)[0].trim().match(/rgba?\([^)]*\)|\S+/gi) ?? [];
+  const color = tokens.find((part) => colorOf(part));
+  const lengths = tokens.filter((p) => p !== color).map((v) => pixels(v, stage, px));
+  const [x, y, blur = 0] = lengths;
+  if (x == null || y == null || lengths.length > 3 || lengths.includes(undefined)) return null;
+  return jianyingShadow({ color: color ?? 'black', x, y, blur }, px);
+}
+
+/** A subtitle has the cue's original CSS. Library text arrives with its own measured em values and shadows.
+ * @param {CaptionLook | undefined} look @param {Stage} stage @param {ReadonlyMap<string, DraftFont> | undefined} fonts
+ * @param {string} [text] The displayed subtitle, omitted for a library text clip. */
+export function jianyingCaptionStyle(look, stage, fonts, text) {
   const css = look?.css ?? {};
   const font = captionFont(css);
-  const installed = fonts?.get(font.family);
+  const installed = fonts?.get(fontKey(font.family, text ?? ''));
   const short = Math.min(stage.width, stage.height);
-  const m = length.exec(font.size);
-  const scale = m?.[2] === 'cqh' ? stage.height / short : m?.[2] === 'cqw' ? stage.width / short : m?.[2] === 'px' ? 100 / short : 1;
+  const subtitle = text !== undefined && look !== undefined;
+  const px = subtitle ? metrics(font, stage).px : /(?:cqmin|cqh|cqw|px)$/i.test(font.size) ? pixels(font.size, stage, 16) : undefined;
   // The draft's size of 14.4 occupies 10% of the short edge in the editor.
-  const size = m && m[2] !== 'em' ? Math.max(1, round(Number(m[1]) * scale * 1.44)) : 6;
-  const fill = colorOf(css.color ?? css['--color']);
-  const stroke = /^(\d*\.?\d+)em\s+(.+)$/.exec(css['-webkit-text-stroke'] ?? '');
-  const width = parseFloat(stroke?.[1] ?? css['-webkit-text-stroke-width'] ?? css['--stroke'] ?? (Object.keys(css).length ? '0' : '0.08'));
-  const edge = colorOf(stroke?.[2] ?? css['-webkit-text-stroke-color'] ?? css['--stroke-color']) ?? { alpha: 1, color: [0, 0, 0] };
+  const size = px == null ? 6 : Math.max(1, round(px * 144 / short));
+  let fill = colorOf(css.color ?? css['--color']);
+  const stroke = css['-webkit-text-stroke']?.match(/rgba?\([^)]*\)|\S+/gi) ?? [];
+  const strokeWidth = css['-webkit-text-stroke-width'] ?? stroke.find((v) => length.test(v) || v === '0') ?? css['--stroke'];
+  const em = (/** @type {string} */ value) => subtitle && px ? round((pixels(value, stage, px) ?? 0) / px) : parseFloat(value);
+  let width = em(strokeWidth ?? (Object.keys(css).length ? '0' : '0.08em'));
+  let edge = colorOf(css['-webkit-text-stroke-color'] ?? stroke.find((v) => colorOf(v)) ?? css['--stroke-color']) ?? { alpha: 1, color: [0, 0, 0] };
+  const shadow = subtitle && px ? captionShadow(css['text-shadow'] ?? css['--shadow'] ?? '', px, stage) : null;
+  if (subtitle) {
+    /* A gradient paints through transparent letters in WebVTT. A draft needs a solid ink. Keep an intentional
+       outline-only style, and replace a missing box behind the words with a contrasting edge. */
+    const gradient = css['--fill'] === 'none' ? undefined : css['--fill'];
+    const outlined = width > 0 && edge.alpha > 0;
+    const invisible = fill?.alpha === 0 && !outlined;
+    if (invisible || (fill?.alpha === 0 && gradient)) {
+      const stops = gradient?.match(/rgba?\([^)]*\)|#[\da-f]{3,8}\b|\b(?:white|black)\b/gi) ?? [];
+      fill = stops.map(colorOf).find((s) => s && s.alpha > 0);
+    }
+    const box = css['background-color'] ?? css.background ?? css['--box'];
+    if (!outlined && (invisible || gradient || colorOf(box)?.alpha !== 0)) {
+      const [r, g, b] = fill?.color ?? [1, 1, 1];
+      const contrast = r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.5 ? 0 : 1;
+      edge = { alpha: 0.84, color: [contrast, contrast, contrast] };
+      width = 0.055;
+    }
+  }
   const strokes = width > 0 && edge.alpha > 0 ? [{ width, content: { render_type: 'solid', solid: edge } }] : [];
-  const spacing = parseFloat(css['letter-spacing'] ?? css['--spacing'] ?? '');
+  const spacing = em(css['letter-spacing'] ?? css['--spacing'] ?? '');
   const align = css['text-align'] ?? look?.align;
   return {
     glyph: {
       fill: { alpha: 1, content: { render_type: 'solid', solid: fill ?? { alpha: 1, color: [1, 1, 1] } } },
       size, bold: font.weight === 'bold' || Number(font.weight) >= 600, italic: font.italic, underline: false, strokes,
+      ...(shadow ? { shadows: [shadow] } : {}),
       ...(installed ? { font: { id: '', path: installed.path } } : {}),
     },
     material: {
       alignment: align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? 2 : 1,
-      check_flag: strokes.length ? 15 : 7,
+      check_flag: (strokes.length ? 15 : 7) | (shadow ? 32 : 0),
       letter_spacing: Number.isFinite(spacing) ? spacing : 0,
       ...(installed ? { font_name: installed.name, font_path: installed.path } : {}),
     },

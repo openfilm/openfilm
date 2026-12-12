@@ -27,15 +27,33 @@ export function encoders() {
   return encoderList;
 }
 
+// A one-shot Windows renderer can exit during calibration or cancellation, before a
+// speculative decoder check is awaited. Its timers will no longer run. Use the child
+// handle so only our own FFmpeg can be stopped, even if Windows recycles a PID.
+/** @param {import('node:child_process').ChildProcess} proc */
+function watchDecoderCheck(proc) {
+  if (process.platform !== 'win32' || !proc?.pid) return;
+  const stop = () => {
+    if (proc.exitCode == null && proc.signalCode == null) {
+      try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+    }
+  };
+  const finished = () => process.off('exit', stop);
+  process.once('exit', stop);
+  proc.once('exit', finished);
+  proc.once('close', finished);
+}
+
 /** @type {Promise<Set<string>> | null} */
 let accelList = null;
 /** The hardware decoders this machine's ffmpeg has (`-hwaccels`), asked again while there is no ffmpeg. @returns {Promise<Set<string>>} */
 function hwaccels() {
   accelList ??= new Promise((done) => {
-    execFile('ffmpeg', ['-hide_banner', '-hwaccels'], { windowsHide: true }, (error, stdout) => {
+    const proc = execFile('ffmpeg', ['-hide_banner', '-hwaccels'], { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
       if (error) accelList = null;
       done(new Set(error ? [] : String(stdout).split('\n').slice(1).map((l) => l.trim()).filter(Boolean)));
     });
+    watchDecoderCheck(proc);
   });
   return accelList;
 }
@@ -181,11 +199,11 @@ function works(encoder) {
   return /** @type {Promise<boolean>} */ (tried.get(encoder));
 }
 
-/** Whether a moment of video goes through an encoder with these options. @param {string[]} options @returns {Promise<boolean>} */
-function encodes(options) {
+/** Whether a moment of video goes through an encoder with these options. @param {string[]} options @param {string} [size] @returns {Promise<boolean>} */
+function encodes(options, size = '640x360') {
   return new Promise((done) => {
     /* one that hangs in the chip's driver never sees a SIGTERM, and its answer would never come: killed */
-    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10',
+    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`, '-frames:v', '10',
       ...options, '-f', 'null', '-'], { timeout: 20_000, killSignal: 'SIGKILL', windowsHide: true }, (error) => done(!error));
   });
 }
@@ -213,22 +231,36 @@ export function usesAppleSoftwareHevc10(have) {
 
 /** @type {Map<string, Promise<boolean>>} */
 const holding = new Map();
+/** Small AMF pictures can take a bitrate but refuse QVBR even when the 640×360 trial succeeded.
+ * Check the actual delivery dimensions below the trial's short edge. Keep those answers separate
+ * so one thumbnail cannot disable quality mode on the next full-size export.
+ * @param {string} encoder @param {{ w: number, h: number }} [size]
+ */
+function qualityTrial(encoder, size) {
+  if (/^(?:h264|hevc)_amf$/.test(encoder) && size && Math.min(size.w, size.h) < 360
+    && Number.isSafeInteger(size.w) && size.w > 0 && Number.isSafeInteger(size.h) && size.h > 0) {
+    const dimensions = `${size.w}x${size.h}`;
+    return { key: `${encoder}:${dimensions}`, dimensions };
+  }
+  return { key: encoder, dimensions: undefined };
+}
 /**
  * Whether a chip's H.264 or HEVC encoder can be held to a quality here (hardwareOptions' `quality`): its maker's
  * encoder has such a mode, and this chip and its driver take it (an Intel Mac's does not, nor an older graphics
  * driver), tried with a moment of video, once a launch. One that cannot is given a bitrate.
- * @param {string} encoder
+ * @param {string} encoder @param {{ w: number, h: number }} [size]
  */
-export function holdsQuality(encoder) {
-  if (!holding.has(encoder)) {
-    holding.set(encoder, /^(h264|hevc)_/.test(encoder) && CHIP_QUALITY[makerOf(encoder)]
-      ? encodes(['-vf', 'format=yuv420p', ...hardwareOptions(encoder, 2e6, { quality: 'high' })]) : Promise.resolve(false));
+export function holdsQuality(encoder, size) {
+  const { key, dimensions } = qualityTrial(encoder, size);
+  if (!holding.has(key)) {
+    holding.set(key, /^(h264|hevc)_/.test(encoder) && CHIP_QUALITY[makerOf(encoder)]
+      ? encodes(['-vf', 'format=yuv420p', ...hardwareOptions(encoder, 2e6, { quality: 'high' })], dimensions) : Promise.resolve(false));
   }
-  return /** @type {Promise<boolean>} */ (holding.get(encoder));
+  return /** @type {Promise<boolean>} */ (holding.get(key));
 }
 
-/** A chip's encoder that gave up while held to a quality: given its bitrate for the rest of this launch. @param {string} encoder */
-export const unheld = (encoder) => { holding.set(encoder, Promise.resolve(false)); };
+/** Remember the failed quality trial for the rest of this launch. @param {string} encoder @param {{ w: number, h: number }} [size] */
+export const unheld = (encoder, size) => { holding.set(qualityTrial(encoder, size).key, Promise.resolve(false)); };
 
 /** A hardware encoder that failed partway: the rest of this launch uses another. @param {string} encoder */
 export const broken = (encoder) => { tried.set(encoder, Promise.resolve(false)); };
@@ -236,9 +268,17 @@ export const broken = (encoder) => { tried.set(encoder, Promise.resolve(false));
 /**
  * The first hardware encoder for H.264, HEVC or ProRes that works here, or null.
  * @param {ChipCodec} codec @param {Set<string>} have @param {string} [platform]
+ * @param {{ w: number, h: number }} [qualitySize] A delivery that will use quality mode when available.
  */
-export async function hardwareEncoder(codec, have, platform = process.platform) {
-  for (const encoder of HARDWARE[platform]?.[codec] ?? []) if (have.has(encoder) && await works(encoder)) return encoder;
+export async function hardwareEncoder(codec, have, platform = process.platform, qualitySize) {
+  for (const encoder of HARDWARE[platform]?.[codec] ?? []) {
+    if (!have.has(encoder)) continue;
+    // On AMF each mode starts a separate driver session. A successful QVBR trial already
+    // proves the requested path works. Keep bitrate-only callers and failures independent.
+    if (platform === 'win32' && qualitySize && encoder.endsWith('_amf') && !tried.has(encoder)
+        && await holdsQuality(encoder, qualitySize) && !tried.has(encoder)) return encoder;
+    if (await works(encoder)) return encoder;
+  }
   return null;
 }
 
@@ -268,9 +308,10 @@ export function decoderCandidates(platform = process.platform, nodes = platform 
 /** A moment of H.264 (ten frames, raw), for trying decoders on; null when this ffmpeg can't make one. @returns {Promise<Buffer | null>} */
 function sampleH264() {
   return new Promise((done) => {
-    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10',
+    const proc = execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'h264', 'pipe:1'], { encoding: 'buffer', maxBuffer: 16 << 20, timeout: 20_000, windowsHide: true },
     (error, stdout) => done(error || !stdout.length ? null : stdout));
+    watchDecoderCheck(proc);
   });
 }
 
@@ -278,23 +319,31 @@ function sampleH264() {
  * `sample` decoded with these input options, as the MD5 of its frames in 8-bit 4:2:0; null when it does not decode. A
  * decoder whose device does not open (no chip, no driver, a virtual machine) fails at once. H.264 decodes to the same
  * pixels on every correct decoder, so a chip whose frames differ from the processor's has a driver that is wrong.
- * @param {string[]} options @param {Buffer} sample @returns {Promise<string | null>}
+ * @param {string[]} options @param {Buffer} sample @param {AbortSignal} [signal] @returns {Promise<string | null>}
  */
-function decodedMd5(options, sample) {
+function decodedMd5(options, sample, signal) {
   return new Promise((done) => {
     const proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...options, '-f', 'h264', '-i', 'pipe:0', '-pix_fmt', 'yuv420p', '-f', 'md5', '-'],
       { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    watchDecoderCheck(proc);
     let out = '';
     proc.stdout.on('data', (d) => { out += d; });
     /* a decoder that hangs is not one to wait for: its whole tree ended (an ffmpeg that is a shim runs the real one as
        its child, which would keep the pipe open), and no answer at once */
-    const timer = setTimeout(() => {
+    const finish = (/** @type {string | null} */ hash) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      done(hash);
+    };
+    function stop() {
       if (process.platform === 'win32' && proc.pid) spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
       else proc.kill('SIGKILL');
-      done(null);
-    }, 20_000);
-    proc.on('error', () => { clearTimeout(timer); done(null); });
-    proc.on('close', (code) => { clearTimeout(timer); done(code === 0 && /^MD5=\w+$/.test(out.trim()) ? out.trim() : null); });
+      finish(null);
+    }
+    const timer = setTimeout(stop, 20_000);
+    signal?.addEventListener('abort', stop, { once: true });
+    proc.on('error', () => finish(null));
+    proc.on('close', (code) => finish(code === 0 && /^MD5=\w+$/.test(out.trim()) ? out.trim() : null));
     proc.stdin.on('error', () => {});
     proc.stdin.end(sample);
   });
@@ -314,8 +363,17 @@ export function hardwareDecoding() {
     const built = await hwaccels();
     const candidates = decoderCandidates().filter((options) => built.has(options[1]));
     const sample = candidates.length ? await sampleH264() : null;
-    const expected = sample ? await decodedMd5([], sample) : null;
-    if (sample && expected) for (const options of candidates) if (await decodedMd5(options, sample) === expected) return options;
+    if (!sample) return [];
+    // On Windows, start the first device while the CPU reads the same sample. Never open
+    // two devices at once, or wait for the driver if there is no reference to compare.
+    const trial = process.platform === 'win32' ? new AbortController() : null;
+    const [expected, first] = await Promise.all([
+      decodedMd5([], sample).then(hash => { if (!hash) trial?.abort(); return hash; }),
+      trial && decodedMd5(candidates[0], sample, trial.signal),
+    ]);
+    if (!expected) return [];
+    if (first === expected) return candidates[0];
+    for (const options of trial ? candidates.slice(1) : candidates) if (await decodedMd5(options, sample) === expected) return options;
     return [];
   })();
   return decoding;

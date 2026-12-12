@@ -12,7 +12,7 @@ import { fileOf } from '../../../plugins/film/lib/shared.mjs';
 import { startPages } from '../../../packages/openfilm/studio/server/pages.mjs';
 import { projectFiles as exportedFiles } from '../../../plugins/film/server/exports.mjs';
 import { copyVersion, saveVersion } from '../../../packages/openfilm/studio/server/history.mjs';
-import { changeMediaReferences } from '../../../packages/openfilm/src/media-links.mjs';
+import { changeMediaReferences, linkedPlaces } from '../../../packages/openfilm/src/media-links.mjs';
 
 let root, trash;
 beforeEach(() => {
@@ -403,7 +403,7 @@ test('Windows shares that refuse links can reference both files and folders thro
   assert.equal((await listFiles(root)).links[moved], undefined);
 });
 
-test('outside assets/ (Saved), a link Windows refuses comes in as a file of its own, not as an error (#518)', async (t) => {
+test('in Saved, Windows link refusal still allows automatic import (#518) but never copies an explicit link', async (t) => {
   const drive = mkdtempSync(join(tmpdir(), 'of-other-drive-'));
   t.after(() => rmSync(drive, { recursive: true, force: true }));
   const footage = join(drive, 'footage.mp4');
@@ -418,18 +418,29 @@ test('outside assets/ (Saved), a link Windows refuses comes in as a file of its 
   const otherDrive = { anywhere: true, platform: 'win32', makeLink: refuse, big: 0,
     clone: async () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); }, sameFile: refuse };
 
+  /* A folder named assets in the library is still a library folder, without project metadata. */
+  for (const [source, into] of [[reel, 'saved/Selected'], [folder, 'assets']]) {
+    await assert.rejects(bringIn(root, into, [source], 'link', otherDrive), (e) =>
+      e instanceof FileError && e.status === 403 && /^Windows could not create a link to .*No copy was made/.test(e.message));
+    assert.deepEqual(readdirSync(join(root, into)), [], 'no copy, hard link or temporary file');
+  }
+  assert.deepEqual(linkedPlaces(), [], 'a failed link does not authorize its source');
+  assert.equal(readFileSync(reel, 'utf8'), 'more footage');
+  assert.equal(readFileSync(join(folder, 'take.mp4'), 'utf8'), 'a take');
+
   assert.deepEqual(await bringIn(root, 'saved', [footage], 'auto', otherDrive), ['saved/footage.mp4'], 'big media from another drive');
-  assert.deepEqual(await bringIn(root, 'saved/Selected', [reel, folder], 'link', otherDrive), ['saved/Selected/reel.mp4', 'saved/Selected/Day 1']);
   assert.equal(readFileSync(join(root, 'saved', 'footage.mp4'), 'utf8'), 'big footage');
-  assert.equal(readFileSync(join(root, 'saved', 'Selected', 'reel.mp4'), 'utf8'), 'more footage');
-  assert.equal(readFileSync(join(root, 'saved', 'Selected', 'Day 1', 'take.mp4'), 'utf8'), 'a take');
   assert.ok(!lstatSync(join(root, 'saved', 'footage.mp4')).isSymbolicLink());
-  assert.ok(!existsSync(join(root, '.openfilm', 'media-links.json')), 'no reference outside assets/');
+  assert.deepEqual(await bringIn(root, 'assets', [reel, folder], 'auto', otherDrive), ['assets/reel.mp4', 'assets/Day 1']);
+  assert.equal(readFileSync(join(root, 'assets', 'reel.mp4'), 'utf8'), 'more footage');
+  assert.equal(readFileSync(join(root, 'assets', 'Day 1', 'take.mp4'), 'utf8'), 'a take');
+  assert.ok(!existsSync(join(root, '.openfilm', 'media-links.json')), 'Saved never relies on project metadata');
+  assert.deepEqual(linkedPlaces(), [], 'falling back to copies does not authorize the originals');
   assert.deepEqual(readdirSync(join(root, 'saved')).filter((n) => n.endsWith('.importing')), [], 'no half-imported files left');
   assert.equal(readFileSync(footage, 'utf8'), 'big footage', 'the original stays where it is');
 
   /* in a project's assets/ a refused link is still a reference to the file where it is kept */
-  assert.deepEqual(await bringIn(root, 'assets', [footage], 'auto', otherDrive), ['assets/footage.mp4']);
+  assert.deepEqual(await bringIn(root, 'assets', [footage], 'auto', { ...otherDrive, anywhere: false }), ['assets/footage.mp4']);
   assert.ok(!existsSync(join(root, 'assets', 'footage.mp4')));
   assert.equal(readFileSync(readable(root, 'assets/footage.mp4'), 'utf8'), 'big footage');
 });

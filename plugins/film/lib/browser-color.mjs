@@ -99,12 +99,16 @@ export function lookFilter(css) {
 /** Where tables are kept: OpenFilm's shared cache, for every project. */
 export const looksDir = () => join(sharedHome(), 'cache', 'looks');
 
+/** The Windows HEVC chart is a lossless still. Its first picture also supplies the sample at one second.
+ * @param {Kind} kind */
+const staticHevc = (kind) => process.platform === 'win32' && kind.source === 'video' && kind.codec === 'hevc' && kind.depth === 10;
+
 /**
  * The patches of a kind as the frame of a file the browser plays (a video's frames, or a PNG for a still), in `dir`;
  * null when this ffmpeg cannot write that codec.
  * @param {Kind} kind @param {string} dir @param {boolean} [apple10] @returns {Promise<{ name: string, w: number, h: number } | null>}
  */
-async function patches(kind, dir, apple10 = false) {
+export async function patches(kind, dir, apple10 = false) {
   const rows = Math.ceil(SIDE ** 3 / COLUMNS);
   const w = COLUMNS * PATCH, h = rows * PATCH;
   const level = (/** @type {number} */ i) => i / (SIDE - 1);
@@ -162,12 +166,14 @@ async function patches(kind, dir, apple10 = false) {
         : kind.codec === 'vp9' && have.has('libvpx-vp9') ? ['-c:v', 'libvpx-vp9', '-lossless', '1', '-row-mt', '1', ...said] : null;
   if (!vui) return null;
   const name = kind.codec === 'vp9' ? 'patches.webm' : 'patches.mp4';
-  // The two sampler seeks (0.5s and 1s) see the same static picture across two seconds.
-  const patchFps = apple10 ? 1 : 30;
-  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', String(patchFps), '-i', 'pipe:0', '-vf', `setparams=${tags},loop=${2 * patchFps - 1}:1:0`, ...vui, '-pix_fmt', apple10 ? 'p010le' : pix, join(dir, name)], raw);
-  if (apple10) {
+  // Keep the two-second duration while encoding only two copies of a static chart.
+  const fast = !apple10 && staticHevc(kind);
+  const patchFps = apple10 || fast || kind.codec === 'h264' ? 1 : 30;
+  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', String(patchFps), '-i', 'pipe:0', '-vf', `setparams=${tags},loop=${2 * patchFps - 1}:1:0`,
+    ...vui, ...(fast ? ['-preset', 'ultrafast'] : []), '-pix_fmt', apple10 ? 'p010le' : pix, join(dir, name)], raw);
+  if (apple10 || fast) {
     // The LUT entries assume exact input codes. Check the decoded picture at the time used by the sampler.
-    const decoded = await run(['-ss', '1', '-i', join(dir, name), '-frames:v', '1', '-pix_fmt', pix, '-f', 'rawvideo', 'pipe:1']);
+    const decoded = await run([...(apple10 ? ['-ss', '1'] : []), '-i', join(dir, name), '-frames:v', '1', '-pix_fmt', pix, '-f', 'rawvideo', 'pipe:1']);
     if (!decoded.equals(raw)) return null;
   }
   return { name, w, h };
@@ -205,12 +211,14 @@ export async function learnedLook(browser, kind, filter, { renderer = '' } = {})
       if (!written) return null;
       const { name: media, w, h } = written;
       const tag = kind.source === 'image' ? `<img id="p" src="${media}"` : `<video id="p" src="${media}" muted preload="auto"`;
+      // Seeking within a static first picture can wait a second for a presentation that never changes.
+      const seek = kind.source === 'video' && kind.codec !== 'h264' && !staticHevc(kind);
       writeFileSync(join(work, 'page.html'), `<!doctype html><html><body style="margin:0;background:#000">${tag} style="display:block;width:${w}px;height:${h}px;object-fit:fill;filter:${filter || 'none'}">
 <script>
 const p = document.getElementById('p');
 window.film = { duration: 1, width: ${w}, height: ${h},
   ready: p.tagName === 'IMG' ? p.decode() : new Promise((r) => (p.readyState >= 2 ? r() : p.addEventListener('loadeddata', r, { once: true }))),
-  frame(t) { if (p.tagName === 'VIDEO') p.currentTime = t; } };
+  frame(t) { ${seek ? 'p.currentTime = t;' : ''} } };
 </script></body></html>`);
       const { FilmPage, serve } = await import('./host.mjs');
       const site = await serve(work);

@@ -13,6 +13,33 @@
  */
 export const RESOURCE_DRAG_TYPE = 'application/x-openfilm-resource';
 
+// A folder in the shared library or another project has no path in this project.
+// Resolve it only for a drop into this window's chat. Never put native paths in
+// the transferable payload or accept paths supplied by an external drag.
+export const LOCAL_MEDIA_DRAG = 'application/x-openfilm-local-media';
+let localMedia: { token: string; paths: () => Promise<string[]> } | null = null;
+
+export function dragLocalMedia(data: Pick<DataTransfer, 'setData'>, paths: () => Promise<string[]>) {
+  const token = crypto.randomUUID();
+  localMedia = { token, paths };
+  data.setData(LOCAL_MEDIA_DRAG, token);
+}
+
+export function localMediaOf(data: Pick<DataTransfer, 'getData'>) {
+  return localMedia && data.getData(LOCAL_MEDIA_DRAG) === localMedia.token ? localMedia.paths : null;
+}
+
+export function localMediaPaths(root: string, keys: readonly string[], saved: boolean): string[] {
+  if (!root) return [];
+  const separator = root.includes('\\') ? '\\' : '/';
+  return keys.flatMap(key => {
+    if (saved && !key.startsWith('saved/')) return [];
+    const parts = (saved ? key.slice('saved/'.length) : key).split('/');
+    if (parts.some(part => !part || part === '.' || part === '..' || /[\\\0]/.test(part) || (separator === '\\' && part.includes(':')))) return [];
+    return [root.replace(/[\\/]$/, '') + separator + parts.join(separator)];
+  });
+}
+
 export type ResourceKind = 'video' | 'image' | 'audio' | 'mg' | 'other';
 
 /** The payload: a project file as the media pane lists it, serialized as JSON under RESOURCE_DRAG_TYPE. */
@@ -59,6 +86,7 @@ export function peekResourceDrag(): ResourceDragItem | null {
 
 export function clearResourceDrag(): void {
   liveResourceDrag = null;
+  localMedia = null;
 }
 
 export function setResourceDragData(
@@ -77,12 +105,18 @@ export function setResourceDragData(
    should become the clip it will be (the timeline draws it where it lands). So the browser is given a blank one and the
    dragged element's copy follows the pointer here, hidden while the timeline shows the clip instead. */
 
-let picture: HTMLElement | null = null;
+let picture: { source: HTMLElement; holder: HTMLElement } | null = null;
+
+/** A folder is both draggable and a drop target. Never highlight it as a target for itself. */
+export function isDragSource(element: EventTarget): boolean {
+  return picture?.source === element;
+}
+
 const BLANK = typeof Image === 'undefined' ? null : Object.assign(new Image(), { src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' });
 
 const follow = (e: DragEvent) => {
   /* the last dragover of some browsers says 0, 0 */
-  if (picture && (e.clientX || e.clientY)) picture.style.translate = `${e.clientX}px ${e.clientY}px`;
+  if (picture && (e.clientX || e.clientY)) picture.holder.style.translate = `${e.clientX}px ${e.clientY}px`;
 };
 /* let go where it came from (a panel marked `data-drag-home`: the library, the media pane), and nothing there takes
    it: taken as a drop that does nothing, so it ends at once. Refused, the browser would first fly its picture back to
@@ -96,7 +130,7 @@ const home = (e: DragEvent) => {
 const dropPicture = (e?: Event) => {
   /* let go at home: nothing done there (not its path typed into a field it was let go on) */
   if (e?.type === 'drop' && atHome(e)) e.preventDefault();
-  picture?.remove();
+  picture?.holder.remove();
   picture = null;
   document.removeEventListener('dragover', follow, true);
   document.removeEventListener('dragover', home);
@@ -120,7 +154,7 @@ export function dragPicture(e: { currentTarget: EventTarget; dataTransfer: DataT
   holder.style.cssText = `position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;opacity:.85;translate:${e.clientX}px ${e.clientY}px`;
   holder.append(copy);
   document.body.append(holder);
-  picture = holder;
+  picture = { source: from, holder };
   e.dataTransfer.setDragImage(BLANK, 0, 0);
   document.addEventListener('dragover', follow, true);
   /* after the page's own handlers (bubbling): a place that takes the drop decides first */
@@ -131,7 +165,7 @@ export function dragPicture(e: { currentTarget: EventTarget; dataTransfer: DataT
 
 /** While the timeline draws the dragged thing as the clip it will be: its picture is not shown. */
 export function hideDragPicture(hidden: boolean): void {
-  if (picture) picture.style.visibility = hidden ? 'hidden' : '';
+  if (picture) picture.holder.style.visibility = hidden ? 'hidden' : '';
 }
 
 /**

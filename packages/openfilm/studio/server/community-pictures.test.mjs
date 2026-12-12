@@ -121,3 +121,40 @@ test("a JPEG's shape is read from its frame header, past the markers before it",
   assert.equal(jpegShape(new Uint8Array([0xff, 0xd8, 0xff, 0xd9])), null, 'none: no frame header');
   assert.equal(jpegShape(new Uint8Array()), null);
 });
+
+test('a film\'s poster is fetched from its own address first, the service asked only when it is not there; a card is sent there while it is kept', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'of-pictures-'));
+  const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x336699:size=64x36', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'], { windowsHide: true });
+  const media = await host(png);
+  const service = await host(png);
+  try {
+    const pictures = communityPictures(join(scratch, 'community-pictures'));
+    const film = { id: 'nenov.or', owner: 'nenov', shared: /** @type {const} */ (true), url: 'v1', posterFile: media.at('films/nenov/or/picture-a.jpg') };
+    const [listed] = await pictures.withFilmPictures([film], () => service.at('poster'));
+    const key = `film:nenov.or@${new URL(`http://x${listed?.picture}`).searchParams.get('v')}`;
+    /* not kept yet: sent to its own address, and kept behind */
+    const first = await pictures.keptOrAt(key, service.at('poster'), { versioned: true });
+    assert.deepEqual(first, { at: media.at('films/nenov/or/picture-a.jpg') });
+    let kept = null;
+    for (let i = 0; i < 100 && !kept; i += 1) { await new Promise((r) => setTimeout(r, 50)); kept = await pictures.keptOrAt(key, service.at('poster'), { versioned: true }); if (kept && 'at' in kept) kept = null; }
+    assert.ok(kept && 'jpeg' in kept && kept.jpeg[0] === 0xff, 'kept: from here now');
+    /* a card fetches one not kept from its own address itself; once kept, from Studio */
+    assert.equal(listed?.pictureAt, media.at('films/nenov/or/picture-a.jpg'));
+    const [again] = await pictures.withFilmPictures([film], () => service.at('poster'));
+    assert.equal(again?.pictureAt, undefined);
+    assert.ok(media.asked.length >= 1);
+    assert.equal(service.asked.length, 0, 'the service was not asked');
+    /* one not at its own address yet: the service is asked */
+    const missing = { ...film, id: 'nenov.new', posterFile: 'http://127.0.0.1:9/films/nenov/new/picture-b.jpg' };
+    const [other] = await pictures.withFilmPictures([missing], () => service.at('poster'));
+    const otherKey = `film:nenov.new@${new URL(`http://x${other?.picture}`).searchParams.get('v')}`;
+    const waited = await pictures.picture(otherKey, service.at('poster'), { versioned: true });
+    assert.ok(waited && waited[0] === 0xff);
+    assert.equal(service.asked.length, 1);
+    await pictures.close();
+  } finally {
+    await media.close();
+    await service.close();
+    await rm(scratch, { recursive: true, force: true });
+  }
+});

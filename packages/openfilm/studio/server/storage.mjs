@@ -12,11 +12,15 @@
  *
  * The largest of it goes by itself: the copies of footage a render seeks in and the preview plays are kept for as long
  * as they are used, and swept away once no one used them for a month, or their footage changed (sweepProjectCopies).
+ * And all of it together is kept under a budget, and a disk with projects on it keeps some room free: the least lately
+ * used goes first, what was used in the last hours never (keepWithin). When a disk is short of room all the same, the
+ * desktop sidebar says so and clears it in one press (storageHint).
  *
  * Media kept elsewhere and linked (src/media-links.mjs) takes no room in the project: a link is not followed.
  */
-import { lstat, readdir, rm, stat } from 'node:fs/promises';
+import { lstat, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { basename, join, relative, isAbsolute } from 'node:path';
+import { USED } from '../../src/cache-sweep.mjs';
 import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
@@ -24,10 +28,15 @@ import { TOOL_DIR, listProjects } from './projects.mjs';
 import { sweepProxies } from './proxies.mjs';
 import { binDelete, binList } from './recycle-bin.mjs';
 
-/** The cache's folders that hold only what can be made again. */
-const CLEARABLE = new Set(['audio', 'frames', 'look', 'pageframes', 'posters', 'preview', 'probe', 'render', 'seek', 'waves', 'proxies', 'playable', 'commits', 'export']);
+/**
+ * The cache's folders that hold only what can be made again: among them where a draft's drawn clips went, for the next
+ * draft to clone them from there (draft-media), the timeline's strips of footage pictures (strips) and what pages were
+ * found to be (pagefacts), which were kept for good before.
+ */
+const CLEARABLE = new Set(['audio', 'frames', 'look', 'pageframes', 'posters', 'preview', 'probe', 'render', 'seek', 'waves', 'proxies', 'playable', 'commits', 'export',
+  'draft-media', 'strips', 'pagefacts']);
 /** The ones a render, an export or an agent at work reads back before it is done: left alone while one may be running. */
-const IN_USE = new Set(['render', 'seek', 'export', 'look']);
+const IN_USE = new Set(['render', 'seek', 'export', 'look', 'draft-media']);
 /** Written this recently, a render's parts are a render under way (one started from a terminal is not Studio's to know of). */
 const RECENT = 15 * 60_000;
 
@@ -96,6 +105,7 @@ export async function clearProjectCache(root, { busy = false, now = Date.now() }
     if (!CLEARABLE.has(name) || (rendering && IN_USE.has(name))) continue;
     await rm(join(cache, name), { recursive: true, force: true }).catch(() => {});
   }
+  hinted = null;
   return Math.max(0, before - (await projectUsage(root)).clearable);
 }
 
@@ -237,6 +247,7 @@ export async function clearAppCache() {
     }
   }
   kept = null;
+  hinted = null;
   return freed;
 }
 
@@ -305,7 +316,179 @@ export async function autoClean({ now = Date.now(), force = false, busy = () => 
   for (const home of new Set([studioHomeDir(), sharedHome()])) {
     for (const name of APP_CLEARABLE) freed += await removeOlder(join(home, 'cache', name), now - AUTO.appCacheDays * DAY);
   }
+  /* and within its budget, each disk keeping its room (below) */
+  freed += await keepWithin({ now, busy });
   if (freed) kept = null;
   try { setSharedPref('autoCleaned', { at: new Date(now).toISOString(), freed }); } catch { /* not kept */ }
   return freed;
+}
+
+/*
+ * The cache kept within bounds by itself, on top of the days above: people saw it fill their disk in a day of work,
+ * long before anything in it was a fortnight old (a person's report, 2026-12-09: "every time it fills my whole disk").
+ * All of every listed project's cache that can be made again stays under a budget (the shared prefs' `cacheBudget`, in
+ * gigabytes; CACHE_BUDGET_GB unless the person set another), and a disk with projects on it keeps some room free
+ * (roomFor). The least lately used file goes first: a copy of footage by the note of its last use beside it
+ * (src/cache-sweep.mjs), anything else by when it was written. What was used in the last hours (HELD_MS) never goes by
+ * itself, nor what a render reads back in a project at work: a disk still short of room is then the sidebar's to say
+ * (storageHint), and the person's to clear.
+ */
+/** A gigabyte as disks are sold and Settings says them (StorageGroup size). */
+const GB = 1e9;
+export const CACHE_BUDGET_GB = 20;
+/** Used this recently, a file of the cache is in use: the preview plays it, an export reads it. */
+const HELD_MS = 2 * 3600_000;
+
+/** The most the caches keep by themselves, in bytes. */
+export function cacheBudget() {
+  const gb = sharedPref('cacheBudget');
+  return (typeof gb === 'number' && Number.isFinite(gb) && gb > 0 ? gb : CACHE_BUDGET_GB) * GB;
+}
+
+/** The room a disk of `size` bytes keeps free: a twentieth of it, 5 GB at least and 20 GB at most. @param {number} size */
+export const roomFor = (size) => Math.min(20 * GB, Math.max(5 * GB, size / 20));
+
+/**
+ * A disk's free room (what can be written there) and the room it is to keep, by a path on it. A disk that cannot be
+ * read is never short. @param {string} path @returns {Promise<{ free: number, keep: number }>}
+ */
+export async function diskRoom(path) {
+  try {
+    const s = await statfs(path);
+    return { free: s.bavail * s.bsize, keep: roomFor(s.blocks * s.bsize) };
+  } catch { return { free: Infinity, keep: 0 }; }
+}
+
+/** Each file under `dir` (links not followed), with what lstat says of it and the names beside it. */
+async function eachFile(/** @type {string} */ dir, /** @type {(at: string, info: import('node:fs').Stats, beside: Set<string>) => void | Promise<void>} */ visit) {
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+  const beside = new Set(entries.map((e) => e.name));
+  for (const entry of entries) {
+    const at = join(dir, entry.name);
+    if (entry.isDirectory()) await eachFile(at, visit);
+    else if (entry.isFile()) {
+      const info = await lstat(at).catch(() => null);
+      if (info) await visit(at, info, beside);
+    }
+  }
+}
+
+/**
+ * Every file of every listed project's cache that can be made again: what it takes, when it was last used, the
+ * project it is in and the disk that is on (`dev`), and whether it is `held` (used in the last hours, or what a render
+ * reads back in a project an export or an agent is at work in: `busy`). A copy's note of use goes with the copy.
+ * @param {{ now?: number, busy?: (path: string) => boolean | Promise<boolean> }} [o]
+ * @returns {Promise<{ path: string, bytes: number, last: number, dev: number, root: string, held: boolean }[]>}
+ */
+async function cacheFiles({ now = Date.now(), busy = () => false } = {}) {
+  /** @type {{ path: string, bytes: number, last: number, dev: number, root: string, held: boolean }[]} */
+  const files = [];
+  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+    const cache = join(p.path, TOOL_DIR, 'cache');
+    const names = (await readdir(cache).catch(() => /** @type {string[]} */ ([]))).filter((name) => CLEARABLE.has(name));
+    if (!names.length) continue;
+    const dev = (await stat(p.path).catch(() => null))?.dev;
+    if (dev === undefined) continue;
+    const working = await busy(p.path);
+    for (const name of names) {
+      await eachFile(join(cache, name), async (at, info, beside) => {
+        const own = basename(at);
+        if (own.endsWith(USED) || own === '.swept') return;
+        const used = beside.has(`${own}${USED}`) ? (await lstat(`${at}${USED}`).catch(() => null))?.mtimeMs ?? 0 : 0;
+        const last = Math.max(info.mtimeMs, used);
+        files.push({ path: at, bytes: taken(info), last, dev, root: p.path, held: now - last < HELD_MS || (working && IN_USE.has(name)) });
+      });
+    }
+  }
+  return files;
+}
+
+/**
+ * Keep every listed project's cache under `budget` and each disk with projects on it its room (diskRoom): its least
+ * lately used file first, a copy's note of use with it, until both hold or what is left is held (see above). A file
+ * that cannot be removed (Windows, while a player reads it) stays. → bytes freed.
+ * @param {{ now?: number, busy?: (path: string) => boolean | Promise<boolean>, budget?: number, roomOf?: (path: string) => Promise<{ free: number, keep: number }> }} [o]
+ */
+export async function keepWithin({ now = Date.now(), busy = () => false, budget = cacheBudget(), roomOf = diskRoom } = {}) {
+  const files = await cacheFiles({ now, busy });
+  let total = files.reduce((n, f) => n + f.bytes, 0);
+  /** @type {Map<number, { free: number, keep: number }>} each disk's room, by its device */
+  const disks = new Map();
+  for (const f of files) if (!disks.has(f.dev)) disks.set(f.dev, await roomOf(f.root));
+  const short = (/** @type {number} */ dev) => { const d = disks.get(dev); return Boolean(d && d.free < d.keep); };
+  let freed = 0;
+  for (const f of files.filter((x) => !x.held).sort((a, b) => a.last - b.last)) {
+    if (total <= budget && !short(f.dev)) {
+      if (![...disks.keys()].some(short)) break;
+      continue;
+    }
+    if (!(await rm(f.path, { force: true }).then(() => true, () => false))) continue;
+    await rm(`${f.path}${USED}`, { force: true }).catch(() => {});
+    total -= f.bytes;
+    freed += f.bytes;
+    const disk = disks.get(f.dev);
+    if (disk) disk.free += f.bytes;
+  }
+  if (freed) { kept = null; hinted = null; }
+  return freed;
+}
+
+/** Whether a disk with listed projects on it is short of its room (diskRoom): asked often, so a cheap look. */
+export async function roomShort({ roomOf = diskRoom } = {}) {
+  const seen = new Set();
+  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+    const dev = (await stat(p.path).catch(() => null))?.dev;
+    if (dev === undefined || seen.has(dev)) continue;
+    seen.add(dev);
+    const room = await roomOf(p.path);
+    if (room.free < room.keep) return true;
+  }
+  return false;
+}
+
+/**
+ * @typedef {{ clearable: number, budget: number, auto: boolean, low: { free: number, keep: number, clearable: number } | null }} StorageHint
+ *   What the desktop sidebar says of the room OpenFilm takes (StorageNotice): how much of the caches can be cleared
+ *   (every listed project's and OpenFilm's own), the budget they are kept under and whether they are (autoClean), and
+ *   the disk with projects on it shortest of room when one is short (`low`: its free room, the room it keeps, how much
+ *   of the projects' caches is on it)
+ */
+const HINT_KEEP = 60_000;
+/** @type {{ at: number, value: StorageHint } | null} */
+let hinted = null;
+/** @type {Promise<StorageHint> | null} */
+let hinting = null;
+
+/**
+ * What the desktop sidebar says of the room OpenFilm takes (StorageHint): measured once for every window that asks at
+ * the same time, kept a minute (`fresh`: measured again now, after a clear).
+ * @param {{ fresh?: boolean, roomOf?: (path: string) => Promise<{ free: number, keep: number }> }} [o]
+ * @returns {Promise<StorageHint>}
+ */
+export async function storageHint({ fresh = false, roomOf = diskRoom } = {}) {
+  if (!fresh && hinted && Date.now() - hinted.at < HINT_KEEP) return hinted.value;
+  if (hinting && !fresh) return hinting;
+  const run = (async () => {
+    const files = await cacheFiles();
+    /** @type {Map<number, { root: string, bytes: number }>} */
+    const byDisk = new Map();
+    for (const f of files) {
+      const disk = byDisk.get(f.dev);
+      if (disk) disk.bytes += f.bytes; else byDisk.set(f.dev, { root: f.root, bytes: f.bytes });
+    }
+    let low = /** @type {StorageHint['low']} */ (null);
+    for (const { root, bytes } of byDisk.values()) {
+      const room = await roomOf(root);
+      if (room.free < room.keep && (!low || room.free < low.free)) low = { free: room.free, keep: room.keep, clearable: bytes };
+    }
+    let app = 0;
+    for (const home of new Set([studioHomeDir(), sharedHome()])) for (const name of APP_CLEARABLE) app += await folderSize(join(home, 'cache', name));
+    /** @type {StorageHint} */
+    const value = { clearable: files.reduce((n, f) => n + f.bytes, 0) + app, budget: cacheBudget(), auto: autoCleanOn(), low };
+    hinted = { at: Date.now(), value };
+    return value;
+  })();
+  hinting = run;
+  try { return await run; } finally { if (hinting === run) hinting = null; }
 }

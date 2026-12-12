@@ -10,6 +10,20 @@ import { clipOutsideRanges, clipSpan, clipSpeed, kindOf, lutsOf, readFilmFile, s
 import { fileOf } from 'openfilm/kernel/media-links';
 import { gradeRange } from 'openfilm/kernel/seekable';
 
+// One synchronous scan, one link resolution for each distinct asset. Never
+// retain the resolution across requests, where a link may have changed.
+/** @param {string} root @param {string} film */
+function resolveClips(root, film) {
+  /** @type {Map<string, string>} */
+  const files = new Map();
+  return (/** @type {string} */ src) => {
+    const href = srcHref(src);
+    const file = files.get(href) ?? fileOf(root, film, href);
+    files.set(href, file);
+    return file;
+  };
+}
+
 /**
  * The files of a film's video clips: film.html at `film` (a path in `root`, as a URL says it), as a render, a look or
  * a still of it plays them. `ungraded`: only those of clips not graded by LUTs (a graded one plays its graded copy).
@@ -19,11 +33,12 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
   let doc;
   try { doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(film)), 'utf8')).doc; } catch { return []; }
   const files = new Set();
+  const resolveClip = resolveClips(root, film);
   for (const track of doc?.tracks ?? []) {
     if (renderRanges && track.hidden) continue;
     for (const clip of track.clips) {
       if (kindOf(clip) !== 'video' || (ungraded && lutsOf(clip).length) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
-      try { files.add(fileOf(root, film, srcHref(clip.src))); } catch { /* a source out of the folder: not served either */ }
+      try { files.add(resolveClip(clip.src)); } catch { /* a source out of the folder: not served either */ }
     }
   }
   return [...files];
@@ -32,12 +47,13 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
 /**
  * What the film's video clips play of each of their files, as filmVideos finds them (its clips that are on): the
  * source seconds needed by the selection, or null when a required source span has no known end.
- * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
+ * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][], firstUse?: Map<string, number> }} [options]
  * @returns {Map<string, [number, number][] | null>}
  */
-export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
+export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } = {}) {
   /** @type {Map<string, [number, number][] | null>} */
   const played = new Map();
+  const resolveClip = resolveClips(root, film);
   let doc;
   try { doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(film)), 'utf8')).doc; } catch { return played; }
   for (const track of doc?.tracks ?? []) {
@@ -45,7 +61,8 @@ export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
     for (const clip of track.clips) {
       if (kindOf(clip) !== 'video' || clip.disabled || clipOutsideRanges(clip, renderRanges)) continue;
       let file;
-      try { file = fileOf(root, film, srcHref(clip.src)); } catch { continue; }
+      try { file = resolveClip(clip.src); } catch { continue; }
+      if (firstUse) firstUse.set(file, Math.min(clip.at ?? 0, firstUse.get(file) ?? Infinity));
       let time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
       const before = played.get(file);
       if (before === null) continue;

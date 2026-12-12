@@ -1,6 +1,32 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeAlike, momentsOf } from './keeps-change.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { changeAlike, masterKeepsChange, momentsOf } from './keeps-change.mjs';
+
+test('short masters check the actual pictures, including overlapping moments and frozen frames',
+  { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'of-master-'));
+    try {
+      const clip = (name, expression) => {
+        const file = join(dir, name + '.mov');
+        execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+          'nullsrc=s=64x48:r=30,geq=lum=' + expression + ':cb=128:cr=128', '-frames:v', '20', '-c:v', 'png', file]);
+        return file;
+      };
+      const moving = clip('moving', '80+N*4'), still = clip('still', '80');
+      const check = (master, frames, signal = new AbortController().signal) =>
+        masterKeepsChange(moving, master, 'format=yuv420p', { w: 64, h: 48 }, frames, signal);
+      for (const n of [5, 7, 20]) {
+        assert.equal(await check(moving, n), true);
+        assert.equal(await check(still, n), false);
+      }
+      assert.equal(await check(moving, 30), false);
+      await assert.rejects(check(moving, 20, AbortSignal.abort()));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 
 test('moments looked at: runs of four frames spread over the part, none past its end', () => {
   const moments = momentsOf(0, 300);

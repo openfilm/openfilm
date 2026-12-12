@@ -37,6 +37,14 @@ const TRIM_EPS = 1e-6;
 /* film.html's seconds are written to the millisecond, and Studio's timeline counts a file's length in whole
    milliseconds rounded down: a trim one millisecond past a file's length is its end */
 const PAST_END_EPS = 0.001 + TRIM_EPS;
+/* A container end, a browser's playable duration and a cut on the frame grid can be slightly
+   apart. Allow up to 50 ms of source time (a 24 fps frame plus rounding), only at the out
+   point of a clip that actually starts inside the file. Never move the next cut. */
+export const MEDIA_END_TOLERANCE = 0.05 + TRIM_EPS;
+export class MediaTrimError extends RangeError {}
+// A browser seek and its retries can advance by up to two milliseconds.
+const SEEK_MARGIN = 0.0021;
+export const lastMediaSeek = (from, end) => Math.max(from, end - SEEK_MARGIN);
 
 /**
  * What a sound is for: `sfx`, `music` and `voice` by a folder it is in (where openfilm media get saves them:
@@ -503,7 +511,7 @@ function readCaptions(raw, where, problems) {
   if (!isObject(raw)) { problems.push(`${where}: a caption track is a <track kind="captions" src="captions/….vtt">.`); return null; }
   const extra = Object.keys(raw).filter((k) => !CAPTION_FIELDS.includes(k));
   if (extra.length) { problems.push(`${where}: a caption track's <track> takes kind, src, srclang and label: ${extra.join(' · ')}`); return null; }
-  if (typeof raw.src !== 'string' || !/\.vtt$/i.test(raw.src.split(/[?#]/, 1)[0])) { problems.push(`${where}: a caption track's src is a WebVTT file (captions/….vtt).`); return null; }
+  if (typeof raw.src !== 'string' || !/\.vtt$/i.test(ADDRESS.test(raw.src) ? raw.src.split(/[?#]/, 1)[0] : raw.src)) { problems.push(`${where}: a caption track's src is a WebVTT file (captions/….vtt).`); return null; }
   const kind = raw.kind ?? 'captions';
   if (!CAPTION_KINDS.includes(kind)) { problems.push(`${where}: a caption track's kind is captions or subtitles.`); return null; }
   for (const k of ['srclang', 'label']) if (raw[k] !== undefined && typeof raw[k] !== 'string') { problems.push(`${where}: ${k} is text.`); return null; }
@@ -573,10 +581,11 @@ export function clipEnd(clip, length) {
   return Math.abs(frame - end) <= tolerance ? frame : end;
 }
 
-/** A trimmed clip whose entire span is outside the source ranges being drawn. */
+/** A clip starting after every selection needs no duration to rule it out. */
 export function clipOutsideRanges(clip, ranges) {
-  if (!ranges?.length || clip.time?.length !== 2) return false;
+  if (!ranges?.length) return false;
   const start = clip.at ?? 0;
+  if (clip.time?.length !== 2) return ranges.every(([, to]) => start >= to);
   const end = clipEnd(clip, (clip.time[1] - clip.time[0]) / clipSpeed(clip));
   return ranges.every(([from, to]) => start >= to || end <= from);
 }
@@ -589,8 +598,8 @@ export function clipOutsideRanges(clip, ranges) {
  * for a page without a duration, which has no end either: its `time` is its length too.
  *
  * Returns `{ from, to, speed, length }`: the source seconds [from, to) and the film seconds the clip takes,
- * `(to − from) / speed`. A web page may run past its own end (it holds its last frame); a file may not. Throws, with
- * the clip named by `where`, when the trim is impossible.
+ * `(to − from) / speed`. A page can hold its last frame. For small file duration discrepancies
+ * `lastSeek` limits seeks without shortening the edit. A larger error names the clip.
  */
 export function clipSpan(clip, native, where = 'clip') {
   const kind = kindOf(clip);
@@ -614,13 +623,15 @@ export function clipSpan(clip, native, where = 'clip') {
   }
   const to = time[1] ?? native;
   if (from < -TRIM_EPS) throw new Error(`${where}: #t=${from},… starts below 0 (#t= is a part of the file, within [0, its length]).`);
-  if (to + TRIM_EPS < from) throw new Error(`${where}: #t=${from},${to} has to end after it starts.`);
+  let lastSeek;
   if (kind !== 'page' && isFinite(native) && native > 0) {
-    if (to > native + PAST_END_EPS) throw new Error(`${where}: #t=${from},${to} ends past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
-    if (from > native + PAST_END_EPS) throw new Error(`${where}: #t=${from},${to} starts past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
+    if (from >= native && !(from === to && from <= native + PAST_END_EPS)) throw new MediaTrimError(`${where}: #t=${from},${to} starts past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
+    if (to > native + MEDIA_END_TOLERANCE) throw new MediaTrimError(`${where}: #t=${from},${to} ends past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
+    if (to > native && from < native) lastSeek = lastMediaSeek(from, native);
   }
+  if (to + TRIM_EPS < from) throw new Error(`${where}: #t=${from},${to} has to end after it starts.`);
   const speed = clipSpeed(clip);
-  return { from, to, speed, length: (to - from) / speed };
+  return { from, to, speed, length: (to - from) / speed, ...(lastSeek != null ? { lastSeek } : {}) };
 }
 
 /**
@@ -629,8 +640,8 @@ export function clipSpan(clip, native, where = 'clip') {
  */
 export function sourceAt(span, localSec, clip, native) {
   /* A backward seek starts just inside the previous frame. The host and seek retries can add up to 2 ms. */
-  if (clip.reverse) return Math.max(span.from, span.to - localSec * span.speed - 0.0021);
-  const t = span.from + localSec * span.speed;
+  const t = clip.reverse ? Math.max(span.from, span.to - localSec * span.speed - SEEK_MARGIN) : span.from + localSec * span.speed;
+  if (span.lastSeek != null) return Math.min(t, span.lastSeek);
   return kindOf(clip) === 'page' && isFinite(native) ? Math.max(0, Math.min(t, native - 1e-3)) : t;
 }
 
@@ -1313,7 +1324,7 @@ export function readFilmFile(text, sourceStarts) {
     if (m.type === 'open' && m.name === 'track') {
       /* a caption track: its one <track> (SPEC §1 Captions); readFilm says what is wrong with it */
       const raw = {};
-      for (const a of m.attrs) raw[a.name] = a.value;
+      for (const a of m.attrs) raw[a.name] = a.name === 'src' ? srcPath(a.value) : a.value;
       if (track.raw.captions) problems.push(`${at(m)}: a caption track holds one <track>.`);
       else track.raw.captions = raw;
       pending = [];

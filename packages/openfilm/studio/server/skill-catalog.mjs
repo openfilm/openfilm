@@ -65,11 +65,12 @@ export const FETCH_IDLE_MS = 30_000;
 const FETCH_MAX_MS = 15 * 60_000;
 
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
-/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, notes?: string, minOpenFilm?: string, approval?: { signature: string } }} IndexEntry
+/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, by?: string, notes?: string, minOpenFilm?: string, approval?: { signature: string } }} IndexEntry
  *  `notes`: what changed in this version, in its author's words; `minOpenFilm`: the oldest OpenFilm it works in
  *  `from`: the address of the other community index it came from (none: OpenFilm's own). `via`: shared
  *  from OpenFilm, its files OpenFilm's service serves; `owner` its account in the Community, `repo` that account's page,
- *  `commit` the digest of its files (hostedCommit) */
+ *  `commit` the digest of its files (hostedCommit). `by`: one from GitHub shared by an account of the Community other
+ *  than its repository's owner, that account (its maker as the Community shows it; its uid stays the repository's) */
 /** @typedef {{ uid: string, successor: string, date?: string }} Replaced a skill no longer listed, and the listed one OpenFilm's Community says takes its place */
 /** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[], replaced?: Replaced[] }} Catalog usable entries, the current index, failed downloads, and what took the place of what */
 
@@ -161,7 +162,7 @@ export function indexEntries(index) {
     /* OpenFilm's signature on this version, for one that runs outside a page's sandbox (src/trust.mjs) */
     ...(typeof e.approval?.signature === 'string' ? { approval: { signature: e.approval.signature } } : {}),
   });
-  return skills.flatMap((e) => {
+  return skills.flatMap(/** @returns {IndexEntry[]} */ (e) => {
     if (!known(e)) return [];
     if (e.via === 'openfilm') {
       const files = typeof e.owner === 'string' && ACCOUNT.test(e.owner) ? manifestFiles(e.files) : null;
@@ -170,7 +171,8 @@ export function indexEntries(index) {
     if (typeof e.repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(e.repo) || typeof e.path !== 'string' || !REPO_PATH.test(e.path)
       || e.path.split('/').some((/** @type {string} */ p) => p === '.' || p === '..') || typeof e.commit !== 'string' || !/^[0-9a-f]{40}$/.test(e.commit)
       || (e.files !== undefined && !manifestFiles(e.files))) return [];
-    return [{ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}), ...from(e) }];
+    return [{ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}),
+      ...(typeof e.by === 'string' && ACCOUNT.test(e.by) ? { by: e.by } : {}), ...from(e) }];
   });
 }
 
@@ -244,6 +246,10 @@ export function setCommunitySources(list, home = sharedHome()) {
 /** Where each listed skill came from, by uid: the other index's address (none: OpenFilm's own). @param {Catalog | null} [catalog] */
 export function entrySources(catalog = readCatalog()) {
   return new Map((catalog?.listed ?? catalog?.entries ?? []).flatMap((e) => (e.from ? [[uidOf(e), e.from]] : [])));
+}
+/** Who shared each one read from GitHub, by uid, when the Community says it was another account than its repository's owner (IndexEntry `by`). */
+export function entrySharers(catalog = readCatalog()) {
+  return new Map((catalog?.listed ?? catalog?.entries ?? []).flatMap((e) => (e.by && !e.from ? [[uidOf(e), e.by]] : [])));
 }
 
 /* one the person deleted from here a moment ago (community-index.mjs forgetEntries): no longer offered, even while

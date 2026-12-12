@@ -24,3 +24,23 @@ button.head:hover { background: var(--bg-hover); }
 .stop:hover { background: color-mix(in srgb, var(--err) 24%, transparent); }
 .keep { color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--frame-line); }
 .keep:hover { color: var(--text); }
+/* a share done: a tick that pops, a few bits of confetti from it, the bar full and green; then the card fades
+   (PublishingNotice CHEER_MS: the fade ends as it is taken away) */
+.card[data-publishing-card='done'] { animation: publishing-leave 260ms ease 2.94s forwards; }
+.card[data-publishing-card='done'] [role='progressbar'] i { background: var(--ok); }
+.mark[data-done] { position: relative; background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); animation: publishing-pop 460ms cubic-bezier(.3, 1.7, .5, 1) both; }
+.bit { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 1.5px; background: var(--c); opacity: 0; pointer-events: none;
+  transform: rotate(var(--a)) translateY(0); animation: publishing-bit 760ms cubic-bezier(.15, .75, .3, 1) var(--w) forwards; }
+.bit:nth-child(odd) { width: 4px; height: 7px; margin: -3.5px 0 0 -2px; }
+@keyframes publishing-pop { 0% { transform: scale(.35); } 100% { transform: scale(1); } }
+@keyframes publishing-bit {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(-6px) rotate(0deg); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(-6px - var(--d))) rotate(140deg); }
+}
+@keyframes publishing-leave { to { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .mark[data-done] { animation: none; }
+  .bit { display: none; }
+  .card[data-publishing-card='done'] { animation: publishing-leave 1ms linear 2.94s forwards; }
+}

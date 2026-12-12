@@ -299,6 +299,18 @@ test('adding an asset is idempotent, leaves the timeline unchanged, and the edit
     );
   }));
 
+test('OpenFilm\'s own things are taken while the asset library chosen is away: only Saved\'s own need it', async () =>
+  fixture(async ({ call, scratch }) => {
+    const { project } = await call('projects', 'POST', { name: 'Away test' });
+    /* the library chosen on a disk that is not there (River's: a test folder deleted since) */
+    delete process.env.OPENFILM_SAVED;
+    await mkdir(process.env.OPENFILM_SHARED_HOME, { recursive: true });
+    await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ savedFolder: join(scratch, 'Gone', 'Saved') }));
+    const taken = await call(`projects/${project.id}/saved/take`, 'POST', { path: 'openfilm/text/text' });
+    assert.ok(taken.clip?.src?.startsWith('saved/'), JSON.stringify(taken));
+    await call(`projects/${project.id}/saved/take`, 'POST', { path: 'saved/logo.svg' }, 409);
+  }));
+
 test('project references follow library moves and reconnections; a deleted project copy can be added again', async () =>
   fixture(async ({ call, scratch }) => {
     const { project } = await call('projects', 'POST', { name: 'References' });

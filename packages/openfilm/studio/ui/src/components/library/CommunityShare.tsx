@@ -15,12 +15,12 @@ import React from 'react';
 import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Flag, Loader2, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import {
-  askPublishKind, askShareFilm, filmProject, namesFor, shareTutorialAgain, shareApi, wordsOf, worksApi,
+  askEditFilm, askPublishKind, namesFor, shareTutorialAgain, shareApi, wordsOf, worksApi,
   type CommunityProfile, type ShareJob, type ShareProblem, type Submission, type SubmissionState,
   nameTyped,
 } from '@/lib/community-share';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
-import { followShare, keepSharePlace, onShareDone, samePlace, shareDone, shareDropped, shareEnded, sharePlaces, shareStoppable, tellShares, type SharePlace } from '@/lib/share-progress';
+import { followShare, keepSharePlace, onShareDone, samePlace, sawShare, shareDone, shareDropped, shareEnded, sharePlaces, shareStoppable, tellShares, type SharePlace } from '@/lib/share-progress';
 import { tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/community-tutorials';
 import { exampleEntry } from '@/lib/community-social';
 import { wordIn } from '@/lib/community-words';
@@ -158,6 +158,7 @@ export function useSharing(said: (code: string | null | undefined, message: stri
   const follow = (at: string) => {
     void shareApi.job(at).then((next) => {
       setJob(next);
+      sawShare(at, next.state);
       if (next.state === 'failed') { setError(said(next.code, next.error ?? '')); tellShares(); }
       else if (next.state === 'cancelled') { shareDropped(at); setId(null); setJob(null); tellShares(); }
       else if (next.state === 'done') {
@@ -464,10 +465,10 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
       (e) => setProblem({ id, text: said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)) })).finally(() => setTaking(null));
   };
   const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { month: 'short', day: 'numeric' }); };
-  /* its next version: a film from the project it was shared from here; a tutorial from what is listed, made a draft again */
+  /* a film edited (on the project here it was shared from, or one picked); a tutorial's next version from what is listed, made a draft again */
   const [again, setAgain] = React.useState<string | null>(null);
   const shareAgain = (s: Submission) => {
-    if (s.film) { const project = filmProject(s.film.id.split('/').pop() ?? ''); if (project) askShareFilm(project); return; }
+    if (s.film) { const [, owner = '', name = ''] = s.film.id.split('/'); askEditFilm(owner, name); return; }
     if (!s.tutorial) return;
     const [, owner = '', name = ''] = s.tutorial.id.split('/');
     setAgain(s.id); setProblem(null);
@@ -489,10 +490,10 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
                 {problem?.id === s.id ? <p role="alert" className="mt-1 text-[13.5px] text-[var(--warn)]">{problem.text}</p> : null}
               </div>
               <div className="flex shrink-0 items-center gap-3">
-                {s.state === 'approved' && (s.tutorial || (s.film && filmProject(s.film.id.split('/').pop() ?? ''))) ? (
+                {s.state === 'approved' && (s.tutorial || s.film) ? (
                   <button type="button" disabled={again === s.id} onClick={() => shareAgain(s)} data-submission-again={s.id}
                     className="text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)] disabled:opacity-50">
-                    {again === s.id ? <Loader2 size={13} className="animate-spin" aria-hidden /> : t('assetDrawer.submissionAgain')}
+                    {again === s.id ? <Loader2 size={13} className="animate-spin" aria-hidden /> : t(s.film || s.tutorial ? 'works.edit' : 'assetDrawer.submissionAgain')}
                   </button>
                 ) : null}
                 {TAKEN_BACK.includes(s.state) ? (

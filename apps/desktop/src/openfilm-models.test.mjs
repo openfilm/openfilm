@@ -5,7 +5,7 @@ import { OPENFILM_MODELS, modelPreferences, orderedModels } from './openfilm-mod
 test('cloud models remain authoritative, with preferred defaults ordered first and new models included', () => {
   const ids = OPENFILM_MODELS.map((m) => m.id);
   assert.deepEqual(ids, ['anthropic/claude-fable-5.2', 'anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5',
-    'openai/gpt-6.2-astra', 'openai/gpt-6.2-sol', 'openai/gpt-6.1-terra', 'openai/gpt-6-luna', 'google/gemini-4-carbon', 'tencent/hy4-flash',
+    'openai/gpt-6.3-astra', 'openai/gpt-6.2-sol', 'openai/gpt-6.1-terra', 'openai/gpt-6-luna', 'google/gemini-4-carbon', 'tencent/hy4-flash',
     'deepseek/deepseek-v4.1-flash-1017', 'minimax/minimax-m4']);
   const cached = [{ value: 'xiaomi/mimo-v2.6-pro', name: 'MiMo' }, ...[...OPENFILM_MODELS].reverse().map((m) => ({ value: m.id, name: 'old label' })), { value: 'openai/gpt-6-astra', name: 'Astra' }];
   assert.deepEqual(orderedModels(cached, {}, (m) => m.value).map((m) => m.value), [...ids, 'xiaomi/mimo-v2.6-pro', 'openai/gpt-6-astra']);

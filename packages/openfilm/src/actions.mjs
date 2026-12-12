@@ -31,8 +31,9 @@
  *   answer: `{ ok, lines, data? }`: lines for a person or an agent, data for a caller that reads it; `usage: true`
  *   when what was asked is wrong (a command's status 2).
  * - `default`: `openfilm <plugin>` with no action named runs it.
- * - `where`: `terminal`, an action an agent has only in a terminal: in the app the person does it in Studio (the film's
- *   render: they export from Export), so an agent there has no such command (src/action-cli.mjs).
+ * - `where`: `terminal`, an action an agent has only in a terminal: in the app the person does it in Studio, so an
+ *   agent there has no such command (src/action-cli.mjs). None of OpenFilm's own has it: the film's render was one
+ *   (12-08) until people whose Export failed needed an agent in the app to render for them (12-10).
  *
  * OpenFilm's own plugins' actions run in this process; one someone made runs apart (src/action-run.mjs), only while it
  * is on, as its commands did.

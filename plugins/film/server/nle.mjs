@@ -37,7 +37,7 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { clipKind, declarations, levelAt, pictureRect, soundRole } from '../lib/film-doc.mjs';
+import { MEDIA_END_TOLERANCE, clipKind, declarations, levelAt, pictureRect, soundRole } from '../lib/film-doc.mjs';
 import { exactRate } from '../lib/rate.mjs';
 import { cssRules } from '../lib/captions.mjs';
 import { draftAudioSlice } from './draft-audio-slice.mjs';
@@ -64,7 +64,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ names: Set<string>, sources: Map<string, NleFile>, measured: Set<string>, seq: { file: number, clip: number } }} NleShared
  *   What the plans of one export's timelines share (nleShared): the media folder's names, its sources (one file however
  *   many timelines use it) and the ids of files and clips, unique in the export
- * @typedef {{ place: import('./draft-texts.mjs').TextPlace, keys: import('./draft-texts.mjs').TextKeys[], layer?: DraftLayer }} DraftMotion
+ * @typedef {{ place: import('./draft-texts.mjs').TextPlace, keys: import('./draft-texts.mjs').TextKeys[], layer?: DraftLayer, rectangle?: DraftClipLook['rectangle'] }} DraftMotion
  *   A clip's settings in a draft's editor, and keyframes for what changes, frames from its first; `layer`: the clip is
  *   a picture drawn for it (draft-pictures.mjs), not its file
  * @typedef {{ rect: { x: number, y: number, w: number, h: number }, w: number, h: number, motion: import('./draft-pictures.mjs').PictureMotion, look?: string }} DraftLayer
@@ -89,7 +89,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
  * @typedef {{ title: string, fps: number, audio: 'clips' | 'stems', media: 'copy' | 'link', mediaDir: string,
  *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, draftAudioSlices?: boolean, footage?: 'auto' | 'source' | 'render',
- *   originals?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
+ *   originals?: boolean, draftOriginals?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
  *   `originals`: footage drawn with its look also comes as itself, on a track switched off under it (with complete sources kept);
  *   `shared`: what this plan shares with the other timelines of its export; `key`: the timeline's own, which a clip of
  *   it in another one names; `nestedSound`: where the sound of a clip of another timeline's sequence is heard: as an
@@ -112,18 +112,20 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   seconds, at that speed, `seconds` long), a mixed stem
  * @typedef {{ id: string, name: string, path: string, job: NleMediaJob, durationFrames: number,
  *   video?: { w: number, h: number, alpha: boolean, still: boolean, fps?: number }, audio?: { channels: number, sampleRate: number }, timecode?: NleTimecode,
- *   nativeRate?: NleRate }} NleFile
+ *   nativeRate?: NleRate, nativeFrames?: number, sourceDuration?: number }} NleFile
+ *   A linked file's measured `sourceDuration` in seconds is independent of the sequence's rounded duration.
  * @typedef {{ id: string, name: string, fileId: string, start: number, end: number, in: number, out: number, enabled: boolean,
  *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, draftMotion?: DraftMotion, gain?: number, speed?: number,
  *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
  *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number}, sequence?: string,
- *   draftSourceRange?: { start: number, duration: number } }} NleClip
+ *   draftSourceRange?: { start: number, duration: number }, nativeRange?: { start: number, end: number } }} NleClip
  *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
  *   volume over its time), frames from the clip's first; `fadeFrames` its fades in and out, frames; `volumeKeys` its
  *   volume over its time alone (its gain times its level, no fades), keyframes as `levels` are; `sequence`: the clip
  *   plays another timeline of the export (its plan's `key`), [in, out) its frames, and has no file (`fileId` '')
  *   `draftSourceRange` preserves the original media trim in microseconds when project frames cannot represent it.
- * @typedef {{ name: string, enabled: boolean, clips: NleClip[], sourceTrack?: number, role?: SoundRole }} NleTrack
+ *   `nativeRange` preserves linked footage cuts on the file's frame clock when project frames lose a source frame.
+ * @typedef {{ name: string, enabled: boolean, clips: NleClip[], sourceTrack?: number, role?: SoundRole, backup?: boolean }} NleTrack
  *   a role's track (or a stem's) names its `role`; FCPXML maps it to its own roles and the .otio keeps it in metadata
  * @typedef {{ name: string, rate: NleRate, width: number, height: number, durationFrames: number, video: NleTrack[],
  *   audio: NleTrack[], files: NleFile[], key?: string, sequenceMarkers?: import('./nle-markers.mjs').StackMarker[] }} NleTimeline
@@ -159,6 +161,10 @@ export function sourceTimecode(raw, fps) {
 
 /** Seconds → sequence frames. @param {number} sec @param {NleRate} rate */
 export const toFrame = (sec, rate) => Math.round(sec * rate.fps);
+
+/** Available frames in the file's own clock, including both handles.
+ * @param {NleFile} file @param {NleRate} rate */
+export const mediaFrames = (file, rate) => file.nativeFrames ?? Math.max(1, toFrame(file.sourceDuration ?? file.durationFrames / rate.fps, file.nativeRate ?? rate));
 
 /** Film seconds [at, end) as frames, each edge rounded alone: clips back to back share their cut. @param {number} at @param {number} end @param {NleRate} rate */
 export const frameSpan = (at, end, rate) => ({ start: toFrame(at, rate), end: toFrame(end, rate) });
@@ -452,22 +458,37 @@ export function planNleTimeline(film, opts) {
 
   /** Files whose length was measured; the others grow to what is used of them (a still has no length). */
   const measured = shared.measured;
-  /** The clip needs the file up to frame `needed`: a measured file allows a frame of rounding, no more. */
-  const reach = (/** @type {NleFile} */ file, /** @type {number} */ needed) => {
-    if (!measured.has(file.id) || needed - file.durationFrames <= 1) file.durationFrames = Math.max(file.durationFrames, needed);
-    return Math.min(needed, file.durationFrames);
+  /** Keep both edges on the sequence clock. Dividing rounded source frames back by speed can erase a slow
+   * last frame or move the cut by several frames. Only shorten it for genuinely shorter media (e.g. an
+   * extracted sound). A partial final source frame is usable, a trim starting at EOF is not.
+   * @param {NleFile} file @param {NlePicture | NleSound} source @param {{ start: number, end: number }} span
+   * @param {number} speed @param {number} first */
+  const sourceCut = (file, source, span, speed, first) => {
+    const duration = measured.has(file.id) ? source.facts?.duration : undefined;
+    if (duration && source.from >= duration) return null;
+    const count = Math.max(1, Math.round((span.end - span.start) * speed));
+    const available = duration ? Math.ceil(duration * rate.fps - 1e-9) : Infinity;
+    file.durationFrames = Math.max(file.durationFrames, Math.min(available, first + count));
+    const start = Math.min(first, file.durationFrames - 1);
+    const out = Math.min(file.durationFrames, start + count);
+    const to = 'kind' in source ? source.from + (source.end - source.at) * speed : source.to;
+    const end = duration && to > duration + MEDIA_END_TOLERANCE
+      ? Math.min(span.end, span.start + Math.round((out - start) / speed)) : span.end;
+    return end > span.start ? { start: span.start, end, in: start, out } : null;
   };
 
   /** A source (footage, still, sound) as one file of the folder, however many clips use it. */
   const sourceFile = (/** @type {{ src: string, path: string, facts: SourceFacts | null, extracted?: string }} */ s, /** @type {'video' | 'still' | 'audio'} */ want, /** @type {number} */ minFrames) => {
-    const hit = bySource.get(s.src);
+    // Nested timelines can use the same relative spelling for different recordings.
+    const localKey = s.extracted ? 'extracted\0' + s.path : s.path;
+    const hit = bySource.get(localKey);
     if (hit) return hit;
     /* one another timeline of the export has already: that file (a file made for the export is its own) */
     const key = s.extracted ? null : s.path;
     const theirs = key ? shared.sources.get(key) : undefined;
     if (theirs) {
       if (!files.includes(theirs)) files.push(theirs);
-      bySource.set(s.src, theirs);
+      bySource.set(localKey, theirs);
       return theirs;
     }
     const facts = s.facts ?? {};
@@ -492,17 +513,21 @@ export function planNleTimeline(film, opts) {
       else if (!video && !AUDIO_COPY.has(ext)) made = { ...mediaPath(stem, 'wav'), job: /** @type {NleMediaJob} */ ({ kind: 'transcode', from: s.path, to: 'wav' }) };
       else made = original();
       const converted = made.job.kind === 'transcode';
+      const nativeRate = keepSources && video && facts.fps ? nleRate(facts.fps) : undefined;
       file = addFile({
         ...made,
         durationFrames: facts.duration ? Math.max(1, toFrame(facts.duration, rate)) : Math.max(1, minFrames),
+        ...(made.job.kind === 'link' && facts.duration && Number.isFinite(facts.duration) && facts.duration > 0 ? { sourceDuration: facts.duration } : {}),
         ...(video ? { video: { w: facts.w ?? stage.w, h: facts.h ?? stage.h, alpha: Boolean(facts.alpha), still: false, fps: facts.fps } } : {}),
         ...(audio ? { audio: converted ? { channels: audio.channels, sampleRate: 48_000 } : audio } : {}),
-        ...(keepSources && video && facts.fps ? { nativeRate: nleRate(facts.fps) } : {}),
+        ...(nativeRate ? { nativeRate } : {}),
+        // Three original frames at 60 fps round to two at 30 fps. Converting back would invent a fourth.
+        ...(nativeRate && !converted && facts.duration ? { nativeFrames: Math.max(1, toFrame(facts.duration, nativeRate)) } : {}),
         ...(!converted && facts.timecode ? { timecode: facts.timecode } : {}),
       });
       if (facts.duration) measured.add(file.id);
     }
-    bySource.set(s.src, file);
+    bySource.set(localKey, file);
     if (key) shared.sources.set(key, file);
     return file;
   };
@@ -511,13 +536,29 @@ export function planNleTimeline(film, opts) {
    * A rounded edge before the cut holds the authored in point. At EOF, keep the target cut and fit the source
    * range to the material that is actually available. Rendered, extracted and converted files have their own clocks.
    * @param {NleClip} clip @param {NleFile} file @param {NlePicture | NleSound} source */
-  const draftTrim = (clip, file, source) => {
+  const sourceTrim = (clip, file, source) => {
+    const speed = clip.speed ?? 1;
+    // Preserve the authored timeline edge for slow motion. Rounding the source length and
+    // dividing by speed can otherwise add a frame, moving a butt cut onto a second track.
+    if (file.sourceDuration && !source.reverse && source.from < file.sourceDuration) {
+      const end = 'end' in source ? source.end : source.at + (source.to - source.from) / source.speed;
+      if (source.from + (end - source.at) * speed <= file.sourceDuration + 1e-6) clip.end = toFrame(end, rate);
+      const native = file.nativeRate;
+      if (native) {
+        const available = mediaFrames(file, rate);
+        const first = Math.max(0, Math.min(available - 1, toFrame(source.from, native)));
+        const length = Math.max(1, toFrame((clip.end - clip.start) / rate.fps * speed, native));
+        const last = Math.min(available, first + length);
+        if (Math.abs(first - clip.in * native.fps / rate.fps) > 1e-6 || last !== toFrame(clip.out / rate.fps, native)) {
+          clip.nativeRange = { start: first, end: last };
+        }
+      }
+    }
     if (!opts.editable || (file.job.kind !== 'link' && file.job.kind !== 'copy') || source.reverse
       || ('extracted' in source && source.extracted) || !source.facts?.duration) return;
     const us = (/** @type {number} */ frame) => Math.round(frame * 1e6 / rate.fps);
-    const limit = Math.min(Math.round(source.facts.duration * 1e6), us(file.durationFrames));
+    const limit = file.sourceDuration ? Math.round(file.sourceDuration * 1e6) : Math.min(Math.round(source.facts.duration * 1e6), us(file.durationFrames));
     if (limit < 1) return;
-    const speed = clip.speed ?? 1;
     const offset = Math.max(0, clip.start / rate.fps - source.at);
     const start = Math.max(0, Math.min(limit - 1, Math.round((source.from + offset * speed) * 1e6)));
     const duration = Math.min(limit - start, Math.max(1, Math.round((us(clip.end) - us(clip.start)) * speed)));
@@ -567,7 +608,7 @@ export function planNleTimeline(film, opts) {
       const inFrame = toFrame(p.from, rate);
       /** @type {NleClip} */
       const clip = { id: clipId(), name: p.id, fileId: '', sequence: p.nested.key, start: span.start, end: span.end, in: inFrame,
-        out: inFrame + Math.round(len * p.speed), enabled: !p.hidden, ...(Math.abs(p.speed - 1) > 1e-6 ? { speed: p.speed } : {}),
+        out: inFrame + Math.max(1, Math.round(len * p.speed)), enabled: !p.hidden, ...(Math.abs(p.speed - 1) > 1e-6 ? { speed: p.speed } : {}),
         ...(nest.kind === 'motion' ? { motion: nest.motion } : {}) };
       visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
       sequenced.add(p.id);
@@ -592,9 +633,9 @@ export function planNleTimeline(film, opts) {
       const file = addFile({ ...mediaPath(p.id, 'mov'), job: { kind: 'render', clip: p.id, frames, ...(full ? { fullSource: true } : {}), ...(audio ? { audio } : {}) },
         durationFrames: frames, video: { w: stage.w, h: stage.h, alpha: true, still: false },
         ...(sound ? { audio: { channels: sound.facts?.channels ?? 2, sampleRate: 48_000 } } : {}) });
-      const inside = full ? toFrame(p.from, rate) : 0;
+      const inside = full ? Math.min(frames - 1, toFrame(p.from, rate)) : 0;
       const clip = { id: clipId(), name: p.id, fileId: file.id, ...span, in: inside,
-        out: full ? Math.min(frames, inside + Math.round(len * p.speed)) : len, enabled: !p.hidden,
+        out: full ? Math.min(frames, inside + Math.max(1, Math.round(len * p.speed))) : len, enabled: !p.hidden,
         ...(full && p.speed !== 1 ? { speed: p.speed } : {}), ...link };
       if (sound) footage.set(p.id, { clip, file, picture: p });
       visual.push({ track: p.track, ...span, clip });
@@ -602,12 +643,13 @@ export function planNleTimeline(film, opts) {
       if (opts.originals && keepSources && !sound && p.kind === 'video' && !p.reverse && p.facts && p.facts.hasVideo !== false) {
         const original = sourceFile(p, 'video', toFrame(p.from, rate) + Math.round(len * p.speed));
         const inFrame = toFrame(p.from, rate);
-        const out = reach(original, inFrame + Math.round(len * p.speed));
-        if (out > inFrame) {
+        const cut = sourceCut(original, p, span, p.speed, inFrame);
+        if (cut) {
           const placement = containMotion(p.facts, stage, p.box, { fit: p.fit, position: p.position });
           /** @type {NleClip} */
-          const plate = { id: clipId(), name: p.id, fileId: original.id, start: span.start, end: span.start + Math.round((out - inFrame) / p.speed), in: inFrame, out,
+          const plate = { id: clipId(), name: p.id, fileId: original.id, ...cut,
             enabled: !p.hidden, ...(p.speed !== 1 ? { speed: p.speed } : {}), ...link, ...(placement.kind === 'motion' ? { motion: placement.motion } : {}) };
+          sourceTrim(plate, original, p);
           footage.set(p.id, { clip: plate, file: original, picture: p });
           visual.push({ track: p.track, start: plate.start, end: plate.end, clip: plate, original: true });
         }
@@ -653,7 +695,7 @@ export function planNleTimeline(film, opts) {
         const out = Math.min(shared.to - shared.from, inFrame + Math.round(len * p.speed));
         if (out <= inFrame) continue;
         /** @type {NleClip} */
-        const clip = { id: clipId(), name: p.id, fileId: shared.file.id, start: span.start, end: span.start + Math.round((out - inFrame) / p.speed), in: inFrame, out,
+        const clip = { id: clipId(), name: p.id, fileId: shared.file.id, ...span, in: inFrame, out,
           enabled: !p.hidden, ...(p.speed !== 1 ? { speed: p.speed } : {}), draftMotion: { ...moved, layer: { ...moved.layer, w: shared.w, h: shared.h } }, ...link };
         if (recorded) footage.set(p.id, { clip, file: shared.file, picture: p });
         visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
@@ -672,11 +714,11 @@ export function planNleTimeline(film, opts) {
     const speed = editable && p.kind === 'video' ? p.speed : 1;
     const sourceLength = Math.round(len * speed);
     const file = sourceFile(p, p.kind === 'still' ? 'still' : 'video', inFrame + sourceLength);
-    const out = reach(file, inFrame + sourceLength);
-    if (out <= inFrame) continue;
+    const cut = sourceCut(file, p, span, speed, inFrame);
+    if (!cut) continue;
     /** @type {NleClip} */
     const clip = {
-      id: clipId(), name: p.id, fileId: file.id, start: span.start, end: span.start + Math.round((out - inFrame) / speed), in: inFrame, out, enabled: !p.hidden,
+      id: clipId(), name: p.id, fileId: file.id, ...cut, enabled: !p.hidden,
       ...(speed !== 1 ? { speed } : {}),
       ...link,
       ...(placement.kind === 'motion' ? { motion: placement.motion } : {}),
@@ -684,10 +726,35 @@ export function planNleTimeline(film, opts) {
       ...(moved ? { draftMotion: moved } : {}),
     };
     if (p.kind === 'video') {
-      draftTrim(clip, file, p);
+      sourceTrim(clip, file, p);
       footage.set(p.id, { clip, file, picture: p });
     }
     visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
+  }
+  // A rendered effect only has the frames of the cut. Keep an aligned,
+  // disabled source on the timeline so an editor can trim past either edge.
+  // Only the visible rendering owns the sound, even when both share a source.
+  if (opts.draftOriginals && keepSources && opts.media === 'link') {
+    const rendered = new Set(files.filter(f => f.job.kind === 'render').map(f => f.id));
+    const sources = new Map(film.pictures.map(p => [p.id, p]));
+    for (const { track, start, end, clip } of visual.slice()) {
+      if (!rendered.has(clip.fileId)) continue;
+      const p = sources.get(clip.name);
+      if (!p || p.kind !== 'video' || p.reverse || !p.facts?.duration || p.facts.hasVideo === false
+        || !(p.from < p.facts.duration && p.speed > 0)) continue;
+      const first = toFrame(p.from, rate);
+      const last = first + Math.max(1, Math.round((end - start) * p.speed));
+      const file = sourceFile(p, 'video', last);
+      if (file.job.kind !== 'link') continue;
+      const placement = containMotion(p.facts, stage, p.box, { fit: p.fit, position: p.position });
+      /** @type {NleClip} */
+      const original = { id: clipId(), name: p.id, fileId: file.id, start, end, in: first, out: last,
+        enabled: false, ...(p.speed !== 1 ? { speed: p.speed } : {}),
+        ...(placement.kind === 'motion' ? { motion: placement.motion } : {}) };
+      sourceTrim(original, file, p);
+      original.end = end;
+      visual.push({ track, start, end, clip: original, original: true });
+    }
   }
   /** @type {NleTrack[]} */
   const video = [];
@@ -700,7 +767,8 @@ export function planNleTimeline(film, opts) {
       const count = Math.max(0, ...lanes) + 1;
       for (let lane = 0; lane < count; lane++) {
         const clips = items.filter((_, i) => lanes[i] === lane).map((v) => v.clip);
-        video.push({ name: `Track ${index + 1}${original ? ' original' : ''}${count > 1 ? ` (${lane + 1})` : ''}`, enabled: !original && clips.some((c) => c.enabled), clips, sourceTrack: index });
+        video.push({ name: `Track ${index + 1}${original ? ' original' : ''}${count > 1 ? ` (${lane + 1})` : ''}`, enabled: !original && clips.some((c) => c.enabled), clips, sourceTrack: index,
+          ...(original && opts.draftOriginals ? { backup: true } : {}) });
       }
     }
   }
@@ -731,7 +799,9 @@ export function planNleTimeline(film, opts) {
       const len = span.end - span.start;
       if (len <= 0) continue;
       const linked = s.picture ? footage.get(s.picture) : undefined;
-      const own = linked && Math.abs(s.speed - (editable ? linked.picture.speed : 1)) < 1e-6 && Math.abs(linked.picture.from - s.from) < 0.002 && Math.abs(linked.picture.at - s.at) < 0.002;
+      const paired = linked && Math.abs(s.speed - (editable ? linked.picture.speed : 1)) < 1e-6 && Math.abs(linked.picture.from - s.from) < 0.002 && Math.abs(linked.picture.at - s.at) < 0.002;
+      // A selected second stream is a separate WAV even when it shares every cut with the picture.
+      const own = paired && !s.extracted && linked.picture.path === s.path;
       const renderedSound = own && (linked.file.job.kind === 'draft-timed-footage' || (linked.file.job.kind === 'render' && linked.file.job.audio));
       /** @type {NleFile} */
       let file;
@@ -767,25 +837,26 @@ export function planNleTimeline(film, opts) {
       }
       if (!file.audio) continue;
       const speed = renderedSound ? linked.clip.speed ?? 1 : editable && !bakeSound ? s.speed : 1;
-      const out = reach(file, inFrame + Math.round(len * speed));
-      if (out <= inFrame) continue;
+      const cut = renderedSound ? { start: linked.clip.start, end: linked.clip.end, in: linked.clip.in, out: linked.clip.out }
+        : sourceCut(file, s, span, speed, inFrame);
+      if (!cut) continue;
       /** @type {NleClip} */
       const clip = {
-        id: clipId(), name: s.id, fileId: file.id, start: span.start, end: span.start + Math.round((out - inFrame) / speed), in: inFrame, out,
+        id: clipId(), name: s.id, fileId: file.id, ...cut,
         ...(speed !== 1 ? { speed } : {}),
         enabled: s.enabled,
         ...(sourceTracks && s.sourceRow ? { sourceRow: s.sourceRow } : {}),
         ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, s.volume)) } : {}),
       };
       const level = Math.min(3.98109, s.volume);
-      draftTrim(clip, file, s);
+      sourceTrim(clip, file, s);
       const frames = clip.end - clip.start;
       if (leveled && s.levels) {
         clip.levels = levelKeyframes(faded ? s.fade ?? null : null, s.levels, frames, level, rate);
         clip.volumeKeys = levelKeyframes(null, s.levels, frames, level, rate);
       } else if (faded && s.fade) clip.levels = fadeKeyframes(s.fade, frames, level, rate);
       if (faded && s.fade) clip.fadeFrames = fadeFrames(s.fade, frames, rate);
-      if (own && linked && !sourceTracks) {
+      if (paired && linked && !sourceTracks) {
         linked.clip.linkGroup = `link-${linked.clip.id}`;
         clip.linkGroup = linked.clip.linkGroup;
       }
@@ -915,7 +986,7 @@ const timecodeXml = (/** @type {NleRate} */ rate, /** @type {string} */ pad, /**
 /** @param {NleFile} file @param {NleRate} rate @param {string} pad */
 function fileXml(file, rate, pad) {
   const native = file.nativeRate ?? rate;
-  const duration = Math.round(file.durationFrames / rate.fps * native.fps);
+  const duration = mediaFrames(file, rate);
   const lines = [
     `${pad}<file id="${xmlEscape(file.id)}">`,
     `${pad}  <name>${xmlEscape(file.name)}</name>`,
@@ -1056,12 +1127,16 @@ export function xmemlDocument(timelines, opts = {}) {
          sequence's, its own) */
       const native = (nested ? nested.rate : file?.nativeRate) ?? rate;
       const sourceFrame = (/** @type {number} */ frame) => Math.round(frame / rate.fps * native.fps);
+      const duration = file ? mediaFrames(file, rate) : Math.max(1, sourceFrame(/** @type {NleTimeline} */ (nested).durationFrames));
+      // The final frame of a 60 fps edit of 24 fps footage can round to [24, 24) on the file's clock.
+      const first = Math.min(duration - 1, clip.nativeRange?.start ?? sourceFrame(clip.in));
+      const last = Math.max(first + 1, Math.min(duration, clip.nativeRange?.end ?? sourceFrame(clip.out)));
       const channelType = channel ? ` premiereChannelType="${channelsOf(clip) === 1 ? 'mono' : 'stereo'}"` : '';
       const lines = [
         `${pad}<clipitem id="${xmlEscape(clip.id)}"${channelType}>`, `${pad}  <name>${xmlEscape(clip.name)}</name>`,
-        `${pad}  <enabled>${bool(clip.enabled)}</enabled>`, `${pad}  <duration>${sourceFrame(nested ? nested.durationFrames : /** @type {NleFile} */ (file).durationFrames)}</duration>`,
+        `${pad}  <enabled>${bool(clip.enabled)}</enabled>`, `${pad}  <duration>${duration}</duration>`,
         rateXml(native, `${pad}  `),
-        `${pad}  <start>${clip.start}</start>`, `${pad}  <end>${clip.end}</end>`, `${pad}  <in>${sourceFrame(clip.in)}</in>`, `${pad}  <out>${sourceFrame(clip.out)}</out>`,
+        `${pad}  <start>${clip.start}</start>`, `${pad}  <end>${clip.end}</end>`, `${pad}  <in>${first}</in>`, `${pad}  <out>${last}</out>`,
       ];
       if (media === 'video' && file) {
         lines.push(`${pad}  <alphatype>${file.video?.alpha ? 'straight' : 'none'}</alphatype>`, `${pad}  <pixelaspectratio>square</pixelaspectratio>`, `${pad}  <anamorphic>FALSE</anamorphic>`);
@@ -1076,7 +1151,10 @@ export function xmemlDocument(timelines, opts = {}) {
       if (media === 'audio') {
         lines.push(`${pad}  <sourcetrack>`, `${pad}    <mediatype>audio</mediatype>`, `${pad}    <trackindex>${channel?.index ?? 1}</trackindex>`, `${pad}  </sourcetrack>`);
         if (clip.gain != null || clip.levels) lines.push(levelXml(clip.gain ?? 1, `${pad}  `,
-          clip.levels?.map((key) => ({ ...key, when: sourceFrame(clip.in + key.when * (clip.speed ?? 1)) }))));
+          clip.levels?.map((key) => {
+            const delta = key.when * (clip.speed ?? 1);
+            return { ...key, when: clip.nativeRange ? clip.nativeRange.start + sourceFrame(delta) : sourceFrame(clip.in + delta) };
+          })));
       } else if (clip.motion) lines.push(motionXml(clip.motion, `${pad}  `));
       if (clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6) lines.push(speedXml(clip.speed, media, `${pad}  `));
       const group = clip.linkGroup ? groups.get(clip.linkGroup) : undefined;

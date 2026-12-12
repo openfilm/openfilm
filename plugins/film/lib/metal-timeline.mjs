@@ -1,0 +1,167 @@
+// @ts-check
+// The export clock is global. Only a bounded window of animation samples,
+// overlay pixels and source readers exists at once, independent of film length.
+import { readFile, stat } from 'node:fs/promises';
+import { metalSource } from 'openfilm/kernel/seekable';
+import { fileOf } from 'openfilm/kernel/media-links';
+import { kindOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { metalLayers, metalWindows } from './metal-layers.mjs';
+import { metalPlan } from './metal.mjs';
+import { EMPTY_PAGE_FRAME } from './metal-pages.mjs';
+import { CHUNK_SECONDS } from './render-resume.mjs';
+import { watchPagePlanning } from './host.mjs';
+
+/** @typedef {import('./metal-layers.mjs').MetalWindow & { file?:string }} Clip
+ * @typedef {{a:number,b:number,mode:'browser'|'metal'|'motion', files:Set<string>, pages:boolean}} Window
+ * @typedef {{probe: import('./shared.mjs').OpenFilm, size: {w:number,h:number}, scale:number,
+ * first:number, last:number, fps:number, end:number, plain:Set<string>, signal?:AbortSignal}} Context */
+
+/** A page-only film has no footage to calibrate or compare. Its markup can
+ * include captions. Keep authored scripts and canvases on the real stage.
+ * @param {string|undefined} text */
+export function pageFilm(text) {
+  if (!text || !/<iframe\b/i.test(text)) return false;
+  try {
+    const { doc, problems } = readFilmFile(text);
+    return !!doc && !problems.length && doc.tracks.every(t => t.clips.every(c => ['page','sound'].includes(kindOf(c) ?? '')));
+  } catch { return false; }
+}
+
+/** A hint for batching, never permission to hold a frame. The transparent
+ * tab decides from the actual DOM and the script it ran.
+ * @param {string} path @param {AbortSignal} [signal] */
+async function pageBehavior(path, signal) {
+  try {
+    const info = await stat(path);
+    if (!info.isFile() || info.size > 128 * 1024) return 'moving';
+    const text = await readFile(path, { encoding: 'utf8', signal });
+    // The isolated tab cannot draw these. Avoid opening it and then paying
+    // for a second seek on the regular stage for every second of a long page.
+    if (/<(?:video|audio|iframe|object|embed)\b|<script\b[^>]*\bsrc\s*=/i.test(text)) return 'browser';
+    const scripts = [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)];
+    return scripts.length !== 1 || !EMPTY_PAGE_FRAME.test(scripts[0][1]) ||
+      /@keyframes|\banimation\s*:|<(?:canvas|svg|img|link)\b/i.test(text) ? 'moving' : 'static';
+  } catch { signal?.throwIfAborted(); return 'browser'; }
+}
+
+/** Sweep exact active intervals once. Coalesce cuts that use the same renderer.
+ * Keep a short overlay between long video stretches local to that effect.
+ * @param {Clip[]} clips @param {number} first @param {number} last @param {number} fps */
+export function metalChunks(clips, first, last, fps) {
+  /** @type {Map<number, {add:Clip[],remove:Clip[]}>} */
+  const events = new Map();
+  const at = (/** @type {number} */ f) => {
+    const event = events.get(f) ?? { add: [], remove: [] };
+    events.set(f, event);
+    return event;
+  };
+  at(first); at(last);
+  for (const c of clips) {
+    if (c.kind === 'sound' || c.b <= first || c.a >= last) continue;
+    at(Math.max(first, c.a)).add.push(c);
+    at(Math.min(last, c.b)).remove.push(c);
+  }
+  const ticks = [...events.keys()].sort((a,b) => a-b);
+  /** @type {Set<Clip>} */
+  const active = new Set();
+  /** @type {Window[]} */
+  const chunks = [];
+  const second = Math.max(1, Math.round(fps));
+  let cuts = 0;
+  for (let i = 0; i + 1 < ticks.length; i++) {
+    const start = ticks[i], end = ticks[i+1];
+    const event = at(start);
+    for (const c of event.remove) active.delete(c);
+    for (const c of event.add) active.add(c);
+    const layers = [...active], video = layers.filter(c => c.kind === 'video'), pages = layers.filter(c => c.kind === 'page');
+    const behind = pages.some(p => video.some(v => p.track >= v.track));
+    const moving = pages.some(p => p.moving);
+    const browser = !layers.length || video.length > 3 || behind || layers.some(c => c.blocked) || (!video.length && moving);
+    const mode = browser ? 'browser' : moving ? 'motion' : 'metal';
+    // Dynamic pages need a PNG per changed frame. A fixed drawing costs the
+    // same whether it covers one or hundreds of frames.
+    const max = browser ? Math.min(2 * second, 120) : moving ? Math.min(second, 32) : Math.min(600, CHUNK_SECONDS * second);
+    for (let a = start; a < end;) {
+      let c = chunks.at(-1);
+      if (!c || c.mode !== mode || a - c.a >= max || cuts >= 40) {
+        c = { a, b: a, mode, files: new Set(), pages: false };
+        chunks.push(c);
+        cuts = 0;
+      }
+      c.b = Math.min(end, c.a + max);
+      for (const v of video) if (v.file) c.files.add(v.file);
+      c.pages ||= pages.length > 0;
+      cuts++;
+      a = c.b;
+    }
+  }
+  return chunks;
+}
+
+/** No source decode, frame rendering or per-frame page scan during planning.
+ * @param {Context} context @param {boolean} [whole] Require a native plan for every frame. */
+export async function planMetal(context, whole = false) {
+  const { probe, plain, first, last, fps, end, signal } = context;
+  const { film, site, root, entry } = probe;
+  const windows = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end));
+  signal?.throwIfAborted();
+  if (!windows || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
+  /** @type {Clip[]} */
+  const clips = windows.map(c => ({ ...c }));
+  // Windows cannot mix native and browser windows yet. A blocked layer (e.g.
+  // a held JPEG) already rules it out before we reopen any network footage.
+  if (whole && clips.some(c => c.kind !== 'sound' && (c.blocked || c.moving || !['video', 'page'].includes(c.kind)))) return null;
+  /** @type {Map<string,Clip[]>} */
+  const sources = new Map();
+  /** @type {Map<string, string>} */
+  const resolved = new Map();
+  for (const c of clips) {
+    if (c.kind === 'sound') continue;
+    if (c.kind !== 'video' && c.kind !== 'page') { c.blocked = true; continue; }
+    const href = srcHref(c.src);
+    const file = resolved.get(href) ?? fileOf(root, entry, href);
+    resolved.set(href, file);
+    if (c.kind === 'video') {
+      if (!plain.has(file)) return null;
+      c.file = file;
+    }
+    const list = sources.get(file) ?? [];
+    list.push(c);
+    sources.set(file, list);
+  }
+  const iterator = sources.entries();
+  const check = async () => {
+    for (const [file, list] of iterator) {
+      signal?.throwIfAborted();
+      if (list[0].kind === 'video') {
+        if (!await metalSource(file, signal)) for (const c of list) c.blocked = true;
+      } else {
+        const behavior = await pageBehavior(file, signal);
+        for (const c of list) {
+          if (behavior === 'browser') c.blocked = true;
+          if (behavior === 'moving') c.moving = true;
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, sources.size) }, check));
+  const chunks = metalChunks(clips, first, last, fps);
+  const native = chunks.filter(c => c.mode !== 'browser');
+  // Avoid paying for many tiny native jobs sandwiched between browser frames.
+  if (!native.length || (native.length < chunks.length &&
+    native.reduce((n,c) => n + c.b - c.a, 0) < Math.max(fps / 2, native.length * fps / 5))) return null;
+  return { chunks, context, expected: { first, last, windows } };
+}
+
+/** @param {Context} context @param {Window} c @param {AbortSignal} signal */
+export async function sampleMetal(context, c, signal) {
+  const { probe, fps, end, plain, size, scale } = context;
+  const { film, root, entry } = probe;
+  signal.throwIfAborted();
+  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a));
+  signal.throwIfAborted();
+  if (!layers || layers.frames.length !== c.b - c.a || layers.overlay !== c.pages) return null;
+  const plan = metalPlan(layers.frames, root, entry, plain, fps, scale);
+  if (!plan || (!plan.movies.length && !layers.overlay)) return null;
+  return { ...plan, width: size.w, height: size.h };
+}

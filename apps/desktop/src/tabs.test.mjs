@@ -35,6 +35,27 @@ test('closing: the next to the right comes forward; the last closed leaves none;
   assert.equal(tabs.reopen()?.projectId, 'B', 'a closed project open again already: brought forward');
 });
 
+test('sidebar removals survive restart, while opening or reopening a project restores its row', () => {
+  const tabs = createTabs({ newId: ids() });
+  const a = tabs.open({ projectId: 'A' });
+  const b = tabs.open({ projectId: 'B' });
+  tabs.close(a.id);
+  tabs.hideFromSidebar('C');
+  assert.equal(tabs.activeId(), b.id);
+  assert.deepEqual(tabs.offSidebar(), ['A', 'C']);
+
+  const restored = createTabs({ saved: tabs.saved() });
+  restored.close(restored.activeId(), { keepOnSidebar: true });
+  assert.deepEqual(restored.offSidebar(), ['A', 'C'], 'startup leaves the sidebar alone');
+  restored.open({ projectId: 'C' });
+  assert.deepEqual(restored.offSidebar(), ['A']);
+  restored.closeProjects(['A']);
+  assert.deepEqual(restored.offSidebar(), [], 'a project gone from Projects needs no sidebar preference');
+
+  assert.equal(tabs.reopen().projectId, 'A');
+  assert.deepEqual(tabs.offSidebar(), ['C']);
+});
+
 test('saved and restored, moved; agents, exports and generations keep a page from being let go', () => {
   let t = 0;
   const tabs = createTabs({ newId: ids(), now: () => t });

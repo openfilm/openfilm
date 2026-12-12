@@ -3,7 +3,8 @@
  * How two films differ, by clip id: the one way the film's code tells it (plugins/film), so a merge, an undo and a
  * version's summary agree on what changed. A film is read as its units (unitsOf): a clip there or not, each of its
  * fields, each key of its box and attributes, each overrides entry and each of its properties and style keys, the
- * track a clip shares and each of its track's flags, a caption track, the tracks' order, the stage. Two values are
+ * track a clip shares and each of its track's flags, a caption track, the tracks' order, the stage, each of the film's
+ * @keyframes (a clip's motion, Studio's: `<clip id>--<property>`, plugins/film/lib/clip-motion.mjs). Two values are
  * alike when they read the same (numbers within float noise, a field left out and its default). Pure, for node and the
  * page alike: values in, values out.
  *
@@ -17,7 +18,7 @@
  * A film as read (film-doc.mjs readFilm), as much of it as this reads: its stage, and its tracks of clips by id.
  * @typedef {Record<string, any> & { id: string }} Clip
  * @typedef {{ clips: Clip[], captions?: Record<string, any> & { src: string }, locked?: boolean, hidden?: boolean, muted?: boolean, attrs?: Record<string, string> }} Track
- * @typedef {{ stage?: unknown, tracks: Track[] }} FilmValue
+ * @typedef {{ stage?: unknown, tracks: Track[], keyframes?: Record<string, string> }} FilmValue
  */
 
 /** A value as one string, its objects' keys sorted, so two equal values read the same; `NONE` for none. */
@@ -58,7 +59,8 @@ export const orDefault = (/** @type {string} */ key, /** @type {unknown} */ v) =
  * The film's units, by name: `clip␀id` (there), `field␀id␀name`, `box␀id␀key`, `attrs␀id␀key`, `entry␀id␀name` (there),
  * `prop␀id␀name␀prop`, `style␀id␀name␀key`, `track␀id` (the clips it shares a track with), `flag␀id␀flag` (its
  * track's), `captions␀src` (a caption track, by its file: its `<track>` and flags), `order` (the tracks, each as its
- * clips), `stage`. What two versions differ by; what a note names.
+ * clips), `stage`, `keyframes␀name` (an @keyframes of the film's, its body). What two versions differ by; what a note
+ * names.
  * @param {FilmValue} film @returns {Map<string, unknown>}
  */
 export function unitsOf(film) {
@@ -66,6 +68,7 @@ export function unitsOf(film) {
   const out = new Map();
   out.set('stage', film.stage);
   out.set('order', film.tracks.map((t) => t.clips.map((c) => c.id).sort()));
+  for (const [name, body] of Object.entries(film.keyframes ?? {})) out.set(`keyframes\0${name}`, body);
   for (const track of film.tracks) {
     if (track.captions) out.set(`captions\0${track.captions.src}`, captionsUnit(track));
     const ids = track.clips.map((c) => c.id);
@@ -131,6 +134,18 @@ export function loneEntries(/** @type {Map<string, unknown>} */ a, /** @type {Ma
 }
 
 /**
+ * The clip an @keyframes of the film's is of, of `ids`: the one its name starts with, then `--` (a clip's motion,
+ * `<clip id>--<property>`, or an element's in its page, `<clip id>--<element>--<property>`: plugins/film/lib/clip-motion.mjs);
+ * the longest such id. '' for none (keyframes of the film's own, that clips move by in their style).
+ * @param {string} name @param {Iterable<string>} ids
+ */
+export function keyframesOwner(name, ids) {
+  let out = '';
+  for (const id of ids) if (id.length > out.length && name.startsWith(`${id}--`)) out = id;
+  return out;
+}
+
+/**
  * The clips of `film` by id: each with its track (its index).
  * @template {FilmValue} F @param {F} film @returns {Map<string, { clip: F['tracks'][number]['clips'][number], t: number }>}
  */
@@ -143,7 +158,7 @@ export function clipsById(film) {
 
 /**
  * What changed from film `before` to film `after`, by clip: the ids of those added, removed and edited (any unit of the
- * clip's own differs: a field, its box, its overrides, its track's flags), and whether the stage did. Where clips are
+ * clip's own differs: a field, its box, its overrides, its track's flags, its keyframes), and whether the stage did. Where clips are
  * (a clip's track, the tracks' order) is left out: a clip moved to another track counts as edited only by its `at`.
  * @param {FilmValue | null} before @param {FilmValue | null} after
  * @returns {{ added: string[], removed: string[], edited: string[], stage: boolean }}
@@ -157,9 +172,13 @@ export function filmDiff(before, after) {
   for (const k of b.keys()) if (k.startsWith('clip\0') && !a.has(k)) added.push(clipOf(k));
   for (const k of a.keys()) if (k.startsWith('clip\0') && !b.has(k)) removed.push(clipOf(k));
   let stage = false;
+  /* (the clips both have: one added or removed is that, not edited) */
+  const ids = [...a.keys()].filter((k) => k.startsWith('clip\0') && b.has(k)).map(clipOf);
   for (const k of differing(a, b)) {
     if (k === 'stage') { stage = Boolean(before && after); continue; }
     if (/^(clip|captions)\0/.test(k)) continue;
+    /* a clip's keyframes: that clip edited (others, a film's own, are no clip's) */
+    if (k.startsWith('keyframes\0')) { const id = keyframesOwner(clipOf(k), ids); if (id) edited.add(id); continue; }
     edited.add(clipOf(k));
   }
   return { added, removed, edited: [...edited], stage };

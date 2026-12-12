@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, failsQuietly, heldNext, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
+import { BLEED, HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, failsQuietly, frameTransform, heldNext, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
 
 test('a load behind the picture: the frame shown stays until the new one has drawn, and only then goes', () => {
   const first = [{ key: 1, ready: true }];
@@ -108,4 +108,32 @@ test('a load behind the picture that fails goes without a word when it was of th
   assert.equal(failsQuietly([shown], 1), false);
   assert.equal(failsQuietly([{ key: 1, ready: true }, { key: 2, ready: false }], 2), false);
   assert.equal(failsQuietly([{ key: 2, ready: false, rev: 'a' }], 2), false);
+});
+
+test('the film\'s frame over its box: one scale for both sides, at least a px past every edge, its middle on the box\'s', () => {
+  const parse = (s: string) => {
+    const m = /^translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)$/.exec(s);
+    assert.ok(m, s);
+    return { x: Number(m[1]), y: Number(m[2]), k: Number(m[3]) };
+  };
+  /* the cover design's box for a 16:9 cover (732×412): a scale a side was 734/1920 and 414/1080 */
+  for (const [fit, stage] of [[{ w: 732, h: 412 }, { w: 1920, h: 1080 }], [{ w: 1000, h: 562 }, { w: 1920, h: 1080 }], [{ w: 405, h: 720 }, { w: 1080, h: 1920 }], [{ w: 300, h: 300 }, { w: 1080, h: 1080 }]] as const) {
+    const { x, y, k } = parse(frameTransform(fit, stage));
+    for (const [at, size, side] of [[x, stage.w * k, fit.w], [y, stage.h * k, fit.h]]) {
+      assert.ok(at <= -BLEED + 1e-9 && at + size >= side + BLEED - 1e-9, `${JSON.stringify(fit)}: reaches a px past both edges`);
+      assert.ok(Math.abs(at + size / 2 - side / 2) < 1e-9, 'its middle on the box\'s');
+    }
+    assert.ok(Math.min(-x, -y) <= BLEED + 1e-9, 'no more than it needs on the side that needs most');
+  }
+  assert.equal(frameTransform({ w: 732, h: 412 }, { w: 1920, h: 1080 }), `translate(-2px, -1px) scale(${414 / 1080})`);
+});
+
+test('a cover aligns its frame to screen pixels inside the stationary clip at the original scale', () => {
+  const portrait = { w: 1080, h: 1920 };
+  /* The centered y offset here is -1.111... px. Moving the entire canvas to compensate
+     used to exclude the first two rows of the picture from the capture on a 2x screen. */
+  assert.equal(frameTransform({ w: 411, h: 732 }, portrait, 2), `translate(-1px, -1px) scale(${413 / 1080})`);
+  const landscape = { w: 1920, h: 1080 }, fit = { w: 623, h: 350 };
+  assert.equal(frameTransform(fit, landscape, 2), `translate(-1.5px, -1px) scale(${352 / 1080})`);
+  assert.equal(frameTransform(fit, landscape, 1), `translate(-1px, -1px) scale(${352 / 1080})`);
 });

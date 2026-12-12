@@ -4,7 +4,7 @@
  * project's, and what its server code tells the page (an agent changed the board shown). Studio's own routes it uses
  * (the project's files, the agent's writing) are `openfilm/studio`'s.
  */
-import { pluginApi } from 'openfilm/studio';
+import { pluginApi, type ProjectFile } from 'openfilm/studio';
 
 const canvas = pluginApi('canvas');
 const p = (id: string) => `projects/${encodeURIComponent(id)}`;
@@ -29,8 +29,9 @@ export const canvasApi = {
       (`stale`) to be merged with (boards.mjs) */
   putCanvas: (id: string, doc: { nodes: unknown[]; edges: unknown[] }, board = 'main', base?: string) =>
     canvas.put<BoardPut>(`${p(id)}/boards/${one(board)}`, base === undefined ? doc : { ...doc, base }),
-  /** a project's boards: listed, made (empty or a copy), renamed, deleted into the trash */
-  canvasBoards: (id: string) => canvas.get<{ boards: CanvasBoard[] }>(`${p(id)}/boards`).then((r) => r.boards),
+  /** a project's boards: listed (and `home`, the id of the project they are kept in: the same from each of its
+      timelines, which are projects of their own to Studio), made (empty or a copy), renamed, deleted into the trash */
+  canvasBoards: (id: string) => canvas.get<{ boards: CanvasBoard[]; home?: string }>(`${p(id)}/boards`),
   newCanvasBoard: (id: string, body: { name?: string; from?: string }) => canvas.post<{ id: string; name?: string }>(`${p(id)}/boards`, body),
   renameCanvasBoard: (id: string, board: string, name: string) => canvas.patch<{ id: string; name?: string }>(`${p(id)}/boards/${one(board)}`, { name }),
   removeCanvasBoard: (id: string, board: string) => canvas.delete<{ boards: CanvasBoard[] }>(`${p(id)}/boards/${one(board)}`).then((r) => r.boards),
@@ -38,6 +39,10 @@ export const canvasApi = {
   canvasMade: (id: string, all = false) => canvas.get<{ made: CanvasMade[] }>(`${p(id)}/made${all ? '?all=1' : ''}`).then((r) => r.made),
   canvasMadeFile: (id: string, made: CanvasMade) => `/api/plugins/canvas/${p(id)}/made/file?path=${encodeURIComponent(made.path)}${made.project ? `&project=${encodeURIComponent(made.project)}` : ''}`,
   bringMade: (id: string, made: CanvasMade) => canvas.post<{ path: string }>(`${p(id)}/made/bring`, { project: made.project, path: made.path }).then((r) => r.path),
+  /** the project's pictures, clips and sounds at `paths` that the page's own list of files has not (another timeline's
+      own, as the boards are the same from every timeline), described as Studio lists a file; the rest left out */
+  canvasFiles: (id: string, paths: readonly string[]) =>
+    canvas.get<{ files: ProjectFile[] }>(`${p(id)}/files?${paths.map((path) => `path=${encodeURIComponent(path)}`).join('&')}`).then((r) => r.files),
   /** the person's characters: listed, kept from a project's pictures, changed, removed, brought into a project */
   canvasCharacters: () => canvas.get<{ characters: CanvasCharacter[] }>('characters').then((r) => r.characters),
   saveCanvasCharacter: (id: string, body: { name: string; kind?: SubjectKind; about?: string; pictures: Array<{ role: string; path: string }> }) =>

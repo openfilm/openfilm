@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPagePresentation, keepPainted, paintPage, preparePage, revealPage, syncPagePointer, waitForPageFrame } from './page-presentation.mjs';
+import { createPagePresentation, createPictureChecks, keepPainted, keepPaintedOnce, paintPage, preparePage, revealPage, syncPagePointer, waitForPageFrame } from './page-presentation.mjs';
 import { createTabs } from './tabs.mjs';
 import { runInNewContext } from 'node:vm';
 
@@ -406,4 +406,51 @@ test('a page raised without a frame is asked to draw again, then loaded anew; on
   assert.equal(await keepPainted(behind.contents, { ...quick, visible: () => false }), 'left', 'a covered or minimized window draws nothing, rightly');
   assert.deepEqual(behind.events, []);
   assert.equal(await paintPage({ isDestroyed: () => false, executeJavaScript: async () => true, capturePage: () => new Promise(() => {}) }, { paintTimeoutMs: 5 }), false, 'no frame in time, said');
+});
+
+test('a page is checked once at a time: a check asked while one runs is that one', async () => {
+  const events = [];
+  const contents = {
+    isDestroyed: () => false,
+    async executeJavaScript() { return true; },
+    capturePage: () => new Promise(() => {}),
+    invalidate: () => events.push('invalidate'),
+    reload: () => events.push('reload'),
+  };
+  const quick = { firstMs: 5, againMs: 5 };
+  const [a, b] = [keepPaintedOnce(contents, quick), keepPaintedOnce(contents, quick)];
+  assert.equal(a, b, 'the same check');
+  assert.equal(await a, 'reloaded');
+  assert.deepEqual(events, ['invalidate', 'reload'], 'drawn again and loaded anew once, not twice');
+  assert.equal(await keepPaintedOnce(contents, quick), 'reloaded', 'a check after it has ended is a new one');
+  assert.deepEqual(events, ['invalidate', 'reload', 'invalidate', 'reload']);
+});
+
+test('a window whose page may have lost its picture is checked once it is in front, and once', () => {
+  const window = (state) => ({ visible: true, minimized: false, focused: false, destroyed: false, ...state,
+    isVisible() { return this.visible; }, isMinimized() { return this.minimized; }, isFocused() { return this.focused; }, isDestroyed() { return this.destroyed; } });
+  const checked = [];
+  const checks = createPictureChecks({ check: (w, why) => checked.push([w.name, why]) });
+  const front = window({ name: 'front', focused: true });
+  const behind = window({ name: 'behind' });
+  const docked = window({ name: 'docked', minimized: true });
+  checks.suspect([front, behind, docked, null], 'GPU process gone');
+  assert.deepEqual(checked, [['front', 'GPU process gone']], 'the window in front at once; one behind draws nothing, rightly');
+  checks.suspect([front], 'computer awake');
+  assert.deepEqual(checked, [['front', 'GPU process gone'], ['front', 'computer awake']], 'asked again, checked again');
+  checks.suspect([behind], 'screen added');
+  behind.focused = true;
+  assert.equal(checks.focused(behind), true);
+  assert.deepEqual(checked.at(-1), ['behind', 'GPU process gone'], 'the first reason is the one said');
+  assert.equal(checks.focused(behind), false, 'once: focused again, not checked again');
+  docked.focused = true;
+  assert.equal(checks.focused(docked), false, 'a minimized window is not checked');
+  docked.minimized = false;
+  assert.equal(checks.focused(docked), true, 'restored and in front, it is');
+  const gone = window({ name: 'gone' });
+  checks.suspect([gone], 'GPU process gone');
+  gone.destroyed = true;
+  gone.focused = true;
+  assert.equal(checks.focused(gone), false, 'a closed window is let go');
+  assert.equal(checked.length, 4);
 });

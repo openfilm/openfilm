@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENT_WORKSPACE_KEY, MAX_CONTEXTS, WORKSPACES_KEY, contextKey, defaultWorkspace, parseContextLayouts, parseWorkspaceStarts, serializeContextLayouts, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, shapeTree, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { CURRENT_WORKSPACE_KEY, MAX_CONTEXTS, WORKSPACES_KEY, contextKey, defaultWorkspace, parseContextLayouts, parseWorkspaceStarts, serializeContextLayouts, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, besideBlocks, MAX_WORKSPACES, PAGE_FIELDS, shapeTree, workspaceGeometry, workspacePresets } from './workspaces.ts';
 import { dockFrames, visibleDockPanels, panelMinimum } from './workspace-dock.ts';
 import { arrangementOf, arrangementSpecs } from './blocks.ts';
 import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, SPECS } from './test-arrangements.fixture.ts';
@@ -146,11 +146,22 @@ test('an arrangement compares its own blocks and tree, not the page\'s panels, a
   assert.equal(sameWorkspace(DEFAULT_CANVAS_WORKSPACE, { ...DEFAULT_CANVAS_WORKSPACE, blocks: { ...DEFAULT_CANVAS_WORKSPACE.blocks, layers: { open: true, edge: 'left', size: 800 } } }, CANVAS), true);
   assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, blocks: { ...DEFAULT_WORKSPACE.blocks, layers: { ...DEFAULT_WORKSPACE.blocks.layers!, open: true } } }, EDIT), false);
   assert.equal(sameWorkspace(DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE), false);
-  assert.deepEqual(workspacePresets(EDIT).map((p) => p.id), ['standard', 'detail']);
+  /* Cut's three (River, 2026-12-12): with the inspector, without it, vertical */
+  assert.deepEqual(workspacePresets(EDIT).map((p) => p.id), ['standard', 'without', 'vertical']);
   assert.deepEqual(workspacePresets(CANVAS).map((p) => p.id), ['standard']);
-  const [standard, detail] = workspacePresets(EDIT);
-  assert.equal(detail!.layout.blocks.layers?.open, true, 'Detail opens the layers');
-  for (const key of PAGE_FIELDS) assert.equal(detail!.layout[key], standard!.layout[key], `${key} is not a preset's`);
+  assert.deepEqual(besideBlocks(EDIT).map((b) => b.key), ['inspector'], 'named by the inspector; the layers first open hidden');
+  const [standard, without, right] = workspacePresets(EDIT);
+  assert.equal(without!.layout.blocks.inspector?.open, false, 'without the inspector');
+  assert.deepEqual({ ...without!.layout.blocks, inspector: standard!.layout.blocks.inspector }, standard!.layout.blocks, 'the rest as declared');
+  assert.equal(without!.layout.tree, null);
+  for (const key of PAGE_FIELDS) assert.equal(without!.layout[key], standard!.layout[key], `${key} is not a preset's`);
+  /* the vertical one is a preset of an arrangement rearranged by hand: its splits, the blocks as declared, kept as they
+     are once picked and rearranged from there */
+  assert.deepEqual(right!.layout.tree, shapeTree(EDIT, 'portrait-right'));
+  assert.deepEqual(right!.layout.blocks, standard!.layout.blocks);
+  assert.equal(normalizeLayout(right!.layout, EDIT).tree, right!.layout.tree);
+  const moved = { ...right!.layout, tree: { axis: 'y' as const, ratio: 0.4, first: { panel: 'timeline' }, second: right!.layout.tree! } };
+  assert.equal(normalizeLayout(moved, EDIT).tree, moved.tree, 'a tree rearranged by hand is kept as it is');
 });
 
 test('a fixed arrangement laid out for vertical films: the viewer a full-height column on its side, the timeline under the rest, kept as resized, gone when back to standard', () => {

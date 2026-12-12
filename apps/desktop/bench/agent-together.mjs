@@ -391,10 +391,10 @@ export class Session {
 
   /**
    * A message typed in the chat of the project's conversation shown and sent with Enter (`agent`: picked first, for a
-   * conversation with no turn yet), and its turn, once it starts: its log, its conversation. `queued`: sent while the
-   * conversation's turn runs, so its turn starts only after that one.
+   * conversation with no turn yet), and its turn, once it starts: its log, its conversation. Sent while the
+   * conversation's turn runs, it stops that one and starts at once.
    */
-  async send(p, agent, text, tag, { queued = false } = {}) {
+  async send(p, agent, text, tag) {
     const page = await this.pageOf(p);
     const shows = agent ? await this.pick(page, agent) : await this.pickerOf(page);
     const editor = page.locator('[data-prompt-editor]').first();
@@ -406,7 +406,7 @@ export class Session {
     this.person.push({ t: sentAt, what: 'send', project: p.name, tag, text, shows });
     const turn = { tag, project: p, agent, text, sentAt, shows };
     this.turns.push(turn);
-    turn.started = this.startOf(turn, queued ? TURN_MAX : 120_000);
+    turn.started = this.startOf(turn, 120_000);
     /* awaited later (done); a turn that never starts fails the scenario there, not the process now */
     turn.started.catch(() => {});
     return turn;
@@ -801,30 +801,32 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 's4', name: '同一对话里接着发消息（排队）', agents: 'each',
+    /* a message sent while the turn runs stops it and goes on from where it got to (River, 2026-12-09: "随时打断，继续调整"):
+       the film has both what was asked first and the change */
+    id: 's4', name: '同一对话里接着发消息（打断，接着做）', agents: 'each',
     async run(s, { x }) {
       const dir = project(`${s.label}-s4-${x}`, 'empty', { music: false });
       const p = await s.open(dir);
       const q1 = await s.send(p, x, SAY.s4a, 'Q1');
       await q1.started;
       await sleep(5000);
-      const q2 = await s.send(p, null, SAY.s4b, 'Q2', { queued: true });
+      const sentAt = Date.now();
+      const q2 = await s.send(p, null, SAY.s4b, 'Q2');
       await sleep(1200);
-      const waiting = await p.page.evaluate(() => /Waiting/.test(document.querySelector('#of-chat')?.innerText ?? '')).catch(() => false);
-      await s.shot(p, 'queued');
+      await s.shot(p, 'interrupted');
       await s.done([q1, q2]);
       await sleep(2000);
       await s.shot(p, 'done');
       const film = readFilm(dir);
       const sheets = [s.sheet(dir, 'logo')];
-      return { sheets, waiting, check: (figures) => {
+      return { sheets, check: (figures) => {
         const [f1, f2] = ['Q1', 'Q2'].map((tag) => figures.find((t) => t.tag === tag));
         const words = drawn(dir, film);
         const long = pictureLength(film);
         return verdict([
-          ...turnPoints(figures),
-          [waiting || (f1?.doneAt && f2?.sentAt > f1.doneAt), '第二条消息没有显示为排队'],
-          [f1?.doneAt && f2?.at && f2.at >= f1.doneAt - 500, '第二条在第一条做完之前就开始了'],
+          ...turnPoints(figures.filter((t) => t.tag === 'Q2')),
+          [!f1 || (f1.doneAt && f1.doneAt <= sentAt + 10_000), '第二条发出后第一条没有马上停下'],
+          [f2?.at && f2.at - sentAt <= 10_000, `第二条发出后开始得太慢：${f2?.at ? f2.at - sentAt : '没开始'} ms`],
           [clipsOf(film).length > 0, '片子里什么都没有'],
           [near(long, 6, 0.6), `动画应 6 秒，实际 ${long.toFixed(1)} 秒`],
           [/OpenFilm/.test(words), '动画里没有「OpenFilm」'],
@@ -834,22 +836,20 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 's5', name: '中途叫停并改要求（停止并发送）', agents: 'each',
-    /* the person sees the agent at work, writes a change of mind, and sends it at once with the queue's Stop and send */
+    id: 's5', name: '中途改要求（直接发送即打断）', agents: 'each',
+    /* the person sees the agent at work, writes a change of mind and sends it: the turn running stops for it */
     async run(s, { x }) {
       const dir = project(`${s.label}-s5-${x}`, 'cut');
       const p = await s.open(dir);
       const q1 = await s.send(p, x, SAY.s5a, 'Q1');
       await q1.started;
       await s.until(() => s.films.find((f) => f.project === p.name && !f.first && f.t > q1.at), 30_000);
-      const q2 = await s.send(p, null, SAY.s5b, 'Q2', { queued: true });
-      await sleep(1000);
-      await s.shot(p, 'queued');
-      const button = p.page.locator('#of-chat').getByRole('button', { name: 'Stop and send' });
-      const act = { t: Date.now(), what: 'stop and send', project: p.name };
+      const act = { t: Date.now(), what: 'send to interrupt', project: p.name };
       s.person.push(act);
       act.running = !lines(join(logsOf(dir), q1.name)).some((e) => ['done', 'exit'].includes(e.kind));
-      if (await button.count()) { await button.first().click(); act.clicked = true; } else act.missing = true;
+      const q2 = await s.send(p, null, SAY.s5b, 'Q2');
+      await sleep(1000);
+      await s.shot(p, 'interrupted');
       await s.done([q1, q2]);
       act.q1EndMs = q1.doneAt - act.t;
       act.q2StartMs = q2.at ? q2.at - act.t : null;
@@ -864,7 +864,7 @@ export const SCENARIOS = [
         const title = clipsOf(film).find((c) => kindOf(c) !== 'video' && wordsOf(dir, c).includes('秋日旅行'));
         return verdict([
           ...turnPoints(figures.filter((t) => t.tag === 'Q2')),
-          [act.clicked && act.running, `没测到叫停：${act.missing ? '没有「Stop and send」' : 'Q1 已经做完了'}`],
+          [act.running, '没测到叫停：Q1 已经做完了'],
           [!f1 || /cancel|stop/i.test(String(f1.stopReason)) || f1.ok === false, `Q1 没有被停下：${f1?.stopReason}`],
           [act.q2StartMs != null && act.q2StartMs <= 10_000, `叫停后 Q2 开始得太慢：${act.q2StartMs} ms`],
           [Boolean(title) && (title.at ?? 0) <= 0.3, '片头没有「秋日旅行」'],

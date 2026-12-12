@@ -13,6 +13,20 @@
 import type { PromptPillCard, PromptReference } from '@/components/prompt-editor';
 import type { Reference, ReferenceSelection } from './app-bridge';
 
+/** Reserve the attachment delimiter even inside quoted conversation history, file names and Studio notes. */
+export function withLocalReferences(text: string, sources = ''): string {
+  return text.replace(/<(?=\s*\/?\s*local_references\b)/gi, '&lt;') + sources;
+}
+
+/** Only sources actually attached to this message. A path in typed or quoted text is not an attachment. */
+export function localReferencesText(files: readonly { path?: string; folder?: boolean }[]): string {
+  const sources = files.flatMap(({ path, folder }) => path && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(path)
+    ? [{ kind: folder ? 'folder' : 'file', path }] : []);
+  if (!sources.length) return '';
+  const data = JSON.stringify(sources).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
+  return `\n\n<local_references>\n${data}\n</local_references>`;
+}
+
 /**
  * Where a reference is, written as a Markdown link takes it (a space, a bracket or an angle bracket in it escaped).
  * Null for what is no place in the project (a track, a voice: its plugin shows it by its id).

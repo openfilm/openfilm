@@ -33,6 +33,7 @@ export function studioRefsFromTransfer(data: Pick<DataTransfer, 'getData' | 'typ
     }
   }
   const file = types.includes(RESOURCE_DRAG_TYPE) ? readResourceDragData(data) : null;
-  const reference = file ? plainReference(file.path) : null;
+  // Paths from other roots require the same-window resolver in the chat's drop handler.
+  const reference = file && !file.saved && !file.fromProject ? plainReference(file.path) : null;
   return reference ? [reference] : [];
 }

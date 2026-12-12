@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyOps } from '@openfilm/film';
 import type { Film, Op } from '@openfilm/film/page';
 import { inverse } from '../editor/undo.ts';
-import { cutPoints, nextCut, planNudge, planOverwriteDown, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from './timeline-nav.ts';
+import { cutPoints, nextCut, planNudge, planOverwriteDown, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitTargets } from './timeline-nav.ts';
 import type { EditTrack } from '@openfilm/film/page';
 import type { TimelineBlock, TimelineTrack } from '@openfilm/film/page';
 
@@ -49,6 +49,28 @@ test('⌘B splits the selected clips under the playhead, else the main track\'s,
   assert.deepEqual(ids(splitTargets(tracks, [], 10_000, null)), ['v2'], 'no target: the top one seen, not a hidden one');
   assert.deepEqual(ids(splitTargets(tracks, [], 4000, 'doc-1')), [], 'on a cut there is nothing to split');
   assert.deepEqual(ids(splitAllTargets(tracks, 2000)), ['top', 'v', 's', 'm']);
+});
+
+test('R with nothing selected: the clip shown at the playhead that has a speed, found as ⌘B finds one, a still giving way', () => {
+  /* clips with a source to play (a still has none to speed up) */
+  const playing = (tr: TimelineTrack, kind: TimelineBlock['kind'] = 'video'): TimelineTrack => ({
+    ...tr, blocks: tr.blocks.map((b) => ({ ...b, kind, src: b.clipId === 'p' ? 'assets/p.png' : `assets/${b.clipId}.mp4`, anchor: { trimFrom: 0, parentStartMs: 0 } })),
+  });
+  const tracks = [
+    playing(row(0, [['hid', 0, 10]], { hidden: true })),
+    playing(row(1, [['v', 2, 6]])),
+    playing(row(2, [['l', 0, 10]], { locked: true })),
+    playing(row(3, [['p', 0, 4], ['m', 4, 8]])),
+    playing(row(4, [['a', 0, 12]], { role: 'audio', kind: 'audio' }), 'music'),
+  ];
+  const at = (s: number, target: string | null = null) => speedTarget(tracks, s * 1000, target)?.clipId ?? null;
+  assert.equal(at(4), 'm', 'the main track\'s, from its first frame');
+  assert.equal(at(3), 'v', 'a still on the main track: the top track seen that has one there, not a hidden or locked one');
+  assert.equal(at(1), 'a', 'a sound');
+  assert.equal(at(9, 'doc-4'), 'a', 'past the main track: the targeted track');
+  assert.equal(at(3, 'doc-2'), null, 'a locked target: none');
+  assert.equal(at(8, 'doc-1'), null, 'the main clip has ended there, the targeted track has none');
+  assert.equal(at(20), null);
 });
 
 test('[ and ] select every clip with a part before or after the playhead, on tracks not locked', () => {

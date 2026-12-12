@@ -514,6 +514,37 @@ test('an editor\'s preview asks for a video clip\'s file with the part the clip 
   }
 });
 
+test('video export can skip timed audio in a nested film without relaxing picture or duration checks', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-nested-audio-'));
+  const stage = { w: 320, h: 180 };
+  const part = join(dir, 'parts', 'intro');
+  mkdirSync(part, { recursive: true });
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage, tracks: [
+    { clips: [{ id: 'intro', src: 'parts/intro/film.html' }] },
+  ] }));
+  const writePart = (src, time) => writeFileSync(join(part, 'film.html'), filmHtml({ stage, tracks: [
+    { clips: [{ id: 'clip', src, time }] },
+  ] }));
+  const browser = await launch();
+  const opts = { browser, skipMissingAudio: true };
+  try {
+    writePart('gone.mp3', [4, 7]);
+    await assert.rejects(open(dir, { browser }), /gone\.mp3: there is no such file/);
+    const session = await open(dir, opts);
+    try {
+      assert.equal(session.film.meta.duration, 3);
+      assert.deepEqual(await session.film.page.evaluate(() => window.__filmSounds()), []);
+    } finally { await session.close(); }
+    writePart('gone.mp3');
+    await assert.rejects(open(dir, opts), /gone\.mp3: there is no such file/);
+    writePart('gone.html', [4, 7]);
+    await assert.rejects(open(dir, opts), /gone\.html: there is no such file/);
+  } finally {
+    await browser.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a missing file stops a film, said by its name; an editor\'s preview (film-missing=skip) plays on past it', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-missing-'));
   writeFileSync(join(dir, 'here.html'), page('here', 2));
@@ -542,6 +573,95 @@ test('a missing file stops a film, said by its name; an editor\'s preview (film-
   } finally {
     await browser.close();
     await site.close();
+  }
+});
+
+test('an offline compound track with no out point does not hide the other tracks in the editor', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-compound-offline-'));
+  const stage = { w: 320, h: 180 };
+  mkdirSync(join(dir, 'part'));
+  writeFileSync(join(dir, 'part', 'card.html'), page('Here', 3));
+  writeFileSync(join(dir, 'part', 'film.html'), filmHtml({ stage, tracks: [
+    { clips: [{ id: 'music', src: 'gone.mp3', time: [1] }] },
+    { clips: [{ id: 'video', src: 'gone.mp4' }] },
+    { clips: [{ id: 'picture', src: 'card.html' }] },
+  ] }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage, tracks: [{ clips: [{ id: 'part', src: 'part/film.html', time: [0, 3] }] }] }));
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    await assert.rejects(open(dir, { browser }), /gone.mp3/);
+    const preview = await browser.newPage();
+    await preview.goto(`${site.url}/film.html?film-missing=skip`);
+    await preview.waitForFunction(() => Boolean(window.film));
+    assert.deepEqual(await preview.evaluate(async () => {
+      await window.film.ready;
+      await window.film.frame(1);
+      const part = document.getElementById('part').contentWindow;
+      const card = part.document.getElementById('picture');
+      return [card.style.visibility, new URL(card.src).search, window.__filmSounds(), part.__filmSpans()[1].native];
+    }), ['visible', '', [], null]);
+  } finally {
+    await browser.close(); await site.close(); rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an invalid media trim is local to the editor clip and the warning clears after a live repair', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-repair-trim-'));
+  writeFileSync(join(dir, 'voice.wav'), silence(1));
+  writeFileSync(join(dir, 'here.html'), page('Here', 3));
+  const value = { stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'voice', src: 'voice.wav', time: [2, 3] }] },
+    { clips: [{ id: 'here', src: 'here.html' }] },
+  ] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(value));
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    await assert.rejects(open(dir, { browser }), /voice.*starts past/);
+    const preview = await browser.newPage();
+    await preview.goto(`${site.url}/film.html?film-missing=skip`);
+    await preview.waitForFunction(() => Boolean(window.film));
+    await preview.evaluate(async () => { await window.film.ready; await window.film.frame(0.5); });
+    const state = () => preview.evaluate(() => [document.getElementById('here').style.visibility,
+      !!window.__filmSpans()[0].trimOutside, window.__filmSounds().length]);
+    assert.deepEqual(await state(), ['visible', true, 0]);
+    value.tracks[0].clips[0].time = [0, 1.012];
+    assert.ok(await preview.evaluate(value => window.__filmEditor.update(value), value));
+    assert.deepEqual(await state(), ['visible', false, 1]);
+  } finally {
+    await browser.close(); await site.close(); rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a missing page script fails a strict load by name, but only affected clips are skipped in preview, with or without out points', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-missing-script-'));
+  writeFileSync(join(dir, 'bad.html'), '<!doctype html><script src="lib/not-here.js"></script><script>window.film = makeFilm()</script>');
+  writeFileSync(join(dir, 'here.html'), page('here', 2).replace('<script>', '<script src="optional.js"></script><script>'));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { src: 'bad.html', id: 'bad', time: [0, 2] },
+    { src: 'here.html', id: 'here', at: 2 },
+  ] }, { clips: [{ src: 'bad.html', id: 'unknown' }] }] }));
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    const strict = await browser.newPage();
+    await strict.goto(`${site.url}/film.html`);
+    await strict.waitForFunction(() => Boolean(window.film));
+    assert.match(await strict.evaluate(() => window.film.ready.then(() => '', (e) => e.message)), /bad\.html: missing script lib\/not-here\.js/);
+    const preview = await browser.newPage();
+    await preview.goto(`${site.url}/film.html?film-missing=skip`);
+    await preview.waitForFunction(() => Boolean(window.film));
+    await preview.evaluate(() => window.film.ready);
+    await preview.evaluate(() => window.film.frame(1));
+    assert.deepEqual(await preview.evaluate(() => window.__filmSpans().map((c) => [c.id, c.at, c.end, c.missingScript ?? null])),
+      [['bad', 0, 2, 'lib/not-here.js'], ['here', 2, 4, null], ['unknown', 0, 5, 'lib/not-here.js']]);
+    await preview.evaluate(() => window.film.frame(3));
+    assert.equal(await preview.locator('#here').evaluate((el) => el.style.visibility), 'visible');
+  } finally {
+    await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -851,6 +971,202 @@ test('Mac exact seeks wait for the decoded neighbor when the old frame callback 
     await s.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Windows exact seeks reuse a decoded cut only when its first frame was also presented', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = footage('of-wake-frame-');
+  const clips = [10, 20, 30].map((at) => ({ id: `v${at}`, src: 'a.mp4', at, time: [1, 2] }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const s = await open(dir);
+  try {
+    const seen = await s.film.page.evaluate(async (cuts) => {
+      const results = [];
+      for (const [i, { id, at }] of cuts.entries()) {
+        const v = document.getElementById(id);
+        // Keep real Windows seeks and decoding. Control which pictures the compositor reports.
+        const pending = new Map();
+        let handle = 0;
+        v.requestVideoFrameCallback = (cb) => { pending.set(++handle, cb); return handle; };
+        v.cancelVideoFrameCallback = (key) => pending.delete(key);
+        const present = (mediaTime) => {
+          const callbacks = [...pending.values()];
+          pending.clear();
+          for (const cb of callbacks) cb(0, { mediaTime });
+        };
+        const loaded = new Promise((done) => v.addEventListener('loadeddata', done, { once: true }));
+        await window.film.frame(at - 0.25);
+        await loaded;
+        if (v.seeking) await new Promise((done) => v.addEventListener('seeked', done, { once: true }));
+        const frame = new VideoFrame(v);
+        const decoded = frame.timestamp;
+        frame.close();
+        const first = [1, null, 0.9][i];
+        if (first != null) present(first);
+        // A redundant seek has no callback. Only the retry gets a fresh presentation.
+        const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+        let seeks = 0;
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: clock.get, set(value) {
+          clock.set.call(this, value);
+          if (++seeks === 2) queueMicrotask(() => present(1));
+        } });
+        const before = window.__filmVideos().shown;
+        await window.film.frame(at);
+        results.push({ first, decoded, seeks, shown: window.__filmVideos().shown - before });
+      }
+      return results;
+    }, clips);
+    assert.deepEqual(seen, [
+      { first: 1, decoded: 1_000_000, seeks: 0, shown: 1 },
+      { first: null, decoded: 1_000_000, seeks: 2, shown: 1 },
+      { first: 0.9, decoded: 1_000_000, seeks: 2, shown: 1 },
+    ]);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Windows slow seeks accept only a matching picture presented on this attempt after the timeout', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = footage('of-slow-seek-');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mp4', time: [0, 5] }] }] }));
+  const s = await open(dir);
+  try {
+    await s.film.seek(0.5);
+    const seen = await s.film.page.evaluate(async () => {
+      const v = document.getElementById('v');
+      const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const pending = new Map(), results = [];
+      let handle = 0, tries = 0, mode, target;
+      v.requestVideoFrameCallback = (cb) => { pending.set(++handle, cb); return handle; };
+      v.cancelVideoFrameCallback = (id) => pending.delete(id);
+      // Expire the presentation wait before Chromium finishes its real seek. No wall-clock race.
+      const timer = window.setTimeout;
+      window.setTimeout = (cb, ms, ...args) => {
+        if (ms === 1000 && pending.size && (!tries || (mode === 'previous' && tries === 1))) {
+          queueMicrotask(cb);
+          return 0;
+        }
+        return timer(cb, ms, ...args);
+      };
+      Object.defineProperty(v, 'currentTime', { configurable: true, get: clock.get, set(value) {
+        const stale = ++tries === 1 && (mode === 'expired' || mode === 'previous');
+        clock.set.call(this, stale ? value - 0.1 : value);
+      } });
+      v.addEventListener('seeked', () => {
+        if (mode === 'previous' && tries === 2) return;
+        const frame = new VideoFrame(v);
+        let mediaTime = frame.timestamp / 1e6;
+        frame.close();
+        if (tries === 1 && mode === 'mismatch') mediaTime -= 0.1;
+        if (tries === 1 && mode === 'previous') mediaTime = target;
+        const callbacks = [...pending.values()];
+        pending.clear();
+        for (const cb of callbacks) cb(0, { mediaTime });
+      });
+      for ([mode, target] of [['match', 1], ['mismatch', 2], ['expired', 3], ['previous', 4]]) {
+        tries = 0;
+        const before = window.__filmVideos().shown;
+        await window.film.frame(target);
+        const frame = new VideoFrame(v);
+        results.push([mode, tries, frame.timestamp, window.__filmVideos().shown - before]);
+        frame.close();
+      }
+      return results;
+    });
+    assert.deepEqual(seen, [
+      ['match', 1, 1_000_000, 1],
+      ['mismatch', 2, 2_000_000, 1],
+      ['expired', 2, 3_000_000, 1],
+      ['previous', 3, 4_000_000, 1],
+    ]);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Windows presentation retries stay on frame 9 of a 25 fps trim of 60000/1001 footage', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-retry-edge-'));
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x54:r=60000/1001:d=4.3',
+      '-c:v', 'libx264', '-threads', '1', '-g', '30', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '60000', join(dir, 'a.mp4')]);
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 96, h: 54 }, tracks: [
+      { clips: [{ id: 's2-v1', src: 'a.mp4', time: [3.566, 4.266], muted: true }] },
+    ] }));
+    const s = await open(dir);
+    try {
+      await s.film.seek(7 / 25);
+      const seen = await s.film.page.evaluate(async () => {
+        const v = document.getElementById('s2-v1');
+        const pending = new Map(), pictures = [];
+        let handle = 0;
+        // Only the last attempt gets a presentation callback. Keep the real seek,
+        // host offset and decoded packet on all three attempts.
+        v.requestVideoFrameCallback = (cb) => { pending.set(++handle, cb); return handle; };
+        v.cancelVideoFrameCallback = (id) => pending.delete(id);
+        v.addEventListener('seeked', () => {
+          const frame = new VideoFrame(v);
+          const stamp = frame.timestamp;
+          frame.close();
+          pictures.push([v.currentTime, stamp]);
+          if (pictures.length === 3) {
+            const callbacks = [...pending.values()];
+            pending.clear();
+            for (const cb of callbacks) cb(0, { mediaTime: stamp / 1e6 });
+          }
+        });
+        const before = window.__filmVideos().shown;
+        await window.film.frame(8 / 25);
+        return { pictures, shown: window.__filmVideos().shown - before };
+      });
+      // 3.566 + 8/25 + 0.001 is just 217 microseconds before the next picture.
+      assert.deepEqual(seen.pictures.map(([, stamp]) => stamp), [3870533, 3870533, 3870533]);
+      assert.equal(new Set(seen.pictures.map(([time]) => time)).size, 3);
+      assert.equal(seen.shown, 1);
+    } finally { await s.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Windows strip samples release distant decoders and reuse only a presented picture covering the requested time', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = footage('of-strip-sample-');
+  const clips = [10, 11, 12].map((at) => ({ id: `v${at}`, src: 'a.mp4', at, time: [1.025, 1.925] }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const s = await open(dir);
+  try {
+    const seen = await s.film.page.evaluate(async (cuts) => {
+      window.filmHost.stillFrames = true;
+      const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const results = [];
+      for (const { id, at } of cuts) {
+        const v = document.getElementById(id);
+        let seeks = 0, key = 0;
+        const waiting = new Map();
+        const present = (mediaTime) => {
+          const callbacks = [...waiting.values()];
+          waiting.clear();
+          for (const cb of callbacks) cb(0, { mediaTime });
+        };
+        v.requestVideoFrameCallback = (cb) => { waiting.set(++key, cb); return key; };
+        v.cancelVideoFrameCallback = (key) => waiting.delete(key);
+        // The middle cut reports the wrong frame until explicitly sought again.
+        v.addEventListener('loadeddata', () => present(at === 11 ? 0.9 : 1), { once: true });
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: clock.get, set(value) {
+          clock.set.call(this, value);
+          if (++seeks >= 2) queueMicrotask(() => present(1));
+        } });
+        await window.film.frame(at);
+        const frame = new VideoFrame(v);
+        results.push({ attached: [...document.querySelectorAll('video[src]')].map((e) => e.id), seeks, decoded: frame.timestamp });
+        frame.close();
+      }
+      return results;
+    }, clips);
+    assert.deepEqual(seen, [
+      { attached: ['v10'], seeks: 1, decoded: 1_000_000 },
+      { attached: ['v11'], seeks: 2, decoded: 1_000_000 },
+      { attached: ['v12'], seeks: 1, decoded: 1_000_000 },
+    ]);
+  } finally { await s.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('an exact frame of a video sought there waits for its own frame on screen, not one presented before the seek was done', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {

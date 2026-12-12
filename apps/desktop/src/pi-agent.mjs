@@ -366,11 +366,13 @@ async function open(client, cwd, resumeId) {
         send({ sessionUpdate: 'tool_call_update', toolCallId: event.toolCallId, status: event.isError ? 'failed' : 'completed',
           content: toolContent(event.result), rawOutput: event.result?.content?.filter?.((b) => b?.type === 'text').map((b) => b.text).join('\n') ?? '' });
         break;
-      case 'auto_retry_start':
+      case 'auto_retry_start': {
         entry.retries = event.attempt;
-        /* the service failed or sent nothing in time, and Pi tries again: the chat says so (nothing once it answers) */
-        send(retryNotice(isModelConnectionError(event.errorMessage) ? event : { ...event, maxAttempts: 1 }));
+        /* the service failed or sent nothing in time, and Pi tries again: unsaid, unless the next request changes */
+        const notice = retryNotice(isModelConnectionError(event.errorMessage) ? event : { ...event, maxAttempts: 1 });
+        if (notice) send(notice);
         break;
+      }
       case 'auto_retry_end':
         entry.retries = 0;
         break;

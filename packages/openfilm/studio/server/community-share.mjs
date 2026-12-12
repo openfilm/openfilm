@@ -37,16 +37,17 @@ import { Readable } from 'node:stream';
 import { clipKind } from '../../src/media-kind.mjs';
 import { probe } from './derived.mjs';
 import { readable } from './files.mjs';
-import { HttpError } from './http.mjs';
+import { HttpError, asking } from './http.mjs';
 import { addPostHere, forgetIndex, POST_BOARDS } from './examples.mjs';
 import { forgetEntries } from './community-index.mjs';
+import { keptJson } from './community-kept.mjs';
 import { providerKey, readSettings } from './keys.mjs';
 import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
 import { listProviders } from './providers/index.mjs';
 import { serviceFetch } from './service-fetch.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
-import { sharedHome } from '../../src/locations.mjs';
+import { sharedHome, studioHomeDir } from '../../src/locations.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
 const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
@@ -189,10 +190,45 @@ export async function saveCommunityProfile(body, { fetch: get } = {}) {
 /** @type {Map<string, { at: number, profile: Profile | null }>} */
 const publicProfiles = new Map();
 const PROFILE_MAX_AGE_MS = 60_000;
+/** @type {Map<string, Promise<{ profile: Profile | null, reached: boolean }>>} each page being read now, by name */
+const profileReads = new Map();
+/** Makers' pages kept on this computer between runs: those read last, at most this many. */
+const MAKERS_KEPT = 300;
+
+/** @type {{ counts: ReturnType<typeof keptJson>, makers: ReturnType<typeof keptJson> } | null} */
+let keeping = null;
+/**
+ * The counts and makers' pages read before kept in `folder` (community-kept.mjs), from now on and from the last run:
+ * those kept then are what is answered at once until they are read again (as if read long ago). The writes still
+ * waiting written, as Studio closes: the function it answers.
+ * @param {string} folder @returns {() => Promise<unknown>}
+ */
+export function keepSocialIn(folder) {
+  keeping = { counts: keptJson(join(folder, 'community-counts.json')), makers: keptJson(join(folder, 'community-makers.json')) };
+  const counts = /** @type {{ items?: unknown } | null} */ (keeping.counts.read());
+  if (!counted && counts?.items && typeof counts.items === 'object' && !Array.isArray(counts.items)) {
+    counted = { at: 0, items: /** @type {NonNullable<typeof counted>['items']} */ (counts.items) };
+  }
+  const makers = /** @type {{ profiles?: unknown } | null} */ (keeping.makers.read());
+  if (makers?.profiles && typeof makers.profiles === 'object') {
+    for (const [name, profile] of Object.entries(makers.profiles)) {
+      if (MAKER.test(name) && profile && typeof profile === 'object' && !publicProfiles.has(name)) publicProfiles.set(name, { at: 0, profile: /** @type {Profile} */ (profile) });
+    }
+  }
+  const { counts: c, makers: m } = keeping;
+  return () => Promise.all([c.flush(), m.flush()]);
+}
+
+/* the makers' pages read, the newest last, as they are kept */
+const keepMakers = () => {
+  const found = [...publicProfiles].filter(([, v]) => v.profile && v.at > 0).sort(([, a], [, b]) => a.at - b.at).slice(-MAKERS_KEPT);
+  keeping?.makers.write({ profiles: Object.fromEntries(found.map(([name, v]) => [name, v.profile])) });
+};
 
 /**
  * Anyone's page in the Community, or null when no account has that name (a GitHub author's name has none). Kept a
- * minute; a service that cannot be reached answers what was read before (null: nothing) and is asked again.
+ * minute; a service that cannot be reached answers what was read before (null: nothing) and is asked again. One read in
+ * Studio's last run (keepSocialIn) is answered at once the first time and read again behind.
  * @param {string} asked its name, in any case @param {Options & { now?: number, timeoutMs?: number }} [o] @returns {Promise<Profile | null>}
  */
 export async function publicProfile(asked, o = {}) {
@@ -210,15 +246,50 @@ export async function readPublicProfile(asked, { fetch: get, now = Date.now(), t
   if (!MAKER.test(name)) return { profile: null, reached: true };
   const kept = publicProfiles.get(name);
   if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return { profile: kept.profile, reached: true };
-  try {
-    const { profile } = await ask('GET', `/v1/community/profiles/${name}`, { fetch: get, timeoutMs });
-    publicProfiles.set(name, { at: now, profile: profile ?? null });
-    return { profile: profile ?? null, reached: true };
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 404) { publicProfiles.set(name, { at: now, profile: null }); return { profile: null, reached: true }; }
-    /* not reached: what was read before, however old */
-    return { profile: kept?.profile ?? null, reached: false };
+  /* asked for again while it is read (a list's card and its page): one read */
+  /* kept from the last run (never read in this one): answered at once, read behind */
+  const before = kept?.at === 0 && kept.profile ? { profile: kept.profile, reached: true } : null;
+  const going = profileReads.get(name);
+  if (going) return before ?? going;
+  const read = (async () => {
+    try {
+      const { profile } = await ask('GET', `/v1/community/profiles/${name}`, { fetch: get, timeoutMs });
+      publicProfiles.set(name, { at: now, profile: profile ?? null });
+      if (profile) keepMakers();
+      return { profile: profile ?? null, reached: true };
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 404) { publicProfiles.set(name, { at: now, profile: null }); return { profile: null, reached: true }; }
+      /* not reached: what was read before, however old */
+      return { profile: kept?.profile ?? null, reached: false };
+    }
+  })().finally(() => profileReads.delete(name));
+  profileReads.set(name, read);
+  return before ?? read;
+}
+
+/** How many people's pages one request may ask for (readPublicProfiles). */
+export const PROFILES_AT_ONCE = 100;
+
+/**
+ * Several people's pages at once, each as readPublicProfile reads it (kept a minute, read together over Studio's one
+ * connection to the service): a list's bylines and pictures in one request from the page, not one each, which held
+ * every connection the browser opens to Studio while the service was reached (2026-12-11: sixteen makers' pages kept
+ * the Community's other reads waiting 1.5 s). By name as asked (lowercased); `unreached`: those the service did not
+ * answer now (each with what was read before, if anything).
+ * @param {string[]} asked their names @param {Options & { now?: number, timeoutMs?: number }} [o]
+ * @returns {Promise<{ profiles: Record<string, Profile | null>, unreached: string[] }>}
+ */
+export async function readPublicProfiles(asked, o = {}) {
+  const names = [...new Set(asked.map(makerName))].filter((name) => MAKER.test(name)).slice(0, PROFILES_AT_ONCE);
+  const read = await Promise.all(names.map((name) => readPublicProfile(name, o)));
+  /** @type {Record<string, Profile | null>} */
+  const profiles = {};
+  const unreached = [];
+  for (const [i, name] of names.entries()) {
+    profiles[name] = read[i]?.profile ?? null;
+    if (!read[i]?.reached) unreached.push(name);
   }
+  return { profiles, unreached };
 }
 
 /**
@@ -313,18 +384,26 @@ export async function sendViews(body, { fetch: get } = {}) {
   await ask('POST', '/v1/community/views', { body: { ids }, fetch: get, timeoutMs: 8000 }).catch(() => {});
 }
 
+/** @type {Promise<Record<string, { likes: number, comments: number }>> | null} the counts being read now */
+let countsReading = null;
 /**
  * For each entry of the Community people liked or commented on, how many did; kept half a minute (until the Community
- * says they changed). Unreachable: none.
+ * says they changed). Past that, what was read is answered at once and read again behind (a page waited on the service
+ * for counts it had just shown), what was read in Studio's last run too (keepSocialIn); with nothing read, or the
+ * counts let go (a like), the read is waited for. Unreachable: what was read before, else none.
  * @param {Options & { now?: number }} [o] @returns {Promise<Record<string, { likes: number, comments: number }>>}
  */
 export async function socialCounts({ fetch: get, now = Date.now() } = {}) {
   if (counted && now - counted.at < COUNTS_MAX_AGE_MS) return counted.items;
-  try {
-    const { items } = await ask('GET', '/v1/community/social', { fetch: get, timeoutMs: 8000 });
-    counted = { at: now, items: items && typeof items === 'object' ? items : {} };
-  } catch { if (!counted) return {}; }
-  return counted?.items ?? {};
+  const read = countsReading ??= (async () => {
+    try {
+      const { items } = await ask('GET', '/v1/community/social', { fetch: get, timeoutMs: 8000 });
+      counted = { at: now, items: items && typeof items === 'object' ? items : {} };
+      keeping?.counts.write({ items: counted.items });
+    } catch { /* not reached: what was read before */ }
+    return counted?.items ?? {};
+  })().finally(() => { countsReading = null; });
+  return counted ? counted.items : read;
 }
 
 /**
@@ -699,7 +778,92 @@ export function newJob(kind, title, again, get = fetch) {
   jobs.set(id, job);
   agains.set(id, again);
   stops.set(id, stop);
+  /* the request that began it, kept until it ends (http.mjs asking) */
+  const request = asking.getStore();
+  if (request?.method === 'POST' && request.body !== undefined) keepShare(id, { path: request.path, body: request.body });
   return { id, job, signal: stop.signal, get: stoppable(get, stop.signal) };
+}
+
+/*
+ * Each share on its way kept in Studio's home as the request that began it (its path and body) and whose account sent
+ * it, until it ends: a Studio stopped before then (the app quit, restarted for an update, or gone) begins it again as it
+ * was asked once it has started again (resumeShares), the files the Community has already not sent again. River,
+ * 2026-12-11: a film published again was left uploading in the creator studio for good once the app had quit.
+ */
+const keptShares = () => join(studioHomeDir(), 'shares');
+/** how long a share kept is begun again after: one older is let go */
+export const RESUME_WITHIN_MS = 7 * 24 * 3_600_000;
+/** @type {Map<string, { request: { path: string, body: unknown }, written: Promise<void> }>} each share's request, as it is kept */
+const kept = new Map();
+/* Studio stopping: a share it cuts off is kept as it was, not let go as one that failed (one done is let go still) */
+let holding = false;
+/** whose account a key is, as a share keeps it: not the key */
+const accountOf = (/** @type {string} */ key) => createHash('sha256').update(key).digest('hex').slice(0, 16);
+
+/** A share's request kept (its file written once the account is known). @param {string} id @param {{ path: string, body: unknown }} request */
+function keepShare(id, request) {
+  const written = (async () => {
+    const key = await accountKey();
+    if (!key) return;
+    await mkdir(keptShares(), { recursive: true });
+    const record = { path: request.path, body: request.body, account: accountOf(key), at: new Date().toISOString() };
+    /* whole or not at all: written aside, then put in its place */
+    const file = join(keptShares(), `${id}.json`);
+    await writeFile(`${file}.part`, JSON.stringify(record), { mode: 0o600 });
+    await rename(`${file}.part`, file);
+  })().catch(() => {});
+  kept.set(id, { request, written });
+}
+
+/**
+ * A share ended: its request let go, not to be begun again when Studio starts. `asked`: kept in memory still, for the
+ * person to begin it again as it was asked (shareAgain: one that failed). @param {string} id @param {{ asked?: boolean }} [o]
+ */
+function forgetShare(id, { asked = false } = {}) {
+  const was = kept.get(id);
+  if (!was) return;
+  if (!asked) kept.delete(id);
+  void was.written.then(() => rm(join(keptShares(), `${id}.json`), { force: true })).catch(() => {});
+}
+
+/** The id a job is listed under. @param {ShareJob} job */
+const idOf = (job) => { for (const [id, j] of jobs) if (j === job) return id; return null; };
+
+/** Studio is stopping: the shares it cuts off stay kept, to be begun again when it starts (server.mjs shutDown). */
+export function holdShares(on = true) { holding = on; }
+
+/**
+ * The shares a Studio had on their way when it stopped, begun again as they were asked: `post(path, body)` sends the
+ * request that began each to this Studio again, and the share it begins keeps itself. Each is let go once sent, or
+ * refused (an HttpError: its project gone, say); one Studio did not answer stays for its next start. Only the account
+ * signed in now's: another's waits for it, and one kept longer than RESUME_WITHIN_MS (or not readable) is let go.
+ * Answers how many were begun again.
+ * @param {(path: string, body: unknown) => Promise<void>} post @param {number} [now]
+ */
+export async function resumeShares(post, now = Date.now()) {
+  const dir = keptShares();
+  const names = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith('.json'));
+  if (!names.length) return 0;
+  const key = await accountKey();
+  const account = key ? accountOf(key) : null;
+  let begun = 0;
+  for (const name of names) {
+    const file = join(dir, name);
+    const record = await readFile(file, 'utf8').then((text) => JSON.parse(text)).catch(() => null);
+    const fit = record && typeof record.path === 'string' && record.path.startsWith('/api/') && typeof record.account === 'string'
+      && now - Date.parse(record.at) < RESUME_WITHIN_MS;
+    if (!fit) { await rm(file, { force: true }); continue; }
+    if (record.account !== account) continue;
+    try {
+      await post(record.path, record.body);
+      begun += 1;
+    } catch (e) {
+      console.warn(`a share on its way when Studio stopped was not begun again: ${e instanceof Error ? e.message : String(e)}`);
+      if (!(e instanceof HttpError)) continue;
+    }
+    await rm(file, { force: true });
+  }
+  return begun;
 }
 
 const cancelled = () => new HttpError(409, 'The share was cancelled.', { code: 'cancelled' });
@@ -726,6 +890,8 @@ export function jobDone(job) {
   job.state = 'done';
   delete job.doing;
   job.ended = Date.now();
+  const id = idOf(job);
+  if (id) forgetShare(id);
 }
 
 /** How many shares are on their way now (preparing, sending, handing over): quitting or restarting Studio would stop them. */
@@ -776,6 +942,7 @@ export function cancelShare(id, { fetch: get = fetch } = {}) {
   delete job.doing;
   stops.get(id)?.abort();
   agains.delete(id);
+  forgetShare(id);
   const waiting = job.submission?.state === 'uploading' ? job.submission.id : null;
   if (waiting) {
     void (async () => {
@@ -796,7 +963,9 @@ export async function shareAgain(id) {
   const again = agains.get(id);
   if (!job || !again) throw new HttpError(404, 'no such share');
   if (job.state !== 'failed') throw new HttpError(409, 'Only a share that failed is begun again.', { code: 'running' });
-  const made = await again();
+  /* as the request that began it: the share begun again keeps that, not this one */
+  const request = kept.get(id)?.request;
+  const made = await (request ? asking.run({ method: 'POST', ...request }, again) : again());
   job.away = true;
   return made;
 }
@@ -1139,6 +1308,9 @@ export function failed(job, e) {
   if (job.state === 'cancelled') return;
   job.state = 'failed';
   job.ended = Date.now();
+  /* begun again by the person (shareAgain), not by itself when Studio starts; one Studio cut off as it stopped is */
+  const id = idOf(job);
+  if (id && !holding) forgetShare(id, { asked: true });
   job.error = e instanceof Error ? e.message : String(e);
   const extra = e instanceof HttpError ? /** @type {Record<string, unknown> | undefined} */ (e.extra) : undefined;
   if (typeof extra?.code === 'string') job.code = extra.code;
@@ -1543,12 +1715,13 @@ function atMost(n) {
  * @typedef {{ id: string, version: number, state: Submission['state'], note?: string, at: string }} WorkVersion
  * @typedef {{
  *   key: string, entry: string | null, kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector',
- *   title: string, state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading', pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | null,
+ *   title: string, state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading' | 'interrupted', pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | 'interrupted' | null,
  *   note: string | null, version: number, at: string, likes: number, comments: number, items: number, versions: WorkVersion[], latest: string
  * }} Work
  * `key`: the thing it is (`packs/…`, `films/…`, `skill:…`, `tutorials/…`, `media/…`); `entry`: its id in the Community
  * (likes, comments, versions, its page), null while it was never listed; `state`: how it stands (`changes`: declined or
- * failed, to change and share again); `pending`: a newer version's, while one is listed; `note`: why it needs changes.
+ * failed, to change and share again; `interrupted`: its files were being uploaded and no share here sends them any
+ * more); `pending`: a newer version's, while one is listed; `note`: why it needs changes.
  */
 
 /* a work's id in the Community, from what was shared: the same ids the Community lists it under (cloud community-review.ts) */
@@ -1596,6 +1769,13 @@ export async function myWorks(o = {}) {
     if (!key) continue;
     by.set(key, [...(by.get(key) ?? []), s]);
   }
+  /* a version whose files the Community still waits for, and no share of this Studio sending them (it was cut off as
+     Studio stopped, or failed): interrupted, not uploading for good (River, 2026-12-11). A share getting ready has no
+     version yet and may be any one's: while one is, none is said interrupted */
+  const onTheirWay = [...jobs.values()].filter((job) => job.state === 'preparing' || job.state === 'uploading' || job.state === 'handing');
+  const sending = new Set(onTheirWay.map((job) => job.submission?.id));
+  const readying = onTheirWay.some((job) => !job.submission);
+  const uploading = (/** @type {Submission} */ s) => (sending.has(s.id) || readying ? 'uploading' : 'interrupted');
   /** @type {Work[]} */
   const works = [];
   for (const [key, all] of by) {
@@ -1604,7 +1784,7 @@ export async function myWorks(o = {}) {
     const listed = list.find((s) => s.state === 'approved');
     const gone = !listed && list.some((s) => s.state === 'withdrawn' || s.state === 'withdrawing');
     /* sent back to be changed (or its files did not check out), or not accepted at all: two different things to say */
-    const standing = (/** @type {Submission} */ s) => (s.state === 'reviewing' ? 'reviewing' : s.state === 'uploading' ? 'uploading' : s.state === 'declined' || s.state === 'failed' ? 'changes' : s.state === 'rejected' ? 'rejected' : null);
+    const standing = (/** @type {Submission} */ s) => (s.state === 'reviewing' ? 'reviewing' : s.state === 'uploading' ? uploading(s) : s.state === 'declined' || s.state === 'failed' ? 'changes' : s.state === 'rejected' ? 'rejected' : null);
     const latestStanding = standing(latest);
     /* withdrawn submissions of a version never listed are taken back, not a state of the work */
     const live = list.filter((s) => s.state !== 'withdrawn' && s.state !== 'withdrawing');

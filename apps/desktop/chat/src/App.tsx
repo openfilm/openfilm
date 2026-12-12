@@ -27,12 +27,11 @@ import { SpendAskCard } from '@/components/SpendAskCard';
 import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
-import { StickToBottomContext, useStickToBottom, useTailSpacer } from '@/components/useStickToBottom';
+import { StickToBottomContext, useLiveTurnHold, useStickToBottom } from '@/components/useStickToBottom';
 import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferenceId, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
 import { filesFromTransfer, transferHasFiles } from '@/lib/composer-attachments';
 import { PROMPT_PICTURES_MAX, attachedPictures, attachmentBlocker, formatFileSize, turnAttachments, useDesktopAttachments, type DesktopAttachment } from '@/lib/desktop-attachments';
-import { attachmentPill, attachmentsInText, attachmentWords, isAttachmentPill, projectFilePath, sentPill } from '@/lib/attachment-pills';
-import { messageQueue, queuedWords } from '@/lib/queued-messages';
+import { attachmentPill, attachmentsInText, attachmentWords, canResumeAttachments, foldersToRestore, isAttachmentPill, projectFilePath, sentPill } from '@/lib/attachment-pills';
 import { deriveProjectTurns } from '@/lib/project-versions';
 import { makePlaceholder, mergeAssetLists } from '@/lib/asset-lists';
 import { isEmptyBackgroundTurn } from '@/lib/unprompted';
@@ -82,7 +81,7 @@ import { studioRefsFromTransfer, transferHasStudioRefs } from '@/lib/studio-tran
 import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredOption, useLocalAgents } from '@/state/local-agent-store';
 import { useLiveActivityFromStore } from '@/lib/live-activity';
 import { loadLastSession, loadSessions, newSession, saveLastSession, updateSessions, useSessions } from '@/lib/local-sessions';
-import type { ProjectSessionItem } from '@/lib/project-sessions';
+import { renewForLocalSources, type ProjectSessionItem } from '@/lib/project-sessions';
 import { conversationAgent, conversationAgentOverrides, conversationPrefs, conversationPrefsAfterTurn, keptPrefs } from '@/lib/conversation-agent';
 import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
 import { agentMark } from '@/components/AgentIcons';
@@ -90,8 +89,10 @@ import type { TranscriptItem } from '@/lib/agent-transcript';
 import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
 import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
 import { plainReference } from 'openfilm/studio-ui/lib/references.ts';
+import { referenceOf } from 'openfilm/studio-ui/lib/own-references.ts';
+import { LOCAL_MEDIA_DRAG, localMediaOf } from 'openfilm/studio-ui/lib/resource-drag.ts';
 import { Divider } from './components/Divider';
-import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
+import { draftRefs, linkOfRef, localReferencesText, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
 import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
@@ -112,9 +113,6 @@ interface ChatMessage {
   /** the project's parts it is for (their ids, lib/part-tabs): those it names, else those its conversation holds */
   parts?: string[];
 }
-
-/** Messages written while a turn of their conversation ran, each sent once the turn before it ends (lib/queued-messages). */
-const queued = messageQueue<{ message: ChatMessage; files: DesktopAttachment[] }>();
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
 type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
@@ -282,9 +280,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /** This turn is over: the Mac keeps it, the conversation shows it as it ended. */
   function settleLocalTurn(meta: LocalAgentTurnMeta, turn: LocalAgentTurn, patch: Partial<ChatTurn & TurnBalance>): ChatTurn {
     const id = meta.turnId;
-    /* stopped or failed: what was written to follow it waits for the person (none sent at once in its place) */
-    queued.ended(meta.projectId, meta.sessionId, patch.status === 'cancelled' ? 'stopped' : patch.status === 'error' ? 'failed' : 'done',
-      runningLocalTurns(meta.projectId).some((entry) => entry.sessionId === meta.sessionId && entry.id !== id));
     finishRunningLocalTurn(id);
     /* the model that answered, for an agent whose session names none (GitHub Copilot's): its footer says it */
     if (turn.model) patch = { ...patch, localAgent: { id: meta.agent, model: turn.model } };
@@ -392,7 +387,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const thread = useStickToBottom();
   /* scrolled away from the conversation's start: what passes under the session bar fades into it */
   const [scrolled, setScrolled] = React.useState(false);
-  const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
+  const tail = useLiveTurnHold(thread.pinIfFollowing, active);
   const composerRef = React.useRef<PromptEditorHandle>(null);
   /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
      are open, the drawer above meeting it */
@@ -430,6 +425,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
   const close = (key: string) => setClosed((set) => new Set(set).add(key));
   const composerFiles = useDesktopAttachments(project.path);
+  // Library paths resolve asynchronously. A drop belongs to the draft that received it.
+  const pendingDrops = React.useRef(new Set<symbol>());
   /* a file of the message being written, opened to look at */
   const [openedFile, setOpenedFile] = React.useState<AttachmentPreviewItem | null>(null);
   const attachInputRef = React.useRef<HTMLInputElement>(null);
@@ -445,10 +442,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const attachKeys = /mac/i.test(navigator.platform) ? '⌘ U' : 'Ctrl+U';
   /* a folder of this computer, as a pill (the agent is given its path; nothing is copied) */
   const attachFolder = async () => {
+    const conversation = shownSession.current;
     const path = await app.pickFolder?.({ title: t('project.addFolder') });
-    if (path) { const added = composerFiles.addPaths([path]); if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill)); }
+    if (!path || shownSession.current !== conversation || !composerRef.current) return;
+    const added = composerFiles.addPaths([path], { error: t('project.referenceFailed') });
+    composerRef.current.insertReferences(added.map(attachmentPill));
   };
-  /* ⌘U (Ctrl+U): files or photos, as the Add menu's first line says */
+  /* ⌘U (Ctrl+U) picks local files for this message. */
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u') { e.preventDefault(); attachInputRef.current?.click(); }
@@ -493,20 +493,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const opensPill = React.useCallback((pill: PromptReference) => isAttachmentPill(pill.id), []);
   /** what the card takes from a drag: files from the disk, Studio's things */
   const showsDropCaret = React.useCallback(
-    (data: DataTransfer) => transferHasStudioRefs(data) || [...data.types].includes('Files'),
+    (data: DataTransfer) => transferHasStudioRefs(data) || data.types.includes(LOCAL_MEDIA_DRAG) || transferHasFiles(data),
     [],
   );
 
   /* ── the @ menu: this moment in Studio, and the project's files (asked for when the menu opens) ── */
   const [mentionFiles, setMentionFiles] = React.useState<Array<{ path: string; kind: string; size: number }>>([]);
+  const [mentionFolders, setMentionFolders] = React.useState<string[]>([]);
+  const mentionLoad = React.useRef<Promise<void> | null>(null);
   const loadMentionFiles = React.useCallback(() => {
     /* every file of the project: its media of any kind, its pages, and what else is in its folder (an agent's brief, a
        picture it wrote at the top: people, 2026-12-02, could not find a file their agent had made) */
-    void app.projectFiles().then((listing) => setMentionFiles([
-      ...(listing.files ?? []),
-      ...(listing.pages ?? []).map((p) => ({ ...p, kind: 'mg' })),
-      ...(listing.others ?? []),
-    ])).catch(() => {});
+    return mentionLoad.current ??= app.projectFiles().then((listing) => {
+      // The listing keeps broken links visible so the person can reconnect them in Media.
+      const available = (path: string) => !listing.links?.[path]?.missing;
+      setMentionFiles([
+        ...(listing.files ?? []),
+        ...(listing.pages ?? []).map((p) => ({ ...p, kind: 'mg' })),
+        ...(listing.others ?? []),
+      ].filter(file => available(file.path)));
+      setMentionFolders([...new Set([...(listing.folders ?? []), ...(listing.otherFolders ?? [])])].filter(available));
+    }).catch(() => {}).finally(() => { mentionLoad.current = null; });
   }, []);
   /** Studio's things become this message's pills (what each points at is kept by its pill's id) */
   const takeStudioRefs = React.useCallback((refs: Reference[]): PromptReference[] => {
@@ -661,6 +668,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           };
         }),
       },
+      {
+        id: 'folders',
+        groupLabel: t('mention.groupFolders'),
+        items: mentionFolders.map((path) => ({
+          id: `folder:${path}`, kind: 'file' as const, icon: 'folder' as const,
+          label: path.split('/').pop() || path,
+          detail: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : undefined,
+          keywords: [path],
+          select: () => takeStudioRefs([referenceOf({ kind: 'folder', path })]),
+        })),
+      },
       /* the skills, each the pill the Skills button makes: after the files, which people reach for most and which stop
          at 20. Every one, uncut: an agent's own can be a hundred or more, and a person may not remember the name to type.
          Each its name over what it does, with where it comes from when not OpenFilm's or the person's (this project's,
@@ -691,7 +709,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         }),
       },
     ];
-  }, [selection, mentionFiles, nameableSkills, skillWords, skillPill, t, takeStudioRefs, parts]);
+  }, [selection, mentionFiles, mentionFolders, nameableSkills, skillWords, skillPill, t, takeStudioRefs, parts]);
   const onComposerChange = React.useCallback((state: PromptEditorState) => {
     latestDraft.current = state.text;
     setFollowUp(state.text);
@@ -783,10 +801,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const file = attachmentOf(pill);
     if (file) {
       return {
-        title: file.folder ? `${file.name}/` : file.name,
+        title: file.name,
         rows: file.path ? [[t('refCard.path'), file.path] as [string, string]] : [],
         ...(file.state === 'failed' && file.error ? { text: [file.error] } : {}),
       };
+    }
+    if (isAttachmentPill(pill.id) && typeof pill.target?.folderPath === 'string') {
+      return { title: pill.label, rows: [[t('refCard.path'), pill.target.folderPath] as [string, string]] };
     }
     return pillCard(pill);
   }, [t, nameableSkills, skillWords, attachmentOf]);
@@ -799,6 +820,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (file) {
       if (file.folder) { if (file.path && file.state === 'ready') void desktopBridge()?.revealPath(file.path); }
       else if (file.previewUrl) setOpenedFile({ name: file.name, kind: file.kind, url: file.previewUrl, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
+      return;
+    }
+    if (isAttachmentPill(pill.id) && typeof pill.target?.folderPath === 'string') {
+      void desktopBridge()?.revealPath(pill.target.folderPath);
       return;
     }
     /* a part's own file (a timeline's film, named with @): that part shown */
@@ -1016,7 +1041,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
    * Send a turn to the agent: what it is sent (`prepared`: the text, and the pictures) may take a moment to make. It
    * Settles and saves the result before releasing any send waiting for this request to stop.
    */
-  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void }>, message?: ChatMessage): Promise<void> {
+  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage): Promise<void> {
     const { turn, meta, prefs, ready, markSent } = opened;
     const { agent, sessionId } = meta;
     const id = meta.turnId;
@@ -1033,12 +1058,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
     const stopped = () => turn.interrupted || stopRequests.current.has(id);
-    return Promise.all([prepared, ready]).then(([{ text, images, skills, said }]) => stopped()
+    return Promise.all([prepared, ready]).then(([{ text, images, skills, said, renewForSources, localSources }]) => stopped()
       ? { stopReason: 'cancelled', lastTurnId: id }
       : runLocalAgentTurn({
           projectId: projectKey,
           conversation: sessionId,
           resume,
+          renewForSources,
+          localSources,
           agent,
           cwd: project.path,
           text,
@@ -1057,6 +1084,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
             if (info.sessionId && fresh) {
               touchSession(sessionId, (s) => ({
                 agentSessions: { ...s.agentSessions, [agent]: info.sessionId },
+                ...(agent === 'codex' ? { codexLocalSourcesSession: info.sessionId } : {}),
                 skillsGiven: givenAfter(s.skillsGiven, agent, info.sessionId, skills ?? [], { fresh }),
               }));
             }
@@ -1083,15 +1111,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /**
    * Undo the conversation's last turn: what it changed in the files taken back as it found them (Studio keeps that in
    * the project's history; what changed since stays), the turn out of the conversation, and its message back in the
-   * composer, its pills too (a file brought in is not kept: its pill goes).
+   * composer if there is no new draft. A folder can be rechecked at its original location.
    */
   const undoTurn = async (entry: ProjectVersion): Promise<void> => {
     const done = await app.chat.undo?.(project.path, entry.assetId).catch(() => null);
-    if (!done?.ok) { setFollowUpError(done?.code === 'failed' ? t('undo.failed').replace('{error}', done.error ?? '') : t('undo.gone')); return; }
+    if (!done?.ok) {
+      if (shownSession.current === sessionId) setFollowUpError(done?.code === 'failed' ? t('undo.failed').replace('{error}', done.error ?? '') : t('undo.gone'));
+      return;
+    }
     undoLocalAgentTurn(projectKey, entry.assetId);
     setTurns((list) => list.filter((item) => item.id !== entry.assetId));
     touchSession(sessionId, (s) => ({ turns: Math.max(0, s.turns - 1) }));
     notesOfUndo.undone(sessionId, entry.agent ?? agent);
+    if (shownSession.current !== sessionId) return;
     const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
     const kept = done.kept ?? [];
     /* files the turn made that another file names now (another timeline's film, a page, the canvas): left there */
@@ -1109,10 +1141,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const lead = done.missed.length ? t('undo.missed').replace('{names}', names(done.missed)) : told.length ? t('undo.done') : null;
     /* no space after a full-width full stop (Chinese, Japanese) */
     setFollowUpError(lead ? [lead, ...told].reduce((all, line) => `${all}${/[。！？]$/.test(all) ? '' : ' '}${line}`) : null);
-    putInComposer(entry.promptDisplay ?? { text: entry.prompt, references: [] });
+    if (!latestDraft.current.trim() && composerRef.current) putInComposer(entry);
   };
-  /** A message's words back in the composer, its pills too (a file brought in is not kept: its pill goes). */
-  const putInComposer = (display: NonNullable<Turn['promptDisplay']>) => {
+  /** Restore only folder references with known paths. No files or images are automatically attached again. */
+  const putInComposer = (entry: ProjectVersion) => {
+    const display = entry.promptDisplay ?? { text: entry.prompt, references: [] };
+    const folders = foldersToRestore(display, entry.attachments);
+    const checked = folders.length ? composerFiles.addPaths(folders.map(f => f.path), { error: t('project.referenceFailed') }) : [];
+    const replacements = new Map(folders.map((f, i) => [f.id, checked[i]!.id]));
     const studio = new Map<string, Reference>();
     const files: PromptReference[] = [];
     const named: PromptReference[] = [];
@@ -1126,8 +1162,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     setStudioRefs(studio);
     setFileRefs(files);
     setSkillRefs(named);
-    /* written once the pills are the composer's, so each token finds its pill */
-    requestAnimationFrame(() => { composerRef.current?.setText(display.text); composerRef.current?.focus(); });
+    const text = splitPromptReferenceText(display.text).map(segment => {
+      if (segment.kind === 'text') return segment.value;
+      if (!isAttachmentPill(segment.id)) return promptReferenceToken(segment.id);
+      const id = replacements.get(segment.id);
+      return id ? promptReferenceToken(id) : '';
+    }).join('');
+    const restored = (display.references as PromptReference[]).filter(pill => !isAttachmentPill(pill.id));
+    composerRef.current?.setText(text, [...restored, ...checked.map(attachmentPill)]);
+    composerRef.current?.focus();
   };
   const undoNow = React.useRef(undoTurn);
   undoNow.current = undoTurn;
@@ -1146,7 +1189,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
     const soFar = (text: string) => (session?.forkedFrom && !agentSession
       ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
-    const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
+    const localSources = localReferencesText(files);
+    const renewForSources = (!recovery || Boolean(recovery.unsent)) && renewForLocalSources(session, by, localSources);
+    const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, renewForSources ? null : agentSession);
     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
     /* the parts it is for (lib/part-tabs), its conversation's from now on, and the one Studio shows (lib/shown-part):
@@ -1165,6 +1210,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation)])
       .then(async ([{ pictures, images }, skills, kept]) => ({
+        renewForSources,
+        localSources,
         text: soFar(instruction + studioReferencesText(ready, { pictures }) + shown.note + kept.text + notesOfUndo.take(conversation, by) + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
@@ -1176,6 +1223,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
 
   function submitFollowUp(): void {
     if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
+    if (pendingDrops.current.size) { setFollowUpError(t('composer.filesPending')); return; }
     const attached = attachmentsInText(composerFiles.files, followUpRefs);
     const blocker = attachmentBlocker(attached, t);
     if (blocker) { setFollowUpError(blocker); return; }
@@ -1199,7 +1247,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const meant = parts?.tabs.filter((tab) => tab.aim).map((tab) => tab.id) ?? [];
     const message: ChatMessage = {
       id: makeLocalAgentTurnId(), sessionId, agent, instruction,
-      display: buildPromptDisplay(followUp, followUpRefs.map(sentPill)),
+      display: buildPromptDisplay(followUp, followUpRefs.map((pill) => {
+        const file = attachedById.get(pill.id);
+        return file ? sentPill(attachmentPill(file)) : pill;
+      })),
       refs: used.filter(Boolean),
       skills: activatedSkillIds(followUpRefs),
       files: attached.map(({ file: _file, previewUrl: _preview, ...kept }) => kept),
@@ -1216,47 +1267,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     setSkillRefs([]);
     const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
-    /* a turn of the conversation running (or messages waiting there): it waits its turn, and stops nothing */
-    if (runningLocalTurns(projectKey).some((entry) => entry.sessionId === sessionId) || queued.list(projectKey).some((q) => q.conversation === sessionId)) {
-      queued.add(projectKey, sessionId, message.id, { message, files });
-      queued.release(projectKey, sessionId);
-      return;
-    }
+    /* a turn of the conversation running stops for it at once (openTurn), and this one goes on from where that one got
+       to: the person steers while it works (River, 2026-12-09: "随时打断，继续调整"; it had waited its turn since 12-05) */
     void sendMessage(message, files);
   }
 
-  /* what waits in this project's conversations, the first of each sent as the turn before it ends */
-  const queueVersion = React.useSyncExternalStore(queued.subscribe, queued.version, queued.version);
-  const waitingHere = React.useMemo(() => queued.list(projectKey).filter((q) => q.conversation === sessionId), [queueVersion, projectKey, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const queueHeld = queued.held(projectKey, sessionId);
-  /** One waiting sent now: the conversation's turn running stops for it (openTurn), what else waits goes on after it. */
-  const sendQueuedNow = (id: string) => {
-    const q = queued.remove(projectKey, id);
-    if (!q) return;
-    queued.release(projectKey, q.conversation);
-    void sendMessage(q.item.message, q.item.files);
-  };
-  /** One waiting taken back into the composer to change: its words and pills, the files it brought back with them. */
-  const takeQueuedBack = (id: string) => {
-    const q = queued.remove(projectKey, id);
-    if (!q) return;
-    const { message, files } = q.item;
-    const paths = files.filter((f) => f.path).map((f) => f.path!);
-    if (!latestDraft.current.trim()) putInComposer(message.display ?? { text: message.instruction, references: [] });
-    else composerRef.current?.insertText(`\n${queuedWords(message.instruction)}`);
-    requestAnimationFrame(() => {
-      const added = paths.length ? composerFiles.addPaths(paths) : [];
-      if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill));
-    });
-  };
-
   const allRunning = useRunningLocalTurns();
-  /* a conversation's turn ended: the first message waiting there goes, unless the turn was stopped or failed */
-  React.useEffect(() => {
-    if (!chatRestored) return;
-    const busy = new Set(runningLocalTurns(projectKey).map((entry) => entry.sessionId));
-    for (const q of queued.takeReady(projectKey, busy)) void sendMessage(q.item.message, q.item.files);
-  }, [allRunning, queueVersion, chatRestored]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Studio told which turns run, each in its project, with its conversation and agent: the parts Studio's journal says
      a turn writes show its agent's mark (lib/part-tabs) */
   React.useEffect(() => {
@@ -1280,7 +1296,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     && !followUpFilled);
   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : running.has(sessionId) ? 'composer.queueFollowUp' : 'project.sendFollowUp');
+  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
   const canSend = followUpFilled && chatRestored && online;
   const continueTask = () => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
@@ -1289,8 +1305,21 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       const saved = history.find(({ turn }) => turn.id === asset.id);
       if (!saved || (saved.turn.status !== 'cancelled' && saved.turn.status !== 'error')) return;
       const stopped: ChatTurn = saved.turn;
-      if (stopped.unsent) {
-        void sendMessage({ ...stopped.unsent, agent }, stopped.unsent.files, stopped);
+      const unsent = stopped.unsent;
+      if (unsent) {
+        // A local path kept with an unsent message may now be missing or point at a different kind of item.
+        const checking = () => {};
+        resumeRequests.current.set(stopped.id, checking);
+        renderResume();
+        void canResumeAttachments(stopped, unsent, paths => app.chat.describePaths(paths)).then(ok => {
+          if (resumeRequests.current.get(stopped.id) !== checking) return;
+          resumeRequests.current.delete(stopped.id);
+          renderResume();
+          if (shownSession.current !== sessionId || latestDraft.current.trim()) return;
+          if (!ok) { setFollowUpError(t('project.referenceFailed')); return; }
+          setFollowUpError(null);
+          void sendMessage({ ...unsent, agent }, unsent.files, stopped);
+        });
         return;
       }
       const partialReply = saved.items.filter((item) => item.kind === 'text').map((item) => item.text).join('\n\n').slice(-8_000);
@@ -1309,6 +1338,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
   const switchSession = (id: string) => {
     if (id === shownSession.current) return;
+    pendingDrops.current.clear();
     const text = latestDraft.current;
     if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
       drafts.current.set(shownSession.current, { text, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
@@ -1492,39 +1522,60 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     composerRef.current?.focus();
   };
 
+  // The whole conversation takes references. A drop on the editor's text is handled
+  // by Lexical at the pointer. Elsewhere the references go at the saved caret.
+  const onChatDragOver = (event: React.DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.target as Node) || !showsDropCaret(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropping(true);
+  };
+  // A library item belongs to a different root. Take it like a local file before
+  // the editor can interpret its relative name as a file in this project.
+  const onLocalMediaDrop = (event: React.DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes(LOCAL_MEDIA_DRAG) || !event.currentTarget.contains(event.target as Node)) return;
+    setDropping(false);
+    event.preventDefault();
+    event.stopPropagation();
+    const pathsOf = localMediaOf(event.dataTransfer);
+    if (!pathsOf) { setFollowUpError(t('project.referenceFailed')); return; }
+    const drop = Symbol();
+    pendingDrops.current.add(drop);
+    const point = (event.target as Element).closest?.('[data-prompt-shell]') ? { x: event.clientX, y: event.clientY } : undefined;
+    void pathsOf().then(paths => {
+      if (!composerRef.current || !pendingDrops.current.has(drop)) return;
+      if (!paths.length) { setFollowUpError(t('project.referenceFailed')); return; }
+      composerRef.current.insertReferences(composerFiles.addPaths(paths).map(attachmentPill), point);
+    }).catch(() => {
+      if (pendingDrops.current.has(drop)) setFollowUpError(t('project.referenceFailed'));
+    }).finally(() => {
+      if (pendingDrops.current.delete(drop) && !pendingDrops.current.size) {
+        setFollowUpError(error => error === t('composer.filesPending') ? null : error);
+      }
+    });
+  };
+  const onChatDrop = (event: React.DragEvent<HTMLElement>) => {
+    setDropping(false);
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    const data = event.dataTransfer;
+    const fromStudio = transferHasStudioRefs(data);
+    if (!fromStudio && !transferHasFiles(data)) return;
+    const inserted = fromStudio && event.nativeEvent.defaultPrevented;
+    event.preventDefault();
+    event.stopPropagation();
+    if (inserted) return;
+    const point = (event.target as Element).closest?.('[data-prompt-shell]') ? { x: event.clientX, y: event.clientY } : undefined;
+    if (fromStudio) {
+      const refs = studioRefsFromTransfer(data);
+      if (refs.length) composerRef.current?.insertReferences(takeStudioRefs(refs), point);
+      else setFollowUpError(t('project.referenceFailed'));
+    } else attachFiles(filesFromTransfer(data), point);
+  };
+
   const editComposerCard = (
     <div className="flex flex-col gap-1">
       <div
-        /* a file from the disk dropped on the card is brought along, a pill where it was let go (on the words) or at
-           the cursor; Studio's things dropped on it become pills too */
         onKeyDownCapture={onComposerKey}
-        onDragOver={(event) => {
-          if (!showsDropCaret(event.dataTransfer)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = 'copy';
-          setDropping(true);
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDropping(false);
-        }}
-        onDrop={(event) => {
-          setDropping(false);
-          /* Studio's first (a file of its media pane may carry the file too): dropped on the words, the editor has
-             put the pills where it was let go; on the rest of the card, they go where the cursor was */
-          if (transferHasStudioRefs(event.dataTransfer)) {
-            if (!event.nativeEvent.defaultPrevented) {
-              composerRef.current?.insertReferences(takeStudioRefs(studioRefsFromTransfer(event.dataTransfer)), { x: event.clientX, y: event.clientY });
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
-          if (!transferHasFiles(event.dataTransfer)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          attachFiles(filesFromTransfer(event.dataTransfer), { x: event.clientX, y: event.clientY });
-        }}
         data-prompt-shell=""
         className={`rounded-[14px] border bg-[var(--chat-composer-bg)] transition-colors duration-150 ${
           dropping ? 'border-[var(--accent)]' : 'border-[var(--border)] focus-within:border-[var(--border-strong)]'
@@ -1532,8 +1583,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       >
         {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
         <div className="flex items-end gap-1.5 px-2 py-2.5">
-          {/* Add, at the start of the line as in other agent apps: files and pictures for this message, and what
-              OpenFilm can do more (the Community's plugins and skills) */}
+          {/* A reference goes in the message. Project storage belongs to the media pane. */}
           <Popover open={addOpen} onOpenChange={setAddOpen} placement="top" align="start" anchorRef={addButtonRef} bare
             trigger={(
               <Tooltip label={addOpen ? undefined : t('project.addMenu')}>
@@ -1545,11 +1595,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
             )}>
             {/* the popup menu (Studio's globals.css .of-menu) */}
             <div role="menu" aria-label={t('project.addMenu')} className="of-menu flex w-max min-w-[224px] max-w-[320px] flex-col">
+              <div className="of-menu-header">{t('project.referenceHere')}</div>
+              {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
               {addItem(<Paperclip aria-hidden />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
               {app.pickFolder ? addItem(<Folder aria-hidden />, t('project.addFolder'), () => void attachFolder()) : null}
-              {/* a skill's mark, as the Library's side draws its skills (River, 2026-12-04: the same mark as the Library's) */}
+              <div role="separator" className="of-menu-sep" />
               {addItem(<BookOpenText aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
-              {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
             </div>
           </Popover>
           <div className="min-w-0 flex-1">
@@ -1564,7 +1615,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               onTransferReferences={onTransferReferences}
               revealLabel={t('library.revealReference')}
               removeLabel={t('library.removeReference')}
-              placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
+              placeholder={t(dropping ? 'project.dropReference' : blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
               minHeight={22}
               maxHeight={158}
               contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
@@ -1572,7 +1623,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               pillState={attachmentState}
               pillOpens={opensPill}
               showsDropCaret={showsDropCaret}
-              mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
+              mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: loadMentionFiles }}
             />
           </div>
           <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
@@ -1636,7 +1687,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           <StickToBottomContext.Provider value={thread}>
             {/* with the assets open only the composer shows, at the bottom, floating over Studio's drawer: the drawer
                 runs on under it, fading out behind it so the words under the composer stay clear */}
-            <aside className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
+            <aside data-chat-drop="" onDragOver={onChatDragOver} onDropCapture={onLocalMediaDrop} onDrop={onChatDrop}
+              onDragLeave={(event) => {
+                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDropping(false);
+              }}
+              className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
               <div className={`relative min-h-0 min-w-0 flex-1 flex-col ${assetsOverlay ? 'hidden' : 'flex'}`}>
                 {titleSlot && createPortal(<ConversationTitle key={sessionId} sessionId={sessionId}
                   title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}
@@ -1772,21 +1827,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   {contextFull ? (
                     <Notice onClose={() => setContextNoticeOff(sessionId)}
                       actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
-                  ) : null}
-                  {waitingHere.length ? (
-                    <div className="flex flex-col gap-2" data-chat-queue="">
-                      {waitingHere.map((q) => (
-                        <Notice key={q.id} actions={<>
-                          <CardButton weight="quiet" onClick={() => takeQueuedBack(q.id)}>{t('composer.queuedTakeBack')}</CardButton>
-                          <CardButton weight="secondary" onClick={() => sendQueuedNow(q.id)}>{t(running.has(sessionId) ? 'composer.queuedSendNow' : 'composer.queuedSend')}</CardButton>
-                        </>}>
-                          <span className="line-clamp-2">
-                            <span className="text-[var(--text-faint)]">{t(queueHeld ? 'composer.queuedHeld' : 'composer.queued')} · </span>
-                            <span className="text-[var(--text)]">{queuedWords(q.item.message.instruction)}</span>
-                          </span>
-                        </Notice>
-                      ))}
-                    </div>
                   ) : null}
                   {editComposerCard}
                 </div>

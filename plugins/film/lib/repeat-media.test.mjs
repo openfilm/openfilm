@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile, readdir, stat, utimes } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, readdir, stat, truncate, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { repeatMedia } from './repeat-media.mjs';
 
-test('Mac repeat exports verify the clone, every input generation, current overlay bytes and project scope', { skip: process.platform !== 'darwin' }, async () => {
+test('desktop repeat exports verify the copy, every input generation, current overlay bytes and project scope', { skip: !['darwin', 'win32'].includes(process.platform) }, async () => {
   const area = await mkdtemp(join(tmpdir(), 'of-repeat-test-'));
   try {
     const source = join(area, 'camera'), pic = join(area, 'caption'), codec = join(area, 'encoded');
@@ -19,8 +19,11 @@ test('Mac repeat exports verify the clone, every input generation, current overl
     await first.save(codec);
     assert.equal(await first.restore(target), true);
     assert.equal(await readFile(target, 'utf8'), 'first encoded output');
+    assert.equal(await (await cache.entry(['graph', '30/1'], [source], [pic]))?.restore(target), false);
     const other = await repeatMedia('session/other-project', folder); assert.ok(other);
     assert.equal(await (await other.entry(['graph', '24/1'], [source], [pic]))?.restore(target), false);
+    const next = await repeatMedia('next-session/project', folder); assert.ok(next);
+    assert.equal(await (await next.entry(['graph', '24/1'], [source], [pic]))?.restore(target), false);
     await writeFile(pic, 'MODIFIED');
     assert.equal(await (await entry())?.restore(target), false);
     await writeFile(pic, 'ORIGINAL');
@@ -28,6 +31,7 @@ test('Mac repeat exports verify the clone, every input generation, current overl
     const bucket = (await readdir(folder))[0], blob = (await readdir(join(folder, bucket)))[0];
     await writeFile(join(folder, bucket, blob), 'wrong encoded output');
     assert.equal(await (await entry())?.restore(target), false);
+    if (process.platform === 'win32') assert.equal(await readFile(target, 'utf8'), 'first encoded output');
     const valid = await entry(); assert.ok(valid); await valid.save(codec);
     const before = await stat(source);
     await writeFile(source, 'CB'); await utimes(source, before.atime, before.mtime);
@@ -37,4 +41,56 @@ test('Mac repeat exports verify the clone, every input generation, current overl
     await rm(source);
     assert.equal(await entry(), null);
   } finally { await rm(area, { recursive: true, force: true }); }
+});
+
+test('Windows repeat exports recheck source and LUT bytes before publishing and reject large inputs', { skip: process.platform !== 'win32' }, async t => {
+  const area = await mkdtemp(join(tmpdir(), 'of-repeat-win-'));
+  t.after(() => rm(area, { recursive: true, force: true }));
+  const input = join(area, '片段.mp4'), lut = join(area, 'grade.cube'), encoded = join(area, 'encoded'), output = join(area, 'output');
+  const stamp = new Date('2026-01-01T00:00:00Z');
+  const write = async (file, data) => { await writeFile(file, data); await utimes(file, stamp, stamp); };
+  await Promise.all([write(input, 'abcd'), write(lut, '1234'), writeFile(encoded, 'encoded')]);
+  const folder = join(area, 'cache');
+  const cache = await repeatMedia('session/project', folder);
+  assert.ok(cache);
+  const entry = () => cache.entry(['video'], [input, input], [lut]);
+  const first = await entry(); assert.ok(first);
+  await write(input, 'abXd');
+  await first.save(encoded);
+  const names = await readdir(folder, { recursive: true });
+  assert.deepEqual(names.filter(n => n.includes('.')), []);
+  const second = await entry(); assert.ok(second);
+  await second.save(encoded);
+  assert.equal(await second.restore(output), true);
+  await write(input, 'abcd');
+  assert.equal(await second.restore(output), false);
+  assert.equal(await (await entry()).restore(output), false);
+  // Rebuild with the current source generation so only the LUT changes below.
+  const fresh = await entry(); assert.ok(fresh);
+  await fresh.save(encoded);
+  assert.equal(await (await entry()).restore(output), true);
+  await write(lut, '12X4');
+  assert.equal(await fresh.restore(output), false);
+  assert.equal(await (await entry()).restore(output), false);
+  await truncate(input, 1024 * 1024);
+  const larger = await entry(); assert.ok(larger);
+  await larger.save(encoded);
+  assert.equal(await larger.restore(output), true);
+  await truncate(input, 64 * 1024 * 1024);
+  assert.equal(await entry(), null);
+  assert.equal(await cache.entry([], ['\\\\invalid\\share\\test.mp4']), null);
+});
+
+test('Windows repeat exports require a usable ffmpeg.exe', { skip: process.platform !== 'win32' }, async t => {
+  const area = await mkdtemp(join(tmpdir(), 'of-repeat-path-'));
+  t.after(() => rm(area, { recursive: true, force: true }));
+  const path = process.env.PATH;
+  try {
+    process.env.PATH = area;
+    await writeFile(join(area, 'ffmpeg'), 'not a Windows executable');
+    assert.equal(await repeatMedia('session/project', join(area, 'cache')), null);
+  } finally {
+    if (path == null) delete process.env.PATH;
+    else process.env.PATH = path;
+  }
 });

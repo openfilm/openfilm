@@ -203,32 +203,16 @@ try {
   await waitForSent(2);
   await stop.waitFor();
   assert.equal(await savedTitle.locator('svg').count(), 0, 'the running conversation keeps a plain title');
-  /* a message written while the conversation's turn runs waits for it and stops nothing (lib/queued-messages; a
-     person, 2026-12-05: "执行B的时候A就停止了") */
+  /* a message sent while the conversation's turn runs stops it at once and goes on from there (River, 2026-12-09:
+     "随时打断，继续调整") */
   await editor.fill('Send while another reply is running.');
   assert.equal(await composerAction.count(), 1);
   assert.equal(await stop.count(), 0);
-  const queueButton = page.getByRole('button', { name: 'Send after this task', exact: true });
-  assert.equal(await queueButton.isEnabled(), true);
+  assert.equal(await sendButton.isEnabled(), true);
   const stopsBefore = await app.evaluate(() => globalThis.conversationAgentStops);
-  await queueButton.click();
-  const queue = page.locator('[data-chat-queue]');
-  await queue.getByText('Send while another reply is running.', { exact: true }).waitFor();
-  assert.equal((await sent()).length, 2);
-  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore, 'the running turn goes on');
-  await stop.waitFor();
-  /* a second waits behind it, and is taken back into the composer to change */
-  await send('Take this one back.');
-  const second = queue.locator(':scope > *').nth(1);
-  await second.getByText('Take this one back.', { exact: true }).waitFor();
-  await second.getByRole('button', { name: 'Edit', exact: true }).click();
-  await editor.getByText('Take this one back.').waitFor();
-  assert.equal(await queue.locator(':scope > *').count(), 1);
-  await editor.fill('');
-  /* Stop and send: the running turn stops for it */
   await app.evaluate(() => { globalThis.holdConversationStop = true; });
-  await queue.getByRole('button', { name: 'Stop and send', exact: true }).click();
-  await queue.waitFor({ state: 'detached' });
+  await sendButton.click();
+  await page.getByText('Send while another reply is running.', { exact: true }).waitFor();
   assert.equal((await sent()).length, 2);
   assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore + 1);
   await app.evaluate(() => {
@@ -270,6 +254,10 @@ try {
     await sidebar.locator('[data-navigation-session]').filter({ has: page.getByText(name, { exact: true }) }).click();
   };
   const mode = (workbench) => page.waitForFunction((id) => window.openfilmDesktop.workbench()?.current === id, workbench);
+  /* a project with no startup editor chosen opens on the new tab: Cut is opened from it, as a person would */
+  const cutTab = page.locator('[data-titlebar] [data-workbench-tab="cut"]');
+  if (await cutTab.count()) await cutTab.click();
+  else await page.locator('[data-new-workbench-page] [data-mode-option="cut"]').click();
   await page.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   await mode('cut');
   await send('Hold this task before switching conversations.');
@@ -292,7 +280,6 @@ try {
   await mode('canvas');
   const canvas = page.locator('[data-workspace-kept="canvas"]');
   await canvas.waitFor();
-  await canvas.evaluate((node) => { window.fixtureCanvas = node; });
   /* a message in another conversation leaves the running one working: both go on at once (App.tsx openTurn stops
      only the same conversation's turn, since 2026-12-04) */
   const beforeSwitch = await app.evaluate(() => globalThis.conversationAgentStops);
@@ -308,7 +295,10 @@ try {
   assert.equal(await title.count(), 1);
   await selectChat('Start work in this conversation.');
   await mode('canvas');
-  assert.equal(await canvas.evaluate((node) => node === window.fixtureCanvas), true);
+  /* the conversation's own canvas, shown again as it is come back to (each conversation its own board since
+     822ac873a, its box made again for it: not the same element) */
+  await page.locator('[data-workspace-kept="canvas"]:not([aria-hidden="true"])').waitFor();
+  assert.equal(await page.locator('[data-workspace-kept="canvas"]').count(), 1);
   await page.evaluate(() => {
     const { projectId } = window.openfilmDesktop.workbench();
     localStorage.setItem(`openfilm.chat.tabs:${projectId}`, JSON.stringify(['saved', 'old-blank-a', 'old-blank-b', 'codex-chat']));

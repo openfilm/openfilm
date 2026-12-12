@@ -11,7 +11,6 @@ import * as React from 'react';
 import { Plus, RotateCcw, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { timeOf, type FilmChapter } from '@/lib/film-pages';
-import type { FilmCaptionTrack } from '@/lib/film-captions';
 import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
 import { PublishDialog } from './PublishDialog';
 import styles from './FilmPublishParts.module.css';
@@ -63,13 +62,12 @@ export function ChaptersLine({ chapters, duration, edited, canEdit, onEdit }: {
 }
 
 /** Its chapters in a window of their own: the film and its bar at the left, the list at the right. */
-export function ChaptersDialog({ chapters, timeline, duration, src, poster, captions, frame, onChange, onClose }: {
+export function ChaptersDialog({ chapters, timeline, duration, src, poster, frame, onChange, onClose }: {
   chapters: FilmChapter[];
   /** as its timeline gives them: what 恢复 brings back */
   timeline: readonly FilmChapter[];
   duration: number | null;
   src: string | null; poster: string;
-  captions?: readonly FilmCaptionTrack[] | undefined;
   /** a frame of its render, so wide; null with no render */
   frame: ((seconds: number, width: number) => string) | null;
   /** with none left, [] */
@@ -164,7 +162,7 @@ export function ChaptersDialog({ chapters, timeline, duration, src, poster, capt
       <div className={styles.chaptersEdit}>
         <div className={styles.chaptersFilm}>
           <div className={styles.chaptersPlayer}>
-            <FilmPlayer ref={player} src={src} poster={poster} duration={duration} chapters={chapters} label={t('filmPublish.chaptersTitle')} still captions={captions} />
+            <FilmPlayer ref={player} src={src} poster={poster} duration={duration} chapters={chapters} label={t('filmPublish.chaptersTitle')} still />
           </div>
           {/* the chapters along the film, each line between two dragged to move it */}
           <div ref={track} className={styles.track} data-dragging={dragging !== null || undefined} onPointerDown={scrub} data-film-chapters-track="">

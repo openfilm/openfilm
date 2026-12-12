@@ -73,6 +73,7 @@ export function ContextMenu({
   align = 'start',
   flipTo,
   trigger,
+  container,
 }: {
   /** Where it opens: the pointer, or the corner of the button it hangs from. */
   x: number;
@@ -95,6 +96,11 @@ export function ContextMenu({
   flipTo?: number;
   /** The button that opened it: a press on it is not an outside click (the button toggles the menu itself). */
   trigger?: React.RefObject<HTMLElement | null>;
+  /**
+   * Where it is drawn when not on the page's body: the element shown full screen it was opened in (a film's player),
+   * for nothing outside that element is drawn then.
+   */
+  container?: Element | null | undefined;
 }) {
   const items = React.useMemo(() => tidySeparators(given), [given]);
   const ref = React.useRef<HTMLDivElement | null>(null);
@@ -419,6 +425,6 @@ export function ContextMenu({
         </div>
       ) : null}
     </>,
-    document.body,
+    container ?? document.body,
   );
 }

@@ -161,7 +161,10 @@ export declare function parseFilm(value: unknown): FilmDoc;
 
 export declare function clipSpeed(clip: { src: string; speed?: unknown }): number;
 export declare function clipOutsideRanges(clip: FilmClip, ranges?: readonly [number, number][]): boolean;
-export type FilmClipSpan = { from: number; to: number; speed: number; length: number }
+export declare const MEDIA_END_TOLERANCE: number;
+export declare class MediaTrimError extends RangeError {}
+export declare function lastMediaSeek(from: number, end: number): number;
+export type FilmClipSpan = { from: number; to: number; speed: number; length: number; lastSeek?: number }
 export declare function clipSpan(clip: { src: string; time?: FilmTimeSpan; speed?: unknown }, native: number | undefined, where?: string): FilmClipSpan;
 export declare function sourceAt(span: FilmClipSpan, localSec: number, clip: { src: string; reverse?: true }, native?: number): number;
 

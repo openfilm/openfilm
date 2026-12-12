@@ -12,8 +12,15 @@
  * under its place (`community/v1/<category>/<slug>-v<version>-<revision>/…`), so every OpenFilm on this computer, of
  * before or now, keeps one copy. The v2 catalog read last and its shards are kept there too (`community/v2/`), so the
  * library works offline once it has been online.
+ *
+ * Asked for over Studio's kept connection to the service (service-fetch.mjs: HTTP/2, through the person's proxy), at
+ * the place the library's host sends them on to (its CDN) once it has said so: a sound clicked from China paid two new
+ * connections and a redirect each time, and waited for the catalog read again a minute after the last (2026-12-11:
+ * "slow through a VPN, and without one it does not download at all"). A file is given up on when nothing of it has
+ * come for a while (STALL_MS), not after a fixed time: a long piece of music on a slow line is still coming.
  */
 import { wordsOf } from './community-words.mjs';
+import { serviceFetch } from './service-fetch.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -26,7 +33,12 @@ const MAX_FILE = 8 * 1024 * 1024;
 const MAX_MEDIA = 50 * 1024 * 1024;
 const MEDIA_EXT = { video: ['mp4', 'mov', 'webm'], image: ['jpg', 'jpeg', 'png', 'webp'], audio: ['m4a', 'mp3', 'wav'] };
 const REFRESH = 60_000;
+/** A catalog with nothing of it come for this long: given up on (what was read before stays). */
 const TIMEOUT = 8000;
+/** A file or a shard with nothing of it come for this long: given up on. */
+const STALL_MS = 20_000;
+/** How long where the library's host sent a file on to is asked directly (its redirect's own max-age). */
+const MOVED_MS = 60 * 60_000;
 const HEX = /^[a-f0-9]{64}$/;
 const ITEM = /^(sound|music|transition|effect|media|text|sticker|filter|template|animation|cover)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** What v1 lists (an OpenFilm of before reads no more): the editor's own kinds are v2's */
@@ -89,8 +101,53 @@ let keptFirst = false;
 /** @type {Promise<void> | null} */
 let refreshing = null;
 
-/** @param {Response} res @param {number} limit */
-async function bounded(res, limit) {
+/**
+ * A signal given up on when nothing has come for `ms`: `poke` as each part comes, `stop` once it is whole.
+ * @param {number} ms
+ */
+function stalling(ms) {
+  const control = new AbortController();
+  const give = () => control.abort(new Error('The Community library stopped answering.'));
+  let timer = setTimeout(give, ms);
+  return {
+    signal: control.signal,
+    poke() { clearTimeout(timer); timer = setTimeout(give, ms); },
+    stop() { clearTimeout(timer); },
+  };
+}
+
+/** Where the library's host sends its files on to (another origin, the same path), and until when that is asked directly. */
+/** @type {{ from: string, to: string, until: number } | null} */
+let moved = null;
+
+/**
+ * A file of the library, over Studio's kept connection. The library's host (openfilm.dev/library) answers each with a
+ * redirect to its CDN; the place it sends to, the same path on another origin, is asked directly for an hour after,
+ * saving a round trip and a second connection each time. Should that place fail, the host is asked again.
+ * @param {string} url @param {RequestInit} [init]
+ * @returns {Promise<Response>}
+ */
+async function libraryFetch(url, init = {}) {
+  const at = new URL(url);
+  if (moved && moved.from === at.origin && moved.until > Date.now()) {
+    try {
+      const res = await serviceFetch(new URL(`${at.pathname}${at.search}`, moved.to).href, init);
+      if (res.ok || res.status === 404) return res;
+      await res.body?.cancel().catch(() => {});
+    } catch (e) { if (init.signal?.aborted) throw e; }
+    moved = null;
+  }
+  const res = await serviceFetch(at.href, { ...init, redirect: 'manual' });
+  const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+  if (!location) return res;
+  await res.body?.cancel().catch(() => {});
+  const next = new URL(location, at);
+  if (next.protocol === 'https:' && next.origin !== at.origin && next.pathname === at.pathname) moved = { from: at.origin, to: next.origin, until: Date.now() + MOVED_MS };
+  return serviceFetch(next.href, init);
+}
+
+/** @param {Response} res @param {number} limit @param {() => void} [poke] told as each part comes */
+async function bounded(res, limit, poke) {
   if (!res.ok || !res.body || Number(res.headers.get('content-length')) > limit) throw new Error('Community library response unavailable');
   const chunks = [];
   let total = 0;
@@ -99,6 +156,7 @@ async function bounded(res, limit) {
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
+      poke?.();
       total += part.value.byteLength;
       if (total > limit) throw new Error('Community library response exceeds its size limit');
       chunks.push(part.value);
@@ -452,9 +510,13 @@ function goneFrom(json, store = false) {
 
 /** The v2 catalog from the Community, its shards fetched as needed: true when it was read, false when there is none. */
 async function readV2Live() {
-  const res = await fetch(`${endpointV2()}/catalog.json`, { signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
-  if (res.status === 404) { await res.body?.cancel().catch(() => {}); return false; }
-  const bytes = await bounded(res, MAX_CATALOG);
+  const stall = stalling(TIMEOUT);
+  let bytes;
+  try {
+    const res = await libraryFetch(`${endpointV2()}/catalog.json`, { signal: stall.signal, cache: 'no-store' });
+    if (res.status === 404) { await res.body?.cancel().catch(() => {}); return false; }
+    bytes = await bounded(res, MAX_CATALOG, stall.poke);
+  } finally { stall.stop(); }
   const digest = sha256(bytes);
   if (digest === last) return true;
   const json = JSON.parse(bytes.toString('utf8'));
@@ -466,8 +528,12 @@ async function readV2Live() {
     await Promise.all(wanted.slice(i, i + 8).map(async (/** @type {{ sha256: string, bytes: number }} */ s) => {
       const here = shardHere(s.sha256, s.bytes);
       if (here) { shards.set(s.sha256, here); return; }
-      const got = await fetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: AbortSignal.timeout(30_000) });
-      const data = await bounded(got, Math.min(s.bytes, MAX_SHARD));
+      const stall = stalling(STALL_MS);
+      let data;
+      try {
+        const got = await libraryFetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: stall.signal });
+        data = await bounded(got, Math.min(s.bytes, MAX_SHARD), stall.poke);
+      } finally { stall.stop(); }
       if (data.length !== s.bytes || sha256(data) !== s.sha256) throw new Error('Community shard checksum mismatch');
       if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'shards', `${s.sha256}.json`), data);
       shards.set(s.sha256, JSON.parse(data.toString('utf8')));
@@ -495,8 +561,12 @@ function readV2Kept() {
 
 /** The v1 catalog, as an OpenFilm of before reads it. */
 async function readV1Live() {
-  const res = await fetch(`${endpoint()}/catalog.json`, { signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
-  const bytes = await bounded(res, MAX_CATALOG);
+  const stall = stalling(TIMEOUT);
+  let bytes;
+  try {
+    const res = await libraryFetch(`${endpoint()}/catalog.json`, { signal: stall.signal, cache: 'no-store' });
+    bytes = await bounded(res, MAX_CATALOG, stall.poke);
+  } finally { stall.stop(); }
   const digest = sha256(bytes);
   if (digest !== last) {
     catalog = decode(JSON.parse(bytes.toString('utf8')));
@@ -602,8 +672,9 @@ export async function streamCommunity(root, rel, res) {
   /** @type {(sent: boolean) => void} */
   let started = () => {};
   const began = new Promise((resolve) => { started = resolve; });
+  const stall = stalling(STALL_MS);
   const job = (async () => {
-    const response = await fetch(`${endpoint()}/blobs/${file.sha256}`, { signal: AbortSignal.timeout(60_000) });
+    const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
     if (!response.ok || !response.body || Number(response.headers.get('content-length') || file.bytes) !== file.bytes) throw new Error('Community library response unavailable');
     res.writeHead(200, { 'content-type': rel.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4', 'content-length': file.bytes, 'cache-control': 'no-store' });
     started(true);
@@ -613,6 +684,7 @@ export async function streamCommunity(root, rel, res) {
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
+      stall.poke();
       total += part.value.byteLength;
       if (total > file.bytes) throw new Error('Community library response exceeds its size limit');
       chunks.push(part.value);
@@ -629,7 +701,7 @@ export async function streamCommunity(root, rel, res) {
       await rename(temp, target);
     } finally { await rm(temp, { force: true }); }
     return target;
-  })().finally(() => loading.delete(target));
+  })().finally(() => { stall.stop(); loading.delete(target); });
   loading.set(target, job);
   job.then(() => {}, () => { if (res.headersSent) res.destroy(); started(false); });
   return began;
@@ -643,17 +715,23 @@ export async function streamCommunity(root, rel, res) {
 export async function fetchCommunity(root, rel) {
   await catalogNow();
   const files = catalog.bundles.get(rel) ?? [rel];
-  try {
-    for (const key of files) {
-      const file = catalog.files.get(key);
-      if (!file) return null;
+  if (!files.every((key) => catalog.files.has(key))) return null;
+  /* a bundle's files side by side, a few at a time: on one connection they come together */
+  const queue = [...files];
+  const one = async () => {
+    for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
+      const file = /** @type {Blob} */ (catalog.files.get(key));
       const target = join(root, key);
       if (ready(root, key) && hashOf(target) === file.sha256) continue;
       let job = loading.get(target);
       if (!job) {
         job = (async () => {
-          const response = await fetch(`${endpoint()}/blobs/${file.sha256}`, { signal: AbortSignal.timeout(30_000) });
-          const bytes = await bounded(response, file.bytes);
+          const stall = stalling(STALL_MS);
+          let bytes;
+          try {
+            const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
+            bytes = await bounded(response, file.bytes, stall.poke);
+          } finally { stall.stop(); }
           if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) throw new Error('Community file checksum mismatch');
           await mkdir(dirname(target), { recursive: true });
           const temp = `${target}.part-${randomUUID()}`;
@@ -665,8 +743,12 @@ export async function fetchCommunity(root, rel) {
         })().finally(() => loading.delete(target));
         loading.set(target, job);
       }
+      // eslint-disable-next-line no-await-in-loop
       await job;
     }
-    return files.every((file) => catalog.files.has(file)) ? join(root, rel) : null;
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(6, files.length) }, one));
+    return join(root, rel);
   } catch { return null; }
 }

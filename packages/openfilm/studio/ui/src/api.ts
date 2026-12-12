@@ -15,8 +15,8 @@ export interface StudioVersion { version: string; latest: string | null; newer: 
 
 /** `cover`: when a standalone picture was set. `coverVersion`: the editor's designed cover on the projects list. */
 export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder'; working?: boolean; cover?: number; coverVersion?: string;
-  /** taken off the desktop sidebar's list (still on the projects list) */
-  offSidebar?: boolean };
+  /** when its folder was made (ms) */
+  createdAt?: number };
 /**
  * A project as Studio reads it for its page: the project, where its files are served for its pages (`folder`, on the
  * projects' origin), the project it is a part of (`outer`: a part's folder's name and which kind of part it is), and
@@ -105,7 +105,14 @@ export interface StudioLocations {
   /** `chosen`: a place the person gave it; `default`: where it goes with the projects; `fixed`: OPENFILM_SAVED sets it */
   saved: { path: string; target: string; followsProjects: boolean; chosen?: boolean; default?: string; free?: number | null; fixed?: boolean };
 }
-export type AutoClean = { on: boolean; cacheDays: number; binDays: number; appCacheDays: number; last: { at: string; freed: number } | null };
+/** Cleaning by itself (studio/server/storage.mjs autoClean): its rules in days, the budget the caches are kept under (bytes). */
+export type AutoClean = { on: boolean; cacheDays: number; binDays: number; appCacheDays: number; budget: number; last: { at: string; freed: number } | null };
+/**
+ * What the desktop sidebar says of the room OpenFilm takes (studio/server/storage.mjs storageHint): the caches that can
+ * be cleared and the budget they are kept under (bytes), whether they are kept so, and the disk with projects on it
+ * shortest of room when one is short (its free room, the room it keeps, the caches on it).
+ */
+export type StorageHint = { clearable: number; budget: number; auto: boolean; low: { free: number; keep: number; clearable: number } | null };
 /** A part of what OpenFilm keeps for itself (studio/server/storage.mjs appParts). */
 export type AppPart = { key: string; bytes: number; paths: string[]; clearable?: number; items?: { name: string; bytes: number }[] };
 /** A project in OpenFilm's recycle bin (studio/server/recycle-bin.mjs). */
@@ -117,8 +124,9 @@ interface StorageMove {
   savedMove: { recycled: boolean; from: string } | null;
   locations: StudioLocations;
 }
-/** Said on the window when they change, for what plays by them (the preview's proxies). */
 export const PREFS_EVENT = 'openfilm:prefs';
+/** Only a change in proxy settings requires the preview to reload. Marking a release seen must leave it playing. */
+export const PROXY_PREFS_EVENT = 'openfilm:proxy-prefs';
 /** Said on the window when the library moved, for the Projects list. */
 export const LIBRARY_EVENT = 'openfilm:library';
 
@@ -129,6 +137,15 @@ export interface StudioProblem {
   what: string;
   agent?: string;
   step?: string;
+}
+
+/* the prefs being read now, shared by all who ask while it is made (the keys and What's New, as Studio opens); a
+   change asked for lets it go, so a read asked for after the change is not one begun before it */
+let prefsReading: Promise<StudioPrefs> | null = null;
+function readPrefs(): Promise<StudioPrefs> {
+  if (prefsReading) return prefsReading;
+  const read: Promise<StudioPrefs> = call<StudioPrefs>('prefs').finally(() => { if (prefsReading === read) prefsReading = null; });
+  return (prefsReading = read);
 }
 
 export const api = {
@@ -143,7 +160,8 @@ export const api = {
   /** the diagnostic file (server/diagnostics.mjs): `report` and the rest, zipped into the exports folder and shown there */
   exportDiagnostics: (report: string, conversations: boolean) => call<{ path: string; files: string[]; conversations: boolean }>('diagnostics/export', { method: 'POST', json: { report, conversations } }),
   projects: (includeUnlisted = false) => call<{ projects: Project[] }>(`projects${includeUnlisted ? '?all=1' : ''}`).then((r) => r.projects),
-  prefs: () => call<StudioPrefs>('prefs'),
+  /** one read for all who ask while it is made (the keys and What's New, as Studio opens); a change asked for since is not shared */
+  prefs: () => readPrefs(),
   /** where new projects and personal assets go, and the free space on the projects disk */
   locations: () => call<StudioLocations>('locations'),
   /** the room every project takes and what of it is cache that can be cleared (studio/server/storage.mjs); cleared, the bytes that came back */
@@ -153,6 +171,9 @@ export const api = {
   setAutoClean: (on: boolean) => call<AutoClean>('storage/auto', { method: 'PUT', json: { on } }),
   appParts: () => call<{ parts: AppPart[] }>('storage/app').then((r) => r.parts),
   clearAppCache: () => call<{ freed: number; parts: AppPart[] }>('storage/app/clear', { method: 'POST', json: {} }),
+  /** what the desktop sidebar says of the room OpenFilm takes; cleared, every project's cache and OpenFilm's own, the bytes that came back */
+  storageHint: () => call<StorageHint>('storage/hint'),
+  clearForHint: () => call<{ freed: number; hint: StorageHint }>('storage/hint/clear', { method: 'POST', json: {} }),
   openAppPart: (key: string) => call<{ ok: true }>('storage/app/open', { method: 'POST', json: { key } }),
   /** clear one project's cache (`id`) */
   clearProjectCache: (id: string) => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: { id } }),
@@ -173,10 +194,11 @@ export const api = {
   revealProject: (id: string) => call<object>(`projects/${encodeURIComponent(id)}/reveal`, { method: 'POST', json: {} }),
   /** one of them in the system's file manager */
   openLocation: (which: keyof StudioLocations) => call<{ ok: true }>(`locations/${which}`, { method: 'POST', json: {} }),
-  setPrefs: (patch: { proxies?: Partial<StudioPrefs['proxies']>; seenVersion?: string; projectsFolder?: string | null; keys?: unknown; autoVersions?: boolean; libraryCategories?: StudioPrefs['libraryCategories']; packNames?: StudioPrefs['packNames']; hiddenItems?: StudioPrefs['hiddenItems'] }) => call<StudioPrefs>('prefs', { method: 'PATCH', json: patch }).then((prefs) => {
+  setPrefs: (patch: { proxies?: Partial<StudioPrefs['proxies']>; seenVersion?: string; projectsFolder?: string | null; keys?: unknown; autoVersions?: boolean; libraryCategories?: StudioPrefs['libraryCategories']; packNames?: StudioPrefs['packNames']; hiddenItems?: StudioPrefs['hiddenItems'] }) => { prefsReading = null; return call<StudioPrefs>('prefs', { method: 'PATCH', json: patch }).then((prefs) => {
+    if (patch.proxies) window.dispatchEvent(new Event(PROXY_PREFS_EVENT));
     if (patch.autoVersions === undefined || Object.keys(patch).length > 1) window.dispatchEvent(new Event(PREFS_EVENT));
     return prefs;
-  }),
+  }); },
   /** the system's folder dialog, opened by Studio (a page in a browser cannot learn a path): the folder, or null when
       cancelled; throws (501) where this system has none */
   pickFolder: (title: string, at?: string) => call<{ path: string | null }>('pick-folder', { method: 'POST', json: { title, ...(at ? { at } : {}) } }).then((r) => r.path),
@@ -192,8 +214,6 @@ export const api = {
   }),
   deleteProject: (id: string) => call<object>(p(id), { method: 'DELETE' }),
   unlistProject: (id: string) => call<object>(`${p(id)}/listing`, { method: 'DELETE' }),
-  /** off the desktop sidebar's list only: the projects list keeps it, and opening it puts it back there */
-  offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }),
   /** the project as Studio reads it, with what its plugins add (the film library: its film) */
   read: async (id: string, signal?: AbortSignal) => {
     const read = await call<ProjectRead>(p(id), { signal });

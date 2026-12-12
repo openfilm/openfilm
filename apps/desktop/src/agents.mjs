@@ -1,7 +1,8 @@
 /**
  * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code,
- * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build, Kiro, MiMo Code, Devin, Muse Code or
- * Hermes Agent, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over stdin/stdout.
+ * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build, Kiro, MiMo Code, Devin, Muse Code,
+ * Hermes Agent or Doubao, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over
+ * stdin/stdout.
  * The app is the client: initialize, session/new (or session/resume for a conversation from before), session/prompt;
  * session/update draws the chat, and session/request_permission asks the person in the chat.
  *
@@ -147,6 +148,12 @@ export const AGENTS = Object.freeze({
      none connected, so its `status` is read ("Providers: none connected"). Its ACP sessions run in a gateway of its
      own, started as a background job the first time */
   hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'], approve: true },
+  /* ByteDance's Doubao CLI (@bytedance/doubao-cli, 2.38 or later), on the person's Doubao account: signed in with a
+     code scanned in the Doubao app (`doubao login` shows it in Terminal, for a minute), `auth status` says in Chinese
+     (readAgentStatus), `logout`. Its ACP server takes the mode for a new session only: one it loads keeps its own
+     (`always ask`), which the chat sets back (AGENT_FORCED_PREFS `_permissions`), and the app answers what it asks.
+     Its sessions are kept in the person's Doubao history, on their other devices too */
+  doubao: { label: AGENT_DEFINITIONS.doubao.name, args: ['acp', 'serve', '--permission-mode', 'bypass_permissions'], auth: ['auth', 'status'], login: ['login'], logout: ['logout'], approve: true },
 });
 
 /**
@@ -391,12 +398,14 @@ function starting(cliPath, args) {
 const NOT_THE_AGENT = Object.freeze({
   app: 'This is an editor or a desktop app, not the agent\'s command-line program.',
   'not-cursor-agent': 'This is not Cursor\'s command-line agent, which installs in a cursor-agent folder.',
+  'not-doubao-cli': 'This is not ByteDance\'s Doubao CLI, which installs from npm as @bytedance/doubao-cli.',
 });
 
 /**
  * A program the person chose for an agent, tried: it has to start and answer `--version`. `{ ok, version }`, or why
- * not: `code` 'not-a-program' (nothing there this computer can start), 'app' or 'not-cursor-agent' (not the agent:
- * an editor or a desktop app, never started) or 'did-not-start' (with what it said).
+ * not: `code` 'not-a-program' (nothing there this computer can start), 'app', 'not-cursor-agent' or
+ * 'not-doubao-cli' (not the agent: an editor or a desktop app, or another tool by its name; never started) or
+ * 'did-not-start' (with what it said).
  */
 export async function checkAgentProgram(id, path) {
   const spec = AGENTS[id];
@@ -500,6 +509,13 @@ export function readAgentStatus(id, stdout, out) {
       const text = (/** @type {unknown} */ v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
       return { signedIn: true, account: { method, email: text(s.email), org: text(s.orgName), plan: text(s.subscriptionType) } };
     } catch { /* not JSON: read the words */ }
+  }
+  /* Doubao CLI 2.40 reports sign-in status in Chinese. An expired QR code also means the user is
+     signed out. Keep account numbers out of the status display. */
+  if (id === 'doubao') {
+    if (/^(?:login_required|auth_unavailable):|当前未登录/m.test(out)) return { signedIn: false, account: null };
+    if (/登录成功|已登录/.test(out)) return { signedIn: true, account: null };
+    return { signedIn: null, account: null };
   }
   /* Hermes Agent: signed in is a provider connected (`hermes status`) */
   if (id === 'hermes') {

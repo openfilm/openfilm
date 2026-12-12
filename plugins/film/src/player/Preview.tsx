@@ -16,14 +16,12 @@ import type { Film } from '../lib/records.ts';
 import { useT } from 'openfilm/studio/base';
 import type { ClipSpan } from '../lib/film-shape';
 import type { Anchor, Sound } from './player';
-import { failsQuietly, heldNext, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
+import { failsQuietly, frameTransform, heldNext, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
 import { usePreviewPrefs } from '../lib/preview-prefs';
 import { chromiumBased } from 'openfilm/studio/base';
 import { PictureZoom } from '../lib/viewer-zoom';
 import { useSettledProblem } from './use-settled-problem';
 
-/** How far the film's frame reaches past the picture's box on each side, in px (see the `stage-frames` clip). */
-const BLEED = 1;
 /** How long a load replaced stays over the new one when that never says it is on screen, ms. */
 const LEAVING_MAX_MS = 1000;
 
@@ -42,6 +40,11 @@ export type PreviewHandle = {
   scrub(t: number): void;
   /** Cue a frame before starting sound, sharing a seek already made to the same moment. */
   cue?(t: number): Promise<boolean | null>;
+  /**
+   * Resolves once the picture shown has drawn the film as last given (`update`): true, or false when it has not within
+   * a while. `cue` of the moment already drawn resolves at once, with the picture still the film before the edit.
+   */
+  drawnAsGiven?(): Promise<boolean>;
   /** Play on this line (the player's, on this page's clock): the film draws its own frames from it until `seek`. */
   play?(anchor: Anchor): void;
   /** Stretches rendered to play in place of the film while it plays (plugins/film/server/preview-cache.mjs); [] none. */
@@ -68,6 +71,8 @@ export type PreviewHandle = {
   onStage?(listener: (e: StageEvent) => void): () => void;
   /** The frame showing the film now: its box is the picture's. */
   frame?(): HTMLIFrameElement | null;
+  /** The visible frame only after a completed, paused draw at this time. Never seek for a snapshot. */
+  pausedFrame?(seconds: number): HTMLIFrameElement | null;
   /** Move focus into the picture (an in-place text edit types there). */
   focus?(): void;
   /** Load the film again behind the picture (a page or a file it uses changed on disk). */
@@ -130,6 +135,19 @@ type Props = {
   onUndecoded?(src: string): void;
   /** A page that came on is shown (its first frame drawn): it is in the picture, and in the stage's tree, only now. */
   onShown?(): void;
+  /**
+   * Another box the picture is shown at for a while, in CSS px (the cover design lifts it over the cover, larger than
+   * the viewer): the film is loaded for the larger of the two, so moving between them loads nothing again. Lifted at a
+   * size its load did not serve, the picture was drawn soft, then loaded again behind and swapped in a moment later
+   * (River, 2026-12-09: picking a moment, the picture "flickers, switches, then changes again").
+   */
+  alsoAt?: { w: number; h: number } | null;
+  /**
+   * The box is the picture's own: whole px, the film's shape to a px (a box fitted to it, Cut's cover). The picture
+   * reaches its edges; fitted again in it (a px floored a side), it stopped a px in from them, the box's ground a line
+   * along each side (River, 2026-12-11, the cover's dark edges). Off: the picture is fitted in the box, whatever its shape.
+   */
+  fill?: boolean;
   children?: ReactNode;
 };
 
@@ -143,7 +161,7 @@ const HOLD_POLL_MS = 100;
 const PLAY_CUE_MS = 12_000;
 type StillSeek = { key: number; t: number; seq: number; scrub: boolean; drawn?: boolean; finish?: (ready?: boolean | null) => void };
 
-export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, children }, ref) {
+export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, alsoAt, fill = false, children }, ref) {
   const t = useT();
   const origin = new URL(folder).origin;
   const [frames, setFrames] = useState<PreviewFrame[]>(managed ? [] : [{ key: 1, ready: false }]);
@@ -168,7 +186,8 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   const { fitPages, effects: effectMode } = usePreviewPrefs();
   /* for the zoom the picture settled at: one on the move only scales it (components/ViewerZoom) */
   const zoom = useContext(PictureZoom);
-  const pageScale = fitPages && fit.w > 0 ? zoomedPageScale(fit.k, zoom.z, zoom.drawn, window.devicePixelRatio || 1, stage) : null;
+  const shownK = alsoAt && alsoAt.w > 0 && alsoAt.h > 0 ? Math.max(fit.k, Math.min(alsoAt.w / stage.w, alsoAt.h / stage.h)) : fit.k;
+  const pageScale = fitPages && fit.w > 0 ? zoomedPageScale(shownK, zoom.z, zoom.drawn, window.devicePixelRatio || 1, stage) : null;
   const busyRef = useRef(zoom.busy);
   busyRef.current = zoom.busy;
   const scaleOf = useRef(new Map<number, number | null>());
@@ -209,6 +228,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
    */
   const line = useRef<Anchor | null>(null);
   const stillSeek = useRef<StillSeek | null>(null);
+  const pausedPicture = useRef<{ key: number; t: number } | null>(null);
   const requestSeek = (t: number, scrub = false) => {
     const key = shownRef.current?.key;
     const had = stillSeek.current;
@@ -216,6 +236,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     line.current = null;
     /* Keep a same-position exact seek during a drag, and upgrade from a scrub when the position is committed. */
     if (!wasPlaying && had && had.key === key && had.t === t && (scrub || !had.scrub)) return had;
+    pausedPicture.current = null;
     had?.finish?.();
     if (key == null) { stillSeek.current = null; return null; }
     const request: StillSeek = { key, t, seq: ++seq.current, scrub };
@@ -301,7 +322,21 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         request.finish = finish;
       });
     },
+    drawnAsGiven() {
+      if (drawnAsGiven()) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const check = () => {
+          if (!drawnAsGiven()) return;
+          drawnWaits.current.delete(check);
+          clearTimeout(timer);
+          resolve(true);
+        };
+        const timer = setTimeout(() => { drawnWaits.current.delete(check); resolve(false); }, PLAY_CUE_MS);
+        drawnWaits.current.add(check);
+      });
+    },
     play(anchor) {
+      pausedPicture.current = null;
       const key = stillSeek.current?.drawn ? stillSeek.current.key : shownRef.current?.key;
       stillSeek.current?.finish?.();
       stillSeek.current = null;
@@ -313,6 +348,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       for (const key of up.current) post(key, { type: 'renders', list });
     },
     update(film, head) {
+      pausedPicture.current = null;
       updates.current += 1;
       latest.current = film;
       if (head != null) latestHead.current = head;
@@ -328,9 +364,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       }
     },
     captions() {
+      pausedPicture.current = null;
       for (const key of up.current) post(key, { type: 'captions' });
     },
     preview(clip, overrides) {
+      pausedPicture.current = null;
       post(shownRef.current?.key, { type: 'preview', clip, overrides });
     },
     pick(x, y) {
@@ -356,6 +394,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       return () => { listeners.current.delete(listener); };
     },
     frame: () => elements.current.get(shownRef.current?.key ?? -1) ?? null,
+    pausedFrame(t) {
+      const picture = pausedPicture.current;
+      if (!picture || line.current || picture.key !== shownRef.current?.key || Math.abs(picture.t - t) > 1e-6) return null;
+      return elements.current.get(picture.key) ?? null;
+    },
     reload,
     focus() {
       const el = elements.current.get(shownRef.current?.key ?? -1);
@@ -409,6 +452,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     const request = stillSeek.current;
     const wanted = request?.t ?? time();
     if (drawn && Math.abs(wanted - t) <= 1e-6) {
+      if (!request?.scrub) pausedPicture.current = { key, t };
       if (request) {
         request.key = key;
         request.drawn = true;
@@ -430,6 +474,16 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   const updateSeq = useRef(new Map<number, number>());
   /** Whether a frame behind the picture must wait (see 'seeked'): something under way, or the film it has drawn is old. */
   const mustWait = (key: number, drawn: number) => busyRef.current() || (updateSeq.current.get(key) ?? 0) > drawn;
+  /* The seq of the last update each frame has drawn (bridge.js `drew`: a frame begun after the update's change), and
+     those waiting for the frame shown to draw the last one sent to it (drawnAsGiven). */
+  const updateDrawn = useRef(new Map<number, number>());
+  const drawnWaits = useRef(new Set<() => void>());
+  const drawnAsGiven = () => {
+    const key = shownRef.current?.key;
+    return key == null || (updateDrawn.current.get(key) ?? 0) >= (updateSeq.current.get(key) ?? 0);
+  };
+  const askDrawn = () => { for (const check of [...drawnWaits.current]) check(); };
+  useEffect(askDrawn, [shown?.key]);
   const mustWaitRef = useRef(mustWait);
   mustWaitRef.current = mustWait;
   /*
@@ -539,9 +593,14 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         /* playing on it: told the line again, on its clock as now read */
         if (line.current && key === shownRef.current?.key) tellPlay(key);
       } else if (m.type === 'seeked' || m.type === 'seek-ready') {
+        if (m.drawn !== false && Number(m.drew) > (updateDrawn.current.get(key) ?? 0)) {
+          updateDrawn.current.set(key, Number(m.drew));
+          askDrawn();
+        }
         const request = stillSeek.current;
         if (request?.key === key && request.seq === Number(m.seekSeq ?? m.seq)) {
           request.drawn = m.drawn !== false;
+          if (request.drawn && !request.scrub) pausedPicture.current = { key, t: request.t };
           if (request.drawn) request.finish?.(true);
           else if (m.terminal) {
             stillSeek.current = null;
@@ -632,7 +691,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     if (!el) return undefined;
     const size = (width: number, height: number) => {
       const k = Math.max(0.01, Math.min(width / stage.w, height / stage.h));
-      setFit({ w: Math.floor(stage.w * k), h: Math.floor(stage.h * k), k });
+      setFit(fill ? { w: Math.floor(width + 0.01), h: Math.floor(height + 0.01), k } : { w: Math.floor(stage.w * k), h: Math.floor(stage.h * k), k });
     };
     /* measured now, before the first picture: the film loads once, for this size */
     if (el.clientWidth > 0 && el.clientHeight > 0) size(el.clientWidth, el.clientHeight);
@@ -641,7 +700,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     const observer = new ResizeObserver(([entry]) => flushSync(() => size(entry.contentRect.width, entry.contentRect.height)));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [stage.w, stage.h]);
+  }, [stage.w, stage.h, fill]);
 
   /* a load keeps the scale it was made with */
   if (measured) for (const f of frames) if (!scaleOf.current.has(f.key)) scaleOf.current.set(f.key, pageScale);
@@ -669,7 +728,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     <div className="stage-box" ref={box} data-film-drawn={shown ? '' : undefined}
       {...(!shown && !failed && !filmUnavailable ? { 'data-drawing': '', 'aria-busy': true } : {})}>
       <div className="stage" style={{ width: fit.w, height: fit.h }}>
-        {/* the frames, clipped to the picture's whole-px box; each reaches BLEED px past it on every side, so the edge
+        {/* the frames, clipped to the picture's whole-px box; each reaches BLEED px or more past it on every side, so the edge
             of a frame (a part of a device px a browser rounds its own way, a backdrop it paints under the film) is
             never on screen as a line along the picture */}
         <div className="stage-frames">
@@ -691,7 +750,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
             data-leaving={f.leaving ? '' : undefined}
             style={{
               width: stage.w, height: stage.h,
-              transform: `translate(${-BLEED}px, ${-BLEED}px) scale(${(fit.w + 2 * BLEED) / stage.w}, ${(fit.h + 2 * BLEED) / stage.h})`,
+              transform: frameTransform(fit, stage, fill ? window.devicePixelRatio : undefined),
               /* the one replaced: over the new one until that is on screen */
               ...(f === shown ? {} : f.leaving ? { zIndex: 1, pointerEvents: 'none' } : { opacity: 0.001, pointerEvents: 'none' }),
             }}
