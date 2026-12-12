@@ -755,6 +755,13 @@
       "saving": "Guardando el resultado",
       "subtitles": "Exportando subtítulos"
     },
+    "preparation": {
+      "reading": "Leyendo la línea de tiempo",
+      "planning": "Planificando el renderizado",
+      "media": "Preparando los medios",
+      "starting": "Iniciando el renderizado",
+      "progress": "Preparación {n} %"
+    },
     "queued": "En espera…",
     "waitingCount": "{n} en espera",
     "remaining": "Quedan unos {time} de fotogramas",

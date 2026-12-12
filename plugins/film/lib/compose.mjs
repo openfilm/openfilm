@@ -224,26 +224,31 @@ export function sparseRecording(stream) {
   return average <= 12 && nominal > average && nominal <= 30;
 }
 
-/** What ffprobe says of a file's picture. Stills may carry their color profile on the decoded frame. @param {string} file @returns {Promise<Record<string, any> | null>} */
-function probed(file, still = false) {
+/** What ffprobe says of a file's picture. Stills may carry their color profile on the decoded frame.
+ * Null means a confirmed absence of video, undefined means the file could not be inspected.
+ * @param {string} file @param {boolean} still @param {AbortSignal} [signal] @returns {Promise<Record<string, any> | null | undefined>} */
+function probed(file, still, signal) {
   const fields = 'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,time_base,start_time,avg_frame_rate,r_frame_rate,color_space,color_transfer,color_primaries,color_range:stream_side_data=side_data_type:stream_tags=rotate:format=format_name,start_time';
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...(still ? ['-read_intervals', '%+#1'] : []),
       '-show_entries', fields + (still ? ':frame=:frame_side_data=side_data_type' : ''), '-of', 'json', file],
-    { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
-      if (error) { done(null); return; }
+    { windowsHide: true, timeout: 20_000, signal }, (error, stdout) => {
+      if (error) { done(undefined); return; }
       try {
         const { streams, frames, format } = JSON.parse(String(stdout));
-        const stream = streams?.[0];
-        if (stream) { stream.container = format?.format_name; stream.containerStart = format?.start_time; }
-        if (still && stream) {
+        if (!Array.isArray(streams)) { done(undefined); return; }
+        if (!streams.length) { done(null); return; }
+        const stream = streams[0];
+        stream.container = format?.format_name;
+        stream.containerStart = format?.start_time;
+        if (still) {
           const frame = frames?.[0];
-          if (!frame) { done(null); return; }
+          if (!frame) { done(undefined); return; }
           stream.embeddedProfile = [...(stream.side_data_list ?? []), ...(frame.side_data_list ?? [])]
             .some((/** @type {{side_data_type?: string}} */ side) => side.side_data_type === 'ICC profile');
         }
-        done(stream ?? null);
-      } catch { done(null); }
+        done(stream);
+      } catch { done(undefined); }
     });
   });
 }
@@ -254,14 +259,16 @@ function probed(file, still = false) {
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready
  * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string, timeline?: string,
  *   graded?: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
- *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number }} how
+ *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number,
+ *   f0?: number, f1?: number, grid?: number, signal?: AbortSignal, onLayer?: (index: number, total: number) => void }} how
  *   `timeline`: the film.html the page was served (a host's edit, as render's `timeline`), else the one on disk;
  *   `asIs`: the colors a render's browser is given a file in, as a copy it shows as it is that says them with sRGB's
  *   transfer, or null when it is given the file (seekable.mjs playedAsIs); `rate`, `duration`: the export's, at whose
- *   frames a picture that moves is read (without them it is drawn in the browser)
+ *   frames a picture that moves is read (without them it is drawn in the browser). If given, [f0, f1) is the export.
  * @returns {Promise<(Film & { hasOverlays: boolean }) | null>}
  */
-export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration }) {
+export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer }) {
+  signal?.throwIfAborted();
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
   const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED }).catch(() => null);
   if (!doc || !facts || facts.depth !== 'none' || facts.picture !== 'none') return null;
@@ -270,39 +277,71 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
   if (!ground) return null;
   /** @type {Map<string, any>} */
   const rows = new Map(doc.tracks.flatMap((t) => t.clips.map((c) => [c.id, c])));
-  /** @type {Map<string, Promise<Record<string, any> | null>>} */
-  const streams = new Map();
-  /** @type {Layer[]} */
-  const layers = [];
-  for (const f of facts.layers) {
+  if (facts.layers.some((f) => !rows.has(f.id) || !(f.end > f.at))) return null;
+  // Match onAt and composePlan exactly, including a clip that begins on the last frame or crosses either edge.
+  const range = rate && duration != null && f0 != null && f1 != null && f1 > f0
+    ? [secondOf(f0, rate.fps, duration), secondOf(f1 - 1, rate.fps, duration)] : null;
+  const prepared = facts.layers.map((f) => {
+    if (range && (f.end <= range[0] || f.at > range[1])) return null;
     const row = rows.get(f.id);
-    if (!row || !(f.end > f.at)) return null;
     /** @type {Layer} */
     const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, end: f.end, file: null, from: 0, speed: 1,
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
       filter: lookFilter(f.filter), why: [...f.why], look: null };
-    if (f.kind === 'page') { layers.push(layer); continue; }
+    if (f.kind === 'page') return { f, row, layer };
     try { layer.file = fileOf(root, entry, srcHref(row.src)); } catch { layer.why.push('a file out of the folder'); }
     if (layer.file && (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(row.src) || !existsSync(layer.file))) { layer.why.push('a file not here'); layer.file = null; }
-    let stream = null;
-    if (f.kind === 'video' && layer.file) {
-      const cameraCopy = !lutsOf(row).length && cameraCopies?.get(layer.file);
-      if (cameraCopy) layer.file = cameraCopy;
-      if (!streams.has(layer.file)) streams.set(layer.file, probed(layer.file));
-      stream = await streams.get(layer.file);
-      // If a prepared camera copy disappeared or became unreadable, its original still has a picture.
-      if (!stream && cameraCopy) return null;
-      /* a video file with no picture (a song kept as an .mp4) draws nothing */
-      if (!stream) continue;
-    }
-    layers.push(layer);
+    const cameraCopy = f.kind === 'video' && layer.file && !lutsOf(row).length && cameraCopies?.get(layer.file);
+    if (cameraCopy) layer.file = cameraCopy;
     if (f.kind === 'still' && layer.file && macHeic(layer.file)) layer.why.push('a native HEIC picture');
     if (f.kind === 'video' && row.reverse) layer.why.push('reverse playback');
     if (layer.filter == null) layer.why.push('a filter that reads other pixels');
     if (!['cover', 'contain', 'fill'].includes(layer.fit)) layer.why.push(`object-fit: ${layer.fit}`);
     if (!layer.position) layer.why.push('object-position');
     if (!(layer.own.w > 0 && layer.own.h > 0)) layer.why.push('no size');
-    if (layer.why.some((w) => !MOVES.includes(w)) || !layer.file) continue;
+    const eligible = layer.why.every((w) => MOVES.includes(w));
+    // Even a video with effects may be audio-only. Stills need a decoded frame for their color profile.
+    const key = layer.file && (f.kind === 'video' ? layer.file : eligible ? `still:${layer.file}` : null);
+    return { f, row, layer, cameraCopy, eligible, key };
+  });
+  /** @type {Map<string, Record<string, any> | null | undefined>} */
+  const streams = new Map();
+  const pending = prepared.entries();
+  const probe = async () => {
+    for (const [index, item] of pending) {
+      signal?.throwIfAborted();
+      onLayer?.(index, prepared.length);
+      if (!item?.key || !item.layer.file || streams.has(item.key)) continue;
+      streams.set(item.key, undefined); // Reserve this source before another worker can claim it.
+      streams.set(item.key, await probed(item.layer.file, item.layer.kind === 'still', signal));
+    }
+  };
+  // Share reads across cuts, but work with the single browser page in its original layer order.
+  await Promise.all(Array.from({ length: Math.min(3, prepared.length) }, probe));
+  signal?.throwIfAborted();
+  /** @type {Layer[]} */
+  const layers = [];
+  // A browser-only effect in every complete grid interval rules out the whole composition route.
+  // No calibration or frame comparison can change this. An audio-only MP4 cannot block a picture.
+  const possible = !grid || !rate || duration == null || f0 == null || f1 == null || hasCompositionWindow(
+    prepared.flatMap((item) => item && item.layer.kind !== 'page' && !item.eligible &&
+      (item.layer.kind !== 'video' || (item.key && streams.get(item.key))) ? [item.layer] : []),
+    f0, f1, rate.fps, duration, grid);
+  for (const item of prepared) {
+    if (!item) continue;
+    signal?.throwIfAborted();
+    const { f, row, layer, key, cameraCopy, eligible } = item;
+    let stream = key ? streams.get(key) ?? null : null;
+    if (f.kind === 'video' && layer.file && !stream) {
+      // If a prepared camera copy disappeared or became unreadable, its original still has a picture.
+      if (cameraCopy) return null;
+      if (streams.get(layer.file) === null) continue; // A song kept as an .mp4 draws nothing.
+      layer.why.push('a video not read');
+      layers.push(layer);
+      continue;
+    }
+    layers.push(layer);
+    if (!possible || !eligible || !layer.file) continue;
     /* a picture that moves, read at each frame it moves in: composed when every one of them can be */
     if (layer.why.length) {
       const moving = rate && duration != null && f.moves ? await motionOf(film, layer, f.moves, row, rate, duration) : null;
@@ -321,7 +360,9 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
         if (!copy) { layer.why.push('a grade without its copy'); continue; }
         layer.file = copy.file;
         layer.from -= copy.from;
-        stream = await probed(copy.file);
+        if (!streams.has(copy.file)) streams.set(copy.file, await probed(copy.file, false, signal));
+        stream = streams.get(copy.file) ?? null;
+        signal?.throwIfAborted();
       }
       if (stream?.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(stream.sample_aspect_ratio)) { layer.why.push('pixels not square'); continue; }
       if (stream?.field_order && !['progressive', 'unknown'].includes(stream.field_order)) { layer.why.push('fields'); continue; }
@@ -331,9 +372,6 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       layer.repeatsCaptureFrames = sparseRecording(stream);
     } else {
       /* a still with an alpha shows what is under it through its clear parts: drawn by the browser */
-      const key = `still:${layer.file}`;
-      if (!streams.has(key)) streams.set(key, probed(layer.file, true));
-      stream = await streams.get(key);
       if (!stream) { layer.why.push('a still not read'); continue; }
       /* The learned image grid has no embedded profile. Let the browser manage this picture's colors. */
       if (stream.embeddedProfile) { layer.why.push('a still with an embedded color profile'); continue; }
@@ -455,6 +493,25 @@ export function composable(film, t) {
 
 /** The film's second a frame is asked at, as render asks it. @param {number} f @param {number} fps @param {number} duration */
 const secondOf = (f, fps, duration) => Math.min(Math.max(0, f / fps), duration - 1e-4);
+
+/** Does any full grid interval avoid all known blockers? Sample on the same clock as composeRuns.
+ * @param {{at: number, end: number}[]} blockers @param {number} f0 @param {number} f1
+ * @param {number} fps @param {number} duration @param {number} grid
+ */
+export function hasCompositionWindow(blockers, f0, f1, fps, duration, grid) {
+  if (grid <= 0 || f1 - f0 < grid) return false;
+  let start = f0;
+  for (const { at, end } of [...blockers].sort((a, b) => a.at - b.at)) {
+    let first = Math.max(start, Math.floor(at * fps));
+    if (secondOf(first, fps, duration) < at) first++;
+    // A brief effect entirely between two sampled frames does not block either frame.
+    if (first >= f1 || secondOf(first, fps, duration) < at || secondOf(first, fps, duration) >= end) continue;
+    if (first >= start + grid) return true;
+    do { start += grid; } while (start + grid <= f1 && secondOf(start, fps, duration) < end);
+    if (start + grid > f1) return false;
+  }
+  return true;
+}
 
 /** In the pages' page: each moment's pages and captions, as a number that is the same when their pictures are; null when something in them moves by itself. */
 const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ groups) => {
@@ -1339,9 +1396,10 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
  * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
+ *   signal?: AbortSignal, progress?: (share: number) => void,
  *   onFallback?: (from: number, to: number, reason: string) => void, cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback }) {
+export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress }) {
   const { FilmPage } = await import('./host.mjs');
   /** @type {import('./host.mjs').FilmPage | null} */
   let drawn = await FilmPage.open(browser, site.url, entry, { scale });
@@ -1365,7 +1423,9 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     if (was) await removeLetGo(was, { recursive: true, force: true }).catch(() => {});
   };
   try {
-    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end });
+    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end, f0, f1, grid: second, signal,
+      onLayer: (i, total) => progress?.(0.3 * i / total) });
+    progress?.(0.5);
     if (film && onFallback) {
       const noFootage = !film.layers.some(layer => layer.look);
       for (const layer of film.layers) {
@@ -1408,6 +1468,8 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     };
     /* a way checked alike before by this browser, on this machine, is not checked again */
     const known = JSON.stringify([CHECKS, browser.version(), renderer, process.platform, process.arch]);
+    progress?.(0.75);
+    signal?.throwIfAborted();
     const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known });
     await drawn.close().catch(() => {});
     drawn = null;

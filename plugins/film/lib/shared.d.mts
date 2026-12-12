@@ -21,7 +21,7 @@ export interface OpenFilm {
   root: string; entry: string; dir: string; name: string;
   film: import('./host.mjs').FilmPage;
   browser: import('playwright-core').Browser;
-  site: { url: string; close(): Promise<void> };
+  site: Awaited<ReturnType<typeof import('./host.mjs').serve>>;
   close(): Promise<void>;
 }
 /** `playable`: the picture is wanted, so footage the browser does not decode is served as a copy it plays (the film's video clips, or these files). */

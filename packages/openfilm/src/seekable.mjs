@@ -108,6 +108,7 @@ const STALL_MS = 15_000;
 
 /** @param {string} file @param {string[]} args @param {AbortSignal} [signal] @returns {Promise<string>} */
 const probe = (file, args, signal) => new Promise((done, fail) => {
+  signal?.throwIfAborted();
   execFile('ffprobe', ['-v', 'error', ...args, file], { maxBuffer: 16 << 20, windowsHide: true, ...(signal ? { signal, timeout: 20_000 } : {}) }, (error, stdout) => (error ? fail(error) : done(String(stdout))));
 });
 
@@ -155,12 +156,12 @@ export function hasAlpha(stream) {
 /**
  * How far apart the key frames of `file`'s picture are (s), among the packets of its first 20 s (read, not decoded): a
  * seek decodes from the key frame before it, so the further apart they are, the slower a seek. Null when it cannot tell.
- * @param {string} file @returns {Promise<number | null>}
+ * @param {string} file @param {AbortSignal} [signal] @returns {Promise<number | null>}
  */
-export async function keyFrameGap(file) {
+export async function keyFrameGap(file, signal) {
   let keys = 0, span = 0;
   try {
-    const lines = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', '%+20', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0'])).trim().split('\n');
+    const lines = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', '%+20', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0'], signal)).trim().split('\n');
     let first = null, last = null;
     for (const line of lines) {
       const [pts, flags] = line.split(',');
@@ -171,7 +172,7 @@ export async function keyFrameGap(file) {
       if (flags?.startsWith('K')) keys++;
     }
     span = first == null || last == null ? 0 : last - first;
-  } catch { return null; }
+  } catch { signal?.throwIfAborted(); return null; }
   return keys === 0 || span <= 0 ? null : span / keys;
 }
 
@@ -179,20 +180,20 @@ export async function keyFrameGap(file) {
  * What a copy of `file` would be made from: its first video stream, when it is one worth copying (8-bit 4:2:0, no
  * alpha, not too big or long, key frames far apart). Null when it is better left alone. `long`: a video longer than a
  * whole copy is made of is told too (its `seconds` say so), for a copy of some parts of it.
- * @param {string} file @param {{ long?: boolean }} [options]
+ * @param {string} file @param {{ long?: boolean, signal?: AbortSignal }} [options]
  */
-export async function slowSeeking(file, { long = false } = {}) {
+export async function slowSeeking(file, { long = false, signal } = {}) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json']));
-  } catch { return null; }
+    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'], signal));
+  } catch { signal?.throwIfAborted(); return null; }
   const stream = info.streams?.[0];
   const seconds = Number(info.format?.duration);
   if (!stream || !['yuv420p', 'yuvj420p'].includes(String(stream.pix_fmt)) || alphaOrLayers(stream)) return null;
   if (!(seconds > 0) || (seconds > MAX_SECONDS && !long) || stream.width > MAX_SIDE || stream.height > MAX_SIDE) return null;
   const [n, d] = String(stream.avg_frame_rate).split('/').map(Number);
   const fps = n > 0 && d > 0 ? n / d : 30;
-  const gap = await keyFrameGap(file);
+  const gap = await keyFrameGap(file, signal);
   if (gap == null) return null;
   return gap > SLOW_GOP_S ? { fps, seconds, w: Number(stream.width), h: Number(stream.height) } : null;
 }
@@ -240,19 +241,25 @@ function joinSpans(spans) {
   return joined;
 }
 
+/** @param {[number, number][]} parts @param {number} seconds */
+function copySpans(parts, seconds) {
+  const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
+  return joinSpans([...parts, ...ends]);
+}
+
 /** A sparse VFR recording may hold its previous picture across the whole lead-in to a cut. A partial copy
  * would hold a different picture there. Check the lead-in of each disjoint part and the short tail writeParts
  * keeps. Asking once for these packet timestamps leaves the rest of the recording unread.
- * @param {string} file @param {[number, number][]} parts @param {number} seconds */
-async function hasSparseAnchors(file, parts, seconds) {
+ * @param {string} file @param {[number, number][]} parts @param {number} seconds @param {AbortSignal} [signal] */
+async function hasSparseAnchors(file, parts, seconds, signal) {
   const windows = parts.map(([a]) => [a, a === 0 ? 0 : a + PART_MARGIN_S - 0.001]);
   windows.push([seconds - 0.3, seconds]);
   try {
     const intervals = windows.map(([a, b]) => `${a}%${b + 0.05}`).join(',');
-    const rows = await probe(file, ['-select_streams', 'v:0', '-read_intervals', intervals, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']);
+    const rows = await probe(file, ['-select_streams', 'v:0', '-read_intervals', intervals, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0'], signal);
     const times = rows.trim().split('\n').filter(Boolean).map(Number);
     return windows.every(([a, b]) => times.some(t => t >= a - 0.000001 && t <= b + 0.000001));
-  } catch { return false; }
+  } catch { signal?.throwIfAborted(); return false; }
 }
 
 /**
@@ -264,15 +271,15 @@ async function hasSparseAnchors(file, parts, seconds) {
  * (partsOf) when they come to no more than a whole copy would be: an hour's interview of which a film plays a few
  * minutes. A Mac render can use this path for a few brief excerpts from a shorter recording too, when
  * the source clock and packets at the cuts allow the same frames to be preserved.
- * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null }} [options]
+ * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null, signal?: AbortSignal }} [options]
  * @returns {Promise<{ why: 'unplayable' | 'slow' | 'aperture', fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, parts?: [number, number][], seconds?: number } | null>}
  */
-export async function copyNeed(file, { plays, slow = true, played = null } = {}) {
+export async function copyNeed(file, { plays, slow = true, played = null, signal } = {}) {
   let info;
   try {
     const camera = legacyCamera(file);
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json']));
-  } catch { return null; }
+    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json'], signal));
+  } catch { signal?.throwIfAborted(); return null; }
   const stream = info.streams?.[0];
   if (!stream) return null;
   const w = Number(stream.width), h = Number(stream.height);
@@ -303,7 +310,7 @@ export async function copyNeed(file, { plays, slow = true, played = null } = {})
       if (seconds >= 60 && n > 0 && d > 0 && Math.abs(Number(info.format?.duration) - seconds) < d / n
           && Math.abs(Number(stream.nb_frames) - seconds * n / d) <= 0.5
           && parts && parts.reduce((sum, [a, b]) => sum + b - a, 0) <= seconds / 4
-          && await hasSparseAnchors(file, parts, seconds)) {
+          && await hasSparseAnchors(file, parts, seconds, signal)) {
         return { ...need, parts, seconds };
       }
     }
@@ -312,21 +319,28 @@ export async function copyNeed(file, { plays, slow = true, played = null } = {})
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
   }
   if (w > MAX_SIDE || h > MAX_SIDE) return null;
-  const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length) }) : null;
+  const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length), signal }) : null;
   if (!slowly) return null;
   const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
   if (slowly.seconds <= MAX_SECONDS && (process.platform !== 'darwin' || !played?.length)) return need;
   const parts = partsOf(played ?? [], slowly.seconds);
   const used = parts?.reduce((n, [a, b]) => n + b - a, 0) ?? Infinity;
   if (slowly.seconds <= MAX_SECONDS) {
-    // A handful of short cuts in a phone recording should not transcode minutes of discarded footage.
-    // Keep the full reusable cache for shorter originals, dense edits and many separate reads.
-    if (!parts || parts.length > 8 || slowly.seconds - used < 60 || used > slowly.seconds / 4) return need;
+    // A short 4K recording can cost more to transcode than a much longer HD one. Count the pictures
+    // actually saved, including the start and tail writeParts keeps and the gaps it will join. Leave
+    // dense edits and cheap inputs on the reusable whole-file path.
+    if (!parts || parts.length > 8) return need;
+    if (slowly.seconds - used < 60 || used > slowly.seconds / 4) {
+      if (stream.codec_name !== 'h264' || slowly.w * slowly.h < 1920 * 1080) return need;
+      const copied = copySpans(parts, slowly.seconds).reduce((sum, [a, b]) => sum + b - a, 0);
+      const saved = (slowly.seconds - copied) * slowly.fps * slowly.w * slowly.h;
+      if (copied > slowly.seconds / 2 || saved < 1920 * 1080 * 30 * 8) return need;
+    }
     // The partial copy holds the first and last moments of the container. Leave a delayed or shorter picture alone.
     const duration = Number(stream.duration);
     if (Number(stream.start_time) !== 0 || Number(info.format?.start_time) !== 0 ||
         !Number.isFinite(duration) || Math.abs(duration - slowly.seconds) > 0.2) return need;
-    if (!(await hasSparseAnchors(file, parts, slowly.seconds))) return need;
+    if (!(await hasSparseAnchors(file, parts, slowly.seconds, signal))) return need;
   }
   return parts && used <= MAX_SECONDS ? { ...need, parts, seconds: slowly.seconds } : null;
 }
@@ -458,9 +472,9 @@ export const firstFrame = (url) => new Promise((done) => {
  * ones too. A video that cannot be copied stays as it is and is told to `failed`. An exact render asks for
  * `requirePlayable` to stop when insufficient disk space prevents a copy its browser needs to draw any picture. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
-export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played } = {}) {
+export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   if (!files.length) return new Map();
   /** @type {Promise<import('playwright-core').Page> | null} */
   let tester = null;
@@ -473,7 +487,7 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
   /** @type {string | undefined} */
   let required;
   try {
-    copies = await seekableCopies(files, root, { signal, plays, slow, fine, played, normalizeCameraFields,
+    copies = await seekableCopies(files, root, { signal, plays, slow, fine, played, normalizeCameraFields, onFile,
       failed: (file, neededSpace) => {
         if (neededSpace) required ??= file;
         failed?.(file);
@@ -499,15 +513,16 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
  * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
-export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played } = {}) {
+export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   const copies = new Map();
   outDir(root, 'seek');
   /* two at a time: on the processor each one keeps several cores busy; on the graphics chip it leaves them free */
   const queue = [...new Set(files)];
+  let done = 0;
   const worker = async () => {
-    for (let file = queue.shift(); file; file = queue.shift()) {
+    for (let file = queue.shift(); file; onFile?.(++done), file = queue.shift()) {
       if (signal?.aborted) return;
       // The renderer normalizes these reordered fields from the original. An intermediate fast-seek
       // copy can start at the first key packet, dropping the preceding displayed pictures.
@@ -550,7 +565,11 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       const ofParts = partsOfBase(base);
       const made = namesOf(base).find((f) => existsSync(f));
       if (made && await keepsApertureStart(file, made)) { startMediaCopy('playback-cache', partialCopy(made))?.('reused', made); known(made); continue; }
-      const need = await copyNeed(file, { plays, slow, played: wanted ? played?.get(file) : null });
+      const need = await copyNeed(file, { plays, slow, played: wanted ? played?.get(file) : null, signal }).catch(error => {
+        if (signal?.aborted) return null;
+        throw error;
+      });
+      if (signal?.aborted) return;
       if (!need) continue;
       /* with an alpha to keep: VP9, which every Chromium decodes with its alpha; else H.264 */
       const named = need.parts && ofParts ? ofParts : base;
@@ -763,8 +782,7 @@ async function cameraKeyStart(file, from, origin, signal) {
  *   encode: (input: string[], coding: string[], out: string) => Promise<unknown>, onPart?: (share: number) => void }} how
  */
 export async function writeParts(file, target, { parts, seconds = Infinity, coding, decoding = [], together = 2, encode, onPart }) {
-  const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
-  const spans = joinSpans([...parts, ...ends]);
+  const spans = copySpans(parts, seconds);
   const firsts = await Promise.all(spans.map(async ([a]) => {
     const at = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%${a + 3}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']))
       .trim().split('\n').map(Number).filter((t) => Number.isFinite(t) && t >= a - 1e-6);
@@ -1417,6 +1435,34 @@ export async function cameraCompositionCopies(files, root, signal) {
   return new Map([...copies, ...raw]);
 }
 
+/** A short, natively playable recording. Its optional fast-seek copy can be prepared while earlier
+ * clips render. Leave special geometry, timing, HDR and required compatibility copies on preflight.
+ * @param {string} file @param {AbortSignal} [signal] */
+export async function canPrepareAhead(file, signal) {
+  if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
+  const s = await streamOf(file, signal);
+  return s?.codec_name === 'h264' && decodedAnywhere(s) && !needsApertureCopy(s) && !hdrKind(s.color_transfer)
+    && !alphaOrLayers(s) && s.field_order === 'progressive' && Number(s.start_time) === 0
+    && s.containerStart === 0 && s.seconds > 0 && s.seconds <= 30 && Math.max(s.width, s.height) <= MAX_SIDE;
+}
+
+/** Reuse the stream facts already read for the Dolby check. Reject a special
+ * source at its edit boundaries, before it can disqualify neighboring shots.
+ * The native reader also checks the actual track, aperture and sample clock.
+ * @param {string} file @param {AbortSignal} [signal] */
+export async function metalSource(file, signal) {
+  if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
+  const s = await streamOf(file, signal);
+  return !!s && (s.codec_name === 'h264' || (s.codec_name === 'hevc' && s.codec_tag_string === 'hvc1' && s.profile === 'Main'))
+    && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && !needsApertureCopy(s) && !alphaOrLayers(s)
+    && ['bt709', 'smpte170m'].includes(s.color_space) && s.color_space === s.color_primaries
+    && ['bt709', 'smpte170m', 'iec61966-2-4', 'iec61966-2-1'].includes(s.color_transfer)
+    && (!s.sample_aspect_ratio || ['1:1', '0:1', 'N/A'].includes(s.sample_aspect_ratio))
+    && s.field_order === 'progressive' && Number(s.start_time) === 0 && s.containerStart === 0
+    && !s.side_data_list?.some((/** @type {Record<string, unknown>} */ side) =>
+      /DOVI|Display Matrix|Mastering display|Content light/i.test(String(side.side_data_type)));
+}
+
 /** A confirmed, non-backwards-compatible Dolby Vision Profile 5 base layer. Other profiles and missing metadata
  * remain eligible for the normal colour paths. @param {string} file @param {AbortSignal} [signal] */
 export async function dolbyProfile5(file, signal) {
@@ -1544,7 +1590,8 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
    * the parts of it the film plays (null: all of it, or not known) */
   const served = new Map();
   for (const file of new Set(files)) {
-    const stream = await streamOf(file);
+    if (signal?.aborted) return made;
+    const stream = await streamOf(file, signal);
     if (!shownAsIs(stream)) continue;
     const copy = copies.get(file);
     const clips = played?.get(file);
@@ -1570,13 +1617,13 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
         revision = process.platform === 'darwin' || cameraTransport(of) ? mediaRevision(of, exact) : '';
         changed = exact.ctimeNs;
       } catch { continue; }
-      const stream = await streamOf(of);
+      const stream = await streamOf(of, signal);
       /* the colors the file is shown in where the browser decodes it, as the preview plays it, though a copy of it is
          what is given here: the copy of an HEVC that seeks slowly is an H.264, whose colors a Mac's decoder may take
          for others when neither says any (BT.709's at 854×480 for the HEVC's BT.601's). One it does not decode
          (ProRes) is shown in its copy's. A copy (a VP9 with its alpha) that can't say other colors, or says sRGB's
          transfer already: shown as it is */
-      const own = of === file ? stream : await streamOf(file);
+      const own = of === file ? stream : await streamOf(file, signal);
       const colors = retaggable(stream) ? asIsColors(Object.hasOwn(RETAG, String(own?.codec_name)) ? own : stream) : null;
       if (!colors) continue;
       const seconds = Number(stream?.seconds);

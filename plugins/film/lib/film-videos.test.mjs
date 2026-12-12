@@ -94,3 +94,14 @@ test('a page spanning a hard cut can restart prediction, only at authored pictur
   assert.deepEqual(cuts(page + pair + pair), [6]);
   assert.deepEqual(cuts(page + pair + pair.replace('1.25', '1.5').replace('0.25', '0.5')), [6]);
 });
+
+test('first use follows the timeline rather than track order, even for an untrimmed file', () => {
+  const firstUse = new Map();
+  const timeline = '<section><video src="source.mov" at="9"></video></section>' +
+    '<section><video src="source.mov#t=3,4" at="0.55"></video>' +
+    '<video src="other.mp4#t=0,1" at="15"></video></section>';
+  const parts = filmVideoParts(root, 'film.html', { timeline, firstUse, renderRanges: [] });
+  assert.equal(parts.get(source), null);
+  assert.equal(firstUse.get(source), 0.55);
+  assert.equal(firstUse.get(join(root, 'other.mp4')), 15);
+});

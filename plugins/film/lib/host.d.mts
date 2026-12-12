@@ -8,7 +8,7 @@ export declare const GL_COUNT: string;
 export declare const FONT_GRID: string;
 export declare function injectFirst(html: string, tag: string): string;
 export type PrepareMedia = (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined;
-export declare function serve(root: string, opts?: { port?: number; prepare?: PrepareMedia; timeline?: string; renderRanges?: [number, number][] }): Promise<{ url: string; close(): Promise<void> }>;
+export declare function serve(root: string, opts?: { port?: number; prepare?: PrepareMedia; timeline?: string; renderRanges?: [number, number][] }): Promise<{ url: string; usedExternal(): boolean; close(): Promise<void> }>;
 /** Listen on 127.0.0.1 at `port`; for port 0, never at a port browsers refuse to open. The port it listens on. */
 export declare function listenLocal(server: import('node:net').Server, port?: number): Promise<number>;
 export interface LaunchOptions { headed?: boolean; channel?: string | null; args?: string[]; env?: Record<string, string | undefined> }
@@ -46,6 +46,7 @@ export declare class FilmPage {
   page: Page;
   meta: FilmMeta;
   problems: Array<{ kind: string; message: string }>;
+  externalRequests: Set<string>;
   /**
    * Draw t (SPEC §2 `frame(t, { sample, samples, preview })`): `sample` of the `samples` pictures the host averages
    * into the frame (0 of 1), `preview` for a quick look rather than the film's own picture. A frame that stops getting

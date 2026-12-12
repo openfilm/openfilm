@@ -734,3 +734,30 @@ test('an SDR MP4 drawn from a browser page carries BT.709 container color', { sk
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a Mac export draws the right source at every mid-chunk cut while later copies are prepared', {
+  skip: process.platform !== 'darwin' || !hasFfmpeg, timeout: 60_000,
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-ahead-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clips = ['red', 'blue', 'lime', 'yellow'].map((color, i) => {
+    const src = color + '.mp4';
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':s=128x72:r=12:d=3',
+      '-c:v', 'libx264', '-g', '36', '-pix_fmt', 'yuv420p', join(dir, src)]);
+    return { id: color, src, at: i * 0.75, time: [1, 1.75] };
+  });
+  const timeline = filmHtml({ stage: { w: 128, h: 72 }, tracks: [{ clips }] });
+  writeFileSync(join(dir, 'film.html'), timeline);
+  const prepare = [];
+  const { out } = await render([dir], { out: join(dir, 'out.mp4'), timeline, fps: 12, workers: 2, silent: true,
+    straight: false, verifyDolbyPicture: { burn: false }, onProgress() {}, onPrepare(k) { prepare.push(k); } });
+  assert.equal(prepare[0], 0);
+  assert.equal(prepare.at(-1), 1);
+  assert.deepEqual(prepare, [...new Set(prepare)].sort((a, b) => a - b));
+  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  assert.equal(pixels.length, 36 * 3);
+  for (let i = 0; i < 36; i++) {
+    const rgb = [...pixels.subarray(i * 3, i * 3 + 3)].map(value => Number(value > 127)).join('');
+    assert.equal(rgb, ['100', '001', '010', '110'][Math.floor(i / 9)], 'frame ' + i);
+  }
+});
