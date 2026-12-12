@@ -30,7 +30,7 @@ export function pageFilm(text) {
 /** A hint for batching, never permission to hold a frame. The transparent
  * tab decides from the actual DOM and the script it ran.
  * @param {string} path @param {AbortSignal} [signal] */
-async function pageBehavior(path, signal) {
+export async function pageBehavior(path, signal) {
   try {
     const info = await stat(path);
     if (!info.isFile() || info.size > 128 * 1024) return 'moving';
@@ -38,8 +38,13 @@ async function pageBehavior(path, signal) {
     // The isolated tab cannot draw these. Avoid opening it and then paying
     // for a second seek on the regular stage for every second of a long page.
     if (/<(?:video|audio|iframe|object|embed)\b|<script\b[^>]*\bsrc\s*=/i.test(text)) return 'browser';
-    const scripts = [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)];
-    return scripts.length !== 1 || !EMPTY_PAGE_FRAME.test(scripts[0][1]) ||
+    // Only a single, unambiguous script pair qualifies for the static hint.
+    // Count tags separately so a nonstandard closing tag cannot hide another script.
+    const tags = [...text.matchAll(/<\/?script\b[^>]*>/gi)];
+    const [open, close] = tags;
+    if (tags.length !== 2 || open[0].startsWith('</') || close[0].toLowerCase() !== '</script>') return 'moving';
+    const body = text.slice(open.index + open[0].length, close.index);
+    return !EMPTY_PAGE_FRAME.test(body) ||
       /@keyframes|\banimation\s*:|<(?:canvas|svg|img|link)\b/i.test(text) ? 'moving' : 'static';
   } catch { signal?.throwIfAborted(); return 'browser'; }
 }
