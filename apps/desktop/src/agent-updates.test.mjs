@@ -42,6 +42,22 @@ test('updates target the exact native path, npm prefix, or owning app, including
   assert.equal(agentUpdatePlan({ id: 'claude', path: '/opt/homebrew/Caskroom/claude-code/2.1/bin/claude' }, native).command, 'brew upgrade --cask claude-code');
   assert.equal(agentUpdatePlan({ id: 'codex', path: '/Applications/Codex.app/Contents/Resources/codex' }, native).kind, 'link');
   assert.equal(agentUpdatePlan({ id: 'claude', path: '/Users/me/Library/Application Support/Claude/claude-code/2/bin/claude' }, native).managed, true);
+  assert.deepEqual(agentUpdatePlan({ id: 'codex', path: 'C:\\Users\\me\\AppData\\Local\\OpenAI\\Codex\\bin\\9e1da79431da526b\\codex.exe' }, { ...native, win: true }), { kind: 'link', url: 'https://chatgpt.com/download/', managed: true });
+  assert.deepEqual(agentUpdatePlan({ id: 'codex', path: 'C:\\Users\\me\\AppData\\Local\\OpenAI\\Codex\\bin\\codex.exe' }, { ...native, win: true }), { kind: 'link', url: 'https://chatgpt.com/download/', managed: true });
+  assert.equal(agentUpdatePlan({ id: 'codex', path: 'C:\\Tools\\codex.exe' }, { ...native, win: true }).command, "& 'C:\\Tools\\codex.exe' update");
+  const winNpmCodex = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js';
+  assert.equal(agentUpdatePlan({ id: 'codex', path: winNpmCodex }, { ...native, win: true, read: p => p.endsWith('\\@openai\\codex\\package.json') ? '{"name":"@openai/codex"}' : (() => { throw 0; })() }).command,
+    "npm install -g --prefix 'C:\\Users\\me\\AppData\\Roaming\\npm' @openai/codex@latest");
+  assert.equal(agentUpdatePlan({ id: 'codex', path: '/opt/openai/codex/bin/codex' }, native).command, "'/opt/openai/codex/bin/codex' update");
+  assert.equal(agentUpdatePlan({ id: 'claude', path: 'C:\\OpenAI\\Codex\\bin\\claude.exe' }, { ...native, win: true }).command, "& 'C:\\OpenAI\\Codex\\bin\\claude.exe' update");
+  const opencodeManaged = agentUpdatePlan({ id: 'opencode', path: 'C:\\Users\\me\\AppData\\Roaming\\ai.opencode.desktop\\cli\\1.2.3\\opencode-cli.exe' }, { ...native, win: true });
+  assert.equal(opencodeManaged.kind, 'link');
+  assert.equal(opencodeManaged.managed, true);
+  for (const dir of ['cli', 'runtime']) {
+    const copilotManaged = agentUpdatePlan({ id: 'copilot', path: `C:\\Users\\me\\AppData\\Local\\github-copilot-sdk\\${dir}\\1.0.0\\copilot.exe` }, { ...native, win: true });
+    assert.equal(copilotManaged.kind, 'link');
+    assert.equal(copilotManaged.managed, true);
+  }
   const v2 = '/usr/local/lib/node_modules/@opencode/cli/bin/opencode';
   assert.match(agentUpdatePlan({ id: 'opencode', path: v2 }, { ...native, read: p => p.endsWith('/@opencode/cli/package.json') ? '{"name":"@opencode/cli"}' : (() => { throw 0; })() }).command, /@opencode\/cli@latest$/);
   const v1 = '/usr/local/lib/node_modules/opencode-ai/bin/opencode';
