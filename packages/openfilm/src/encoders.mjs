@@ -181,11 +181,11 @@ function works(encoder) {
   return /** @type {Promise<boolean>} */ (tried.get(encoder));
 }
 
-/** Whether a moment of video goes through an encoder with these options. @param {string[]} options @returns {Promise<boolean>} */
-function encodes(options) {
+/** Whether a moment of video goes through an encoder with these options. @param {string[]} options @param {string} [size] @returns {Promise<boolean>} */
+function encodes(options, size = '640x360') {
   return new Promise((done) => {
     /* one that hangs in the chip's driver never sees a SIGTERM, and its answer would never come: killed */
-    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10',
+    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`, '-frames:v', '10',
       ...options, '-f', 'null', '-'], { timeout: 20_000, killSignal: 'SIGKILL', windowsHide: true }, (error) => done(!error));
   });
 }
@@ -213,22 +213,36 @@ export function usesAppleSoftwareHevc10(have) {
 
 /** @type {Map<string, Promise<boolean>>} */
 const holding = new Map();
+/** Small AMF pictures can take a bitrate but refuse QVBR even when the 640×360 trial succeeded.
+ * Check the actual delivery dimensions below the trial's short edge. Keep those answers separate
+ * so one thumbnail cannot disable quality mode on the next full-size export.
+ * @param {string} encoder @param {{ w: number, h: number }} [size]
+ */
+function qualityTrial(encoder, size) {
+  if (/^(?:h264|hevc)_amf$/.test(encoder) && size && Math.min(size.w, size.h) < 360
+    && Number.isSafeInteger(size.w) && size.w > 0 && Number.isSafeInteger(size.h) && size.h > 0) {
+    const dimensions = `${size.w}x${size.h}`;
+    return { key: `${encoder}:${dimensions}`, dimensions };
+  }
+  return { key: encoder, dimensions: undefined };
+}
 /**
  * Whether a chip's H.264 or HEVC encoder can be held to a quality here (hardwareOptions' `quality`): its maker's
  * encoder has such a mode, and this chip and its driver take it (an Intel Mac's does not, nor an older graphics
  * driver), tried with a moment of video, once a launch. One that cannot is given a bitrate.
- * @param {string} encoder
+ * @param {string} encoder @param {{ w: number, h: number }} [size]
  */
-export function holdsQuality(encoder) {
-  if (!holding.has(encoder)) {
-    holding.set(encoder, /^(h264|hevc)_/.test(encoder) && CHIP_QUALITY[makerOf(encoder)]
-      ? encodes(['-vf', 'format=yuv420p', ...hardwareOptions(encoder, 2e6, { quality: 'high' })]) : Promise.resolve(false));
+export function holdsQuality(encoder, size) {
+  const { key, dimensions } = qualityTrial(encoder, size);
+  if (!holding.has(key)) {
+    holding.set(key, /^(h264|hevc)_/.test(encoder) && CHIP_QUALITY[makerOf(encoder)]
+      ? encodes(['-vf', 'format=yuv420p', ...hardwareOptions(encoder, 2e6, { quality: 'high' })], dimensions) : Promise.resolve(false));
   }
-  return /** @type {Promise<boolean>} */ (holding.get(encoder));
+  return /** @type {Promise<boolean>} */ (holding.get(key));
 }
 
-/** A chip's encoder that gave up while held to a quality: given its bitrate for the rest of this launch. @param {string} encoder */
-export const unheld = (encoder) => { holding.set(encoder, Promise.resolve(false)); };
+/** Remember the failed quality trial for the rest of this launch. @param {string} encoder @param {{ w: number, h: number }} [size] */
+export const unheld = (encoder, size) => { holding.set(qualityTrial(encoder, size).key, Promise.resolve(false)); };
 
 /** A hardware encoder that failed partway: the rest of this launch uses another. @param {string} encoder */
 export const broken = (encoder) => { tried.set(encoder, Promise.resolve(false)); };

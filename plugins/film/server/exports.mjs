@@ -1917,7 +1917,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /* a bitrate asked is held on the processor (targetEncoding) */
       const chipFor = ask.bitrate ? null : chipCodec(codec, quality);
       const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have) : null;
-      let held = found ? await holdsQuality(found) : false;
+      let held = found ? await holdsQuality(found, size) : false;
       /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
          the processor never falls back to a chip) */
       const hw = found && (quality !== 'master' || (held && chipMaster(found))) ? found : null;
@@ -1995,7 +1995,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           };
           let failure = /** @type {unknown} */ (e);
           if (hw && held && /** @type {{ code?: string }} */ (e)?.code !== 'ENCODER_STALLED') {
-            unheld(hw);
+            unheld(hw, size);
             held = false;
             failure = await again(hw).then(() => null, (err) => err);
             if (failure && !gaveUp(failure)) throw failure;

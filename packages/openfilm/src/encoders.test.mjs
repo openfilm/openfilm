@@ -1,7 +1,8 @@
 import { legacyMpegColor } from './encoders.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,6 +59,38 @@ test('which encoders can be held to a quality: H.264 and HEVC on a chip that tak
   /* one that gave up while held is given its bitrate from then on */
   unheld('hevc_videotoolbox');
   assert.equal(await holdsQuality('hevc_videotoolbox'), false);
+});
+
+test('AMF quality trials and retries at small sizes leave full-size exports alone', async (t) => {
+  const trials = [];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    const input = args[args.indexOf('-i') + 1];
+    trials.push([args[args.indexOf('-c:v') + 1], input]);
+    done(input.includes('320x180') ? new Error('encoder init failed') : null);
+  });
+  syncBuiltinESMExports();
+  try {
+    const fresh = await import('./encoders.mjs?small-amf');
+    const small = { w: 320, h: 180 }, larger = { w: 320, h: 240 };
+    for (const codec of ['h264_amf', 'hevc_amf']) {
+      assert.equal(await fresh.holdsQuality(codec, small), false);
+      assert.equal(await fresh.holdsQuality(codec, small), false);
+      assert.equal(await fresh.holdsQuality(codec, larger), true);
+      assert.equal(await fresh.holdsQuality(codec, { w: 1920, h: 1080 }), true);
+      fresh.unheld(codec, larger);
+      assert.equal(await fresh.holdsQuality(codec, larger), false);
+      assert.equal(await fresh.holdsQuality(codec), true);
+      assert.deepEqual(trials.splice(0), ['320x180', '320x240', '640x360'].map(s => [codec, `testsrc2=size=${s}:rate=30`]));
+    }
+    for (const codec of ['h264_nvenc', 'hevc_qsv', 'h264_videotoolbox']) {
+      assert.equal(await fresh.holdsQuality(codec, small), true);
+      assert.equal(await fresh.holdsQuality(codec), true);
+      assert.deepEqual(trials.splice(0), [[codec, 'testsrc2=size=640x360:rate=30']]);
+    }
+  } finally {
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('a chip\'s delivery: at its bitrate, or held to a quality with a bitrate\'s options for a file past two and a half times it', () => {
