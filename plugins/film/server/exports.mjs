@@ -1138,10 +1138,16 @@ const HEVC_709 = ['-bsf:v', 'hevc_metadata=colour_primaries=1:transfer_character
  * engine is Apple's own encoder). Master goes to the chip only where its master quality was measured (chipMaster:
  * the Mac's, five times x264 slow's speed at its PSNR), and only for a film whose picture the chip keeps (render's
  * `keepsChange`); elsewhere it stays x264 and x265 at their slowest and best.
- * @param {VideoCodec} codec @param {Quality} quality
+ * @param {VideoCodec} codec @param {Quality} quality @param {string} [platform]
  */
-const chipCodec = (codec, quality) => (codec === 'h264' || codec === 'hevc' ? codec
-  : codec === 'prores422hq' || codec === 'prores4444' ? 'prores' : null);
+export function chipCodec(codec, quality, platform = process.platform) {
+  if (codec === 'prores422hq' || codec === 'prores4444') return 'prores';
+  if (codec !== 'h264' && codec !== 'hevc') return null;
+  // No Windows encoder has a calibrated master preset. Avoid starting its driver and
+  // trial encodes before the first software master, leaving other qualities unprobed.
+  if (platform === 'win32' && quality === 'master') return null;
+  return codec;
+}
 
 /**
  * How render should encode a codec: its encoder (for the person's list), and the container format render takes,
@@ -2957,7 +2963,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const pix = YUV_709('yuv420p');
           return { format: { video: [...made.format.video, ...H264_709], pix }, ...(cpu ? { keepsChange: { video: [...cpu.format.video, ...H264_709], pix } } : {}) };
         };
-        const chip = await hardwareEncoder(codec, have);
+        const candidate = codec === 'h264' ? chipCodec(codec, 'master') : codec;
+        const chip = candidate ? await hardwareEncoder(candidate, have) : null;
         try {
           return await draw(await formats(chip));
         } catch (e) {
@@ -2981,7 +2988,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         const fps = rate.fps;
         const pix = `${EVEN},${YUV_709('yuv420p')}`;
         const made = async (/** @type {string | null} */ chip) => encoding('h264', 'master', stage, fps, have, chip, chip ? await holdsQuality(chip) : false);
-        let chip = await hardwareEncoder('h264', have);
+        const candidate = chipCodec('h264', 'master');
+        let chip = candidate ? await hardwareEncoder(candidate, have) : null;
         if (chip && (await made(chip)).encoder !== chip) chip = null;
         if (chip) {
           const video = [...(await made(chip)).format.video, ...H264_709];
