@@ -1857,7 +1857,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   /** Render the film (or `target`) to `out`, with progress. @param {ExportJob} job @param {string} target @param {string} out @param {Record<string, unknown>} opts @param {AbortSignal} signal */
   const renderTo = (job, target, out, opts, signal, share = 0.96) => {
     const range = job.ask.range ? [rangeArgument(job.ask.range)] : [];
-    return render([target, ...range], { ...opts, ...routeOptions(job), ...(process.platform === 'darwin' && process.env.OPENFILM_APP_LOGS && job.kind === 'video' ? { repeatScope: repeatSession + '/' + job.project } : {}), ...(job.ask.workers != null ? { workers: renderWorkerLimit(job.ask.workers) } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), out, signal, onProgress: frames(job, share),
+    const reuse = (process.platform === 'darwin' || process.platform === 'win32') && process.env.OPENFILM_APP_LOGS && job.kind === 'video';
+    return render([target, ...range], { ...opts, ...routeOptions(job), ...(reuse ? { repeatScope: repeatSession + '/' + job.project } : {}), ...(job.ask.workers != null ? { workers: renderWorkerLimit(job.ask.workers) } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), out, signal, onProgress: frames(job, share),
       /* the work before the first frame (opening the film, looking at how to make it): the start of the bar */
       onPrepare: (/** @type {number} */ k) => { if (!job.framesDone) update(job, { phase: 'preparing', phaseProgress: k, progress: Math.max(job.progress, Math.floor(PREPARED * k * 1000) / 1000) }); },
       onEncoder: (/** @type {string} */ encoder) => update(job, { encoder, rate: 0, etaMs: null }),
