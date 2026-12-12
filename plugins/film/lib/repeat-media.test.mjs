@@ -22,6 +22,8 @@ test('desktop repeat exports verify the copy, every input generation, current ov
     assert.equal(await (await cache.entry(['graph', '30/1'], [source], [pic]))?.restore(target), false);
     const other = await repeatMedia('session/other-project', folder); assert.ok(other);
     assert.equal(await (await other.entry(['graph', '24/1'], [source], [pic]))?.restore(target), false);
+    const next = await repeatMedia('next-session/project', folder); assert.ok(next);
+    assert.equal(await (await next.entry(['graph', '24/1'], [source], [pic]))?.restore(target), false);
     await writeFile(pic, 'MODIFIED');
     assert.equal(await (await entry())?.restore(target), false);
     await writeFile(pic, 'ORIGINAL');
@@ -55,18 +57,40 @@ test('Windows repeat exports recheck source and LUT bytes before publishing and 
   const first = await entry(); assert.ok(first);
   await write(input, 'abXd');
   await first.save(encoded);
-  assert.deepEqual(await readdir(folder, { recursive: true }).then(names => names.filter(n => n.includes('.'))), []);
+  const names = await readdir(folder, { recursive: true });
+  assert.deepEqual(names.filter(n => n.includes('.')), []);
   const second = await entry(); assert.ok(second);
   await second.save(encoded);
   assert.equal(await second.restore(output), true);
   await write(input, 'abcd');
   assert.equal(await second.restore(output), false);
   assert.equal(await (await entry()).restore(output), false);
-  await write(input, 'abXd');
+  // Rebuild with the current source generation so only the LUT changes below.
+  const fresh = await entry(); assert.ok(fresh);
+  await fresh.save(encoded);
+  assert.equal(await (await entry()).restore(output), true);
   await write(lut, '12X4');
-  assert.equal(await second.restore(output), false);
+  assert.equal(await fresh.restore(output), false);
   assert.equal(await (await entry()).restore(output), false);
+  await truncate(input, 1024 * 1024);
+  const larger = await entry(); assert.ok(larger);
+  await larger.save(encoded);
+  assert.equal(await larger.restore(output), true);
   await truncate(input, 64 * 1024 * 1024);
   assert.equal(await entry(), null);
   assert.equal(await cache.entry([], ['\\\\invalid\\share\\test.mp4']), null);
+});
+
+test('Windows repeat exports require a usable ffmpeg.exe', { skip: process.platform !== 'win32' }, async t => {
+  const area = await mkdtemp(join(tmpdir(), 'of-repeat-path-'));
+  t.after(() => rm(area, { recursive: true, force: true }));
+  const path = process.env.PATH;
+  try {
+    process.env.PATH = area;
+    await writeFile(join(area, 'ffmpeg'), 'not a Windows executable');
+    assert.equal(await repeatMedia('session/project', join(area, 'cache')), null);
+  } finally {
+    if (path == null) delete process.env.PATH;
+    else process.env.PATH = path;
+  }
 });
