@@ -67,7 +67,7 @@ import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
 import { ReselectDialog } from './ReselectDialog';
 import { planReselect, reselectable, reselectBounds, reselectIds, reselectWindow } from '../lib/clip-reselect';
-import { splitHalves } from '../lib/timeline-split';
+import { splitHalves, splitOnFrame } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
 import { clipThumbId, overridesToken } from '../lib/thumb-frame';
@@ -760,7 +760,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* the rate frames are counted in: the project's own, else its first footage's (on the film by time, then the
      project's other videos), else 30 */
   const footageRate = React.useMemo(() => footageFps([
-    ...timelineTracks.flatMap((tr) => tr.blocks).filter((b) => b.kind === 'video' && b.src).sort((a, b) => a.startMs - b.startMs).map((b) => facts.get(b.src!)?.fps),
+    // Single-image demuxers report a nominal rate, including 25 fps for PNG. Only footage sets project time.
+    ...timelineTracks.flatMap((tr) => tr.blocks).filter((b) => b.kind === 'video' && b.src && !filmSrcIsStill(b.src)).sort((a, b) => a.startMs - b.startMs).map((b) => facts.get(b.src!)?.fps),
     ...(rawListing?.files ?? []).filter((f) => f.kind === 'video').map((f) => facts.get(f.path)?.fps),
   ]), [timelineTracks, rawListing, facts]);
   const projectFps = settings?.fps ?? footageRate;
@@ -1488,12 +1489,19 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const cueOps: Op[] = blocks.filter((b) => b.cue && atMs > b.startMs && atMs < b.endMs).map((b) => ({
       op: 'split', clip: b.clipId!, left: { end: sec(atMs - b.startMs) }, right: { at: sec(atMs), end: sec(b.endMs - atMs) },
     }));
+    const fps = exactRate(projectFps);
+    const frameSeconds = Math.round(atMs * fps / 1000) / fps;
+    /* A typed millisecond or a free playhead keeps its actual time. Only a frame-grid playhead opts in. */
+    const onFrame = Math.abs(atMs - frameSeconds * 1000) <= 1e-7;
     const halves = blocks.flatMap((block) => {
       if (!block.clipId || block.cue || !block.anchor?.move) return [];
       /* the halves' trims are the source's seconds, and the rest starts exactly where the first half ends */
       const clip = clips.find((c) => c.id === block.clipId);
-      const split = splitHalves(block, atMs, Array.isArray(clip?.time) && clip.time.length === 2 ? clip.time[1] : undefined);
-      return split ? [{ block, split, link: clip?.attrs?.['data-link'] }] : [];
+      const frameCut = clip && onFrame
+        ? splitOnFrame(clip, frameSeconds - block.anchor.parentStartMs / 1000, block.sourceDurMs)
+        : null;
+      const split = frameCut ?? splitHalves(block, atMs, Array.isArray(clip?.time) && clip.time.length === 2 ? clip.time[1] : undefined);
+      return split ? [{ block, split, frameCut: Boolean(frameCut), link: clip?.attrs?.['data-link'] }] : [];
     });
     if (!halves.length && !cueOps.length) return Promise.resolve(t('plugin.cut.timeline.splitFail'));
     const rightLinks = new Map<string, string>();
@@ -1515,8 +1523,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       used.add(id);
       rightIds.set(block.clipId!, id);
     }
-    const ops: Op[] = halves.map(({ block, split, link }) => ({
+    const ops: Op[] = halves.map(({ block, split, frameCut, link }) => ({
       op: 'split',
+      ...(frameCut ? { frameCut: fps } : {}),
       clip: block.clipId!,
       left: split.left,
       /* a half left alone with a link (its linked clip not under the cut) keeps none: it would pull the other along */
@@ -1527,7 +1536,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       if (!err && rightIds.size) setSelectedKeys((keys) => keys.map((k) => rightIds.get(k) ?? k));
       return err;
     });
-  }, [edit, editModel, t]);
+  }, [edit, editModel, projectFps, t]);
   /**
    * Videos' sounds taken apart from their pictures, as an editor unlinks them (lib/timeline-edit planDetachAudio): each
    * the same file's sound alone, at the same seconds and speed, on a sound track that has room for it (a new one under
@@ -5230,6 +5239,19 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     .filter((b) => b.kind === 'mg' && b.clipId && b.endMs > b.startMs)
     .sort((a, b) => a.startMs - b.startMs)
     .map((b) => ({ clipId: b.clipId!, label: b.title || b.clipId!, startMs: b.startMs, durMs: b.endMs - b.startMs })), [timelineTracks]);
+  const missingPictureClips = React.useMemo(() => timelineTracks.flatMap((track) => track.blocks.flatMap((block) =>
+    !block.off && (block.kind === 'video' || block.kind === 'mg') && block.src && mediaTrouble.get(block.src) === 'missing'
+      ? [{ src: block.src, startMs: block.startMs, endMs: block.endMs }] : [],
+  )), [timelineTracks, mediaTrouble]);
+  const exportTextFaces = React.useMemo(() => {
+    if (!exportOpen || !film.film) return [];
+    const clips = new Map(film.film.tracks.flatMap(track => track.clips.map(clip => [clip.id, clip] as const)));
+    return timelineTracks.flatMap(track => track.blocks.flatMap(block => {
+      if (track.hidden || block.off || !block.clipId || !isLibraryText(block.src) || !block.src) return [];
+      const family = textVars(clips.get(block.clipId)?.overrides)['--font'];
+      return family ? [{ family, page: block.src.split('#')[0]!, startMs: block.startMs, endMs: block.endMs }] : [];
+    }));
+  }, [exportOpen, film.film, timelineTracks]);
   const exportFilm = React.useMemo(
     () => (film.film ? filmShape(film.film as unknown as FilmDoc, info?.spans ?? [], mediaFacts) : null),
     [film.film, info, mediaFacts],
@@ -5917,13 +5939,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         open={exportOpen}
         onClose={() => setExportTarget(null)}
         projectId={projectId}
+        displayedRevision={film.rev}
         savedRevision={film.savedRevision}
         refreshPreview={film.refresh}
         title={title || 'video'}
+        textFaces={exportTextFaces}
+        fontFilesRevision={pageFilesTick}
         durationMs={totalMs}
         stage={stage}
         frame="native"
         film={exportFilm as never}
+        visibleCaptionTracks={exportOpen ? film.film?.tracks.filter((tr) => tr.captions && !tr.hidden).length : 0}
         playheadMs={timeMs}
         markersMs={tools.timeline.snapPointsMs}
         mgBlocks={mgBlocks}
@@ -5932,6 +5958,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         onQueued={(jobs) => exportTrayRef.current?.push(jobs)}
         projectFps={projectFps}
         missingFiles={[...mediaTrouble].flatMap(([src, why]) => (why === 'missing' ? [src] : []))}
+        missingPictureClips={missingPictureClips}
         timelines={timelinesHere.all}
       />
       <PasteAttrsDialog attrs={pasteAttrsOpen ? copiedAttrs : null} onPaste={doPasteAttrs} onCancel={() => setPasteAttrsOpen(false)} />

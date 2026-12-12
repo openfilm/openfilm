@@ -42,6 +42,15 @@ export { SUBTITLE_SEGMENT_RULES } from 'openfilm/kernel/server/subtitle-segments
 
 export const SUBTITLE_STYLE_FILE = `${TOOL_DIR}/subtitles.json`;
 
+/** A visible, explicitly declared subtitle file required by an editing-project delivery. */
+export class CaptionSourceError extends Error {
+  /** @param {string} source @param {number} track @param {'location' | 'missing' | 'unreadable'} reason */
+  constructor(source, track, reason) {
+    super(`Caption track ${track}: ${source} (${reason})`);
+    this.detail = { source, track, reason };
+  }
+}
+
 export class CaptionError extends Error {
   /** @param {string} message @param {number} status @param {string} [code] */
   constructor(message, status, code) {
@@ -575,19 +584,29 @@ export async function subtitlesForExport(root, { timelineOnly = false, timeline 
 async function captionTrackCues(root, timelineOnly, timeline) {
   const film = timeline === undefined ? await readProjectFilm(root) : readFilmFile(timeline);
   const tracks = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ (film.doc)?.tracks ?? [];
-  const visible = tracks.flatMap((t) => (t.captions && !t.hidden ? [t.captions.src] : []));
+  const visible = tracks.flatMap((t, i) => (t.captions && !t.hidden ? [{ src: t.captions.src, track: i + 1 }] : []));
   if (timelineOnly) {
-    return (await Promise.all(visible.map((src) => captionFileCues(root, src, true)))).flatMap((cues) => cues ?? [])
+    return (await Promise.all(visible.map(({ src, track }) => captionFileCues(root, src, track)))).flatMap((cues) => cues ?? [])
       .sort((a, b) => a.startMs - b.startMs);
   }
-  return visible[0] ? captionFileCues(root, visible[0]) : null;
+  return visible[0] ? captionFileCues(root, visible[0].src) : null;
 }
 
-/** @param {string} root @param {string} src @param {boolean} [withLook] */
-async function captionFileCues(root, src, withLook = false) {
+/** @param {string} root @param {string} src @param {number} [track] Timeline track number for an editing-project delivery, which needs its text and style. */
+async function captionFileCues(root, src, track) {
   const file = inProject(root, src);
-  const text = file ? await readFile(file, 'utf8').catch(() => null) : null;
-  if (text == null) return null;
+  if (!file) {
+    if (track !== undefined) throw new CaptionSourceError(src, track, 'location');
+    return null;
+  }
+  let text;
+  try { text = await readFile(file, 'utf8'); }
+  catch (error) {
+    if (track === undefined) return null;
+    const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+    throw new CaptionSourceError(src, track, code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unreadable');
+  }
+  const withLook = track !== undefined;
   const vtt = readVtt(text);
   const base = new Map();
   let render = vtt.regions.length > 0;

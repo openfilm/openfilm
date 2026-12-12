@@ -39,7 +39,7 @@ export type Op =
   | { op: 'insert'; clip?: Partial<Clip> & { src: string }; from?: string; at?: number; after?: string; track?: number | { insert: number }; newTrack?: number; newTrackAttrs?: Track['attrs']; link?: string | null }
   | { op: 'remove'; clip: string }
   | { op: 'split'; clip: string; at: number; time: [number, number]; restTime: [number, number] }
-  | { op: 'split'; clip: string; left: Record<string, PropValue>; right: Record<string, PropValue>; rightId?: string }
+  | { op: 'split'; clip: string; left: Record<string, PropValue>; right: Record<string, PropValue>; rightId?: string; frameCut?: number }
   | { op: 'track'; track: number; field: 'locked' | 'hidden' | 'muted'; value: boolean }
   | { op: 'track-layout'; at: number; from: string[][]; to: string[][] }
   | { op: 'reorder'; from: number; to: number; clip?: string; below?: string; above?: string }

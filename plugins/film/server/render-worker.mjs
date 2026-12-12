@@ -13,6 +13,15 @@
  * a render whose browser crashed or stopped answering is drawn once more in new browsers.
  */
 import { render } from '../lib/render.mjs';
+import { STUDIO_SHUTDOWN } from '../lib/render-resume.mjs';
+import { FrameError, PageFrameError } from '../lib/host.mjs';
+import { observeMediaCopies } from 'openfilm/kernel/seekable';
+
+/** @param {string[]} args @param {Record<string, any>} options @param {string} [id] */
+function renderForJob(args, options, id) {
+  const run = () => render(args, options);
+  return options.traceRoutes ? observeMediaCopies(event => process.send?.({ type: 'mediaCopy', id, event }), run) : run();
+}
 import { BrowserPool, browserFailed } from '../lib/browser-pool.mjs';
 
 /* Studio gone (it stopped, or was ended): nothing will take this render, and its browsers and encoders end with it */
@@ -30,12 +39,16 @@ if (process.argv.includes('--pool')) {
     try {
       for (let tries = 1; ; tries++) {
         try {
-          const result = await render(args, {
+          const result = await renderForJob(args, {
             ...opts, signal, browsers: pool,
+            ...(opts.traceRoutes ? {
+              onChunkRoute: (/** @type {unknown} */ segment) => process.send?.({ type: 'chunkRoute', id, segment }),
+              onWorkerLimit: (/** @type {number} */ limit) => process.send?.({ type: 'workerLimit', id, limit }),
+            } : {}),
             onEncoder: (/** @type {string} */ encoder) => { process.send?.({ type: 'encoder', id, encoder }); },
             onProgress: (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', id, done, total }); },
             onPrepare: (/** @type {number} */ k) => { process.send?.({ type: 'prepare', id, k }); },
-          });
+          }, id);
           await say({ type: 'done', id, result });
           return;
         } catch (e) {
@@ -44,7 +57,9 @@ if (process.argv.includes('--pool')) {
         }
       }
     } catch (e) {
-      await say({ type: 'failed', id, error: e instanceof Error ? e.message : String(e) });
+      await say({ type: 'failed', id, error: e instanceof Error ? e.message : String(e),
+        missingFiles: process.platform === 'darwin' && e instanceof FrameError && e.missingFiles.length ? e.missingFiles : undefined,
+        pageFrameFailure: e instanceof PageFrameError ? e.pageFrameFailure : undefined });
     }
   };
   process.on('message', async (/** @type {{ type?: string, id: string, args: string[], opts: Record<string, unknown> }} */ m) => {
@@ -65,13 +80,25 @@ if (process.argv.includes('--pool')) {
 } else {
   process.once('message', async (/** @type {{ args: string[], opts: Record<string, unknown> }} */ { args, opts }) => {
     const abort = new AbortController();
-    process.on('message', (/** @type {{ type?: string }} */ m) => { if (m?.type === 'cancel') abort.abort(); });
+    process.on('message', (/** @type {{ type?: string }} */ m) => {
+      if (m?.type === 'cancel') abort.abort();
+      else if (m?.type === STUDIO_SHUTDOWN) abort.abort(STUDIO_SHUTDOWN);
+    });
     try {
       let result;
+      let reduced = false;
+      let anotherChunkFinished = false;
       for (let tries = 1; ; tries++) {
         try {
-          result = await render(args, {
-            ...opts, signal: abort.signal,
+          result = await renderForJob(args, {
+            ...opts, ...(reduced ? { workers: 1 } : {}), signal: abort.signal,
+            ...(opts.traceRoutes ? {
+              onChunkRoute: (/** @type {{ route?: string, state?: string } | null} */ segment) => {
+                if (segment?.route === 'browser' && segment.state === 'completed') anotherChunkFinished = true;
+                process.send?.({ type: 'chunkRoute', segment });
+              },
+              onWorkerLimit: (/** @type {number} */ limit) => process.send?.({ type: 'workerLimit', limit }),
+            } : {}),
             onProgress: (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', done, total }); },
             onPrepare: (/** @type {number} */ k) => { process.send?.({ type: 'prepare', k }); },
             onSoftware: () => { process.send?.({ type: 'software' }); },
@@ -81,7 +108,11 @@ if (process.argv.includes('--pool')) {
           });
           break;
         } catch (e) {
-          if (tries > 1 || abort.signal.aborted || !browserFailed(e)) throw e;
+          if (tries > 1 || abort.signal.aborted) throw e;
+          // Other segments finished, but this local video's decoder never became ready. Reuse completed work
+          // and give the remaining clip one fresh browser without competing decoders.
+          reduced = process.platform === 'darwin' && anotherChunkFinished && e instanceof PageFrameError && e.localVideoTimedOut;
+          if (!reduced && !browserFailed(e)) throw e;
           process.send?.({ type: 'phase', phase: 'retrying' });
           process.stderr.write(`openfilm: ${e instanceof Error ? e.message.split('\n')[0] : e}: drawn again in a new browser\n`);
         }
@@ -89,7 +120,9 @@ if (process.argv.includes('--pool')) {
       await say({ type: 'done', result });
       process.exit(0);
     } catch (e) {
-      await say({ type: 'failed', error: e instanceof Error ? e.message : String(e), code: /** @type {{ code?: string }} */ (e)?.code });
+      await say({ type: 'failed', error: e instanceof Error ? e.message : String(e), code: /** @type {{ code?: string }} */ (e)?.code,
+        missingFiles: process.platform === 'darwin' && e instanceof FrameError && e.missingFiles.length ? e.missingFiles : undefined,
+        pageFrameFailure: e instanceof PageFrameError ? e.pageFrameFailure : undefined });
       process.exit(1);
     }
   });

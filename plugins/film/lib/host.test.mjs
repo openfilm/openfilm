@@ -11,6 +11,68 @@ import { join } from 'node:path';
 import { drawingOf, drawsTiles, FilmPage, firstWay, launch, LINUX_WAYS, listenLocal, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
 import { locate } from './shared.mjs';
 
+test('a queued Mac timeline receives its frozen text on the first response', { skip: process.platform !== 'darwin' }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-frozen-timeline-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const frozen = '<!-- 字幕与作者的 </script> 标记 --><section></section>';
+  const updated = '<section><!-- edited after submission --></section>';
+  const nested = '<section><!-- separate timeline --></section>';
+  mkdirSync(join(root, 'timelines', 'part'), { recursive: true });
+  writeFileSync(join(root, 'film.html'), updated);
+  writeFileSync(join(root, 'timelines', 'part', 'film.html'), nested);
+
+  const queued = await serve(root, { timeline: frozen });
+  const live = await serve(root);
+  t.after(() => Promise.all([queued.close(), live.close()]));
+  const read = async (/** @type {string} */ url) => {
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const page = await read(queued.url + '/film.html');
+  const embedded = page.match(/window\.filmHost\.frozenTimeline=(.*?)<\/script>/s);
+  assert.ok(embedded);
+  assert.equal(JSON.parse(embedded[1]), frozen);
+  assert.equal(await read(queued.url + '/film.html?film-host=0'), frozen);
+  assert.equal(await read(live.url + '/film.html?film-host=0'), updated);
+  assert.doesNotMatch(await read(live.url + '/film.html'), /window\.filmHost\.frozenTimeline=/);
+  assert.equal(await read(queued.url + '/timelines/part/film.html?film-host=0'), nested);
+  assert.doesNotMatch(await read(queued.url + '/timelines/part/film.html'), /window\.filmHost\.frozenTimeline=/);
+});
+
+test('a timeline frame error identifies the actual clip and the requested timeline second', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-page-frame-error-'));
+  const scene = `<script>window.__filmFailedPage=()=>({clip:'wrong',source:'one/title.html'});window.film={duration:4,frame(t){if(t>=1.5)throw Error('clip "wrong" (other.html): failed')}}</script>`;
+  mkdirSync(join(root, 'one')); mkdirSync(join(root, 'two'));
+  writeFileSync(join(root, 'one/title.html'), '<script>window.film={duration:4,frame(){}}</script>');
+  writeFileSync(join(root, 'two/title.html'), scene);
+  writeFileSync(join(root, 'film.html'), '<section><iframe id="intro" src="one/title.html#t=0,2"></iframe><iframe id="片段-B" src="two/title.html#t=1,3" at="2"></iframe></section>');
+  const site = await serve(root);
+  let browser;
+  try {
+    browser = await launch();
+    const timeline = await FilmPage.open(browser, site.url, 'film.html');
+    await timeline.seek(2.25);
+    await assert.rejects(timeline.seek(2.5), error => {
+      assert.deepEqual(error.pageFrameFailure, { clip: '片段-B', source: 'two/title.html', time: 2.5 });
+      assert.match(error.message, /at its 1.5s/);
+      return true;
+    });
+    await timeline.close();
+    const alone = await FilmPage.open(browser, site.url, 'two/title.html');
+    await assert.rejects(alone.seek(2), error => {
+      assert.equal(error.pageFrameFailure, undefined);
+      assert.match(error.message, /wrong/);
+      return true;
+    });
+    await alone.close();
+  } finally {
+    await browser?.close();
+    await site.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('analysis fingerprints distinguish replaced media even when its name, size and modified date match', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-media-identity-')), file = join(root,'v.mp4');
   writeFileSync(file, 'first'); const site = await serve(root);
@@ -612,4 +674,15 @@ test('a frame whose picture Chromium could not give is asked for again after two
   const other = flakyCapture(1, 'cdpSession.send: Target closed');
   await assert.rejects(other.capture(), /Target closed/);
   assert.equal(other.asked, 1);
+});
+
+test('empty Mac capture replies retry the current composited frame and stop at the existing bound', { skip: process.platform !== 'darwin' }, async () => {
+  for (const empties of [0, 1, 3, 4]) {
+    const frame = flakyCapture(0, '');
+    frame.cdp.send = async () => ({ data: ++frame.asked <= empties ? '' : Buffer.from('image').toString('base64') });
+    if (empties < 4) assert.equal(String(await frame.capture()), 'image');
+    else await assert.rejects(frame.capture(), /Unable to capture screenshot/);
+    assert.equal(frame.asked, Math.min(empties + 1, 4));
+    assert.equal(frame.waited, Math.min(empties, 3));
+  }
 });

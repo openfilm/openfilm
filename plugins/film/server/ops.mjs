@@ -8,7 +8,7 @@ import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, clipFade, clipIdFor, clipKind
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 
-/** @typedef {{ src: string, id: string, [field: string]: unknown }} Clip */
+/** @typedef {{ src: string, id: string, attrs?: Record<string, string>, [field: string]: unknown }} Clip */
 /** @typedef {{ src: string, kind?: 'captions' | 'subtitles', srclang?: string, label?: string }} TrackCaptions */
 /** @typedef {{ clips: Clip[], locked?: boolean, hidden?: boolean, muted?: boolean, attrs?: Record<string, string>, captions?: TrackCaptions }} Track */
 /** @typedef {{ stage?: { w: number, h: number }, tracks: Track[], keyframes?: Record<string, string> }} FilmValue */
@@ -19,7 +19,7 @@ import { plainTrack } from './track-layout.mjs';
  *   | { op: 'insert', clip?: Partial<Clip> & { src: string }, from?: string, at?: number, after?: string, track?: number | { insert: number }, newTrack?: number, newTrackAttrs?: Track['attrs'], link?: string | null }
  *   | { op: 'remove', clip: string }
  *   | { op: 'split', clip: string, at: number, time: [number, number], restTime: [number, number], restId?: string }
- *   | { op: 'split', clip: string, left: Record<string, PropValue>, right: Record<string, PropValue>, rightId?: string }
+ *   | { op: 'split', clip: string, left: Record<string, PropValue>, right: Record<string, PropValue>, rightId?: string, frameCut?: number }
  *   | { op: 'props', edits: PropEdit[] }
  *   | { op: 'stage', w: number, h: number }
  *   | { op: 'fields', clip: string, fields: Record<string, unknown> }
@@ -187,8 +187,13 @@ export function applyOps(value, ops) {
           right.id = asked ?? mintClipId(usedIds(value), clip.id);
           /* a fade belongs to the end it is at: the left half keeps the fade in, the right one the fade out */
           splitFades(left, right);
-          for (const [prop, v] of Object.entries(op.left ?? {})) setField(left, prop, snapTime(prop, v));
-          for (const [prop, v] of Object.entries(op.right ?? {})) setField(right, prop, snapTime(prop, v));
+          const frameCut = typeof op.frameCut === 'number' && Number.isFinite(op.frameCut) && op.frameCut >= 1 && op.frameCut <= 120;
+          if (frameCut) {
+            left.attrs = { ...left.attrs, 'data-openfilm-frame-cut': String(op.frameCut) };
+            right.attrs = { ...right.attrs, 'data-openfilm-frame-cut': String(op.frameCut) };
+          }
+          for (const [prop, v] of Object.entries(op.left ?? {})) setField(left, prop, frameCut ? v : snapTime(prop, v));
+          for (const [prop, v] of Object.entries(op.right ?? {})) setField(right, prop, frameCut ? v : snapTime(prop, v));
           splitVolumeKeys(left, right);
           splitMotion(value, clip, right);
           value.tracks[t].clips.splice(c, 1, left, right);

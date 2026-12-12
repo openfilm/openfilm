@@ -150,7 +150,7 @@ export declare function registerEffects(win: unknown): void;
 
 export declare function readFilm(value: unknown): { doc: FilmDoc | null; problems: string[]; whole?: boolean };
 /** A film.html: the value it says (`value`, clips named), checked (`doc`), or every problem, each with its line. */
-export declare function readFilmFile(text: string): { value: FilmDoc | null; doc: FilmDoc | null; problems: string[]; layout: unknown };
+export declare function readFilmFile(text: string, sourceStarts?: Map<string, number>): { value: FilmDoc | null; doc: FilmDoc | null; problems: string[]; layout: unknown };
 /** The part of a film.html that is not its tracks: its head (stage, styles, fonts), as text. */
 export declare function filmHead(text: string): string;
 /** The film.html that says `value`, written over `before` (what did not change keeps its text). */

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRangeDelivery, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
+import { applyRangeDelivery, missingPicturesInRanges, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
 import type { ExportRequest } from '@openfilm/film/page';
 import { formatTimecode } from '@openfilm/film/page';
 
@@ -51,4 +51,15 @@ test('separate exports queue each range while merged exports queue one ordered s
   assert.deepEqual(merged[0]?.ranges, ranges);
   assert.equal(merged[0]?.range, undefined);
   assert.equal(requestDurationMs(merged[0]!, 23_200), 4500);
+});
+
+test('an unavailable picture is reported only inside the selected ranges, once per source', () => {
+  const one = { src: 'assets/offline.mov', startMs: 1000, endMs: 2000 };
+  const two = { ...one, startMs: 3000, endMs: 4000 };
+  const other = { ...one, src: 'assets/b.mp4', startMs: 5000, endMs: 5100 };
+  const empty = { ...one, src: 'assets/empty.png', endMs: 1000 };
+  const blocks = [one, two, other, empty];
+  assert.deepEqual(missingPicturesInRanges(blocks, [[0, 1], [2, 3], [4, 5]]), []);
+  assert.deepEqual(missingPicturesInRanges(blocks, [[1, 1.5], [3, 5.1]]), [one.src, other.src]);
+  assert.deepEqual(missingPicturesInRanges(blocks, []), []);
 });

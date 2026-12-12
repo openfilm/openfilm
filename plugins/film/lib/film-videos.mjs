@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clipOutsideRanges, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipOutsideRanges, clipSpan, clipSpeed, kindOf, lutsOf, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { gradeRange } from 'openfilm/kernel/seekable';
 
@@ -31,7 +31,7 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
 
 /**
  * What the film's video clips play of each of their files, as filmVideos finds them (its clips that are on): the
- * source seconds of each clip (`#t=`), or null for a file a clip plays all of (no `#t=` end).
+ * source seconds needed by the selection, or null when a required source span has no known end.
  * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
  * @returns {Map<string, [number, number][] | null>}
  */
@@ -46,10 +46,40 @@ export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
       if (kindOf(clip) !== 'video' || clip.disabled || clipOutsideRanges(clip, renderRanges)) continue;
       let file;
       try { file = fileOf(root, film, srcHref(clip.src)); } catch { continue; }
-      const time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
+      let time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
       const before = played.get(file);
       if (before === null) continue;
-      played.set(file, time ? [...(before ?? []), time] : null);
+      // An ordinary forward selection bounds the source even when the clip has no out point.
+      // Intersect with the selection here. The proxy planner clamps the result to the actual file duration.
+      if (process.platform === 'darwin' && renderRanges?.length && !clip.reverse && clipSpeed(clip) === 1
+          && (clip.time?.length ?? 0) < 2 && renderRanges.every(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)) {
+        time = [clip.time?.[0] ?? 0, Infinity];
+      }
+      if (!time) { played.set(file, null); continue; }
+      const parts = /** @type {[number, number][]} */ ([]);
+      // On Mac, map selected timeline intervals through the same trim, rate and reverse clock as playback.
+      // The proxy planner pads and joins these source intervals after all uses of the file are collected.
+      if (process.platform === 'darwin' && renderRanges?.length && (clip.reverse || clipSpeed(clip) !== 1)
+          && time[0] >= 0 && time[1] > time[0]) {
+        const at = clip.at ?? 0;
+        const span = clipSpan(clip, undefined);
+        for (const [start, end] of renderRanges) {
+          const first = Math.max(0, start - at);
+          const last = Math.min(span.length, end - at);
+          if (last <= first) continue;
+          const a = sourceAt(span, first, clip);
+          const b = sourceAt(span, last, clip);
+          parts.push([Math.min(a, b), Math.min(span.to, Math.max(a, b))]);
+        }
+      } else if (renderRanges?.length && !clip.reverse && clipSpeed(clip) === 1) {
+        const at = clip.at ?? 0;
+        for (const [start, end] of renderRanges) {
+          const from = Math.max(time[0], time[0] + (start - at));
+          const to = Math.min(time[1], time[0] + (end - at));
+          if (to > from) parts.push([from, to]);
+        }
+      } else parts.push(time);
+      played.set(file, [...(before ?? []), ...parts]);
     }
   }
   return played;
@@ -78,4 +108,64 @@ export function filmGrades(root, film, { timeline, renderRanges } = {}) {
     }
   }
   return [...grades.values()];
+}
+
+/**
+ * Only a frozen timeline without any pages can skip the separate playback copy
+ * for page requests. An unresolved project can still request a different source time.
+ * @param {string | undefined} timeline
+ */
+export function mediaOnlyTimeline(timeline) {
+  if (!timeline) return false;
+  try {
+    const { doc, problems } = readFilmFile(timeline);
+    return !!doc && !problems.length && doc.tracks.every((track) =>
+      track.clips.every((clip) => ['video', 'sound', 'still'].includes(kindOf(clip) ?? '')));
+  } catch { return false; }
+}
+
+/**
+ * At a hard cut under a page, the browser has already drawn the overlay onto the footage.
+ * An inter frame can carry the previous shot's soft edges several frames into the next one.
+ * Use only explicit, on-frame video boundaries with a page visible on both sides.
+ * @param {string} root @param {string} film @param {string | undefined} timeline @param {number} fps
+ * @returns {number[]}
+ */
+export function pageCutFrames(root, film, timeline, fps) {
+  let doc;
+  try { doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(film)), 'utf8')).doc; } catch { return []; }
+  /** @type {[number, number][]} */
+  const pages = [];
+  const cuts = new Set();
+  for (const track of doc?.tracks ?? []) {
+    if (track.hidden) continue;
+    const ends = new Set(), starts = [];
+    for (const clip of track.clips) {
+      if (clip.disabled || clip.time?.length !== 2) continue;
+      const kind = kindOf(clip);
+      if (kind !== 'video' && kind !== 'page') continue;
+      const at = (clip.at ?? 0) * fps;
+      let end;
+      try { end = at + clipSpan(clip, undefined).length * fps; } catch { continue; }
+      if (kind === 'page') pages.push([at, end]);
+      else {
+        if (Math.abs(at - Math.round(at)) < 1e-6) starts.push(Math.round(at));
+        if (Math.abs(end - Math.round(end)) < 1e-6) ends.add(Math.round(end));
+      }
+    }
+    for (const at of starts) if (ends.has(at)) cuts.add(at);
+  }
+  if (!pages.length || !cuts.size) return [];
+  pages.sort((a, b) => a[0] - b[0]);
+  let i = 0, until = 0, previous = -Infinity;
+  const resets = [];
+  for (const at of [...cuts].sort((a, b) => a - b)) {
+    while (i < pages.length && pages[i][0] <= at - 1) until = Math.max(until, pages[i++][1]);
+    // Limit extra key frames on rapid montages.
+    if (until > at + 1e-6 && at - previous >= fps) {
+      resets.push(at);
+      previous = at;
+    }
+  }
+  return resets;
 }

@@ -44,8 +44,11 @@ export interface ExportPreset {
   fps: number;
   /** Vertical feeds are mostly watched muted: subtitles burned in by default. */
   burnSubtitles: boolean;
-  /** The platform's longest video, in seconds. */
+  /** Duration threshold for ordinary uploads. Some platforms allow longer videos on paid accounts. */
   maxDurationSec?: number;
+  /** A standard account's per-file web upload limit in decimal MB. */
+  standardWebUploadMaxMB?: number;
+  durationLimitScope?: 'standard-account';
   /** A platform of mainland China: offered (first) when Studio speaks Chinese, not otherwise. */
   china?: boolean;
 }
@@ -58,7 +61,7 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
   { id: 'xiaohongshu', name: '小红书', group: 'feed', frame: '3:4', shortEdge: 1080, fps: 30, burnSubtitles: true, china: true },
   { id: 'youtube', name: 'YouTube', group: 'landscape', frame: '16:9', shortEdge: 1080, fps: 60, burnSubtitles: false },
   { id: 'youtube-4k', name: 'YouTube 4K', group: 'landscape', frame: '16:9', shortEdge: 2160, fps: 60, burnSubtitles: false },
-  { id: 'x', name: 'X', group: 'landscape', frame: '16:9', shortEdge: 1080, fps: 30, burnSubtitles: true, maxDurationSec: 140 },
+  { id: 'x', name: 'X', group: 'landscape', frame: '16:9', shortEdge: 1080, fps: 30, burnSubtitles: true, maxDurationSec: 140, standardWebUploadMaxMB: 512, durationLimitScope: 'standard-account' },
   { id: 'shorts', name: 'YouTube Shorts', group: 'vertical', frame: '9:16', shortEdge: 1080, fps: 30, burnSubtitles: true, maxDurationSec: 180 },
   { id: 'tiktok', name: 'TikTok', group: 'vertical', frame: '9:16', shortEdge: 1080, fps: 30, burnSubtitles: true },
   { id: 'reels', name: 'Instagram Reels', group: 'vertical', frame: '9:16', shortEdge: 1080, fps: 30, burnSubtitles: true },
@@ -189,6 +192,8 @@ export function exportEstimateBytes(spec: {
   audio: boolean;
   /** ProRes encoded by ffmpeg's prores_ks, not by the Mac's media engine */
   proresKs?: boolean;
+  /** The quality-based H.264 delivery may use the Mac hardware encoder. */
+  h264VideoToolbox?: boolean;
 }): [number, number] {
   const sec = Math.max(0, spec.durationMs) / 1000;
   const px = spec.size.w * spec.size.h;
@@ -211,7 +216,13 @@ export function exportEstimateBytes(spec: {
   }
   const audioBytes = spec.audio ? (AUDIO_BYTES_PER_SECOND[spec.codec] ?? 24_000) : 0;
   const at = (k: number) => Math.round((videoBps / 8 * k + audioBytes) * sec);
-  return [at(spread[0]), at(spread[1])];
+  let high = at(spread[1]);
+  if (spec.h264VideoToolbox && spec.codec === 'h264' && spec.quality !== 'master') {
+    // H.264 chipDelivery may encode up to 2.5 times its pixel-based rate before retrying.
+    const chipBytes = (givenBitrate(spec.size, spec.fps, spec.quality, 1.5) * 2.5 / 8 + audioBytes) * sec;
+    high = Math.max(high, Math.ceil(chipBytes));
+  }
+  return [at(spread[0]), high];
 }
 
 /* ── a delivery's target ───────────────────────────────────────────────── */

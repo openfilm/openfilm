@@ -47,6 +47,47 @@ const printed = new WeakMap();
 export const speechNote = (cues) => `${SPEECH_NOTE} ${cuesPrint(cues)}`;
 /** Whether a file of what is said has its words as Studio wrote them, not changed by hand since. @param {Vtt} vtt */
 export const untouchedSpeech = (vtt) => vtt.notes.includes(speechNote(vtt.cues));
+/** An editable WebVTT track made from a legacy project can retain its exact subtitle appearance. The
+ * standard cues, regions and styles remain readable on their own. Any subsequent edit to those
+ * fields makes the ordinary WebVTT renderer authoritative. */
+export const SUBTITLE_LAYOUT_NOTE = 'NOTE OpenFilm subtitle layout v1 ';
+
+/** @param {Vtt} vtt */
+async function layoutStamp(vtt) {
+  const bytes = new TextEncoder().encode(JSON.stringify([vtt.regions, vtt.styles, vtt.cues]));
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** @param {Vtt} vtt @param {import('../server/film-subtitle.mjs').FilmSubtitleStyle} style
+ * @param {readonly import('../server/film-subtitle.mjs').FilmSubtitleCue[]} lines */
+export async function subtitleLayoutNote(vtt, style, lines) {
+  // The VTT already holds the displayed words and their times. Only add data the conversion cannot represent.
+  const extras = lines.flatMap((c, i) => {
+    const text = cuePlain(vtt.cues[i].text) === c.text ? undefined : c.text;
+    const words = style.karaoke ? c.words : undefined;
+    return c.speaker || words?.length || text !== undefined ? [[i, { speaker: c.speaker, words, text }]] : [];
+  });
+  return SUBTITLE_LAYOUT_NOTE + JSON.stringify({ stamp: await layoutStamp(vtt), style, extras });
+}
+
+/** Read a migration note only for the version of the track for which it was written. @param {Vtt} vtt */
+export async function subtitleLayout(vtt) {
+  const note = vtt.notes.find((n) => n.startsWith(SUBTITLE_LAYOUT_NOTE));
+  if (!note || !madeOfSpeech(vtt)) return null;
+  try {
+    const { stamp, style, extras } = JSON.parse(note.slice(SUBTITLE_LAYOUT_NOTE.length));
+    if (!style || typeof style !== 'object' || !Array.isArray(extras) || stamp !== await layoutStamp(vtt)) return null;
+    const details = new Map(extras);
+    const cues = vtt.cues.map((cue, i) => {
+      const extra = details.get(i) ?? {};
+      const words = Array.isArray(extra.words) && extra.words.every((/** @type {{ text?: unknown, startMs?: number, durMs?: number } | null} */ w) => w && typeof w.text === 'string' && Number.isFinite(w.startMs) && Number.isFinite(w.durMs)) ? extra.words : undefined;
+      return { id: cue.id, startMs: Math.round(cue.start * 1000), durMs: Math.round(cue.end * 1000) - Math.round(cue.start * 1000),
+        text: typeof extra.text === 'string' ? extra.text : cuePlain(cue.text), speaker: typeof extra.speaker === 'string' ? extra.speaker : undefined, words };
+    });
+    return { style, cues };
+  } catch { return null; }
+}
+
 export const CLIPS_NOTE = 'NOTE Of the files ';
 /** The note of a file of what some media say: their files (a clip cut in two still speaks from its file). @param {readonly string[]} srcs */
 export const clipsNote = (srcs) => `${CLIPS_NOTE}${JSON.stringify(srcs)}`;

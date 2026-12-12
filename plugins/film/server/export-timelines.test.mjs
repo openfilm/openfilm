@@ -179,6 +179,12 @@ test('parallel multi-timeline probing produces the same draft structure as seque
   mkdirSync(seqDir, { recursive: true });
   mkdirSync(parDir, { recursive: true });
   const seq = await exportAll({ kind: 'nle', format: 'jianying', fps: 25 }, seqDir, { probeConcurrency: 1 });
-  const par = await exportAll({ kind: 'nle', format: 'jianying', fps: 25 }, parDir, { probeConcurrency: 4 });
+  const updates = [];
+  const par = await exportAll({ kind: 'nle', format: 'jianying', fps: 25 }, parDir, {
+    probeConcurrency: 4, onChange: ({ progress, phase, phaseProgress }) => updates.push({ progress, phase, phaseProgress }),
+  });
+  assert.ok(updates.some((u) => u.phase === 'preparing' && u.phaseProgress > 0 && u.phaseProgress < 1));
+  const values = updates.map((u) => u.progress);
+  assert.deepEqual(values, [...values].sort((a, b) => a - b), 'progress never goes backwards');
   assert.deepEqual(summarize(dirname(par.out)), summarize(dirname(seq.out)));
 });

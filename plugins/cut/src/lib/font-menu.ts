@@ -6,6 +6,7 @@
  * Also what the menu needs around that: whether a family can be drawn at all (installed, declared for the page, a
  * generic name), the recent list, and the @font-face rules that set a project font's row in its own face in Studio.
  */
+import { splitFontFamily } from './font-styles.ts';
 import type { FontStyles } from './font-styles.ts';
 
 export type FontLocale = 'latin' | 'zh-CN' | 'ja-JP' | 'ko-KR';
@@ -233,4 +234,21 @@ export function projectFontFaceCss(fonts: readonly ProjectFont[], folderUrl: str
     }
   }
   return rules.join('\n');
+}
+
+
+export interface ExportTextFace { family: string; page: string; startMs: number; endMs: number }
+
+/** A text clip explicitly chose a face whose project sources are all gone. Other text clips,
+ * declarations on unrelated pages and the end of an adjacent interval do not require it. */
+export function missingExportFaces(clips: readonly ExportTextFace[], fonts: readonly ProjectFont[], ranges: readonly (readonly [number, number])[] | null): string[] {
+  const unavailable = new Map(fonts.filter(font => font.missing).map(font => [font.family.toLowerCase(), font]));
+  const names = new Set<string>();
+  for (const clip of clips) {
+    if (ranges && !ranges.some(([from, to]) => clip.startMs < to * 1000 && from * 1000 < clip.endMs)) continue;
+    const [family] = splitFontFamily(clip.family);
+    const font = unavailable.get(family.toLowerCase());
+    if (font?.faces.some(face => face.file === clip.page)) names.add(font.family);
+  }
+  return [...names];
 }

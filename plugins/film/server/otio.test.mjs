@@ -29,6 +29,21 @@ test('the document is an OTIO Timeline carrying the stage and fps in metadata', 
   assert.match(JSON.stringify(otioDocument(plan()), null, 2), /\n {2}"OTIO_SCHEMA"/);
 });
 
+test('the Stack gives the sequence its edit rate while source trims retain the footage clock', () => {
+  for (const fps of [23.976, 25, 29.97, 60]) {
+    const timeline = plan({ fps, footage: 'source' }, [{ ...picture, at: 0, end: 4 }], []);
+    const { tracks } = otioDocument(timeline);
+    const range = tracks.source_range;
+    assert.deepEqual([range.start_time.value, range.duration.value], [0, timeline.durationFrames]);
+    assert.equal(range.start_time.rate, timeline.rate.fps);
+    assert.equal(range.duration.rate, timeline.rate.fps);
+    const clip = tracks.children[0].children[0];
+    assert.equal(clip.source_range.start_time.rate, 30);
+    assert.equal(clip.source_range.duration.rate, 30);
+    assert.equal(clip.source_range.start_time.value, 60);
+  }
+});
+
 test('video tracks come before audio, in the plan’s order, by name; a hidden track is switched off', () => {
   const timeline = plan({}, [{ ...picture, id: 'top', track: 1 }, picture], []);
   const doc = otioDocument(timeline);
@@ -153,7 +168,7 @@ test('a 2× clip lasts its time on the timeline, with a LinearTimeWarp: the clip
 test('a 2× clip gets a LinearTimeWarp and its speed in metadata', () => {
   const timeline = plan({ editable: true }, [{ ...picture, speed: 2 }], []);
   const clip = walk(otioDocument(timeline)).find((n) => n?.OTIO_SCHEMA === 'Clip.2');
-  assert.deepEqual(clip.effects, [{ OTIO_SCHEMA: 'LinearTimeWarp.1', name: 'OpenFilm speed', enabled: true, time_scalar: 2 }]);
+  assert.deepEqual(clip.effects, [{ OTIO_SCHEMA: 'LinearTimeWarp.1', name: 'OpenFilm speed', effect_name: 'LinearTimeWarp', metadata: {}, enabled: true, time_scalar: 2 }]);
   assert.equal(clip.metadata.openfilm.speed, 2);
 });
 
@@ -177,6 +192,27 @@ test('a sound’s role and source row travel in metadata.openfilm where OTIO has
   assert.equal(meta.role, 'music');
   const rows = plan({ audioTracks: 'source' }, [], [{ ...sound, track: 0, sourceRow: 'row-1' }]);
   assert.equal(walk(otioDocument(rows)).find((n) => n?.OTIO_SCHEMA === 'Clip.2').metadata.openfilm.source_row, 'row-1');
+});
+
+test('a long cut keeps each marker and sound role on its clip without rescanning tracks for every cut', () => {
+  const pictures = Array.from({ length: 120 }, (_, i) => ({ ...picture, id: `shot-${i}`, at: i, end: i + 1 }));
+  const timeline = planNleTimeline({ stage: { w: 320, h: 180 }, duration: pictures.length,
+    pictures, sounds: [sound, { ...sound, id: 'score', role: 'music' }],
+  }, { title: 'Long cut', fps: 30, audio: 'clips', media: 'link', mediaDir: '/out' });
+  let clipListReads = 0;
+  for (const track of [...timeline.video, ...timeline.audio]) {
+    const clips = track.clips;
+    Object.defineProperty(track, 'clips', { get() { clipListReads++; return clips; } });
+  }
+  const markers = [{ id: 'one', t: 2.1, clip: 'shot-119', color: 'red' },
+    { id: 'early', t: 2.3, clip: 'shot-0', color: 'green' }, { id: 'two', t: 2.4, clip: 'shot-119', color: 'blue' }];
+  const doc = otioDocument(timeline, { markers });
+  const clips = doc.tracks.children.flatMap((t) => t.children).filter((c) => c.OTIO_SCHEMA === 'Clip.2');
+  assert.deepEqual(clips.filter((c) => c.markers.length).map((c) => [c.name, c.markers.map((m) => m.name)]),
+    [['shot-0', ['early']], ['shot-119', ['one', 'two']]]);
+  assert.deepEqual(clips.filter((c) => c.metadata.openfilm.role).map((c) => [c.name, c.metadata.openfilm.role]).sort(),
+    [['score', 'music'], ['voice', 'voice']]);
+  assert.ok(clipListReads <= 8 * (timeline.video.length + timeline.audio.length), `read the tracks ${clipListReads} times`);
 });
 
 test('no Transition.1 anywhere: transitions would fight the handle trimming', () => {
@@ -203,13 +239,14 @@ test('markers: the film’s on the Stack and the Timeline, a clip’s on its Cli
   /* one second of the file is before its used range: back on the track at its sequence frame, clamped at the start */
   assert.deepEqual(track.markers.map((m) => [m.name, m.colors, m.marked_range.start_time.value]), [['m3', 'Orange', 0]]);
   for (const marker of [...doc.markers, ...clipObject.markers, ...track.markers]) {
-    assert.equal(marker.OTIO_SCHEMA, 'Marker.1');
+    assert.equal(marker.OTIO_SCHEMA, 'Marker.2');
     assert.ok(marker.metadata.openfilm.id, 'the OpenFilm marker id, so a round trip can find it');
     /* Kdenlive's guide text is the comment; OTIO tools show the name */
     assert.equal(marker.comment, marker.name);
+    assert.equal(marker.color, marker.colors.toUpperCase());
   }
   /* m4 names no clip: dropped, and the export's notes say so. The film's own marker counts twice — Timeline and Stack */
-  assert.equal(walk(doc).filter((n) => n?.OTIO_SCHEMA === 'Marker.1').length, 4);
+  assert.equal(walk(doc).filter((n) => n?.OTIO_SCHEMA === 'Marker.2').length, 4);
 });
 
 test('a clip marker on source-backed media of another rate is written in that file’s frames', () => {

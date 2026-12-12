@@ -25,14 +25,17 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, snapToFrame, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
+import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, listExports, rangeMarks, shapeOf, sizeTargetBitrate, snapToFrame, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
 import { CustomFrame } from '../FramePicker';
-import { applyRangeDelivery, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
+import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../../lib/font-menu';
+import { familyRenders } from '../../lib/use-fonts';
+import { applyRangeDelivery, missingPicturesInRanges, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
-import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
+import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
+import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
 import { cleanMoments, filmFrameUrl, loadSharedMoments, momentAt, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
 import capcutIcon from '../../assets/editors/capcut.png';
@@ -43,6 +46,7 @@ import premiereIcon from '../../assets/editors/premiere.png';
 import resolveIcon from '../../assets/editors/resolve.png';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill, type StripPart } from './FilmStrip';
 import { MomentPicker } from './MomentPicker';
+import { ExportSelectionPreview } from './ExportSelectionPreview';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
 type ExportScope = 'all' | 'timeline' | 'custom';
@@ -106,6 +110,7 @@ const WHOLE_FILM = '__film__';
 interface Settings {
   dest: Dest;
   workers: number | 'auto';
+  softwareEncoding: boolean;
   video: VideoExportSettings;
   gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill; burn: boolean };
   /** `source`: a block's clip id, or the whole film. */
@@ -117,6 +122,7 @@ interface Settings {
       is on this computer, else Premiere Pro */
   nle: { app: 'auto' | 'draft' | keyof typeof NLE_APPS; fps: number | 'source'; audio: 'clips' | 'stems';
     media: 'link' | 'copy';
+    draftCaptions?: 'native' | 'srt';
     /** How the pages are written: for a draft, and for Premiere Pro or DaVinci Resolve (Final Cut Pro takes ProRes). */
     alphaDraft: NleAlpha; alphaXml: NleAlpha };
   subtitles: { format: 'srt' | 'vtt' | 'txt' };
@@ -132,6 +138,7 @@ interface Settings {
 const DEFAULTS: Settings = {
   dest: 'video',
   workers: 'auto',
+  softwareEncoding: false,
   video: { ...DEFAULT_VIDEO_EXPORT },
   gif: { width: 640, fps: 15, frame: 'current', fill: 'contain', burn: true },
   alpha: { codec: 'prores4444', source: WHOLE_FILM, shortEdge: 1080, scale: 1, fps: 30, audio: true },
@@ -184,6 +191,7 @@ function loadSettings(language: string, projectFps: number): Settings {
       alpha: { ...DEFAULTS.alpha, ...raw.alpha, audio: true },
       audio: { ...DEFAULTS.audio, ...raw.audio, loudness: keptLoudness(raw.audio ? raw.audio.loudness : DELIVERY_LOUDNESS, raw.audio?.loudnessChosen === true) },
       nle,
+      softwareEncoding: raw.softwareEncoding === true,
       workers: Number.isInteger(raw.workers) && Number(raw.workers) >= 1 && Number(raw.workers) <= 8 ? Number(raw.workers) : 'auto',
       subtitles: { ...DEFAULTS.subtitles, ...raw.subtitles },
       images,
@@ -239,6 +247,7 @@ export interface ExportCenterProps {
   onClose: () => void;
   projectId: string;
   /** Save pending edits before choosing the displayed revision to export. */
+  displayedRevision?: string | null;
   savedRevision?: () => Promise<string | undefined>;
   refreshPreview?: () => void;
   title: string;
@@ -257,6 +266,11 @@ export interface ExportCenterProps {
     /** Video clips not probed yet: the film is not known to be silent while there are any. */
     unprobed?: number;
   } | null;
+  /** Caption rows on the active timeline, excluding hidden tracks. */
+  visibleCaptionTracks?: number;
+  /** Visible library text clips with an explicitly selected primary font. */
+  textFaces?: readonly ExportTextFace[];
+  fontFilesRevision?: number;
   /** Where the playhead is: the image picked to begin with (the middle of the film without it). */
   playheadMs?: number;
   /** The markers on the film (ms): the images or slides can be one at each. */
@@ -275,6 +289,7 @@ export interface ExportCenterProps {
   projectFps?: number;
   /** Media files the film uses that are gone: an export that draws or plays the film stops at them, so it is held back. */
   missingFiles?: readonly string[];
+  missingPictureClips?: readonly { src: string; startMs: number; endMs: number }[];
   /**
    * The project's timelines, in the tabs' order, while there are two or more: which of them to export, the one shown
    * (`projectId`) ticked to begin with, each a file named for it (River, 2026-12-04: what is exported is the one in
@@ -335,7 +350,25 @@ export function ExportCenter(props: ExportCenterProps) {
   const [captionCount, setCaptionCount] = React.useState<number | null>(null);
   /** Whether they are the film's caption tracks: part of its picture, in every export unless the track is hidden. */
   const [captionTracks, setCaptionTracks] = React.useState(false);
+  /* Opt in for this export only. Other films can have different languages and tracks. */
+  const [mergeSidecar, setMergeSidecar] = React.useState(false);
+  const [mergeSubtitles, setMergeSubtitles] = React.useState(false);
   /** How big the project and each of its parts are (null: not known yet). */
+  const [projectFaces, setProjectFaces] = React.useState<ProjectFont[]>([]);
+  const inspectTextFaces = open && s.dest === 'video' && Boolean(props.textFaces?.length);
+  React.useEffect(() => {
+    setProjectFaces([]);
+    if (!inspectTextFaces) return;
+    const life = new AbortController();
+    void fetch(`/api/projects/${encodeURIComponent(props.projectId)}/fonts`, { signal: life.signal, cache: 'no-store' })
+      .then(async res => {
+        if (!res.ok) return;
+        const result = await res.json() as { fonts: ProjectFont[] };
+        if (!life.signal.aborted) setProjectFaces(result.fonts);
+      }).catch(() => {});
+    return () => life.abort();
+  }, [inspectTextFaces, props.projectId, props.fontFilesRevision]);
+
   const [projectSizes, setProjectSizes] = React.useState<ProjectSizes | null>(null);
   /** The footage's frame rate, as an editor's rate (an editor wants the source's exact rate: 29.97 in a 30 timeline slips a frame every 1,000). */
   const [nleSourceFps, setNleSourceFps] = React.useState<number | null>(null);
@@ -345,6 +378,19 @@ export function ExportCenter(props: ExportCenterProps) {
   const [exportName, setExportName] = React.useState<string>('');
   /** Whether that name was typed over: only then is it sent, so a dialog left alone exports as it always did. */
   const [nameTyped, setNameTyped] = React.useState(false);
+  // A completed delivery from this dialog is relevant only to the same project, revision and settings.
+  const previousVideo = React.useRef<{ id: string; key: string } | null>(null);
+  const [previousJob, setPreviousJob] = React.useState<ExportJob | null>(null);
+  React.useEffect(() => {
+    const candidate = previousVideo.current;
+    if (!open || !candidate) return;
+    let active = true;
+    void listExports(props.projectId).then(({ exports }) => {
+      const job = exports.find((item) => item.id === candidate.id && item.status === 'done');
+      if (active) setPreviousJob(job ?? null);
+    }, () => { if (active) setPreviousJob(null); });
+    return () => { active = false; };
+  }, [open, props.projectId]);
   const dialogRef = React.useRef<HTMLDivElement>(null);
   /** the inspector scrolled: a line under its heading */
   const [scrolled, setScrolled] = React.useState(false);
@@ -379,6 +425,8 @@ export function ExportCenter(props: ExportCenterProps) {
     setRangeDelivery('separate');
     setCaptionCount(null);
     setCaptionTracks(false);
+    setMergeSidecar(false);
+    setMergeSubtitles(false);
     setProjectSizes(null);
     const life = new AbortController();
     void exportSettings(props.projectId, life.signal).then((r) => {
@@ -448,7 +496,7 @@ export function ExportCenter(props: ExportCenterProps) {
 
   const resolveFrame = (f: FrameChoice): FilmFrameId => (f === 'current' ? props.frame : f);
   /* 'source' is the project's own rate */
-  const fpsFor = (f: number | 'source'): number => (f === 'source' ? projectFps : f);
+  const videoFps = videoExportFps(s.video, projectFps);
 
   /* All four deliveries share the same picks. Read the old separate lists on first use, without losing a selection. */
   const [moments, setMoments] = React.useState<number[]>([]);
@@ -467,7 +515,7 @@ export function ExportCenter(props: ExportCenterProps) {
   };
 
   const patch = <K extends keyof Settings>(key: K, value: Partial<Settings[K]> | Settings[K]) => {
-    setS((prev) => key === 'video' ? { ...prev, video: patchVideoExport(prev.video, value as Partial<VideoExportSettings>) } : ({
+    setS((prev) => key === 'video' ? { ...prev, video: patchVideoExport(prev.video, value as Partial<VideoExportSettings>, projectFps) } : ({
       ...prev,
       [key]: typeof value === 'object' && !Array.isArray(value) && value !== null
         ? { ...(prev[key] as object), ...(value as object) }
@@ -494,6 +542,20 @@ export function ExportCenter(props: ExportCenterProps) {
   const outMs = dest === 'alpha' && alphaBlock ? alphaBlock.durMs : rangeMs;
   const selectedVideoPreset = exportPreset(s.video.preset);
   const videoCodec: ExportVideoCodec = codecAvailable(s.video.codec, can) && VIDEO_CODECS.includes(s.video.codec) ? s.video.codec : 'h264';
+  const captionOptions = React.useMemo(() => ({
+    desktop: studioHost != null, platform: typeof navigator === 'undefined' ? '' : navigator.platform,
+    visibleTracks: props.visibleCaptionTracks ?? 0, captionCount,
+  }), [props.visibleCaptionTracks, captionCount]);
+  const sidecar = React.useMemo(() => videoSidecar({
+    ...captionOptions, codec: videoCodec, format: s.video.sidecar, merge: mergeSidecar,
+  }), [captionOptions, videoCodec, s.video.sidecar, mergeSidecar]);
+  const subtitles = React.useMemo(() => subtitleFile({
+    ...captionOptions, format: s.subtitles.format, merge: mergeSubtitles,
+  }), [captionOptions, s.subtitles.format, mergeSubtitles]);
+  React.useEffect(() => {
+    if (!sidecar.showMerge) setMergeSidecar(false);
+    if (!subtitles.showMerge) setMergeSubtitles(false);
+  }, [sidecar.showMerge, subtitles.showMerge]);
   /* the cover put first: the one shaped most like the video (the main one when two are as close) */
   const firstCover = React.useMemo(() => {
     const list = props.covers?.list ?? [];
@@ -507,6 +569,10 @@ export function ExportCenter(props: ExportCenterProps) {
   /* a delivery's bitrate or size, for the codecs held to one on the processor (HEVC's needs libx265) */
   const targetable = TARGET_CODECS.includes(videoCodec) && (videoCodec !== 'hevc' || !can || can.hevcBitrate !== false);
   const videoTarget = targetable ? s.video.target : null;
+  const canPickEncoder = !videoTarget && (
+    (videoCodec === 'h264' && can?.h264EncoderChoice) || (videoCodec === 'hevc' && can?.hevcEncoderChoice) ||
+    ((videoCodec === 'prores422hq' || videoCodec === 'prores4444') && can?.proresEncoderChoice)
+  );
   const alphaCodec: ExportVideoCodec = EXPORT_ALPHA_CODECS.includes(s.alpha.codec) && codecAvailable(s.alpha.codec, can) ? s.alpha.codec : 'prores4444';
   const audioFormat = s.audio.format === 'mp3' && can && !can.mp3 ? 'wav' : s.audio.format;
   /* the same draft is 剪映's or CapCut's: the one on this computer, else (both or neither) 剪映 in Chinese and CapCut in
@@ -540,11 +606,12 @@ export function ExportCenter(props: ExportCenterProps) {
       case 'video': {
         const v = s.video;
         return [{
-          kind: 'video', codec: videoCodec, frame: resolveFrame(v.frame), fill: v.fill, shortEdge: v.shortEdge, fps: fpsFor(v.fps),
+          ...(canPickEncoder && s.softwareEncoding ? { hardware: false } : {}),
+          kind: 'video', codec: videoCodec, frame: resolveFrame(v.frame), fill: v.fill, shortEdge: v.shortEdge, fps: videoFps,
           ...(videoTarget === 'bitrate' ? { bitrate: Math.round(v.targetMbps * 1e6) } : videoTarget === 'size' ? {} : { quality: v.quality }),
           audio: v.audio, label: selectedVideoPreset?.name ?? codecName(videoCodec), ...burn(v.burn),
           ...(selectedVideoPreset ? { preset: selectedVideoPreset.name } : {}),
-          ...((captionCount == null || captions > 0) && v.sidecar !== 'none' && videoCodec !== 'png' ? { sidecar: v.sidecar } : {}),
+          ...sidecar.request,
           ...(v.audio && v.loudness != null && videoCodec !== 'png' ? { loudness: v.loudness } : {}),
           ...(scope !== 'timeline' && coverFirst && firstCover && (videoCodec === 'h264' || videoCodec === 'hevc') ? { cover: firstCover } : {}),
         }];
@@ -566,10 +633,11 @@ export function ExportCenter(props: ExportCenterProps) {
       case 'nle':
         return [{
           kind: 'nle', format: nleApp === 'draft' ? draftApp : NLE_APPS[nleApp].format, fps: s.nle.fps === 'source' ? (nleSourceFps ?? projectFps) : s.nle.fps, audio: s.nle.audio, media: s.nle.media, alpha: nleAlpha,
+          ...(nleApp === 'draft' && draftApp === 'jianying' && s.nle.draftCaptions === 'srt' ? { draftCaptions: 'srt' as const } : {}),
           label: nleApp === 'draft' ? tApp('plugin.cut.exportCenter.nleDraftTitle') : nleLabel(nleApp),
         }];
       case 'subtitles':
-        return [{ kind: 'subtitles', format: s.subtitles.format, label: s.subtitles.format === 'txt' ? t('plugin.cut.exportCenter.transcript') : s.subtitles.format.toUpperCase() }];
+        return [{ ...subtitles.request, label: s.subtitles.format === 'txt' ? t('plugin.cut.exportCenter.transcript') : s.subtitles.format.toUpperCase() }];
       case 'images': {
         const at = momentSeconds(moments);
         if (!at.length) return [];
@@ -585,7 +653,7 @@ export function ExportCenter(props: ExportCenterProps) {
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, nleSourceFps, captions, captionCount, captionTracks, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, nleSourceFps, sidecar, subtitles, captionTracks, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
@@ -604,11 +672,13 @@ export function ExportCenter(props: ExportCenterProps) {
   }, [baseRequests, canRange, range, parsedRanges, rangeDelivery, dest, videoTarget, s.video.targetMB, s.workers, totalMs, knownSilent]);
 
   /* a range, not a size: what is in the picture decides a video's or a GIF's size (export-spec.ts); sound is exact */
-  const estBytes = React.useMemo(() => requests.reduce<[number, number]>(([low, high], r) => {
-    const add = ([a, b]: readonly [number, number]): [number, number] => [low + a, high + b];
+  const sizeEstimate = React.useMemo(() => requests.reduce((total, r) => {
+    const add = ([low, high]: readonly [number, number]) => ({
+      low: total.low + low, high: total.high + high, largestFileHigh: Math.max(total.largestFileHigh, high),
+    });
     if (r.kind === 'video') {
       /* one block's size depends on the block: not guessed */
-      if (r.clip) return [low, high];
+      if (r.clip) return total;
       /* held to a bitrate: about that, a still picture less */
       if (r.bitrate) {
         const bytes = targetEstimateBytes(r.bitrate, requestDurationMs(r, totalMs), targetAudio(r));
@@ -618,7 +688,7 @@ export function ExportCenter(props: ExportCenterProps) {
       const size = exportFramedDims(stage, frame, fill, r.shortEdge ?? Math.min(stage.w, stage.h));
       return add(exportEstimateBytes({
         codec: r.codec, size, filmPixels: exportFilmPixels(stage, frame, fill, size), fps: r.fps, quality: r.quality ?? 'high', durationMs: requestDurationMs(r, totalMs),
-        audio: r.audio && r.codec !== 'png' && !knownSilent, proresKs: !can?.proresChip,
+        audio: r.audio && r.codec !== 'png' && !knownSilent, proresKs: r.hardware === false || !can?.proresChip, h264VideoToolbox: r.hardware !== false && can?.h264VideoToolbox,
       }));
     }
     if (r.kind === 'gif') {
@@ -637,14 +707,31 @@ export function ExportCenter(props: ExportCenterProps) {
       const bytes = r.parts.reduce((n, part) => n + (projectSizes[part] ?? 0), projectSizes.work);
       return add([bytes, bytes]);
     }
-    return [low, high];
-  }, [0, 0]), [requests, stage, totalMs, soundKinds, knownSilent, projectSizes, can]);
-  /* one figure, as the canvas has it ("约 84 MB"): the middle of what it may come to, between the two ends */
-  const estText = estBytes[1] > 0 ? formatBytes(Math.sqrt(Math.max(1, estBytes[0]) * estBytes[1])) : '';
+    return total;
+  }, { low: 0, high: 0, largestFileHigh: 0 }), [requests, stage, totalMs, soundKinds, knownSilent, projectSizes, can]);
+  const lowSize = formatBytes(sizeEstimate.low), highSize = formatBytes(sizeEstimate.high);
+  const estText = sizeEstimate.high > 0 ? (lowSize === highSize ? highSize : `${lowSize}–${highSize}`) : '';
   /* a size asked is what the file stays under, said in its own words (formatBytes counts in 1024s) */
   const sizeCap = dest === 'video' && videoTarget === 'size' && requests.length === 1 ? `≤ ${Number(s.video.targetMB.toFixed(2))} MB` : '';
 
   const folder = s.folder || defaultFolder;
+  const [disk, setDisk] = React.useState<{ folder: string; freeBytes: number; lowAPFS: boolean } | null>(null);
+  // Recheck on entry and when a new destination is committed. Typing a name or scrubbing
+  // a range only recomputes the existing estimate.
+  const checkSpace = open && dest === 'video' && Boolean(folder);
+  React.useEffect(() => {
+    setDisk(null);
+    if (!checkSpace) return;
+    const life = new AbortController();
+    const query = new URLSearchParams({ view: 'space', folder });
+    const url = `/api/plugins/film/projects/${encodeURIComponent(props.projectId)}/exports?${query}`;
+    void fetch(url, { signal: life.signal, cache: 'no-store' }).then(async res => {
+      if (!res.ok) return;
+      const { freeBytes, lowAPFS } = await res.json() as { freeBytes: number | null; lowAPFS?: boolean };
+      if (!life.signal.aborted && freeBytes != null && Number.isSafeInteger(freeBytes) && freeBytes >= 0) setDisk({ folder, freeBytes, lowAPFS: lowAPFS === true });
+    }).catch(() => {});
+    return () => life.abort();
+  }, [checkSpace, folder, props.projectId]);
   /* where it goes, in two names as the canvas has it ("日出 › 导出"): the folder in what holds it; one of the person's
      own folders (the Desktop, where exports go unless one is picked) by the name this language gives it, alone */
   const [folderIn, folderOwn] = folder ? placeNames(folder, t) : ['', t('plugin.cut.exportCenter.defaultFolder')];
@@ -660,6 +747,9 @@ export function ExportCenter(props: ExportCenterProps) {
   const nleChosen = nleTimelines ? (props.timelines ?? []).filter((x) => nleAll || nlePicked.has(x.id)).map((x) => x.id) : [];
   const timelineCount = nleTimelines ? Math.min(1, nleChosen.length) : (thisTimeline ? 1 : 0) + otherTimelines.length;
   const timelineLabel = (id: string) => props.timelines?.find((x) => x.id === id)?.label ?? '';
+  // The current timeline supplies the duration and content used by estimates; other selections have their own.
+  const estimatesShownTimeline = thisTimeline && otherTimelines.length === 0
+    && (!nleTimelines || (nleChosen.length === 1 && nleChosen[0] === props.projectId));
   const fileCount = Math.max(1, timelineCount) * requests.reduce((n, r) => {
     if (r.kind === 'stills' && r.as === 'files') return n + (r.at?.length ?? 1);
     if (r.kind === 'audio') return n + (r.mix ? 1 : 0) + (r.stems ? Math.max(1, soundKinds.size) : 0);
@@ -667,9 +757,22 @@ export function ExportCenter(props: ExportCenterProps) {
     return n + 1;
   }, 0);
 
+  // The result is historical: source assets, machine load and caches can change without editing film.html.
+  const videoKey = dest === 'video' && thisTimeline && !otherTimelines.length && requests.length === 1
+    && fileCount === 1 && !coversTicked.length && props.displayedRevision && folder
+    ? JSON.stringify([props.projectId, props.displayedRevision, totalMs, stage.w, stage.h, folder, requests[0]]) : null;
+  const previous = previousJob && previousJob.id === previousVideo.current?.id && previousVideo.current.key === videoKey
+    && previousJob.bytes != null && previousJob.bytes > 0 && previousJob.startedAt != null && previousJob.finishedAt != null
+    ? { bytes: formatBytes(previousJob.bytes), time: formatFilmTime(previousJob.finishedAt - previousJob.startedAt) } : null;
+
+  const missingFonts = React.useMemo(() => thisTimeline && inspectTextFaces && !rangeInvalid
+    ? missingExportFaces(props.textFaces ?? [], projectFaces, range ? parsedRanges : null).filter(name => !familyRenders(name))
+    : [], [thisTimeline, inspectTextFaces, rangeInvalid, props.textFaces, projectFaces, range, parsedRanges]);
   /* The preview's missing-file report is advisory. A selection may render without those sources. */
-  const missing = props.missingFiles ?? [];
-  const missingReason = missing.length && PICTURE_EXPORTS.has(dest) && !(canRange && range)
+  const missing = canRange && range
+    ? dest === 'video' && parsedRanges ? missingPicturesInRanges(props.missingPictureClips ?? [], parsedRanges) : []
+    : props.missingFiles ?? [];
+  const missingReason = thisTimeline && missing.length && PICTURE_EXPORTS.has(dest)
     ? t('plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
       .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : ''))
     : null;
@@ -687,7 +790,7 @@ export function ExportCenter(props: ExportCenterProps) {
     }
     if (dest === 'images' && moments.length === 0) return t('plugin.cut.exportCenter.pickMoments');
     if (dest === 'images' && imageDocument && moments.length > MOMENTS_MAX.slides) return t('plugin.cut.exportCenter.imagePageLimit').replace('{n}', String(MOMENTS_MAX.slides));
-    if (dest === 'subtitles' && captionCount != null && captions === 0) return t('plugin.cut.exportCenter.noCaptions');
+    if (dest === 'subtitles' && subtitles.count === 0) return t('plugin.cut.exportCenter.noCaptions');
     if (dest === 'audio' && knownSilent) return t('plugin.cut.exportCenter.noAudio');
     if (timelineCount === 0) return t('plugin.cut.exportCenter.pickTimeline');
     return null;
@@ -718,6 +821,10 @@ export function ExportCenter(props: ExportCenterProps) {
       const own = !thisTimeline ? [] : otherTimelines.length ? forTimeline(timelineLabel(props.projectId)) : named;
       const revision = own.some((job) => job.kind !== 'project') ? await props.savedRevision?.() : undefined;
       const queued = own.length ? await startExports(props.projectId, own, s.folder || undefined, revision) : [];
+      if (videoKey && revision === props.displayedRevision && queued.length === 1) {
+        previousVideo.current = { id: queued[0].id, key: videoKey };
+        setPreviousJob(null);
+      }
       /* the others as their files are now (their pages save as they are edited) */
       for (const other of otherTimelines) queued.push(...await startExports(other.id, forTimeline(other.label), s.folder || undefined));
       props.onQueued?.(queued);
@@ -765,6 +872,8 @@ export function ExportCenter(props: ExportCenterProps) {
 
   /* ── what the stage shows: the film at one moment in the export's frame, the film as a strip under it ── */
   /** the moment picked on the strip (null: the playhead, the stretch marked, or the film's middle) */
+  const [playingSelection, playSelection] = React.useState<string | null>(null);
+  React.useEffect(() => { if (!open) playSelection(null); }, [open]);
   const [peekMs, setPeekMs] = React.useState<number | null>(null);
   React.useEffect(() => { if (open) setPeekMs(null); }, [open]);
   /** the moments the strip's frames show (it says, as its width changes) */
@@ -773,8 +882,8 @@ export function ExportCenter(props: ExportCenterProps) {
     ? (timelineRange.startMs + timelineRange.endMs) / 2
     : props.playheadMs != null && props.playheadMs >= 0 && props.playheadMs < totalMs ? props.playheadMs : totalMs / 2;
   const stillMs = totalMs > 0 ? momentAt(peekMs ?? restMs, totalMs, projectFps) : 0;
-  const stillUrl = filmFrameUrl(props.projectId, stillMs, STILL_W);
-  const thumbUrl = (ms: number) => filmFrameUrl(props.projectId, ms, THUMB_W);
+  const stillUrl = filmFrameUrl(props.projectId, stillMs, STILL_W, dest === 'video');
+  const thumbUrl = (ms: number) => filmFrameUrl(props.projectId, ms, THUMB_W, dest === 'video');
   const stripShown = canRange;
   const alphaCards = React.useMemo(
     () => [{ clipId: WHOLE_FILM, label: t('plugin.cut.exportCenter.alphaWhole'), startMs: 0, durMs: totalMs }, ...blocks],
@@ -786,7 +895,7 @@ export function ExportCenter(props: ExportCenterProps) {
     ...(dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length) ? [stillUrl] : []),
     ...(dest === 'alpha' && blocks.length ? alphaCards.map((b) => thumbUrl(cardMs(b))) : []),
     ...(stripShown ? stripCells.map(thumbUrl) : []),
-  ]);
+  ], props.displayedRevision);
   /* while the picked moment's picture loads, its strip frame's (or the last one shown) stands in */
   const stillSrc = useStill(frames, stillUrl, () => (stripCells.length
     ? frames.get(thumbUrl(stripCells.reduce((a, b) => (Math.abs(b - stillMs) < Math.abs(a - stillMs) ? b : a))))
@@ -802,6 +911,12 @@ export function ExportCenter(props: ExportCenterProps) {
   const draftOf = (p: StripPart, id: string): ExportRangeDraft => ({ id, from: String(p.from / 1000), to: String(p.to / 1000) });
   const customParts = rangeParts.map(partOf);
   const editing = Math.min(activePart, Math.max(0, customParts.length - 1));
+  const selectedRange = parsedRanges?.[scope === 'custom' ? editing : 0];
+  const video = baseRequests[0];
+  const previewRequest = dest === 'video' && selectedRange && video?.kind === 'video'
+    ? JSON.stringify({ video: { ...video, range: selectedRange }, filmRev: props.displayedRevision ?? undefined }) : null;
+  const previewActive = previewRequest != null && playingSelection === previewRequest;
+  React.useEffect(() => { playSelection(null); }, [props.projectId, previewRequest]);
   const stripParts: StripPart[] = scope === 'custom' ? customParts
     : scope === 'timeline' && timelineRange ? [{ from: timelineRange.startMs, to: timelineRange.endMs }]
       : [{ from: 0, to: totalMs }];
@@ -945,10 +1060,15 @@ export function ExportCenter(props: ExportCenterProps) {
     const v = s.video;
     const frame = resolveFrame(v.frame);
     const dims = exportFramedDims(stage, frame, v.fill, v.shortEdge);
-    const tooLong = selectedVideoPreset?.maxDurationSec != null && rangeMs / 1000 > selectedVideoPreset.maxDurationSec;
+    const limitSeconds = selectedVideoPreset?.maxDurationSec;
+    const tooLong = thisTimeline && (!range || parsedRanges != null) && limitSeconds != null &&
+      requests.some((job) => job.kind === 'video' && requestDurationMs(job, totalMs) > limitSeconds * 1000);
+    const maxMB = selectedVideoPreset?.standardWebUploadMaxMB;
+    const mayExceedUploadSize = thisTimeline && (!range || parsedRanges != null) &&
+      maxMB != null && sizeEstimate.largestFileHigh > maxMB * 1_000_000;
     const qualityShown = !(videoCodec.startsWith('prores') || videoCodec === 'png');
     const coverable = videoCodec === 'h264' || videoCodec === 'hevc';
-    stageInfo = `${frameName(frame)} · ${dims.w} × ${dims.h} · ${fpsFor(v.fps)} fps`;
+    stageInfo = `${frameName(frame)} · ${dims.w} × ${dims.h} · ${videoFps} fps`;
     stagePicture = filmFrameBox(stage, frame, v.fill);
     sections.push(
       <Section key="preset">
@@ -957,7 +1077,8 @@ export function ExportCenter(props: ExportCenterProps) {
           note={(
             <>
               {v.preset === 'custom' ? x('presetCustomHint') : x('presetChangeHint')}
-              {tooLong ? <span className="block text-[var(--warn)]">{x('tooLong').replace('{max}', formatFilmTime(selectedVideoPreset!.maxDurationSec! * 1000))}</span> : null}
+              {tooLong ? <span className="block text-[var(--warn)]">{x(selectedVideoPreset?.durationLimitScope === 'standard-account' ? 'tooLongStandardAccount' : 'tooLong').replace('{max}', formatFilmTime(selectedVideoPreset!.maxDurationSec! * 1000))}</span> : null}
+              {mayExceedUploadSize ? <span className="block text-[var(--warn)]">{x('uploadSizeStandardAccount').replace('{platform}', selectedVideoPreset!.name).replace('{max}', String(maxMB))}</span> : null}
             </>
           )}
         >
@@ -1052,7 +1173,7 @@ export function ExportCenter(props: ExportCenterProps) {
         />
       </Field>,
       <Field key="fps" label={x('fps')}>
-        <FpsPopup label={x('fps')} value={fpsFor(v.fps)} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }}
+        <FpsPopup label={x('fps')} value={videoFps} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }}
           onPick={(fps) => patch('video', { fps: fps === projectFps ? 'source' : fps })} />
       </Field>,
     );
@@ -1098,7 +1219,7 @@ export function ExportCenter(props: ExportCenterProps) {
         </Field>,
       );
     }
-    if (captions > 0 && videoCodec !== 'png') {
+    if (sidecar.showFormat) {
       advanced.push(
         <Field key="sidecar" label={x('sidecar')} note={x('sidecarHint')}>
           <Segmented
@@ -1113,6 +1234,12 @@ export function ExportCenter(props: ExportCenterProps) {
           />
         </Field>,
       );
+      if (sidecar.showMerge) {
+        advanced.push(
+          <Toggle key="merge-sidecar" label={x('mergeSidecar')} note={x('mergeSidecarHint')}
+            checked={mergeSidecar} onChange={setMergeSidecar} />,
+        );
+      }
     }
     if (props.covers && scope !== 'timeline') {
       const covers = props.covers;
@@ -1125,8 +1252,17 @@ export function ExportCenter(props: ExportCenterProps) {
         </Field>
       ));
     }
+    if (canPickEncoder) {
+      advanced.push(
+        <Field key="encoder" label={x('encoderMode')}>
+          <Popup label={x('encoderMode')} value={s.softwareEncoding ? 'software' : 'auto'}
+            choices={[{ value: 'auto', label: x('encoderAutomatic') }, { value: 'software', label: x('encoderSoftware') }]}
+            onPick={(mode) => setS((current) => ({ ...current, softwareEncoding: mode === 'software' }))} />
+        </Field>,
+      );
+    }
     advanced.push(workersField);
-    summary.push(codecName(videoCodec), `${fpsFor(v.fps)} fps`);
+    summary.push(codecName(videoCodec), `${videoFps} fps`);
     if (qualityShown && videoTarget === 'bitrate') summary.push(`${Number(v.targetMbps.toFixed(2))} Mb/s`);
     if (qualityShown && videoTarget === 'size') summary.push(`≤ ${Number(v.targetMB.toFixed(2))} MB`);
     if (videoCodec !== 'png' && v.audio && v.loudness != null) summary.push(`${v.loudness} LUFS`);
@@ -1304,6 +1440,16 @@ export function ExportCenter(props: ExportCenterProps) {
         />
       </Section>,
     );
+    if (nleApp === 'draft' && draftApp === 'jianying') {
+      advanced.push(
+        <Field key="draftCaptions" label={x('subtitles')} note={s.nle.draftCaptions === 'srt' ? x('draftLocalSrtHint') : undefined}>
+          <Segmented<'native' | 'srt'> label={x('subtitles')} value={s.nle.draftCaptions === 'srt' ? 'srt' : 'native'}
+            options={[{ value: 'native', label: x('draftCaptionTrack') }, { value: 'srt', label: x('draftLocalSrt') }]}
+            onChange={(draftCaptions) => patch('nle', { draftCaptions })} />
+        </Field>,
+      );
+      if (s.nle.draftCaptions === 'srt') summary.push(x('draftLocalSrt'));
+    }
     if (nleAlphaKind) {
       const kind = nleAlphaKind;
       advanced.push(
@@ -1412,7 +1558,7 @@ export function ExportCenter(props: ExportCenterProps) {
   if (dest === 'subtitles') {
     const ext = s.subtitles.format;
     stageBody = (
-      <FilesOut title={x('filesOut')} files={[{ key: 'subs', icon: <Captions size={15} />, name: `${baseName}.${ext}`, meta: captionCount == null ? '' : x('captionCount').replace('{n}', String(captions)) }]} />
+      <FilesOut title={x('filesOut')} files={[{ key: 'subs', icon: <Captions size={15} />, name: `${baseName}.${ext}`, meta: subtitles.count == null ? '' : x('captionCount').replace('{n}', String(subtitles.count)) }]} />
     );
     sections.push(
       <Section key="format">
@@ -1424,6 +1570,10 @@ export function ExportCenter(props: ExportCenterProps) {
             onChange={(format) => patch('subtitles', { format })}
           />
         </Field>
+        {subtitles.showMerge ? (
+          <Toggle label={x('mergeSidecar')} note={x('mergeSidecarHint')}
+            checked={mergeSubtitles} onChange={setMergeSubtitles} />
+        ) : null}
       </Section>,
     );
   }
@@ -1574,7 +1724,7 @@ export function ExportCenter(props: ExportCenterProps) {
         frameSrc={(ms) => frames.get(thumbUrl(ms))}
         onCells={setStripCells}
         playhead={stillMs}
-        onPlayhead={setPeekMs}
+        onPlayhead={(ms) => { playSelection(null); setPeekMs(ms); }}
         parts={stripParts}
         active={scope === 'custom' ? editing : 0}
         onActive={setActivePart}
@@ -1668,12 +1818,19 @@ export function ExportCenter(props: ExportCenterProps) {
               <div className="flex h-7 shrink-0 items-center gap-2.5">
                 {timelinePicker}
                 {rangeRefused}
+                {previewRequest ? <button type="button" aria-pressed={previewActive}
+                  className="shrink-0 rounded-md px-2 py-1 text-[12px] text-[var(--text)] hover:bg-[var(--bg-hover)]"
+                  onClick={() => playSelection(previewActive ? null : previewRequest)}>
+                  {x(previewActive ? 'stopSelectionPreview' : 'playSelectionPreview')}
+                </button> : null}
                 <span className="ml-auto min-w-0 truncate text-[11.5px] tabular-nums text-[var(--text-faint)]">{stageInfo}</span>
               </div>
               {stageOwn ? <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-4">{stageBody}</div> : (
                 <StageColumn
                   ratio={stagePicture ? stagePicture.w / Math.max(1, stagePicture.h) : undefined}
-                  still={stagePicture ? (size) => <StageStill box={stagePicture!} size={size} src={stillSrc} label={x('stagePreview')} /> : undefined}
+                  still={stagePicture ? (size) => previewActive && previewRequest
+                    ? <ExportSelectionPreview key={previewRequest} projectId={props.projectId} request={previewRequest} size={size} />
+                    : <StageStill box={stagePicture!} size={size} src={stillSrc} label={x('stagePreview')} /> : undefined}
                   body={stageBody}
                   grow={stageGrow}
                   below={below}
@@ -1806,14 +1963,25 @@ export function ExportCenter(props: ExportCenterProps) {
                 </span>
               ) : (
                 <>
-                  {sizeCap ? <span className="block text-[13px] font-semibold leading-4 tabular-nums text-[var(--text)]">{sizeCap}</span>
-                    : estText ? <span className="block text-[13px] font-semibold leading-4 tabular-nums text-[var(--text)]">{`${x('approx')} ${estText}`}</span> : null}
+                  {estimatesShownTimeline && sizeCap ? <span className="block text-[13px] font-semibold leading-4 tabular-nums text-[var(--text)]">{sizeCap}</span>
+                    : estimatesShownTimeline && estText ? <span className="block text-[13px] font-semibold leading-4 tabular-nums text-[var(--text)]">{`${x('approx')} ${estText}`}</span> : null}
+                  {missingFonts.length > 0 ? <span data-export-font-warning="" className="block text-[12px] leading-[15px] text-[var(--warn)]">
+                    {x('missingFontFiles').replace('{fonts}', missingFonts.join(', '))}
+                  </span> : null}
+                  {previous ? <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-muted)]" data-export-previous="">
+                    {x('previousDelivery').replace('{bytes}', previous.bytes).replace('{time}', previous.time)}
+                  </span> : null}
+                  {estimatesShownTimeline && !rangeInvalid && disk?.folder === folder && sizeEstimate.high > 0 && (disk.lowAPFS || sizeEstimate.high > disk.freeBytes) ? (
+                    <span data-export-space-warning="" className="block text-[12px] leading-[15px] text-[var(--warn)]">
+                      {x(disk.lowAPFS ? 'destinationAlmostFull' : 'destinationSpace').replace('{free}', formatBytes(disk.freeBytes))}
+                    </span>
+                  ) : null}
                   {/* pictures are counted, not timed; a project is not a length of film: its size only */}
                   {dest === 'images' ? (
                     <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-faint)]">{momentsSummary(s.images.as, moments.length, t)}</span>
                   ) : dest !== 'project' ? (
                     <span className="block text-[11.5px] leading-[15px] tabular-nums text-[var(--text-faint)]">
-                      {x('summary').replace('{n}', String(fileCount)).replace('{dur}', formatFilmTime(outMs))}
+                      {(estimatesShownTimeline ? x('summary').replace('{dur}', formatFilmTime(outMs)) : t('plugin.cut.exportTray.files')).replace('{n}', String(fileCount))}
                     </span>
                   ) : null}
                 </>

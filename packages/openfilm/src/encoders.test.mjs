@@ -1,10 +1,11 @@
+import { legacyMpegColor } from './encoders.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chipDelivery, colorTagsOf, decoderCandidates, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, holdsQuality, onTheChip, proresOptions, unheld, withNvencSlot } from './encoders.mjs';
+import { chipDelivery, colorTagsOf, cudaScale, decoderCandidates, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, holdsQuality, onTheChip, proresOptions, unheld, withNvencSlot } from './encoders.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 };
@@ -108,9 +109,9 @@ test('a hardware encoder is used only when this ffmpeg has it and it works', ffm
   }
 });
 
-test('each system\'s decoders, in the order tried: the Mac\'s media engine; Direct3D 11, then NVIDIA\'s; VA-API through a render node, then NVIDIA\'s', () => {
+test('each system\'s decoders, in the order tried: the Mac\'s media engine; NVIDIA\'s CUDA then Direct3D 11 on Windows; VA-API through a render node, then NVIDIA\'s', () => {
   assert.deepEqual(decoderCandidates('darwin'), [['-hwaccel', 'videotoolbox']]);
-  assert.deepEqual(decoderCandidates('win32'), [['-hwaccel', 'd3d11va'], ['-hwaccel', 'cuda']]);
+  assert.deepEqual(decoderCandidates('win32'), [['-hwaccel', 'cuda'], ['-hwaccel', 'd3d11va']]);
   assert.deepEqual(decoderCandidates('linux', ['/dev/dri/renderD128', '/dev/dri/renderD129']), [['-hwaccel', 'vaapi', '-hwaccel_device', '/dev/dri/renderD128'], ['-hwaccel', 'cuda']]);
   assert.deepEqual(decoderCandidates('linux', []), [['-hwaccel', 'cuda']], 'no render node: no VA-API');
   assert.deepEqual(decoderCandidates('freebsd'), []);
@@ -125,6 +126,11 @@ test('the chip\'s decoding is one that decodes here, or none; footage decodes ei
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=0.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', src]);
     const frames = execFileSync('ffmpeg', ['-v', 'error', ...decoding, '-i', src, '-vf', 'scale=160:90', '-f', 'framecrc', '-']).toString().split('\n').filter((l) => /^0,/.test(l));
     assert.equal(frames.length, 15);
+    if (await cudaScale()) {
+      const out = join(dir, 'cuda-zero-copy.mp4');
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda', '-i', src, '-vf', 'scale_cuda=160:90:format=nv12', '-c:v', 'h264_nvenc', out]);
+      assert.ok(statSync(out).size > 0, 'zero-copy CUDA decode -> scale_cuda -> h264_nvenc writes a non-empty MP4');
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -152,10 +158,27 @@ test('a conversion that fails on the chip is made again without what failed', ff
   stopped.abort();
   await assert.rejects(onTheChip('fake_encoder', async () => { throw new Error('ffmpeg: cancelled'); }, stopped.signal), /cancelled/);
   if (chip.length) {
-    /* the chip's decoding fails where the processor's works with the same encoder: it is left out from then on */
-    const decodingFails = await run('fake_encoder', ['fake_encoder+chip']);
-    assert.deepEqual(decodingFails.seen, ['fake_encoder+chip', 'fake_encoder+cpu']);
-    assert.deepEqual(await hardwareDecoding(), []);
+    /* a narrow per-file chroma/profile error falls back to CPU for that file without disabling GPU decoding globally */
+    const unsupported = await onTheChip('fake_encoder', async (e, d) => {
+      if (d.length) throw new Error('ffmpeg: [h264] Chroma format 4:2:2 is not supported by hardware decoder');
+      return `${e}+cpu`;
+    });
+    assert.equal(unsupported, 'fake_encoder+cpu');
+    assert.deepEqual(await hardwareDecoding(), chip, 'hardware decoding stays enabled after a specific chroma-format error');
+    /* software-decoded footage (e.g. ProRes) fed into scale_cuda fails filtergraph format negotiation without disabling GPU decoding globally */
+    const proresZeroCopy = await onTheChip('fake_encoder', async (e, d) => {
+      if (d.length) throw new Error("Impossible to convert between the formats supported by the filter 'graph -1 input from stream 0:0' and the filter 'auto_scale_0'");
+      return `${e}+cpu`;
+    });
+    assert.equal(proresZeroCopy, 'fake_encoder+cpu');
+    assert.deepEqual(await hardwareDecoding(), chip, 'hardware decoding stays enabled after zero-copy filtergraph format mismatch');
+    /* a generic driver error (even containing the word "unsupported") still disables hardware decoding for this launch */
+    const brokenDriver = await onTheChip('fake_encoder', async (e, d) => {
+      if (d.length) throw new Error('ffmpeg: CUDA device unsupported / Device creation failed');
+      return `${e}+cpu`;
+    });
+    assert.equal(brokenDriver, 'fake_encoder+cpu');
+    assert.deepEqual(await hardwareDecoding(), [], 'genuinely broken decoder is still disabled');
   }
 });
 
@@ -219,4 +242,19 @@ test('withNvencSlot caps concurrent NVENC encodes process-wide, skips non-NVENC,
   stop.abort();
   await assert.rejects(queued, /cancelled/);
   await hold;
+});
+
+test('Mac legacy MPEG-2 proxy preparation converts only complete standard-definition SDR declarations', () => {
+  const input = { codec_name: 'mpeg2video', color_primaries: 'bt470bg', color_space: 'smpte170m', color_transfer: 'bt709', color_range: 'tv' };
+  const selected = legacyMpegColor('camera.MPG', input);
+  if (process.platform === 'darwin') {
+    assert.equal(selected.tags.color_primaries, 'bt709');
+    assert.ok(selected.filter.startsWith('colorspace='));
+    assert.ok(legacyMpegColor('camera.m2t', { ...input, color_transfer: 'smpte170m', color_primaries: 'smpte170m' }));
+  } else assert.equal(selected, null);
+  for (const [key, value] of [['codec_name','h264'], ['color_primaries','unknown'], ['color_space','bt709'],
+    ['color_transfer','arib-std-b67'], ['color_transfer','smpte2084'], ['color_range','pc']]) {
+    assert.equal(legacyMpegColor('camera.mpg', { ...input, [key]: value }), null);
+  }
+  assert.equal(legacyMpegColor('unrelated.mkv', input), null);
 });

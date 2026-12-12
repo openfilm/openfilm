@@ -25,12 +25,18 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     for (const [locale, words] of /** @type {const} */ ([
-      ['en-US', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Too small for this length', advanced: 'Advanced', codec: 'Codec' }],
-      ['zh-CN', { dialog: '导出', bitrate: '码率', size: '文件大小', high: '高', small: '这么长的片子装不下', advanced: '高级设置', codec: '编码' }],
+      ['en-US', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Too small for this length', advanced: 'Advanced', codec: 'Codec', encoder: 'Video encoder', software: 'Software encoding' }],
+      ['zh-CN', { dialog: '导出', bitrate: '码率', size: '文件大小', high: '高', small: '这么长的片子装不下', advanced: '高级设置', codec: '编码', encoder: '视频编码器', software: '软件编码' }],
     ])) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale, reducedMotion: 'reduce' });
       page.setDefaultTimeout(8000);
       await page.addInitScript(() => { localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'video' })); });
+      // Give both test languages one codec with software and hardware, and one with a single path.
+      await page.route((url) => url.pathname.endsWith('/exports') && url.searchParams.get('view') === 'settings', async (route) => {
+        const response = await route.fetch();
+        const settings = await response.json();
+        await route.fulfill({ json: { ...settings, can: { ...settings.can, h264EncoderChoice: true, proresEncoderChoice: false } } });
+      });
       const queued = [];
       await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
         if (route.request().method() !== 'POST') return route.fallback();
@@ -49,6 +55,7 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.equal(await dialog.getByRole('button', { name: words.high, exact: true }).getAttribute('aria-pressed'), 'true');
       let job = await send();
       assert.equal(job.quality, 'high');
+      assert.equal(Object.hasOwn(job, 'hardware'), false, 'automatic uses the existing encoder selection');
       assert.equal(Object.hasOwn(job, 'bitrate'), false);
 
       /* a bitrate or a size is under Advanced, closed to begin with and kept open once opened */
@@ -57,10 +64,19 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
       assert.equal(await dialog.getByRole('button', { name: words.bitrate, exact: true }).count(), 0);
       await advanced.click();
+      const encoder = dialog.getByRole('button', { name: words.encoder, exact: true });
+      await encoder.click();
+      await page.getByRole('option', { name: words.software, exact: true }).click();
+      job = await send();
+      assert.equal(job.hardware, false);
+      await open();
+      assert.match(await encoder.innerText(), new RegExp(words.software));
       await dialog.getByRole('button', { name: words.bitrate, exact: true }).click();
       const rate = dialog.getByRole('textbox', { name: `${words.bitrate} (Mb/s)` });
+      assert.equal(await encoder.count(), 0);
       await rate.fill('2.5');
       job = await send();
+      assert.equal(Object.hasOwn(job, 'hardware'), false, 'bitrate has its own encoder');
       assert.deepEqual([job.bitrate, job.quality, job.maxrate], [2_500_000, undefined, undefined]);
 
       await open();
@@ -70,12 +86,14 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.equal(await dialog.getByRole('button', { name: words.high, exact: true }).getAttribute('aria-pressed'), 'false');
       await dialog.getByRole('button', { name: words.size, exact: true }).click();
       const size = dialog.getByRole('textbox', { name: `${words.size} (MB)` });
+      assert.equal(await encoder.count(), 0);
       await size.fill('20');
       await dialog.getByText(/12\.6 Mb\/s/).waitFor();
       /* what the file stays under, in the words typed */
       await dialog.getByText('≤ 20 MB', { exact: true }).waitFor();
       job = await send();
       const bitrate = sizeTargetBitrate('h264', 20e6, 12_000, 0);
+      assert.equal(Object.hasOwn(job, 'hardware'), false, 'file size has its own encoder');
       assert.deepEqual([job.bitrate, job.maxrate, job.quality], [bitrate, bitrate, undefined]);
 
       /* a size the length cannot fit: said, and nothing to export */
@@ -91,6 +109,7 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.equal(await dialog.getByRole('button', { name: words.size, exact: true }).count(), 0);
       job = await send();
       assert.equal(job.codec, 'prores422hq');
+      assert.equal(Object.hasOwn(job, 'hardware'), false, 'a saved preference does not force software on another codec');
       assert.equal(Object.hasOwn(job, 'bitrate'), false);
       await page.close();
     }

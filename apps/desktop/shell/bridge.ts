@@ -449,7 +449,7 @@ const asks = signal<HostAsk[]>([]);
 let answerAsk: (id: string, allow: boolean, feedback?: string) => void = () => {};
 
 /* ── Settings → Developer (kept by the app): Studio switches it, the chat shows each turn's log and changes by it ── */
-interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean; tray?: boolean }
+interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean; notifyExports?: boolean; tray?: boolean }
 const developerOf = (prefs: AppPrefs) => ({ logs: prefs.developer === true, changes: prefs.changes !== false });
 const developer = {
   get: async () => developerOf(await native.prefs.get()),
@@ -461,11 +461,14 @@ const developer = {
 };
 
 /* ── Settings → Advanced (kept by the app): the system's notifications of a turn done, stopped or waiting ── */
-const notifications = {
-  get: async () => (await native.prefs.get()).notify === true,
-  set: (on: boolean) => native.prefs.set({ notify: on }),
-  onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs.notify === true)),
-};
+function notificationPreference(key: 'notify' | 'notifyExports') {
+  return {
+    get: async () => (await native.prefs.get())[key] === true,
+    set: (on: boolean) => native.prefs.set({ [key]: on }),
+    onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs[key] === true)),
+  };
+}
+const notifications = notificationPreference('notify');
 
 /* ── Settings › General (kept by the app, Windows only): × puts the window in the notification area (src/tray.mjs) ── */
 const tray = {
@@ -620,6 +623,7 @@ export const host: StudioHost = {
   asks: { show: (list, answer) => { answerAsk = answer; asks.set(list); } },
   developer,
   notifications,
+  ...(native.platform === 'darwin' ? { exportNotifications: notificationPreference('notifyExports') } : {}),
   ...(native.platform === 'win32' ? { tray } : {}),
   update,
   folders: { pick: native.pickFolder, pickFiles: native.pickFiles, pathOf: native.pathForFile },

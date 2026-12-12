@@ -23,7 +23,7 @@
  * changes there. Each timeline says which it holds (`nests`), so none is put in one it holds, at any depth.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
@@ -153,23 +153,35 @@ const nestsOf = async (root, folder) => nestedTimelines(await readFile(join(root
 /** The folders under timelines/ that hold a film, as `timelines/<name>`. @param {string} root */
 async function timelineFolders(root) {
   const entries = await readdir(join(root, TIMELINES), { withFileTypes: true }).catch(() => []);
-  return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(join(root, TIMELINES, e.name, FILM_FILE))).map((e) => `${TIMELINES}/${e.name}`);
+  const folders = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    const folder = `${TIMELINES}/${entry.name}`;
+    if (await access(join(root, folder, FILM_FILE)).then(() => true, () => false)) folders.push(folder);
+  }
+  return folders;
 }
 
 /**
  * The project's timelines in the order kept (the main one first unless it was moved; one made outside the editor, an
  * agent's, after them by name). `mainName`: what the main one is called when it was never named.
- * @param {string} root @param {string} [mainName] @returns {Promise<Timeline[]>}
+ * Their folder and name suffice for export selection. Reading a film's nested clips belongs to the editor view.
+ * @param {string} root @param {string} [mainName] @returns {Promise<Omit<Timeline, 'nests'>[]>}
  */
-export async function listTimelines(root, mainName = '') {
+export async function timelineEntries(root, mainName = '') {
   const index = await readIndex(root);
   const folders = await timelineFolders(root);
   const kept = index.order.filter((f) => f === '' || folders.includes(f));
   if (!kept.includes('')) kept.unshift('');
   const rest = folders.filter((f) => !kept.includes(f)).sort((a, b) => (index.names[a] ?? a).localeCompare(index.names[b] ?? b, undefined, { numeric: true }));
-  const all = [...kept, ...rest].map((folder) => (folder === ''
+  return [...kept, ...rest].map((folder) => (folder === ''
     ? { folder: '', name: index.main ?? mainName, main: true }
     : { folder, name: index.names[folder] ?? folder.slice(TIMELINES.length + 1), main: false }));
+}
+
+/** Each timeline and the films it uses as nested clips. @param {string} root @param {string} [mainName] @returns {Promise<Timeline[]>} */
+export async function listTimelines(root, mainName = '') {
+  const all = await timelineEntries(root, mainName);
   return Promise.all(all.map(async (t) => ({ ...t, nests: await nestsOf(root, t.folder) })));
 }
 

@@ -157,6 +157,11 @@ const playwrightPlatform = win
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: playwrightPlatform },
 });
+if (mac) {
+  const target = arch === 'arm64' ? 'arm64' : 'x86_64';
+  run('/usr/bin/xcrun', ['swiftc', '-O', '-parse-as-library', '-target', target + '-apple-macos13.0',
+    join(desktop, '../../packages/openfilm/src/macos-camera.swift'), '-o', join(runtime, 'openfilm-camera')]);
+}
 const node = await fetchNode(join(runtime, 'node'), { platform, arch });
 if (mac && !nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
 /* what that Node runs, which it reads only outside the archive */

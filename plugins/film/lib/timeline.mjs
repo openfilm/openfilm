@@ -2,9 +2,10 @@
 // in host.mjs); the file's own elements are the clips: an <iframe> a web page, a <video>, an <img> a still, an
 // <audio> a sound for the mix. Where each plays and sits is what film-doc.mjs reads in the file, the same reading
 // Studio plays and exports by; how each looks is the file's own CSS. Track 0, the first <section>, is on top.
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
+import { macHeic } from './media-kind.mjs';
 import { override, restore } from './overrides.mjs';
-import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, readVtt, regionBox } from './captions.mjs';
+import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, readVtt, regionBox, subtitleLayout } from './captions.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 
@@ -14,7 +15,7 @@ import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './vide
 const own = new URL(location.href);
 own.searchParams.set('film-host', '0');
 const readOwn = () => fetch(own, { cache: 'no-store' }).then((r) => r.text());
-const ownText = await readOwn().catch(() => new Promise((done) => setTimeout(done, 500)).then(readOwn));
+const ownText = window.filmHost?.frozenTimeline ?? await readOwn().catch(() => new Promise((done) => setTimeout(done, 500)).then(readOwn));
 const read = readFilmFile(ownText);
 /* what the tracks and the stage are not (the styles, the fonts): changed, the film is loaded again, not changed in
    place. The stage is the viewport's size, and the keyframes its clips move by are a value of the film's: both change
@@ -191,8 +192,8 @@ function camera() {
 
 /* ── animated pictures ─────────────────────────────────────────────────── */
 
-/* the pictures that may move by themselves: a GIF, an animated PNG or WebP */
-const ANIMATED = /\.(gif|png|apng|webp)$/i;
+/* the pictures that may move by themselves: a GIF or an animated PNG, WebP or AVIF */
+const ANIMATED = /\.(gif|png|apng|webp|avif)$/i;
 /* how many of a moving picture's frames are kept decoded */
 const FRAMES_KEPT = 48;
 
@@ -416,6 +417,30 @@ const LOADED_PRESENT_MS = 120; // and a frame a file was loaded at (see glanceOn
 const SEEK_TRIES = 3;
 
 /**
+ * A dropped presentation callback can require two more seeks. On Mac, fit both into the decoded
+ * packet containing the request, leaving room for the host nudge and microsecond rounding.
+ * The actual packet end matters here even for constant-rate footage at fractional frame rates.
+ */
+function retryVideoTime(v, requested, retry, limits) {
+  const win = v.ownerDocument.defaultView;
+  if (!win.filmHost?.pictureClock) return requested + retry * 0.0005;
+  const origin = v.__filmFrom ?? 0;
+  let until = limits?.to ?? Infinity;
+  try {
+    const frame = new win.VideoFrame(v);
+    try {
+      const start = frame.timestamp / 1e6 + origin;
+      const end = start + frame.duration / 1e6;
+      if (start <= requested + 1e-6 && requested < end) {
+        until = Math.min(until, end);
+        return requested + retry * Math.min(0.0005, Math.max(0, until - requested - 3e-6) / SEEK_TRIES);
+      }
+    } finally { frame.close(); }
+  } catch { /* No packet timing available. */ }
+  return requested + Math.min(retry * 1e-6, Math.max(0, until - requested - 3e-6));
+}
+
+/**
  * Put a video on the frame at `t` and wait until that frame is the one on screen. `seeked` fires when the decoder
  * has the frame, not when the compositor shows it: captured right after, the picture is still the previous one
  * (often a stretch back, after a long seek), and the same t drew different pictures. The frame callback is the
@@ -424,7 +449,8 @@ const SEEK_TRIES = 3;
  * is done. Not knowing, a frame presented before the seek is done is taken for the old one when it is nearer where the
  * video was. Whether the frame was seen on screen (false: every try ran out, or the file has no picture).
  */
-async function showVideoAt(v, t, frame = null) {
+async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
+  const v = c.el;
   /* a seek still under way (the start a video was woken at, see wake): its `seeked` and its frame would be taken for
      this one's, and the picture captured was the earlier time's */
   if (v.seeking) await new Promise((done) => { v.addEventListener('seeked', done, { once: true }); setTimeout(done, 10000); });
@@ -437,17 +463,37 @@ async function showVideoAt(v, t, frame = null) {
     }
     return false;
   }
-  /* the same time again (to the microsecond the element keeps): no seek, nothing new to present (a seek there would
-     present nothing, and the wait would run out) */
-  if (!v.seeking && Math.abs(v.currentTime - t) < SAME_TIME && v.readyState >= 2) return true;
+  const exactPresentation = v.ownerDocument.defaultView.filmHost?.pictureClock;
+  const callback = typeof v.requestVideoFrameCallback === 'function';
+  // The first seek can already be within SAME_TIME after loading a trimmed clip on Mac.
+  // Only reuse it if the compositor has shown the decoded frame. A silent decoder still
+  // needs the usual bounded retries so it cannot mask every subsequent missing picture.
+  let missed = null;
+  if (!v.seeking && Math.abs(v.currentTime - t) < SAME_TIME && v.readyState >= 2) {
+    missed = missedFrameEdge(v, t, frame, packet);
+    if (!missed) {
+      if (!exactPresentation || !callback) return true;
+      const decoded = heldAt(v);
+      if (c.presented != null && (decoded != null ? sameFrame(c.presented * 1e6, decoded * 1e6)
+        : frame && landsIn(c.presented, t, frame, null))) return true;
+    }
+  }
   const before = v.currentTime;
   let sought = false;
   /* the frame the video holds once sought (see heldAt): unknown while it seeks */
   let held = null;
   /* the frame a seek to t lands in (see landsIn); without the frame's length, the old frame is the one nearer where
      the video was than where it is sought (a frame there would look the same) */
-  const right = (m) => (frame ? landsIn(m, t, frame, held) : sought || Math.abs(m - t) <= Math.abs(m - before));
-  const callback = typeof v.requestVideoFrameCallback === 'function';
+  const right = (m) => {
+    if (exactPresentation) {
+      if (!sought) return false;
+      // A corrected seek can submit the same old frame again before the new picture arrives.
+      if (missed?.expiredAt != null && sameFrame(m * 1e6, missed.expiredAt)) return false;
+      const decoded = heldAt(v);
+      if (decoded != null) return sameFrame(m * 1e6, decoded * 1e6);
+    }
+    return frame ? landsIn(m, t, frame, held) : sought || Math.abs(m - t) <= Math.abs(m - before);
+  };
   /* the last frame said presented, by any try: the one on screen */
   let onScreen = null;
   /* a seek made just after the file loaded can decode its frame and never present it (Chromium): the picture stays on
@@ -472,8 +518,10 @@ async function showVideoAt(v, t, frame = null) {
       })
       : null;
     held = null;
-    /* again, half a millisecond on (the same frame): a seek to where the element already is may be skipped */
-    v.currentTime = t + (tries - 1) * 0.0005;
+    if (exactPresentation) sought = false;
+    // A seek to the same time may be skipped. A fixed retry step can also cross into the next picture.
+    const requested = t + (missed?.by ?? 0);
+    v.currentTime = tries === 1 ? requested : retryVideoTime(v, requested, tries - 1, limits);
     await new Promise((done) => {
       if (!v.seeking && v.readyState >= 2) { done(); return; }
       v.addEventListener('seeked', done, { once: true });
@@ -484,16 +532,121 @@ async function showVideoAt(v, t, frame = null) {
     held = heldAt(v);
     /* the frame it holds was presented before the seek was done, or was on screen already (a frame held a second,
        sought again inside it): nothing more comes, and it is the one */
-    if (held != null && onScreen != null && sameFrame(onScreen * 1e6, held * 1e6)) settle(true);
+    if (onScreen != null && (exactPresentation ? right(onScreen) : held != null && sameFrame(onScreen * 1e6, held * 1e6))) settle(true);
     const shown = presented ? await presented : true;
     clearTimeout(timer);
     if (handle) v.cancelVideoFrameCallback?.(handle);
-    if (shown || last) return shown;
+    if (shown || last) {
+      if (!missed && shown) {
+        missed = missedFrameEdge(v, t, frame, packet);
+        if (missed) {
+          tries--; // repeat this seek once with its measured correction
+          continue;
+        }
+      }
+      // Even mid-clip the compositor can retain the expired picture after the corrected one is reported.
+      // Resubmit only after a measured packet expiry. The fallback has no limits, so it cannot recurse again.
+      if (shown && missed?.expiredAt != null && limits) {
+        const restored = await refreshHeldPresentation(v, t + missed.by, limits);
+        if (restored === false) return showVideoAt(c, t, frame, packet);
+      }
+      return shown;
+    }
   }
+}
+
+/**
+ * Resubmit the same decoded picture through the native video layer and return to the source clock requested by
+ * its author. Only a paused Mac export may use this, after its caller has confirmed a presentation edge.
+ * @param {HTMLVideoElement} v @param {number} requested @param {{from?: number, to?: number}} [limits]
+ */
+async function refreshHeldPresentation(v, requested, limits = {}) {
+  const win = v.ownerDocument.defaultView;
+  if (!win?.filmHost?.pictureClock || !v.paused || v.seeking || v.readyState < 2) return null;
+  const origin = v.__filmFrom ?? 0;
+  const before = v.currentTime;
+  if (!Number.isFinite(requested) || Math.abs(before - requested) > 2.1e-6) return null;
+  let stamp, duration;
+  try {
+    const image = new win.VideoFrame(v);
+    try { stamp = image.timestamp; duration = image.duration; } finally { image.close(); }
+  } catch { return null; }
+  if (!(duration > 0)) return null;
+  const start = stamp / 1e6 + origin, end = (stamp + duration) / 1e6 + origin;
+  // Never cross the physical picture or this clip's trim. Keep the host's one-microsecond seek nudge inside too.
+  const lo = Math.max(start, limits.from ?? 0), hi = Math.min(end, limits.to ?? Infinity, v.duration + origin);
+  if (!(requested >= lo - 1e-6 && requested < hi && hi - lo > 16e-6)) return null;
+  const middle = (lo + hi) / 2;
+  const alternate = Math.abs(middle - before) > (hi - lo) / 8 ? middle : lo + (hi - lo) / 4;
+  const sameSource = v.currentSrc;
+  const seek = (time) => new Promise((done) => {
+    let timer;
+    const finish = (complete) => {
+      win.clearTimeout(timer);
+      v.removeEventListener('seeked', landed);
+      v.removeEventListener('error', failed);
+      done(complete && !v.seeking && v.readyState >= 2 && v.currentSrc === sameSource);
+    };
+    const landed = () => finish(true);
+    const failed = () => finish(false);
+    timer = win.setTimeout(failed, 800);
+    v.addEventListener('seeked', landed);
+    v.addEventListener('error', failed);
+    try { v.currentTime = time; } catch { failed(); }
+  });
+  let advanced = false;
+  try {
+    advanced = await seek(alternate);
+    if (advanced) {
+      await frames(2);
+      const inside = frameHeld(v);
+      advanced = inside != null && sameFrame(inside, stamp);
+    }
+  } finally {
+    if (v.currentSrc === sameSource) {
+      await seek(requested);
+      await frames(2);
+    }
+  }
+  const returned = frameHeld(v);
+  return advanced && !v.seeking && v.currentSrc === sameSource && Math.abs(v.currentTime - before) <= 2.1e-6
+    && returned != null && sameFrame(returned, stamp);
 }
 
 /** Exact frames of video clips seen on screen, and ones never seen (a host tells a browser that shows no video by it). */
 const videoSeen = { shown: 0, unshown: 0 };
+
+/**
+ * On Mac, Chromium can round the seek back by a microsecond and present the picture that ends at the requested time.
+ * Correct only the reported shortfall when the decoded picture's own timestamp and duration confirm this boundary.
+ * A long-held VFR picture spanning the requested time, or a moment before its end, needs no further seek.
+ */
+function missedFrameEdge(v, t, frameLength, packet) {
+  if (!v.ownerDocument.defaultView.filmHost?.pictureClock) return null;
+  const wanted = Math.round(t * 1e6);
+  // Correct only an exact nominal frame request that still holds its immediately preceding physical packet.
+  // Off-grid authored seeks, repeated pictures, and long VFR holds retain their original timestamps.
+  if (packet && frameLength) {
+    const index = Math.round((t - packet.first) / frameLength);
+    const nominal = packet.first + index * frameLength;
+    if (index > 0 && Math.abs(t - nominal) <= 0.5e-6) {
+      const rounded = packet.first + Math.round(index * frameLength / packet.tick) * packet.tick;
+      const before = packet.first + Math.round((index - 1) * frameLength / packet.tick) * packet.tick;
+      const held = heldAt(v);
+      if (rounded > t + 1e-6 && held != null && Math.abs(held - before) <= 1.5e-6) return { by: rounded - t, expiredAt: null };
+    }
+  }
+  const short = wanted - Math.round(v.currentTime * 1e6);
+  if (short < 1 || short > 2) return null;
+  try {
+    const frame = new v.ownerDocument.defaultView.VideoFrame(v);
+    const expiredAt = frame.timestamp + Math.round((v.__filmFrom ?? 0) * 1e6);
+    const end = frame.duration > 0 ? expiredAt + frame.duration : null;
+    frame.close();
+    // The frame timestamp and its duration were each rounded to a microsecond. Their sum can be one tick short.
+    return end !== null && (end === wanted || end === wanted - 1) ? { by: short / 1e6, expiredAt } : null;
+  } catch { return null; }
+}
 
 /** Two frame times (µs) that are one frame's: the frame callback says seconds, a frame read says whole microseconds. */
 const sameFrame = (a, b) => Math.abs(a - b) < 1.5;
@@ -619,6 +772,26 @@ function videoShown(v, limit, steady) {
   });
 }
 
+// Completing an author's seek can precede the first visible compositor surface for that video.
+const previousPageVideo = new WeakMap();
+function rememberPageVideo(v) {
+  if (!window.filmHost?.pendingPageReveals || !v.paused || !v.videoWidth) return;
+  const visible = inPicture(v), before = previousPageVideo.get(v);
+  previousPageVideo.set(v, { visible, time: v.currentTime });
+  if (visible && before && !before.visible && Math.abs(before.time - v.currentTime) > SAME_TIME) {
+    window.filmHost.pendingPageReveals.add(v);
+  }
+}
+window.__filmRefreshPageReveals = async () => {
+  const videos = Array.from(window.filmHost?.unobservedPageReveals ?? []);
+  window.filmHost?.pendingPageReveals?.clear();
+  const updated = await Promise.all(videos.map(v => {
+    const win = v.ownerDocument.defaultView;
+    return refreshHeldPresentation(v, v.currentTime - (win.filmHost?.seekNudge ?? 0));
+  }));
+  return updated.some(Boolean);
+};
+
 /**
  * Every video a page moved in its frame, until its new frame is on screen (SPEC §4: a host waits for pending seeks).
  * A page's own footage is as exact as a video clip's. `steady`: the page was in the picture as the last frame was
@@ -636,6 +809,7 @@ async function mediaShown(page, steady) {
      for; one out of the picture is not followed */
   let followed = false;
   for (const v of videos) {
+    rememberPageVideo(v);
     const seen = v.__filmShown;
     if (!seen) continue;
     followed = true;
@@ -758,15 +932,26 @@ async function glanceOnce(c, want) {
      sure of sooner than a sought frame's (a first frame loaded while its page was hidden or transparent, as Studio's
      preview loading behind the picture, may not be painted by itself: sought then, it is); which takes knowing how
      long its frames last (onScreen), so a video the host has not said that of yet is sought as before */
-  if (justLoaded && c.wokeAt === want && want > 0 && landed(v, want) && !v.seeking && frameKnown.get(url(c.row.src).pathname) > 0) {
+  const path = url(c.row.src).pathname;
+  const packet = packetClocks.get(path);
+  if (!packet && justLoaded && c.wokeAt === want && want > 0 && landed(v, want) && !v.seeking && frameKnown.get(url(c.row.src).pathname) > 0) {
     if (!videoEffectsOn(c)) void onScreen(c, want, LOADED_PRESENT_MS);
     return true;
   }
   if (!justLoaded && landed(v, want)) {
-    if (!v.seeking && v.readyState >= 2) return true;
+    if (!packet && !v.seeking && v.readyState >= 2) return true;
   } else v.currentTime = want;
   const decoded = await sought(v, undefined, signal);
   if (!decoded || signal.aborted || c.lastWant !== want) return false;
+  // A still editor seek can land on the previous packet even after seeked.
+  // Use the same measured boundary as export and abandon superseded seeks.
+  if (packet && !v.error) {
+    const missed = missedFrameEdge(v, want, frameKnown.get(path), packet);
+    if (missed && missed.expiredAt === null) {
+      v.currentTime = want + missed.by;
+      if (!await sought(v, undefined, signal) || signal.aborted || c.lastWant !== want) return false;
+    }
+  }
   if (!v.error && !videoEffectsOn(c)) void onScreen(c, want);
   return true;
 }
@@ -1316,7 +1501,15 @@ function wakePage(c) {
       await new Promise((r) => setTimeout(r, 20));
     }
     const win = el.contentWindow;
-    await Promise.race([ready(win.film), mine.promise]);
+    try {
+      await Promise.race([ready(win.film), mine.promise]);
+    } catch (reason) {
+      if (c.waking !== mine) return;
+      // The host needs the clip that actually rejected, even when several pages share a basename.
+      const error = new Error(reason?.message ?? String(reason), { cause: reason });
+      error.filmPageReadyClip = c.id;
+      throw error;
+    }
     if (c.waking !== mine) return;
     c.seekLoading = false;
     steerFootage(win);
@@ -1371,6 +1564,38 @@ function restPage(c, interrupt = false) {
   const close = () => { if (!c.awake && el.isConnected) el.setAttribute('src', 'about:blank'); };
   if (interrupt || !el.hasAttribute('src') || el.contentDocument?.readyState === 'complete') close();
   else el.addEventListener('load', close, { once: true });
+}
+
+/* Exact exports must not turn an unavailable remote picture into a successful movie of the broken-image
+   placeholder. Keep only failed elements; an authored fallback can hide, remove, or replace its image
+   from its error handler or its own frame(). A healthy document is scanned just once. */
+const failedPageImages = new WeakMap();
+function checkPageImages(c) {
+  const doc = c.win.document;
+  let failed = failedPageImages.get(doc);
+  if (!failed) {
+    failed = new Set([...doc.images].filter((img) => img.complete && !img.naturalWidth && img.currentSrc));
+    failedPageImages.set(doc, failed);
+    doc.addEventListener('error', ({ target }) => { if (target?.localName === 'img') failed.add(target); }, true);
+    doc.addEventListener('load', ({ target }) => { failed.delete(target); }, true);
+  }
+  if (!failed.size || !inPicture(c.el)) return;
+  for (const img of failed) {
+    if (!img.isConnected || img.naturalWidth || !img.currentSrc) { failed.delete(img); continue; }
+    if (!img.complete || !inPicture(img)) continue;
+    const url = new URL(img.currentSrc);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin === c.win.location.origin) continue;
+    // A fallback can paint over the failed image without removing it. Only reject when the browser can
+    // identify an exposed part of the image itself; leave ambiguous compositing to the page's frame().
+    const box = img.getBoundingClientRect();
+    const left = Math.max(0, box.left), right = Math.min(c.win.innerWidth, box.right);
+    const top = Math.max(0, box.top), bottom = Math.min(c.win.innerHeight, box.bottom);
+    for (const x of [0.05, 0.5, 0.95]) for (const y of [0.05, 0.5, 0.95]) {
+      if (doc.elementFromPoint(left + x * (right - left), top + y * (bottom - top)) === img) {
+        throw new Error(`clip "${c.id}" (${c.src}): its visible image could not load: ${url.origin}${url.pathname}`);
+      }
+    }
+  }
 }
 
 const PAGE_LOAD_MS = 30_000; // how long an exact frame waits for a page's pictures and fonts before it is drawn without them
@@ -1828,6 +2053,8 @@ const CUE_MS = 5000;
 const frameLengths = new Map();
 /** @type {Map<string, number | null>} the ones the host has said, by the same name */
 const frameKnown = new Map();
+const firstPictures = new Map();
+const packetClocks = new Map();
 /**
  * How long a video clip's frames last, as the host that serves the film says (host.mjs, from ffprobe); null from a
  * server that cannot tell, or that does not answer within 10 s (the request or its body). Asked once a file: a null
@@ -1842,7 +2069,11 @@ function frameOf(c) {
   if (src.origin !== location.origin) return Promise.resolve(null);
   if (!frameLengths.has(src.pathname)) {
     frameLengths.set(src.pathname, fetch(new URL(`__film/frame-duration?of=${encodeURIComponent(fromFilm(src))}`, location.href), { signal: AbortSignal.timeout(10_000) })
-      .then((r) => (r.ok ? r.json() : null)).then((said) => (said?.seconds > 0 ? said.seconds : null)).catch(() => null)
+      .then((r) => (r.ok ? r.json() : null)).then((said) => {
+        if (said?.firstPicture > 0) firstPictures.set(src.pathname, said.firstPicture);
+        if (said?.packetTick > 0) packetClocks.set(src.pathname, { tick: said.packetTick, first: said.firstPicture ?? 0 });
+        return said?.seconds > 0 ? said.seconds : null;
+      }).catch(() => null)
       .then((seconds) => { frameKnown.set(src.pathname, seconds); return seconds; }));
   }
   return frameLengths.get(src.pathname);
@@ -1852,10 +2083,18 @@ function frameOf(c) {
  * Wait for a video's file for an exact frame: too long, or a file this browser does not decode (one a render could
  * not copy, see seekable.mjs), is the film's error, said by the clip. Drawn, it would show nothing: a black frame.
  */
+const localVideoTimeouts = new WeakSet();
+window.__filmLocalVideoTimeout = error => localVideoTimeouts.has(error);
 async function loaded(c) {
   let timer;
   const late = new Promise((_, fail) => {
-    timer = setTimeout(() => fail(new Error(`clip "${c.id}" (${c.src}): its video did not load within ${LOAD_MS / 1000} s`)), LOAD_MS);
+    timer = setTimeout(() => {
+      const error = new Error(`clip "${c.id}" (${c.src}): its video did not load within ${LOAD_MS / 1000} s`);
+      const video = c.el;
+      if (window.filmHost?.pictureClock && !video.error && video.src && new URL(c.src, location.href).origin === location.origin &&
+          new URL(video.src, location.href).origin === location.origin) localVideoTimeouts.add(error);
+      fail(error);
+    }, LOAD_MS);
   });
   await Promise.race([wake(c), late]).finally(() => clearTimeout(timer));
   const error = c.el.error;
@@ -1882,7 +2121,7 @@ function settle(c, row, track, ti) {
   c.disabled = Boolean(row.disabled);
   c.volume = track.muted || c.hidden || c.disabled || c.missing ? 0 : (row.volume ?? 1);
   c.span = clipSpan(row, c.native, where);
-  c.end = c.at + c.span.length;
+  c.end = clipEnd(row, c.span.length);
   lengthNow = null;
   c.fade = fittedFade(clipFade(row), c.span.length);
   /* its volume over its time, at seconds into the clip (a video's or a sound's) */
@@ -1954,7 +2193,7 @@ function hear() {
         const sourceTo = s.reverse ? s.to - (lo - s.at) * s.speed : s.from + (hi - s.at) * s.speed;
         /* its volume over its time from where this part of it starts */
         const levels = s.levels?.map(([u, v, ease]) => (ease ? [here(u - (lo - s.at)), v, ease] : [here(u - (lo - s.at)), v]));
-        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from) / k,
+        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.audioOnly ? { audioOnly: true } : {}), ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from) / k,
           from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.speed * k,
           ...(s.reverse ? { reverse: true } : {}), ...(fade[0] || fade[1] ? { fade } : {}), ...(levels?.length ? { levels } : {}) });
       }
@@ -1962,7 +2201,7 @@ function hear() {
     }
     if (c.volume <= 0 || (c.kind !== 'sound' && c.kind !== 'video')) continue;
     /* `stream`: which of its file's sounds (film.html's #track=); the first without one, as a video's own */
-    sounds.push({ clip: c.id, src: url(c.row.src).pathname, ...(c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
+    sounds.push({ clip: c.id, src: url(c.row.src).pathname, ...(c.kind === 'sound' ? { audioOnly: true } : {}), ...(c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
       ...(c.row.reverse ? { reverse: true } : {}), ...(c.fade ? { fade: c.fade } : {}), ...(c.levels ? { levels: c.levels } : {}) });
   }
 }
@@ -2012,7 +2251,13 @@ async function load(row, track, ti, el) {
     el.__filmAnim = null;
     if (el.src.replace(/#.*$/, '') !== href) el.src = href;
     await el.decode().catch(() => {});
-    if (!el.naturalWidth && !(await mustBeThere(row.src))) c.missing = true;
+    if (!el.naturalWidth) {
+      if (!(await mustBeThere(row.src))) c.missing = true;
+      else if (macHeic(srcHref(row.src))) {
+        if (!SKIP_MISSING) throw new Error(`${row.src}: the HEIC picture could not be decoded`);
+        c.missing = true;
+      }
+    }
     c.nw = el.naturalWidth || stage.w; c.nh = el.naturalHeight || stage.h;
     /* a moving picture: drawn frame by frame at the film's t (see animate), never left to play by itself */
     if (!c.missing) {
@@ -2175,10 +2420,27 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
 /** What drawClip says of a page not open that a drag's frame leaves out (see dwell). */
 const LEFT_OUT = 'left out';
 
+/* An exact-frame failure belongs to the page clip being drawn on this timeline. Its script may throw
+   arbitrary text or another timeline's error, so keep its identity separately from the message. */
+const failedPages = new WeakMap();
+window.__filmFailedPage = error => failedPages.get(error);
+function pageDrawError(c, reason, message) {
+  const error = new Error(message, { cause: reason });
+  failedPages.set(error, { clip: c.id, source: c.src });
+  return error;
+}
+
 /** One clip's part of a frame (see draw): a page coming on while watched is put in `coming`, a picture going off in `going`. */
 async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW) {
   if (c.kind === 'sound') return;
-  const on = activeAt(c, t);
+  let on = activeAt(c, t);
+  let clock;
+  if (on && !live && c.kind === 'video' && window.filmHost?.pictureClock) {
+    clock = await frameOf(c);
+    const first = firstPictures.get(url(c.row.src).pathname);
+    // Chromium can hold its first decoded picture during an empty leading edit. Keep the underlying track visible.
+    if (first && sourceAt(c.span, t - c.at, c.row) < first - 1e-6) on = false;
+  }
   const serial = draws;
   /* a page whose own videos are followed (see videoShown): in the picture as the last frame was drawn, an exact one,
      read before this frame shows, hides or fades it */
@@ -2249,7 +2511,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
        the page's): the same t drew two pictures */
     if (appears) await frames(2);
     /* one without a picture (a sound in a video clip) has no frame to show */
-    if (await showVideoAt(c.el, want, await frameOf(c))) videoSeen.shown++;
+    if (await showVideoAt(c, want, clock === undefined ? await frameOf(c) : clock, packetClocks.get(url(c.row.src).pathname), c.span)) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
     gradeLive(c);
     return;
@@ -2259,11 +2521,16 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   if (!c.child) {
     if (play) return false;
     if (scrub) return LEFT_OUT;
-    try { await wake(c); } catch (e) { if (live) return false; throw new Error(`clip "${c.id}" (${c.src}): ${e?.message ?? e}`); }
+    try { await wake(c); } catch (e) { if (live) return false; throw pageDrawError(c, e, `clip "${c.id}" (${c.src}): ${e?.message ?? e}`); }
     if (!c.child || !c.shown || (live && turn !== watched)) return false;
   }
   /* an exact frame shows the page's pictures: it waits for them, as a video clip's frame waits for its file */
-  if (!live) await pageLoaded(c);
+  if (!live) {
+    await pageLoaded(c);
+    // A page seek can finish while Chromium still has its hidden iframe's old video layer.
+    // Make the newly visible layer compositable before the page seeks its first exact frame.
+    if (appears && [...c.win.document.querySelectorAll('video')].some((v) => v.videoWidth && inPicture(v))) await frames(2);
+  }
   const { child, win } = c;
   const stale = () => live && (turn !== watched || !c.shown || c.child !== child);
   const local = sourceAt(c.span, t - c.at, c.row, c.native);
@@ -2274,7 +2541,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   catch (e) {
     if (stale()) return false;
     const of = sampling.samples > 1 ? ` (sample ${sampling.sample} of ${sampling.samples})` : '';
-    throw new Error(`clip "${c.id}" (${c.src}) at its ${Number(local.toFixed(3))}s${of}: ${e?.message ?? e}`);
+    throw pageDrawError(c, e, `clip "${c.id}" (${c.src}) at its ${Number(local.toFixed(3))}s${of}: ${e?.message ?? e}`);
   }
   if (stale()) return false;
   win.filmHost?.settle?.(local);
@@ -2290,6 +2557,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     c.win.filmHost?.settle?.(local);
     held(c, local);
   }
+  if (!live) checkPageImages(c);
 }
 
 /**
@@ -2370,7 +2638,15 @@ async function readCaptions(layer) {
     return;
   }
   const vtt = readVtt(await res.text());
-  layer.cues = vtt.cues;
+  const legacy = await subtitleLayout(vtt);
+  layer.legacy = null;
+  if (legacy) {
+    const src = './legacy-subtitle.mjs'; // The host serves the same pure renderer used for a legacy burn.
+    const paint = await import(src);
+    layer.legacy = { ...legacy, style: paint.parseFilmSubtitleStyle(legacy.style), paint };
+  }
+  /* An empty cue has no words to paint. Its padded box would otherwise flash on the picture. */
+  layer.cues = vtt.cues.filter((cue) => cuePlain(cue.text).trim());
   layer.regions = new Map(vtt.regions.map((r) => regionBox(r)).map((r) => [r.id, r]));
   layer.css.textContent = cueCss(vtt.styles.join('\n'), `[data-film-captions="${layer.ti}"]`);
   /* the fonts it names, loaded before a frame is drawn with them (they are shown only once loaded) */
@@ -2440,6 +2716,24 @@ const cuesKept = new WeakMap();
 function drawCaptions(t) {
   for (const layer of captionLayers) {
     layer.el.style.visibility = layer.hidden ? 'hidden' : 'visible';
+    if (layer.legacy) {
+      const { cues, style, paint } = layer.legacy;
+      const cue = layer.hidden ? null : paint.filmSubtitleAt(cues, t * 1000);
+      // Static legacy cues keep their DOM and selection while the playhead advances.
+      const still = !style.karaoke && !style.fadeMs;
+      const size = stage.w + 'x' + stage.h;
+      if (still && layer.legacy.cue === cue && layer.legacy.size === size) continue;
+      layer.legacy.cue = cue;
+      layer.legacy.size = size;
+      layer.on.clear();
+      layer.el.innerHTML = cue ? paint.filmSubtitleFrameHtml([cue], style, stage, t * 1000) : '';
+      const box = layer.el.firstElementChild?.firstElementChild;
+      if (box) {
+        box.firstElementChild?.setAttribute('data-subtitle-text', '');
+        layer.on.set(cue, box);
+      }
+      continue;
+    }
     const now = new Set(layer.hidden ? [] : layer.cues.filter((c) => c.start <= t && t < c.end));
     for (const [cue, el] of layer.on) if (!now.has(cue)) { el.remove(); layer.on.delete(cue); }
     for (const cue of now) {

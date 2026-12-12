@@ -25,9 +25,9 @@ export interface OpenFilm {
   close(): Promise<void>;
 }
 /** `playable`: the picture is wanted, so footage the browser does not decode is served as a copy it plays (the film's video clips, or these files). */
-export declare function open(target: string, opts?: { root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; browser?: import('playwright-core').Browser; signal?: AbortSignal }): Promise<OpenFilm>;
+export declare function open(target: string, opts?: { prepare?: import('./host.mjs').PrepareMedia; browser?: OpenFilm['browser']; root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; signal?: AbortSignal }): Promise<OpenFilm>;
 /** The film's sound from `from` seconds on, as clips to mix: its sound clips and its videos' own sound. */
-export declare function filmSound(s: OpenFilm, from: number, signal?: AbortSignal): Promise<MixClip[]>;
+export declare function filmSound(s: OpenFilm, from: number, signal?: AbortSignal, requiredRanges?: readonly { from: number; to: number }[]): Promise<MixClip[]>;
 export declare class UsageError extends Error {}
 /** Stop a process at once, with its children on Windows. */
 export declare function kill(proc: import('node:child_process').ChildProcess): void;
@@ -49,4 +49,5 @@ export declare function checkSound<T extends { src: string }>(sound: T): T;
 /** A path as the person reads it: from the current folder when it is under it (the kernel's media-tools). */
 export declare function shown(path: string): string;
 /** Positional arguments in any order: a time, a range, or the film; `moments` every time and range, in their order. */
+export declare function rangeArgument(range: number[]): string;
 export declare function parseTarget(args: string[]): { film: string; at: number | null; range: [number, number] | null; moments: Array<number | [number, number]> };

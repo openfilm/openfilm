@@ -281,6 +281,13 @@ export async function look(args, opts = {}) {
   }
 
   function finish() {
+    /* a frame drawn again because its drawing asked for something it had not loaded: said, so the page's author loads
+       it in ready instead of the check passing in silence */
+    if (film.redrawn?.length) {
+      const times = [...new Set(film.redrawn.map((r) => r.t))].sort((a, b) => a - b);
+      const what = [film.redrawn.some((r) => r.font) && 'a font', film.redrawn.some((r) => r.file) && 'a file'].filter(Boolean).join(' and ');
+      warnings.push(`drawn again at ${times.slice(0, 5).map(fmt).join(', ')}${times.length > 5 ? ' …' : ''}: its drawing asked for ${what} it had not loaded; load it in ready`);
+    }
     for (const p of film.problems) errors.push(`${p.kind === 'request' ? 'request' : 'page'}: ${p.message}`);
     const n = heard ? heard.length : m.sounds.length;
     const head = `film  ${m.width}×${m.height} · ${m.duration != null ? fmt(m.duration) : 'no duration'} · ${n} sound${n === 1 ? '' : 's'}`;

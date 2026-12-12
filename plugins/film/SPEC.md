@@ -166,10 +166,10 @@ where, and CSS that says how each looks. A page draws a shot.
     `cubic-bezier(0.42, 0, 0.58, 1)`); the cube root then goes from one level to the next as that easing goes, over the
     file's seconds as they play forward (a reversed clip hears each curve backwards). Without one the stretch is linear;
     a last point's curve says nothing.
-  - `alt`, `title`, `lang`, `dir`, `data-*` and `aria-*` are kept and say nothing to the film.
-- Times (`at`, the fragment's) are seconds to the millisecond: a host rounds them to three decimals as it reads them,
-  and an editor writes no more (no frame shows a finer difference). Each is rounded alone, so clips on a track that
-  overlap by a millisecond or less touch.
+  - `alt`, `title`, `lang`, `dir`, `data-*` and `aria-*` are kept. The editor frame-cut marker below controls time precision.
+- The editor marks both halves of a cut made on a project frame with `data-openfilm-frame-cut` set to the project rate in frames per second. Preserve the digits of the clip placement and source fragment. A computed clip end within floating-point arithmetic error of this grid lies on that frame.
+- On video or audio, a source fragment may give a frame timestamp exactly or rounded to the nearest nanosecond. Its frame time is preserved for 24, 25, 30, 48, 50, 60, 100 and 120 fps, and the 1000/1001 rates of 24, 30, 48, 60 and 120 fps. A value already given in whole milliseconds keeps that exact time, even just before a source frame begins.
+- Other unmarked times, including timeline placement (`at`), use millisecond precision. A host rounds each time separately as it reads it. Rounding a source trim across a physical frame boundary can change the visible picture. On one track, clips that overlap by at most one millisecond count as touching.
 - A page clip: the host calls the page's `frame` with the clip's local time `in + (t − at) × speed`, holding the
   page's last frame when the clip runs past the page's `duration`.
 - Anything else is an error: a host reads film.html strictly, so a misspelled attribute or a stray element is
@@ -362,7 +362,8 @@ From the first frame it draws, a host holds the page's clocks at the frame's `t`
 `requestAnimationFrame` timestamps read `t` in milliseconds, `Date` reads `t` after the epoch 2026-01-01T00:00:00Z,
 CSS and Web Animations the page left running stand at `t` (a CSS transition, whose progress is history, is
 finished), and `Math.random` restarts from a seed of `t` and the sample (of `t` alone for sample 0; while loading it
-runs from a fixed seed). Before the first frame (`ready`, loading) the page runs on real time. The reference host's
+runs from a fixed seed). Before the first frame (`ready`, loading), elapsed time and timers advance normally. The first
+calendar read (`Date.now()`, `new Date()` or `Date()`) starts at the film epoch, then advances by elapsed time. The reference host's
 prelude is `FILM_CLOCK` in `plugins/film/lib/host.mjs`: `filmHost.time(t, sample)` before `frame(t, how)`, `filmHost.settle(t)`
 after it.
 

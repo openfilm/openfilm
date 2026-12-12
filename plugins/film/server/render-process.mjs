@@ -20,3 +20,17 @@ export function startRenderWorker(args, stdio) {
   const node = nodeProgram();
   return spawn(node.command, [node.file(WORKER), ...args], { stdio, env: node.env, windowsHide: true });
 }
+
+export class RendererStoppedError extends Error {}
+
+/**
+ * Node appends a stack and its version to an uncaught exception. The tray needs the exception itself.
+ * Keep a last non-stack line for encoders and other workers that report plain text.
+ * @param {string} stderr @param {number | null} exitCode @param {string | null} signal
+ */
+export function rendererStopped(stderr, exitCode, signal) {
+  const useful = stderr.split(/\r?\n/).map(line => line.trim()).filter(line =>
+    line && !/^(?:at |Node\.js v[\d.]+$|\^+$)/.test(line) && !/drawn again in (?:a new browser|new browsers)$/.test(line));
+  const detail = useful.findLast(line => /^(?:[\w.]*Error(?: \[[A-Z0-9_]+\])?|DOMException|FATAL ERROR):/i.test(line)) ?? useful.at(-1);
+  return new RendererStoppedError(`the renderer stopped (${signal ?? `exit ${exitCode}`})${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+}

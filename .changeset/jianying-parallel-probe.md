@@ -1,5 +1,6 @@
 ---
 "openfilm": patch
+"@openfilm/desktop": patch
 ---
 
-Reuse one headless browser across timelines and probe multiple timelines in bounded-parallel tabs during multi-timeline NLE / 剪映 draft export, with a 60 s timeout on `open()` and monotonic preparing progress.
+Editing project exports now show progress while reading timelines. Several timelines can load at once in one browser while keeping their original order and the first timeline’s cover.

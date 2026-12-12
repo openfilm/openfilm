@@ -16,7 +16,7 @@ import { clipKind } from 'openfilm/kernel/media-kind';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { readPrefs } from 'openfilm/kernel/server/prefs';
 import { partsProxy, readyProxy, undecodable } from 'openfilm/kernel/server/proxies';
-import { gradedCopy, gradeSoon, madeCopy } from 'openfilm/kernel/seekable';
+import { gradedCopy, gradeSoon, madeCopy, preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
 import { isPreviewKey, previewDir } from './preview-cache.mjs';
 
 const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
@@ -49,6 +49,11 @@ export function pageSource({ editorOrigin, policy }) {
          starts the film; nothing is written. Only a project's own folder: a version's snapshot cleared is not found */
       ...(isProjectFolder(root) ? { noFilm: NO_ASSETS } : {}),
       headers: policy(),
+      prepare: (file, query, source) => {
+        if (process.platform === 'darwin' && !query?.has('of-grade') && clipKind(file) === 'video') {
+          return preparePreviewMatrix(source, root);
+        }
+      },
       /* heavy footage is played from its proxy once it is made, while proxies are on, and footage the editor's browser
          does not decode whether they are or not (proxies.mjs); else from a copy made for footage a render's browser does
          not decode, or that seeks slowly (src/seekable.mjs), when there is one (looked for again each time: copies are
@@ -64,7 +69,7 @@ export function pageSource({ editorOrigin, policy }) {
            when the part is in it (proxies.mjs partsProxy) */
         const time = query?.get('of-time')?.split(',').map(Number);
         const parts = proxies.on && time?.length === 2 && time.every(Number.isFinite) ? partsProxy(root, rel, proxies.height, time[0], time[1]) : null;
-        return parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
+        return parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? readyPreviewMatrix(referenceSource(root, file) ?? file, root) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
       },
       /* a video graded by LUTs: its graded copy begun in the project's cache, the preview playing it as it is meanwhile */
       grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time) => gradeSoon(file, luts, root, time),

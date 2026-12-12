@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { FilmPage, launch, serve } from '../../plugins/film/lib/host.mjs';
 import { render } from '../../plugins/film/lib/render.mjs';
 import { signature } from '../../plugins/film/lib/render-resume.mjs';
-import { asIsColors, asIsCopies, copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, guessedColors, hasAlpha, madeCopy, partialCopy, partsOf, playedAsIs, seekableCopies, shownAsIs, slowSeeking, sweepSeek } from '../../packages/openfilm/src/seekable.mjs';
+import { asIsColors, asIsCopies, copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, guessedColors, hasAlpha, lateMatrixCopy, madeCopy, partialCopy, partsOf, playedAsIs, seekableCopies, shownAsIs, slowSeeking, sweepSeek, writeParts } from '../../packages/openfilm/src/seekable.mjs';
 import { hash } from '../../plugins/film/lib/shared.mjs';
 import { look } from '../../plugins/film/lib/look.mjs';
 
@@ -75,6 +75,70 @@ test('a master export\'s copy is kept apart from the preview\'s, with the same f
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/* Add a QuickTime clean aperture to the first video sample description of a test MOV. The moov in the test
+   file follows mdat, so inserting the extra box does not move the media or change its chunk offsets. */
+function writeAperture(file, out, width, height) {
+  const movie = readFileSync(file);
+  let begin = 0, end = movie.length;
+  const parents = [];
+  for (const name of ['moov', 'trak', 'mdia', 'minf', 'stbl', 'stsd', 'avc1']) {
+    while (begin + 8 <= end && movie.toString('ascii', begin + 4, begin + 8) !== name) {
+      const size = movie.readUInt32BE(begin);
+      assert.ok(size >= 8);
+      begin += size;
+    }
+    assert.ok(begin + 8 <= end, name);
+    parents.push(begin);
+    end = begin + movie.readUInt32BE(begin);
+    begin += name === 'stsd' ? 16 : 8;
+  }
+  const clap = Buffer.alloc(40);
+  clap.writeUInt32BE(clap.length, 0);
+  clap.write('clap', 4);
+  [width, 1, height, 1, 0, 1, 0, 1].forEach((value, i) => clap.writeUInt32BE(value, 8 + i * 4));
+  for (const offset of parents) movie.writeUInt32BE(movie.readUInt32BE(offset) + clap.length, offset);
+  writeFileSync(out, Buffer.concat([movie.subarray(0, end), clap, movie.subarray(end)]));
+}
+
+test('a Mac browser copy applies a QuickTime clean aperture once before rotation and preserves display aspect', {
+  skip: !hasFfmpeg || process.platform !== 'darwin',
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-aperture-'));
+  try {
+    const plain = join(dir, 'plain.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=12', '-frames:v', '6',
+      '-vf', 'setsar=2/1', '-c:v', 'libx264', plain]);
+    for (const angle of [0, 90]) {
+      const original = join(dir, `rot-${angle}.mov`);
+      execFileSync('ffmpeg', ['-v', 'error', '-display_rotation', String(angle), '-itsoffset', angle ? '0.5' : '0', '-i', plain, '-c', 'copy', original]);
+      const full = join(dir, `full-${angle}.mov`), cropped = join(dir, `crop-${angle}.mov`);
+      writeAperture(original, full, 320, 180);
+      writeAperture(original, cropped, 280, 150);
+      const options = { plays: async () => true, slow: false, fine: true };
+      assert.equal(await copyNeed(full, options), null, 'a full aperture needs no extra copy');
+      const copy = (await seekableCopies([cropped], dir, options)).get(cropped);
+      assert.ok(copy);
+      const facts = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+        'stream=width,height,sample_aspect_ratio:stream_side_data=side_data_type', '-of', 'json', copy], { encoding: 'utf8' })).streams[0];
+      assert.deepEqual([facts.width, facts.height, facts.sample_aspect_ratio], angle ? [150, 280, '1:2'] : [280, 150, '2:1']);
+      assert.ok(!facts.side_data_list?.some((side) => ['Frame Cropping', 'Display Matrix'].includes(side.side_data_type)));
+      assert.deepEqual(times(copy), times(cropped));
+      if (angle) {
+        /* Reuse an early cache whose copy was written from zero. The next request must restore the original clock. */
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', cropped, '-map', '0:v:0', '-c:v', 'libx264', copy]);
+        assert.notDeepEqual(times(copy), times(cropped));
+        assert.equal((await seekableCopies([cropped], dir, options)).get(cropped), copy);
+        assert.deepEqual(times(copy), times(cropped));
+      }
+      const pixels = (file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+      const source = pixels(cropped), decoded = pixels(copy);
+      assert.equal(decoded.length, source.length);
+      const meanError = decoded.reduce((sum, value, index) => sum + Math.abs(value - source[index]), 0) / decoded.length;
+      assert.ok(meanError < 3, `wrong aperture/rotation pixels: ${meanError}`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('an alpha is seen in a pixel format, beside a VP9\'s picture, and as an HEVC\'s second layer', () => {
@@ -149,6 +213,79 @@ test('a video whose frames are not on its frame rate\'s grid (30.3 a second, as 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('short Mac edits over a minutes-long long-GOP recording reuse only the source windows they play', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-sparse-edit-'));
+  try {
+    const file = join(dir, 'camera.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x64:r=10', '-t', '100',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', file]);
+    const sparse = /** @type {[number, number][]} */ ([[6.1, 7.3], [66.1, 69], [98.75, 100]]);
+    const need = await copyNeed(file, { played: sparse });
+    assert.deepEqual(need?.parts, [[5.1, 8.3], [65.1, 70], [97.75, 100]]);
+    for (const played of [[], [[5, 85]], Array.from({ length: 9 }, (_, i) => [i * 10 + 1, i * 10 + 2])]) {
+      assert.equal((await copyNeed(file, { played: /** @type {[number, number][]} */ (played) }))?.parts, undefined);
+    }
+    const delayed = join(dir, 'delayed.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-itsoffset', '0.7', '-i', file, '-c', 'copy', delayed]);
+    assert.equal((await copyNeed(delayed, { played: sparse }))?.parts, undefined, 'retain the whole-copy path for a delayed video clock');
+    const audioTail = join(dir, 'audio-tail.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono',
+      '-map', '0:v', '-map', '1:a', '-t', '101', '-c:v', 'copy', '-c:a', 'aac', audioTail]);
+    assert.equal((await copyNeed(audioTail, { played: sparse }))?.parts, undefined, 'container time extends past the last picture');
+    const held = join(dir, 'held.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x64:r=10', '-t', '100',
+      '-vf', "select='lt(t,1)+between(t,55,66)+gte(t,96)'", '-fps_mode', 'passthrough',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', held]);
+    assert.equal((await copyNeed(held, { played: [[80.5, 82.6]] }))?.parts, undefined,
+      'at 81 s the original holds its picture from 66 s, outside the copied margin');
+    const options = { played: new Map([[file, sparse]]) };
+    const thin = (await seekableCopies([file], dir, options)).get(file);
+    assert.ok(thin && partialCopy(thin));
+    const copies = new Map([[file, thin]]);
+    const filmOnly = await asIsCopies([file], dir, { copies, ...options, filmOnly: true });
+    assert.deepEqual([...filmOnly.keys()], [thin]);
+    const withPage = await asIsCopies([file], dir, { copies, ...options });
+    assert.ok(withPage.has(file) && withPage.get(thin) === filmOnly.get(thin));
+    const playedTimes = (/** @type {string} */ path) => times(path).filter(t => sparse.some(([a, b]) => t >= a && t < b));
+    assert.deepEqual(playedTimes(thin), playedTimes(file), 'no source clock changes at a cut or at the end');
+    assert.equal(times(thin).at(-1), times(file).at(-1));
+    assert.equal(madeCopy(file, dir), null);
+    assert.equal((await seekableCopies([file], dir, options)).get(file), thin);
+    const changed = (await seekableCopies([file], dir, { played: new Map([[file, [[40, 41]]]]) })).get(file);
+    assert.ok(changed && partialCopy(changed) && changed !== thin);
+    const full = (await seekableCopies([file], dir)).get(file);
+    assert.ok(full && !partialCopy(full));
+    assert.equal((await seekableCopies([file], dir, options)).get(file), full, 'a whole copy is reused when present');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Mac sparse proxies preserve the clock when a flat opening produces a tiny TS segment', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-flat-'));
+  try {
+    const file = join(dir, 'input.mov'), out = join(dir, 'proxy.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=256x144:r=24:d=12',
+      '-c:v', 'libx264', '-g', '240', '-pix_fmt', 'yuv420p', file]);
+    let tiny = false;
+    await writeParts(file, out, {
+      parts: [[4, 7]], seconds: 12, together: 1,
+      coding: ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-g', '6', '-pix_fmt', 'yuv420p'],
+      async encode(input, coding, target) {
+        execFileSync('ffmpeg', ['-v', 'error', ...input, '-map', '0:v:0',
+          ...(coding[0] === '-c' ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...coding, target]);
+        if (target.endsWith('.ts') && statSync(target).size < 2048) tiny = true;
+      },
+    });
+    assert.ok(tiny);
+    const times = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', out])
+      .toString().trim().split('\n').map((s) => Math.round(Number(s) * 24));
+    assert.deepEqual(times, [0, 1, 2, ...Array.from({ length: 72 }, (_, i) => i + 96), 281, 282, 283, 284, 285, 286, 287]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a long video that seeks slowly gets a copy of the parts the film plays, its frames at their times, which the preview never plays', { ...ffmpeg, timeout: 240_000 }, async () => {
@@ -651,6 +788,40 @@ test('a list naming a color transform file is evaluated whole into one LUT: the 
   }
 });
 
+test('a graded file replaced with the same size and timestamp gets a new copy in the same project', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-graded-identity-'));
+  try {
+    const file = join(root, 'graded.mp4'), lut = join(root, 'view.cube'), next = join(root, 'new.mp4');
+    const when = new Date(1_700_000_000_000);
+    const put = (path, bytes) => { writeFileSync(path, bytes); utimesSync(path, when, when); };
+    writeFileSync(lut, 'LUT_1D_SIZE 2\n0 0 0\n1 1 1\n');
+    put(file, 'SDR1');
+    const key = () => gradeKey(file, [lut]);
+    const sdr = key();
+    assert.ok(sdr);
+    assert.equal(key(), sdr);
+    put(next, 'HLG2');
+    renameSync(next, file);
+    const hlg = key();
+    assert.notEqual(hlg, sdr, 'replacement at the same path');
+    assert.equal(key(), hlg, 'an unchanged replacement reuses the grade');
+    const previous = statSync(file, { bigint: true });
+    // NTFS can timestamp both writes in one tick. The source revision needs a distinct change time.
+    if (process.platform === 'win32') await new Promise(resolve => setTimeout(resolve, 50));
+    put(file, 'SDR3');
+    const changed = statSync(file, { bigint: true });
+    assert.equal(changed.ino, previous.ino);
+    assert.equal(changed.size, previous.size);
+    assert.equal(changed.mtimeNs, previous.mtimeNs);
+    assert.notEqual(changed.ctimeNs, previous.ctimeNs);
+    const revised = key();
+    assert.notEqual(revised, hlg, 'in-place change with identical size and restored mtime');
+    assert.equal(key(), revised);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a graded copy is named by its LUTs\' contents: a LUT changed in place makes another; one ffmpeg can\'t read is said, and its clip drawn as it is', { ...ffmpeg, timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-seekable-graded-key-'));
   try {
@@ -838,8 +1009,24 @@ test('on a Mac a render\'s browser is given footage it reads as BT.709 as a copy
   /* elsewhere, Chromium's */
   assert.deepEqual(guessedColors(none(854, 480), 'linux'), SD);
   assert.deepEqual(guessedColors(none(640, 360, { codec_name: 'av1' }), 'win32'), SD);
-  /* one that says some (a matrix alone, as ffmpeg's scale filter writes it): shown by its size, its copy otherwise again */
-  for (const some of [{ color_primaries: undefined, color_transfer: undefined }, { color_transfer: undefined }, { color_primaries: undefined, color_space: undefined, color_transfer: 'bt709' }]) {
+  const matrixOnly = video({ color_primaries: undefined, color_transfer: undefined });
+  assert.deepEqual(asIsColors(matrixOnly), HD);
+  for (const [w, h] of [[320, 180], [1280, 180], [640, 358]]) {
+    assert.deepEqual(asIsColors({ ...matrixOnly, width: w, height: h }), SD, `${w}×${h} partial H.264`);
+  }
+  for (const [w, h] of [[320, 360], [640, 360], [704, 576], [854, 480]]) {
+    assert.deepEqual(asIsColors({ ...matrixOnly, width: w, height: h }), HD, `${w}×${h} partial H.264`);
+  }
+  for (const field_order of ['tt', 'bb', 'tb', 'bt']) {
+    assert.deepEqual(asIsColors({ ...matrixOnly, width: 854, height: 480, field_order }), SD);
+    assert.deepEqual(asIsColors({ ...matrixOnly, width: 1280, height: 720, field_order }), HD);
+  }
+  assert.equal(asIsColors({ ...matrixOnly, height: undefined }), null);
+  assert.equal(shownAsIs(matrixOnly, 'darwin'), true);
+  assert.equal(shownAsIs(matrixOnly, 'linux'), false);
+  assert.equal(asIsColors({ ...matrixOnly, codec_name: 'hevc' }), null);
+  assert.equal(asIsColors({ ...matrixOnly, color_space: 'smpte170m' }), null);
+  for (const some of [{ color_transfer: undefined }, { color_primaries: undefined, color_space: undefined, color_transfer: 'bt709' }]) {
     assert.equal(shownAsIs(video(some), 'darwin'), false, JSON.stringify(some));
   }
   assert.equal(shownAsIs(video({ codec_name: 'hevc', pix_fmt: 'yuv420p10le', color_transfer: 'bt709' }), 'darwin'), true);
@@ -866,15 +1053,16 @@ test('a copy shown as it is has its file\'s packets at their times, says sRGB\'s
     assert.equal(await playedAsIs(srgb), null, 'shown as it is already');
     assert.deepEqual(await playedAsIs(between), { primaries: 'bt709', matrix: 'bt709' }, 'nothing said, 854×480: BT.709\'s, as the Mac\'s decoder takes it');
     assert.deepEqual(await playedAsIs(pal), { primaries: 'bt470bg', matrix: 'smpte170m' }, 'nothing said, 704×576: BT.601\'s in PAL\'s primaries');
-    assert.equal(await playedAsIs(some), null, 'a matrix said alone: no copy is known to be shown in its colors');
+    assert.deepEqual(await playedAsIs(some), { primaries: 'bt709', matrix: 'bt709' }, '8-bit AVC with only its BT.709 matrix');
     const copies = await asIsCopies([bt709, srgb, untagged, between, pal, some], dir);
-    assert.deepEqual([...copies.keys()].sort(), [bt709, untagged, between, pal].sort());
+    assert.deepEqual([...copies.keys()].sort(), [bt709, untagged, between, pal, some].sort());
     const pictures = (/** @type {string} */ file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v:0', '-f', 'framemd5', '-']).toString()
       .split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(',').pop()?.trim());
     /** A video's colors as its container says them: its pixel format, matrix, transfer and primaries. */
     const colorsOf = (/** @type {string} */ file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_space,color_transfer,color_primaries', '-of', 'csv=p=0', file]).toString().trim();
     for (const [file, primaries, matrix, codes] of /** @type {[string, string, string, [number, number]][]} */ ([[bt709, 'bt709', 'bt709', [1, 1]],
-      [untagged, 'smpte170m', 'smpte170m', [6, 6]], [between, 'bt709', 'bt709', [1, 1]], [pal, 'bt470bg', 'smpte170m', [5, 6]]])) {
+      [untagged, 'smpte170m', 'smpte170m', [6, 6]], [between, 'bt709', 'bt709', [1, 1]], [pal, 'bt470bg', 'smpte170m', [5, 6]],
+      [some, 'bt709', 'bt709', [1, 1]]])) {
       const copy = /** @type {string} */ (copies.get(file));
       assert.match(copy, /[\\/]\.openfilm[\\/]cache[\\/]seek[\\/][0-9a-f]{12}-srgb\.mp4$/);
       /* in the stream's own headers, which the Mac's decoder reads, and in its container */
@@ -913,8 +1101,46 @@ test('a copy shown as it is has its file\'s packets at their times, says sRGB\'s
     assert.equal(colorsOf(ofHevc), 'yuv420p,smpte170m,iec61966-2-1,smpte170m');
     /* each kept while in use, swept a month after its last use */
     assert.deepEqual(await sweepSeek(dir, { force: true }), { files: 0, bytes: 0 });
-    assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 32 * DAY })).files, 8);
+    assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 32 * DAY })).files, copies.size + 4);
     assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('on a Mac a copy shown as it is is named as ever, and by its file\'s identity once another file is put at its path with its size and time', {
+  ...ffmpeg, skip: process.platform !== 'darwin' ? 'a Mac\'s alone' : ffmpeg.skip,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-as-is-named-'));
+  try {
+    const blocks = [false, true].map((colors, i) => readFileSync(steps(join(dir, `made-${i}.mp4`), TONES.bt709, [640, 360], colors)));
+    const length = Math.max(...blocks.map((b) => b.length)) + 32;
+    const file = join(dir, 'clip.mp4');
+    /* one of the two, made as long as the other and dated as it was */
+    const put = (/** @type {number} */ index) => {
+      const atom = Buffer.alloc(length - blocks[index].length);
+      atom.writeUInt32BE(atom.length);
+      atom.write('free', 4);
+      const next = join(dir, 'next.mp4');
+      writeFileSync(next, Buffer.concat([blocks[index], atom]));
+      utimesSync(next, 1750000000, 1750000000);
+      renameSync(next, file);
+    };
+    const pictures = (/** @type {string} */ video) => execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-map', '0:v:0', '-f', 'framemd5', '-']).toString()
+      .split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(',').pop()?.trim());
+    put(0);
+    const stat = statSync(file);
+    const first = (await asIsCopies([file], dir)).get(file);
+    assert.equal(first, join(dir, '.openfilm/cache/seek', `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}\0as is 2`))}-srgb.mp4`), 'named as an earlier OpenFilm named it');
+    assert.equal((await asIsCopies([file], dir)).get(file), first, 'found again');
+    put(1);
+    const now = statSync(file);
+    assert.deepEqual([now.size, now.mtimeMs], [stat.size, stat.mtimeMs]);
+    const second = /** @type {string} */ ((await asIsCopies([file], dir)).get(file));
+    assert.ok(second && second !== first, 'another copy');
+    assert.deepEqual(pictures(second), pictures(file), 'of the file put there');
+    assert.notDeepEqual(pictures(second), pictures(first));
+    assert.equal((await asIsCopies([file], dir)).get(file), second, 'found again, by its identity');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1168,4 +1394,121 @@ test('a render of a film that plays parts of a long video shows them as they are
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test('a late page video tagged BT.709 keeps the source codes, and an sRGB file needs no copy', { ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg }, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'openfilm-late709-'));
+  try {
+    const source = join(folder, 'source.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=640x360:r=24:d=0.125', '-frames:v', '3',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_trc', 'bt709', '-color_primaries', 'bt709', '-colorspace', 'bt709',
+      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1', source]);
+    const saved = readFileSync(source);
+    const tags = (p) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=color_transfer,color_space,color_primaries', '-of', 'json', p], { encoding: 'utf8' })).streams[0];
+    assert.deepEqual(tags(source), { color_space: 'bt709', color_transfer: 'bt709', color_primaries: 'bt709' });
+    const copy = await lateMatrixCopy(source, folder);
+    assert.ok(copy && copy !== source);
+    assert.equal(await lateMatrixCopy(source, folder), copy);
+    assert.deepEqual(tags(copy), { color_space: 'bt709', color_transfer: 'iec61966-2-1', color_primaries: 'bt709' });
+    const decoded = (p) => execFileSync('ffmpeg', ['-v', 'error', '-i', p, '-map', '0:v:0', '-f', 'hash', '-hash', 'sha256', '-'], { encoding: 'utf8' });
+    assert.equal(decoded(copy), decoded(source));
+    assert.equal(await lateMatrixCopy(copy, folder), null);
+    assert.ok(saved.equals(readFileSync(source)));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a replacement with the same pathname, size, and modification time invalidates a Mac playback copy', { ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-replaced-source-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const blocks = ['red', 'blue'].map((color) => {
+    const f = join(root, color + '.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=c=' + color + ':size=128x72:rate=24:duration=0.5', '-c:v', 'prores_ks', '-profile:v', '3', '-threads', '1', f]);
+    return readFileSync(f);
+  });
+  const src = join(root, 'footage.mov');
+  const length = Math.max(...blocks.map(b => b.length)) + 32;
+  function replace(index) {
+    const raw = blocks[index];
+    const atom = Buffer.alloc(length - raw.length);
+    atom.writeUInt32BE(atom.length);
+    atom.write('free', 4);
+    const next = join(root, 'next.mov');
+    writeFileSync(next, Buffer.concat([raw, atom]));
+    utimesSync(next, 1750000000, 1750000000);
+    renameSync(next, src);
+  }
+  replace(0);
+  const old = statSync(src, { bigint: true });
+  const opts = { slow: false, plays: async () => false };
+  const first = (await seekableCopies([src], root, opts)).get(src);
+  assert.ok(first);
+  assert.equal(madeCopy(src, root), first);
+  replace(1);
+  const current = statSync(src, { bigint: true });
+  assert.equal(current.size, old.size);
+  assert.equal(current.mtimeNs, old.mtimeNs);
+  assert.notEqual(current.ino, old.ino);
+  assert.equal(madeCopy(src, root), null);
+  const second = (await seekableCopies([src], root, opts)).get(src);
+  assert.ok(second);
+  assert.notEqual(second, first);
+  assert.equal(madeCopy(src, root), second);
+  const pixel = execFileSync('ffmpeg', ['-v', 'error', '-i', second, '-vf', 'format=rgb24,crop=1:1:60:30', '-frames:v', '1', '-f', 'rawvideo', '-']);
+  assert.ok(pixel[2] > 200 && pixel[0] < 30, 'the proxy contains the new blue picture');
+});
+
+test('a source swapped during its playback probe cannot publish a stale proxy', { ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-replaced-during-probe-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'camera.mov');
+  const alternate = join(root, 'replacement.mov');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=128x72:rate=24:duration=0.5', '-c:v', 'prores_ks', '-profile:v', '3', '-threads', '1', file]);
+  writeFileSync(alternate, readFileSync(file));
+  utimesSync(file, 1750000000, 1750000000);
+  utimesSync(alternate, 1750000000, 1750000000);
+  let replaced = false;
+  const result = await seekableCopies([file], root, { slow: false, plays: async () => { replaced = true; renameSync(alternate, file); return false; } });
+  assert.ok(replaced);
+  assert.equal(result.has(file), false);
+  assert.equal(madeCopy(file, root), null);
+});
+
+test('Mac ProRes 422 SDR edits keep only the requested picture spans and the original frame times', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-prores-edit-'));
+  const source = join(dir, 'camera.mov');
+  const played = [[0, 0.5], [32, 32.75], [63.25, 64]];
+  const plays = async () => false;
+  try {
+    const untagged = join(dir, 'matrix-only.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x64:r=4',
+      '-t', '64', '-c:v', 'prores_ks', '-profile:v', '2', '-pix_fmt', 'yuv422p10le', '-color_primaries', 'bt709',
+      '-color_trc', 'bt709', '-colorspace', 'bt709', untagged]);
+    execFileSync('ffmpeg', ['-v', 'error', '-i', untagged, '-c', 'copy', '-bsf:v',
+      'prores_metadata=color_primaries=bt709:color_trc=bt709:colorspace=bt709', '-movflags', '+write_colr',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', source]);
+    assert.deepEqual((await copyNeed(source, { plays, played }))?.parts, [[0, 1.5], [31, 33.75], [62.25, 64]]);
+    assert.equal((await copyNeed(source, { plays, played: [[0, 58]] }))?.parts, undefined);
+    assert.equal((await copyNeed(source, { plays }))?.parts, undefined);
+    const tail = join(dir, 'audio-tail.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-i', source, '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono',
+      '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-t', '68', tail]);
+    assert.equal((await copyNeed(tail, { plays, played }))?.parts, undefined);
+    const hlg = join(dir, 'hlg.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-i', source, '-c', 'copy', '-bsf:v',
+      'prores_metadata=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc', '-color_primaries', 'bt2020',
+      '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', hlg]);
+    assert.equal((await copyNeed(hlg, { plays, played }))?.parts, undefined);
+    const options = { plays, played: new Map([[source, played]]) };
+    const part = (await seekableCopies([source], dir, options)).get(source);
+    assert.ok(part && partialCopy(part));
+    const included = file => times(file).filter(t => played.some(([start, stop]) => t >= start && t < stop));
+    assert.deepEqual(included(part), included(source));
+    assert.equal((await seekableCopies([source], dir, options)).get(source), part);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

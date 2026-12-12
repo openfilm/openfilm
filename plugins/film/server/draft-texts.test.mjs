@@ -85,4 +85,6 @@ test('a font file\'s name in the draft is its own unless taken', () => {
   assert.equal(freeName('Douyin.ttf', new Set()), 'Douyin.ttf');
   assert.equal(freeName('Douyin.ttf', new Set(['douyin.TTF'])), 'Douyin (2).ttf');
   assert.equal(freeName('a', new Set(['a', 'a (2)'])), 'a (3)');
+  assert.equal(freeName('Cafe\u0301.ttf', new Set(['Caf\u00e9.ttf', 'CAF\u00c9 (2).TTF'])), 'Cafe\u0301 (3).ttf');
+  assert.equal(freeName('Cafe.ttf', new Set(['Caf\u00e9.ttf'])), 'Cafe.ttf');
 });

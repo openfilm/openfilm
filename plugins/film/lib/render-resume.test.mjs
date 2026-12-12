@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
+import { alignRateWindows, chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'of-resume-'));
 
@@ -98,7 +98,7 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
     await store.finished(c0, used);
     draw(store, c1); // cut off as it was drawn
     store.close(false);
-    assert.deepEqual(readdirSync(store.folder).sort(), ['chunk-0-30.mp4', 'resume.json']);
+    assert.deepEqual(readdirSync(store.folder).sort(), ['chunk-0-30.mp4', ...(process.platform === 'darwin' ? ['chunks.log'] : []), 'resume.json']);
 
     /* the same settings, the files as they were: the chunk is used, the one cut off drawn again */
     store = chunkStore(renderDir, out, '.mp4');
@@ -131,6 +131,28 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('macOS resume redraws a rewritten, truncated, or unrecorded chunk and retains its verified neighbors', { skip: process.platform !== 'darwin' }, async () => {
+  const dir = scratch();
+  const open = () => chunkStore(dir, join(dir, 'film.mp4'), '.mp4');
+  const chunks = chunksOf(0, 120, 30);
+  try {
+    let store = open();
+    await store.start('same film');
+    for (const c of chunks.slice(0, 3)) {
+      writeFileSync(store.drawing(c), 'original');
+      await store.finished(c, new Map());
+    }
+    store.close(false);
+    writeFileSync(store.file(chunks[0]), 'modified');
+    writeFileSync(store.file(chunks[1]), '');
+    writeFileSync(store.file(chunks[3]), 'original');
+    store = open();
+    await store.start('same film');
+    assert.deepEqual(chunks.map(c => store.done(c)), [false, false, true, false]);
+    store.close(true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('Windows 不续用修复前渲染的视频分块', { skip: process.platform !== 'win32' }, async () => {
@@ -274,7 +296,7 @@ test('a manifest or chunk another program holds (Windows: EBUSY) is waited for, 
     await store.finished(c0, used);
     assert.equal(store.file(c0), join(store.folder, 'chunk-0-30.mp4'));
     store.close(false);
-    assert.deepEqual(readdirSync(store.folder).sort(), ['chunk-0-30.mp4', 'resume.json']);
+    assert.deepEqual(readdirSync(store.folder).sort(), ['chunk-0-30.mp4', ...(process.platform === 'darwin' ? ['chunks.log'] : []), 'resume.json']);
 
     /* held for good, as 2026-11-30's 剪映 drafts: every chunk is still there to join, from where it was drawn, and the
        render keeps nothing (a later one could not know what its chunks were drawn from) */
@@ -306,4 +328,55 @@ test('a manifest or chunk another program holds (Windows: EBUSY) is waited for, 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a finished part with an external input stays usable for assembly and cannot be recovered after interruption', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-remote-checkpoint-'));
+  const out = join(dir, 'film.mp4'), first = { a: 0, b: 12 }, second = { a: 12, b: 24 };
+  let local = true;
+  try {
+    const store = chunkStore(dir, out, '.mp4', { canReuse: () => local });
+    await store.start('same-settings');
+    writeFileSync(store.drawing(first), 'local bytes');
+    await store.finished(first, new Map());
+    local = false;
+    writeFileSync(store.drawing(second), 'remote bytes');
+    await store.finished(second, new Map());
+    assert.equal(readFileSync(store.file(second), 'utf8'), 'remote bytes');
+    assert.equal(store.done(first), false);
+    store.close(false);
+    const retry = chunkStore(dir, out, '.mp4');
+    await retry.start('same-settings');
+    assert.equal(retry.done(first), true);
+    assert.equal(retry.done(second), false);
+    retry.close(true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('target-bitrate windows can use more already validated footage without reducing their minimum duration', () => {
+  const frames = (pairs) => pairs.map(([a, b]) => ({ a, b }));
+  const runs = [{ a: 0, b: 480, composed: true }, { a: 480, b: 600, composed: false }, { a: 600, b: 720, composed: true }];
+  assert.deepEqual(alignRateWindows(frames([[0, 300], [300, 720]]), runs, 60, 5), frames([[0, 420], [420, 720]]));
+  const original = frames([[20, 320], [320, 741]]);
+  for (const composed of [true, false]) {
+    assert.deepEqual(alignRateWindows(structuredClone(original), [{ a: 20, b: 741, composed }], 60000 / 1001, 5), original);
+  }
+  assert.deepEqual(alignRateWindows(frames([[4, 180]]), [], 30, 5), frames([[4, 180]]));
+  // A native opening shorter than the target window cannot become an independent rate-controlled encoder.
+  assert.deepEqual(alignRateWindows(frames([[0, 150], [150, 350]]), [{ a: 0, b: 130, composed: true }, { a: 130, b: 350, composed: false }], 30, 5), frames([[0, 150], [150, 350]]));
+});
+
+test('a rate-controlled cut can move to a partial second on a 29.97 fps timeline', () => {
+  const fps = 30000 / 1001;
+  const input = chunksOf(17, 378, fps, 5);
+  assert.deepEqual(input, [{ a: 17, b: 167 }, { a: 167, b: 378 }]);
+  const runs = [{ a: 17, b: 199, composed: true }, { a: 199, b: 378, composed: false }];
+  assert.deepEqual(alignRateWindows(input, runs, fps, 5), [{ a: 17, b: 199 }, { a: 199, b: 378 }]);
+});
+
+test('a long render keeps the original split between its concurrent composition and page queues', () => {
+  const windows = [{ a: 0, b: 600 }, { a: 600, b: 1200 }, { a: 1200, b: 1800 }];
+  const runs = [{ a: 0, b: 720, composed: true }, { a: 720, b: 900, composed: false }, { a: 900, b: 1800, composed: true }];
+  // Moving the two boundaries to 720 and 1020 would leave the page queue only half as much work.
+  assert.deepEqual(alignRateWindows(structuredClone(windows), runs, 60, 5), windows);
 });
