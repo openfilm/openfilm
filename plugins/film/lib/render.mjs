@@ -743,6 +743,9 @@ export async function render(args, opts = {}) {
   const audioSignal = opts.signal ? AbortSignal.any([audioStop.signal, opts.signal]) : audioStop.signal;
   const sourceClips = opts.silent || !meta.sounds.length ? null
     : filmSound(probe, selection ? 0 : from, audioSignal, selection?.spans ?? [{ from: 0, to: to - from }]);
+  // A missing track or cancellation can reject while the cache checks FFmpeg. Keep the
+  // original rejection for prepareSound and the numbered-track check below.
+  sourceClips?.catch(() => {});
   let audioDir;
   const audioCodec = format.audio;
   let waitingOnAudio = false;
