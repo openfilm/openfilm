@@ -360,6 +360,10 @@ export async function render(args, opts = {}) {
   // tab as the first painter when it is already at delivery size.
   const pagesOnly = canCompose && !grades.length && !plain.size && pageFilm(source?.timeline);
   const reuseProbe = pagesOnly && scale === 1 && !pool && !opts.keepsChange && !videos.size;
+  // The Windows draft worker isolates one video in its own film. Its unsought metadata tab
+  // can paint the same source once we know no playback or color replacement is needed.
+  const draftProbe = process.platform === 'win32' && opts.draftVideo && pool && isFilm && opts.silent
+    && alpha && own.copy && scale === 1 && samples === 1 && !grades.length && plain.size === 1;
   let metal = null;
   let windowsStage;
   const deliveryPixels = FORMATS['.mp4'].pix;
@@ -379,7 +383,7 @@ export async function render(args, opts = {}) {
     try {
       opts.signal?.throwIfAborted();
       if (windowsGPU) windowsStage = prepareWindows(browser, size.w, size.h);
-      metal = await planMetal({ probe, size, scale, first: f0, last: f1, fps, end, plain, signal: opts.signal });
+      metal = await planMetal({ probe, size, scale, first: f0, last: f1, fps, end, plain, signal: opts.signal }, !!windowsGPU);
       if (windowsGPU && metal?.chunks.some(c => c.mode !== 'metal')) metal = null;
       opts.signal?.throwIfAborted();
     } catch (error) {
@@ -417,16 +421,18 @@ export async function render(args, opts = {}) {
       }
     } catch { opts.signal?.throwIfAborted(); }
   }
-  // Windows has not sought the metadata page for Dolby checks. At native scale a plain media
-  // timeline needs that exact page for calibration. composeFilm owns and closes it from here.
+  // Windows has not sought the metadata page for Dolby checks. The native plan only
+  // inspected its layers. Keep this unchanged tab for calibration, even with an overlay.
+  // Overlay-only snapshots still use a separate transparent page.
   const calibration = process.platform === 'win32' && tryCompose && scale === 1 && !pool && !grades.length
-    && mediaOnlyTimeline(source?.timeline) ? probe.film : undefined;
+    && (mediaOnlyTimeline(source?.timeline) || (entry === main && source?.timeline != null && !opts.keepsChange
+      && !site.usedExternal() && !probe.film.problems.length && !probe.film.externalRequests.size)) ? probe.film : undefined;
   // Overlap the process's single decoder trial with footage calibration. Both reading paths
   // still await its pixel comparison before using any device.
   if (process.platform === 'win32' && tryStraight && !pool && plain.size && !opts.signal?.aborted) {
     hardwareDecoding().catch(() => {});
   }
-  if (!metal && !reuseProbe && !calibration && (tryCompose || !tryStraight)) await probe.film.close();
+  if (!metal && !reuseProbe && !draftProbe && !calibration && (tryCompose || !tryStraight)) await probe.film.close();
   let cameraCopies = new Map();
   if (tryCompose && opts.seekable !== false && process.platform === 'darwin') {
     try {
@@ -611,7 +617,8 @@ export async function render(args, opts = {}) {
         }
         initial = files.filter(file => !later.has(file));
       }
-      copies = await browserCopies(browser, site.url, root, initial, { signal: opts.signal, requirePlayable: true, normalizeCameraFields: true, slow: total >= fps * 2, fine: !!opts.fine, failed: copyFailed, played,
+      const slow = total >= fps * 2 || (opts.draftSeek && total >= 6 ? /** @type {const} */ ('draft') : false);
+      copies = await browserCopies(browser, site.url, root, initial, { signal: opts.signal, requirePlayable: true, normalizeCameraFields: true, slow, fine: !!opts.fine, failed: copyFailed, played,
         onFile: (done) => prepared(0.5 + 0.22 * done / initial.length) });
     } catch (e) {
       await probe.close();
@@ -719,6 +726,7 @@ export async function render(args, opts = {}) {
   /** frames composed here (compose.mjs) */
   let composedFrames = 0;
   let gpuFallbacks = 0;
+  let d3d11LayerFrames = 0;
   // Keep both delivery alternatives until the size of the *whole* movie is
   // known. A detailed shot must not be rate-limited just because its neighbors
   // occupy other chunks. Only files produced in this attempt are trusted.
@@ -841,7 +849,12 @@ export async function render(args, opts = {}) {
     // after preparing the refused clips so it sees any replacement browser copies.
     const deferTab = process.platform === 'win32' && !pool && !alpha && !opts.keepsChange && !ahead
       && workers === 1 && chunks.length > 0 && chunks.every(c => composedPlans.has(c) || plans.has(c));
-    const opening = metal || deferTab ? [] : engines.map((b, i) => i === 0 && reuseProbe ? Promise.resolve(probe.film) : openTab(b));
+    const reuseDraft = draftProbe && !copies.size && !asIs.size && !uncopied.length && !unshown.size;
+    if (draftProbe) {
+      if (reuseDraft) await unlessCancelled(probe.film.ground(true));
+      else await probe.film.close();
+    }
+    const opening = metal || deferTab ? [] : engines.map((b, i) => i === 0 && (reuseProbe || reuseDraft) ? Promise.resolve(probe.film) : openTab(b));
     // A complex page film can start on its already loaded tab while the other
     // contexts load their scripts and fonts. All workers share the same queue.
     const stagger = reuseProbe && !metal && !ahead;
@@ -944,6 +957,7 @@ export async function render(args, opts = {}) {
       drawn = 0;
       straightFrames = 0;
       composedFrames = 0;
+      d3d11LayerFrames = 0;
       told = Math.floor((done / total) * 10);
       if (reused && !opts.onProgress && !process.stderr.isTTY) process.stderr.write(`  ${done} of ${total} frames were drawn by a render that stopped: drawing the rest\n`);
       if (done) opts.onProgress?.(done, total);
@@ -1001,6 +1015,7 @@ export async function render(args, opts = {}) {
           failed?.catch(() => {});
           const { picture, rateFile } = delivery(chunk);
           const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk), rateFile }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, ahead, format: picture, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds: cameraFrames ?? frameHolds, holdStill: holdStill && !cameraFrames, encoderTimeoutMs: opts.encoderTimeoutMs,
+            draftVideo: reuseDraft && film === probe.film,
             sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed, clock })
             .then(async (held) => {
               heldFrames += held;
@@ -1112,7 +1127,11 @@ export async function render(args, opts = {}) {
         const plan = composedPlans.get(c);
         return plan ? Math.max(n, composeInputs(plan)) : n;
       }, 1);
-      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(3, Math.floor(machine().cores / 2), Math.floor(COMPOSE_INPUTS / widest))) : 1;
+      let together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(3, Math.floor(machine().cores / 2), Math.floor(COMPOSE_INPUTS / widest))) : 1;
+      if (process.platform === 'win32' && composing && /_(amf|nvenc|qsv)$/.test(encoderOf(f.video))
+        && !plans.size && composedPlans.size > 1 && size.w * size.h <= 1920 * 1080) {
+        together = phoneWorkers(together, [...composedPlans.values()], machine());
+      }
       const readOne = async () => {
         for (let c = readQueue.shift(); c; c = readQueue.shift()) {
           if (stop.signal.aborted) return;
@@ -1135,7 +1154,8 @@ export async function render(args, opts = {}) {
                 const parts = composeParts(composing.film, composing.states, f0, c.a, c.b, fps, end);
                 await composeWindow(parts, composing.film, store.drawing(c), { ...how, encoderTimeoutMs: opts.encoderTimeoutMs });
               } else {
-                cached = await compose(made, composing.film, store.drawing(c), { ...how, repeat, encoderTimeoutMs: opts.encoderTimeoutMs });
+                cached = await compose(made, composing.film, store.drawing(c), { ...how, repeat, encoderTimeoutMs: opts.encoderTimeoutMs,
+                  onSurfaces: n => { d3d11LayerFrames += n; } });
               }
             } catch (e) {
               if (stop.signal.aborted || e instanceof FootageDecodeError) throw e;
@@ -1362,7 +1382,8 @@ export async function render(args, opts = {}) {
     ...(heldFrames ? { heldFrames } : {}),
     /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
     gpu: { renderer, switches: drawingOf(browser) },
-    ...(clock.seeks || (metal && windowsGPU) ? { drawing: {
+    ...(clock.seeks || d3d11LayerFrames || (metal && windowsGPU) ? { drawing: {
+      ...(d3d11LayerFrames ? { d3d11LayerFrames } : {}),
       ...(clock.seeks ? { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } : {}),
       ...(metal && windowsGPU ? { webgpuFrames: composedFrames, webgpuFallbacks: gpuFallbacks } : {}),
     } } : {}),
@@ -1429,6 +1450,29 @@ const RESERVE = 2 * 2 ** 30;
 const FRAMES_PER_WORKER = 60;
 /** Default limit for machines without separately reported performance and efficiency cores. */
 const MAX_WORKERS = 4;
+
+/**
+ * Full-frame caption PNGs take an input slot but do not hold a pool of UHD decoder surfaces.
+ * Use two hardware encodes only when the two most expensive graphs fit together. Reserve
+ * 512 MiB per 4K Main10 reader plus room for the page, filters and encoder surfaces.
+ * @param {number} fallback @param {import('./compose.mjs').Plan[]} plans
+ * @param {{ cores: number, available: number }} budget
+ */
+export function phoneWorkers(fallback, plans, { cores, available }) {
+  let peak = 0, next = 0;
+  for (const plan of plans) {
+    let readers = 0;
+    for (const { layer } of plan.pieces) {
+      if (layer.kind !== 'video') continue;
+      if (!layer.p010Turn || layer.own.w * layer.own.h > 4096 * 2160) return fallback;
+      readers++;
+    }
+    if (readers > peak) { next = peak; peak = readers; }
+    else next = Math.max(next, readers);
+  }
+  if (!peak) return fallback;
+  return cores >= 6 && peak <= 4 && available >= ((peak + next) / 2 + 0.75) * 1024 ** 3 ? 2 : 1;
+}
 
 /**
  * What a render may use of this machine: its performance cores, any separately reported efficiency cores, and the
@@ -1512,7 +1556,7 @@ function alphaWatch() {
  * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
  * promise that rejects when the part before it fails, stops this one at its next frame with that error.
  */
-async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shutter, alpha, duration, first = a, ahead = null, format, onFrame, still, opaque, signal, frameHolds = null, holdStill = false, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null, clock = null }) {
+async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shutter, alpha, duration, first = a, ahead = null, format, onFrame, still, opaque, signal, frameHolds = null, holdStill = false, draftVideo = false, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null, clock = null }) {
   /* a 4:2:0 picture wants even dimensions. A --scale between two pixels (1920 x .667) makes the browser's surface
      1281 wide: the file was written, and every strict H.264 encoder after it said `width not divisible by 2`.
      Crop the odd last column or row on the way in: scaling 1281 to 1280 would resample the whole frame, a crop keeps
@@ -1582,9 +1626,17 @@ async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shut
      whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2.
      They and holdStill's reads are done before the encoder starts, so a tab waiting for an NVENC session
      (acquireNvencSlot) is warmed meanwhile and never holds one while it warms */
-  for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
+  for (let before = 2; before > 0; before--) {
     if (signal?.aborted) throw new Error('cancelled');
-    await seek(at(sourceFrame(f) / fps), { preview: true });
+    const f = Math.max(first, a - before);
+    // Both initial warm-ups sample frame zero. A paused Windows video already shown there
+    // may never present again on a duplicate seek. Keep both captures and the real frame's
+    // independent, exact seek below, including when the source trim is between frames.
+    const warmed = draftVideo && a === first && before === 1 && await film.page.evaluate(() => {
+      const seen = window.__filmVideos?.();
+      return seen?.shown > 0 && !seen.unshown;
+    });
+    if (!warmed) await seek(at(sourceFrame(f) / fps), { preview: true });
     await shot(png);
   }
   const releaseNvenc = await acquireNvencSlot(format.video, signal);

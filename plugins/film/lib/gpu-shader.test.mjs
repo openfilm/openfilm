@@ -44,7 +44,7 @@ test('Windows WebGPU composites the actual layer layout to tight BT.709 NV12', {
     gray: [[layer({ filter: 'saturate(0)' })], -1],
     sepia: [[layer({ filter: 'sepia(1)' })], -1],
   };
-  const actual = await page.evaluate(async ({ shader, cases }) => {
+  const { actual, queued, posted } = await page.evaluate(async ({ shader, cases }) => {
     const canvas = document.createElement('canvas');
     canvas.width = 4;
     canvas.height = 2;
@@ -67,8 +67,23 @@ test('Windows WebGPU composites the actual layer layout to tight BT.709 NV12', {
       for (const [key, [layers, index]] of Object.entries(cases)) {
         results.push([key, await draw(layers, videos.slice(0, layers.length), index)]);
       }
-      // Compare after the last draw so an aliased or detached readback also fails.
-      return Object.fromEntries(results.map(([key, bytes]) => [key, [...bytes]]));
+      const queued = await (await draw([], [], -1, true)).pixels;
+      if (!(queued instanceof Uint8Array)) throw new Error('unexpected queued readback type');
+      // Windows pipelines two readbacks. Keep each Blob until both GPU buffers have been reused.
+      const bodies = [];
+      for (const [key, [layers, index]] of Object.entries(cases)) {
+        const { pixels } = await draw(layers, videos.slice(0, layers.length), index, true, true);
+        bodies.push([key, pixels]);
+        if (bodies.length > 1) await bodies.at(-2)[1];
+      }
+      const posted = {};
+      for (const [key, pending] of bodies) {
+        const body = await pending;
+        if (!(body instanceof Blob)) throw new Error('expected a mapped readback snapshot');
+        const request = new Request(location.href, { method: 'POST', body });
+        posted[key] = [...new Uint8Array(await request.arrayBuffer())];
+      }
+      return { actual: Object.fromEntries(results.map(([key, bytes]) => [key, [...bytes]])), queued: [...queued], posted };
     } finally { videos.forEach(video => video.close()); }
   }, { shader: COMPOSITE_WGSL, cases });
   const flat = (y, u, v) => [...Array(8).fill(y), u, v, u, v];
@@ -76,6 +91,8 @@ test('Windows WebGPU composites the actual layer layout to tight BT.709 NV12', {
   // A single colored pixel in each 2x2 block contributes one quarter of its chroma.
   const corners = [63, 16, 16, 16, 16, 16, 16, 32, 122, 156, 156, 125];
   const clipped = center(63, 115, 184);
+  assert.deepEqual(queued, actual.black);
+  assert.deepEqual(posted, actual);
   assert.deepEqual(actual, {
     black: flat(16, 128, 128), red: flat(63, 102, 240), green: flat(173, 42, 26), blue: flat(32, 240, 118),
     corners, overRed: flat(118, 72, 133), again: corners,

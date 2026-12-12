@@ -51,6 +51,49 @@ export function pictureUV({ params, fit }, { width, height }) {
   return p;
 }
 
+// A shot often continues on a different layer a few cuts later. If seeking
+// there would decode the same GOP again, keep its reader across the gap.
+// Never reorder layers or let overlapping shots consume each other's frames.
+export function decodeWindows(plan, tracks) {
+  const first = [], last = [], occupied = plan.frames.map(f => f.length);
+  plan.frames.forEach((frame, at) => {
+    for (const { movie } of frame) {
+      first[movie] ??= at;
+      last[movie] = at;
+    }
+  });
+  const windows = [], index = [], recent = new Map();
+  for (const [i, { file, times }] of plan.movies.entries()) {
+    const track = tracks.get(file);
+    const range = samplesFor(track, times);
+    const prior = recent.get(file);
+    if (prior && first[i] > prior.last && first[i] - prior.last <= 96
+      && times[0] >= prior.times.at(-1) && range.offset >= prior.offset && range.offset < prior.end
+      && range.offset + range.size - prior.offset <= 96 * 1024 ** 2
+      && occupied.slice(prior.last + 1, first[i]).every(n => n < 3)) {
+      for (let f = prior.last + 1; f < first[i]; f++) occupied[f]++;
+      prior.last = last[i];
+      prior.end = Math.max(prior.end, range.offset + range.size);
+      prior.times.push(...times);
+      index.push(prior.id);
+    } else {
+      const id = windows.length;
+      const next = { id, file, times: [...times], last: last[i], range, offset: range.offset, end: range.offset + range.size };
+      recent.set(file, next);
+      windows.push(next);
+      index.push(id);
+    }
+  }
+  const ranges = windows.map(({ file, times, range }) => ({
+    file, ...(times.length === range.input.stamps.length ? range : samplesFor(tracks.get(file), times)),
+  }));
+  const frames = plan.frames.map(f => f.map(layer => {
+    const movie = index[layer.movie];
+    return { movie, params: pictureUV(layer, ranges[movie].input) };
+  }));
+  return { ranges, frames };
+}
+
 /** @param {import('./metal.mjs').MetalPlan} plan @param {AbortSignal} signal */
 export async function pictureInputs(plan, signal) {
   const tracks = new Map();
@@ -60,11 +103,7 @@ export async function pictureInputs(plan, signal) {
     for (const file of next) tracks.set(file, await avcSamples(file, signal));
   };
   await Promise.all(Array.from({length: Math.min(4, tracks.size)}, read));
-  const ranges = plan.movies.map(({ file, times }) => ({ file, ...samplesFor(tracks.get(file), times) }));
-  const frames = plan.frames.map(f => f.map(layer => ({
-    movie: layer.movie, params: pictureUV(layer, ranges[layer.movie].input),
-  })));
-  return { ranges, frames };
+  return decodeWindows(plan, tracks);
 }
 
 // Runs on a blank, private loopback origin. No film script, file paths or
@@ -170,7 +209,7 @@ export async function drawPictures({ inputs, frames, overlays, indices }) {
     await sending;
     // A Blob keeps megabytes of pixels out of Chromium's DevTools request
     // metadata. At most one POST and two GPU readbacks are outstanding.
-    sending = fetch('frame/' + i, { method: 'POST', body: new Blob([pixels]) }).then(r => {
+    sending = fetch('frame/' + i, { method: 'POST', body: pixels }).then(r => {
       if (!r.ok) throw new Error('frame write failed');
     });
     sending.catch(() => {});
@@ -184,7 +223,7 @@ export async function drawPictures({ inputs, frames, overlays, indices }) {
     while (ahead < inputs.length && active.size < 3) prepare(ahead++);
     const readers = await Promise.all(current);
     const pictures = await Promise.all(readers.map(r => r.current()));
-    const { pixels } = await draw(layers, pictures, indices[i], true);
+    const { pixels } = await draw(layers, pictures, indices[i], true, true);
     readers.forEach((r, j) => { if (r.advance()) active.delete(layers[j].movie); });
     if (previous) await deliver(i - 1, previous);
     previous = pixels;

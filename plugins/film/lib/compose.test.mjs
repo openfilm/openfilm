@@ -7,13 +7,13 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync } from 'node:zlib';
-import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FRAMES_709 } from 'openfilm/kernel/encoders';
 import { framing } from '../server/exports.mjs';
-import { render } from './render.mjs';
+import { phoneWorkers, render } from './render.mjs';
 import { open } from './shared.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -279,6 +279,42 @@ test('a plan: each clip on its frames from the second it shows, the pages\' pict
   assert.equal(plan.frames, 20);
   assert.deepEqual(plan.pieces.map((p) => [p.layer.id, p.first, p.frames, Number(p.want.toFixed(3))]), [['a', 0, 5, 4], ['b', 5, 15, 0]]);
   assert.deepEqual(plan.pictures, [{ state: 1, runs: [[0, 2], [10, 20]], at: 10 }]);
+});
+
+test('Main10 device surfaces are downloaded only after frame selection and before rotation and grading', () => {
+  const own = { w: 2160, h: 3840 };
+  const matrix = { side_data_type: 'Display Matrix', rotation: -90,
+    displaymatrix: '\n00000000: 0 65536 0\n00000001: -65536 0 0\n00000002: 141557760 0 1073741824\n' };
+  const stream = { codec_name: 'hevc', pix_fmt: 'yuv420p10le', width: 3840, height: 2160, side_data_list: [matrix] };
+  assert.equal(p010Turn(stream, own), 'clock');
+  const reverse = { ...matrix, rotation: 90, displaymatrix: matrix.displaymatrix.replace('0 65536', '0 -65536').replace(': -65536 0 0', ': 65536 0 0') };
+  assert.equal(p010Turn({ ...stream, side_data_list: [reverse] }, own), 'cclock');
+  for (const change of [{ pix_fmt: 'yuv420p' }, { codec_name: 'h264' }, { width: 1920 },
+    { sample_aspect_ratio: '2:1' }, { side_data_list: [] }, { side_data_list: [matrix, matrix] },
+    { side_data_list: [{ ...matrix, displaymatrix: matrix.displaymatrix.replace('-65536', '65536') }] },
+    { side_data_list: [{ ...matrix, rotation: 90 }] }]) assert.equal(p010Turn({ ...stream, ...change }, own), undefined);
+  const video = layer({ own, p010Turn: 'clock', speed: 1.375, look: { kind: lookKind({
+    ...stream, color_space: 'bt2020nc', color_range: 'tv', color_transfer: 'arib-std-b67', color_primaries: 'bt2020',
+  }), cube: 'test.cube' } });
+  const size = { w: 640, h: 360 }, film = { stage: size, ground: '0x000000', layers: [video] };
+  const plan = composePlan(film, new Int32Array(30), 0, 0, 30, 30, 1);
+  const options = { rate: { num: 30, den: 1, fps: 30 }, size, scale: 1, decoding: ['-hwaccel', 'd3d11va'] };
+  const result = composeGraph(plan, film, { ...options, surfaces: true });
+  assert.equal(result.surfaceFrames, 30);
+  assert.ok(result.inputs.includes('-noautorotate'));
+  assert.match(result.graph, /fps=30.*trim=start_frame=.*hwdownload,format=p010le,format=yuv420p10le,transpose=clock,scale=.*lut3d/);
+  for (const fallback of [options, { ...options, decoding: [], surfaces: true }, { ...options, decoding: ['-hwaccel', 'cuda'], surfaces: true }]) {
+    const graph = composeGraph(plan, film, fallback);
+    assert.equal(graph.surfaceFrames, undefined);
+    assert.ok(!graph.inputs.includes('-noautorotate'));
+    assert.doesNotMatch(graph.graph, /hwdownload|transpose/);
+  }
+  const plenty = { cores: 8, available: 5 * 1024 ** 3 };
+  const busy = { ...plan, pieces: Array(4).fill(plan.pieces[0]) };
+  assert.equal(phoneWorkers(1, [plan, busy], plenty), 2);
+  assert.equal(phoneWorkers(1, [busy, busy], { ...plenty, available: 3 * 1024 ** 3 }), 1);
+  assert.equal(phoneWorkers(1, [plan, busy], { ...plenty, cores: 4 }), 1);
+  assert.equal(phoneWorkers(1, [plan, { ...plan, pieces: [{ layer: layer({}) }] }], plenty), 1);
 });
 
 test('continuous AVC pieces share an input only at exact source ticks with unchanged placement and look', () => {

@@ -906,6 +906,107 @@ test('Windows exact seeks reuse a decoded cut only when its first frame was also
   }
 });
 
+test('Windows slow seeks accept only a matching picture presented on this attempt after the timeout', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = footage('of-slow-seek-');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mp4', time: [0, 5] }] }] }));
+  const s = await open(dir);
+  try {
+    await s.film.seek(0.5);
+    const seen = await s.film.page.evaluate(async () => {
+      const v = document.getElementById('v');
+      const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const pending = new Map(), results = [];
+      let handle = 0, tries = 0, mode, target;
+      v.requestVideoFrameCallback = (cb) => { pending.set(++handle, cb); return handle; };
+      v.cancelVideoFrameCallback = (id) => pending.delete(id);
+      // Expire the presentation wait before Chromium finishes its real seek. No wall-clock race.
+      const timer = window.setTimeout;
+      window.setTimeout = (cb, ms, ...args) => {
+        if (ms === 1000 && pending.size && (!tries || (mode === 'previous' && tries === 1))) {
+          queueMicrotask(cb);
+          return 0;
+        }
+        return timer(cb, ms, ...args);
+      };
+      Object.defineProperty(v, 'currentTime', { configurable: true, get: clock.get, set(value) {
+        const stale = ++tries === 1 && (mode === 'expired' || mode === 'previous');
+        clock.set.call(this, stale ? value - 0.1 : value);
+      } });
+      v.addEventListener('seeked', () => {
+        if (mode === 'previous' && tries === 2) return;
+        const frame = new VideoFrame(v);
+        let mediaTime = frame.timestamp / 1e6;
+        frame.close();
+        if (tries === 1 && mode === 'mismatch') mediaTime -= 0.1;
+        if (tries === 1 && mode === 'previous') mediaTime = target;
+        const callbacks = [...pending.values()];
+        pending.clear();
+        for (const cb of callbacks) cb(0, { mediaTime });
+      });
+      for ([mode, target] of [['match', 1], ['mismatch', 2], ['expired', 3], ['previous', 4]]) {
+        tries = 0;
+        const before = window.__filmVideos().shown;
+        await window.film.frame(target);
+        const frame = new VideoFrame(v);
+        results.push([mode, tries, frame.timestamp, window.__filmVideos().shown - before]);
+        frame.close();
+      }
+      return results;
+    });
+    assert.deepEqual(seen, [
+      ['match', 1, 1_000_000, 1],
+      ['mismatch', 2, 2_000_000, 1],
+      ['expired', 2, 3_000_000, 1],
+      ['previous', 3, 4_000_000, 1],
+    ]);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Windows presentation retries stay on frame 9 of a 25 fps trim of 60000/1001 footage', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-retry-edge-'));
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x54:r=60000/1001:d=4.3',
+      '-c:v', 'libx264', '-threads', '1', '-g', '30', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '60000', join(dir, 'a.mp4')]);
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 96, h: 54 }, tracks: [
+      { clips: [{ id: 's2-v1', src: 'a.mp4', time: [3.566, 4.266], muted: true }] },
+    ] }));
+    const s = await open(dir);
+    try {
+      await s.film.seek(7 / 25);
+      const seen = await s.film.page.evaluate(async () => {
+        const v = document.getElementById('s2-v1');
+        const pending = new Map(), pictures = [];
+        let handle = 0;
+        // Only the last attempt gets a presentation callback. Keep the real seek,
+        // host offset and decoded packet on all three attempts.
+        v.requestVideoFrameCallback = (cb) => { pending.set(++handle, cb); return handle; };
+        v.cancelVideoFrameCallback = (id) => pending.delete(id);
+        v.addEventListener('seeked', () => {
+          const frame = new VideoFrame(v);
+          const stamp = frame.timestamp;
+          frame.close();
+          pictures.push([v.currentTime, stamp]);
+          if (pictures.length === 3) {
+            const callbacks = [...pending.values()];
+            pending.clear();
+            for (const cb of callbacks) cb(0, { mediaTime: stamp / 1e6 });
+          }
+        });
+        const before = window.__filmVideos().shown;
+        await window.film.frame(8 / 25);
+        return { pictures, shown: window.__filmVideos().shown - before };
+      });
+      // 3.566 + 8/25 + 0.001 is just 217 microseconds before the next picture.
+      assert.deepEqual(seen.pictures.map(([, stamp]) => stamp), [3870533, 3870533, 3870533]);
+      assert.equal(new Set(seen.pictures.map(([time]) => time)).size, 3);
+      assert.equal(seen.shown, 1);
+    } finally { await s.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('Windows strip samples release distant decoders and reuse only a presented picture covering the requested time', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
   const dir = footage('of-strip-sample-');
   const clips = [10, 11, 12].map((at) => ({ id: `v${at}`, src: 'a.mp4', at, time: [1.025, 1.925] }));

@@ -426,13 +426,18 @@ const LOADED_PRESENT_MS = 120; // and a frame a file was loaded at (see glanceOn
 const SEEK_TRIES = 3;
 
 /**
- * A dropped presentation callback can require two more seeks. On Mac, fit both into the decoded
+ * A dropped presentation callback can require two more seeks. Fit both into the decoded
  * packet containing the request, leaving room for the host nudge and microsecond rounding.
  * The actual packet end matters here even for constant-rate footage at fractional frame rates.
  */
 function retryVideoTime(v, requested, retry, limits) {
   const win = v.ownerDocument.defaultView;
-  if (!win.filmHost?.pictureClock) return requested + retry * 0.0005;
+  const host = win.filmHost;
+  if (!host?.pictureClock && !host?.reuseWakeFrame) return requested + retry * 0.0005;
+  // Windows adds a millisecond in the currentTime setter, even on retries.
+  // Mac's one-microsecond nudge is already included in the rounding margin.
+  const nudge = host.pictureClock ? 0 : host.seekNudge;
+  const target = requested + nudge;
   const origin = v.__filmFrom ?? 0;
   let until = limits?.to ?? Infinity;
   try {
@@ -440,13 +445,29 @@ function retryVideoTime(v, requested, retry, limits) {
     try {
       const start = frame.timestamp / 1e6 + origin;
       const end = start + frame.duration / 1e6;
-      if (start <= requested + 1e-6 && requested < end) {
+      if (start <= target + 1e-6 && target < end) {
         until = Math.min(until, end);
-        return requested + retry * Math.min(0.0005, Math.max(0, until - requested - 3e-6) / SEEK_TRIES);
+        // Near the end, retry inside the original nudge instead of advancing
+        // into the next picture or seeking to the same rounded instant.
+        if (nudge && until - target < nudge && target - start >= nudge) {
+          return requested - retry * nudge / SEEK_TRIES;
+        }
+        return requested + retry * Math.min(0.0005, Math.max(0, until - target - 3e-6) / SEEK_TRIES);
       }
     } finally { frame.close(); }
   } catch { /* No packet timing available. */ }
-  return requested + Math.min(retry * 1e-6, Math.max(0, until - requested - 3e-6));
+  return requested + Math.min(retry * 1e-6, Math.max(0, until - target - 3e-6));
+}
+
+/** Require the presented packet to cover the request and the host's offset, even for variable-rate footage. */
+function presentedPacket(v, presented, t, nudge) {
+  try {
+    const picture = new v.ownerDocument.defaultView.VideoFrame(v);
+    const start = picture.timestamp + (v.__filmFrom ?? 0) * 1e6, duration = picture.duration;
+    picture.close();
+    return duration > 0 && sameFrame(start, presented * 1e6) && start <= t * 1e6
+      && (t + nudge) * 1e6 < start + duration - 1.5;
+  } catch { return false; }
 }
 
 /**
@@ -485,15 +506,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
       const decoded = heldAt(v);
       if (decoded != null && sameFrame(decoded * 1e6, t * 1e6) && sameFrame(decoded * 1e6, c.presented * 1e6)) return true;
     } else if (host.stillFrames && !v.seeking && v.readyState >= 2) {
-      // A strip sample often falls inside a picture. Check the actual decoded interval,
-      // including the host's seek offset, even for variable-rate footage.
-      try {
-        const picture = new v.ownerDocument.defaultView.VideoFrame(v);
-        const start = picture.timestamp + (v.__filmFrom ?? 0) * 1e6, duration = picture.duration;
-        picture.close();
-        if (duration > 0 && sameFrame(start, c.presented * 1e6) && start <= t * 1e6
-            && (t + host.seekNudge) * 1e6 < start + duration - 1.5) return true;
-      } catch { /* no readable timestamp: use the normal seek */ }
+      if (presentedPacket(v, c.presented, t, host.seekNudge)) return true;
     }
   }
   // The first seek can already be within SAME_TIME after loading a trimmed clip on Mac.
@@ -532,6 +545,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
      moment, the seek is made again; the last try waits as long as a slow machine may need */
   for (let tries = 1; ; tries++) {
     const last = tries === SEEK_TRIES || !callback;
+    let thisPresentation = null;
     let handle = 0;
     let timer = 0;
     let settle = (/** @type {boolean} */ _shown) => {};
@@ -540,7 +554,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
         settle = done;
         const next = () => {
           handle = v.requestVideoFrameCallback((now, meta) => {
-            onScreen = meta.mediaTime + (v.__filmFrom ?? 0);
+            thisPresentation = onScreen = meta.mediaTime + (v.__filmFrom ?? 0);
             if (right(onScreen)) done(true); else next();
           });
         };
@@ -564,9 +578,16 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
     /* the frame it holds was presented before the seek was done, or was on screen already (a frame held a second,
        sought again inside it): nothing more comes, and it is the one */
     if (onScreen != null && (exactPresentation ? right(onScreen) : held != null && sameFrame(onScreen * 1e6, held * 1e6))) settle(true);
-    const shown = presented ? await presented : true;
+    let shown = presented ? await presented : true;
     clearTimeout(timer);
     if (handle) v.cancelVideoFrameCallback?.(handle);
+    // A long GOP can take longer to decode than the presentation timer. A callback
+    // arriving before seeked cannot resolve the timed-out promise a second time.
+    // Only this attempt's presentation may rescue it, never a previous try's.
+    if (!shown && host?.reuseWakeFrame && !exactPresentation && !missed && v.paused
+        && thisPresentation != null && held != null && sameFrame(thisPresentation * 1e6, held * 1e6)) {
+      shown = presentedPacket(v, thisPresentation, requested, host.seekNudge);
+    }
     if (shown || last) {
       if (!missed && shown) {
         missed = missedFrameEdge(v, t, frame, packet);

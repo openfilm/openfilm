@@ -17,13 +17,13 @@
  *                                             its timeline, a page with the host's script put in); else it is sent as it is
  *   missed(asked)                             is told of a file asked for and not there, or refused (a link out of it)
  * `headers` go on every answer. The handler returns false for an address that is not the folder's: its caller answers
- * that (403).
+ * that (403). With `parallelMedia`, Windows path checks in flight answer their own 403.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
-import { readableFile, referenceSource } from './media-links.mjs';
+import { readableFile, readableMedia, referenceSource } from './media-links.mjs';
 
 /** What a folder's files are sent as, by their extension (anything else is bytes). @type {Record<string, string>} */
 export const TYPES = {
@@ -46,6 +46,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @typedef {{ file: string, asked: string, rel: string, query: URLSearchParams | undefined, req: Req, res: Res, headers: Record<string, string> }} PageAsked
  * @typedef {{
  *   headers?: Record<string, string>,
+ *   parallelMedia?: boolean,
  *   own?: (asked: OwnAsked) => boolean,
  *   prepare?: (asked: string, query: URLSearchParams | undefined, source: string, response: Res) => Promise<void> | undefined,
  *   swap?: (asked: string, query: URLSearchParams | undefined, source: string, referer: string | undefined) => string | null | undefined,
@@ -59,7 +60,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @param {string} root @param {FolderServing} [options]
  * @returns {(req: Req, res: Res, path: string, query?: URLSearchParams) => boolean}
  */
-export function folderServer(root, { headers: extraHeaders = {}, own, prepare, swap, page, missed } = {}) {
+export function folderServer(root, { headers: extraHeaders = {}, parallelMedia = false, own, prepare, swap, page, missed } = {}) {
   root = resolve(root);
   /** @param {Req} req @param {Res} res @param {string} path @param {URLSearchParams} [query] @param {boolean} [prepared] */
   const serveFile = (req, res, path, query, prepared = false) => {
@@ -73,6 +74,25 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
     const linked = referenceSource(root, asked);
     /* an address of the folder answered by its host before its file */
     if (own?.({ asked, linked, req, res, query })) return true;
+    // The private film server can answer a refused request itself after an asynchronous
+    // check. Keep the synchronous false return for hosts that route that answer elsewhere.
+    if (parallelMedia && process.platform === 'win32' && !linked) {
+      const denied = (/** @type {{ code?: string }} */ error = {}) => {
+        if (res.destroyed) return;
+        missed?.(asked);
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') res.writeHead(404, extraHeaders).end('not found');
+        else res.writeHead(403, extraHeaders).end();
+      };
+      void readableMedia(root, asked).then(allowed => {
+        if (res.destroyed) return;
+        if (!allowed) return denied();
+        send(req, res, path, query, prepared, rel, asked, linked);
+      }, denied).catch(() => {
+        if (!res.headersSent && !res.destroyed) res.writeHead(500, extraHeaders).end();
+        else res.destroy();
+      });
+      return true;
+    }
     let sourceStat;
     try { sourceStat = statSync(linked ?? asked); } catch { missed?.(asked); res.writeHead(404, extraHeaders).end('not found'); return true; }
     // a link out of the folder is not followed: a folder from elsewhere (a film cloned, a plugin) can bring one to any
@@ -80,6 +100,14 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
     let inRoot = Boolean(linked);
     if (!inRoot) try { inRoot = readableFile(root, asked); } catch { /* gone meanwhile */ }
     if (!inRoot) { missed?.(asked); return false; }
+    return send(req, res, path, query, prepared, rel, asked, linked, sourceStat);
+  };
+  /**
+   * @param {Req} req @param {Res} res @param {string} path @param {URLSearchParams | undefined} query
+   * @param {boolean} prepared @param {string} rel @param {string} asked @param {string | null} linked
+   * @param {import('node:fs').Stats} [sourceStat]
+   */
+  function send(req, res, path, query, prepared, rel, asked, linked, sourceStat) {
     const pending = !prepared && prepare?.(asked, query, linked ?? asked, res);
     if (pending) {
       // Check the file again after the remux. The request or its media reference may have changed.
@@ -94,7 +122,7 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
        pipe to the closed response would throw */
     if (res.destroyed) return true;
     let stat;
-    try { stat = file === (linked ?? asked) ? sourceStat : statSync(file); } catch { res.writeHead(404, extraHeaders).end('not found'); return true; }
+    try { stat = sourceStat && file === (linked ?? asked) ? sourceStat : statSync(file); } catch { res.writeHead(404, extraHeaders).end('not found'); return true; }
     if (stat.isDirectory()) { res.writeHead(302, { ...extraHeaders, location: `${path}/` }).end(); return true; }
     const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
     const headers = { ...extraHeaders, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes',
@@ -123,6 +151,6 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
     res.writeHead(200, { ...headers, 'content-length': stat.size });
     pipeline(createReadStream(file), res, () => {});
     return true;
-  };
+  }
   return serveFile;
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { launch } from 'openfilm/browser';
 import { metalParams } from './metal.mjs';
-import { samplesFor, pictureUV } from './windows-pictures.mjs';
+import { samplesFor, pictureUV, decodeWindows } from './windows-pictures.mjs';
 import { avcSamples } from './avc-samples.mjs';
 import { encodeWindows, prepareWindows } from './windows-compositor.mjs';
 
@@ -22,6 +22,35 @@ test('AVC reads use VFR presentation time, keep decode order, and repeat the sam
   assert.equal(samplesFor({ samples }, [39, 40, 90, 125, 179, 180]).offset, 50);
   for (const times of [[], [-1], [200, 10], [NaN]]) assert.throws(() => samplesFor({ samples }, times));
   assert.throws(() => samplesFor({ samples: samples.slice(1, 4) }, [90]));
+});
+
+test('Windows shares a GOP across cuts without changing layer order, timestamps or the reader budget', () => {
+  const track = { width: 10, height: 10, samples: [0, 60, 20, 40, 80, 100].map((pts, i) =>
+    ({ pts, key: i % 4 === 0, size: 20, offset: i * 20 })) };
+  const tracks = new Map([['a', track], ['b', track]]);
+  const layer = movie => ({ movie, fit: 'fill', params: [0, 0, 10, 10, 0, 0, 1, 1, 1] });
+  const cut = (time, gap = 1, busy = 1) => {
+    const movies = [{ file: 'a', times: [20] }, { file: 'a', times: [time] }];
+    const frames = [[layer(0)], ...Array.from({ length: gap }, () => []), [layer(1)]];
+    for (let i = 0; i < busy; i++) {
+      movies.push({ file: 'b', times: frames.map(() => 0) });
+      for (const f of frames) f.push(layer(i + 2));
+    }
+    return decodeWindows({ movies, frames }, tracks);
+  };
+  const shared = cut(40);
+  assert.equal(shared.ranges.length, 2);
+  assert.deepEqual(shared.ranges[0].input.stamps, [20, 40]);
+  assert.deepEqual(shared.ranges[0].input.packets.map(p => p.pts), [0, 60, 20, 40]);
+  assert.deepEqual(shared.frames.map(f => f.map(l => l.movie)), [[0, 1], [1], [0, 1]]);
+  assert.equal(cut(20).ranges.length, 2);
+  assert.equal(cut(0).ranges.length, 3); // backward seek
+  assert.equal(cut(80).ranges.length, 3); // a different key frame
+  assert.equal(cut(40, 96).ranges.length, 3);
+  assert.equal(cut(40, 1, 3).ranges.length, 5);
+  const overlap = decodeWindows({ movies: [{ file: 'a', times: [20] }, { file: 'a', times: [40] }],
+    frames: [[layer(1), layer(0)]] }, tracks);
+  assert.deepEqual(overlap.frames[0].map(l => l.movie), [1, 0]);
 });
 
 test('cover respects object-position and contain snaps size and origin independently', () => {

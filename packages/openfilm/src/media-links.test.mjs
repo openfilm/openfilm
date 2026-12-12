@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { folderServer } from './folder-server.mjs';
-import { addLinkedPlaces, changeMediaReferences, fileOf, readableFile } from './media-links.mjs';
+import { addLinkedPlaces, changeMediaReferences, fileOf, readableFile, readableMedia } from './media-links.mjs';
 
 // Junctions need no Developer Mode on Windows. Use ordinary directory links elsewhere.
 const point = (link, target) => symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
@@ -23,7 +25,10 @@ async function project(t, hooks = {}) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    if (server.listening) await new Promise(done => server.close(done));
+    if (server.listening) {
+      server.closeAllConnections();
+      await new Promise(done => server.close(done));
+    }
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   });
   mkdirSync(join(root, 'assets'), { recursive: true });
@@ -67,6 +72,7 @@ test('the file resolver and HTTP server check junctions again for every request'
 test('a junction redirected while media is prepared cannot serve the new external file', async t => {
   let preparations = 0, swaps = 0;
   const { root, inside, outside, get } = await project(t, {
+    parallelMedia: true,
     async prepare() {
       preparations++;
       await setImmediate();
@@ -87,6 +93,7 @@ test('a junction redirected while media is prepared cannot serve the new externa
 test('after preparation a restored file takes precedence over the linked source and supplies fresh range metadata', async t => {
   let source;
   const { root, outside, get } = await project(t, {
+    parallelMedia: true,
     async prepare(asked, query, original) {
       source = original;
       await setImmediate();
@@ -105,12 +112,61 @@ test('after preparation a restored file takes precedence over the linked source 
 });
 
 test('a replacement selected by swap supplies its own size and range', async t => {
-  const { root, get } = await project(t, { swap: () => join(root, 'proxy.mp4') });
+  const { root, get } = await project(t, { parallelMedia: true, swap: () => join(root, 'proxy.mp4') });
   writeFileSync(join(root, 'proxy.mp4'), 'replacement');
   const response = await get('original/take.mp4', { range: 'bytes=7-' });
   assert.equal(response.status, 206);
   assert.equal(response.headers.get('content-range'), 'bytes 7-10/11');
   assert.equal(await response.text(), 'ment');
+});
+
+test('parallel Windows checks reject a junction changed in flight and resolve each new request independently', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const { root, inside, outside, get } = await project(t, { parallelMedia: true });
+  const link = join(root, 'assets', 'source'), path = 'assets/source/take.mp4';
+  point(link, inside);
+  const native = fsPromises.realpath;
+  const called = [];
+  let redirect = true;
+  const mock = t.mock.method(fsPromises, 'realpath', async file => {
+    called.push(file);
+    const real = await native(file);
+    assert.equal(real, realpathSync.native(file));
+    if (file !== root && redirect) {
+      redirect = false;
+      unlinkSync(link);
+      point(link, outside);
+    }
+    return real;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await get(path)).status, 403);
+    assert.equal(redirect, false);
+    assert.equal((await get(path)).status, 403);
+    addLinkedPlaces([outside]);
+    assert.equal(await (await get(path)).text(), 'elsewhere');
+    assert.deepEqual(called, Array(3).fill([root, join(root, path)]).flat());
+  } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test('a Windows provider failure cannot hide a simultaneous access denial', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const { root, inside } = await project(t);
+  const file = join(inside, 'take.mp4');
+  let denied = false;
+  const mock = t.mock.method(fsPromises, 'realpath', async path => {
+    const code = path === file && denied ? 'EACCES' : 'ENOTSUP';
+    throw Object.assign(new Error(code), { code });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await readableMedia(root, file), true);
+    denied = true;
+    await assert.rejects(readableMedia(root, file), { code: 'EACCES' });
+  } finally { mock.mock.restore(); syncBuiltinESMExports(); }
 });
 
 test('Windows retries unsupported native path lookups as a pair and propagates access denial', {

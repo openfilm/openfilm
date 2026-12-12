@@ -373,6 +373,14 @@ export function captionsLeftOut(text) {
 /** What the export dialog may offer: the encoders behind each choice that depends on this machine's ffmpeg. */
 export async function exportCapabilities() {
   const have = await encoders();
+  // The dialog can offer H.264 as soon as libx264 is known. In parallel, validate
+  // the default Windows hardware path exactly once per process, before Export is
+  // clicked. The actual job still checks the requested size and its hardware flag.
+  if (process.platform === 'win32' && have.has('libx264')) {
+    const size = { w: 640, h: 360 };
+    void hardwareEncoder('h264', have, process.platform, size)
+      .then(encoder => encoder ? holdsQuality(encoder, size) : false).catch(() => {});
+  }
   const [h264, hevc, proresChip] = await Promise.all([
     have.has('libx264') || hardwareEncoder('h264', have),
     have.has('libx265') || hardwareEncoder('hevc', have),
@@ -3173,7 +3181,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               for (const [k, v] of Object.entries(result.drawing ?? {})) drawing[k] = (drawing[k] ?? 0) + v;
               return result;
             };
-            if (asDrawn) await draw({ format: AS_DRAWN, holdStill: true }, drawnFile);
+            if (asDrawn) {
+              // pictureKeys can only hold HTML pages. In an isolated video it seeks the first frame
+              // of each chunk just to return unknown, before the normal warm-up and exact seeks.
+              // An animated element can depend on how many times the host settles its first
+              // style. Leave its original load, key scan and warm-up sequence intact.
+              const draftSeek = process.platform === 'win32' && p.kind === 'video';
+              const draftVideo = draftSeek && !byId.get(id)?.animationTiming;
+              await draw({ format: AS_DRAWN, holdStill: !draftVideo, draftVideo, draftSeek }, drawnFile);
+            }
             else if (app && alpha !== 'png') await asEditorsPlay(draw, alpha === 'prores' ? 'prores' : 'h264', doc.stage);
             else if ((await draw(pngFormat ? { format: pngFormat } : { hardware })).encoder === 'prores_ks') hardware = false;
           } finally {

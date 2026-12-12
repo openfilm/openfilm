@@ -171,7 +171,7 @@ export async function createCompositor(width, height, overlays, shader) {
   const overlay = texture.createView();
   let previous = -1;
   await check();
-  return async function draw(layers, videoFrames, overlayIndex, pipelineRead = false) {
+  return async function draw(layers, videoFrames, overlayIndex, pipelineRead = false, asBlob = false) {
     if (failure) throw failure;
     if (layers.length > 3 || layers.length !== videoFrames.length || layers.some(l => l.params.length !== 56)
       || !Number.isInteger(overlayIndex) || overlayIndex < -1 || overlayIndex >= overlays.length) throw new Error('Invalid GPU layer plan');
@@ -202,8 +202,11 @@ export async function createCompositor(width, height, overlays, shader) {
     encoder.copyBufferToBuffer(output, 0, readback, 0, bytes);
     device.queue.submit([encoder.finish()]);
     const pixels = Promise.all([readback.mapAsync(GPUMapMode.READ), check()]).then(() => {
-      try { return new Uint8Array(readback.getMappedRange().slice(0)); }
-      finally { readback.unmap(); }
+      try {
+        const range = readback.getMappedRange();
+        // Blob snapshots the bytes before unmap detaches the range. Skip the intermediate copy for POSTs.
+        return pipelineRead && asBlob ? new Blob([range]) : new Uint8Array(range.slice(0));
+      } finally { readback.unmap(); }
     });
     pixels.catch(() => {});
     return pipelineRead ? { pixels } : pixels;

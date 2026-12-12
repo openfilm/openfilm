@@ -271,7 +271,7 @@ async function hasSparseAnchors(file, parts, seconds, signal) {
  * (partsOf) when they come to no more than a whole copy would be: an hour's interview of which a film plays a few
  * minutes. A Mac render can use this path for a few brief excerpts from a shorter recording too, when
  * the source clock and packets at the cuts allow the same frames to be preserved.
- * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null, signal?: AbortSignal }} [options]
+ * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', played?: [number, number][] | null, signal?: AbortSignal }} [options]
  * @returns {Promise<{ why: 'unplayable' | 'slow' | 'aperture', fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, parts?: [number, number][], seconds?: number } | null>}
  */
 export async function copyNeed(file, { plays, slow = true, played = null, signal } = {}) {
@@ -319,6 +319,10 @@ export async function copyNeed(file, { plays, slow = true, played = null, signal
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
   }
   if (w > MAX_SIDE || h > MAX_SIDE) return null;
+  // A short draft effect can seek to a different frame of a long GOP dozens of
+  // times. Only make an extra whole-source copy for short HD/UHD recordings.
+  // The export keeps the original path and trim range for editing.
+  if (slow === 'draft' && (w * h < 1920 * 1080 || !(Number(info.format?.duration) <= 30))) return null;
   const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length), signal }) : null;
   if (!slowly) return null;
   const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
@@ -472,7 +476,7 @@ export const firstFrame = (url) => new Promise((done) => {
  * ones too. A video that cannot be copied stays as it is and is told to `failed`. An exact render asks for
  * `requirePlayable` to stop when insufficient disk space prevents a copy its browser needs to draw any picture. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
 export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   if (!files.length) return new Map();
@@ -513,7 +517,7 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
  * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
 export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   const copies = new Map();

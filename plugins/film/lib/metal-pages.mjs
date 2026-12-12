@@ -108,21 +108,9 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
       context = await browser.newContext(options);
       signal?.throwIfAborted();
       await context.addInitScript(observePage);
-      // A separate transparent tab must still check page behavior and the
-      // complete cut list. Skip reopening each 4K recording just for its size.
-      if (measured && expected && process.platform === 'win32') {
-        const facts = await watchPagePlanning(measured, measured.evaluate(() => {
-          const clips = /** @type {any[]} */ (/** @type {any} */ (window).__filmEditor.stage.clips());
-          return [...new Map(clips.filter(c => c.kind === 'video' && !c.missing && c.row?.src)
-            .map(c => [c.row.src, { src: c.row.src, w: c.nw, h: c.nh, duration: c.native }])).values()];
-        }));
-        await context.addInitScript(({ origin, facts }) => {
-          if (window === window.top && location.origin === origin) /** @type {any} */ (window).__filmOverlayVideoFacts = facts;
-        }, { origin: new URL(site.url).origin, facts });
-      }
       return context;
     };
-    const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true });
+    const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true, overlayFrom: expected ? measured : null });
     const unsafe = () => !!closing || site.usedExternal() || !!tab.externalRequests.size || !!tab.problems.length;
     // A page can choose a different duration at delivery scale. Never lay a
     // transparent capture over footage planned from a different set of cuts.
