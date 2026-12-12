@@ -88,7 +88,7 @@ test('each service plugin brings its own icon: its mark, drawn in one color on a
   }
 });
 
-test('Studio runs the services from their plugins, in the order Settings lists them, the kernel\'s two after them', async () => {
+test('Studio lists service plugins in Settings order, followed by the built-in services', async () => {
   await servicesReady();
-  assert.deepEqual(listProviders().filter((p) => !p.added).map((p) => p.id), [...OFFICIAL_SERVICES, 'openfilm', 'local']);
+  assert.deepEqual(listProviders().filter((p) => !p.added).map((p) => p.id), [...OFFICIAL_SERVICES, 'openfilm', 'local', 'comfyui']);
 });

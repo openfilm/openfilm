@@ -285,8 +285,10 @@ Caption
 test('off-screen clips retain filters from tag and ID selectors in a Jianying draft', ffmpeg, async () => {
   const root = join(scratch, 'draft-selectors'); mkdirSync(root);
   const original = join(root, 'red.mp4');
+  // A matrix alone lets some decoders infer SD colors for this tiny clip. Always start the CSS filters with the same red.
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=160x90:rate=30:duration=1',
-    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709', '-colorspace', 'bt709', '-pix_fmt', 'yuv420p', original]);
+    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709', '-colorspace', 'bt709', '-color_primaries', 'bt709',
+    '-color_trc', 'bt709', '-color_range', 'tv', '-pix_fmt', 'yuv420p', original]);
   const clips = ['plain', 'gray', 'inverse', 'bar'].map((id, i) => ({ id, src: 'red.mp4', at: i / 5, time: [0.1, 0.3] }));
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips }] }, `<style>
     video { filter: grayscale(1) }
