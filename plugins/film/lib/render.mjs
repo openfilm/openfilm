@@ -16,8 +16,8 @@ import { ffmpeg, filmSound, fmt, hash, kill, locate, mix, open, outDir, parseTar
 import { burned } from './burn.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
-import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
-import { alike, asShown, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
+import { CHUNK_SECONDS, RESUMABLE_STOP, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
+import { alike, asShown, captionsAlone, framesIn, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
 import { compose, composeFilm, composeFrames, composePlan, pictureKeys } from './compose.mjs';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 
@@ -139,10 +139,12 @@ export async function render(args, opts = {}) {
   const liftedInPages = new Set();
   /** the film's page, as a request's referer names it (its path in the folder): set once the film is known */
   let filmPath = /** @type {string | null} */ (null);
-  const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
-    if (clipKind(file) === 'video') videos.add(file);
+  const seen = (/** @type {string} */ file, /** @type {string} */ source) => {
     if (!used.has(file)) used.set(file, signature(file));
     if (source !== file && !used.has(source)) used.set(source, signature(source));
+  };
+  const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
+    if (clipKind(file) === 'video') videos.add(file);
     const gradedCopy = graded.get(query?.get('of-grade') ?? '');
     if (gradedCopy) return gradedCopy;
     /* a copy of the parts the film plays of a long video (to seek in it, or to show it as it is) goes to the film
@@ -187,7 +189,7 @@ export async function render(args, opts = {}) {
   let failed = true;
   let probe;
   try {
-    probe = await open(target, { root: opts.root, timeline: opts.timeline, renderRanges, swap, missed, grade, ...(pool ? { browser: lent[0] } : {}) });
+    probe = await open(target, { root: opts.root, timeline: opts.timeline, renderRanges, swap, missed, seen, grade, ...(pool ? { browser: lent[0] } : {}) });
   } catch (e) {
     await pool?.give(lent, { retire: true });
     throw e;
@@ -444,8 +446,11 @@ export async function render(args, opts = {}) {
      partial file first) with the same settings, from files as they were, draws only the chunks not there
      (render-resume.mjs). A pool's process draws several renders at once, each into a folder of its own */
   const store = chunkStore(outDir(dir, 'render'), opts.resumeAs ?? out, extname(out));
+  const discard = () => { if (opts.signal?.reason !== RESUMABLE_STOP) store.discard(); };
+  if (opts.signal?.aborted) discard();
+  else opts.signal?.addEventListener('abort', discard, { once: true });
   const work = store.folder;
-  const settingsFor = (/** @type {typeof format} */ f) => settingsOf({ entry, root, frames: [f0, f1], fps: ffmpegRate(rate), size, scale, samples, shutter, alpha,
+  const settingsFor = (/** @type {typeof format} */ f) => settingsOf({ entry, root, originalReads: 1, frames: [f0, f1], fps: ffmpegRate(rate), size, scale, samples, shutter, alpha,
     duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
     ...(opts.timeline !== undefined ? { timeline: hash(Buffer.from(opts.timeline)) } : {}),
     ...(frameHolds ? { frameHolds: [...frameHolds] } : {}),
@@ -630,7 +635,11 @@ export async function render(args, opts = {}) {
      */
     const encodeAll = async (f, opaque) => {
       await store.start(settingsFor(f));
-      const left = chunks.filter((c) => !store.done(c));
+      /** @type {typeof chunks} */
+      const left = [];
+      for (const c of chunks) {
+        if (!store.done(c) || await unlessCancelled(framesIn(store.file(c), opts.signal)) !== c.b - c.a) left.push(c);
+      }
       reused = chunks.length - left.length;
       done = total - left.reduce((n, c) => n + c.b - c.a, 0);
       drawn = 0;
@@ -875,7 +884,8 @@ export async function render(args, opts = {}) {
     for (const off of unwatch) off();
     /* a render that ended takes its chunks away, and so does one cancelled on purpose (a 4K export's chunks are tens of
        GB, out of sight); one that stopped on its own (an error, a crash, the app quit) keeps those it finished for the next */
-    store.close(!failed || !!opts.signal?.aborted);
+    opts.signal?.removeEventListener('abort', discard);
+    store.close(!failed || (opts.signal?.aborted === true && opts.signal.reason !== RESUMABLE_STOP));
     await closeCaptionPages();
     await composing?.close();
     await Promise.allSettled(browsers.map((b) => b.close()));

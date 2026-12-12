@@ -425,11 +425,11 @@ export function straightGraph(plan, { size, rate, ground, decoding = [], picture
   return { inputs, graph: chains.join(';'), count: input };
 }
 
-/** How many pictures a file holds. @param {string} file @returns {Promise<number>} */
-function framesIn(file) {
+/** How many readable picture packets a file holds. @param {string} file @param {AbortSignal} [signal] @returns {Promise<number>} */
+export function framesIn(file, signal) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
-      { windowsHide: true }, (error, stdout) => done(error ? -1 : parseInt(String(stdout), 10)));
+      { windowsHide: true, signal }, (error, stdout, stderr) => done(error || String(stderr).trim() ? -1 : parseInt(String(stdout), 10)));
   });
 }
 

@@ -125,7 +125,7 @@ export async function open(target, opts = {}) {
     timeline: opts.timeline,
     renderRanges: opts.renderRanges,
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null,
-    missed: opts.missed,
+    missed: opts.missed, seen: opts.seen,
     grade: opts.grade ?? ((file, luts, time) => {
       const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range);
       return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
