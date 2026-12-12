@@ -13,8 +13,9 @@ export type MomentsKind = 'images' | 'slides' | 'frames';
 export const MOMENTS_MAX: Record<MomentsKind, number> = { images: 500, slides: 200, frames: 500 };
 
 /** The film drawn at `ms`, `w` px wide, as Studio's server draws it for an export (pageframes.mjs). */
-export function filmFrameUrl(projectId: string, ms: number, w: number): string {
-  return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(FILM_DOC_FILE)}&ms=${Math.round(ms)}&w=${Math.round(w)}`;
+export function filmFrameUrl(projectId: string, ms: number, w: number, exact = false): string {
+  // Chosen video frames can start inside a millisecond. Moment-list exports use whole milliseconds.
+  return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(FILM_DOC_FILE)}&ms=${exact ? ms : Math.round(ms)}&w=${Math.round(w)}`;
 }
 
 /** The last frame of a film `totalMs` long. */

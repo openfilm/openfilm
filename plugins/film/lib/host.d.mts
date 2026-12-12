@@ -7,7 +7,8 @@ export declare const GL_COUNT: string;
 /** Injected with the clock: a px size given to a 2D canvas context's `font` is rounded to 1/32 px, so no two sizes share a cached font. */
 export declare const FONT_GRID: string;
 export declare function injectFirst(html: string, tag: string): string;
-export declare function serve(root: string, opts?: { port?: number; timeline?: string; renderRanges?: [number, number][] }): Promise<{ url: string; close(): Promise<void> }>;
+export type PrepareMedia = (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined;
+export declare function serve(root: string, opts?: { port?: number; prepare?: PrepareMedia; timeline?: string; renderRanges?: [number, number][] }): Promise<{ url: string; close(): Promise<void> }>;
 /** Listen on 127.0.0.1 at `port`; for port 0, never at a port browsers refuse to open. The port it listens on. */
 export declare function listenLocal(server: import('node:net').Server, port?: number): Promise<number>;
 export interface LaunchOptions { headed?: boolean; channel?: string | null; args?: string[]; env?: Record<string, string | undefined> }
@@ -22,9 +23,16 @@ export declare function presentsVideo(browser: Browser): Promise<boolean>;
 export declare function closeBrowsers(): Promise<void>;
 /** With `offline`: the origins still open to a page, and optionally who answers them (a cache). */
 export interface PageNetwork { allow?: readonly string[]; fetch?(url: string, headers: Record<string, string>): Promise<{ status: number; headers: Record<string, string>; body: Buffer }> }
-export declare class FrameError extends Error {}
+export declare class FrameError extends Error {
+  missingFiles: string[];
+  pageReadyClip?: string;
+}
+export interface PageFrameFailure { clip: string; source: string; time: number }
+export declare class PageFrameError extends FrameError { localVideoTimedOut: boolean; pageFrameFailure?: PageFrameFailure }
 /** A film whose video frames this browser never showed, drawn again in browsers that show video another way. */
 export declare class VideoNotShown extends FrameError {}
+export declare class PagePlanningTimeout extends FrameError {}
+export declare function watchPagePlanning<T>(page: Page, work: Promise<T>, ms?: number): Promise<T>;
 /** A film's video frames were never seen: on Windows, browsers opened from now on show video another way. Whether they will. */
 export declare function videoNotShown(): Promise<boolean>;
 /** A page's facts once ready: its length (null: it has no end), and its viewport (its own size, or 1920 × 1080 when it says none). */
@@ -32,7 +40,7 @@ export declare function videoNotShown(): Promise<boolean>;
 export interface FilmMeta { duration: number | null; width: number; height: number; sized: boolean; sounds: FilmSound[] }
 /** One sound of the film as the built-in timeline plays it: `src` a path on the film's origin, placed at film second `at`, its source seconds [from, to). */
 /** `stream`: which of its file's sounds, from 1 (film.html's #track=); the first without one. */
-export interface FilmSound { clip: string; src: string; stream?: number; at: number; from: number; to?: number; volume: number; speed: number; reverse?: boolean; fade?: [number, number]; levels?: [number, number][] }
+export interface FilmSound { clip: string; src: string; audioOnly?: boolean; stream?: number; at: number; from: number; to?: number; volume: number; speed: number; reverse?: boolean; fade?: [number, number]; levels?: [number, number][] }
 export declare class FilmPage {
   static open(browser: Browser, origin: string, entry: string, opts?: { scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
@@ -52,6 +60,6 @@ export declare class FilmPage {
 /** Serves one request for the files of `root` at `path`; false when the path leaves the folder. */
 /** A video graded by LUT files (SPEC.md `--of-lut`): its graded copy's key once made, `making` while it is, null: played as it is. */
 export type Grade = (file: string, luts: string[], time: [number, number] | null) => { key: string, from?: number } | { making: true } | null | Promise<{ key: string, from?: number } | { making: true } | null>;
-export declare function folderFiles(root: string, opts?: { inject?: string; timelineInject?: string; staleRevisionPage?: string; headers?: Record<string, string>; swap?: (file: string, query?: URLSearchParams) => string | null; grade?: Grade; noFilm?: string }): (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, path: string, query?: URLSearchParams) => boolean;
+export declare function folderFiles(root: string, opts?: { inject?: string; timelineInject?: string; staleRevisionPage?: string; headers?: Record<string, string>; prepare?: PrepareMedia; swap?: (file: string, query?: URLSearchParams) => string | null; grade?: Grade; noFilm?: string }): (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, path: string, query?: URLSearchParams) => boolean;
 /** A video's or sound's length (s), picture size (0 for a sound) and whether it has a sound, as ffprobe reads them; null when it cannot tell. */
 export declare function mediaFacts(file: string): Promise<{ duration: number; w: number; h: number; audio?: boolean } | null>;

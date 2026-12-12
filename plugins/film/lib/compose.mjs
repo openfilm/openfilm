@@ -21,15 +21,19 @@
  * composed, a frame is drawn both ways and compared, so a look the rules did not think of keeps its clips in the
  * browser. The parts composed here join the parts a browser draws, encoded the same way (render.mjs).
  */
+import { macHeic } from 'openfilm/kernel/media-kind';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { clipFade, clipSpan, fadeGain, fittedFade, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
-import { footageFrames, num } from './direct.mjs';
+import { pipeline } from 'node:stream/promises';
+import { extname, join } from 'node:path';
+import { clipFade, clipSpan, fadeGain, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { watchPagePlanning } from './host.mjs';
+import { footageFrames, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
-import { ffmpegRate } from './rate.mjs';
+import { ffmpegRate, roundedWebmClock } from './rate.mjs';
+import { encoderWait, encodeGraph, graphFailure } from './encoder-wait.mjs';
 import { removeLetGo } from './render-resume.mjs';
 import { COMMAND_ROOM, ffmpeg, fileOf, filterScriptOption, hash, kill, outDir } from './shared.mjs';
 
@@ -40,7 +44,7 @@ import { COMMAND_ROOM, ffmpeg, fileOf, filterScriptOption, hash, kill, outDir } 
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
  *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
- *   shown?: { kind: Kind, cube: string } | null, played?: { kind: Kind, cube: string } | null, motion?: Motion | null }} Layer
+ *   packetClock?: import('./rate.mjs').PacketClock, pixelSizeVerified?: boolean, repeatsCaptureFrames?: boolean, shown?: { kind: Kind, cube: string } | null, played?: { kind: Kind, cube: string } | null, motion?: Motion | null }} Layer
  *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`). Footage a render's browser is
  *   given as a copy it shows as it is (seekable.mjs asIsCopies) has that copy's look too (`shown`): checked in the look
  *   of the file as the film's page plays it, it is composed in the copy's (composeFilm), that one kept as `played`
@@ -48,7 +52,7 @@ import { COMMAND_ROOM, ffmpeg, fileOf, filterScriptOption, hash, kill, outDir } 
  *   how a picture that moves is drawn (pageMotion): `runs`, each `[from, to, x, y, w, h, o]`, the film's frames
  *   [from, to) it is drawn in that box (CSS px; the layer's `box` is the one with no transform of its own) with that
  *   opacity; its fades (`fade`, SPEC §1) over its `length` on the film, whose `duration` its frames' seconds keep inside
- * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[] }} Film
+ * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[], hasOverlays?: boolean }} Film
  * @typedef {{ layer: Layer, first: number, frames: number, want: number, frame: number }} Piece frames [first, first + frames) of a plan of one clip, the film's frame `frame` its first
  * @typedef {{ state: number, runs: [number, number][], at: number }} Picture the pages' picture over frames [from, to) of a plan, drawn at the film's frame `at`
  * @typedef {{ frames: number, pieces: Piece[], pictures: Picture[] }} Plan
@@ -192,13 +196,54 @@ export function positionOf(css) {
   return x && y ? [x, y] : null;
 }
 
-/** What ffprobe says of a file's picture, or null when it has none. @param {string} file @returns {Promise<Record<string, any> | null>} */
-function probed(file) {
+/**
+ * Whether the decoded file (including a graded copy) has the same upright, square pixels as the browser's natural
+ * picture. Rotated, aspect-corrected and unknown rasters stay on the ordinary graph even if their sizes look alike.
+ * @param {Record<string, any> | null} stream @param {{ w: number, h: number }} own
+ */
+export function uprightRaster(stream, own) {
+  if (stream?.sample_aspect_ratio !== '1:1' || !Number.isInteger(stream.width) || !Number.isInteger(stream.height)
+    || own.w <= 0 || own.h <= 0 || stream.width !== own.w || stream.height !== own.h) return false;
+  const rotated = Object.entries(stream.tags ?? {}).some(([key, value]) =>
+    key.toLowerCase() === 'rotate' && (String(value).trim() === '' || Number(value) !== 0));
+  return !rotated && !(stream.side_data_list ?? []).some((/** @type {Record<string, any>} */ side) => side.side_data_type === 'Display Matrix');
+}
+
+/** A progressive HD recording whose VFR exposures are sparse enough to color before repeating them at 24 fps.
+ * @param {Record<string, any> | null} stream
+ */
+export function sparseRecording(stream) {
+  if (!stream || stream.width !== 1920 || stream.height !== 1080 || stream.field_order !== 'progressive'
+    || stream.codec_name !== 'h264' || stream.pix_fmt !== 'yuv420p' || stream.color_range !== 'tv'
+    || stream.color_space !== 'bt709' || stream.color_primaries !== 'bt709' || stream.color_transfer !== 'bt709') return false;
+  const frequency = (/** @type {string} */ ratio) => {
+    const [frames, seconds] = String(ratio).split('/').map(Number);
+    return frames > 0 && seconds > 0 ? frames / seconds : NaN;
+  };
+  const average = frequency(stream.avg_frame_rate), nominal = frequency(stream.r_frame_rate);
+  return average <= 12 && nominal > average && nominal <= 30;
+}
+
+/** What ffprobe says of a file's picture. Stills may carry their color profile on the decoded frame. @param {string} file @returns {Promise<Record<string, any> | null>} */
+function probed(file, still = false) {
+  const fields = 'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,time_base,start_time,avg_frame_rate,r_frame_rate,color_space,color_transfer,color_primaries,color_range:stream_side_data=side_data_type:stream_tags=rotate:format=format_name,start_time';
   return new Promise((done) => {
-    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range', '-of', 'json', file],
+    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...(still ? ['-read_intervals', '%+#1'] : []),
+      '-show_entries', fields + (still ? ':frame=:frame_side_data=side_data_type' : ''), '-of', 'json', file],
     { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
-      try { done(error ? null : JSON.parse(String(stdout)).streams?.[0] ?? null); } catch { done(null); }
+      if (error) { done(null); return; }
+      try {
+        const { streams, frames, format } = JSON.parse(String(stdout));
+        const stream = streams?.[0];
+        if (stream) { stream.container = format?.format_name; stream.containerStart = format?.start_time; }
+        if (still && stream) {
+          const frame = frames?.[0];
+          if (!frame) { done(null); return; }
+          stream.embeddedProfile = [...(stream.side_data_list ?? []), ...(frame.side_data_list ?? [])]
+            .some((/** @type {{side_data_type?: string}} */ side) => side.side_data_type === 'ICC profile');
+        }
+        done(stream ?? null);
+      } catch { done(null); }
     });
   });
 }
@@ -209,14 +254,14 @@ function probed(file) {
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready
  * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string, timeline?: string,
  *   graded?: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
- *   asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number }} how
+ *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number }} how
  *   `timeline`: the film.html the page was served (a host's edit, as render's `timeline`), else the one on disk;
  *   `asIs`: the colors a render's browser is given a file in, as a copy it shows as it is that says them with sRGB's
  *   transfer, or null when it is given the file (seekable.mjs playedAsIs); `rate`, `duration`: the export's, at whose
  *   frames a picture that moves is read (without them it is drawn in the browser)
- * @returns {Promise<Film | null>}
+ * @returns {Promise<(Film & { hasOverlays: boolean }) | null>}
  */
-export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, rate, duration }) {
+export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration }) {
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
   const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED }).catch(() => null);
   if (!doc || !facts || facts.depth !== 'none' || facts.picture !== 'none') return null;
@@ -241,12 +286,17 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     if (layer.file && (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(row.src) || !existsSync(layer.file))) { layer.why.push('a file not here'); layer.file = null; }
     let stream = null;
     if (f.kind === 'video' && layer.file) {
+      const cameraCopy = !lutsOf(row).length && cameraCopies?.get(layer.file);
+      if (cameraCopy) layer.file = cameraCopy;
       if (!streams.has(layer.file)) streams.set(layer.file, probed(layer.file));
       stream = await streams.get(layer.file);
+      // If a prepared camera copy disappeared or became unreadable, its original still has a picture.
+      if (!stream && cameraCopy) return null;
       /* a video file with no picture (a song kept as an .mp4) draws nothing */
       if (!stream) continue;
     }
     layers.push(layer);
+    if (f.kind === 'still' && layer.file && macHeic(layer.file)) layer.why.push('a native HEIC picture');
     if (f.kind === 'video' && row.reverse) layer.why.push('reverse playback');
     if (layer.filter == null) layer.why.push('a filter that reads other pixels');
     if (!['cover', 'contain', 'fill'].includes(layer.fit)) layer.why.push(`object-fit: ${layer.fit}`);
@@ -275,10 +325,18 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       }
       if (stream?.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(stream.sample_aspect_ratio)) { layer.why.push('pixels not square'); continue; }
       if (stream?.field_order && !['progressive', 'unknown'].includes(stream.field_order)) { layer.why.push('fields'); continue; }
+      const packetClock = roundedWebmClock(stream);
+      if (packetClock) layer.packetClock = packetClock;
+      layer.pixelSizeVerified = uprightRaster(stream, layer.own);
+      layer.repeatsCaptureFrames = sparseRecording(stream);
     } else {
       /* a still with an alpha shows what is under it through its clear parts: drawn by the browser */
-      stream = await probed(layer.file);
+      const key = `still:${layer.file}`;
+      if (!streams.has(key)) streams.set(key, probed(layer.file, true));
+      stream = await streams.get(key);
       if (!stream) { layer.why.push('a still not read'); continue; }
+      /* The learned image grid has no embedded profile. Let the browser manage this picture's colors. */
+      if (stream.embeddedProfile) { layer.why.push('a still with an embedded color profile'); continue; }
       if (/^(rgba|bgra|argb|abgr|ya|gbrap|yuva|pal8)/.test(String(stream.pix_fmt))) { layer.why.push('a still with alpha'); continue; }
     }
     const kind = f.kind === 'video' ? lookKind(stream) : lookKind(stream, 'image');
@@ -297,7 +355,8 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     }
     layer.look = { kind, cube };
   }
-  return { stage: doc.stage, ground, layers };
+  const hasOverlays = doc.tracks.some((track) => track.captions || track.clips.some((clip) => kindOf(clip) === 'page'));
+  return { stage: doc.stage, ground, layers, hasOverlays };
 }
 
 /** How many moments of a picture's motion are read at most: one that moves longer than that is drawn in the browser. */
@@ -372,17 +431,24 @@ export function motionAt(l, g, fps) {
 /** The clips on at t, the top one first (the first track's; within a track, the later clip, painted over the earlier). @param {Film} film @param {number} t */
 const onAt = (film, t) => film.layers.filter((l) => t >= l.at && t < l.end).sort((a, b) => a.track - b.track || b.order - a.order);
 
+// Each graph input gets its own decoder and filter branch, even when the same file is cut many times.
+export const COMPOSE_INPUTS = 12;
+
+/** @param {Plan} plan */
+export const composeInputs = (plan) => plan.pieces.length + plan.pictures.length;
+
 /**
  * Whether frame t is composed here: every picture on is composed, or is a page (or captions) over all of them.
  * @param {Film} film @param {number} t
  */
 export function composable(film, t) {
   const on = onAt(film, t);
-  let under = false;
+  let footage = 0;
   for (const l of on) {
-    if (l.kind === 'page') { if (under) return false; continue; }
-    if (!l.look) return false;
-    under = true;
+    if (l.kind === 'page') { if (footage) return false; continue; }
+    // Leave one input for the composited pages and captions, including a caption without a page clip.
+    footage++;
+    if (!l.look || footage >= COMPOSE_INPUTS) return false;
   }
   return true;
 }
@@ -391,7 +457,7 @@ export function composable(film, t) {
 const secondOf = (f, fps, duration) => Math.min(Math.max(0, f / fps), duration - 1e-4);
 
 /** In the pages' page: each moment's pages and captions, as a number that is the same when their pictures are; null when something in them moves by itself. */
-const pagesAt = async (/** @type {number[]} */ times) => {
+const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ groups) => {
   const W = /** @type {any} */ (window);
   /* cyrb53: a string as a 53-bit number */
   const digest = (/** @type {string} */ s) => {
@@ -403,25 +469,34 @@ const pagesAt = async (/** @type {number[]} */ times) => {
   };
   /** @type {(number | null)[]} */
   const out = [];
-  for (const t of times) {
-    W.filmHost?.time?.(t, 0);
-    await W.film.frame(t, { sample: 0, samples: 1 });
-    W.filmHost?.settle?.(t);
-    let moving = false;
-    const parts = [];
-    for (const c of W.__filmEditor.stage.clips()) {
-      if (c.kind !== 'page' || !c.el || c.el.style.visibility !== 'visible') continue;
-      parts.push(c.id, c.el.getAttribute('style') ?? '');
-      /** @type {Document | undefined} */
-      const d = c.win?.document;
-      if (!d) { moving = true; break; }
-      parts.push(d.documentElement.outerHTML);
-      if (d.querySelector('canvas, video, iframe, object, embed, animate, animateTransform, animateMotion, set')) moving = true;
-      else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
-      if (moving) break;
+  for (const { times, limit } of groups) {
+    let movingFrames = 0;
+    for (let i = 0; i < times.length; i++) {
+      // Once this page-only grid must be drawn whole, its remaining picture identities cannot affect a plan.
+      // Still visit the last time so the next grid starts from the same requested clock.
+      if (limit && movingFrames >= limit && i + 1 < times.length) { out.push(null); continue; }
+      const t = times[i];
+      W.__filmPlanningTime = t;
+      W.filmHost?.time?.(t, 0);
+      await W.film.frame(t, { sample: 0, samples: 1 });
+      W.filmHost?.settle?.(t);
+      let moving = false;
+      const parts = [];
+      for (const c of W.__filmEditor.stage.clips()) {
+        if (c.kind !== 'page' || !c.el || c.el.style.visibility !== 'visible') continue;
+        parts.push(c.id, c.el.getAttribute('style') ?? '');
+        /** @type {Document | undefined} */
+        const d = c.win?.document;
+        if (!d) { moving = true; break; }
+        parts.push(d.documentElement.outerHTML);
+        if (d.querySelector('canvas, video, iframe, object, embed, animate, animateTransform, animateMotion, set')) moving = true;
+        else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
+        if (moving) break;
+      }
+      for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
+      out.push(moving ? null : parts.length ? digest(parts.join('\u0001')) : 0);
+      if (moving) movingFrames++;
     }
-    for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
-    out.push(moving ? null : parts.length ? digest(parts.join('\u0001')) : 0);
   }
   return out;
 };
@@ -503,6 +578,10 @@ export const pictureKeys = async (/** @type {{ times: number[], painted?: boolea
   return out;
 };
 
+/** @param {number} pictures @param {number} frames @param {number} mp @param {number} workers */
+const worthPictures = (pictures, frames, mp, workers) => pictures * COST.picture * mp + frames * COST.composed * mp
+  < WORTH * (frames * COST.browser * mp) / Math.max(1, workers);
+
 /**
  * The pictures of the film's pages over frames [f0, f1): for each frame, which picture it is (the same number, the
  * same picture; 0 none, nothing on but composed clips). Read from `pages` (a page of the film with every composed clip
@@ -510,22 +589,50 @@ export const pictureKeys = async (/** @type {{ times: number[], painted?: boolea
  * few milliseconds a frame. A frame whose pages move by themselves (a canvas, a video, an animation running) is a
  * picture of its own.
  * @param {{ page: import('playwright-core').Page }} pages @param {number} f0 @param {number} f1 @param {number} fps @param {number} duration
+ * @param {{ film: Film, grid: number, pixels: number, workers: number }} [plan] An aligned page-only grid can stop once its distinct moving pictures alone rule out composition.
  * @returns {Promise<Int32Array>}
  */
-export async function pageStates(pages, f0, f1, fps, duration) {
+export async function pageStates(pages, f0, f1, fps, duration, plan) {
   const states = new Int32Array(f1 - f0);
   /** @type {Map<number, number>} */
   const seen = new Map([[0, 0]]);
   let next = 1;
-  for (let a = f0; a < f1; a += 240) {
-    const times = [];
-    for (let f = a; f < Math.min(f1, a + 240); f++) times.push(secondOf(f, fps, duration));
-    const got = await pages.page.evaluate(pagesAt, times);
+  // With footage at the edges, composeRuns can extend a caption-only grid. Explicit page layers use exact grid edges.
+  const optimize = plan && plan.grid > 0 && plan.film.layers.some((l) => l.kind === 'page');
+  const footage = optimize ? plan.film.layers.filter((l) => l.kind !== 'page').sort((a, b) => a.at - b.at) : [];
+  let clip = 0, lastEnd = -Infinity;
+  const grid = optimize ? plan.grid : 240;
+  /** @type {Map<number, number>} */ const limits = new Map();
+  for (let a = f0; a < f1;) {
+    const groups = [];
+    let b = a;
+    do {
+      const end = Math.min(f1, b + grid);
+      const times = [];
+      for (let f = b; f < end; f++) times.push(secondOf(f, fps, duration));
+      let limit = 0;
+      if (optimize) {
+        while (clip < footage.length && footage[clip].at <= times[times.length - 1]) lastEnd = Math.max(lastEnd, footage[clip++].end);
+        if (lastEnd <= times[0]) {
+          if (!limits.has(times.length)) {
+            let distinct = 1;
+            while (distinct <= times.length && worthPictures(distinct, times.length, plan.pixels / 1e6, plan.workers)) distinct++;
+            limits.set(times.length, distinct);
+          }
+          limit = limits.get(times.length) ?? 0;
+        }
+      }
+      groups.push({ times, limit });
+      b = end;
+    } while (b < f1 && b - a + grid <= 240);
+    const reading = pages.page.evaluate(pagesAt, groups);
+    const got = process.platform === 'darwin' ? await watchPagePlanning(pages.page, reading) : await reading;
     got.forEach((d, i) => {
       if (d == null) { states[a - f0 + i] = next++; return; }
       if (!seen.has(d)) seen.set(d, next++);
       states[a - f0 + i] = /** @type {number} */ (seen.get(d));
     });
+    a = b;
   }
   return states;
 }
@@ -544,7 +651,7 @@ export async function pagesAlone(page) {
 
 /**
  * Frames [f0, f1) as runs, each composed here or drawn: where every frame can be composed and doing so costs less
- * (`states`: pageStates' over [f0, f1)). A run begins and ends `grid` frames (or a multiple) from f0, as render's
+ * (`states`: pageStates' over [f0, f1)). A run normally begins and ends `grid` frames (or a multiple) from f0, as render's
  * chunks do; a stretch shorter than `least` frames is drawn with what is around it. `pixels`: a frame's, as written;
  * `workers`: the browsers that would draw it.
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} f1 @param {number} fps @param {number} duration
@@ -568,19 +675,51 @@ export function composeRuns(film, states, f0, f1, fps, duration, { grid, least, 
   const worth = (/** @type {number} */ a, /** @type {number} */ b) => {
     const pictures = new Set();
     for (let f = a; f < b; f++) if (states[f - f0] && !drawn.has(states[f - f0])) pictures.add(states[f - f0]);
-    const yes = pictures.size * COST.picture * mp + (b - a) * COST.composed * mp < WORTH * ((b - a) * COST.browser * mp) / Math.max(1, workers);
+    const yes = worthPictures(pictures.size, b - a, mp, workers);
     if (yes) for (const p of pictures) drawn.add(p);
     return yes;
   };
+  // Caption-only overlays on verified SDR footage can keep exact cut boundaries.
+  // Sacrificing these edge frames to the browser can prepare a second copy of the same video.
+  const sdr = (/** @type {Layer['look'] | undefined} */ look) => !look || (look.kind.codec === 'h264'
+    && look.kind.depth === 8 && look.kind.range === 'tv' && look.kind.matrix === 'bt709'
+    && look.kind.primaries === 'bt709' && (look.kind.transfer === 'bt709' || look.kind.transfer === 'iec61966-2-1'));
+  const videoCuts = process.platform === 'darwin' && film.hasOverlays && film.layers.some((l) => l.look)
+    && film.layers.every((l) => l.kind === 'video' && !l.motion && sdr(l.look) && sdr(l.played));
+  // Composability depends on the active layers. Their membership and stacking order stay fixed between two cuts.
+  const cuts = [];
+  const firstSecond = secondOf(f0, fps, duration);
+  const lastSecond = secondOf(f1 - 1, fps, duration);
+  const reuseBetweenCuts = process.platform === 'darwin';
+  if (reuseBetweenCuts) {
+    for (const layer of film.layers) {
+      if (layer.at > firstSecond && layer.at <= lastSecond) cuts.push(layer.at);
+      if (layer.end > firstSecond && layer.end <= lastSecond) cuts.push(layer.end);
+    }
+    cuts.sort((a, b) => a - b);
+  }
+  let next = 0;
+  let allowed = false;
   let at = f0;
   for (let f = f0; f <= f1; f++) {
-    if (f < f1 && composable(film, secondOf(f, fps, duration))) continue;
+    if (f < f1) {
+      const t = secondOf(f, fps, duration);
+      if (!reuseBetweenCuts || f === f0 || (next < cuts.length && cuts[next] <= t)) {
+        allowed = composable(film, t);
+        while (next < cuts.length && cuts[next] <= t) next++;
+      }
+      if (allowed) continue;
+    }
     const a = f0 + Math.ceil((at - f0) / grid) * grid;
     const b = f === f1 ? f1 : f0 + Math.floor((f - f0) / grid) * grid;
     if (b - a >= least) {
       /* each grid's worth on its own: a stretch whose pages change on every frame is drawn, the rest composed */
-      put(runs.at(-1)?.b ?? f0, a, false);
-      for (let s = a; s < b; s += grid) put(s, Math.min(b, s + grid), worth(s, Math.min(b, s + grid)));
+      put(runs.at(-1)?.b ?? f0, videoCuts ? at : a, false);
+      for (let s = a; s < b; s += grid) {
+        const start = videoCuts && s === a ? at : s;
+        const stop = videoCuts && s + grid >= b ? f : Math.min(b, s + grid);
+        put(start, stop, worth(start, stop));
+      }
     }
     at = f + 1;
   }
@@ -623,6 +762,31 @@ export function composePlan(film, states, f0, a, b, fps, duration) {
   }
   close(b);
   return { frames: b - a, pieces: [...pieces.values()], pictures: [...pictures.values()] };
+}
+
+/**
+ * Subdivide a composable interval until each ffmpeg can open all its inputs within budget. Replan from the
+ * absolute film frame at every split, including a clip or an overlay spanning that boundary.
+ * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} a @param {number} b
+ * @param {number} fps @param {number} duration
+ * @returns {{ a: number, b: number, plan: Plan }[]}
+ */
+export function composeParts(film, states, f0, a, b, fps, duration) {
+  return inputBoundedParts(a, b, (from, to) => composePlan(film, states, f0, from, to, fps, duration), composeInputs);
+}
+
+/**
+ * @template T
+ * @param {number} a @param {number} b @param {(a: number, b: number) => T} planFor @param {(plan: T) => number} inputsOf
+ * @returns {{ a: number, b: number, plan: T }[]}
+ */
+export function inputBoundedParts(a, b, planFor, inputsOf) {
+  const plan = planFor(a, b);
+  if (inputsOf(plan) <= COMPOSE_INPUTS) return [{ a, b, plan }];
+  // A straight frame has at most one video and one overlay. composable() checks the layered path before planning.
+  if (b - a <= 1) throw new Error('too many simultaneous composition inputs');
+  const mid = a + Math.floor((b - a) / 2);
+  return [...inputBoundedParts(a, mid, planFor, inputsOf), ...inputBoundedParts(mid, b, planFor, inputsOf)];
 }
 
 /**
@@ -795,17 +959,73 @@ export function movedPiece(p, scale, size, fps, tag) {
 }
 
 /**
+ * Opaque cuts back to the same footage can share one scale and calibrated look. Return the frames visible from
+ * each cut. A decimal clip end may run one frame into the next; only a later clip above it on the same track hides
+ * that frame. Any gap, other overlap, motion, page or different layout needs the ordinary layer compositor.
+ * @param {Plan} plan @param {{ w: number, h: number }} size @param {number} scale
+ */
+function fullStageCuts(plan, size, scale) {
+  const cuts = plan.pieces;
+  if (plan.pictures.length || cuts.length < 2 || cuts[0].first !== 0) return null;
+  const first = cuts[0].layer;
+  const look = first.look;
+  if (!first.file || !look || look.kind.codec !== 'h264' || look.kind.depth !== 8
+    || look.kind.range !== 'tv' || look.kind.matrix !== 'bt709' || look.kind.primaries !== 'bt709'
+    || !['bt709', 'iec61966-2-1'].includes(look.kind.transfer ?? '')) return null;
+  const box = placed(first, scale);
+  if (box.x !== 0 || box.y !== 0 || box.cw < size.w || box.ch < size.h) return null;
+  // Sharing the scale helps when enlarging footage. Native-size camera footage was slower with the joined graph.
+  if (!first.pixelSizeVerified || box.w < first.own.w || box.h < first.own.h
+    || (box.w === first.own.w && box.h === first.own.h)) return null;
+  const lengths = [];
+  for (const [i, cut] of cuts.entries()) {
+    const layer = cut.layer;
+    if (layer.kind !== 'video' || layer.motion || !layer.pixelSizeVerified || layer.file !== first.file || layer.look?.cube !== look.cube) return null;
+    const landed = placed(layer, scale);
+    if (landed.x !== 0 || landed.y !== 0 || landed.w !== box.w || landed.h !== box.h
+      || landed.cx !== box.cx || landed.cy !== box.cy || landed.cw !== box.cw || landed.ch !== box.ch) return null;
+    const next = cuts[i + 1];
+    const visible = (next?.first ?? plan.frames) - cut.first;
+    if (visible < 1 || visible > cut.frames) return null;
+    if (visible < cut.frames && (visible + 1 !== cut.frames || !next
+      || layer.track !== next.layer.track || layer.order >= next.layer.order)) return null;
+    lengths.push(visible);
+  }
+  return { file: first.file, look, box, lengths };
+}
+
+/**
  * ffmpeg's inputs and filters for a plan, output `size` (the stage at `scale`): the stage's ground, each piece from the
  * bottom up (its frames on the film's clock, fitted to its box, through its look) laid where it is on the frames it is
  * on, then each picture of the pages over the frames it is on at (`pictures`: its file, a PNG with alpha, by its
  * state). `[film]` is 8-bit RGB. Run in looksDir(), where the looks are read by name.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string> }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string>, joinCuts?: boolean }} how
  * @returns {{ inputs: string[], graph: string, count: number }}
  */
-export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map() }) {
+export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map(), joinCuts = false }) {
   const R = ffmpegRate(rate);
-  const inputs = [];
+  // Dense graphs multiply decoder and scale-filter thread pools. Keep the ordinary one-clip path automatic.
+  const count = composeInputs(plan);
+  if (count > COMPOSE_INPUTS) throw new Error(`composition needs ${count} inputs, the limit is ${COMPOSE_INPUTS}`);
+  const dense = count >= COMPOSE_INPUTS / 2;
+  const inputs = dense ? ['-filter_complex_threads', '2'] : [];
+  const decoder = dense ? ['-threads:v', '1'] : [];
+  const joined = joinCuts ? fullStageCuts(plan, size, scale) : null;
+  if (joined) {
+    const { box, look, file, lengths } = joined;
+    const chains = plan.pieces.map((cut, i) => {
+      const frames = footageFrames(file, { want: cut.want, speed: cut.layer.speed, frames: lengths[i], packetClock: cut.layer.packetClock }, rate, decoding);
+      inputs.push(...decoder, ...frames.input);
+      return `${frames.chain(i)}[p${i}]`;
+    });
+    const clips = lengths.map((_, i) => `[p${i}]`).join('');
+    const fit = `scale=${box.w}:${box.h}:flags=bilinear,crop=${box.cw}:${box.ch}:${box.cx}:${box.cy}`;
+    // concat works in microseconds. Put every frame back on the film's rational clock before fitting it.
+    chains.push(`${clips}concat=n=${lengths.length}:v=1:a=0,settb=AVTB,setpts=N/((${R})*TB),${fit},`
+      + `${lookChain(look.kind, look.cube)},format=gbrp,crop=${size.w}:${size.h}:0:0,setsar=1[film]`);
+    return { inputs, graph: chains.join(';'), count: lengths.length };
+  }
   const chains = [`color=c=${film.ground}:s=${size.w}x${size.h}:r=${R}:d=${num(plan.frames / rate.fps + 1)},format=gbrp,trim=end_frame=${plan.frames}[b0]`];
   let input = 0, under = 0;
   const at = (/** @type {number} */ first) => `setpts=PTS+${first}/((${R})*TB)`;
@@ -822,21 +1042,37 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
     const fit = `scale=${at0.w}:${at0.h}:flags=bilinear,crop=${at0.cw}:${at0.ch}:${at0.cx}:${at0.cy}`;
     const once = moved?.once ?? 'format=gbrp', each = moved?.each ? `${moved.each},` : '';
     if (l.kind === 'video') {
-      const frames = footageFrames(/** @type {string} */ (l.file), { want: p.want, speed: l.speed, frames: p.frames }, rate, decoding);
-      inputs.push(...frames.input);
-      chains.push(`${frames.chain(input++)},${fit},${lookChain(look.kind, look.cube)},${once},${each}${at(p.first)}[p${under}]`);
+      const frames = footageFrames(/** @type {string} */ (l.file), { want: p.want, speed: l.speed, frames: p.frames, packetClock: l.packetClock }, rate, decoding);
+      inputs.push(...decoder, ...frames.input);
+      const spatial = `${fit},${lookChain(look.kind, look.cube)},${once}`;
+      // A long low-rate camera layer pays for the same UHD fit and LUT on each held frame.
+      // Keep short cuts, per-frame motion and other delivery clocks on the normal input chain.
+      const beforeRepeat = process.platform === 'darwin' && size.w === 3840 && size.h === 2160 && rate.fps === 24
+        && l.repeatsCaptureFrames && !l.motion && l.speed === 1 && p.frames >= 4 * rate.fps;
+      const camera = beforeRepeat ? frames.chain(input++, spatial) : `${frames.chain(input++)},${spatial}`;
+      chains.push(`${camera},${each}${at(p.first)}[p${under}]`);
     } else {
       /* a still is fitted and colored once, then held for its frames */
-      inputs.push('-i', /** @type {string} */ (l.file));
+      inputs.push(...decoder, '-i', /** @type {string} */ (l.file));
       chains.push(`[${input++}:v:0]${fit},${lookChain(look.kind, look.cube)},${once},loop=loop=${p.frames - 1}:size=1:start=0,settb=AVTB,setpts=N/((${R})*TB),${each}${at(p.first)}[p${under}]`);
     }
-    chains.push(`[b${under}][p${under}]overlay=x=${moved?.x ?? at0.x}:y=${moved?.y ?? at0.y}:format=gbrp:eof_action=pass:repeatlast=0[b${under + 1}]`);
+    // The first opaque video can supply the stage for all later layers. Its fitted pixels already fill every frame.
+    // UHD timings varied across runs. Use this form for the measured macOS HD sizes.
+    const base = process.platform === 'darwin' && size.w * size.h <= 1920 * 1080 && under === 0
+      && l.kind === 'video' && !l.motion && look.kind.codec === 'h264' && look.kind.depth === 8
+      && p.first === 0 && p.frames === plan.frames && at0.x === 0 && at0.y === 0 && at0.cw === size.w && at0.ch === size.h;
+    if (base) {
+      // The existing ground still supplies every missing frame when the source ends before the requested cut.
+      chains.push(`[p0]setsar=1[camera];[camera][b0]concat=n=2:v=1:a=0,trim=end_frame=${plan.frames},settb=expr=${rate.den}/${rate.num},setpts=N[b1]`);
+    } else {
+      chains.push(`[b${under}][p${under}]overlay=x=${moved?.x ?? at0.x}:y=${moved?.y ?? at0.y}:format=gbrp:eof_action=pass:repeatlast=0[b${under + 1}]`);
+    }
     under++;
   }
   for (const pic of plan.pictures) {
     const file = pictures.get(pic.state);
     if (!file) throw new Error(`no picture of the pages for state ${pic.state}`);
-    inputs.push('-i', file);
+    inputs.push(...decoder, '-i', file);
     const on = pic.runs.map(([from, to]) => `between(n,${from},${to - 1})`).join('+');
     chains.push(`[${input++}:v:0]scale=${size.w}:${size.h},format=gbrap[q${under}]`);
     chains.push(`[b${under}][q${under}]overlay=format=gbrp:eof_action=repeat:enable='${on}'[b${under + 1}]`);
@@ -859,14 +1095,6 @@ async function graphOption(graph, inputs) {
   return { args: [await filterScriptOption(), file], done: () => rmSync(file, { force: true }) };
 }
 
-/** How many pictures a file holds. @param {string} file @returns {Promise<number>} */
-function framesIn(file) {
-  return new Promise((done) => {
-    execFile('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
-      { windowsHide: true }, (error, stdout) => done(error ? -1 : parseInt(String(stdout), 10)));
-  });
-}
-
 /**
  * A plan's frames encoded into `file` with `format` (render's: the same options as the parts a browser draws), its
  * footage decoded on the graphics chip where it decodes here, and again on the processor when that fails. A file
@@ -874,31 +1102,44 @@ function framesIn(file) {
  * @param {Plan} plan @param {Film} film @param {string} file
  * `onFrames`: told how many of the plan's frames are written, as they are (a try on the processor after the chip's
  * failed counts from 0 again).
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal?: AbortSignal, onFrames?: (n: number) => void }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void }} how
  */
-export async function compose(plan, film, file, { size, scale, rate, format, pictures, signal, onFrames }) {
+export async function compose(plan, film, file, { size, scale, rate, format, pictures, repeat, signal, onFrames, encoderTimeoutMs }) {
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
+    let cached = null;
+    if (repeat) {
+      /** @type {string[]} */
+      const media = [];
+      /** @type {string[]} */
+      const generated = [];
+      const overlays = new Set(pictures.values());
+      const args = inputs.map((v, i) => {
+        if (inputs[i - 1] !== '-i') return v;
+        return overlays.has(v) ? ['overlay', generated.push(v) - 1] : ['media', media.push(v) - 1];
+      });
+      const cubes = [...new Set(plan.pieces.map(p => p.layer.look?.cube).filter(Boolean))];
+      for (const cube of cubes) if (cube) generated.push(join(looksDir(), cube));
+      cached = await repeat.entry(['picture', args, graph, format.pix, format.video, ffmpegRate(rate), plan.frames, extname(file)], media, generated);
+      if (await cached?.restore(file)) { signal?.throwIfAborted(); onFrames?.(plan.frames); return true; }
+    }
     const filter = await graphOption(`${graph};[film]${format.pix}[out]`, inputs);
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal).catch((e) => { filter.done(); throw e; });
-    const run = ffmpeg([...inputs, ...filter.args, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
-    /* the whole tree on Windows (an ffmpeg shim runs the real one as its child, which would hold the chunk's file) */
-    const stop = () => kill(run.proc);
-    signal?.addEventListener('abort', stop, { once: true });
     try {
-      await run.done.finally(release);
-      const frames = await framesIn(file);
+      await encodeGraph([...inputs, ...filter.args, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file],
+        { cwd: looksDir(), signal, timeoutMs: encoderTimeoutMs, onFrames }).finally(release);
+      const frames = await framesIn(file, signal);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames composed, ${plan.frames} wanted`);
-      return;
+      await cached?.save(file);
+      return false;
     } catch (e) {
       if (signal?.aborted) throw new Error('cancelled');
-      failure = e;
+      failure = graphFailure(failure, e, format.video);
     } finally {
-      signal?.removeEventListener('abort', stop);
       filter.done();
     }
   }
@@ -1098,9 +1339,9 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
  * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
- *   asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
+ *   onFallback?: (from: number, to: number, reason: string) => void, cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs }) {
+export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback }) {
   const { FilmPage } = await import('./host.mjs');
   /** @type {import('./host.mjs').FilmPage | null} */
   let drawn = await FilmPage.open(browser, site.url, entry, { scale });
@@ -1124,18 +1365,32 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     if (was) await removeLetGo(was, { recursive: true, force: true }).catch(() => {});
   };
   try {
-    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, rate, duration: end });
+    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end });
+    if (film && onFallback) {
+      const noFootage = !film.layers.some(layer => layer.look);
+      for (const layer of film.layers) {
+        const reason = layer.why.includes('a filter that reads other pixels') ? 'neighbourhood-filter'
+          : layer.why.includes('reverse playback') ? 'reverse-footage' : layer.why.includes('fields') ? 'interlaced-footage'
+          : layer.why.includes('pixels not square') ? 'non-square-pixels'
+          : noFootage && layer.kind === 'page' ? 'authored-page' : null;
+        if (reason) onFallback(layer.at, layer.end, reason);
+      }
+    }
     if (!film || !film.layers.some((l) => l.look)) { await close(); return null; }
-    const alone = pages = await FilmPage.open(browser, site.url, entry, { scale, transparent: true });
-    await pagesAlone(alone);
-    const states = await pageStates(alone, f0, f1, rate.fps, end);
-    const into = folder = mkdtempSync(join(outDir(dir, 'render'), `.pages-${process.pid}-`));
+    /* With only footage and stills, every overlay state is zero. No second browser tab needs to
+       load the footage or advance the film once per frame to discover that. */
+    const alone = pages = film.hasOverlays ? await FilmPage.open(browser, site.url, entry, { scale, transparent: true }) : null;
+    if (alone) await pagesAlone(alone);
+    const pagePlan = process.platform === 'darwin' ? { film, grid: second, pixels: size.w * size.h, workers } : undefined;
+    const states = alone ? await pageStates(alone, f0, f1, rate.fps, end, pagePlan) : new Int32Array(f1 - f0);
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();
     let warm = false;
     const picture = (/** @type {number} */ f, /** @type {number} */ state) => {
       if (!made.has(state)) {
-        const file = join(into, `pages-${state}.png`);
+        if (!alone) throw new Error('cannot capture an overlay from a film with no overlay layers');
+        folder ??= mkdtempSync(join(outDir(dir, 'render'), `.pages-${process.pid}-`));
+        const file = join(folder, `pages-${state}.png`);
         const drawing = queue.then(async () => {
           if (closed) throw new Error('cancelled');
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
@@ -1168,6 +1423,91 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
 }
 
 /**
+ * One bounded graph's raw GBRP frames, in order. Iteration applies pipe backpressure, including inside a frame.
+ * On early return its decoder and any graph script are gone before the next graph or a browser starts.
+ * @param {Plan} plan @param {Film} film
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding: string[], signal?: AbortSignal, joinCuts?: boolean }} how
+ * @returns {AsyncGenerator<Buffer>}
+ */
+async function* rawComposed(plan, film, how) {
+  const { inputs, graph } = composeGraph(plan, film, how);
+  const filter = await graphOption(`${graph};[film]format=gbrp[out]`, inputs);
+  try {
+    how.signal?.throwIfAborted();
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...inputs, ...filter.args, '-map', '[out]',
+      '-frames:v', String(plan.frames), '-threads:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gbrp', 'pipe:1'], { cwd: looksDir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let reason = '';
+    proc.stderr.on('data', (buf) => { reason = (reason + buf).slice(-4000); });
+    const done = new Promise((ok, fail) => {
+      proc.once('error', fail);
+      proc.once('close', (code) => code === 0 ? ok(undefined) : fail(new Error(`ffmpeg: ${reason.trim() || `exit ${code}`}`)));
+    });
+    done.catch(() => {});
+    const stop = () => kill(proc);
+    how.signal?.addEventListener('abort', stop, { once: true });
+    const expected = how.size.w * how.size.h * 3 * plan.frames;
+    let length = 0;
+    try {
+      for await (const bytes of proc.stdout) {
+        length += bytes.length;
+        if (length > expected) throw new Error('ffmpeg returned extra frame data');
+        yield bytes;
+      }
+      await done;
+      if (length !== expected) throw new Error('ffmpeg: not every frame composed');
+    } finally {
+      how.signal?.removeEventListener('abort', stop);
+      stop();
+      await done.catch(() => {});
+    }
+  } finally {
+    filter.done();
+  }
+}
+
+/**
+ * A target-bitrate part too dense for one graph: feed its bounded subgraphs in sequence to the same encoder.
+ * Only whole validated parts enter the resume store. A decoder or encoder failure returns the entire window to
+ * render's browser fallback. No raw intermediate is written or held between graphs.
+ * @param {{ plan: Plan }[]} parts @param {Film} film @param {string} file
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal: AbortSignal, onFrames?: (n: number) => void, encoderTimeoutMs?: number }} how
+ */
+export async function composeWindow(parts, film, file, how) {
+  const { size, rate, format, signal, onFrames } = how;
+  signal.throwIfAborted();
+  const stop = new AbortController();
+  const active = AbortSignal.any([signal, stop.signal]);
+  const R = ffmpegRate(rate);
+  const alive = { at: Date.now() };
+  let written = 0;
+  // The browser's source pixels are square. Rawvideo carries no SAR; give the delivery scale the same input.
+  const enc = ffmpeg(['-f', 'rawvideo', '-pixel_format', 'gbrp', '-video_size', `${size.w}x${size.h}`, '-framerate', R,
+    '-i', 'pipe:0', '-vf', `setsar=1,${format.pix}`, '-r', R, ...format.video, file], { input: true, signal: active, onFrames: (n) => {
+    if (n > written) { written = n; alive.at = Date.now(); onFrames?.(n); }
+  } });
+  // A failing encoder must also stop a producer still seeking its first frame.
+  enc.done.catch(() => stop.abort());
+  async function* frames() {
+    for (const { plan } of parts) {
+      for await (const bytes of rawComposed(plan, film, { ...how, decoding: [], signal: active, joinCuts: process.platform === 'darwin' })) {
+        alive.at = Date.now();
+        yield bytes;
+      }
+    }
+  }
+  const streamed = pipeline(frames(), /** @type {import('node:stream').Writable} */ (enc.proc.stdin), { signal: active });
+  const checked = Promise.all([streamed, enc.done]).then(async () => {
+    if (await framesIn(file, active) !== parts.reduce((n, p) => n + p.plan.frames, 0)) throw new Error('ffmpeg: incomplete encoded window');
+  });
+  try {
+    await encoderWait(checked, { signal, timeoutMs: how.encoderTimeoutMs, alive });
+  } finally {
+    stop.abort();
+    await Promise.allSettled([checked, streamed, enc.done]);
+  }
+}
+
+/**
  * A plan's frames as ffmpeg composes them, raw (8-bit planar RGB, `size`), as keeps-change.mjs reads a moment: its
  * input options and the bytes. Decoded on the graphics chip where it decodes here, else on the processor.
  * @param {Plan} plan @param {Film} film
@@ -1179,26 +1519,13 @@ export async function composeFrames(plan, film, { size, scale, rate, pictures })
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
-    const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
-    const filter = await graphOption(`${graph};[film]format=gbrp[out]`, inputs);
     try {
-      const data = await new Promise((done, fail) => {
-        const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...inputs, ...filter.args, '-map', '[out]',
-          '-frames:v', String(plan.frames), '-f', 'rawvideo', '-pix_fmt', 'gbrp', 'pipe:1'], { cwd: looksDir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-        /** @type {Buffer[]} */
-        const out = [];
-        let err = '';
-        proc.stdout.on('data', (d) => out.push(d));
-        proc.stderr.on('data', (d) => { err += d; });
-        proc.on('error', fail);
-        proc.on('close', (code) => (code === 0 ? done(Buffer.concat(out)) : fail(new Error(`ffmpeg: ${err.trim() || `exit ${code}`}`))));
-      });
-      if (/** @type {Buffer} */ (data).length !== size.w * size.h * 3 * plan.frames) throw new Error('ffmpeg: not every frame composed');
-      return { input: ['-f', 'rawvideo', '-pix_fmt', 'gbrp', '-s', `${size.w}x${size.h}`, '-framerate', '30', '-i', 'pipe:0'], data: /** @type {Buffer} */ (data) };
+      /** @type {Buffer[]} */
+      const chunks = [];
+      for await (const bytes of rawComposed(plan, film, { size, scale, rate, pictures, decoding })) chunks.push(bytes);
+      return { input: ['-f', 'rawvideo', '-pix_fmt', 'gbrp', '-s', `${size.w}x${size.h}`, '-framerate', '30', '-i', 'pipe:0'], data: Buffer.concat(chunks) };
     } catch (e) {
       failure = e;
-    } finally {
-      filter.done();
     }
   }
   throw failure;

@@ -144,3 +144,27 @@ test('a file size becomes a bitrate that leaves room for the sound and the encod
   assert.ok(sizeTargetBitrate('h264', least * 0.98, 60_000, targetAudioBps('h264')) < TARGET_MBPS[0] * 1e6);
   assert.equal(sizeTargetBitrate('h264', 8e6, 0, 0), 0);
 });
+
+test('H.264 quality estimates allow the VideoToolbox delivery budget for a detailed picture', () => {
+  const ask = { codec: 'h264', size: stage, fps: 24, quality: 'high', durationMs: 4000, audio: true } as const;
+  const original = exportEstimateBytes(ask);
+  const onMac = exportEstimateBytes({ ...ask, h264VideoToolbox: true });
+  within(onMac, 3_669_047, 'F01 direct footage');
+  within(onMac, 6_340_969, 'F10 footage and webpage');
+  assert.equal(original[0], onMac[0]);
+  assert.ok(original[1] < 3_669_047);
+  for (const options of [{ ...ask, codec: 'hevc' } as const, { ...ask, quality: 'master' } as const]) {
+    assert.deepEqual(exportEstimateBytes({ ...options, h264VideoToolbox: true }), exportEstimateBytes(options));
+  }
+});
+
+test('account-specific duration applies to X and the Shorts category keeps its own threshold', () => {
+  const scoped = exportPresetsFor('zh-CN').filter(p => p.durationLimitScope);
+  assert.deepEqual(scoped.map(p => [p.id, p.maxDurationSec]), [['x', 140]]);
+  assert.equal(exportPreset('shorts')?.maxDurationSec, 180);
+  assert.equal(exportPreset('shorts')?.durationLimitScope, undefined);
+});
+
+test('only a preset with a documented per-file web upload size warns about that size', () => {
+  assert.deepEqual(exportPresetsFor('zh-CN').filter(p => p.standardWebUploadMaxMB).map(p => [p.id, p.standardWebUploadMaxMB]), [['x', 512]]);
+});

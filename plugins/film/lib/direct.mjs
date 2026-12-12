@@ -13,20 +13,21 @@
  * drawn both ways and compared, block by block, so a look the rules did not think of (any CSS at all) keeps its
  * footage in the browser. Anything else is drawn as before, and so is a part ffmpeg fails at.
  */
+import { encodeGraph, graphFailure } from './encoder-wait.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { readVtt } from './captions.mjs';
-import { clipFade, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { extname, join } from 'node:path';
+import { readVtt, subtitleLayout } from './captions.mjs';
+import { clipFade, clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
-import { ffmpegRate } from './rate.mjs';
-import { ffmpeg, fileOf } from './shared.mjs';
+import { ffmpegRate, pictureLead, roundedWebmClock, SEEK_NUDGE_SECONDS } from './rate.mjs';
+import { fileOf, kill } from './shared.mjs';
 
 /**
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
  * @typedef {'none' | 'screen' | 'video'} Tone how a browser shows a file's tones (TONES)
- * @typedef {{ codec: string, pix: string, w: number, h: number, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', srgb: boolean, tone: Tone }} Footage a file ffmpeg carries over as the browser shows it
+ * @typedef {{ codec: string, pix: string, w: number, h: number, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', srgb: boolean, tone: Tone, packetClock?: import('./rate.mjs').PacketClock }} Footage a file ffmpeg carries over as the browser shows it
  *   (`srgb`: its transfer is sRGB's; `tone`: how this browser shows its tones, once a frame of it has told)
  * @typedef {{ id: string, kind: 'video' | 'page' | 'still', track: number, at: number, end: number, from: number, speed: number,
  *   file: string | null, fit: 'contain' | 'cover', own: { w: number, h: number }, footage: Footage | null }} Layer
@@ -35,7 +36,7 @@ import { ffmpeg, fileOf } from './shared.mjs';
  *   the film's caption tracks that are drawn, each with when its cues are on; `still`: a cue's picture is the same for
  *   as long as it is on (nothing in it moves), so it is drawn once and laid over the footage
  * @typedef {{ stage: { w: number, h: number }, ground: string | null, layers: Layer[], captions: Captions }} Layers
- * @typedef {{ file: string, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', tone: Tone, fit: 'contain' | 'cover', bars: boolean, want: number, speed: number, frames: number }
+ * @typedef {{ file: string, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', tone: Tone, fit: 'contain' | 'cover', bars: boolean, want: number, speed: number, frames: number, packetClock?: import('./rate.mjs').PacketClock }
  *   | { gap: true, frames: number }} Segment frames of one video in a row (`want`: the file's second its first frame shows), or of the bare stage
  * @typedef {{ key: string, runs: [number, number][], at: number }} Overlay a picture laid over the plan's frames (the caption cues on: `key`
  *   says which), over its frames [a, b) counted from the plan's first, and the film's frame to draw it at
@@ -58,9 +59,15 @@ const COLOR_APART = 1.8;
 function probed(file) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range', '-of', 'json', file],
+      'stream=codec_name,pix_fmt,width,height,start_time,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,time_base,avg_frame_rate,r_frame_rate:format=start_time,format_name', '-of', 'json', file],
     { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
-      try { done(error ? null : JSON.parse(String(stdout)).streams?.[0] ?? null); } catch { done(null); }
+      try {
+        const info = error ? null : JSON.parse(String(stdout));
+        const stream = info?.streams?.[0];
+        if (stream) { stream.container = info.format?.format_name; stream.containerStart = info.format?.start_time; }
+        // The straight graph pads a leading gap with the first picture. Let the timeline composite the gap instead.
+        done(process.platform === 'darwin' && pictureLead(stream?.start_time, info?.format?.start_time) > 0 ? null : stream ?? null);
+      } catch { done(null); }
     });
   });
 }
@@ -88,7 +95,8 @@ export function footageOf(s, platform = process.platform) {
   if (matrix !== 'bt709' && !SD.includes(matrix)) return null;
   if (said(s.color_primaries) && s.color_primaries !== 'bt709' && !SD.includes(s.color_primaries)) return null;
   if (said(s.color_transfer) && !['bt709', 'smpte170m', 'iec61966-2-1'].includes(s.color_transfer)) return null;
-  return { codec: String(s.codec_name), pix: s.pix_fmt, w: s.width, h: s.height, range: s.color_range === 'pc' || s.pix_fmt === 'yuvj420p' ? 'pc' : 'tv',
+  const packetClock = roundedWebmClock(s);
+  return { ...(packetClock ? { packetClock } : {}), codec: String(s.codec_name), pix: s.pix_fmt, w: s.width, h: s.height, range: s.color_range === 'pc' || s.pix_fmt === 'yuvj420p' ? 'pc' : 'tv',
     matrix: matrix === 'bt709' ? 'bt709' : 'bt601', srgb: s.color_transfer === 'iec61966-2-1', tone: 'none' };
 }
 
@@ -136,10 +144,12 @@ const pageFacts = () => {
  * page is not a film's, or says something this reading does not know: the film is drawn in the browser.
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready @param {string} root the folder served @param {string} entry film.html, from it
  * @param {(file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null} [graded]
+ * @param {string} [timeline] the frozen edit served to this page, when rendering a queued export
+ * @param {readonly [number, number][]} [renderRanges] the source windows already expanded to cover the rounded output frames
  * @returns {Promise<Layers | null>}
  */
-export async function layersOf(film, root, entry, graded) {
-  const text = readFileSync(join(root, decodeURI(entry)), 'utf8');
+export async function layersOf(film, root, entry, graded, timeline, renderRanges) {
+  const text = timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8');
   const doc = readFilmFile(text).doc;
   const facts = doc && await film.page.evaluate(pageFacts);
   if (!doc || !facts || facts.depth !== 'none' || facts.tracks.length !== doc.tracks.length) return null;
@@ -165,7 +175,9 @@ export async function layersOf(film, root, entry, graded) {
       /** @type {Layer} */
       const layer = { id: clip.id, kind, track: ti, at: span.at, end: span.end, from: 0, speed: 1, file: null, fit: 'contain', own: { w: span.w ?? 0, h: span.h ?? 0 }, footage: null };
       layers.push(layer);
-      if (kind !== 'video') continue;
+      // Keep the layer in the clock, but do not probe or color-match footage the timeline
+      // has deliberately left unloaded. Untrimmed sources still need their native duration.
+      if (kind !== 'video' || (process.platform === 'darwin' && clipOutsideRanges(clip, renderRanges))) continue;
       /* a video's file, plain or not: what a browser needs a copy of, where it draws it (render.mjs) */
       try { layer.file = fileOf(root, entry, srcHref(clip.src)); } catch { continue; }
       // Reversed cuts are sought by the timeline. The direct decoder reads forward.
@@ -201,6 +213,8 @@ export async function layersOf(film, root, entry, graded) {
     if (!track.captions || track.hidden) continue;
     let vtt;
     try { vtt = readVtt(readFileSync(fileOf(root, entry, srcHref(track.captions.src)), 'utf8')); } catch { continue; }
+    const layout = await subtitleLayout(vtt);
+    if (layout?.style.fadeMs || layout?.style.karaoke) captions.still = false;
     if (vtt.styles.some((css) => /animation|@keyframes|transition|:past|:future/i.test(css)) || vtt.cues.some((c) => /<\d+:\d\d/.test(c.text))) captions.still = false;
     captions.tracks.push({ track: ti, cues: vtt.cues.map((c) => ({ start: c.start, end: c.end })) });
   }
@@ -247,7 +261,7 @@ export function straightPlan(film, a, b, fps, duration) {
       const t = Math.min(Math.max(0, run.first / fps), duration - 1e-4);
       const footage = /** @type {Footage} */ (layer.footage);
       segments.push({ file: /** @type {string} */ (layer.file), range: footage.range, matrix: footage.matrix, tone: footage.tone, fit: layer.fit,
-        bars: layer.fit === 'contain' && !fills(layer.own, film.stage), want: layer.from + (t - layer.at) * layer.speed, speed: layer.speed, frames });
+        ...(footage.packetClock ? { packetClock: footage.packetClock } : {}), bars: layer.fit === 'contain' && !fills(layer.own, film.stage), want: layer.from + (t - layer.at) * layer.speed, speed: layer.speed, frames });
     }
   };
   for (let f = a; f < b; f++) {
@@ -352,8 +366,8 @@ export const num = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n)
  * A file's frames on the film's clock, as a browser shows them: ffmpeg's options that open `file` a little before the
  * moment `want` (its own second the first frame shows), and the start of a chain that takes input `n` to `frames` of
  * the film's frames from there at `speed`, each the file's frame on screen at that moment, numbered from 0.
- * @param {string} file @param {{ want: number, speed: number, frames: number }} s @param {Rate} rate @param {string[]} [decoding]
- * @returns {{ input: string[], chain: (n: number) => string }}
+ * @param {string} file @param {{ want: number, speed: number, frames: number, packetClock?: import('./rate.mjs').PacketClock }} s @param {Rate} rate @param {string[]} [decoding]
+ * @returns {{ input: string[], chain: (n: number, beforeRepeat?: string) => string }}
  */
 export function footageFrames(file, s, rate, decoding = []) {
   const R = ffmpegRate(rate);
@@ -362,11 +376,30 @@ export function footageFrames(file, s, rate, decoding = []) {
      of microseconds that reads `lead` of the film's frames at that moment, so every frame decoded lands at or after
      its 0 (its start filled with the first picture); a frame of the film is the last of the file's begun by its
      tick. The ones wanted are told by their number from the clock's start: a time would be rounded to the clock */
-  const moment = s.want + 0.001;
+  const moment = s.want + SEEK_NUDGE_SECONDS;
   /* times are kept to the microsecond, as a browser keeps them: a frame's, to the nearest; the moment asked,
      rounded down. So a frame that begins a fraction of a microsecond after the moment is not on screen yet (at
      29.97 fps, footage shot at 30 has such a frame every thousand) */
   const asked = Math.floor(moment * 1e6 + 1e-3);
+  let align = '';
+  const clock = s.packetClock;
+  const sourceStep = s.speed * 1e6 / fps;
+  if (clock && sourceStep > clock.tick + 2) {
+    // The source packet clock and the output timeline are independent. A half-speed clip lands exactly
+    // on every other source-frame boundary; a sub-frame trim need not land on a boundary at all.
+    const units = 1000000 * clock.den;
+    const frame = `round(PTS*${clock.num}/${units})`;
+    const exact = `(${frame}*${units}/${clock.num})`;
+    const nominal = `floor((${frame}*${units}+${clock.num / 2})/${clock.num})`;
+    // Matroska rounds a positive half-tick up. Keep the rate rational until the final division.
+    // 15 frames at 30000/1001 are 500.5 ms; forming a decimal frame period first can produce 500 ms.
+    const denominator = clock.num * clock.tick;
+    const tickAt = (/** @type {string} */ index) => `(floor((${index}*${units}+${denominator / 2})/${denominator})*${clock.tick})`;
+    const output = `((${exact}-${s.want * 1e6})/${sourceStep})`;
+    const onGrid = `lte(abs(${output}-round(${output}))*${sourceStep},0.5)`;
+    const eligible = `${onGrid}*gt(PTS,${nominal})*eq(PTS,${tickAt(frame)})*eq(PREV_INPTS,${tickAt('('+frame+'-1)')})`;
+    align = `setpts='if(${eligible},${nominal},PTS)',`;
+  }
   const open = Math.max(0, moment - LEAD);
   /* a lead that is whole microseconds too (every third frame at 29.97), so nothing is rounded on the way */
   const period = (1e6 * rate.den) / rate.num;
@@ -374,7 +407,8 @@ export function footageFrames(file, s, rate, decoding = []) {
   for (let more = 0; more < 2000; more++) if (Math.abs((lead + more) * period - Math.round((lead + more) * period)) < 1e-6) { lead += more; break; }
   return {
     input: [...decoding, '-ss', num(open), '-t', num(moment - open + (s.frames / fps) * s.speed + 1), '-copyts', '-i', file],
-    chain: (n) => `[${n}:v:0]settb=AVTB,setpts=(PTS-${asked})/${num(s.speed)}+${Math.round(lead * period)},fps=${R}:round=up:start_time=0,`
+    chain: (n, beforeRepeat = '') => `[${n}:v:0]settb=AVTB,${align}setpts=(PTS-${asked})/${num(s.speed)}+${Math.round(lead * period)},`
+      + `${beforeRepeat ? beforeRepeat + ',' : ''}fps=${R}:round=up:start_time=0,`
       + `tpad=stop_mode=clone:stop_duration=${num(s.frames / fps + 1)},trim=start_frame=${lead}:end_frame=${lead + s.frames},setpts=PTS-STARTPTS`,
   };
 }
@@ -382,7 +416,7 @@ export function footageFrames(file, s, rate, decoding = []) {
 /**
  * ffmpeg's inputs and filters for a plan: each segment's file opened a little before the frame it starts at, its
  * frames put on the film's clock and one taken for each of the film's (the frame on screen at that moment, as a
- * browser shows it: the last one begun a millisecond after, host.mjs SEEK_INSIDE_FRAME), fitted to the stage, and the
+ * browser shows it: the last one begun by the seek, host.mjs SEEK_INSIDE_FRAME), fitted to the stage, and the
  * segments joined; then each overlay's picture (`pictures`: its file, a PNG with alpha, by its key) laid over the
  * frames it is on at. The result is `[film]`: 8-bit 4:2:0, BT.709, `size` large; `count`: how many inputs it reads.
  * @param {Plan} plan @param {{ size: { w: number, h: number }, rate: Rate, ground: string | null, decoding?: string[], pictures?: Map<string, string> }} how
@@ -425,11 +459,18 @@ export function straightGraph(plan, { size, rate, ground, decoding = [], picture
   return { inputs, graph: chains.join(';'), count: input };
 }
 
-/** How many pictures a file holds. @param {string} file @returns {Promise<number>} */
-function framesIn(file) {
-  return new Promise((done) => {
-    execFile('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
-      { windowsHide: true }, (error, stdout) => done(error ? -1 : parseInt(String(stdout), 10)));
+/** How many pictures a file holds. @param {string} file @param {AbortSignal} [signal] @returns {Promise<number>} */
+export function framesIn(file, signal) {
+  return new Promise((done, fail) => {
+    if (signal?.aborted) { fail(new Error('cancelled')); return; }
+    const proc = execFile('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
+      { windowsHide: true }, (error, stdout) => {
+        signal?.removeEventListener('abort', stop);
+        if (signal?.aborted) fail(new Error('cancelled'));
+        else done(error ? -1 : parseInt(String(stdout), 10));
+      });
+    const stop = () => kill(proc);
+    signal?.addEventListener('abort', stop, { once: true });
   });
 }
 
@@ -439,29 +480,41 @@ function framesIn(file) {
  * not come to the plan's frames exactly is an error, as any other: the part is then drawn in the browser.
  * @param {Plan} plan @param {string} file
  * `onFrames`: told how many frames are written, as they are.
- * @param {{ size: { w: number, h: number }, rate: Rate, ground: string | null, format: { video: string[], pix: string }, pictures?: Map<string, string>, signal?: AbortSignal, onFrames?: (n: number) => void }} how
+ * @param {{ size: { w: number, h: number }, rate: Rate, ground: string | null, format: { video: string[], pix: string }, pictures?: Map<string, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void }} how
  */
-export async function straight(plan, file, { size, rate, ground, format, pictures, signal, onFrames }) {
+export async function straight(plan, file, { size, rate, ground, format, pictures, repeat, signal, onFrames, encoderTimeoutMs }) {
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = straightGraph(plan, { size, rate, ground, decoding, pictures });
+    let cached = null;
+    if (repeat) {
+      // Caption PNG paths belong to this render. Key them by content; footage retains its path and file identity.
+      const overlayFiles = new Set(pictures?.values());
+      /** @type {string[]} */
+      const media = [];
+      /** @type {string[]} */
+      const generated = [];
+      const args = inputs.map((arg, i) => {
+        if (inputs[i - 1] !== '-i') return arg;
+        return overlayFiles.has(arg) ? ['overlay', generated.push(arg) - 1] : ['media', media.push(arg) - 1];
+      });
+      cached = await repeat.entry(['direct-picture', args, graph, format.pix, format.video, ffmpegRate(rate), plan.frames, extname(file)], media, generated);
+      if (await cached?.restore(file)) { signal?.throwIfAborted(); onFrames?.(plan.frames); return true; }
+    }
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal);
-    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
-    const stop = () => run.proc.kill('SIGKILL');
-    signal?.addEventListener('abort', stop, { once: true });
     try {
-      await run.done.finally(release);
-      const frames = await framesIn(file);
+      await encodeGraph([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file],
+        { signal, timeoutMs: encoderTimeoutMs, onFrames }).finally(release);
+      const frames = await framesIn(file, signal);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames read straight from the footage, ${plan.frames} wanted`);
-      return;
+      await cached?.save(file);
+      return false;
     } catch (e) {
       if (signal?.aborted) throw new Error('cancelled');
-      failure = e;
-    } finally {
-      signal?.removeEventListener('abort', stop);
+      failure = graphFailure(failure, e, format.video);
     }
   }
   throw failure;

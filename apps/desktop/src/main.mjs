@@ -53,7 +53,8 @@ import { firstWindowsApps } from './windows-apps.mjs';
 import { createTabs, projectGone } from './tabs.mjs';
 import { BENCH_MIN, WORKBENCH_NAME, createBenchWindows, placeBenchWindow } from './workbench-windows.mjs';
 import { turnNotice } from './turn-notices.mjs';
-import { keepAwake } from './keep-awake.mjs';
+import { EXPORT_COMPLETED } from './i18n/turn-notices.mjs';
+import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
@@ -196,8 +197,6 @@ const pagesOfProject = (projectId) => [views.get(tabs?.byProject(projectId)?.id 
 let theme = 'dark';
 /** whether Studio has ffmpeg: true, false, { state: 'downloading', progress } or { state: 'failed', message } (null: not known yet) */
 let ffmpegFound = null;
-/** ffmpeg is being downloaded (ffmpeg-runtime.mjs): Studio's "not found" at its start is not the last word */
-let ffmpegFetching = false;
 const tellFfmpeg = (state) => { ffmpegFound = state; broadcast('desktop:ffmpeg', state); };
 /** @type {ReturnType<typeof startUpdates> | null} */
 let updates = null;
@@ -344,10 +343,28 @@ const HOME = 'home';
 /** Where a tab's page opens: its project (no tab: the projects). */
 const pageAddress = (tab, path = null) => `${studio.origin}/open?key=${studio.key}&to=${encodeURIComponent(path ?? (tab ? `/projects/${encodeURIComponent(tab.projectId)}` : '/'))}`;
 
+let desktopExportsActive = false;
+const dockProgress = new WeakMap();
+function showDockProgress(list) {
+  if (process.platform !== 'darwin' || !win || win.isDestroyed()) return;
+  const value = exportDockProgress(desktopExportsActive, list);
+  if ((dockProgress.get(win) ?? -1) === value) return;
+  win.setProgressBar(value);
+  dockProgress.set(win, value);
+}
+
+function exportActivity(active) {
+  awake.set(active, 'export');
+  desktopExportsActive = active;
+  showDockProgress(tabs?.list() ?? []);
+}
+
 /** Every page told of the tabs as they are now; kept for next time. */
 function tellTabs() {
   if (!tabs) return;
-  broadcast('desktop:tabs', tabs.list());
+  const list = tabs.list();
+  showDockProgress(list);
+  broadcast('desktop:tabs', list);
   saveState();
 }
 
@@ -962,26 +979,42 @@ async function noticeTurn({ kind, agent, cwd, meta, error }) {
     on: readPreferences(DATA).notify, language: appLanguage(state.language, app.getPreferredSystemLanguages()),
   });
   if (!notice) return;
-  const shown = new Notification({ title: notice.title, body: notice.body });
-  const done = () => notices.delete(shown);
-  shown.on('click', () => {
-    done();
+  showDesktopNotice(notice, () => {
     focusWindow();
     void (async () => {
       if (!projectPaths.has(cwd)) projectPaths = new Map((await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
       newTab(projectPaths.get(cwd));
     })();
   });
-  shown.on('close', done);
-  notices.add(shown);
-  for (const old of notices) { if (notices.size <= NOTICES_KEPT) break; notices.delete(old); old.close(); }
-  shown.show();
   if (!mac) win.flashFrame(true);
   else app.dock?.bounce('informational');
 }
 
-/** The computer kept awake while any agent works (keep-awake.mjs): a turn left running overnight is not stopped by sleep. */
-const awake = keepAwake(powerSaveBlocker, (on) => log(`${new Date().toISOString()} ${on ? 'keeping the computer awake while agents work' : 'no agent working: the computer may sleep'}\n`));
+/** Keep a live native notification until the person clicks or closes it. */
+function showDesktopNotice(notice, clicked) {
+  const shown = new Notification({ title: notice.title, body: notice.body });
+  const done = () => notices.delete(shown);
+  shown.on('click', () => { done(); clicked(); });
+  shown.on('close', done);
+  shown.on('failed', done);
+  notices.add(shown);
+  for (const old of notices) { if (notices.size <= NOTICES_KEPT) break; notices.delete(old); old.close(); }
+  shown.show();
+}
+
+/** A Mac export finished while the person was away from OpenFilm. */
+function noticeExport(project) {
+  if (!mac || !win || win.isDestroyed() || quitting || !Notification.isSupported()) return;
+  const focused = BaseWindow.getFocusedWindow();
+  if (focused && focused.isVisible() && !focused.isMinimized()) return;
+  if (!readPreferences(DATA).notifyExports) return;
+  const language = appLanguage(state.language, app.getPreferredSystemLanguages());
+  const body = /** @type {Record<string, string>} */ (EXPORT_COMPLETED)[language] ?? EXPORT_COMPLETED.en;
+  showDesktopNotice({ title: PRODUCT_NAME, body }, () => { focusWindow(); newTab(project); });
+}
+
+/** The computer kept awake while an agent works or an export is queued or running. */
+const awake = keepAwake(powerSaveBlocker, (on) => log(`${new Date().toISOString()} ${on ? 'keeping the computer awake for active work' : 'no active work: the computer may sleep'}\n`));
 
 /** Tell Studio which folders the chat's agents are working in now. */
 function tellWorking(/** @type {string[]} */ folders) {
@@ -1019,12 +1052,12 @@ function answerStudio(message, reply) {
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
 
-async function runStudio(env) {
+async function runStudio(env, ffmpegSetup) {
   if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
-    secrets,
+    secrets, ffmpegSetup,
     onAsk: answerStudio,
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
     onRelease: (folder) => localAgents?.release(folder),
@@ -1040,10 +1073,13 @@ async function runStudio(env) {
       else if (/^https?:/i.test(url)) void shell.openExternal(url);
     },
     onBrowser: (message) => {
-      if (message.type === 'ffmpeg') { if (!ffmpegFetching) tellFfmpeg(message.found); }
+      if (message.type === 'ffmpeg') { if (!ffmpegSetup || message.found) tellFfmpeg(message.found); }
       else broadcast('desktop:studio-browser', message);
     },
+    onExportActivity: exportActivity,
+    onExportCompleted: noticeExport,
     onExit: (code) => {
+      exportActivity(false);
       if (quitting) return;
       const what = `Studio process exited (${code})`;
       log(`${new Date().toISOString()} ${what}\n`);
@@ -1080,6 +1116,8 @@ async function studioBusy() {
     method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' },
     body: JSON.stringify({ whenIdle: true }), signal: AbortSignal.timeout(3000),
   });
+  // The app-owned service returns 423 when idle and 409 while a job needs it.
+  if (!res.ok && res.status !== 409 && res.status !== 423) throw new Error(`Studio busy check returned ${res.status}`);
   return res.status === 409;
 }
 
@@ -1868,17 +1906,29 @@ async function start() {
   showMenu();
 
   win.show();
-  if (needFfmpeg) {
-    ffmpegFetching = true;
+  /** @type {Promise<string | null> | undefined} */
+  let ffmpegSetup;
+  if (needFfmpeg && !ffmpegIn(ffmpegHere)) {
     let shownAt = 0;
     tellFfmpeg({ state: 'downloading', progress: 0 });
-    void ensureFfmpeg(DATA, {
-      onProgress: (progress) => { if (Date.now() - shownAt > 500) { shownAt = Date.now(); tellFfmpeg({ state: 'downloading', progress }); } },
-    }).then(() => tellFfmpeg(true), (error) => { log(`ffmpeg did not download: ${error.message}\n`); tellFfmpeg({ state: 'failed', message: error.message }); })
-      .finally(() => { ffmpegFetching = false; });
+    ffmpegSetup = ensureFfmpeg(DATA, {
+      onProgress: (progress) => {
+        if (ffmpegFound?.state !== 'downloading' || Date.now() - shownAt <= 500) return;
+        shownAt = Date.now();
+        tellFfmpeg({ state: 'downloading', progress });
+      },
+    }).then(() => {
+      if (!ffmpegOnPath(env.PATH)) throw new Error('The downloaded ffmpeg or ffprobe could not run.');
+      tellFfmpeg(true);
+      return null;
+    }).catch((error) => {
+      log(`ffmpeg setup failed: ${error.message}\n`);
+      tellFfmpeg({ state: 'failed', message: error.message });
+      return error.message;
+    });
   }
   studioRestartsOnExit = studioRestarts({
-    start: () => runStudio(env),
+    start: () => runStudio(env, ffmpegSetup),
     onRetry: (wait) => log(`${new Date().toISOString()} Retrying Studio in ${wait / 1000} s\n`),
     onFailure: (error) => {
       const what = `Studio restart failed: ${error.message ?? error}`;
@@ -1887,7 +1937,7 @@ async function start() {
     },
   });
   try {
-    await runStudio(env);
+    await runStudio(env, ffmpegSetup);
   } catch (error) {
     if (quitting) return;
     log(`Studio did not start: ${error.stack ?? error}\n`);
@@ -1911,20 +1961,26 @@ app.on('child-process-gone', (_event, details) => {
 });
 /* quitting while Studio exports or sends a work to the Community would stop it: asked once, the person's word decides */
 let quitAsked = false;
+let checkingQuit = false;
 app.on('before-quit', (event) => {
   if (!quitting && !quitAsked && studio) {
     event.preventDefault();
-    void studioBusy().catch(() => false).then(async (busy) => {
-      if (busy) {
+    if (checkingQuit) return;
+    checkingQuit = true;
+    void studioBusy().catch(() => null).then(async (busy) => {
+      if (busy !== false) {
         const language = appLanguage(state.language, app.getPreferredSystemLanguages());
-        const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
+        const [busyTitle, busyDetail, quitAnyway, keepWorking, unknownTitle, unknownDetail] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
+        const message = busy === null ? unknownTitle : busyTitle, detail = busy === null ? unknownDetail : busyDetail;
         const options = { type: /** @type {const} */ ('warning'), title: PRODUCT_NAME, message, detail, buttons: [quitAnyway, keepWorking], defaultId: 1, cancelId: 1 };
         const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
         if (response !== 0) return;
       }
       quitAsked = true;
       app.quit();
-    });
+    }).catch((error) => {
+      studioProblem('Quit confirmation', String(error), 'QUIT_CONFIRMATION');
+    }).finally(() => { checkingQuit = false; });
     return;
   }
   quitAfterStudio(event, {

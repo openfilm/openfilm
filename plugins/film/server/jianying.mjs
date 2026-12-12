@@ -34,7 +34,7 @@
  *     `timeline_layout.json`; the media library is the draft's, one entry a file whichever timelines use it.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
@@ -70,19 +70,26 @@ const APP_FOLDER = /** @type {Record<DraftApp, string>} */ ({ jianying: 'Jianyin
 /** The custom folder in Qt's INI: quotes and escapes are storage syntax, not part of the path. @param {string} settings */
 function customDraftPath(settings) {
   let section = 'General';
+  let raw = '';
   for (const row of settings.split(/\r?\n/)) {
     const line = row.trim();
     const heading = /^\[(.*)\]$/.exec(line);
     if (heading) { section = heading[1]; continue; }
     if (section !== 'General') continue;
     const entry = /^currentCustomDraftPath\s*=\s*(.*)$/.exec(line);
-    if (!entry) continue;
-    const value = entry[1].startsWith('"') && entry[1].endsWith('"') ? entry[1].slice(1, -1) : entry[1];
-    const escapes = /** @type {Record<string, string>} */ ({ '0': '\0', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' });
-    return value.replace(/\\(?:x([0-9a-fA-F]{1,4})|(.))/g,
-      (_match, hex, char) => hex ? String.fromCharCode(parseInt(hex, 16)) : escapes[char] ?? char) || null;
+    // QSettings uses the last occurrence when preferences contain duplicate keys.
+    if (entry) raw = entry[1];
   }
-  return null;
+  const value = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+  const escapes = /** @type {Record<string, string>} */ ({ '0': '\0', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' });
+  return value.replace(/\\(?:x([0-9a-fA-F]{1,4})|(.))/g,
+    (_match, hex, char) => hex ? String.fromCharCode(parseInt(hex, 16)) : escapes[char] ?? char) || null;
+}
+
+/** A disconnected folder, or a regular file now at its old path, cannot hold a macOS draft.
+ * @param {string} path */
+function draftFolderExists(path) {
+  try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
 /**
@@ -90,9 +97,9 @@ function customDraftPath(settings) {
  * its `User Data/Config/globalSetting`, the same in both apps), else its default one, when that folder is there; else
  * null. A draft made anywhere else is not on the app's home screen.
  * @param {DraftApp} app
- * @param {{ platform?: NodeJS.Platform, home: string, localAppData?: string, exists: (path: string) => boolean, read?: (path: string) => string }} where
+ * @param {{ platform?: NodeJS.Platform, home: string, localAppData?: string, exists?: (path: string) => boolean, read?: (path: string) => string }} where
  */
-export function draftsRoot(app, { platform = process.platform, home, localAppData, exists, read = (path) => readFileSync(path, 'utf8') }) {
+export function draftsRoot(app, { platform = process.platform, home, localAppData, exists = platform === 'darwin' ? draftFolderExists : existsSync, read = (path) => readFileSync(path, 'utf8') }) {
   const base = platform === 'darwin' ? join(home, 'Movies') : platform === 'win32' ? localAppData ?? join(home, 'AppData', 'Local') : null;
   if (!base) return null;
   const user = join(base, APP_FOLDER[app], 'User Data');
@@ -193,6 +200,7 @@ export function jianyingDraft(timeline, opts) {
   /** frame → microseconds, on the plan's rate */
   const us = (/** @type {number} */ frame) => Math.round((frame * 1e6) / fps);
   const span = (/** @type {number} */ from, /** @type {number} */ to) => ({ start: us(from), duration: us(to) - us(from) });
+  const sourceRange = (/** @type {NleClip} */ clip) => clip.draftSourceRange ?? span(clip.in, clip.out);
   const files = new Map(timeline.files.map((f) => [f.id, f]));
   /** @type {Record<string, any[]>} */
   const materials = Object.fromEntries(MATERIAL_KINDS.map((k) => [k, []]));
@@ -236,12 +244,15 @@ export function jianyingDraft(timeline, opts) {
     const path = inside ? `${JIANYING_DRAFT_PATH}/${inside}` : file.path;
     if (media === 'video') {
       const still = Boolean(file.video?.still);
+      // A local timeline video uses its library ID when the editor relinks the source.
+      // An invented material_id makes 剪映 try to download the offline clip.
+      const linkedVideo = opts.app !== 'capcut' && file.job.kind === 'link' && !still;
       materials.videos.push({
         audio_fade: null, category_id: '', category_name: 'local', check_flag: 63487,
         crop: { upper_left_x: 0, upper_left_y: 0, upper_right_x: 1, upper_right_y: 0, lower_left_x: 0, lower_left_y: 1, lower_right_x: 1, lower_right_y: 1 },
         crop_ratio: 'free', crop_scale: 1, duration: still ? PHOTO_US : us(file.durationFrames),
         height: file.video?.h ?? timeline.height, width: file.video?.w ?? timeline.width,
-        id, local_material_id: register(file, still ? 'photo' : 'video', name), material_id: id, material_name: name, media_path: '',
+        id, local_material_id: register(file, still ? 'photo' : 'video', name), material_id: linkedVideo ? '' : id, material_name: name, media_path: '',
         path, type: still ? 'photo' : 'video',
       });
     } else {
@@ -318,8 +329,12 @@ export function jianyingDraft(timeline, opts) {
    * @param {NleClip} c @param {number} frame from the clip's start, on the plan's rate as its edges are
    * @param {boolean} [still]
    */
-  const keyTime = (c, frame, still = false) => (still ? 0 : us(c.in))
-    + Math.round((us(c.start + frame) - us(c.start)) * (still ? 1 : c.speed ?? 1));
+  const keyTime = (c, frame, still = false) => {
+    const elapsed = us(c.start + frame) - us(c.start);
+    if (still) return elapsed;
+    const offset = Math.round(elapsed * (c.speed ?? 1));
+    return c.draftSourceRange ? c.draftSourceRange.start + Math.min(offset, c.draftSourceRange.duration) : us(c.in) + offset;
+  };
 
   /**
    * A sound's volume over its time as 剪映's own volume keyframes (KFTypeVolume: linear, 1 its file's level), on its
@@ -358,8 +373,10 @@ export function jianyingDraft(timeline, opts) {
   for (const t of timeline.audio) {
     for (const c of t.clips) {
       if (!c.linkGroup || !files.get(c.fileId)?.audio) continue;
+      const soundRange = sourceRange(c);
       const picture = pictures.get(c.linkGroup)?.find((p) => p.fileId === c.fileId && p.start === c.start && p.end === c.end
-        && p.in === c.in && p.out === c.out && Math.abs((p.speed ?? 1) - (c.speed ?? 1)) < 1e-6);
+        && sourceRange(p).start === soundRange.start && sourceRange(p).duration === soundRange.duration
+        && Math.abs((p.speed ?? 1) - (c.speed ?? 1)) < 1e-6);
       if (!picture || ownSound.has(picture.id)) continue;
       const kept = audioLevel(c);
       ownSound.set(picture.id, { clip: c, level: t.enabled && c.enabled ? kept : 0, kept });
@@ -392,7 +409,7 @@ export function jianyingDraft(timeline, opts) {
           ...(level > 0 ? volumeKeyframes(sound?.clip) : [])];
         return segment({
           material_id: material(file, 'video'), target_timerange: span(c.start, c.end),
-          source_timerange: file.video?.still ? { start: 0, duration: us(c.end) - us(c.start) } : span(c.in, c.out),
+          source_timerange: file.video?.still ? { start: 0, duration: us(c.end) - us(c.start) } : sourceRange(c),
           visible: t.enabled && c.enabled, volume: level, last_nonzero_volume: sound?.kept || 1,
           ...(keys.length ? { common_keyframes: keys } : {}),
           speed: c.speed ?? 1, extra_material_refs: refs, uniform_scale: { on: true, value: 1 },
@@ -460,7 +477,7 @@ export function jianyingDraft(timeline, opts) {
         const refs = [speed(c.speed)];
         audioFades(c, refs);
         return segment({
-          material_id: material(file, 'audio'), target_timerange: span(c.start, c.end), source_timerange: span(c.in, c.out),
+          material_id: material(file, 'audio'), target_timerange: span(c.start, c.end), source_timerange: sourceRange(c),
           speed: c.speed ?? 1,
           volume: c.enabled ? round6(level) : 0, last_nonzero_volume: round6(level) || 1,
           ...(c.enabled && c.volumeKeys?.length ? { common_keyframes: volumeKeyframes(c) } : {}),

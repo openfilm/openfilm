@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nestedFirst, nleShared, pageMotion, planNleTimeline, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
+import { sequenceMarkers } from './nle-markers.mjs';
 import { draftLibrary, jianyingDraft, jianyingTimelines } from './jianying.mjs';
 
 /* An export of several of a project's timelines: planned together (nleShared), each its own sequence, a file they
@@ -161,4 +162,21 @@ test('a draft of several timelines: one media library, each timeline its own, li
   assert.equal(project.create_time, 1_800_000_000_000_000);
   assert.equal(layout.activeTimeline, 'WIDE');
   assert.deepEqual(layout.dockItems, [{ dockIndex: 0, ratio: 1, timelineIds: ['WIDE', 'TALL'], timelineNames: ['16:9', '9:16'] }]);
+});
+
+test('Editor XML encodes v4 sequence guides on their own clock without promoting clip markers', () => {
+  const shared = nleShared();
+  const plan = (name, key) => planNleTimeline({ stage: { w: 160, h: 90 }, duration: 1, pictures: [], sounds: [] }, opts(name, shared, key));
+  const main = plan('Main', '.');
+  const secondary = plan('Secondary', 'timelines/side');
+  const guide = { id: 'guide', name: 'Blue & <cue>', color: 'blue', t: 0.1 };
+  main.sequenceMarkers = sequenceMarkers([guide, { ...guide, name: 'source mark', clip: 'file' }], main);
+  secondary.sequenceMarkers = sequenceMarkers([{ ...guide, name: '', color: 'red', t: 4 / 30 }], secondary);
+  const xml = xmemlDocument([main, secondary]);
+  const bodies = [...xml.matchAll(/<sequence id="[^"]+">([\s\S]*?)<\/sequence>/g)].map((m) => m[1]);
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[0], /<marker><name>Blue &amp; &lt;cue&gt;<\/name><in>3<\/in><out>-1<\/out><\/marker>/);
+  assert.match(bodies[1], /<marker><name>guide<\/name><in>4<\/in><out>-1<\/out><\/marker>/);
+  assert.doesNotMatch(xml, /source mark/);
+  assert.doesNotMatch(xmemlDocument(plan('Blank', 'empty')), /<marker>/);
 });

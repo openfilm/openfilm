@@ -83,6 +83,28 @@ function clip(ready = 2, end = { status: 'completed', unsigned_urls: () => [`${b
   };
 }
 
+test('OpenRouter requests carry app attribution alongside the key', async () => {
+  seen.length = 0;
+  reply = () => [200, { data: [{ b64_json: png(1024, 1024).toString('base64') }] }];
+  await openrouter.run('image', { prompt: 'a lighthouse', out: 'lighthouse' }, ctx());
+
+  reply = clip(2, { status: 'completed', urls: ['https://storage.vendor.example/signed.mp4'], unsigned_urls: () => [`${base}/api/v1/videos/v1/content?index=0`] });
+  const context = ctx({}, 'bytedance/seedance-2.5');
+  const made = await openrouter.run('video', { prompt: 'a lighthouse', out: 'lighthouse', duration: 5 }, context);
+  await renewResult(made.receipt, context);
+
+  assert.deepEqual(seen.map((c) => [c.method, c.url.pathname]), [
+    ['POST', '/api/v1/images'], ['POST', '/api/v1/videos'],
+    ['GET', '/api/v1/videos/v1'], ['GET', '/api/v1/videos/v1'],
+    ['GET', '/api/v1/videos/v1/content'], ['GET', '/api/v1/videos/v1'],
+  ]);
+  for (const c of seen) {
+    assert.equal(c.headers.authorization, `Bearer ${KEY}`);
+    assert.equal(c.headers['http-referer'], 'https://openfilm.dev');
+    assert.equal(c.headers['x-title'], 'OpenFilm');
+  }
+});
+
 test('a picture: the model, the prompt and the shape, with the key; landed as it came, with what it cost', async () => {
   seen.length = 0;
   reply = () => [200, { data: [{ b64_json: png(1536, 1024).toString('base64'), media_type: 'image/png' }], usage: { cost: 0.04 } }];

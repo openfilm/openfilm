@@ -19,20 +19,23 @@ export type NleAlpha = 'auto' | 'png' | 'prores' | 'prores4444';
 export type ExportRequest = { range?: [number, number]; ranges?: [number, number][]; label?: string; name?: string; workers?: number } & (
   /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
-  | (Framing & { kind: 'video'; codec: ExportVideoCodec; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
-    clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt'; loudness?: number;
+  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
+    clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt'; sidecarTracks?: 'visible'; loudness?: number;
     /** a cover of the film (`covers/<name>`) drawn as the first frame (h264 and hevc) */
     cover?: string })
   | (Framing & { kind: 'gif'; width: number; fps: number })
   | { kind: 'audio'; format: 'wav' | 'm4a' | 'mp3'; mix: boolean; stems: boolean; loudness?: number }
   | (Framing & { kind: 'stills'; as?: 'files' | 'zip'; format: 'png' | 'jpg'; shortEdge: number; at?: number[] })
   | (Framing & { kind: 'poster'; format: 'png' | 'jpg'; shortEdge: number; at?: number })
-  | { kind: 'subtitles'; format: 'srt' | 'vtt' | 'txt' }
+  | { kind: 'subtitles'; format: 'srt' | 'vtt'; sidecarTracks?: 'visible' }
+  | { kind: 'subtitles'; format: 'txt'; sidecarTracks?: never }
   | (Framing & { kind: 'slides'; format: 'pptx' | 'pdf'; shortEdge: number; at?: number[] })
   /* for an editing program: an XML and media folder; `media: 'link'` points at the sources where they are instead of cloning them */
   | { kind: 'nle'; format?: 'xml' | 'fcpxml' | 'otio' | 'jianying' | 'capcut'; fps: number; audio: 'clips' | 'stems'; media?: 'copy' | 'link';
       /* how the pages, rendered with their alpha, are written */
       alpha?: NleAlpha;
+      /** Deliver captions to Jianying through its standard local SRT import. */
+      draftCaptions?: 'srt';
       /* several of the project's timelines (the ids they are opened as), all in one project, each a sequence of it */
       timelines?: string[] }
   /* the project itself: its work, and the parts of its .openfilm asked; a zip of its folder, or the folder */
@@ -47,9 +50,11 @@ export const PROJECT_PARTS: readonly ProjectPart[] = ['history', 'chat', 'logs']
 export type ProjectSizes = { work: number } & Record<ProjectPart, number | null>;
 
 export type ExportJobStatus = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
-export type ExportPhase = 'preparing' | 'audio' | 'loudness' | 'rendering' | 'encoding' | 'retrying' | 'muxing' | 'cover' | 'subtitles' | 'copying' | 'packaging' | 'saving' | 'checking' | 'finishing';
+export type ExportPhase = 'preparing' | 'destination' | 'audio' | 'loudness' | 'rendering' | 'encoding' | 'retrying' | 'muxing' | 'cover' | 'subtitles' | 'copying' | 'packaging' | 'saving' | 'checking' | 'finishing';
 
 export interface ExportJob {
+  /** A completed receipt from an earlier Studio session, visible in the tray on request. */
+  previousSession?: boolean;
   id: string;
   project: string;
   /** The project's name. */
@@ -60,8 +65,12 @@ export interface ExportJob {
   status: ExportJobStatus;
   phase: ExportPhase | null;
   phaseAt?: number | null;
+  progressAt?: number;
   /** A fraction of the current stage, when the server can measure that stage. */
   phaseProgress?: number | null;
+  packageFile?: string;
+  packageFolder?: string;
+  openingFolder?: string;
   /** Sound may be worked on concurrently with picture rendering. */
   audioPhase?: 'audio' | 'loudness' | null;
   /** 0 to 1. */
@@ -79,8 +88,23 @@ export interface ExportJob {
   alpha: { any: boolean } | null;
   /** A draft's app's drafts folder that refused the write: the draft is in the exports folder instead. */
   draftsRefused?: string;
+  /** Pixel depth in the completed Mac HEVC master. Null means the stream could not be verified. */
+  hevcMasterDepth?: number | null;
   /** The export stopped because the disk is full. */
   diskFull?: boolean;
+  destinationAccess?: 'denied' | 'readOnly' | 'notDirectory';
+  /** Timeline files missing from a project archive or folder. */
+  missingProjectFiles?: string[];
+  captionSourceFailure?: { source: string; track: number; reason: 'location' | 'missing' | 'unreadable' };
+  timelineFailure?: 'noAudio' | 'outsideTimeline' | 'emptyTimeline';
+  /** An unavailable stream selected on a clip in an editing-project export. */
+  missingAudioTrack?: { clip: string; source: string; requested: number; available: number };
+  /** A media source the editing project could not carry. */
+  pageReadyFailure?: { clip: string; source: string };
+  /** A pooled renderer stopped on this NLE clip, optionally at a known instant on the individual render clock. */
+  rendererClipFailure?: { clip: string; source: string; renderTime?: number };
+  pageFrameFailure?: { clip: string; source: string; time: number };
+  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' };
   /** The frames are drawn without a graphics chip (no driver that reaches it): the export is slow. */
   software?: boolean;
   /** Shared browser limit selected for an editing-project export. */
@@ -98,6 +122,11 @@ export interface ExportJob {
 /** What this machine's ffmpeg encodes, for the choices that depend on it. */
 export interface ExportCapabilities {
   h264: boolean;
+  /** Quality-based H.264 delivery on this machine can choose VideoToolbox. */
+  h264VideoToolbox?: boolean;
+  h264EncoderChoice?: boolean;
+  hevcEncoderChoice?: boolean;
+  proresEncoderChoice?: boolean;
   hevc: boolean;
   /** HEVC held to a bitrate (libx265) */
   hevcBitrate: boolean;
@@ -122,8 +151,8 @@ async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Pr
 }
 
 /** The queue is fetched independently of media probes and project folder scans. */
-export function listExports(projectId: string): Promise<{ exports: ExportJob[] }> {
-  return call(`${endpoint(projectId)}?view=queue`, { cache: 'no-store' });
+export function listExports(projectId: string, includeHistory = false): Promise<{ exports: ExportJob[] }> {
+  return call(`${endpoint(projectId)}?view=${includeHistory ? 'history' : 'queue'}`, { cache: 'no-store' });
 }
 
 export function exportSettings(projectId: string, signal: AbortSignal): Promise<{ folder: string; can: ExportCapabilities; render: { auto: number; max: number }; drafts: { jianying: boolean; capcut: boolean } }> {

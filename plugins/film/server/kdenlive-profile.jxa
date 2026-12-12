@@ -1,0 +1,57 @@
+ObjC.import('Foundation')
+
+function run(args) {
+  const folder = args[0]
+  const fm = $.NSFileManager.defaultManager
+  const regular = path => {
+    const attrs = fm.attributesOfItemAtPathError(path, null)
+    return attrs && !attrs.isNil() && ObjC.unwrap(attrs.fileType) === ObjC.unwrap($.NSFileTypeRegular) ? attrs : null
+  }
+  if (!regular(folder + '/media/' + shot.filename)) throw Error('Missing copied original: ' + shot.filename)
+  // The receiver looks up custom projects by registered, absolute profile path. Resolve locally
+  // each time the folder is moved to a new Mac. Never replace a Kdenlive user profile.
+  let profile = standard
+  if (!profile) {
+    const dir = ObjC.unwrap($.NSHomeDirectory()) + '/Library/Application Support/kdenlive/profiles'
+    const entries = fm.contentsOfDirectoryAtPathError(dir, null)
+    for (const name of entries && !entries.isNil() ? ObjC.deepUnwrap(entries).sort() : []) {
+      const path = dir + '/' + name
+      const attrs = regular(path)
+      if (!attrs || Number(attrs.fileSize) > 65536) continue
+      const content = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null)
+      if (!content || content.isNil()) continue
+      const values = Object.create(null)
+      for (const line of ObjC.unwrap(content).split(/\r?\n/)) {
+        const m = /^([a-z_]+)=(\d+)$/.exec(line.trim())
+        if (m) values[m[1]] = Number(m[2])
+      }
+      if (values.width === shot.width && values.height === shot.height && values.progressive === 1
+        && values.sample_aspect_num > 0 && values.sample_aspect_num === values.sample_aspect_den
+        && values.frame_rate_den > 0 && values.frame_rate_num * shot.den === values.frame_rate_den * shot.num
+        && values.display_aspect_den > 0 && values.display_aspect_num * shot.height === values.display_aspect_den * shot.width
+        && (values.colorspace === 0 || values.colorspace === 709)) {
+        profile = path
+        break
+      }
+    }
+  }
+  if (!profile) throw Error('Add a matching progressive square-pixel project profile in Kdenlive: '
+    + shot.width + ' × ' + shot.height + ' at ' + shot.num + '/' + shot.den + ' fps. Then run this command again.')
+  const escaped = profile.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const xml = template.replace('name="kdenlive:docproperties.profile">LOCAL_PRESET<', () => 'name="kdenlive:docproperties.profile">' + escaped + '<')
+  const bytes = $(xml).dataUsingEncoding($.NSUTF8StringEncoding)
+  const temp = folder + '/.openfilm-kdenlive-' + ObjC.unwrap($.NSUUID.UUID.UUIDString) + '.tmp'
+  if (!bytes.writeToFileOptionsError(temp, $.NSDataWritingWithoutOverwriting, null)) throw Error('Cannot write the Kdenlive project in ' + folder)
+  try {
+    for (let i = 1; ; i++) {
+      const path = folder + '/Kdenlive timeline' + (i === 1 ? '' : ' (' + i + ')') + '.kdenlive'
+      if (fm.moveItemAtPathToPathError(temp, path, null)) return 'Open in Kdenlive: ' + path
+      const occupied = fm.attributesOfItemAtPathError(path, null)
+      if (!occupied || occupied.isNil()) throw Error('Cannot publish the Kdenlive project')
+      const attrs = regular(path)
+      if (attrs && Number(attrs.fileSize) === Number(bytes.length) && $.NSData.dataWithContentsOfFile(path).isEqualToData(bytes)) return 'Open in Kdenlive: ' + path
+    }
+  } finally {
+    fm.removeItemAtPathError(temp, null)
+  }
+}

@@ -51,6 +51,11 @@ test('one frame every few seconds, from the middle of each stretch', () => {
 test('moments go to the server as seconds; the frame is drawn by the film page', () => {
   assert.deepEqual(momentSeconds([1000, 33.3666]), [1, 0.033]);
   assert.equal(filmFrameUrl('p 1', 1234.4, 320), '/api/projects/p%201/media?what=frame&path=film.html&ms=1234&w=320');
+  const exact = lastFrameMs(4000, 24);
+  const frameTime = (ms: number) => Number(new URL(filmFrameUrl('p', ms, 320, true), 'http://localhost').searchParams.get('ms'));
+  assert.equal(frameTime(exact), 95 * 1000 / 24);
+  assert.notEqual(frameTime(exact), frameTime(Math.floor(exact)));
+  assert.equal(frameTime(2000), 2000);
 });
 
 test('picks are kept per project and kind', () => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rmSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -46,6 +46,20 @@ test('editing project subtitles come from all visible timeline tracks', async ()
   assert.deepEqual((await subtitlesForExport(root, { timelineOnly: true })).cues.map((c) => c.text), ['Second track', 'First track']);
   const audio = project([{ clips: [{ src: 'speech.wav', time: [0, 3] }] }], { 'speech.wav': '', 'speech.vtt': VTT });
   assert.deepEqual((await subtitlesForExport(audio, { timelineOnly: true })).cues, []);
+});
+
+test('a declared visible subtitle source must be readable for NLE, while hidden and empty tracks remain valid', async () => {
+  const caption = (src, hidden = false) => ({ clips: [], captions: { src }, hidden });
+  const root = project([caption('empty.vtt'), caption('gone.vtt'), caption('hidden.vtt', true)], {
+    'empty.vtt': 'WEBVTT\n\n', 'gone.vtt': VTT,
+  });
+  const initial = await subtitlesForExport(root, { timelineOnly: true });
+  assert.ok(initial.cues.length);
+  rmSync(join(root, 'gone.vtt'));
+  await assert.rejects(subtitlesForExport(root, { timelineOnly: true }), { detail: { source: 'gone.vtt', track: 2, reason: 'missing' } });
+  assert.deepEqual((await subtitlesForExport(root)).cues, []);
+  writeFileSync(join(root, 'gone.vtt'), 'WEBVTT\n\n');
+  assert.deepEqual((await subtitlesForExport(root, { timelineOnly: true })).cues, []);
 });
 
 test('editing project subtitles accept escaped cue IDs and ignore malformed selectors', async () => {

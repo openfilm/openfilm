@@ -7,7 +7,10 @@
  */
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { prepareTempoTails, preparedTempo, slowEndGuard } from './short-tempo.mjs';
+import { constants, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { mkdtemp, open as openMedia, rm, statfs } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileOf } from './media-links.mjs';
 import { Bus, RATE, clipChain } from './sound-engine.mjs';
@@ -35,8 +38,30 @@ export const hash = (buf) => createHash('sha1').update(buf).digest('hex').slice(
  */
 export function kill(proc) {
   if (proc.exitCode !== null || proc.signalCode !== null) return;
-  if (process.platform === 'win32' && proc.pid) spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => proc.kill());
-  else proc.kill('SIGKILL');
+  if (process.platform === 'win32' && proc.pid) {
+    const killer = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    const fallback = () => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); };
+    killer.on('error', fallback);
+    killer.on('exit', (code) => { if (code !== 0) fallback(); });
+  } else proc.kill('SIGKILL');
+}
+
+/**
+ * Rename a finished file into place, retrying brief Windows antivirus/indexer locks (`EPERM`, `EACCES`, `EBUSY`).
+ * @param {string} part @param {string} out @param {AbortSignal} [signal]
+ * @param {{ rename?: (from: string, to: string) => void, delayMs?: number }} [opts]
+ */
+export async function renameWithRetry(part, out, signal, { rename = renameSync, delayMs = 100 } = {}) {
+  for (let i = 1; ; i++) {
+    signal?.throwIfAborted();
+    try {
+      rename(part, out);
+      return;
+    } catch (e) {
+      if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) throw e;
+      await new Promise((r) => setTimeout(r, i * delayMs));
+    }
+  }
 }
 
 /** Run ffmpeg; `timeoutMs`: stop it and fail with `what` when it has not finished by then. `cwd`: the folder it runs
@@ -139,51 +164,107 @@ export function soundSources(root, entry, clips, from) {
 export const soundIndex = (stream) => (stream > 1 ? stream - 1 : 0);
 
 const audioStreams = new Map();
-/**
- * How many channels a file's `stream`th sound has (the first without one): 0 when it has no such sound (a video clip
- * may be silent). Kept by the file's version, so a file made again at the same path (Studio runs for days) is asked
- * again; a file ffprobe could not read is not kept as silent.
- */
-export function audioChannels(file, stream = 1) {
+const macAacContainer = (file) => process.platform === 'darwin' && /\.(?:mov|mp4|m4a|m4v)$/i.test(file);
+const audioTrack = (file, stream) => file + "\0" + soundIndex(stream);
+function audioVersion(file, stream) {
   let version = '';
-  try { const s = statSync(file); version = `${s.mtimeMs}:${s.size}`; } catch { /* gone: asked as it is */ }
-  const key = `${file}\0${version}\0${soundIndex(stream)}`;
+  try { const s = statSync(file); version = `${s.mtimeMs}:${s.size}`; } catch { /* probe reports a missing file */ }
+  return `${file}\0${version}\0${soundIndex(stream)}`;
+}
+
+function channelArgs(file, stream) {
+  const select = ['-v', 'error', '-select_streams', `a:${soundIndex(stream)}`];
+  if (!macAacContainer(file)) return [...select, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file];
+  // The first two packets also distinguish the native decoder's skipped AAC priming packet from an authored audio delay.
+  return [...select, '-read_intervals', '%+#2', '-show_packets', '-show_frames', '-show_entries',
+    'stream=channels,codec_name,sample_rate,time_base,start_time:packet=pts_time,duration_time:packet_side_data=side_data_type:frame=pts_time,nb_samples', '-of', 'json', file];
+}
+
+function readChannels(file, out) {
+  if (!macAacContainer(file)) return { channels: out ? Number.parseInt(out, 10) || 2 : 0, lead: 0 };
+  const data = JSON.parse(out);
+  const stream = data.streams?.[0];
+  const rows = data.packets_and_frames ?? [];
+  const first = rows[0];
+  const next = rows[1];
+  const decoded = rows[2];
+  const duration = Number(first?.duration_time);
+  const rate = Number(stream?.sample_rate);
+  const skipped = stream?.codec_name === 'aac' && Number(stream.start_time) === 0 && first?.type === 'packet'
+    && Number(first.pts_time) === 0 && !first.side_data_list?.length && next?.type === 'packet' && decoded?.type === 'frame'
+    && Number(decoded.pts_time) === Number(next.pts_time) && Number(decoded.nb_samples) === 1024
+    && Math.abs(Number(decoded.pts_time) * rate - 1024) < 0.5 && Math.abs(duration * rate - 1024) < 0.5;
+  const sampleClock = !skipped && stream?.codec_name === 'aac' && rate === 48000 && stream.time_base === '1/48000';
+  return { channels: Number(stream?.channels) || 0, lead: skipped ? 1024 / rate : 0, sampleClock };
+}
+
+/** How many channels the selected sound has. Keep the decoder clock with the same versioned probe. */
+export function audioChannels(file, stream = 1) {
+  const key = audioVersion(file, stream);
   if (!audioStreams.has(key)) {
-    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', `a:${soundIndex(stream)}`, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true });
+    const r = spawnSync('ffprobe', channelArgs(file, stream), { encoding: 'utf8', windowsHide: true });
     if (r.error) throw new Error(`ffprobe: ${/** @type {NodeJS.ErrnoException} */ (r.error).code === 'ENOENT' ? 'not found on the PATH (it comes with ffmpeg)' : r.error.message}`);
-    const out = (r.stdout ?? '').trim();
-    const channels = out ? Number.parseInt(out, 10) || 2 : 0;
-    if (r.status !== 0) return channels;
-    audioStreams.set(key, channels);
+    try {
+      const info = readChannels(file, (r.stdout ?? '').trim());
+      if (r.status === 0) audioStreams.set(key, info);
+      return info.channels;
+    } catch { return 0; } // An incomplete probe is retried on the next request.
   }
-  return audioStreams.get(key);
+  return audioStreams.get(key).channels;
 }
 
 /**
- * audioChannels of each of `files` (a path, its first sound; or `{ file, stream }`) asked beforehand, in parallel
- * without holding the process (a server answering other requests meanwhile): audioChannels then answers from what is
- * kept.
+ * Prime the same audio metadata cache asynchronously, with four files in flight.
  * @param {(string | { file: string, stream?: number })[]} files @param {AbortSignal} [signal]
  */
 export async function knowAudioChannels(files, signal) {
   const unique = [...new Map(files.map((f) => (typeof f === 'string' ? { file: f, stream: 1 } : { file: f.file, stream: f.stream ?? 1 }))
-    .map((f) => [`${f.file}\0${soundIndex(f.stream)}`, f])).values()];
+    .map((f) => [audioTrack(f.file, f.stream), f])).values()];
   const probe = async ({ file, stream }) => {
-    let version = '';
-    try { const s = statSync(file); version = `${s.mtimeMs}:${s.size}`; } catch { return; }
-    const key = `${file}\0${version}\0${soundIndex(stream)}`;
+    const key = audioVersion(file, stream);
     if (audioStreams.has(key)) return;
-    const said = await new Promise((done) => execFile('ffprobe',
-      ['-v', 'error', '-select_streams', `a:${soundIndex(stream)}`, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file],
+    const said = await new Promise((done) => execFile('ffprobe', channelArgs(file, stream),
       { signal, windowsHide: true }, (error, out) => done(error ? null : out.trim())));
-    /* not read: audioChannels asks again, and says why */
-    if (said != null) audioStreams.set(key, said ? Number.parseInt(said, 10) || 2 : 0);
+    if (said != null) {
+      try { audioStreams.set(key, readChannels(file, said)); } catch { /* retried by audioChannels */ }
+    }
   };
   for (let i = 0; i < unique.length; i += 4) {
     signal?.throwIfAborted();
     await Promise.all(unique.slice(i, i + 4).map(probe));
   }
   signal?.throwIfAborted();
+}
+
+/** Some AAC decoders discard a priming packet even though its MP4 timestamp starts at zero.
+ * Check the decoder's own skip annotation before shifting a source cut. Ordinary packet loss stays on its original clock. */
+async function macSourceLeads(clips, signal) {
+  const tracks = new Map();
+  for (const clip of clips) {
+    if (macAacContainer(clip.file)) tracks.set(audioTrack(clip.file, clip.stream), clip);
+  }
+  const leads = new Map();
+  if (!tracks.size) return leads;
+  await knowAudioChannels([...tracks.values()], signal);
+  for (const [track, clip] of tracks) {
+    const info = audioStreams.get(audioVersion(clip.file, clip.stream));
+    if (!info?.lead) continue;
+    if (info.confirmed == null) {
+      const text = await new Promise((done) => execFile('ffprobe', ['-v', 'error', '-flags2', '+skip_manual',
+        '-select_streams', `a:${soundIndex(clip.stream)}`, '-read_intervals', '%+#1', '-show_frames',
+        '-show_entries', 'frame=pts_time,nb_samples:frame_side_data=side_data_type', '-of', 'json', clip.file],
+      { signal, windowsHide: true }, (error, out) => done(error ? null : out)));
+      signal?.throwIfAborted();
+      if (!text) continue;
+      try {
+        const f = JSON.parse(text).frames?.[0];
+        info.confirmed = Number(f?.pts_time) === 0 && f?.nb_samples === 1024
+          && f.side_data_list?.some((item) => item.side_data_type === 'Skip samples') === true;
+      } catch { continue; }
+    }
+    if (info.confirmed) leads.set(track, info.lead);
+  }
+  return leads;
 }
 
 /** Whether a file has its `stream`th sound (the first without one; a video clip may be silent). */
@@ -199,6 +280,20 @@ function tempo(speed) {
   while (s < 0.5) { out.push('atempo=0.5'); s /= 0.5; }
   if (Math.abs(s - 1) > 1e-6) out.push(`atempo=${s}`);
   return out.join(',');
+}
+
+/** atempo can emit more samples than a clip lasts. Keep its result inside the same sample grid as its placement. */
+function clipTempo(c, index = 0) {
+  if (!c.speed || c.speed === 1) return '';
+  const prepared = preparedTempo(c, index);
+  if (prepared) return prepared;
+  const stretch = ',' + tempo(c.speed);
+  if (c.to == null) return stretch;
+  const start = Math.round(c.at * RATE);
+  const end = Math.round((c.at + (c.to - (c.from ?? 0)) / c.speed) * RATE);
+  // Flush atempo's analysis windows after a finite slowed cut. The mix still ends on its authored sample.
+  const flush = process.platform === 'darwin' && c.speed < 1 ? ',apad=pad_dur=0.1' : '';
+  return slowEndGuard(c, index) + flush + stretch + `,aresample=${RATE},atrim=end_sample=${Math.max(0, end - start)}`;
 }
 
 /**
@@ -312,14 +407,167 @@ export function levelOf(levels, u) {
 export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a', '192k'], { limit = false, signal = undefined } = {}) {
   signal?.throwIfAborted();
   // Bound the samples areverse buffers to the part the export actually uses.
-  const all = clips.filter((c) => !c.reverse || c.at < duration).map((c) => ({
-    ...c,
-    ...(c.reverse ? { from: Math.max(c.from, c.to - (duration - c.at) * (c.speed ?? 1)) } : {}),
-    channels: c.channels ?? audioChannels(c.file, c.stream),
-  }));
+  const used = clips.filter((c) => !c.reverse || c.at < duration);
+  const leads = await macSourceLeads(used, signal);
+  const all = used.map((c) => {
+    const from = c.reverse ? Math.max(c.from, c.to - (duration - c.at) * (c.speed ?? 1)) : c.from;
+    const lead = leads.size ? leads.get(audioTrack(c.file, c.stream)) || 0 : 0;
+    return { ...c, from: (from ?? 0) + lead, ...(c.to == null ? {} : { to: c.to + lead }),
+      channels: c.channels ?? audioChannels(c.file, c.stream) };
+  });
+  const tempoDir = await prepareTempoTails(all, { signal, audioDirection, soundIndex, audioInput });
+  try {
+    return await withPcmEdits(all, limit, signal, (clips) => mixPrepared(clips, duration, file, codec, { limit, signal }));
+  } finally {
+    if (tempoDir) rmSync(tempoDir, { recursive: true, force: true });
+  }
+}
+
+// For adjacent edits from the same recording, splitting every decoded frame into every
+// cut makes the cost grow with both the number of edits and the length of the recording.
+// Route each sample to just one cut. A gap in the source is discarded, never a gap in the mix.
+function pcmEdits(clips, at) {
+  const first = clips[at[0]];
+  if (at.length < 8 || at.length > 512 || !/\.wav$/i.test(first.file) || soundIndex(first.stream)) return;
+  // Crossing another input changes the order of floating-point additions in amix.
+  if (at[at.length - 1] - at[0] + 1 !== at.length || first.volume !== 1) return;
+  const edits = [];
+  let source = 0, timeline;
+  for (const i of at) {
+    const c = clips[i];
+    if (c.reverse || (c.speed ?? 1) !== 1 || c.fade || c.chain?.length || c.channels !== first.channels || c.volume !== first.volume) return;
+    const times = [c.at, c.from, c.to].map(t => t * RATE);
+    if (!times.every(t => t >= 0 && Number.isSafeInteger(Math.round(t)) && Math.abs(t - Math.round(t)) < 1e-5)) return;
+    const [start, from, to] = times.map(Math.round);
+    if (to <= from || from < source || (timeline != null && start !== timeline)) return;
+    edits.push({ from, to });
+    source = to;
+    timeline = start + (to - from);
+  }
+  return edits;
+}
+
+// Only plain PCM at the mix rate has this one-to-one sample clock. Do not infer it from
+// the extension, or seek into compressed WAV, RF64, edit lists or truncated recordings.
+async function canonicalWave(file, channels, end) {
+  let fd;
+  try {
+    fd = await openMedia(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    const stat = await fd.stat();
+    if (!stat.isFile() || (channels !== 1 && channels !== 2)) return false;
+    const h = Buffer.alloc(44);
+    const block = 2 * channels;
+    return (await fd.read(h, 0, 44, 0)).bytesRead === 44
+      && h.toString('latin1', 0, 4) === 'RIFF' && h.readUInt32LE(4) === stat.size - 8
+      && h.toString('latin1', 8, 16) === 'WAVEfmt ' && h.readUInt32LE(16) === 16
+      && h.readUInt16LE(20) === 1 && h.readUInt16LE(22) === channels && h.readUInt32LE(24) === RATE
+      && h.readUInt32LE(28) === RATE * block && h.readUInt16LE(32) === block && h.readUInt16LE(34) === 16
+      && h.toString('latin1', 36, 40) === 'data' && h.readUInt32LE(40) === stat.size - 44
+      && (stat.size - 44) % block === 0 && end * block <= stat.size - 44 && h;
+  } catch {
+    return false;
+  } finally {
+    await fd?.close().catch(() => {});
+  }
+}
+
+const PCM_BUDGET = 64 * 1024 * 1024;
+
+// Copy only the ranges that play. Keep a single bounded buffer and write a private
+// temporary WAV so the regular decoder, gain, bus and encoder still run unchanged.
+async function writePcmEdits(first, edits, bytes, dest, expected, signal) {
+  const block = first.channels * 2;
+  const input = await openMedia(first.file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const initial = await input.stat();
+    const output = await openMedia(dest, 'wx', 0o600);
+    try {
+      const header = Buffer.alloc(44);
+      if ((await input.read(header, 0, 44, 0)).bytesRead !== 44 || !header.equals(expected)) return false;
+      header.writeUInt32LE(bytes + 36, 4);
+      header.writeUInt32LE(bytes, 40);
+      await output.writeFile(header, { signal });
+      const buf = Buffer.allocUnsafe(Math.min(bytes, 256 * 1024));
+      for (const { from, to } of edits) {
+        for (let pos = from * block; pos < to * block; ) {
+          signal?.throwIfAborted();
+          const size = Math.min(buf.length, to * block - pos);
+          if ((await input.read(buf, 0, size, 44 + pos)).bytesRead !== size) return false;
+          await output.writeFile(buf.subarray(0, size), { signal });
+          pos += size;
+        }
+      }
+      const after = await input.stat();
+      return initial.size === after.size && initial.mtimeMs === after.mtimeMs && (await output.stat()).size === 44 + bytes;
+    } finally {
+      await output.close();
+    }
+  } finally {
+    await input.close();
+  }
+}
+
+async function withPcmEdits(all, limit, signal, render) {
+  if (process.platform !== 'darwin' || all.length < 8) return render(all);
+  let dir, remaining = PCM_BUDGET;
+  const combined = new Map(), skipped = new Set();
+  try {
+    const groups = Array.from(soundGroups(all).values(), at => ({ at, edits: pcmEdits(all, at) }));
+    // When ffmpeg writes directly, changing the first input's packet boundaries
+    // can round fractional samples on *other* tracks differently by one LSB.
+    if (!limit && groups.some(g => !g.edits)) return await render(all);
+    for (const { at, edits } of groups) {
+      const first = all[at[0]];
+      if (!edits) continue;
+      const frames = edits.reduce((n, e) => n + e.to - e.from, 0);
+      const bytes = frames * first.channels * 2;
+      if (bytes > remaining) continue;
+      const header = await optionalAudioProbe(() => canonicalWave(first.file, first.channels, edits[edits.length - 1].to), signal);
+      if (!header) continue;
+      try {
+        if (!dir) {
+          const scratch = tmpdir();
+          const { bavail, bsize } = await statfs(scratch);
+          // Leave room for the actual export on a nearly full startup disk.
+          if (bavail * bsize < PCM_BUDGET + 512 * 1024 * 1024) break;
+          dir = await mkdtemp(join(scratch, 'openfilm-edits-'));
+        }
+        const file = join(dir, `${at[0]}.wav`);
+        remaining -= bytes;
+        if (!await writePcmEdits(first, edits, bytes, file, header, signal)) {
+          await rm(file, { force: true });
+          continue;
+        }
+        combined.set(at[0], { ...first, file, from: 0, to: frames / RATE });
+        for (const i of at.slice(1)) skipped.add(i);
+      } catch {
+        signal?.throwIfAborted();
+        // Release even a partially written file before trying the original decoder.
+        if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+        return await render(all);
+      }
+    }
+    signal?.throwIfAborted();
+    if (!limit && combined.size !== groups.length) return await render(all);
+    const clips = combined.size ? all.map((c, i) => combined.get(i) ?? c).filter((_, i) => !skipped.has(i)) : all;
+    return await render(clips);
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function mixPrepared(all, duration, file, codec, { limit, signal }) {
   const chained = all.filter((c) => c.chain?.length);
   const plain = chained.length ? all.filter((c) => !c.chain?.length) : all;
-  const { inputs, filter } = plain.length ? mixGraph(plain, duration) : { inputs: [], filter: '' };
+  const uses = soundGroups(plain);
+  const seekable = new Set();
+  if (process.platform === 'darwin') for (const at of uses.values()) {
+    const file = plain[at[0]].file;
+    if (at.length < 2 || !/\.flac$/i.test(file)) continue;
+    const from = at.reduce((earliest, i) => Math.min(earliest, plain[i].from ?? 0), Infinity);
+    if (from >= 90 && await optionalAudioProbe(() => nativeFlac(file, from), signal)) seekable.add(at);
+  }
+  const { inputs, filter } = plain.length ? groupedMixGraph(plain, duration, uses, seekable) : { inputs: [], filter: '' };
   /* a mix takes seconds; one that has not ended in minutes never will */
   const timeoutMs = (120 + duration * 2) * 1000;
   /* a long graph goes in a file of its own: a command line has a limit (32,767 characters on Windows), and a film of
@@ -338,17 +586,31 @@ export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a',
   }
 }
 
+// A raw DV demuxer estimates the sample clock after input seeking. NTSC tape can have a
+// different number of PCM samples at each video frame; a nonzero seek then changes the sound.
+/** @param {string} file */
+const rawMacDv = (file) => process.platform === 'darwin' && /\.dv$/i.test(file);
+
+function audioInput(c) {
+  if (rawMacDv(c.file) && c.from > 0) {
+    const start = Math.round(c.from * RATE);
+    const stop = c.to == null ? '' : ':end_sample=' + Math.round(c.to * RATE);
+    return { seek: [], trim: `aresample=${RATE},atrim=start_sample=${start}${stop},asetpts=N/SR/TB,` };
+  }
+  return { seek: [...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to == null ? [] : ['-t', num(c.to - (c.from ?? 0))])], trim: '' };
+}
+
 /**
  * A clip with a chain, for renderSound: its sound alone decoded by ffmpeg (cut, at its speed, on both sides, at the
- * mix's rate), its chain run on it, then its volume and fades (fadeFilter's ramps), from where the mix places it (to
- * the millisecond, as mixGraph's adelay).
+ * mix's rate), its chain run on it, then its volume and fades (fadeFilter's ramps), from the same sample as mixGraph.
  * @returns {import('./sound-render.mjs').ChainClip}
  */
 function chainClip(c) {
-  const speed = c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : '';
+  const speed = clipTempo(c);
   const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
-  const args = [...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to != null ? ['-t', num(c.to - c.from)] : []), '-vn', '-i', c.file,
-    '-map', `0:a:${soundIndex(c.stream)}`, '-af', `${audioDirection(c)}${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
+  const input = audioInput(c);
+  const args = [...input.seek, '-vn', '-i', c.file,
+    '-map', `0:a:${soundIndex(c.stream)}`, '-af', `${input.trim}${audioDirection(c)}${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
   const fade = c.fade;
   const ramp = (/** @type {number} */ u) => {
     let g = 1;
@@ -356,62 +618,154 @@ function chainClip(c) {
     if (fade.out > 0) g *= Math.min(1, (fade.length - u) / fade.out);
     return Math.max(0, Math.min(1, g)) * levelOf(fade.levels, u);
   };
-  return { args, start: Math.round(c.at * 1000) * (RATE / 1000), chain: /** @type {import('./sound-engine.mjs').Processor} */ (clipChain(c.chain)),
+  return { args, start: Math.round(c.at * RATE), chain: /** @type {import('./sound-engine.mjs').Processor} */ (clipChain(c.chain)),
     gain: fade && (fade.in > 0 || fade.out > 0 || fade.levels?.length) ? (i) => c.volume * ramp(i / RATE + fade.skip) : () => c.volume };
 }
 
 /** How long a mix's command may be before its graph goes in a file: well under Windows' limit, with room for the rest. */
 export const COMMAND_ROOM = 24_000;
 
+/** A native FLAC starts at sample zero and its output is independent of the earlier decoder history.
+ * Check the STREAMINFO header as a renamed compressed file or a container with an edit list needs its original path.
+ * @param {string} file @param {number} from */
+async function nativeFlac(file, from) {
+  let fd;
+  try {
+    fd = await openMedia(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    const stat = await fd.stat();
+    if (!stat.isFile()) return false;
+    const info = Buffer.alloc(42);
+    if ((await fd.read(info, 0, 42, 0)).bytesRead !== 42 || info.toString('latin1', 0, 4) !== 'fLaC'
+      || (info[4] & 0x7f) !== 0 || info.readUIntBE(5, 3) !== 34) return false;
+    const rate = info.readUIntBE(18, 3) >>> 4;
+    const samples = (info[21] & 15) * 2 ** 32 + info.readUInt32BE(22);
+    if (!rate || !(from * rate < samples) || info.readUInt16BE(8) < 16 || info.readUInt16BE(10) < info.readUInt16BE(8)) return false;
+    // Skip the metadata payloads (including cover art) using their declared lengths.
+    const header = Buffer.alloc(4);
+    let offset = 42;
+    let last = info[4] & 0x80;
+    for (let blocks = 0; !last; blocks++) {
+      if (blocks >= 64 || offset + 4 >= stat.size || (await fd.read(header, 0, 4, offset)).bytesRead !== 4) return false;
+      const type = header[0] & 0x7f;
+      if (type === 0 || type === 127) return false;
+      last = header[0] & 0x80;
+      offset += 4 + header.readUIntBE(1, 3);
+    }
+    return offset + 4 < stat.size && (await fd.read(header, 0, 4, offset)).bytesRead === 4
+      && header[0] === 0xff && (header[1] & 0xfe) === 0xf8;
+  } catch {
+    return false;
+  } finally {
+    await fd?.close().catch(() => {});
+  }
+}
+
+// The header is an optional optimization. Keep a delayed volume from occupying more than one
+// filesystem worker in this process. After the brief budget, use the existing decoder path.
+let probingHeader = false;
+async function optionalAudioProbe(probe, signal) {
+  signal?.throwIfAborted();
+  if (probingHeader) return false;
+  probingHeader = true;
+  const read = probe().finally(() => { probingHeader = false; });
+  let timer, stop;
+  const limit = new Promise((resolve) => {
+    stop = () => resolve(false);
+    timer = setTimeout(stop, 150);
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+  try {
+    const known = await Promise.race([read, limit]);
+    signal?.throwIfAborted();
+    return known;
+  } finally {
+    clearTimeout(timer);
+    if (stop) signal?.removeEventListener('abort', stop);
+  }
+}
+
 /** Reset the source clock and, for reversed footage, turn any silence at the end of its window into a lead-in. */
-export function audioDirection({ from, to, reverse }) {
-  if (!reverse || to == null) return 'asetpts=PTS-STARTPTS';
+export function audioDirection({ from, to, reverse }, sourceOrigin = 0, sampleClock = false) {
+  // A sought input starts on the cut's clock; atrim on a shared input keeps its source timestamps.
+  // Align at the input rate before reversing or changing speed. A millisecond tolerates coarse container timestamps.
+  const shift = sourceOrigin ? `asetpts=PTS-${num(sourceOrigin)}/TB,` : '';
+  // AAC camera tracks with a one-sample time base can have small gaps or overlaps. Both
+  // thresholds must allow correction. Keep one sample of timestamp jitter undisturbed.
+  const correction = sampleClock ? 'min_comp=0.00004:min_hard_comp=0.00004' : 'min_hard_comp=0.001';
+  const aligned = `${shift}aresample=async=1:${correction}:first_pts=0`;
+  if (!reverse || to == null) return aligned;
   const length = String(Number((to - from).toFixed(9)));
-  return `asetpts=N/SR/TB,apad=whole_dur=${length},atrim=0:${length},areverse,asetpts=N/SR/TB`;
+  return `${aligned},asetpts=N/SR/TB,apad=whole_dur=${length},atrim=0:${length},areverse,asetpts=N/SR/TB`;
 }
 
 /**
  * The inputs and the filter graph of a mix. A file used by one sound is an input that seeks to its part (-ss/-t: a
- * clip deep inside a long recording is not decoded from the start); one used by several is read once and split, each
+ * clip deep inside a long recording is not decoded from the start, except raw DV whose audio clock needs its prefix);
+ * one used by several is read once and split, each
  * part cut from it, so a film that uses one sound a hundred times has one input, not a hundred. Each of a file's sounds
  * (a clip's `stream`) counts as a file of its own. A part's times are written by `num`: a range cut on a clip's edge
  * leaves a start like 2.7755575615628914e-17, and ffmpeg fails on an exponent in -ss, -t and atrim alike.
  */
 export function mixGraph(clips, duration) {
+  return groupedMixGraph(clips, duration, soundGroups(clips), new Set());
+}
+
+function soundGroups(clips) {
   /** @type {Map<string, number[]>} */
   const uses = new Map();
   clips.forEach((c, i) => { const key = `${soundIndex(c.stream)}\0${c.file}`; uses.set(key, [...(uses.get(key) ?? []), i]); });
+  return uses;
+}
+
+function groupedMixGraph(clips, duration, uses, seekable) {
   const inputs = [];
   const splits = [];
   /** @type {string[]} */
   const source = [];
+  /** @type {number[]} source time still present after trimming a shared input */
+  const origins = [];
+  const sampleClocks = new Set();
   for (const at of uses.values()) {
     const n = inputs.filter((a) => a === '-i').length;
     const first = clips[at[0]];
+    if (at.length === 1 && !first.reverse && (first.speed ?? 1) === 1 && macAacContainer(first.file)
+        && audioStreams.get(audioVersion(first.file, first.stream))?.sampleClock) sampleClocks.add(at[0]);
     const path = first.file;
     /* its sound: `[n:a]` is the file's first, `[n:a:1]` its second */
     const sound = `${n}:a${soundIndex(first.stream) ? `:${soundIndex(first.stream)}` : ''}`;
     if (at.length === 1) {
       const c = first;
-      inputs.push(...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to != null ? ['-t', num(c.to - c.from)] : []), '-vn', '-i', path);
-      source[at[0]] = `[${sound}]`;
+      const input = audioInput(c);
+      inputs.push(...input.seek, '-vn', '-i', path);
+      source[at[0]] = `[${sound}]${input.trim}`;
     } else {
+      // Every cut uses the original source clock. Native FLAC can skip the unused minutes before its
+      // first cut. Restore the timestamp removed by input seeking so every downstream atrim keeps its original units.
+      const earliest = at.reduce((from, i) => Math.min(from, clips[i].from ?? 0), Infinity);
+      if (seekable.has(at)) {
+        const seek = String(Math.floor(earliest) - 4);
+        inputs.push('-ss', seek, '-itsoffset', seek);
+      }
       inputs.push('-vn', '-i', path);
-      splits.push(`[${sound}]asplit=${at.length}${at.map((i) => `[s${i}]`).join('')}`);
+      const prefix = earliest > 0 ? `atrim=start=${num(earliest)},` : '';
+      const clock = rawMacDv(path) && at.some(i => clips[i].from > 0) ? `aresample=${RATE},` : '';
+      splits.push(`[${sound}]${clock}${prefix}asplit=${at.length}${at.map((i) => `[s${i}]`).join('')}`);
       for (const i of at) {
         const c = clips[i];
         const cut = c.from > 0 || c.to != null ? `atrim=${c.from > 0 ? `start=${num(c.from)}` : ''}${c.from > 0 && c.to != null ? ':' : ''}${c.to != null ? `end=${num(c.to)}` : ''},` : '';
         source[i] = `[s${i}]${cut}`;
+        origins[i] = c.from ?? 0;
       }
     }
   }
   const chains = clips.map((c, i) => {
     const fade = fadeFilter(c.fade);
-    const trim = `${audioDirection(c)}${c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : ''}${fade ? `,${fade}` : ''}`;
-    const delay = Math.round(c.at * 1000);
+    const trim = `${audioDirection(c, origins[i], sampleClocks.has(i))}${clipTempo(c, i)}${fade ? `,${fade}` : ''}`;
+    // A millisecond delay can land several samples early or late deep in a film. Place each clip on the mix sample clock.
+    const delay = Math.round(c.at * RATE);
     /* a mono sound on both sides at its own level, as a browser plays it (ffmpeg's own upmix puts it 3 dB lower) */
     const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
-    return `${source[i]}${trim},volume=${c.volume},adelay=${delay}:all=1${mono},aresample=48000,aformat=channel_layouts=stereo[a${i}]`;
+    return `${source[i]}${trim},volume=${c.volume}${mono},aresample=${RATE},aformat=channel_layouts=stereo,adelay=${delay}S:all=1[a${i}]`;
   });
   /* padded to the film's length and no further, and cut there: the mix always ends. The mix is given its timestamps
      first, from its samples (it starts at 0 and has no gaps): at times amix's frames come without any (ffmpeg 8 on

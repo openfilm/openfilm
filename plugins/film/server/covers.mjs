@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { open } from '../lib/shared.mjs';
+import { launch } from '../lib/host.mjs';
 import { builtInRoot, fetchLibrary, libraryAdded, libraryIndex } from 'openfilm/kernel/server/library';
 import { COVERS } from './compound.mjs';
 import { trimEnds } from '../lib/text-scan.mjs';
@@ -238,14 +239,27 @@ async function lookClip(abs, id) {
   return /** @type {Clip} */ ({ id: LOOK_ID, src: name, time: ONE, attrs: { 'data-props': JSON.stringify(look.props) } });
 }
 
-/** ffmpeg with these arguments, `input` on its stdin. @param {string[]} args @param {Buffer} [input] */
-function ffmpeg(args, input) {
+/** ffmpeg with these arguments, `input` on its stdin. @param {string[]} args @param {Buffer} [input] @param {AbortSignal} [signal] */
+function ffmpeg(args, input, signal) {
   return new Promise((done, fail) => {
-    const child = spawn('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
+    const child = spawn('ffmpeg', ['-v', 'error', '-y', ...args], { signal, killSignal: 'SIGKILL', stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
     let err = '';
     child.stderr?.on('data', (d) => { err += d; });
-    child.on('error', fail);
-    child.on('close', (code) => (code === 0 ? done(undefined) : fail(new Error(err.trim() || `ffmpeg ${code}`))));
+    /** @type {Error | undefined} */
+    let failure;
+    child.on('error', (error) => { failure = error; });
+    child.on('close', (code) => {
+      if (failure) fail(failure);
+      else if (code === 0) done(undefined);
+      else fail(new Error(err.trim() || 'ffmpeg ' + code));
+    });
+    // A rejected encoder may close stdin before reading the complete cover. Its exit carries the actionable error.
+    child.stdin?.on('error', (error) => {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EPIPE') {
+        failure = error;
+        child.kill('SIGKILL');
+      }
+    });
     if (input) child.stdin?.end(input);
   });
 }
@@ -563,30 +577,64 @@ export async function drawCovers(root, folders, dir, format) {
  * film's first, fitted whole into the video's frame (bars where the shapes differ), the picture encoded once more and the
  * sound left as it is, so nothing moves in time. For H.264 and HEVC; the file is replaced only once the new one is whole.
  * @param {string} root @param {unknown} folder @param {string} video @param {{ w: number, h: number }} size
- * @param {'h264' | 'hevc'} codec
+ * @param {'h264' | 'hevc'} codec @param {{tenBitCover?: string[][], signal?: AbortSignal}} [options]
  */
-export async function coverAsFirstFrame(root, folder, video, size, codec) {
+export async function coverAsFirstFrame(root, folder, video, size, codec, { tenBitCover = [], signal } = {}) {
+  signal?.throwIfAborted();
   const { abs } = coverFolder(root, folder);
-  const probe = await open(join(abs, FILM_FILE), { root, playable: true });
+  const browser = await launch();
+  /** @type {Promise<void> | undefined} */
+  let closing;
+  const closeBrowser = () => closing ??= browser.close();
+  const stop = () => { void closeBrowser().catch(() => {}); };
+  signal?.addEventListener('abort', stop, { once: true });
+  let probe;
   let png;
   try {
+    signal?.throwIfAborted();
+    probe = await open(join(abs, FILM_FILE), { root, playable: true, browser, signal });
     await probe.film.seek(0);
     png = await probe.film.capture({ format: 'png' });
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   } finally {
-    await probe.close();
+    signal?.removeEventListener('abort', stop);
+    try { await closeBrowser(); }
+    finally { await probe?.close(); }
   }
   const part = `${video}.cover.part${video.slice(video.lastIndexOf('.'))}`;
-  const fit = `scale=${size.w}:${size.h}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${size.w}:${size.h}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p`;
-  const encode = codec === 'hevc'
+  const wide = codec === 'hevc' && tenBitCover.length > 0;
+  const matrix = wide ? ':out_color_matrix=bt709:out_range=tv' : '';
+  const planes = wide ? 'yuv420p10le' : 'yuv420p';
+  const fit = `scale=${size.w}:${size.h}:force_original_aspect_ratio=decrease:flags=lanczos${matrix},pad=${size.w}:${size.h}:(ow-iw)/2:(oh-ih)/2:black,format=${planes}`;
+  const legacy = codec === 'hevc'
     ? ['-c:v', 'libx265', '-crf', '16', '-preset', 'medium', '-tag:v', 'hvc1']
     : ['-c:v', 'libx264', '-crf', '14', '-preset', 'medium'];
+  const encoders = wide ? tenBitCover : [legacy];
   try {
-    await ffmpeg([
-      '-i', video, '-f', 'png_pipe', '-i', '-',
-      '-filter_complex', `[1:v]${fit}[c];[0:v][c]overlay=0:0:enable='eq(n,0)':eof_action=repeat,format=yuv420p[v]`,
-      '-map', '[v]', '-map', '0:a?', ...encode, '-pix_fmt', 'yuv420p',
-      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-movflags', '+faststart', part,
-    ], png);
+    for (const [index, encode] of encoders.entries()) {
+      signal?.throwIfAborted();
+      // overlay defaults to an 8-bit output even when both its inputs are 10-bit.
+      const output = wide && encode.includes('hevc_videotoolbox') ? 'p010le' : planes;
+      const blend = `[1:v]${fit}[c];[0:v][c]overlay=0:0:enable='eq(n,0)':eof_action=repeat${wide ? ':format=yuv420p10' : ''},format=${output}[v]`;
+      try {
+        await ffmpeg([
+          '-i', video, '-f', 'png_pipe', '-i', '-', '-filter_complex', blend,
+          '-map', '[v]', '-map', '0:a?', ...encode, '-pix_fmt', output,
+          ...(wide ? ['-fps_mode', 'passthrough', '-color_range', 'tv', '-tag:v', 'hvc1', '-bsf:v',
+            'hevc_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'] : []),
+          '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-movflags', '+faststart', part,
+        ], png, signal);
+        break;
+      } catch (error) {
+        signal?.throwIfAborted();
+        const message = error instanceof Error ? error.message : String(error);
+        // A destination, PNG decoder or filter failure is not a reason to try a different encoder.
+        if (index + 1 === encoders.length || !/cannot create compression session|error while opening encoder|unable to open encoder|VTCompressionSession.*failed/i.test(message)) throw error;
+      }
+    }
+    signal?.throwIfAborted();
     await rename(part, video);
   } catch (e) {
     await rm(part, { force: true });

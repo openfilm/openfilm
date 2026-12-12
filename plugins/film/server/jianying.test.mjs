@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { nleRate, planNleTimeline } from './nle.mjs';
 import { draftsRoot, jianyingDraft } from './jianying.mjs';
 
@@ -38,6 +40,76 @@ test('a 剪映 draft: microseconds edge by edge, the plan\'s tracks, bottom firs
   assert.equal(meta.draft_root_path, '/drafts');
   assert.equal(meta.draft_id, info.id);
   assert.equal(meta.tm_duration, 6_000_000);
+});
+
+test('draft footage and its sound preserve the subframe source trim at the first target frame', () => {
+  const rate = nleRate(29.97), at = 29.75 / rate.fps, end = at + 8 / rate.fps;
+  const from = 1.012345;
+  for (const speed of [0.5, 1, 2]) {
+    const video = { id: 'shot', kind: 'video', path: '/p/shot.mp4', src: 'shot.mp4', facts, hidden: false, at, end, from, speed, track: 0 };
+    const audio = { id: 'recording', picture: 'shot', path: video.path, src: video.src, facts, enabled: true, role: 'footage',
+      track: 0, at, from, to: from + (end - at) * speed, speed, volume: 0.5, levels: [[0, 1], [end - at, 0.25]] };
+    const music = { ...audio, id: 'music', picture: undefined, role: 'music', track: 1, path: '/p/bed.wav', src: 'bed.wav', facts: sound };
+    const film = { stage: { w: 960, h: 540 }, duration: end, pictures: [video], sounds: [audio, music] };
+    for (const media of ['copy', 'link']) {
+      const options = { title: 'Trim', fps: 29.97, audio: 'clips', audioTracks: 'source', media, mediaDir: '/out/media' };
+      const timeline = planNleTimeline(film, { ...options, editable: true });
+      timeline.video[0].clips[0].draftMotion = { place: { x: 0, y: 0, scale: 1, rotation: 0, alpha: 1 },
+        keys: [{ property: 'KFTypePositionX', points: [[0, 0], [8, 0.5]] }] };
+      const start = Math.round((from + 0.25 / rate.fps * speed) * 1e6);
+      const target = { start: 1001000, duration: 266933 };
+      for (const app of ['jianying', 'capcut']) {
+        const { info } = jianyingDraft(timeline, { app, name: 'Trim', root: '/out', folder: '/out/Trim' });
+        assert.deepEqual(info.tracks.map((t) => t.type), ['video', 'audio'], 'original recording stays with its video');
+        for (const t of info.tracks) {
+          const [segment] = t.segments;
+          assert.deepEqual(segment.target_timerange, target);
+          assert.deepEqual(segment.source_timerange, { start, duration: Math.round(target.duration * speed) });
+          const keys = segment.common_keyframes.find((k) => k.property_type === 'KFTypeVolume').keyframe_list;
+          assert.equal(keys[0].time_offset, start, 'the key at the in point is on the same source clock');
+          assert.equal(keys.at(-1).time_offset, start + Math.round(target.duration * speed));
+          if (t.type === 'video') {
+            const motion = segment.common_keyframes.find((k) => k.property_type === 'KFTypePositionX').keyframe_list;
+            assert.deepEqual(motion.map((k) => k.time_offset), [start, start + Math.round(target.duration * speed)]);
+          }
+        }
+      }
+      const interchange = planNleTimeline(film, { ...options, footage: 'source' });
+      assert.ok([...interchange.video, ...interchange.audio].flatMap((t) => t.clips).every((c) => !c.draftSourceRange));
+    }
+  }
+});
+
+test('a subframe audio slip stays on its own draft track', () => {
+  const picture = { id: 'shot', kind: 'video', path: '/p/shot.mp4', src: 'shot.mp4', facts, hidden: false,
+    at: 0.025, end: 1.025, from: 1.003, speed: 1, track: 0 };
+  const take = { ...picture, id: 'recording', picture: 'shot', enabled: true, role: 'footage', volume: 1, from: 1.004, to: 2.004 };
+  const timeline = planNleTimeline({ stage: { w: 960, h: 540 }, duration: picture.end, pictures: [picture], sounds: [take] },
+    { title: 'Slip', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/out/media', editable: true, audioTracks: 'source' });
+  const { info } = jianyingDraft(timeline, { name: 'Slip', root: '/out', folder: '/out/Slip' });
+  assert.deepEqual(info.tracks.map((t) => t.type), ['video', 'audio']);
+  const [video, audio] = info.tracks.map((t) => t.segments[0]);
+  assert.equal(video.volume, 0);
+  assert.equal(audio.volume, 1);
+  assert.equal(audio.source_timerange.start - video.source_timerange.start, 1000);
+});
+
+test('draft source trims stay within the file, and rendered or converted media keep their own clock', () => {
+  const picture = { id: 'take', kind: 'video', path: '/p/take.mp4', src: 'take.mp4', facts: { ...facts, duration: 10.011111 },
+    at: 0.0265, end: 0.0265 + 0.059111, from: 9.952, speed: 1, track: 0, hidden: false };
+  const make = (change) => planNleTimeline({ stage: { w: 960, h: 540 }, duration: 2, pictures: [{ ...picture, ...change }], sounds: [] },
+    { title: 'Edges', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/out/media', editable: true, footage: 'auto' });
+  const rangeOf = (p) => jianyingDraft(p, { name: 'Edges', root: '/out', folder: '/out/Edges' }).info.tracks[0].segments[0].source_timerange;
+  const tail = rangeOf(make({}));
+  assert.equal(tail.start, 9958833);
+  assert.equal(tail.start + tail.duration, 10011111, 'the last source microsecond stays inside measured media');
+  assert.equal(rangeOf(make({ at: 0.001, end: 1.001, from: 0.008 })).start, 8000, 'rounding the target down cannot expose footage before the trim');
+  for (const change of [{ reverse: true, to: 10.011111 }, { faded: true }, { kind: 'still', src: 'poster.jpg', path: '/p/poster.jpg' },
+    { src: 'take.webm', path: '/p/take.webm' }]) {
+    const p = make(change), clip = p.video[0].clips[0];
+    assert.equal(clip.draftSourceRange, undefined);
+    assert.equal(rangeOf(p).start, Math.round(clip.in * 1e6 / 30));
+  }
 });
 
 test('placement: fitted in the canvas, then the plan\'s scale; moved in half-canvas units, y upward', () => {
@@ -176,6 +248,30 @@ test('custom drafts folders: empty or missing decoded paths fall back to an exis
   }
 });
 
+test('the last General draft path wins when settings contain duplicate keys', () => {
+  const prefix = '[General]\ncurrentCustomDraftPath=/previous\n[Other]\ncurrentCustomDraftPath=/wrong\n[General]\n';
+  const where = { platform: 'darwin', home: '/profile', exists: () => true };
+  assert.equal(draftsRoot('jianying', { ...where, read: () => prefix + 'currentCustomDraftPath="/new, location"\n' }), '/new, location');
+  assert.equal(draftsRoot('jianying', { ...where, read: () => prefix + 'currentCustomDraftPath=\n' }),
+    join('/profile', 'Movies', 'JianyingPro', 'User Data', 'Projects', 'com.lveditor.draft'));
+});
+
+test('Mac draft discovery follows directory symlinks and skips ordinary files and dangling symlinks', { skip: process.platform !== 'darwin' }, t => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-draft-location-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const fallback = join(home, 'Movies', 'JianyingPro', 'User Data', 'Projects', 'com.lveditor.draft');
+  mkdirSync(fallback, { recursive: true });
+  const file = join(home, 'old draft location');
+  writeFileSync(file, 'preserve me');
+  const link = join(home, 'linked drafts'), missing = join(home, 'disconnected');
+  symlinkSync(fallback, link);
+  symlinkSync(join(home, 'missing volume'), missing);
+  const chosen = path => draftsRoot('jianying', { home, read: () => `[General]\ncurrentCustomDraftPath=${path}\n` });
+  assert.equal(chosen(link), link);
+  assert.equal(chosen(file), fallback);
+  assert.equal(chosen(missing), fallback);
+});
+
 test('a draft says which app wrote it: 剪映 or CapCut', () => {
   const jy = jianyingDraft(plan(), { name: 'Film', folder: '/d/Film', root: '/d' }).info;
   const cc = jianyingDraft(plan(), { app: 'capcut', name: 'Film', folder: '/d/Film', root: '/d' }).info;
@@ -200,6 +296,30 @@ test('each file is in the draft\'s media library, once, and each material names 
   assert.equal(Object.values(kinds).filter((k) => k === 'video').length, 2, 'the page rendered and the footage');
   const shot = library.find((e) => e.file_Path.endsWith('a.mp4'));
   assert.deepEqual([shot.width, shot.height, shot.duration], [960, 540, 10_000_000]);
+});
+
+test('linked local videos remain identifiable by their library entry after relinking in 剪映', () => {
+  const pictures = ['/p/甲/同名.mov', '/p/乙/同名.mov', '/p/photo.png'].map((path, index) => ({
+    id: String(index), path, src: path, kind: index === 2 ? 'still' : 'video',
+    at: index, end: index + 1, from: 0, speed: 1, track: 0, hidden: false, facts,
+  }));
+  const folder = '/drafts/Film';
+  for (const media of ['copy', 'link']) {
+    const timeline = planNleTimeline({ stage: { w: 960, h: 540 }, duration: 3, pictures, sounds: [] },
+      { title: 'Film', fps: 30, audio: 'clips', media, mediaDir: join(folder, 'media') });
+    for (const app of /** @type {const} */ (['jianying', 'capcut'])) {
+      const { info, meta } = jianyingDraft(timeline, { name: 'Film', folder, root: '/drafts', app });
+      const materials = info.materials.videos;
+      const library = meta.draft_materials.find((group) => group.type === 0).value;
+      assert.equal(new Set(materials.map((m) => m.local_material_id)).size, 3);
+      assert.deepEqual(info.tracks[0].segments.map((s) => s.material_id), materials.map((m) => m.id));
+      for (const m of materials) {
+        assert.ok(library.some((e) => e.id === m.local_material_id));
+        const linkedVideo = app === 'jianying' && media === 'link' && m.type === 'video';
+        assert.equal(m.material_id, linkedVideo ? '' : m.id);
+      }
+    }
+  }
 });
 
 test('subtitles in the language shown: a translation picked is its own, Latin words without one are English, none no task', () => {

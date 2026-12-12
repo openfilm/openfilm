@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserPool, PAGES_PER_BROWSER, browserFailed } from './browser-pool.mjs';
+import { PageFrameError } from './host.mjs';
 
 /** A stand-in browser: connected until it is closed or `crash()`ed. */
 function fakes() {
@@ -72,6 +73,9 @@ test('a render is drawn again in new browsers only when its browser failed it', 
   assert.ok(browserFailed(new Error('frame(1.2, sample 3 of 8) did not finish within 60 s of its last filmHost.progress()')), 'a frame that went quiet: its GPU may have stopped');
   assert.ok(browserFailed(new Error('the picture did not come within 30 s')));
   assert.ok(browserFailed(new Error('cdpSession.send: Protocol error (Page.captureScreenshot): Unable to capture screenshot')));
+  for (const message of ['Target closed', 'Unable to capture screenshot']) {
+    assert.equal(browserFailed(new PageFrameError(message)), process.platform !== 'darwin');
+  }
   assert.ok(browserFailed(new Error('page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:59165/film.html')));
   assert.ok(browserFailed(new Error('window.film with a frame() function did not appear within 10 s; failed to load: net::ERR_NO_BUFFER_SPACE __film/overrides.mjs')));
   assert.ok(!browserFailed(new Error('window.film with a frame() function did not appear within 10 s; failed to load: net::ERR_FILE_NOT_FOUND lib.js')), 'a missing file would be missing again');

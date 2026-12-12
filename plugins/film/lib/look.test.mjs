@@ -206,6 +206,19 @@ test('a page whose library failed to load says which request failed', { timeout:
   assert.equal(r.ok, false); assert.match(r.text, /threw: .*failed to load: .*does-not-exist\.js/);
 });
 
+test('a font delivered successfully but rejected by Chromium names the project file', { timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-broken-font-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'broken.woff2'), 'invalid font');
+  writeFileSync(join(dir, 'index.html'), `<script>
+    window.film = { duration: 1, width: 100, height: 100, frame() {},
+      async ready() { await new FontFace('Title', 'url(broken.woff2)').load(); } };
+  </script>`);
+  const result = await look([dir], {});
+  assert.equal(result.ok, false);
+  assert.match(result.lines.join('\n'), /failed to load: .*broken\.woff2/);
+});
+
 test('a film of page clips on its timeline reports no failed request', { timeout: 90_000 }, async () => {
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

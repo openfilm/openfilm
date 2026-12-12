@@ -5,9 +5,43 @@
  * `openfilm doctor` open it too.
  */
 import { randomUUID } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
+
+// Studio and its export queue share this module in the desktop utility process.
+// Only its own first-run installer creates a wait. An installed browser has no gate.
+/** @type {{ events: EventEmitter, timeout: AbortSignal } | null} */
+let installing = null;
+
+export function beginHeadlessInstallation() {
+  // A stalled download gets one deadline shared by the entire export queue.
+  const pending = { events: new EventEmitter(), timeout: AbortSignal.timeout(120000) };
+  installing = pending;
+  /** @param {string | null} error */
+  return (error) => {
+    if (installing === pending) installing = null;
+    pending.events.emit('finished', error);
+  };
+}
+
+/** @param {AbortSignal} signal */
+export async function waitForHeadlessInstallation(signal) {
+  signal.throwIfAborted();
+  if (!installing) return;
+  const { events, timeout } = installing;
+  let message;
+  try {
+    [message] = await once(events, 'finished', { signal: AbortSignal.any([signal, timeout]) });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (timeout.aborted) throw new Error('Chromium is still downloading. Retry when the download finishes.');
+    throw error;
+  }
+  signal.throwIfAborted();
+  if (message !== null) throw new Error(`Chromium: ${message}`);
+}
 
 /**
  * A browser for pages: Playwright's headless shell by default. It draws the same pixels as the full Chromium (WebGL

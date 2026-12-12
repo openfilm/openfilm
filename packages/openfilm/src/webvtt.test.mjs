@@ -2,6 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
 
+test('decimal cue boundaries align with the frame at that time', () => {
+  const { cues } = readVtt('WEBVTT\n\n00:00:03.280 --> 00:00:04.560\nOne cue.\n');
+  const active = frame => cues.filter(cue => cue.start <= frame / 25 && frame / 25 < cue.end);
+  assert.deepEqual([cues[0].start, cues[0].end], [82 / 25, 114 / 25]);
+  assert.deepEqual([81, 82, 113, 114].map(frame => active(frame).length), [0, 1, 1, 0]);
+});
+
 test('a WebVTT file read and written again is the same file, laid out one way', () => {
   const text = 'WEBVTT\n\nNOTE a note\n\nREGION\nid:low\n\nSTYLE\n::cue { color: red }\n\nc1\n00:01.000 --> 00:02.500 line:80%\nHello <b>there</b>\n';
   const vtt = readVtt(text);

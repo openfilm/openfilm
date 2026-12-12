@@ -23,7 +23,7 @@ import { writingFor, writingSession } from './atomic.mjs';
 import { pipeline } from 'node:stream';
 import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
@@ -227,9 +227,9 @@ const HIDDEN_SPREAD_MS = 30_000;
  * its memory only: run.json names the agents' key (projects.mjs agentKeyOf, `keyKind: 'agent'`), so no file holds a
  * key to the person's say. `release`: an app's own processes in a project folder (its agent between turns) let go of
  * it, before the folder is renamed. `openPath`: a project file opened in its app (`played`), or shown in the file manager. Resolves once both servers listen.
- * @param {{ port?: number, key?: string, openBrowser?: (url: string) => void, openPath?: (file: string, played: boolean) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, release?: (path: string) => Promise<void> }} [options]
+ * @param {{ port?: number, key?: string, openBrowser?: (url: string) => void, openPath?: (file: string, played: boolean) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, onPluginEvent?: (event: import('./watch.mjs').FolderEvent) => void, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, waitForFfmpeg?: (signal: AbortSignal) => Promise<void>, release?: (path: string) => Promise<void> }} [options]
  */
-export async function startStudio({ port = 4747, key, openBrowser = systemBrowser, openPath = (/** @type {string} */ file, /** @type {boolean} */ played) => (played ? openFile : reveal)(file), advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, sealer, keepKey = false, release } = {}) {
+export async function startStudio({ port = 4747, key, openBrowser = systemBrowser, openPath = (/** @type {string} */ file, /** @type {boolean} */ played) => (played ? openFile : reveal)(file), advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, onPluginEvent, sealer, keepKey = false, release, waitForFfmpeg } = {}) {
   void refreshCommunity();
   let COOKIE = cookieName(port);
   let FRAMED = framedCookieName(port);
@@ -293,7 +293,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   if (indexMedia) sweepCopiesIn(5 * 60_000);
   /* the routes OpenFilm's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */
   const pluginServers = createPluginServers({
-    emit: (root, event) => watchers.emit(root, event), exampleFolder: exampleFolderHere,
+    waitForFfmpeg,
+    emit: (root, event) => { watchers.emit(root, event); onPluginEvent?.(event); }, exampleFolder: exampleFolderHere,
     projectCoverChanged: (projectId) => toPages({ type: 'project-cover', projectId }),
     translator: (root) => subtitleTranslator(root, { askAgent }), transcriber: subtitleTranscriber,
     folderOf: (project) => pages.folderUrl(project), open: openFile,
@@ -1887,7 +1888,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (req.method === 'DELETE') {
         /* its files are being written, and its chat is mid-turn: stopped first, by the person */
         if (agentIn(project.path)) throw new HttpError(409, 'An agent is running in this project: stop it first, then delete the project.', { code: 'agent-running' });
-        await deleteProject(project.id);
+        /* the app's agent between turns works in the folder, as for a rename */
+        await deleteProject(project.id, { release });
         /* every page showing it leaves it (with tabs, its tab closes) */
         watchers.emit(project.path, { type: 'gone' });
         return json(res, 200, {});
@@ -2786,8 +2788,12 @@ function connectorOf(k) {
   return program && program[1].type === 'stdio' ? { connector: connectorId(k.uid), mcpServers: { [program[0]]: { type: 'stdio', command: program[1].command } } } : {};
 }
 
-function openFile(/** @type {string} */ file) {
+/** With acknowledgement, macOS reports whether Launch Services accepted the file. @returns {void | Promise<boolean>} */
+function openFile(/** @type {string} */ file, acknowledge = false) {
   const [cmd, ...args] = opener(file);
+  if (acknowledge && process.platform === 'darwin') {
+    return new Promise((resolve) => { execFile(cmd, args, (error) => resolve(!error)); });
+  }
   /* never `windowsHide`: Explorer opens the folder's window, or the file's app, hidden as it was asked to start */
   try { spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* nothing opens it */ }
 }

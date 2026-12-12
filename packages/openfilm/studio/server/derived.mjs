@@ -16,7 +16,8 @@ import { join } from 'node:path';
 import { audioClips, audioDirection, knowAudioChannels, mix, soundIndex } from '../../src/media-tools.mjs';
 import { fileOf } from '../../src/media-links.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
-import { clipKind, soundOnly } from '../../src/media-kind.mjs';
+import { heicPicture } from '../../src/heic-picture.mjs';
+import { clipKind, macHeic, soundOnly } from '../../src/media-kind.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -95,7 +96,25 @@ async function cached(/** @type {string} */ root, /** @type {string} */ kind, /*
  * The name a file's probe is kept under: a photograph's of its own (one kept before did not read its Exif, below), and
  * any other's since it says how many sounds the file has (one kept before did not).
  */
-const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : 7}.json`;
+// DV and MPEG-2 often store non-square pixels. Their cached dimensions used to be the encoded raster.
+const cameraContainer = (/** @type {string} */ rel) => process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mkv|mov|avi)$/i.test(rel);
+// Refresh opacity facts for containers that commonly store stereoscopic HEVC.
+const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : process.platform === 'darwin' && /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 12 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
+
+/** A camera card can replace a movie at its old path, with its old size and modification time.
+ * @param {string} root @param {string} rel @param {string} key */
+function cameraRevision(root, rel, key) {
+  if (process.platform === 'darwin' && /\.(?:mov|mp4|m4v)$/i.test(rel)) {
+    const s = statSync(readable(root, rel), { bigint: true });
+    key = createHash('sha1').update([key, s.dev, s.ino, s.ctimeNs, s.mtimeNs].join('/')).digest('hex').slice(0, 20);
+  }
+  return key;
+}
+
+/** @param {string} root @param {string} rel @param {string} key */
+function probeFileName(root, rel, key) {
+  return probeName(rel, cameraRevision(root, rel, key));
+}
 
 /**
  * Length and picture size of a media file: `{ duration (s), width, height, fps, audio, sounds, codec, pixfmt, profile,
@@ -110,19 +129,49 @@ export async function probe(root, rel) {
   /* a photograph a phone took upright has its pixels on their side and an Exif that says so, which ffprobe does not
      say: its size is as it is shown, like a turned video's (kept under a name of its own: one read before was not) */
   const photo = /\.jpe?g$/i.test(rel);
-  const bytes = await cached(root, 'probe', probeName(rel, key), async () => {
+  const bytes = await cached(root, 'probe', probeFileName(root, rel, key), async () => {
+    if (macHeic(rel)) {
+      const picture = await open(await heicPicture(root, abs), 'r');
+      try {
+        const { buffer, bytesRead } = await picture.read(Buffer.alloc(24), 0, 24, 0);
+        if (bytesRead !== 24 || buffer.toString('ascii', 12, 16) !== 'IHDR') throw new MediaError(`invalid decoded picture for ${rel}`);
+        return Buffer.from(JSON.stringify({ width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20), codec: 'heic', audio: false }));
+      } finally { await picture.close(); }
+    }
     const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs])).toString());
     const video = out.streams?.find((/** @type {{ codec_type: string, disposition?: { attached_pic?: number } }} */ s) =>
       s.codec_type === 'video' && !s.disposition?.attached_pic);
     const sounds = out.streams?.filter((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio').length ?? 0;
     const audio = sounds > 0;
-    const [n, d] = String(video?.avg_frame_rate ?? '0/1').split('/').map(Number);
+    const legacy = cameraContainer(rel) && ['dvvideo', 'mpeg2video'].includes(video?.codec_name);
+    // The raw DV demuxer can report its 60 kHz timestamp clock as the average frame rate.
+    const rawRate = video?.r_frame_rate;
+    let rate = video?.avg_frame_rate;
+    if (legacy && rawRate && Number.parseFloat(rawRate) > 0) {
+      if (video.codec_name === 'dvvideo') rate = rawRate;
+      else if (rawRate !== rate && /\.m2t$/i.test(rel)) {
+        // Some HDV1 tapes carry a 50 Hz transport but only 25 distinct presentation times per second.
+        const [rn, rd] = String(rawRate).split('/').map(Number);
+        const sample = await tool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#32',
+          '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'json', abs]).catch(() => null);
+        const ticks = sample ? JSON.parse(sample.toString()).frames?.map((/** @type {{best_effort_timestamp_time?: string}} */ frame) => Number(frame.best_effort_timestamp_time)) : null;
+        // Stopping on a packet count can flush a reordered future frame across unread B-pictures.
+        // Check consecutive instants well inside the bounded sample, before that flush.
+        if (rd > 0 && ticks?.length >= 12 && ticks.slice(1, 9).every((/** @type {number} */ t, /** @type {number} */ i) =>
+            Math.abs(t - ticks[i] - rd / rn) < 0.00005)) rate = rawRate;
+      }
+    }
+    const [n, d] = String(rate ?? '0/1').split('/').map(Number);
+    const [sarN, sarD] = String(video?.sample_aspect_ratio ?? '1:1').split(':').map(Number);
+    const nonSquare = legacy && sarN > 0 && sarD > 0 && sarN !== sarD;
+    const shownWidth = nonSquare ? Math.max(1, Math.round(video.width * sarN / sarD)) : video?.width;
     const duration = Number(out.format?.duration);
     const turn = Number(video?.side_data_list?.find((/** @type {{ rotation?: number }} */ s) => s.rotation != null)?.rotation ?? video?.tags?.rotate ?? 0);
     const quarter = photo ? await jpegOrientation(abs) >= 5 : Math.abs(Math.round(turn / 90)) % 2 === 1;
     return Buffer.from(JSON.stringify({
       ...(Number.isFinite(duration) && duration > 0 && !/image|png|mjpeg/.test(String(out.format?.format_name)) ? { duration } : {}),
-      ...(video ? (quarter ? { width: video.height, height: video.width } : { width: video.width, height: video.height }) : {}),
+      ...(video ? (quarter ? { width: video.height, height: shownWidth } : { width: shownWidth, height: video.height }) : {}),
+      ...(nonSquare ? { codedWidth: video.width, codedHeight: video.height } : {}),
       ...(d && n ? { fps: Math.round((n / d) * 100) / 100 } : {}),
       ...(video?.codec_name ? { codec: String(video.codec_name), pixfmt: String(video.pix_fmt ?? '') } : {}),
       ...(video?.profile ? { profile: String(video.profile) } : {}),
@@ -139,10 +188,10 @@ export async function probe(root, rel) {
  * What probing a file found, when it was probed before as it is now (its path, size and time, as `probe` keeps it);
  * null when it was not. Nothing is run: what lists a project's files does not wait for ffprobe.
  * @param {string} root @param {string} rel @param {number} size @param {number} mtimeMs
- * @returns {{ width?: number, height?: number, audio?: boolean, sounds?: number, duration?: number } | null}
+ * @returns {{ width?: number, height?: number, audio?: boolean, sounds?: number, duration?: number, codec?: string } | null}
  */
 export function probedBefore(root, rel, size, mtimeMs) {
-  try { return JSON.parse(readFileSync(join(root, TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(rel, size, mtimeMs))), 'utf8')); } catch { return null; }
+  try { return JSON.parse(readFileSync(join(root, TOOL_DIR, 'cache', 'probe', probeFileName(root, rel, keyOf(rel, size, mtimeMs))), 'utf8')); } catch { return null; }
 }
 
 /**
@@ -179,6 +228,9 @@ export async function keyGap(root, rel) {
   return JSON.parse(bytes.toString()).gap ?? null;
 }
 
+/** @type {Map<string, Promise<Buffer>>} A bin and a timeline may request the same camera frame before it is cached. */
+const cameraPosters = new Map();
+
 /**
  * A video's or a picture's poster: one frame a second in (or its first), 480 px wide, as JPEG; as PNG when it has an
  * alpha in its pixels (a ProRes 4444, a PNG), so what it leaves clear stays clear. A picture file's is the picture
@@ -187,16 +239,30 @@ export async function keyGap(root, rel) {
  */
 export async function poster(/** @type {string} */ root, /** @type {string} */ rel) {
   const { abs, key } = await source(root, rel);
-  const clear = hasAlpha({ pix_fmt: (await probe(root, rel).catch(() => null))?.pixfmt });
+  const facts = await probe(root, rel).catch(() => null);
+  const clear = macHeic(rel) || hasAlpha({ pix_fmt: facts?.pixfmt });
+  const nonSquare = Number.isFinite(facts?.codedWidth);
   const as = clear ? ['-pix_fmt', 'rgba', '-vcodec', 'png'] : ['-vcodec', 'mjpeg', '-q:v', '4'];
   const still = clipKind(rel) === 'still';
   /* a picture's is kept under a name of its own: one kept before could be empty (below) */
-  return cached(root, 'posters', `${key}${still ? '.p' : ''}.${clear ? 'png' : 'jpg'}`, async () => {
-    if (still) return stillPicture(abs, rel, 480, as);
-    const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', 'scale=480:-2', '-f', 'image2pipe', ...as, '-']);
+  const camera = process.platform === 'darwin' && !still && facts?.codec === 'hevc';
+  const revision = camera ? cameraRevision(root, rel, key) : key;
+  const name = `${revision}${still ? '.p' : nonSquare ? '.display' : ''}.${clear ? 'png' : 'jpg'}`;
+  const make = () => cached(root, 'posters', name, async () => {
+    if (still) return stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, 480, as);
+    const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', nonSquare ? 'scale=480:2*round(240/dar),setsar=1' : 'scale=480:-2', '-f', 'image2pipe', ...as, '-']);
     const frame = await grab(['-ss', '1']).catch(() => Buffer.alloc(0));
     return frame.length ? frame : grab(['-ss', '0']);
   });
+  if (!camera) return make();
+  // Never share between project roots or file revisions, or retain a failed decode.
+  const id = join(root, TOOL_DIR, 'cache', 'posters', name);
+  const pending = cameraPosters.get(id);
+  if (pending) return Buffer.from(await pending);
+  const made = make();
+  cameraPosters.set(id, made);
+  try { return await made; }
+  finally { cameraPosters.delete(id); }
 }
 
 /** What turns a JPEG upright, by the orientation its Exif says (2 to 8), as ffmpeg filters before the next. */
@@ -263,7 +329,7 @@ export async function frame(/** @type {string} */ root, /** @type {string} */ re
   const { abs, key } = await source(root, rel);
   /* a picture is the same at every moment (stillPicture): one kept at each width, under a name of its own, since one
      kept before was sought and empty (a cover's picture the agent was to look at, 2026-11-30) */
-  if (clipKind(rel) === 'still') return cached(root, 'frames', `${key}-${w}.p.jpg`, () => stillPicture(abs, rel, w, ['-vcodec', 'mjpeg', '-q:v', '5']));
+  if (clipKind(rel) === 'still') return cached(root, 'frames', `${key}-${w}.p.jpg`, async () => stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, w, ['-vcodec', 'mjpeg', '-q:v', '5']));
   const cut =(/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
     '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
   ]);
@@ -379,19 +445,55 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
   return making;
 }
 
-/** When each key frame of a video's picture is (s), in order: the file's own list, read without decoding anything. */
-async function keyTimes(/** @type {string} */ abs) {
-  const listed = await tool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs]);
-  /** @type {number[]} */
-  const out = [];
-  for (const line of listed.toString().split('\n')) {
-    const [pts, flags] = line.split(',');
-    const t = Number(pts);
-    /* `K`: a key frame; `D` after it: one the file says to leave out (before an edit's start), which is decoded and
-       not given */
-    if (flags?.startsWith('K') && flags[1] !== 'D' && Number.isFinite(t)) out.push(t);
+/**
+ * When each key frame of a video's picture is (s), in order: the file's own list, read without decoding anything.
+ * Streams ffprobe's packet output line by line so long high-fps recordings do not buffer megabytes of CSV in memory.
+ * @param {string} abs @returns {Promise<number[]>}
+ */
+export async function keyTimes(abs) {
+  if (SLOTS.busy >= SLOTS.size) await new Promise((r) => SLOTS.waiting.push(() => r(undefined)));
+  SLOTS.busy++;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs],
+        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      /** @type {number[]} */
+      const out = [];
+      let tail = '';
+      let err = '';
+      const pushLine = (/** @type {string} */ line) => {
+        if (!line) return;
+        const comma = line.indexOf(',');
+        if (comma < 0) return;
+        const flags = line.slice(comma + 1).trim();
+        /* `K`: a key frame; `D` after it: one the file says to leave out (before an edit's start), which is decoded and not given */
+        if (!flags.startsWith('K') || flags[1] === 'D') return;
+        const t = Number(line.slice(0, comma));
+        if (Number.isFinite(t)) out.push(t);
+      };
+      child.stdout.on('data', (/** @type {Buffer} */ chunk) => {
+        const text = tail + chunk.toString('utf8');
+        const lines = text.split('\n');
+        tail = lines.pop() ?? '';
+        for (const line of lines) pushLine(line);
+      });
+      child.stderr.on('data', (/** @type {Buffer} */ chunk) => { err += chunk.toString('utf8'); });
+      child.on('error', (e) => {
+        if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') {
+          return reject(new MediaError('ffprobe is not installed (macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg)', 501));
+        }
+        reject(new MediaError(e.message));
+      });
+      child.on('close', (code) => {
+        pushLine(tail);
+        if (code === 0) resolve(out.sort((a, b) => a - b));
+        else reject(new MediaError(err.trim().split('\n').pop() || `ffprobe exited with code ${code}`));
+      });
+    });
+  } finally {
+    SLOTS.busy--;
+    SLOTS.waiting.shift()?.();
   }
-  return out.sort((a, b) => a - b);
 }
 
 /**
@@ -467,14 +569,14 @@ export async function waveform(root, rel, stream = 1, { soon = false } = {}) {
 const makingWaves = new Map();
 /** The lane of the waveforms made ahead: one at a time, behind the editor's own work and the person's other apps. @type {Slots} */
 const SOON_SLOTS = { size: 1, busy: 0, waiting: [] };
-/** The files whose sound is made ready ahead, in order, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string }[], busy: boolean }} */
+/** The files whose sound is made ready ahead, smallest first, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string, size: number }[], busy: boolean }} */
 const ahead = { waiting: [], busy: false };
 
 /**
  * Make what the editor wants of the sound in `rel` (its first) ahead, before anyone asks: its waveform, and the copy
  * the preview plays (soundOf). For a file just imported: a clip of it put on the timeline shows its sound at once, and
- * is heard as soon as it plays. One file at a time, its waveform at a low priority; one whose waveform is asked for
- * meanwhile is made at once instead (waveform).
+ * is heard as soon as it plays. One file at a time, smallest queued files first, its waveform at a low priority; one
+ * whose waveform is asked for meanwhile is made at once instead (waveform).
  * @param {string} root @param {string} rel
  */
 export function soundAhead(root, rel) {
@@ -483,7 +585,10 @@ export function soundAhead(root, rel) {
   if (!info.isFile()) return;
   const id = join(root, TOOL_DIR, 'cache', 'waves', `${keyOf(rel, info.size, info.mtimeMs)}.json`);
   if (existsSync(id) || makingWaves.has(id) || ahead.waiting.some((w) => w.id === id)) return;
-  ahead.waiting.push({ root, rel, id });
+  const entry = { root, rel, id, size: info.size };
+  const at = ahead.waiting.findIndex((w) => w.size > entry.size);
+  if (at < 0) ahead.waiting.push(entry);
+  else ahead.waiting.splice(at, 0, entry);
   void nextAhead();
 }
 

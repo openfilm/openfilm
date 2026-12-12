@@ -28,6 +28,19 @@ const timeline = {
   ],
 };
 
+test('media-rep resolves bundled media beside the document after a move and preserves outside originals', () => {
+  const folder = join(tmpdir(), '工程 & 旧'), moved = join(tmpdir(), '迁移 #1'), media = "样片 50% & #1.mov";
+  const paths = [join(folder, 'media', media), join(folder + ' 2', media), join(folder, 'linked', 'still.png')];
+  const plan = { ...timeline, files: timeline.files.map((f, i) => ({ ...f, path: paths[i], job: { kind: i === 2 ? 'link' : 'copy' } })) };
+  for (const input of [plan, [{ timeline: plan }]]) {
+    const xml = fcpxmlDocument(input, { mediaBase: folder });
+    const urls = [...xml.matchAll(/<media-rep[^>]*src="([^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&'));
+    assert.ok(urls[0].startsWith('./media/'));
+    assert.deepEqual(urls.map((url) => fileURLToPath(new URL(url, pathToFileURL(join(moved, 'Film.fcpxml'))))),
+      [join(moved, 'media', media), paths[1], paths[2]]);
+  }
+});
+
 test('continuous main-track pictures occupy the primary storyline instead of connecting to a gap', () => {
   const xml = fcpxmlDocument({ ...timeline, video: [
     { enabled: true, clips: [

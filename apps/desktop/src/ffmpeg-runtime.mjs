@@ -3,8 +3,10 @@
  * its own (scripts/release.mjs puts them in the app's resources, `runtime/ffmpeg`, with their license), so the app
  * works without a download. A build without them (from source) downloads them once into its data folder when the
  * computer has none on its PATH. Static builds (GPL-3.0, as published), each checked against the sha256 pinned here:
- * on a Mac the Shaka project's (both programs as they are), on Windows gyan.dev's essentials build (a zip, the two
- * programs taken out of it; it has NVIDIA's, Intel's and AMD's encoders, which the Shaka build for Windows lacks).
+ * on a Mac the Shaka project's (both programs as they are), on Linux x64 BtbN's static GPL build (a tar.xz, the two
+ * programs and LICENSE.txt taken out of it; it includes zlib/PNG codecs and NVENC, which Shaka's Alpine build omits),
+ * on Windows gyan.dev's essentials build (a zip, the two programs taken out of it; it has NVIDIA's, Intel's and AMD's
+ * encoders, which the Shaka build for Windows lacks).
  * FFmpeg 6 wrote ProRes 4444 whose alpha Apple's decoder reads as opaque (editors showed rendered pages black); 8.1
  * and later write it right. The folder is on the PATH Studio and the agents get from the start, so they find the
  * programs the moment they land, without a restart.
@@ -12,19 +14,22 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 
 const SHAKA = 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1';
+const BTBN = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45';
 const GYAN = 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2';
 /** FFmpeg's own license text, for a build that publishes none beside it. */
 const GPL3 = (version) => `https://raw.githubusercontent.com/FFmpeg/FFmpeg/n${version}/COPYING.GPLv3`;
 
 /**
  * The pinned builds: the FFmpeg version each is (as `ffmpeg -version` says), whose source goes beside it for its GPL,
- * and where each program comes from with its sha256: a file of its own, or (`zip`) an entry of one archive.
+ * and where each program comes from with its sha256: a file of its own, or (`zip` / `tarXz`) entries of one archive.
  */
 const BUILDS = Object.freeze({
   'darwin-arm64': {
@@ -40,10 +45,16 @@ const BUILDS = Object.freeze({
     ffprobe: { url: `${SHAKA}/ffprobe-osx-x64`, sha256: 'd530823f480a3c7eb6334f18a00197d1e9f1070e86172b9aa89c4bf4022bd879' },
   },
   'linux-x64': {
-    version: '8.1.2',
-    by: `the Shaka project's static build n8.1.2-1 (${SHAKA}), made by its scripts at https://github.com/shaka-project/static-ffmpeg-binaries`,
-    ffmpeg: { url: `${SHAKA}/ffmpeg-linux-x64`, sha256: '9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee' },
-    ffprobe: { url: `${SHAKA}/ffprobe-linux-x64`, sha256: '065d3c56926052a76e884c4e4b51b7d95248da9391ab7effdcca6b94ceab98cf' },
+    version: '8.1.3',
+    /* not the 8.1.3 release: a build of FFmpeg's git, as `ffmpeg -version` says, so its source is that commit */
+    shown: 'n8.1.3-1018-g945159fc5b',
+    by: `BtbN's static GPL build autobuild-2026-11-30-12-45 (${BTBN})`,
+    source: 'https://github.com/FFmpeg/FFmpeg/commit/945159fc5b, built by the scripts at https://github.com/BtbN/FFmpeg-Builds',
+    tarXz: {
+      url: `${BTBN}/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz`,
+      sha256: '3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da',
+      folder: 'ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1',
+    },
   },
   'win32-x64': {
     version: '9.0.2',
@@ -70,6 +81,24 @@ export function ffmpegOnPath(path) {
     const r = spawnSync(bin, ['-version'], { stdio: 'ignore', env: { ...process.env, PATH: path }, windowsHide: true });
     return !r.error && r.status === 0;
   });
+}
+
+/** The one installation the desktop started. An export can stop waiting without cancelling the download. */
+export function ffmpegInstallation(recovered = () => false) {
+  const events = new EventEmitter();
+  /** @type {string | null | undefined} */
+  let error;
+  return {
+    /** @param {string | null} result */
+    finish(result) { error = result; events.emit('ready'); },
+    /** @param {AbortSignal} signal */
+    async wait(signal) {
+      signal.throwIfAborted();
+      if (error === undefined) await once(events, 'ready', { signal });
+      else if (error !== null && recovered()) error = null;
+      if (error !== null) throw new Error(error);
+    },
+  };
 }
 
 /** Whether this machine has a build to download. */
@@ -122,10 +151,21 @@ export async function fetchFfmpeg(dir, { platform = process.platform, arch = pro
   };
   /** the archive's entries, when the build is one */
   let zip = null;
+  let tar = null;
   if ('zip' in build) {
     if (missing.length || license) {
       zip = await pinned(build.zip, 'ffmpeg');
       for (const name of missing) place(name, unzipEntry(zip, `${build.zip.folder}/bin/${exe(name, platform)}`));
+    }
+  } else if ('tarXz' in build) {
+    if (missing.length || license) {
+      const archive = await pinned(build.tarXz, 'ffmpeg');
+      const entries = [
+        ...missing.map((name) => `${build.tarXz.folder}/bin/${exe(name, platform)}`),
+        ...(license ? [`${build.tarXz.folder}/LICENSE.txt`] : []),
+      ];
+      tar = extractTarXz(archive, entries);
+      for (const name of missing) place(name, /** @type {Buffer} */ (tar.get(`${build.tarXz.folder}/bin/${exe(name, platform)}`)));
     }
   } else {
     await Promise.all(missing.map(async (name) => place(name, await pinned(build[name], name))));
@@ -134,11 +174,12 @@ export async function fetchFfmpeg(dir, { platform = process.platform, arch = pro
     if (zip) {
       writeFileSync(join(dir, 'LICENSE'), unzipEntry(zip, `${build.zip.folder}/LICENSE`));
       writeFileSync(join(dir, 'README'), unzipEntry(zip, `${build.zip.folder}/README.txt`));
+    } else if (tar) {
+      writeFileSync(join(dir, 'LICENSE'), /** @type {Buffer} */ (tar.get(`${build.tarXz.folder}/LICENSE.txt`)));
     } else {
       writeFileSync(join(dir, 'LICENSE'), await retried(() => download(GPL3(build.version), fetchImpl, stallMs)));
     }
-    writeFileSync(join(dir, 'SOURCE'), `FFmpeg ${build.version}, ${build.by}.\n`
-      + `Its source: https://ffmpeg.org/releases/ffmpeg-${build.version}.tar.xz\n`);
+    writeFileSync(join(dir, 'SOURCE'), sourceNote(key));
   }
   onProgress(1);
   return dir;
@@ -169,6 +210,42 @@ export function unzipEntry(zip, name) {
     at += 46 + skip;
   }
   throw new Error(`The ffmpeg download has no ${name}.`);
+}
+
+/**
+ * Extract selected entries from a `.tar.xz` archive in one decompression pass and return each entry's bytes.
+ * @param {Buffer} archive @param {readonly string[]} names @returns {Map<string, Buffer>}
+ */
+export function extractTarXz(archive, names) {
+  const files = new Map();
+  if (!names.length) return files;
+  const dir = mkdtempSync(join(tmpdir(), 'of-tar-'));
+  try {
+    const r = spawnSync('tar', ['-xJf', '-', '-C', dir, ...names], { input: archive, windowsHide: true });
+    if (r.error || r.status !== 0) {
+      if (/not found in archive/i.test(String(r.stderr ?? ''))) throw new Error(`The ffmpeg download has no ${names.join(', ')}.`);
+      throw new Error('The ffmpeg download is not a valid tar.xz archive.');
+    }
+    for (const name of names) {
+      const file = join(dir, name);
+      if (!existsSync(file)) throw new Error(`The ffmpeg download has no ${name}.`);
+      files.set(name, readFileSync(file));
+    }
+    return files;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * What a build's SOURCE file says, for its GPL: the FFmpeg it is, as `ffmpeg -version` says (`shown`, else its
+ * version), who built it, and where its source is: the release's tarball, or (`source`) what it was built from.
+ * @param {string} key `<platform>-<arch>`
+ */
+export function sourceNote(key) {
+  const build = /** @type {{ version: string, by: string, shown?: string, source?: string }} */ (BUILDS[key]);
+  return `FFmpeg ${build.shown ?? build.version}, ${build.by}.\n`
+    + `Its source: ${build.source ?? `https://ffmpeg.org/releases/ffmpeg-${build.version}.tar.xz`}\n`;
 }
 
 /** One file's bytes; one that stops coming for `stallMs` is an error. */

@@ -7,7 +7,7 @@
  * a project with its footage is still one file.
  */
 import { statSync } from 'node:fs';
-import { open, readFile } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { promisify } from 'node:util';
 import { crc32, deflateRaw } from 'node:zlib';
@@ -34,14 +34,54 @@ const WORTH = 0.9;
 const AHEAD_BYTES = 64 << 20;
 const AHEAD_FILES = 8;
 
+/** @param {string} name @param {number} bytes */
+const mayDeflate = (name, bytes) => bytes > 0 && bytes <= DEFLATE_UP_TO && DEFLATED.has(extname(name).toLowerCase());
+
+/** Bytes the ZIP writer will store verbatim even if every compressible entry gets smaller.
+ * @param {{ name: string, size?: number }[]} entries */
+export function storedZipBytes(entries) {
+  return entries.reduce((sum, { name, size = 0 }) => sum + (mayDeflate(name, size) ? 0 : size), 0);
+}
+
 /**
  * `data` deflated when its name says it may gain from it and it does (DEFLATED, WORTH); null to store it as it is.
  * @param {string} name @param {Buffer} data
  */
 async function deflated(name, data) {
-  if (!data.length || data.length > DEFLATE_UP_TO || !DEFLATED.has(extname(name).toLowerCase())) return null;
+  if (!mayDeflate(name, data.length)) return null;
   const packed = await deflate(data, { level: 6 });
   return packed.length <= data.length * WORTH ? packed : null;
+}
+
+/** A streamed file can change without changing length. Verify the open inode, so renaming an intact
+ * source while its bytes are being read still produces the complete version we opened.
+ * @param {{name:string,file:string}} entry @param {import('node:fs/promises').FileHandle} source
+ * @param {import('node:fs').BigIntStats} before */
+async function verifySource(entry, source, before) {
+  const after = await source.stat({ bigint: true });
+  if (before.size === after.size && before.mtimeNs === after.mtimeNs) {
+    if (before.ctimeNs === after.ctimeNs) return;
+    // A move, unlink or atomic replacement can bump ctime on the old inode without touching its data.
+    const current = await stat(entry.file, { bigint: true }).catch((error) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!current || current.dev !== after.dev || current.ino !== after.ino) return;
+  }
+  throw new Error(`${entry.name}: changed while it was being zipped`);
+}
+
+/** @param {{name:string,file:string}} entry */
+async function readSource(entry) {
+  const source = await open(entry.file, 'r');
+  try {
+    const before = await source.stat({ bigint: true });
+    const data = await source.readFile();
+    await verifySource(entry, source, before);
+    return data;
+  } finally {
+    await source.close();
+  }
 }
 
 /** Today as MS-DOS time and date (what a zip entry carries). */
@@ -59,15 +99,24 @@ function dosStamp(date = new Date()) {
  * size takes to copy, and a project has both. The entries stay in the order given. `signal` stops it between pieces.
  * @param {string} out @param {({ name: string, file: string } | { name: string, data: Buffer })[]} entries @param {AbortSignal} [signal]
  * @param {(bytes: number) => void} [onBytes] how many bytes of the entries are in so far
+ * @param {(name: string) => void} [onEntry] entry about to be written, before waiting for its source
  */
-export async function zipFiles(out, entries, signal, onBytes = () => {}) {
+export async function zipFiles(out, entries, signal, onBytes = () => {}, onEntry) {
   const fh = await open(out, 'w');
   const { time, day } = dosStamp();
   /** @type {{ name: Buffer, crc: number, size: number, packed: number, method: number, offset: number }[]} */
   const written = [];
   let offset = 0;
   let copied = 0;
-  const put = async (/** @type {Buffer} */ buf) => { await fh.write(buf, 0, buf.length, offset); offset += buf.length; };
+  const writeAt = async (/** @type {Buffer} */ buf, /** @type {number} */ position) => {
+    for (let sent = 0; sent < buf.length;) {
+      signal?.throwIfAborted();
+      const { bytesWritten } = await fh.write(buf, sent, buf.length - sent, position + sent);
+      if (!bytesWritten) throw new Error('Could not finish writing the ZIP file');
+      sent += bytesWritten;
+    }
+  };
+  const put = async (/** @type {Buffer} */ buf) => { await writeAt(buf, offset); offset += buf.length; };
   /** @type {Map<number, { bytes: number, made: Promise<{ whole: Buffer, packed: Buffer | null }> }>} the entries read ahead, by their place */
   const ahead = new Map();
   /* the next entry to look at; the bytes read ahead and not written yet; the files being read */
@@ -87,7 +136,7 @@ export async function zipFiles(out, entries, signal, onBytes = () => {}) {
       reading++;
       const made = (async () => {
         try {
-          const whole = 'data' in entry ? entry.data : await readFile(entry.file);
+          const whole = 'data' in entry ? entry.data : await readSource(entry);
           return { whole, packed: await deflated(entry.name, whole) };
         } finally {
           reading--;
@@ -101,14 +150,17 @@ export async function zipFiles(out, entries, signal, onBytes = () => {}) {
   try {
     for (const [index, entry] of entries.entries()) {
       if (signal?.aborted) throw new Error('cancelled');
+      onEntry?.(entry.name);
       lookAhead(index);
       const read = ahead.get(index);
       ahead.delete(index);
       /* one worth deflating was read whole (it is small), and is written with its checksum and sizes known */
       const { whole, packed } = read ? await read.made.finally(() => { holding -= read.bytes; }) : { whole: 'data' in entry ? entry.data : null, packed: null };
-      const source = whole ? null : await open(/** @type {{ file: string }} */ (entry).file, 'r');
+      const diskEntry = /** @type {{ name: string, file: string }} */ (entry);
+      const source = whole ? null : await open(diskEntry.file, 'r');
       try {
-        const size = whole ? whole.length : (await /** @type {import('node:fs/promises').FileHandle} */ (source).stat()).size;
+        const before = await source?.stat({ bigint: true });
+        const size = whole ? whole.length : Number(before?.size);
         const big = size >= MAX32;
         const name = Buffer.from(entry.name, 'utf8');
         /* past 4 GB the sizes are in a zip64 field: the header says so with 0xffffffff */
@@ -131,15 +183,16 @@ export async function zipFiles(out, entries, signal, onBytes = () => {}) {
         head.writeUInt16LE(name.length, 26);
         head.writeUInt16LE(extra.length, 28);
         const at = offset;
-        await put(head);
-        await put(name);
-        await put(extra);
-        let crc = 0;
+        let crc = whole ? crc32(whole) : 0;
+        head.writeUInt32LE(crc, 14);
+        const payload = packed ?? whole;
+        // A subtitle or page typically fits in one write with its local header.
+        const small = payload && payload.length <= 32 * 1024;
+        await put(Buffer.concat(small ? [head, name, extra, payload] : [head, name, extra]));
         if (whole) {
-          crc = crc32(whole);
-          await put(packed ?? whole);
+          if (!small) await put(packed ?? whole);
           onBytes(copied += whole.length);
-        } else if (source) {
+        } else if (source && before) {
           const piece = Buffer.alloc(Math.min(PIECE, Math.max(1, size)));
           for (let read = 0; read < size;) {
             if (signal?.aborted) throw new Error('cancelled');
@@ -151,10 +204,13 @@ export async function zipFiles(out, entries, signal, onBytes = () => {}) {
             read += bytesRead;
             onBytes(copied += bytesRead);
           }
+          await verifySource(diskEntry, source, before);
         }
-        const sum = Buffer.alloc(4);
-        sum.writeUInt32LE(crc, 0);
-        await fh.write(sum, 0, 4, at + 14);
+        if (!whole) {
+          const sum = Buffer.alloc(4);
+          sum.writeUInt32LE(crc, 0);
+          await writeAt(sum, at + 14);
+        }
         written.push({ name, crc, size, packed: packed ? packed.length : size, method: packed ? 8 : 0, offset: at });
       } finally {
         await source?.close();
@@ -162,6 +218,10 @@ export async function zipFiles(out, entries, signal, onBytes = () => {}) {
     }
 
     const cdStart = offset;
+    // The central directory is sequential. Keep one bounded batch even when there are millions of entries.
+    /** @type {Buffer[]} */
+    const directory = [];
+    let directoryBytes = 0;
     for (const e of written) {
       const big = e.size >= MAX32;
       const far = e.offset >= MAX32;
@@ -188,10 +248,15 @@ export async function zipFiles(out, entries, signal, onBytes = () => {}) {
       head.writeUInt16LE(extra.length, 30);
       // comment length, disk, internal and external attributes: 0
       head.writeUInt32LE(far ? MAX32 : e.offset, 42);
-      await put(head);
-      await put(e.name);
-      await put(extra);
+      directory.push(head, e.name, extra);
+      directoryBytes += head.length + e.name.length + extra.length;
+      if (directoryBytes >= 64 * 1024) {
+        await put(Buffer.concat(directory, directoryBytes));
+        directory.length = 0;
+        directoryBytes = 0;
+      }
     }
+    if (directoryBytes) await put(Buffer.concat(directory, directoryBytes));
     const cdSize = offset - cdStart;
 
     const zip64 = written.length >= MAX16 || cdStart >= MAX32 || cdSize >= MAX32;

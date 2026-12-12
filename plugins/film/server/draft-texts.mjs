@@ -148,7 +148,9 @@ export function sampleTextPage({ id, times, pageTimes }) {
         if (!(rule instanceof /** @type {any} */ (doc.defaultView).CSSFontFaceRule)) continue;
         const css = /** @type {CSSFontFaceRule} */ (rule).style;
         if (css.getPropertyValue('font-family').trim().replace(/^["']|["']$/g, '') !== family) continue;
-        const src = /url\(\s*(["']?)([^"')]+)\1\s*\)/.exec(css.getPropertyValue('src'))?.[2];
+        /* Quoted CSS URLs may contain parentheses, as font files named "Family (2).ttf" do. */
+        const url = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]+?))\s*\)/i.exec(css.getPropertyValue('src'));
+        const src = url?.[1] ?? url?.[2] ?? url?.[3];
         if (!src) continue;
         const declared = css.getPropertyValue('font-weight').trim() || '400';
         const near = (/** @type {string} */ w) => Math.abs((Number(w.split(' ')[0]) || (w === 'bold' ? 700 : 400)) - weight);
@@ -358,8 +360,9 @@ export async function jianyingText(look, { stage, seconds, length, fade, fontFil
 export function freeName(name, taken) {
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
-  const used = new Set([...taken].map((t) => t.toLowerCase()));
+  const diskName = (/** @type {string} */ value) => value.toLowerCase().normalize('NFC');
+  const used = new Set([...taken].map(diskName));
   let free = name;
-  for (let n = 2; used.has(free.toLowerCase()); n++) free = `${stem} (${n})${ext}`;
+  for (let n = 2; used.has(diskName(free)); n++) free = `${stem} (${n})${ext}`;
   return free;
 }

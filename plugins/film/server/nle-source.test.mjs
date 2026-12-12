@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { otioDocument } from './otio.mjs';
+import { OPEN_IN_BLENDER } from './otio-blender.mjs';
 
 /** Every object of an OTIO document, depth first. @param {any} node */
 const walk = (node) => [node].concat(Array.isArray(node) ? node.flatMap(walk)
@@ -245,6 +246,12 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
         assert.equal(clip.speed, 2);
         assert.equal(draft.materials.videos[0].duration, 12_000_000);
       } else if (format === 'otio') {
+        const launcher = join(dirname(done.out), OPEN_IN_BLENDER);
+        assert.equal(done.outputs.includes(launcher), process.platform === 'darwin' && media === 'copy');
+        if (done.outputs.includes(launcher)) {
+          execFileSync('/bin/sh', ['-n', launcher]);
+          assert.match(await readFile(join(dirname(done.out), 'notes.txt'), 'utf8'), /Open in Blender\.command/);
+        }
         const doc = JSON.parse(text);
         const clip = walk(doc).find((n) => n?.OTIO_SCHEMA === 'Clip.2');
         /* the 2× clip plays six seconds of its file in three on the timeline: three seconds long, from two in */
@@ -262,5 +269,97 @@ test('actual XML, FCPXML and drafts link originals or copy byte-identical comple
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
     await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+const blender = process.env.OPENFILM_TEST_BLENDER;
+test('a copied OTIO opened in Blender 5.3 repeats trimmed source frames at twice the movie rate', {
+  skip: process.platform !== 'darwin' || !ffmpeg || !blender,
+  timeout: 120_000,
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-blender-rate-'));
+  try {
+    const movie = join(root, 'grays.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=64x48:r=30',
+      '-vf', 'geq=lum=16+24*N:cb=128:cr=128', '-frames:v', '8', '-threads', '1',
+      '-c:v', 'prores_ks', '-pix_fmt', 'yuv422p10le', movie]);
+    const source = { ...picture, id: 'grays', src: 'grays.mov', path: movie, at: 0, end: 4 / 30,
+      from: 2 / 30, speed: 1, facts: { w: 64, h: 48, duration: 8 / 30, fps: 30, hasVideo: true, hasAudio: false } };
+    const helper = fileURLToPath(new URL('./otio-blender.py', import.meta.url));
+    const levels = [];
+    for (const fps of [30, 60]) {
+      const directory = join(root, String(fps));
+      await mkdir(directory);
+      const plan = planNleTimeline({ stage: { w: 64, h: 48 }, duration: 4 / 30, pictures: [source], sounds: [] },
+        { title: 'Grays', fps, audio: 'clips', audioTracks: 'source', media: 'copy', mediaDir: join(directory, 'media'), footage: 'source' });
+      await mkdir(join(directory, 'media'));
+      await writeFile(plan.files[0].path, await readFile(movie));
+      const document = join(directory, 'grays.otio');
+      await writeFile(document, JSON.stringify(otioDocument(plan, { mediaBase: directory })));
+      const render = [
+        'import bpy',
+        'scene = bpy.context.scene',
+        'scene.render.image_settings.file_format = "PNG"',
+        'scene.render.filepath = ' + JSON.stringify(join(directory, 'frame-')),
+        'bpy.ops.render.render(animation=True, scene=scene.name)',
+      ].join('\n');
+      execFileSync(blender, ['--background', '--factory-startup', '--disable-autoexec', '--threads', '2',
+        '--python-exit-code', '1', '--python', helper, '--python-expr', render, '--', document], {
+        cwd: directory, env: { ...process.env, BLENDER_USER_CONFIG: join(root, 'config') }, stdio: 'pipe',
+      });
+      levels.push([...execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-start_number', '0',
+        '-i', join(directory, 'frame-%04d.png'), '-vf', 'scale=1:1', '-pix_fmt', 'gray', '-f', 'rawvideo', '-'])]);
+    }
+    assert.equal(new Set(levels[0]).size, 4, 'four distinct native frames in the nonzero cut');
+    assert.deepEqual(levels[1], levels[0].flatMap((level) => [level, level]));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('the copied Blender OTIO package keeps the trimmed physical CFR frames at 25 and 24000/1001', {
+  skip: process.platform !== 'darwin' || !ffmpeg || !blender,
+  timeout: 120_000,
+}, async () => {
+  const { confirmBlenderMovieClocks } = await import('./otio-blender.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-blender-source-clock-'));
+  try {
+    const movie = join(root, 'coded.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=96x64:r=30',
+      '-vf', "geq=lum='32+180*mod(floor(N/pow(2,floor(X/16))),2)':cb=128:cr=128",
+      '-frames:v', '60', '-threads', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', movie]);
+    const source = { ...picture, id: 'coded', src: 'coded.mov', path: movie, at: 0, end: 1, from: 0.2, speed: 1,
+      facts: { w: 96, h: 64, duration: 2, fps: 30, hasVideo: true, hasAudio: false } };
+    const helper = fileURLToPath(new URL('./otio-blender.py', import.meta.url));
+    for (const fps of [25, 23.976]) {
+      const folder = join(root, String(fps));
+      await mkdir(join(folder, 'media'), { recursive: true });
+      const plan = planNleTimeline({ stage: { w: 96, h: 64 }, duration: 1, pictures: [source], sounds: [] },
+        { title: 'Coded', fps, audio: 'clips', audioTracks: 'source', media: 'copy', footage: 'source', mediaDir: join(folder, 'media') });
+      await writeFile(plan.files[0].path, await readFile(movie));
+      const doc = otioDocument(plan, { mediaBase: folder });
+      await confirmBlenderMovieClocks(doc, folder, new AbortController().signal);
+      const ref = doc.tracks.children[0].children[0].media_references.MAIN;
+      assert.equal(ref.metadata.openfilm?.constant_30_fps?.frames, 60, 'copied 30 fps file has verified packet timestamps');
+      const file = join(folder, 'coded.otio');
+      await writeFile(file, JSON.stringify(doc));
+      const render = ['import bpy', 'scene = bpy.context.scene', 'scene.render.image_settings.file_format = "PNG"',
+        'scene.render.filepath = ' + JSON.stringify(join(folder, 'mark-')),
+        'bpy.ops.render.render(animation=True, scene=scene.name)'].join('\n');
+      execFileSync(blender, ['--background', '--factory-startup', '--disable-autoexec', '--threads', '2',
+        '--python-exit-code', '1', '--python', helper, '--python-expr', render, '--', file], {
+        cwd: folder, env: { ...process.env, BLENDER_USER_CONFIG: join(root, 'config') }, stdio: 'pipe',
+      });
+      const bytes = execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-start_number', '0', '-i', join(folder, 'mark-%04d.png'),
+        '-vf', 'scale=6:1:flags=area', '-pix_fmt', 'gray', '-f', 'rawvideo', '-']);
+      const values = [];
+      for (let i = 0; i < bytes.length; i += 6) {
+        values.push([...bytes.subarray(i, i + 6)].reduce((word, gray, bit) => word + ((gray >= 125 ? 1 : 0) << bit), 0));
+      }
+      const rate = fps === 25 ? 25 : 24_000 / 1_001;
+      assert.deepEqual(values, Array.from({ length: Math.round(rate) }, (_, index) => 6 + Math.floor(30 * index / rate)));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

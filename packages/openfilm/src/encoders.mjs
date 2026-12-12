@@ -190,6 +190,27 @@ function encodes(options) {
   });
 }
 
+/** Request a software-only Main 10 session with the VideoToolbox options tested on macOS. */
+export const appleSoftwareHevc10 = ['-c:v', 'hevc_videotoolbox', '-allow_sw', '1', '-require_sw', '1', '-profile:v', 'main10', '-q:v', '100'];
+/** @type {Promise<boolean> | undefined} */
+let needsAppleSoftware10;
+
+/** An eight-bit-only libx265 accepts ten-bit inputs by silently converting them. Prefer native-depth x265 when available.
+ * @param {Set<string>} have
+ */
+export function usesAppleSoftwareHevc10(have) {
+  if (process.platform !== 'darwin' || !have.has('hevc_videotoolbox')) return Promise.resolve(false);
+  needsAppleSoftware10 ??= new Promise((resolve) => {
+    execFile('ffmpeg', ['-hide_banner', '-h', 'encoder=libx265'], { timeout: 5000, windowsHide: true }, (error, stdout) => {
+      if (error) { needsAppleSoftware10 = undefined; resolve(false); return; }
+      const advertised = /^\s*Supported pixel formats:\s+(.+)$/m.exec(stdout)?.[1].trim().split(/\s+/);
+      if (!advertised && have.has('libx265')) { needsAppleSoftware10 = undefined; resolve(false); return; }
+      resolve(advertised?.includes('yuv420p10le') ? false : encodes(['-vf', 'format=p010le', ...appleSoftwareHevc10]));
+    });
+  });
+  return needsAppleSoftware10;
+}
+
 /** @type {Map<string, Promise<boolean>>} */
 const holding = new Map();
 /**
@@ -228,7 +249,7 @@ function renderNodes() {
 
 /**
  * The graphics chip's decoders a platform's ffmpeg may have, in the order they are tried, as the input options that
- * turn each on: the Mac's media engine; on Windows Direct3D 11's, which every maker's chip has, then NVIDIA's own; on
+ * turn each on: the Mac's media engine; on Windows NVIDIA's CUDA, then Direct3D 11's, which every maker's chip has; on
  * Linux VA-API's (Intel's and AMD's) through the first render node, then NVIDIA's. With no output format asked, each
  * hands its frames back to memory, where any filter and either kind of encoder takes them.
  * @param {string} [platform] @param {string[]} [nodes] Linux's render nodes
@@ -236,7 +257,10 @@ function renderNodes() {
  */
 export function decoderCandidates(platform = process.platform, nodes = platform === 'linux' ? renderNodes() : []) {
   if (platform === 'darwin') return [['-hwaccel', 'videotoolbox']];
-  if (platform === 'win32') return [['-hwaccel', 'd3d11va'], ['-hwaccel', 'cuda']];
+  /* On Windows, try NVIDIA CUDA before Direct3D 11: on hybrid-GPU laptops d3d11va defaults to adapter 0 (the iGPU),
+     and on any NVIDIA system CUDA enables zero-copy scale_cuda -> h264_nvenc transcoding. Machines without an NVIDIA
+     GPU fail the one-time cuda probe immediately and fall through to d3d11va. */
+  if (platform === 'win32') return [['-hwaccel', 'cuda'], ['-hwaccel', 'd3d11va']];
   if (platform === 'linux') return [...(nodes.length ? [['-hwaccel', 'vaapi', '-hwaccel_device', nodes[0]]] : []), ['-hwaccel', 'cuda']];
   return [];
 }
@@ -297,11 +321,43 @@ export function hardwareDecoding() {
   return decoding;
 }
 
+/** @type {Promise<boolean> | null} */
+let cudaScaleOk = null;
+/**
+ * Whether this machine's ffmpeg + NVIDIA GPU support a zero-copy CUDA transcode pipeline
+ * (`-hwaccel cuda -hwaccel_output_format cuda` -> `scale_cuda=...:format=nv12` -> `h264_nvenc`),
+ * keeping decoded frames in VRAM without PCIe round-trips or CPU `swscale`. Probed once per launch.
+ * @returns {Promise<boolean>}
+ */
+export function cudaScale() {
+  cudaScaleOk ??= (async () => {
+    const chip = await hardwareDecoding();
+    if (chip[1] !== 'cuda') return false;
+    const have = await encoders();
+    if (!have.has('h264_nvenc')) return false;
+    return withNvencSlot('h264_nvenc', () => encodes(['-vf', 'format=nv12,hwupload_cuda,scale_cuda=320:180:format=nv12', '-c:v', 'h264_nvenc']));
+  })();
+  return cudaScaleOk;
+}
+
+/**
+ * Specific ffmpeg errors that indicate an individual source file's profile/chroma format or zero-copy filter graph
+ * cannot run on the hardware decoder (e.g. 10-bit 4:2:2 H.264, software-decoded ProRes fed to `scale_cuda`, or a
+ * rotated clip hitting a CPU transpose filter on CUDA frames), rather than a broken GPU driver.
+ */
+const FILE_UNSUPPORTED_DECODE = /No support for codec .+ profile|Chroma format .+ is not supported|Impossible to convert between the formats supported by the filter/i;
+/**
+ * Specific NVENC session-limit / transient VRAM allocation errors that should fall back for the current clip without
+ * permanently disabling NVENC for the rest of this launch.
+ */
+const TRANSIENT_NVENC_ENCODE = /OpenEncodeSessionEx failed: incompatible client key|maximum number of concurrent sessions|out of memory \(10\)/i;
+
 /**
  * A conversion on the chip, and again without what failed: `make(encoder, decoding)` with the chip's decoding and
  * `encoder` (either may be none), then with the processor's decoding, then with the processor for both (`encoder`
  * null). What made the difference is left out for the rest of this launch: the chip's decoding when the same encoder
- * then worked, else the chip's encoder. Cancelled (`signal`), it is not tried again.
+ * then worked, else the chip's encoder. Narrow file-specific format errors and transient NVENC session-limit errors
+ * fall back for this clip without disabling the chip globally. Cancelled (`signal`), it is not tried again.
  * @template T
  * @param {string | null} encoder @param {(encoder: string | null, decoding: string[]) => Promise<T>} make
  * @param {AbortSignal} [signal] @returns {Promise<T>}
@@ -312,17 +368,22 @@ export async function onTheChip(encoder, make, signal) {
     .filter(([e, d], i, all) => all.findIndex(([e2, d2]) => e2 === e && d2.length === d.length) === i);
   /** @type {string | null | undefined} the encoder of the try that failed last */
   let failed;
+  /** @type {unknown} */
+  let lastError;
   for (const [i, [e, d]] of tries.entries()) {
     try {
       const made = await make(e, d);
       if (failed !== undefined) {
-        if (failed === e) decoding = Promise.resolve([]);
-        else if (failed) broken(failed);
+        const msg = lastError instanceof Error ? lastError.message : String(lastError ?? '');
+        if (failed === e) {
+          if (!FILE_UNSUPPORTED_DECODE.test(msg) && !TRANSIENT_NVENC_ENCODE.test(msg)) decoding = Promise.resolve([]);
+        } else if (failed && !TRANSIENT_NVENC_ENCODE.test(msg)) broken(failed);
       }
       return made;
     } catch (error) {
       if (signal?.aborted || i === tries.length - 1) throw error;
       failed = e;
+      lastError = error;
     }
   }
   throw new Error('no conversion was tried');
@@ -358,10 +419,26 @@ export function h264ColorTags(tags) {
   return parts.length ? ['-bsf:v', `h264_metadata=${parts.join(':')}`] : [];
 }
 
-/** The color tags of a video's first picture stream (none when ffprobe can't say). @param {string} file */
-export function colorTagsOf(file) {
+/** @param {string} file */
+export const legacyMpegTarget = (file) => process.platform === 'darwin' && /\.(?:mpg|mpeg|m2t|mod)$/i.test(file);
+
+/** On Mac the compatibility copy is presented through an sRGB-tagged playback surface. Convert the
+ * source primaries while its declared transfer still applies. Partial and HDR signals retain their own path.
+ * @param {string} file @param {Record<string, string>} tags */
+export function legacyMpegColor(file, tags) {
+  if (!legacyMpegTarget(file) || tags.codec_name !== 'mpeg2video' || tags.color_range !== 'tv' ||
+      !['bt470bg', 'smpte170m'].includes(tags.color_space) || !['bt470bg', 'smpte170m'].includes(tags.color_primaries) ||
+      !['bt709', 'smpte170m'].includes(tags.color_transfer)) return null;
+  return {
+    filter: 'colorspace=space=bt709:primaries=bt709:trc=bt709:range=tv:format=yuv420p',
+    tags: { color_primaries: 'bt709', color_transfer: 'bt709', color_space: 'bt709', color_range: 'tv' },
+  };
+}
+
+/** The color tags of a video's first picture stream (none when ffprobe can't say). @param {string} file @param {boolean} [includeCodec] */
+export function colorTagsOf(file, includeCodec = false) {
   return new Promise((done) => {
-    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json', file],
+    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', `stream=color_primaries,color_transfer,color_space,color_range${includeCodec ? ',codec_name' : ''}`, '-of', 'json', file],
       { windowsHide: true }, (error, stdout) => {
         try { done(error ? {} : JSON.parse(String(stdout)).streams?.[0] ?? {}); } catch { done({}); }
       });

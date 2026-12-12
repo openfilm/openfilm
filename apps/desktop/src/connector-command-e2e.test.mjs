@@ -10,6 +10,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+/* the agent's shell runs `node` as a person's would; on Linux a `node` the shell may not find (nvm's, outside its PATH)
+   is this one, by its path. On Windows a quoted path first is not a command cmd runs, so `node` stays there. */
+const NODE = process.platform === 'linux' ? `"${process.execPath}"` : 'node';
+
 /* the connector's plugin: one of its own in a folder of plugins (OpenFilm's own connectors are no longer in the
    repository: they reach people through the Community), read before the agents' module loads the plugins' list */
 const pluginsDir = mkdtempSync(join(tmpdir(), 'of-pi-plugins-'));
@@ -55,7 +59,7 @@ async function model() {
       const chunk = (choice) => `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'm', choices: [choice] })}\n\n`;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (bodies.length === 1) {
-        res.end(chunk({ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: agentTools()[1], arguments: JSON.stringify({ command: `node "${cli}" notion search --query "launch script"` }) } }] }, finish_reason: null })
+        res.end(chunk({ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: agentTools()[1], arguments: JSON.stringify({ command: `${NODE} "${cli}" notion search --query "launch script"` }) } }] }, finish_reason: null })
           + chunk({ index: 0, delta: {}, finish_reason: 'tool_calls' }) + 'data: [DONE]\n\n');
         return;
       }

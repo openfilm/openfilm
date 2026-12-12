@@ -42,7 +42,12 @@ export function agentUpdatePlan(agent, { win = process.platform === 'win32', rea
   let real;
   try { real = realpath(agent.path); } catch { return { kind: 'link', url }; }
   // Bundled copies must be updated by their owning desktop app, never by installing another global CLI.
-  if (/\.app[\\/]Contents[\\/]|[\\/]Claude[\\/]claude-code[\\/]|[\\/]WindowsApps[\\/]|[\\/]resources[\\/]/i.test(real)) return { kind: 'link', url, managed: true };
+  const managedWindowsCopy = win && (
+    (id === 'codex' && /[\\/]OpenAI[\\/]Codex[\\/]bin[\\/]/i.test(real))
+    || (id === 'opencode' && /[\\/]ai\.opencode\.desktop[\\/]cli[\\/]/i.test(real))
+    || (id === 'copilot' && /[\\/]github-copilot-sdk[\\/](?:cli|runtime)[\\/]/i.test(real))
+  );
+  if (managedWindowsCopy || /\.app[\\/]Contents[\\/]|[\\/]Claude[\\/]claude-code[\\/]|[\\/]WindowsApps[\\/]|[\\/]resources[\\/]/i.test(real)) return { kind: 'link', url, managed: true };
   const parts = real.split(/[\\/]/);
   const cask = parts.indexOf('Caskroom'), cellar = parts.indexOf('Cellar');
   const brew = cask >= 0 ? parts[cask + 1] : cellar >= 0 ? parts[cellar + 1] : null;

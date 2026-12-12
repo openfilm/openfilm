@@ -1,9 +1,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createExports } from './exports.mjs';
 import { filmHtml } from '../lib/film-doc.mjs';
 
@@ -49,6 +49,27 @@ async function exported(root) {
     await new Promise((done) => setTimeout(done, 50));
   }
 }
+
+test('a FCPXML export opened on a child timeline resolves sound in its sibling from the served project root', ffmpeg, async () => {
+  const root = project('Sibling audio', {
+    '': [],
+    'timelines/Cut': [{ src: '../Take/film.html', id: 'excerpt', time: [0, 1] }],
+    'timelines/Take': [{ src: '../../assets/shot.mp4', id: 'with-sound', time: [1, 3] }],
+  });
+  const timelines = ['Cut', 'Take'].map((name) => ({ id: name, name, folder: 'timelines/' + name, path: join(root, 'timelines', name) }));
+  const queue = createExports();
+  const [job] = await queue.submit(timelines[0], { jobs: [{ kind: 'nle', format: 'fcpxml', fps: 25, audio: 'clips', media: 'copy', timelines: ['Cut', 'Take'] }] }, { timelines });
+  let result;
+  do {
+    result = queue.list('Cut').find((j) => j.id === job.id);
+    if (result.status === 'waiting' || result.status === 'running') await new Promise((done) => setTimeout(done, 30));
+  } while (result.status === 'waiting' || result.status === 'running');
+  assert.equal(result.status, 'done', result.error);
+  const xml = readFileSync(result.out, 'utf8');
+  assert.match(xml, /<ref-clip ref="media-1" name="excerpt"[^>]+duration="25\/25s"/);
+  assert.match(xml, /<audio ref="file-1" name="with-sound"/);
+  assert.deepEqual(readFileSync(join(dirname(result.out), 'media', 'shot.mp4')), readFileSync(join(root, 'assets', 'shot.mp4')));
+});
 
 test('a timeline played as a clip of another exports, its resting videos not waited for', ffmpeg, async () => {
   const inner = [0, 1, 2, 3].map((i) => ({ src: '../../assets/shot.mp4', id: `b${i}`, at: i * 1.5, time: [i % 2, (i % 2) + 1.5] }));

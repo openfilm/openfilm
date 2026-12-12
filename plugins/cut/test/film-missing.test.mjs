@@ -279,11 +279,11 @@ test('an edit made on the timeline while the picture of a film written on disk i
   await shown(page, 'card2.html').getByRole('heading', { name: 'Ready together' }).waitFor({ timeout: 2000 });
 });
 
-test('the export tray shows the whole export on one bar while muxing, the step on hover and the time so far, and says it is still working when the bar stands still', { timeout: 30_000 }, async (t) => {
+test('the export tray shows the whole export on one bar while muxing, the step on hover and the time so far, and names the step when progress stops', { timeout: 30_000 }, async (t) => {
   const { page } = await open(t, 'Export muxing status', async ({ page, address }) => {
     /* the page's clock, moved on past the 30 s a bar may stand still */
     await page.clock.install();
-    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'queue', (route) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'history', (route) => {
       const now = Date.now();
       return route.fulfill({ json: { exports: [{ id: 'movie', project: address.split('/').at(-1), kind: 'video', label: 'H.264',
         status: 'running', phase: 'muxing', phaseAt: now - 7000, phaseProgress: null, progress: 0.99, at: now - 8000, encoder: 'h264_videotoolbox' }] } });
@@ -303,9 +303,11 @@ test('the export tray shows the whole export on one bar while muxing, the step o
   const before = await elapsed.textContent();
   await page.waitForFunction((before) => [...document.querySelectorAll('[data-export-queue] span')]
     .some((node) => /\d+:\d\d so far/.test(node.textContent) && node.textContent !== before), before);
-  /* the bar still for 30 s: not a stalled percentage alone, the tray says the export is still working */
+  /* A stalled bar: name the step and how long progress has been quiet, without claiming it is still working. */
   await page.clock.fastForward(31_000);
-  await tray.getByRole('progressbar', { name: 'Still working: this step is taking longer than usual' }).waitFor();
+  const stalled = 'Muxing media · no progress update for over 30 seconds';
+  await tray.getByRole('progressbar', { name: stalled, exact: true }).waitFor();
+  assert.equal(await tray.locator('[data-export-phase="muxing"]').innerText(), stalled);
   assert.equal(await tray.getByRole('progressbar').getAttribute('aria-valuenow'), '99');
 });
 
