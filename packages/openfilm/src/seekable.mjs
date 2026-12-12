@@ -385,11 +385,13 @@ function playbackSource(file, root) {
   return { size: Number(stat.size), mtimeMs, revision, changed: stat.ctimeNs, key: `${root}\0${file}\0${revision}` };
 }
 
-/** Whether `copy` was made after its file last changed (`changed`, its change time): a copy named as ever was made of
-    the file as it is, not of one put back at its path with its size and time. @param {string} copy @param {bigint} [changed] */
+/** Whether `copy` was put in its place after its file last changed (`changed`, its change time): a copy named as ever
+    was made of the file as it is, not of one put back at its path with its size and time. By the copy's change time,
+    not its modification time, which a copy cloned from another file keeps from it (compactRetag).
+    @param {string} copy @param {bigint} [changed] */
 function madeSince(copy, changed) {
   if (changed === undefined) return true;
-  try { return statSync(copy, { bigint: true }).mtimeNs >= changed; } catch { return false; }
+  try { return statSync(copy, { bigint: true }).ctimeNs >= changed; } catch { return false; }
 }
 
 /**
@@ -1494,7 +1496,8 @@ export async function cameraCaptureFrames(file, copy, fps, count, signal) {
   } catch (error) { signal?.throwIfAborted(); return null; }
 }
 
-/** Where the copy of `file` shown as it is goes in `root`'s cache, by the file's version. */
+/** Where the copy of `file` shown as it is goes in `root`'s cache, by the file's version: by its size and time, as ever,
+    and its identity too (`colorRevision` ending ` source <mediaRevision>`) as a seek copy is by it (byIdentity). */
 const asIsPath = (/** @type {string} */ file, /** @type {string} */ root, /** @type {import('node:fs').Stats} */ stat, colorRevision = '') =>
   join(root, '.openfilm', 'cache', 'seek', `${hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0as is ${AS_IS_VERSION}${colorRevision}${cameraTransport(file) ? ' camera clock v6' : ''}`))}-srgb.mp4`);
 /** Where the copy of `parts` of a file shown as it is goes, beside its whole one (`whole`, asIsPath), by those parts:
@@ -1560,8 +1563,13 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
     for (let of = queue.shift(); of; of = queue.shift()) {
       if (signal?.aborted) return;
       const { file, parts } = /** @type {{ file: string, parts: [number, number][] | null }} */ (served.get(of));
-      let stat, revision;
-      try { stat = statSync(of); revision = process.platform === 'darwin' || cameraTransport(of) ? mediaRevision(of) : ''; } catch { continue; }
+      let stat, revision, changed;
+      try {
+        stat = statSync(of);
+        const exact = statSync(of, { bigint: true });
+        revision = process.platform === 'darwin' || cameraTransport(of) ? mediaRevision(of, exact) : '';
+        changed = exact.ctimeNs;
+      } catch { continue; }
       const stream = await streamOf(of);
       /* the colors the file is shown in where the browser decodes it, as the preview plays it, though a copy of it is
          what is given here: the copy of an HEVC that seeks slowly is an H.264, whose colors a Mac's decoder may take
@@ -1584,7 +1592,13 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
         && stream.field_order === 'progressive' && Number(stream.nb_frames) > 0
         && Number(stream.start_time) === 0 && stream.containerStart === 0;
       const copyRevision = indexedAVC ? colorRevision + ' avc track sync' : colorRevision;
-      const whole = asIsPath(of, root, stat, revision ? `${copyRevision} ${cameraTransport(of) ? 'camera' : 'source'} ${revision}` : copyRevision);
+      /* named as ever, and by the file's identity once one so named is of the file before it was put back at its path
+         with its size and time, or one by its identity is there already (byIdentity) */
+      const asEver = asIsPath(of, root, stat, copyRevision);
+      const byItself = revision ? asIsPath(of, root, stat, `${copyRevision} ${cameraTransport(of) ? 'camera' : 'source'} ${revision}`) : asEver;
+      const namesOf = (/** @type {string} */ w) => [w, ...(parts ? [asIsPartsPath(w, parts)] : [])];
+      const whole = byItself === asEver || namesOf(byItself).some((f) => existsSync(f))
+        || namesOf(asEver).some((f) => existsSync(f) && !madeSince(f, changed)) ? byItself : asEver;
       /* of a big one the film plays parts of: those parts, unless it was copied whole before */
       const ofParts = parts && big(of, stream) && !existsSync(whole) ? parts : null;
       const out = ofParts ? asIsPartsPath(whole, ofParts) : whole;
@@ -1628,8 +1642,11 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
       /* one of some parts goes a day after its last use, as a seek copy of some parts does (staleCopy): a film edited
          since plays other parts */
       if (revision) {
-        // A successful remux of an open descriptor can finish after its path has been replaced.
-        try { if (mediaRevision(of) !== revision) continue; } catch { continue; }
+        // A successful remux of an open descriptor can finish after its path has been replaced: one made now is let
+        // go, named as ever it would pass for a copy of the file now (madeSince)
+        let same = false;
+        try { same = mediaRevision(of) === revision; } catch { /* gone */ }
+        if (!same) { if (!cached) rmSync(out, { force: true }); continue; }
       }
       markUsed(out, { ...sourceNote(of, stat), asIs: AS_IS_VERSION, ...(partialCopy(of) || ofParts ? { partial: true } : {}) });
       if (cached) finish?.('reused', out);

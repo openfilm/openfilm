@@ -1108,6 +1108,44 @@ test('a copy shown as it is has its file\'s packets at their times, says sRGB\'s
   }
 });
 
+test('on a Mac a copy shown as it is is named as ever, and by its file\'s identity once another file is put at its path with its size and time', {
+  ...ffmpeg, skip: process.platform !== 'darwin' ? 'a Mac\'s alone' : ffmpeg.skip,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-as-is-named-'));
+  try {
+    const blocks = [false, true].map((colors, i) => readFileSync(steps(join(dir, `made-${i}.mp4`), TONES.bt709, [640, 360], colors)));
+    const length = Math.max(...blocks.map((b) => b.length)) + 32;
+    const file = join(dir, 'clip.mp4');
+    /* one of the two, made as long as the other and dated as it was */
+    const put = (/** @type {number} */ index) => {
+      const atom = Buffer.alloc(length - blocks[index].length);
+      atom.writeUInt32BE(atom.length);
+      atom.write('free', 4);
+      const next = join(dir, 'next.mp4');
+      writeFileSync(next, Buffer.concat([blocks[index], atom]));
+      utimesSync(next, 1750000000, 1750000000);
+      renameSync(next, file);
+    };
+    const pictures = (/** @type {string} */ video) => execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-map', '0:v:0', '-f', 'framemd5', '-']).toString()
+      .split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(',').pop()?.trim());
+    put(0);
+    const stat = statSync(file);
+    const first = (await asIsCopies([file], dir)).get(file);
+    assert.equal(first, join(dir, '.openfilm/cache/seek', `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}\0as is 2`))}-srgb.mp4`), 'named as an earlier OpenFilm named it');
+    assert.equal((await asIsCopies([file], dir)).get(file), first, 'found again');
+    put(1);
+    const now = statSync(file);
+    assert.deepEqual([now.size, now.mtimeMs], [stat.size, stat.mtimeMs]);
+    const second = /** @type {string} */ ((await asIsCopies([file], dir)).get(file));
+    assert.ok(second && second !== first, 'another copy');
+    assert.deepEqual(pictures(second), pictures(file), 'of the file put there');
+    assert.notDeepEqual(pictures(second), pictures(first));
+    assert.equal((await asIsCopies([file], dir)).get(file), second, 'found again, by its identity');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('footage renders with its file\'s tones and colors, drawn by the browser, composed by ffmpeg or read straight, and the render looks as Studio\'s preview shows the footage', {
   ...ffmpeg, timeout: 300_000, skip: ffmpeg.skip || (process.platform !== 'darwin' && 'a Mac\'s browser alone lifts footage\'s middle tones'),
 }, async () => {
