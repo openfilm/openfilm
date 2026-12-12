@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { keyTimes, probe, soundAhead, soundsOfVideoFiles, waveform } from './derived.mjs';
+import { keyTimes, probe, soundAhead, soundOf, soundsOfVideoFiles, waveform } from './derived.mjs';
 
 /** a project with a 3 s video with a tone, and a silent one */
 function project() {
@@ -102,6 +102,8 @@ test('soundAhead processes queued files smallest-first so small clips do not wai
     if (order.length < 3) await new Promise((r) => setTimeout(r, 50));
   }
   assert.equal(order.length, 3, 'all three waveforms completed');
+  // The last preview copy can still hold its source open on Windows after the waveform appears.
+  await soundOf(root, 'assets/large.mp4');
   const durations = order.map((f) => JSON.parse(readFileSync(join(wavesDir, f), 'utf8')).duration);
   assert.ok(durations[1] < 2, `expected small (1 s) clip before large (8 s) clip, got durations ${JSON.stringify(durations)}`);
   assert.ok(durations[2] > 6, `expected large (8 s) clip last, got durations ${JSON.stringify(durations)}`);
