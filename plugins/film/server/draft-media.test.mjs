@@ -77,6 +77,24 @@ test('alpha analysis keeps a one-level shadow, all frames and the exact opaque r
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('alpha analysis distinguishes one almost opaque pixel and a clear hold on a sparse fractional clock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-alpha-holds-'));
+  try {
+    const file = join(dir, 'holds.mov'), size = 320 * 180 * 4;
+    const raw = Buffer.alloc(5 * size, 255);
+    raw[2 * size - 1] = 254; // Last pixel of the second picture.
+    raw.fill(0, 3 * size, 4 * size);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '320x180', '-r', '30000/1001', '-i', '-',
+      '-vf', 'setpts=2*PTS', '-fps_mode', 'passthrough', '-c:v', 'png', file], { input: raw });
+    const result = await draftAlpha(file, new AbortController().signal, 29.97);
+    assert.deepEqual(result, {
+      frames: 5, crop: { x: 0, y: 0, w: 320, h: 180 },
+      spans: [{ opaque: true, from: 0, to: 2 }, { opaque: false, from: 2, to: 4 }, { opaque: true, from: 4, to: 6 },
+        { opaque: false, from: 6, to: 8 }, { opaque: true, from: 8, to: 9 }],
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a sparse page is cut to the box its frames draw, grown to even edges, in one pass: every pixel and time kept, alpha=1 included, in either codec', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-crop-'));
   try {
@@ -143,15 +161,17 @@ test('successful clip cache invalidates timestamp-preserving dependency replacem
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-cache-'));
   try {
     const source = join(dir, 'source.mov'), dependency = join(dir, 'page.html'), out = join(dir, 'output.mov');
-    writeFileSync(source, 'media'); writeFileSync(dependency, 'first');
+    const media = Buffer.alloc((1 << 20) + 1, 37);
+    writeFileSync(source, media); writeFileSync(dependency, 'first');
     let cache = draftCache(dir, 'test-v1'); const key = cache.keyOf({ clip: 'a' });
     await cache.put(key, source, [dependency], { durationFrames: 30 });
     assert.deepEqual(await cache.get(key, out), { durationFrames: 30 });
-    assert.equal(readFileSync(out, 'utf8'), 'media');
+    assert.deepEqual(readFileSync(out), media);
     const original = statSync(dependency); writeFileSync(dependency, 'other'); utimesSync(dependency, original.atime, original.mtime);
     cache = draftCache(dir, 'test-v1'); assert.equal(await cache.get(key, out), null);
     writeFileSync(dependency, 'first');
-    writeFileSync(source, 'wrong');
+    media[media.length - 1] ^= 1;
+    writeFileSync(source, media);
     cache = draftCache(dir, 'test-v1'); assert.equal(await cache.get(key, out), null);
     assert.equal(await draftCache(dir, 'test-v2').get(key, out), null);
   } finally { rmSync(dir, { recursive: true, force: true }); }
