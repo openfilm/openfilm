@@ -105,6 +105,16 @@ export async function repeatMedia(scope, folder = join(sharedHome(), 'cache', 'e
       break;
     }
     if (!ffmpeg) return null;
+    // A long edit can point hundreds of independent chunks at the same file. Bound the
+    // whole render's input reads, including the full rechecks at save and restore.
+    let remaining = 4 * MAX_INPUT;
+    /** @param {{ size: number }[]} ids */
+    const reserveReads = (ids) => {
+      const bytes = ids.reduce((n, item) => n + item.size, 0);
+      if (bytes > remaining) return false;
+      remaining -= bytes;
+      return true;
+    };
     /** @type {Map<string, Promise<string>>} */
     const small = new Map();
     return { async entry(settings, media, generated = []) {
@@ -133,6 +143,7 @@ export async function repeatMedia(scope, folder = join(sharedHome(), 'cache', 'e
         const hashes = new Map();
         if (WINDOWS) {
           // Check the entire budget before reading even the first byte. Never memoize by timestamps.
+          if (!reserveReads(ids)) return null;
           for (const [i, file] of files.entries()) hashes.set(file, await digest(file, ids[i].size));
         }
         const pictures = await Promise.all(generated.map(file => {
@@ -147,7 +158,7 @@ export async function repeatMedia(scope, folder = join(sharedHome(), 'cache', 'e
         const unchanged = async () => (await observe()).every((v, i) => v.id === ids[i].id);
         const current = async () => {
           if (!WINDOWS) return unchanged();
-          if (!await unchanged() || identity(await local(binary, device)) !== revision) return false;
+          if (!await unchanged() || identity(await local(binary, device)) !== revision || !reserveReads(ids)) return false;
           for (const [i, file] of files.entries()) if (await digest(file, ids[i].size) !== hashes.get(file)) return false;
           return unchanged();
         };
