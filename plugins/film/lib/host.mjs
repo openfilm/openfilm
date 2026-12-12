@@ -2,6 +2,7 @@
 // The browser it opens them in and its listening on this computer are the kernel's (browser.mjs, listen-local.mjs),
 // given here too for what took them from the host.
 import { execFile } from 'node:child_process';
+import { pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -9,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { join, normalize, resolve, sep } from 'node:path';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile } from './film-doc.mjs';
 import { readableLink, referenceSource } from 'openfilm/kernel/media-links';
+import { heicPicture } from 'openfilm/kernel/heic-picture';
+import { macHeic } from 'openfilm/kernel/media-kind';
 import { TYPES, folderServer, within } from 'openfilm/kernel/folder-server';
 import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
@@ -20,9 +23,10 @@ export { listenLocal } from 'openfilm/kernel/listen-local';
 // Media seeks that land inside the frame they name. A plain `video.currentTime = t` at a frame boundary otherwise
 // shows the previous frame about a third of the time. Every page that draws a film by seeking video runs it first,
 // so the same t shows the same source frame in `look`, `render` and Studio's export.
-export const SEEK_INSIDE_FRAME = `(()=>{const d=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');if(d.set.__film)return;const set=function(v){d.set.call(this,Number(v)+0.001)};set.__film=true;Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{configurable:true,enumerable:true,get(){return d.get.call(this)},set})})();`;
-// The film's clock, for a page hosted to be drawn. Until the host draws the first frame the page runs on real time
-// (loading may wait on timers and clocks); from then on, everything a page can read time from says the frame's t:
+export const SEEK_INSIDE_FRAME = `(()=>{const d=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');if(d.set.__film)return;const set=function(v){d.set.call(this,Number(v)+${SEEK_NUDGE_SECONDS})};set.__film=true;Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{configurable:true,enumerable:true,get(){return d.get.call(this)},set})})();`;
+// The film's clock, for a page hosted to be drawn. While loading, timers and elapsed time advance normally.
+// The first calendar read starts at the film epoch so a page can use it to seed its picture before frame 0.
+// Once the host draws a frame, everything a page can read time from says the frame's t:
 // `performance.now()` and requestAnimationFrame's timestamp are t in ms, `Date` is t after a fixed epoch, CSS and
 // Web Animations the page left running stand at t (a CSS transition, whose progress is history, is finished), and
 // `Math.random` restarts from a seed of t and the sample (SPEC §2: the picture of a frame may be the average of
@@ -33,7 +37,15 @@ export const SEEK_INSIDE_FRAME = `(()=>{const d=Object.getOwnPropertyDescriptor(
 // `filmHost.progress()` is a page saying it got further in a long `ready` or frame: the host waits for it as long as
 // it keeps saying so (whileMoving). The count starts again at each `filmHost.time`, and is said to the page this one
 // is in as well (a page clip's, for the film that holds it; a parent of another origin is not reached).
-export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;const P=performance,now=P.now.bind(P),D=Date,raf=window.requestAnimationFrame.bind(window),EPOCH=D.UTC(2026,0,1);let v=null,seed=0x2545f491,said=0;H.now=now;P.now=()=>v==null?now():v;function FilmDate(...a){const d=a.length||v==null?new D(...a):new D(EPOCH+v);return new.target?d:d.toString()}FilmDate.prototype=D.prototype;FilmDate.now=()=>v==null?D.now():EPOCH+v;FilmDate.parse=D.parse;FilmDate.UTC=D.UTC;window.Date=FilmDate;window.requestAnimationFrame=(cb)=>raf((ts)=>cb(v==null?ts:v));Math.random=()=>{seed=seed+0x6d2b79f5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};const mine=new WeakSet();H.time=(t,sample=0)=>{v=t*1000;seed=(Math.round(t*1e6)^0x2545f491^Math.imul(sample|0,0x9e3779b9))|0;said=0};H.progress=()=>{said++;try{if(parent!==window)parent.filmHost?.progress?.()}catch{}};H.progressed=()=>said;H.settle=(t)=>{for(const a of document.getAnimations?.()??[]){if(typeof CSSTransition!=='undefined'&&a instanceof CSSTransition){a.finish();continue}if(!mine.has(a)){if(a.playState==='paused'||a.playState==='idle')continue;mine.add(a)}a.pause();a.currentTime=t*1000}}})();`;
+export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;const P=performance,now=P.now.bind(P),D=Date,raf=window.requestAnimationFrame.bind(window),EPOCH=D.UTC(2026,0,1);let v=null,seed=0x2545f491,said=0;H.now=now;P.now=()=>v==null?now():v;
+let firstCalendarRead;
+function calendarTime(){
+  if(v!=null)return EPOCH+v;
+  const elapsed=now();
+  firstCalendarRead??=elapsed;
+  return EPOCH+Math.floor(elapsed-firstCalendarRead);
+}
+function FilmDate(...a){const d=a.length?new D(...a):new D(calendarTime());return new.target?d:d.toString()}FilmDate.prototype=D.prototype;FilmDate.now=calendarTime;FilmDate.parse=D.parse;FilmDate.UTC=D.UTC;window.Date=FilmDate;window.requestAnimationFrame=(cb)=>raf((ts)=>cb(v==null?ts:v));Math.random=()=>{seed=seed+0x6d2b79f5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};const mine=new WeakSet();H.time=(t,sample=0)=>{v=t*1000;seed=(Math.round(t*1e6)^0x2545f491^Math.imul(sample|0,0x9e3779b9))|0;said=0};H.progress=()=>{said++;try{if(parent!==window)parent.filmHost?.progress?.()}catch{}};H.progressed=()=>said;H.settle=(t)=>{for(const a of document.getAnimations?.()??[]){if(typeof CSSTransition!=='undefined'&&a instanceof CSSTransition){a.finish();continue}if(!mine.has(a)){if(a.playState==='paused'||a.playState==='idle')continue;mine.add(a)}a.pause();a.currentTime=t*1000}}})();`;
 // Canvas text at sizes that never share a font. Chromium sets text at the font size floored to 0.01 px and finds the
 // font for it by `unsigned(size * 100)`, which is the same for some neighbouring steps (9.72 and 9.73 px: 9.73f * 100
 // is 972.99994). The size used first then decides how both are laid out and measured, until the cached font is let
@@ -47,7 +59,7 @@ export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;co
 // Not reached from here: a 2D context in a worker, and DOM text, whose `font-size` takes the same road.
 export const FONT_GRID = `(()=>{const SIZE=/^((?:[^"'(),\\/]*?\\s)?)\\+?((?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)px(?=[\\s\\/"'])/i;for(const C of[self.CanvasRenderingContext2D,self.OffscreenCanvasRenderingContext2D]){const d=C&&Object.getOwnPropertyDescriptor(C.prototype,'font');if(!d||!d.set||d.set.__film)continue;const set=function(v){const s=String(v),m=SIZE.exec(s);d.set.call(this,m&&m[2]>=1?m[1]+Math.round(m[2]*32)/32+'px'+s.slice(m[0].length):s)};set.__film=true;Object.defineProperty(C.prototype,'font',{configurable:true,enumerable:true,get:d.get,set})}})();`;
 // Before any page script: the host flag, the seek fix, the clock and the font sizes above.
-export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film'};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
+export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
 // For a host that keeps a film's pages open while a person watches (Studio's preview), after HOST_FLAG: how many WebGL
 // contexts the page has made, as `filmHost.gl`. A browser gives one process only so many (16), and takes the oldest
 // away past that, so the timeline keeps few of the pages that draw in 3D open at once, and many more of those that made
@@ -63,6 +75,7 @@ const MEDIA_KIND = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kern
 /* a page clip's overrides, applied: the timeline imports it from here, and so do Studio's thumbnails of a page clip */
 const OVERRIDES = readFileSync(fileURLToPath(new URL('./overrides.mjs', import.meta.url)), 'utf8');
 /* the timeline's reading of caption tracks' WebVTT (SPEC §1 Captions): the kernel's, served as media-kind is */
+const LEGACY_SUBTITLE = readFileSync(new URL('../server/film-subtitle.mjs', import.meta.url), 'utf8');
 const CAPTIONS = readFileSync(new URL('./captions.mjs', import.meta.url), 'utf8');
 const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/webvtt')), 'utf8');
 /* the library's text component (the openfilm package's library/text/text): its fonts and motions are a caption's too
@@ -125,19 +138,37 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found. `film`: the film `timeline` and `renderRanges` are of, in the folder
  * (its own film.html; a timeline's of it, `timelines/<name>/film.html`, served with the project its files are named from).
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
  */
-export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
+export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, prepare, swap, onSource, missed, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
   root = resolve(root);
   /* the film `timeline` and `renderRanges` are of: the folder's own, or one of a part of it (`timelines/<name>/film.html`) */
   const rootFilm = join(root, mainFilm);
   const scope = renderRanges ? `<script>window.filmHost.renderRanges=${JSON.stringify(renderRanges)}</script>` : '';
-  const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main) =>
-    injectFirst(holdPages(html), timelineInject + (main ? scope : '') + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
-  const frozen = timeline === undefined ? null : timelinePage(timeline, true);
+  const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main, snapshot = '') =>
+    injectFirst(holdPages(html), timelineInject + (main ? scope : '') + snapshot + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
+  // A queued Mac render uses the same frozen text for the lifetime of this server.
+  // Give it to the timeline on its first response, before local media can occupy the connection pool.
+  const snapshot = process.platform === 'darwin' && timeline !== undefined
+    ? `<script>if(window.filmHost)window.filmHost.frozenTimeline=${JSON.stringify(timeline).replace(/</g, '\\u003c')}</script>`
+    : '';
+  const frozen = timeline === undefined ? null : timelinePage(timeline, true, snapshot);
   /* the folder's own files, served as the kernel serves a folder (folder-server.mjs), and the film's among them */
+  /** @type {Map<string, string>} */
+  const photos = new Map();
   const files = folderServer(root, {
     headers: extraHeaders, missed,
+    prepare: (file, query, source, response) => {
+      if (query?.has('film-facts') || query?.has('of-original')) return;
+      if (macHeic(file)) {
+        const controller = new AbortController();
+        const closed = () => controller.abort();
+        response.once('close', closed);
+        return heicPicture(root, source, controller.signal).then((picture) => { photos.set(file, picture); })
+          .finally(() => response.off('close', closed));
+      }
+      return prepare?.(file, query, source);
+    },
     /* the film itself, before its file: as a queued export froze it, or the empty film while there is none */
     own: ({ asked, linked, req, res, query }) => {
       if (asked !== rootFilm) return false;
@@ -160,7 +191,10 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       return false;
     },
     /* reads for source bytes or metadata bypass the picture the timeline plays */
-    swap: swap && ((asked, query, source, referer) => (query?.has('film-facts') || query?.has('of-original') ? null : swap(asked, query, source, referer))),
+    swap: (asked, query, source, referer) => {
+      onSource?.(asked, source);
+      return query?.has('film-facts') || query?.has('of-original') ? null : photos.get(asked) ?? swap?.(asked, query, source, referer);
+    },
     page: ({ file, asked, rel, query, res, headers }) => {
       const film = rel === `/${FILM_FILE}` || rel.endsWith(`/${FILM_FILE}`);
       const revision = film ? query?.get('film-rev') : null;
@@ -199,6 +233,10 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(MEDIA_KIND);
       return true;
     }
+    if (path.endsWith('/__film/legacy-subtitle.mjs')) {
+      res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(LEGACY_SUBTITLE);
+      return true;
+    }
     if (path.endsWith('/__film/captions.mjs')) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(CAPTIONS);
       return true;
@@ -228,9 +266,22 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
          (as media-facts takes a file); an address from the folder's root, as it was asked before, is still one */
       const of = query?.get('of') ?? '';
       const file = fileInRoot(root, of.startsWith('/') ? of : `${path.slice(0, -'/__film/frame-duration'.length)}/${of}`);
-      const answer = (seconds) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ seconds }));
+      const answer = (clock) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(clock ?? { seconds: null }));
       if (!file) answer(null);
-      else void frameDuration(file).then(answer);
+      else {
+        // The URL names the original even when Chromium is reading its transparent
+        // WebM copy. Borrow only the packet grid of a matching full-length copy.
+        const copy = process.platform === 'darwin' && swap && !query?.has('of-original') && !query?.has('of-grade')
+          ? swap(file, new URLSearchParams(), file, req.headers.referer) : null;
+        const cached = copy && (copy.startsWith(join(root, '.openfilm', 'cache', 'seek') + sep)
+          || copy.startsWith(join(root, '.openfilm', 'cache', 'proxies') + sep));
+        if (cached && /[\\/][0-9a-f]+\.webm$/.test(copy)) {
+          void Promise.all([frameClock(file), frameClock(copy)]).then(([original, played]) => {
+            const aligned = played?.packetTick && original?.seconds === played.seconds && !original?.firstPicture && !played.firstPicture;
+            answer(aligned ? { ...original, packetTick: played.packetTick } : original);
+          });
+        } else void frameClock(file).then(answer);
+      }
       return true;
     }
     if (path.endsWith('/__film/media-facts')) {
@@ -276,30 +327,51 @@ function fileInRoot(root, address) {
   } catch { return null; }
 }
 
-/** @type {Map<string, Promise<number | null>>} */
-const frameDurations = new Map();
-/**
- * How long a video's frames last on average (ffprobe's frame rate), once per version of the file; null when ffprobe
- * cannot tell (no ffprobe, no video stream).
- * @param {string} file
- */
-export function frameDuration(file) {
+/** @typedef {{ seconds: number | null, firstPicture?: number, packetTick?: number }} FrameClock */
+/** @type {Map<string, Promise<FrameClock | null>>} */
+const frameClocks = new Map();
+
+/** Average frame duration and the first available Mac picture, relative to container start.
+ * @param {string} file @returns {Promise<FrameClock | null>} */
+function frameClock(file) {
   let key;
-  try { const stat = statSync(file); key = `${file}\0${stat.size}\0${stat.mtimeMs}`; } catch { return Promise.resolve(null); }
-  if (!frameDurations.has(key)) {
-    frameDurations.set(key, new Promise((done) => {
-      execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate,r_frame_rate', '-of', 'json', file],
-        { timeout: 20_000, windowsHide: true }, (error, stdout) => {
-          if (error) { frameDurations.delete(key); done(null); return; }
-          let stream;
-          try { stream = JSON.parse(String(stdout)).streams?.[0]; } catch { /* nothing to read */ }
+  try {
+    const s = statSync(file, { bigint: true });
+    key = [file, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join('\0');
+  } catch { return Promise.resolve(null); }
+  const cached = frameClocks.get(key);
+  if (cached) return cached;
+  /** @type {Promise<FrameClock | null>} */
+  const clock = new Promise((done) => {
+    // Camera transport and program streams can carry displayed B-frames earlier than their first key packet.
+    const transport = process.platform === 'darwin' && /\.(?:mts|m2ts|m2t|mpg|mpeg|mod)$/i.test(file);
+    const entries = 'stream=avg_frame_rate,r_frame_rate,start_time,time_base:format=start_time,format_name';
+    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...(transport ? ['-read_intervals', '%+#64'] : []),
+      '-show_entries', transport ? entries + ':frame=best_effort_timestamp_time' : entries, '-of', 'json', file],
+      { timeout: 20_000, windowsHide: true }, (error, stdout) => {
+        if (error) { frameClocks.delete(key); done(null); return; }
+        try {
+          const info = JSON.parse(String(stdout)), stream = info.streams?.[0];
           const rate = [stream?.avg_frame_rate, stream?.r_frame_rate].map((r) => String(r ?? '').split('/').map(Number))
             .map(([n, d]) => (n > 0 && d > 0 ? n / d : 0)).find((r) => r > 0 && r <= 1000);
-          done(rate ? 1 / rate : null);
-        });
-    }));
-  }
-  return /** @type {Promise<number | null>} */ (frameDurations.get(key));
+          const firstPicture = process.platform === 'darwin' ? pictureLead(info.frames?.[0]?.best_effort_timestamp_time ?? stream?.start_time, info.format?.start_time) : 0;
+          // Matroska stores presentation times as integer ticks. At 24 fps, its second frame often starts at 42 ms.
+          const [num, den] = String(stream?.time_base ?? '').split('/').map(Number);
+          const packetTick = num / den;
+          const grid = process.platform === 'darwin' && rate && stream?.avg_frame_rate === stream?.r_frame_rate
+            && info.format?.format_name?.split(',').includes('matroska') && packetTick > 0 && packetTick < 1 / rate / 4;
+          done({ seconds: rate ? 1 / rate : null, ...(firstPicture > 0 ? { firstPicture } : {}),
+            ...(grid ? { packetTick } : {}) });
+        } catch { done(null); }
+      });
+  });
+  frameClocks.set(key, clock);
+  return clock;
+}
+
+/** @param {string} file */
+export async function frameDuration(file) {
+  return (await frameClock(file))?.seconds ?? null;
 }
 
 /** @typedef {{ duration: number, w: number, h: number, audio?: boolean }} MediaFacts */
@@ -338,14 +410,22 @@ export function mediaFacts(file) {
  * Serve `root`. HTML gets the host flag injected before any page script;
  * ?film-host=0 serves the page untouched, as a visitor would see it.
  */
-export async function serve(root, { port = 0, swap, missed, grade, timeline, renderRanges, film } = {}) {
-  const files = folderFiles(root, { swap, missed, grade, timeline, renderRanges, film });
+/** Network inputs cannot be identified by the local file signatures in a render checkpoint.
+ * A render opens several pages at one private origin, including planning and nested pages. */
+const externalUse = new Map();
+
+export async function serve(root, { port = 0, prepare, swap, onSource, missed, grade, timeline, renderRanges, film } = {}) {
+  const files = folderFiles(root, { prepare, swap, onSource, missed, grade, timeline, renderRanges, film });
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!files(req, res, url.pathname, url.searchParams)) res.writeHead(403).end();
   });
+  const url = `http://127.0.0.1:${await listenLocal(server, port)}`;
+  const network = { external: false };
+  externalUse.set(url, network);
+  server.once('close', () => externalUse.delete(url));
   return {
-    server, url: `http://127.0.0.1:${await listenLocal(server, port)}`,
+    server, url, usedExternal: () => network.external,
     close: () => new Promise((done) => { server.closeAllConnections?.(); server.close(() => done()); }),
   };
 }
@@ -397,7 +477,43 @@ const CAPTURE_MS = 30_000;
 const CAPTURE_TRIES = 4;
 
 /** A frame that threw inside the page: the film's fault, reported as such rather than as a crash of the tool. */
-export class FrameError extends Error {}
+// Runs in the authored frame's default JavaScript context. Chromium restricts
+// its event-listener view to registrations made in the current execution world.
+function inspectOwnPageReveals() {
+  if (typeof getEventListeners !== 'function') return 0;
+  let host;
+  try { host = window.top.filmHost; } catch { return 0; }
+  if (!host?.pendingPageReveals?.size) return 0;
+  const kinds = ['seeking', 'seeked', 'timeupdate'];
+  let count = 0;
+  for (const video of host.pendingPageReveals) {
+    if (video.ownerDocument !== document) continue;
+    const observed = (target, ancestor) => {
+      const all = getEventListeners(target);
+      return kinds.some(k => all[k]?.some(x => !ancestor || x.useCapture));
+    };
+    if (observed(video, false) || observed(window, true)) continue;
+    let parent = video.parentNode;
+    while (parent && !observed(parent, true)) parent = parent.parentNode;
+    if (parent) continue;
+    host.unobservedPageReveals.add(video);
+    count++;
+  }
+  return count;
+}
+
+export class FrameError extends Error {
+  /** @type {string[]} Project-relative files the local server returned 404 for. */
+  missingFiles = [];
+  /** @type {string | undefined} The timeline clip whose own page-ready promise rejected. */
+  pageReadyClip;
+}
+/** A frame's JavaScript rejected while the browser was still answering. */
+export class PageFrameError extends FrameError {
+  localVideoTimedOut = false;
+  /** @type {{ clip: string, source: string, time: number } | undefined} */
+  pageFrameFailure;
+}
 /** A film whose video frames this browser never showed, drawn again in browsers that show video another way. */
 export class VideoNotShown extends FrameError {}
 /** How many exact frames of video may go unseen, none seen yet, before the browser counts as showing no video. */
@@ -435,7 +551,7 @@ const drawingProgress = () => /** @type {any} */ (window).filmHost?.progressed?.
  * (`progress`, run in the page: a number that grows, null while it says nothing) has `ms` again each time it grows;
  * one that does not has `ms`. It fails saying `why`, or `stopped` once it had got further.
  * @template T @param {import('playwright-core').Page} page @param {Promise<T>} work @param {number} ms @param {string} why
- * @param {{ progress?: () => number | null, stopped?: string }} [said]
+ * @param {{ progress?: () => number | string | null, stopped?: string }} [said]
  * @returns {Promise<T>}
  */
 async function whileMoving(page, work, ms, why, { progress = loadingProgress, stopped = `film.ready stopped: nothing more loaded in ${ms / 1000} s` } = {}) {
@@ -452,6 +568,30 @@ async function whileMoving(page, work, ms, why, { progress = loadingProgress, st
     const now = await inTime(page.evaluate(progress), 1000, '').catch(() => null);
     if (now != null && now !== last) { last = now; since = Date.now(); }
     if (Date.now() - since >= ms) throw new FrameError(last == null ? why : stopped);
+  }
+}
+
+/** The authored page stopped while the compositor was reading its timeline. */
+export class PagePlanningTimeout extends FrameError {}
+
+/** Read a batch of authored frames with the same inactivity limit as a single seek. A long, healthy batch
+ * advances either to a new frame or through filmHost.progress() on its current frame.
+ * @template T @param {import('playwright-core').Page} page @param {Promise<T>} work @param {number} [ms] */
+export async function watchPagePlanning(page, work, ms = 60_000) {
+  const why = 'page frame planning stopped';
+  try {
+    return await whileMoving(page, work, ms, why, {
+      progress: () => {
+        const w = /** @type {any} */ (window);
+        return typeof w.__filmPlanningTime === 'number' ? w.__filmPlanningTime + '/' + (w.filmHost?.progressed?.() ?? 0) : null;
+      },
+      stopped: why,
+    });
+  } catch (error) {
+    if (!(error instanceof FrameError) || error.message !== why) throw error;
+    const t = await inTime(page.evaluate(() => /** @type {any} */ (window).__filmPlanningTime), 1000, '').catch(() => null);
+    const at = typeof t === 'number' ? ' at ' + Number(t.toFixed(3)) + ' s' : '';
+    throw new PagePlanningTimeout('The page stopped while preparing its frames' + at + ' (no progress for ' + ms / 1000 + ' s).');
   }
 }
 
@@ -474,9 +614,16 @@ export class FilmPage {
     film.context = await browser.newContext({ viewport: laid, deviceScaleFactor: scale });
     // Persistent media caching can hash local requests; changing external resources have no such identity.
     film.externalRequests = new Set();
+    const networkUse = externalUse.get(origin);
+    const networkActivity = () => { if (networkUse) networkUse.external = true; };
+    film.context.on('serviceworker', networkActivity);
+    film.context.on('page', (page) => { page.on('websocket', networkActivity); });
     film.context.on('request', (r) => {
       const url = r.url();
-      if (!url.startsWith(origin + '/') && !/^(data|blob):/.test(url)) film.externalRequests.add(url);
+      if (!url.startsWith(origin + '/') && !/^(data|blob):/.test(url)) {
+        film.externalRequests.add(url);
+        networkActivity();
+      }
     });
     /* a host that draws exact frames, at its own size (timeline.mjs EXACT_HOST): the film keeps open as few pages as
        that size allows, where an editor's preview keeps them as it always did */
@@ -484,7 +631,17 @@ export class FilmPage {
     film.page = await film.context.newPage();
     const problems = film.problems;
     film.page.on('pageerror', (e) => problems.push({ kind: 'error', message: e.message }));
-    film.page.on('console', (m) => { if (m.type() === 'error' && !/status of 404/.test(m.text())) problems.push({ kind: 'console', message: m.text() }); }); // 404s are reported by URL below
+    film.page.on('console', (m) => {
+      const message = m.text();
+      // A corrupt font can arrive with HTTP 200. FontFace.load() then rejects with only "A network error occurred".
+      const font = /^Failed to decode downloaded font: (\S+)/.exec(message);
+      if (font && font[1].startsWith(origin + '/')) {
+        const path = new URL(font[1]).pathname.slice(1);
+        problems.push({ kind: 'request', message: `font-decode ${path}` });
+      } else if (m.type() === 'error' && !/status of 404/.test(message)) {
+        problems.push({ kind: 'console', message });
+      }
+    });
     film.page.on('requestfailed', (r) => {
       const why = r.failure()?.errorText ?? 'failed';
       if (why === 'net::ERR_ABORTED' && r.resourceType() === 'media') return; // media elements cancel range requests routinely
@@ -493,7 +650,14 @@ export class FilmPage {
       if (why === 'net::ERR_BLOCKED_BY_CLIENT') return; // reported by the offline route with its reason
       problems.push({ kind: 'request', message: `${why} ${r.url()}` });
     });
-    film.page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) problems.push({ kind: 'request', message: `${r.status()} ${r.url()}` }); });
+    film.page.on('response', (r) => {
+      if (r.status() < 400 || r.url().endsWith('/favicon.ico')) return;
+      let missingPath;
+      if (r.status() === 404 && r.url().startsWith(origin + '/')) {
+        try { missingPath = decodeURIComponent(new URL(r.url()).pathname.slice(1)); } catch { /* malformed URL escape */ }
+      }
+      problems.push({ kind: 'request', message: `${r.status()} ${r.url()}`, missingPath });
+    });
     /* what the page asks for while it is being drawn: a canvas text asks for its font when it is drawn, an image or a
        request it makes may be on its way, and a frame drawn with what is not there yet is not the picture of that t.
        The host's own plumbing (`__film/…`, bar the fonts it serves for captions) and media elements are not the
@@ -565,7 +729,12 @@ export class FilmPage {
     /* a ready that never comes (a file that never loads, a loop that never ends) is said, rather than waited on for ever */
     film.meta = await whileMoving(film.page, film.page.evaluate(async (laid) => {
       const a = window.film;
-      await (typeof a.ready === 'function' ? a.ready() : a.ready);
+      try {
+        await (typeof a.ready === 'function' ? a.ready() : a.ready);
+      } catch (error) {
+        if (typeof error?.filmPageReadyClip !== 'string') throw error;
+        return { pageReadyClip: error.filmPageReadyClip, reason: error.message };
+      }
       await document.fonts?.ready;
       /* a page without a size of its own, opened on its own, is 1920 × 1080, or its clip's `size` (inside a film it
          is the stage's); one without a duration has no end (null) */
@@ -573,13 +742,26 @@ export class FilmPage {
       return { duration: a.duration ?? null, width: sized ? a.width : laid.width, height: sized ? a.height : laid.height, sized,
         /* an edit's sound, from the built-in timeline (a single page has none) */
         sounds: window.__filmSounds?.() ?? [] };
-    }, laid), readyMs, `film.ready did not finish within ${readyMs / 1000} s`).catch(async (e) => {
+    }, laid), readyMs, `film.ready did not finish within ${readyMs / 1000} s`).then((result) => {
+      if (!('pageReadyClip' in result)) return result;
+      const error = new Error(result.reason);
+      error.pageReadyClip = result.pageReadyClip;
+      throw error;
+    }).catch(async (e) => {
       const late = e instanceof FrameError ? await stuck(film.page) : '';
       await film.context.close();
-      if (e instanceof FrameError) throw new FrameError(`${entry.startsWith('__film/') ? '' : `${entry}: `}${e.message}${late}${failed(e.message)}`);
-      const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
-      /* the built-in timeline says what failed in its own words; a page's own ready is named as such */
-      throw new FrameError(`${entry.startsWith('__film/') ? why : `film.ready failed: ${why}`}${failed(why)}`);
+      let message;
+      if (e instanceof FrameError) {
+        message = `${entry.startsWith('__film/') ? '' : `${entry}: `}${e.message}${late}${failed(e.message)}`;
+      } else {
+        const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
+        /* the built-in timeline says what failed in its own words; a page's own ready is named as such */
+        message = `${entry.startsWith('__film/') ? why : `film.ready failed: ${why}`}${failed(why)}`;
+      }
+      const error = new FrameError(message);
+      if (e.pageReadyClip !== undefined) error.pageReadyClip = e.pageReadyClip;
+      error.missingFiles = problems.flatMap((p) => p.missingPath ? [p.missingPath] : []);
+      throw error;
     });
     if (film.meta.width > 0 && film.meta.height > 0) await film.page.setViewportSize({ width: film.meta.width, height: film.meta.height });
     film.cdp = await film.context.newCDPSession(film.page);
@@ -607,13 +789,32 @@ export class FilmPage {
   async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false } = {}) {
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
     const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
+    const describe = (message) => {
+      const why = String(message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
+      const origin = new URL(this.page.url()).origin;
+      const failed = [...new Set(this.problems.filter((p) => p.kind === 'request').map((p) => p.message.replace(`${origin}/`, '')))]
+        .filter((m) => !/^net::ERR_ABORTED /.test(m) && !why.includes(m.slice(m.indexOf(' ') + 1)));
+      const said = /^clip "/.test(why) ? why : `${frame} threw: ${why}`;
+      return `${said}${failed.length ? ` (failed to load: ${failed.join(', ')})` : ''}`;
+    };
     const drawn = this.page.evaluate(async ([t, sampling]) => {
       if (!window.film || typeof window.film.frame !== 'function') throw new Error('window.film.frame is gone (the page reloaded or replaced it)');
+      if (window.filmHost?.pictureClock) {
+        window.filmHost.pendingPageReveals = new Set();
+        window.filmHost.unobservedPageReveals = new Set();
+      }
       window.filmHost?.time?.(t, sampling.sample);
       // the real clock (the page's own is the film's, see FILM_CLOCK)
       const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
       const startedAt = realNow();
-      await window.film.frame(t, sampling);
+      try { await window.film.frame(t, sampling); }
+      catch (error) {
+        const page = location.pathname.endsWith('/film.html') && typeof window.__filmFailedPage === 'function'
+          ? window.__filmFailedPage(error) : null;
+        return { frameError: String(error?.message ?? error),
+          localVideoTimedOut: location.pathname.endsWith('/film.html') && typeof window.__filmLocalVideoTimeout === 'function' && window.__filmLocalVideoTimeout(error) === true,
+          page: typeof page?.clip === 'string' && typeof page?.source === 'string' ? { clip: page.clip, source: page.source } : null };
+      }
       const endedAt = realNow();
       /* asked for while drawing, and not waited for: a canvas text asks for its font when it is drawn. Read here, at
          the moment the drawing ended: by the time the videos and the two frames below are through, it has loaded */
@@ -715,23 +916,24 @@ export class FilmPage {
       const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
       const late = lateEntries.length > 0;
       const lateFile = lateEntries.some((entry) => entry.initiatorType !== 'css');
-      return { videos: window.__filmVideos?.() ?? null, asked, late, lateFile };
+      return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size, asked, late, lateFile };
     }, [t, { sample, samples, preview }]).catch((e) => {
-      const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
-      /* files that failed, by their path in the folder, once, and not the ones the reason names already */
-      const origin = new URL(this.page.url()).origin;
-      const failed = [...new Set(this.problems.filter((p) => p.kind === 'request').map((p) => p.message.replace(`${origin}/`, '')))]
-        .filter((m) => !/^net::ERR_ABORTED /.test(m) && !why.includes(m.slice(m.indexOf(' ') + 1)));
-      /* the built-in timeline names the clip and its time itself */
-      const said = /^clip "/.test(why) ? why : `${frame} threw: ${why}`;
-      throw new FrameError(`${said}${failed.length ? ` (failed to load: ${failed.join(', ')})` : ''}`);
+      throw new FrameError(describe(e.message));
     });
     const why = `${frame} did not finish within ${timeoutMs / 1000} s`;
     /* still a browser that failed (browser-pool.mjs): the render is drawn again in new ones, unless the page itself
        does not answer (stuck) */
     const stopped = `${why} of its last filmHost.progress()`;
-    const { videos, asked, late, lateFile } = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
+    const result = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
       .catch(async (e) => { throw e.message === why || e.message === stopped ? new FrameError(`${e.message}${await stuck(this.page)}`) : e; });
+    if (typeof result?.frameError === 'string') {
+      const error = new PageFrameError(describe(result.frameError));
+      error.localVideoTimedOut = result.localVideoTimedOut === true;
+      if (result.page) error.pageFrameFailure = { ...result.page, time: t };
+      throw error;
+    }
+    this.pageReveals = result?.pageReveals === true;
+    const videos = result?.videos;
     /* every seek waited out (five seconds a frame) and the picture black: when browsers can show video another way,
        the film is drawn again in those; with none, it fails before it is all drawn black */
     if (videos && videos.shown === 0 && videos.unshown >= UNSEEN_VIDEO) {
@@ -742,7 +944,7 @@ export class FilmPage {
         throw new FrameError(`this browser never showed the film's video frames (${videos.unshown} sought), so its picture would be black. On Windows, updating the graphics driver can help.`);
       }
     }
-    return { asked, late, lateFile };
+    return { asked: result?.asked === true, late: result?.late === true, lateFile: result?.lateFile === true };
   }
 
   /**
@@ -785,6 +987,23 @@ export class FilmPage {
    * PNG (or JPEG, or WebP) of the viewport as composited. `width`: that many pixels wide instead of the page's own
    * (a smaller picture of a page kept open at a larger scale, without opening it again at that one).
    */
+  async unobservedReveals() {
+    if (!this.revealContexts) {
+      this.revealContexts = new Set();
+      this.cdp.on('Runtime.executionContextCreated', ({ context }) => {
+        if (context.auxData?.isDefault) this.revealContexts.add(context.id);
+      });
+      this.cdp.on('Runtime.executionContextDestroyed', ({ executionContextId }) => this.revealContexts.delete(executionContextId));
+      this.cdp.on('Runtime.executionContextsCleared', () => this.revealContexts.clear());
+      await inTime(this.cdp.send('Runtime.enable'), CAPTURE_MS, 'inspect the authored video contexts').catch(() => {});
+    }
+    const expression = '(' + inspectOwnPageReveals.toString() + ')()';
+    const results = await Promise.all(Array.from(this.revealContexts, contextId =>
+      inTime(this.cdp.send('Runtime.evaluate', { contextId, expression, includeCommandLineAPI: true, returnByValue: true }),
+        CAPTURE_MS, 'inspect the authored video context').catch(() => null)));
+    return results.some(x => !x?.exceptionDetails && x?.result?.value > 0);
+  }
+
   async capture({ format = 'png', quality, width } = {}) {
     // Without a clip, headless Chromium returns CSS pixels; a clip returns the page's real pixels (its pixel ratio is
     // `scale`, held by this session: see open), times the clip's scale.
@@ -795,6 +1014,16 @@ export class FilmPage {
       try {
         const { data } = await inTime(this.cdp.send('Page.captureScreenshot', { format, quality, clip, fromSurface: true, optimizeForSpeed: true }),
           CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
+        // An empty CDP reply contains no image. Keep the rendered frame in place while retrying its readback.
+        if (process.platform === 'darwin' && data === '') throw new Error('Unable to capture screenshot: Chromium returned an empty picture');
+        if (this.pageReveals) {
+          this.pageReveals = false;
+          const eligible = await this.unobservedReveals();
+          if (!eligible) return Buffer.from(data, 'base64');
+          const refreshed = await inTime(this.page.evaluate(() => window.__filmRefreshPageReveals?.()),
+            CAPTURE_MS, 'the revealed page video did not return to its authored time');
+          if (refreshed) { tries--; continue; }
+        }
         return Buffer.from(data, 'base64');
       } catch (e) {
         /* Chromium had no picture to give (its compositor had none ready, or the GPU's readback failed: a busy machine

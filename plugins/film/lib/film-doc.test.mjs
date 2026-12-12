@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipFade, clipIdFor, clipKind, clipLevels, clipSpan, clipVolumeKeys, eased, fadeGain, filmHtml, kindOf, levelAt, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
+import { clipTag, clipEnd, clipFade, clipIdFor, clipKind, clipLevels, clipSpan, clipVolumeKeys, eased, fadeGain, filmHtml, kindOf, levelAt, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
 
 const film = (clip) => ({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [clip] }] });
 const problems = (value) => readFilm(value).problems.join('\n');
@@ -624,4 +624,90 @@ test('#track= is a sound\'s: a video\'s own sound is its file\'s first, and a tr
   assert.match(problems(film({ src: 'a.mp4', sound: true, stream: 1.5 })), /stream is which of its file's sounds it plays, a whole number from 1 to 64/);
   assert.match(problems(film({ src: 'a.mp4', stream: 2 })), /unrecognised field: stream/);
   assert.deepEqual(readFilm(film({ src: 'a.mp4', id: 'a', sound: true, stream: 1 })).doc.tracks[0].clips[0], { src: 'a.mp4', id: 'a', sound: true }, 'the first sound is no stream');
+});
+
+
+test('a millisecond-authored trim leaves the exact following display sample clear', () => {
+  const clip = { src: 'camera.mp4', at: 0.1, time: [1.4, 1.5] };
+  assert.equal(clipEnd(clip, clip.time[1] - clip.time[0]), 0.2);
+  const subframe = { ...clip, at: 0.100004 };
+  assert.equal(clipEnd(subframe, 0.1), subframe.at + 0.1);
+  assert.equal(clipEnd(clip, 0.0575), clip.at + 0.0575);
+  assert.equal(clipEnd({ ...clip, speed: 2 }, 0.05), clip.at + 0.05);
+});
+
+test('explicit physical media fragments survive read, save and another edit; retain neighbouring and non-media millisecond times', () => {
+  const parse = (tag, ext, start) => readFilmFile(`<meta name="viewport" content="width=320,height=180"><body><section><${tag} id="g" at="0.123456" src="take.${ext}#t=${start},3"></${tag}></section></body>`).value;
+  for (const [tag, ext] of [['video', 'mp4'], ['audio', 'wav']]) {
+    for (const [token, expected] of [
+      ['1.933333333', 116 / 60], ['1.9333333333333333', 116 / 60], ['1.933', 1.933],
+      ['1.933000000', 1.933], ['1.933333332', 1.933], ['1.933333334', 1.933],
+      ['1.93328', 1.933], ['1.501499', 1.501], ['0.041708333', 1001 / 24000],
+    ]) {
+      const film = parse(tag, ext, token);
+      const clip = film.tracks[0].clips[0];
+      assert.equal(clip.time[0], expected, token);
+      assert.equal(clip.at, 0.123);
+      clip.id = 'renamed';
+      assert.equal(readFilmFile(filmHtml(film)).value.tracks[0].clips[0].time[0], expected);
+    }
+  }
+  assert.match(clipTag({id:'v',src:'take.mp4',time:[1.0025,3]}), /#t=1\.002,3/);
+  assert.equal(parse('iframe', 'html', '1.933333333').tracks[0].clips[0].time[0], 1.933);
+});
+
+test('Mac marked decimal edits have one active picture at each cut', { skip: process.platform !== 'darwin' }, () => {
+  for (const fps of [24, 30, 60, 30000 / 1001]) {
+    for (const seconds of [t => t.toFixed(9), t => t.toFixed(10), t => String(Math.floor(t * 1e10) / 1e10)]) {
+      const clips = [0, 2, 1, 2].map((id, i) => '<video id="c' + i + '" data-openfilm-frame-cut="' + fps +
+        '" at="' + seconds(i / fps) + '" src="source.mov#t=' + seconds(id / fps) + ',' + seconds((id + 1) / fps) + '"></video>');
+      const html = page([clips]);
+      const { doc, value, problems } = readFilmFile(html);
+      assert.deepEqual(problems, []);
+      const rows = doc.tracks[0].clips;
+      for (let i = 0; i < rows.length; i++) {
+        const t = i / fps;
+        const active = rows.filter(c => t >= c.at && t < clipEnd(c, clipSpan(c, 5).length));
+        assert.deepEqual(active.map(c => c.id), ['c' + i]);
+        assert.equal(active[0].time[0], [0, 2, 1, 2][i] / fps);
+      }
+      assert.equal(filmHtml(value, html), html);
+    }
+  }
+});
+
+test('Mac marked decimal zero keeps the source origin and still rejects malformed fragments', { skip: process.platform !== 'darwin' }, () => {
+  const parse = (s, marker = 'data-openfilm-frame-cut="30"') =>
+    readFilmFile(page([['<video id="v" src="source.mov#t=' + s + ',1" ' + marker + '></video>']]));
+  assert.ok(parse('0E-10', 'data-openfilm-frame-cut="30" data-openfilm-frame-cut="0"').problems.length);
+  assert.ok(parse('0E-10', 'data-openfilm-frame-cut="0" data-openfilm-frame-cut="30"').doc);
+  for (const s of ['0E-10', '0e-8', '0.00E-4']) assert.equal(parse(s).doc.tracks[0].clips[0].time[0], 0);
+  for (const s of ['-0E-10', '1E-999', '0E-', '0E-2s', 'NaN', '0E-10/2']) assert.ok(parse(s).problems.length);
+  for (const m of ['', 'data-openfilm-frame-cut="0"', 'data-openfilm-frame-cut="999"']) assert.ok(parse('0E-10', m).problems.length);
+});
+
+test('Mac marked decimal edits preserve intentional offsets, tiny spans and other clocks', { skip: process.platform !== 'darwin' }, () => {
+  const read = (at, time, fps = 30) => parseFilm(film({ id: 'c', src: 'v.mp4', at, time,
+    attrs: { 'data-openfilm-frame-cut': String(fps) } })).tracks[0].clips[0];
+  for (const v of [0.066, 0.067, 0.0666666665, 0.0666666671, 0.06666666668, 1e-10]) {
+    const row = read(v, [v, 2]);
+    assert.equal(row.at, v);
+    assert.equal(row.time[0], v);
+  }
+  const tiny = [0.0666666666, 0.0666666667];
+  assert.deepEqual(read(0, tiny).time, tiny);
+  assert.equal(read(0.0666666667, [0, 1], 24).at, 0.0666666667);
+  assert.equal(parseFilm(film({ id: 'v', src: 'v.mp4', at: 0.0666666667, time: [0, 1] })).tracks[0].clips[0].at, 0.067);
+});
+
+test('Mac marked decimal audio and picture share the same grid without rewriting the edit', { skip: process.platform !== 'darwin' }, () => {
+  const time = Object.freeze([0.0333333333, 0.0666666667]);
+  for (const src of ['v.mp4', 'a.wav']) {
+    const original = Object.freeze({ id: 'c', src, time, at: 0.0666666667, attrs: { 'data-openfilm-frame-cut': '30' } });
+    const row = parseFilm(film(original)).tracks[0].clips[0];
+    assert.deepEqual(row.time, [1 / 30, 2 / 30]);
+    assert.equal(row.at, 2 / 30);
+    assert.equal(original.at, 0.0666666667);
+    assert.equal(original.time, time);
+  }
 });

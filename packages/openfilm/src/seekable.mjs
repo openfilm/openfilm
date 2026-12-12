@@ -38,15 +38,43 @@
 //
 // A copy is kept for as long as it is used: each says when it was last used and what it is a copy of, and the ones no
 // one used for a month, or whose file or LUTs changed since, are swept away (sweepSeek, cache-sweep.mjs).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { open, rename, rm, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, sep } from 'node:path';
-import { colorCodes, colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
+
+/** @typedef {{ id: number, kind: string, scope: string, state: string, at: number, durationMs?: number, bytes?: number }} MediaCopyEvent */
+/** @type {AsyncLocalStorage<(event: MediaCopyEvent) => void>} */
+const copyReport = new AsyncLocalStorage();
+let copySequence = 0;
+
+/** Keep simultaneous renders in a pooled worker's diagnostic streams separate.
+ * @template T @param {(event: MediaCopyEvent) => void} observer @param {() => T} run */
+export function observeMediaCopies(observer, run) { return copyReport.run(observer, run); }
+
+/** No filenames leave the worker. Bytes are the completed file's logical size, including cache hits.
+ * @param {string} kind @param {boolean} partial @param {(event: MediaCopyEvent) => void} [observer] */
+export function startMediaCopy(kind, partial, observer = copyReport.getStore()) {
+  if (!observer) return;
+  const facts = { id: ++copySequence, kind, scope: partial ? 'range' : 'whole' };
+  const started = performance.now();
+  observer({ ...facts, state: 'started', at: Date.now() });
+  return (/** @type {string} */ state, /** @type {string | null} */ file = null) => {
+    let bytes;
+    if (file) {
+      try { bytes = statSync(file).size; } catch { /* The output can be moved after it is committed. */ }
+    }
+    observer({ ...facts, state, at: Date.now(), durationMs: Math.round(performance.now() - started), ...(bytes != null ? { bytes } : {}) });
+  };
+}
 
 /** A key frame further apart than this is slow to seek to frame by frame. */
 const SLOW_GOP_S = 0.5;
@@ -78,9 +106,9 @@ export const hdrKind = (transfer) => (transfer === 'arib-std-b67' ? 'hlg' : tran
     stopped, and made on the processor. */
 const STALL_MS = 15_000;
 
-/** @param {string} file @returns {Promise<string>} */
-const probe = (file, args) => new Promise((done, fail) => {
-  execFile('ffprobe', ['-v', 'error', ...args, file], { maxBuffer: 16 << 20, windowsHide: true }, (error, stdout) => (error ? fail(error) : done(String(stdout))));
+/** @param {string} file @param {string[]} args @param {AbortSignal} [signal] @returns {Promise<string>} */
+const probe = (file, args, signal) => new Promise((done, fail) => {
+  execFile('ffprobe', ['-v', 'error', ...args, file], { maxBuffer: 16 << 20, windowsHide: true, ...(signal ? { signal, timeout: 20_000 } : {}) }, (error, stdout) => (error ? fail(error) : done(String(stdout))));
 });
 
 /**
@@ -97,20 +125,31 @@ export function streamTag(stream, name) {
   return key == null ? undefined : tags[key];
 }
 
-/** What ffprobe is asked of a video stream to tell whether it has an alpha (hasAlpha). */
-const ALPHA_ENTRIES = 'pix_fmt,view_ids_available:stream_tags=alpha_mode';
+/** FFmpeg facts used to preserve extra picture layers when preparing render inputs. */
+const ALPHA_ENTRIES = 'pix_fmt,view_ids_available,view_pos_available:stream_tags=alpha_mode';
+const CROP_ENTRIES = 'stream_side_data=side_data_type,crop_top,crop_bottom,crop_left,crop_right,dv_profile,bl_present_flag,rpu_present_flag,dv_bl_signal_compatibility_id';
 
-/**
- * Whether a video stream (as ffprobe tells it, ALPHA_ENTRIES) has an alpha: in its pixel format (ProRes 4444, PNG,
- * QuickTime Animation…), beside its picture as a VP9's is (its `alpha_mode` tag), or as a second layer, as Apple's HEVC
- * with alpha has it, its pixel format plain yuv420p (ffprobe 7.1 and later list the layers; a spatial video's second
- * view counts too, and is left alone the same way). An older ffprobe ignores the entry it does not know.
- * @param {{ pix_fmt?: string, view_ids_available?: string, tags?: Record<string, string | undefined> }} stream
- */
+/** True for FFmpeg stream facts carrying an explicit alpha channel or tag.
+ * @param {{ pix_fmt?: string, tags?: Record<string, string | undefined> }} stream */
+const explicitAlpha = (stream) => /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(String(stream.pix_fmt))
+  || streamTag(stream, 'alpha_mode') === '1';
+
+/** A simple flat remux can discard auxiliary HEVC layers, including a second eye or transparency.
+ * @param {{ pix_fmt?: string, view_ids_available?: string, tags?: Record<string, string | undefined> }} stream */
+function alphaOrLayers(stream) {
+  return explicitAlpha(stream) || String(stream.view_ids_available ?? '').includes(',');
+}
+
+/** A pair of distinct HEVC views tagged left and right is stereoscopic. An auxiliary alpha layer has
+ * no pair of eye positions. Keep unknown multilayer input on the transparency-preserving path.
+ * @param {{ codec_name?: string, pix_fmt?: string, view_ids_available?: string, view_pos_available?: string, tags?: Record<string, string | undefined> }} stream */
 export function hasAlpha(stream) {
-  return /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(String(stream.pix_fmt))
-    || streamTag(stream, 'alpha_mode') === '1'
-    || String(stream.view_ids_available ?? '').includes(',');
+  if (explicitAlpha(stream)) return true;
+  const views = String(stream.view_ids_available ?? '').split(',');
+  if (views.length < 2) return false;
+  const eyes = stream.view_pos_available;
+  return !(stream.codec_name === 'hevc' && views.length === 2 && views.every((id) => /^\d+$/.test(id))
+    && views[0] !== views[1] && (eyes === '1,2' || eyes === '2,1'));
 }
 
 /**
@@ -149,7 +188,7 @@ export async function slowSeeking(file, { long = false } = {}) {
   } catch { return null; }
   const stream = info.streams?.[0];
   const seconds = Number(info.format?.duration);
-  if (!stream || !['yuv420p', 'yuvj420p'].includes(String(stream.pix_fmt)) || hasAlpha(stream)) return null;
+  if (!stream || !['yuv420p', 'yuvj420p'].includes(String(stream.pix_fmt)) || alphaOrLayers(stream)) return null;
   if (!(seconds > 0) || (seconds > MAX_SECONDS && !long) || stream.width > MAX_SIDE || stream.height > MAX_SIDE) return null;
   const [n, d] = String(stream.avg_frame_rate).split('/').map(Number);
   const fps = n > 0 && d > 0 ? n / d : 30;
@@ -161,6 +200,20 @@ export async function slowSeeking(file, { long = false } = {}) {
 /** Every Chromium decodes these by itself, with its own decoders, on any machine: no need to ask it. */
 export const decodedAnywhere = (/** @type {{ codec_name?: string, pix_fmt?: string }} */ s) =>
   (s.codec_name === 'h264' && ['yuv420p', 'yuvj420p'].includes(String(s.pix_fmt))) || ['vp8', 'vp9', 'av1'].includes(String(s.codec_name));
+
+/** Chromium on macOS may display the coded image of an 8-bit SDR QuickTime movie despite its clean aperture.
+ * Decode that aperture into the picture once. FFmpeg applies the codec and container crops before autorotation
+ * and carries the sample aspect ratio through that rotation.
+ * @param {Record<string, any>} stream */
+function needsApertureCopy(stream) {
+  if (process.platform !== 'darwin' || !['h264', 'hevc'].includes(stream.codec_name)
+      || !['yuv420p', 'yuvj420p'].includes(stream.pix_fmt) || alphaOrLayers(stream) || hdrKind(stream.color_transfer)) return false;
+  const crop = stream.side_data_list?.find((/** @type {{ side_data_type?: string }} */ entry) => entry.side_data_type === 'Frame Cropping');
+  if (!crop) return false;
+  const margins = [crop.crop_left, crop.crop_right, crop.crop_top, crop.crop_bottom];
+  return margins.every((v) => Number.isInteger(v) && v >= 0) && margins.some((v) => v > 0)
+    && margins[0] + margins[1] < stream.width && margins[2] + margins[3] < stream.height;
+}
 
 /**
  * The parts of a video a copy of some of it holds: `played` (source seconds, `[from, to]` each, as clips play them)
@@ -187,6 +240,21 @@ function joinSpans(spans) {
   return joined;
 }
 
+/** A sparse VFR recording may hold its previous picture across the whole lead-in to a cut. A partial copy
+ * would hold a different picture there. Check the lead-in of each disjoint part and the short tail writeParts
+ * keeps. Asking once for these packet timestamps leaves the rest of the recording unread.
+ * @param {string} file @param {[number, number][]} parts @param {number} seconds */
+async function hasSparseAnchors(file, parts, seconds) {
+  const windows = parts.map(([a]) => [a, a === 0 ? 0 : a + PART_MARGIN_S - 0.001]);
+  windows.push([seconds - 0.3, seconds]);
+  try {
+    const intervals = windows.map(([a, b]) => `${a}%${b + 0.05}`).join(',');
+    const rows = await probe(file, ['-select_streams', 'v:0', '-read_intervals', intervals, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']);
+    const times = rows.trim().split('\n').filter(Boolean).map(Number);
+    return windows.every(([a, b]) => times.some(t => t >= a - 0.000001 && t <= b + 0.000001));
+  } catch { return false; }
+}
+
 /**
  * What a render needs of a video: a copy because its browser does not decode it here (`unplayable`: ProRes in any
  * browser, HEVC without a chip for it, 10-bit H.264…, asked of the browser itself with `plays`; `alpha` when its
@@ -194,25 +262,51 @@ function joinSpans(spans) {
  * neither. `w` and `h` are the copy's size: `scaled` when that is smaller than the video's. A video too long to copy
  * whole that seeks slowly, of which the render plays only `played` (source seconds), gets a copy of those `parts`
  * (partsOf) when they come to no more than a whole copy would be: an hour's interview of which a film plays a few
- * minutes.
+ * minutes. A Mac render can use this path for a few brief excerpts from a shorter recording too, when
+ * the source clock and packets at the cuts allow the same frames to be preserved.
  * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null }} [options]
- * @returns {Promise<{ why: 'unplayable' | 'slow', fps: number, w: number, h: number, alpha: boolean, scaled?: true, parts?: [number, number][] } | null>}
+ * @returns {Promise<{ why: 'unplayable' | 'slow' | 'aperture', fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, parts?: [number, number][], seconds?: number } | null>}
  */
 export async function copyNeed(file, { plays, slow = true, played = null } = {}) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=codec_name,width,height,avg_frame_rate,${ALPHA_ENTRIES}`, '-of', 'json']));
+    const camera = legacyCamera(file);
+    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json']));
   } catch { return null; }
   const stream = info.streams?.[0];
   if (!stream) return null;
   const w = Number(stream.width), h = Number(stream.height);
-  if (plays && !decodedAnywhere(stream) && !(await plays(file))) {
+  if (needsApertureCopy(stream)) {
     const [n, d] = String(stream.avg_frame_rate).split('/').map(Number);
+    const seconds = Number(info.format?.duration);
+    const parts = seconds > MAX_SECONDS && played?.length ? partsOf(played, seconds) : null;
+    return { why: 'aperture', aperture: true, fps: n > 0 && d > 0 ? n / d : 30, w, h, alpha: false,
+      ...(parts ? { parts, seconds } : {}) };
+  }
+  if (plays && !decodedAnywhere(stream) && !(await plays(file))) {
+    const rate = process.platform === 'darwin' && stream.codec_name === 'dvvideo' && Number.parseFloat(stream.r_frame_rate) > 0 ? stream.r_frame_rate : stream.avg_frame_rate;
+    const [n, d] = String(rate).split('/').map(Number);
     const alpha = hasAlpha(stream);
-    const need = { why: /** @type {const} */ ('unplayable'), fps: n > 0 && d > 0 ? n / d : 30, w, h, alpha };
+    const clock = legacyCamera(file) ? cameraTiming(info) : null;
+    const need = { why: /** @type {const} */ ('unplayable'), fps: n > 0 && d > 0 ? n / d : 30, w, h, alpha, ...clock };
     /* too big to copy at its size: scaled down to fit, its sides even. The film draws a video scaled to its clip's box,
        which the original's size sets, so it is placed the same; left out, it would draw nothing at all */
     const fit = MAX_SIDE / Math.max(w, h);
+    // A cut of a large intraframe camera original can use the same clock-preserving partial proxy as a long recording.
+    // Keep the complete playback copy for unknown frame clocks, alpha, interlaced sources and unbounded page requests.
+    if (process.platform === 'darwin' && stream.codec_name === 'prores' && !alpha && fit >= 1 && played?.length
+        && stream.field_order === 'progressive' && stream.pix_fmt === 'yuv422p10le'
+        && stream.color_space === 'bt709' && stream.color_primaries === 'bt709' && stream.color_transfer === 'bt709'
+        && stream.r_frame_rate === stream.avg_frame_rate && Number(stream.start_time) === 0 && Number(info.format?.start_time) === 0) {
+      const seconds = Number(stream.duration);
+      const parts = partsOf(played, seconds);
+      if (seconds >= 60 && n > 0 && d > 0 && Math.abs(Number(info.format?.duration) - seconds) < d / n
+          && Math.abs(Number(stream.nb_frames) - seconds * n / d) <= 0.5
+          && parts && parts.reduce((sum, [a, b]) => sum + b - a, 0) <= seconds / 4
+          && await hasSparseAnchors(file, parts, seconds)) {
+        return { ...need, parts, seconds };
+      }
+    }
     if (fit >= 1) return need;
     const even = (/** @type {number} */ side) => Math.max(2, Math.round((side * fit) / 2) * 2);
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
@@ -221,17 +315,98 @@ export async function copyNeed(file, { plays, slow = true, played = null } = {})
   const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length) }) : null;
   if (!slowly) return null;
   const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
-  if (slowly.seconds <= MAX_SECONDS) return need;
+  if (slowly.seconds <= MAX_SECONDS && (process.platform !== 'darwin' || !played?.length)) return need;
   const parts = partsOf(played ?? [], slowly.seconds);
-  return parts && parts.reduce((n, [a, b]) => n + b - a, 0) <= MAX_SECONDS ? { ...need, parts, seconds: slowly.seconds } : null;
+  const used = parts?.reduce((n, [a, b]) => n + b - a, 0) ?? Infinity;
+  if (slowly.seconds <= MAX_SECONDS) {
+    // A handful of short cuts in a phone recording should not transcode minutes of discarded footage.
+    // Keep the full reusable cache for shorter originals, dense edits and many separate reads.
+    if (!parts || parts.length > 8 || slowly.seconds - used < 60 || used > slowly.seconds / 4) return need;
+    // The partial copy holds the first and last moments of the container. Leave a delayed or shorter picture alone.
+    const duration = Number(stream.duration);
+    if (Number(stream.start_time) !== 0 || Number(info.format?.start_time) !== 0 ||
+        !Number.isFinite(duration) || Math.abs(duration - slowly.seconds) > 0.2) return need;
+    if (!(await hasSparseAnchors(file, parts, slowly.seconds))) return need;
+  }
+  return parts && used <= MAX_SECONDS ? { ...need, parts, seconds: slowly.seconds } : null;
 }
 
-/** Where `file`'s copy is kept in `root`'s cache, by the file's version: the path without its extension. */
-const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {import('node:fs').Stats} */ stat) =>
-  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}`)));
+// These camera containers may have an audio packet before their first picture.
+const legacyCamera = (/** @type {string} */ file) => process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod)$/i.test(file);
+/** The last pre-origin picture remains visible until the following presentation timestamp.
+ * @param {{streams?: {codec_name?: string, start_time?: string}[], format?: {start_time?: string}, frames?: {best_effort_timestamp_time?: string}[]}} info */
+function cameraTiming(info) {
+  const stream = info.streams?.[0];
+  const origin = Number(info.format?.start_time);
+  if (stream?.codec_name !== 'mpeg2video' || !(Number(stream.start_time) > origin)) return null;
+  const before = info.frames?.map(frame => Number(frame.best_effort_timestamp_time) - origin).filter(t => t < 0).at(-1);
+  return { cameraOrigin: origin, before };
+}
+
+/** Keep this container's presentation clock when the editor makes a whole playback proxy. */
+export async function cameraProxyClock(/** @type {string} */ file, /** @type {AbortSignal} */ signal) {
+  if (!legacyCamera(file)) return null;
+  try {
+    const info = await probe(file, ['-select_streams', 'v:0', '-read_intervals', '%+#64', '-show_entries',
+      'stream=codec_name,start_time:format=start_time:frame=best_effort_timestamp_time', '-of', 'json'], signal);
+    return cameraTiming(JSON.parse(info));
+  } catch { signal.throwIfAborted(); return null; }
+}
+
+/** Select before rebasing the first visible picture so earlier preroll never makes duplicate timestamps. */
+export const cameraCarryFilter = (/** @type {number | undefined} */ before) =>
+  before === undefined ? null : `select='gte(t,${before - 0.000001})',setpts='max(PTS,0)'`;
+
+/**
+ * Where `file`'s copy is kept in `root`'s cache, by the file's version: the path without its extension. Named by its
+ * size and time, as ever; with `identity` (a Mac's, mediaRevision) also by which file it is: a ProRes RAW copy's, and
+ * the copy of a file put back at its path with its size and time (byIdentity). Named by the identity always, every
+ * copy an earlier OpenFilm had made on a Mac was made again after the update.
+ */
+const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {{ size: number, mtimeMs: number }} */ stat, identity = '') =>
+  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${identity ? ' source ' + identity : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${legacyMpegTarget(file) ? ' 601 gamut 1' : ''}`)));
 
 /** What a copy of `file` says it is a copy of (cache-sweep.mjs): the file as its name was made from it (copyBase). */
-const sourceNote = (/** @type {string} */ file, /** @type {import('node:fs').Stats} */ stat) => ({ v: VERSION, file, size: stat.size, mtimeMs: stat.mtimeMs });
+const sourceNote = (/** @type {string} */ file, /** @type {{ size: number, mtimeMs: number }} */ stat) => ({ v: VERSION, file, size: stat.size, mtimeMs: stat.mtimeMs });
+
+/** One file metadata read for a playback request, even when it follows a recently replaced Mac source.
+ * Its name and note are made of its size and time as earlier copies' were (copyBase, sourceNote); on a Mac it is also
+ * known by its identity (`revision`) and change time (`changed`, byIdentity).
+ * @param {string} file @param {string} root */
+function playbackSource(file, root) {
+  if (process.platform !== 'darwin') {
+    const { size, mtimeMs } = statSync(file);
+    return { size, mtimeMs, revision: '', key: `${root}\0${file}\0${size}\0${mtimeMs}` };
+  }
+  const stat = statSync(file, { bigint: true });
+  const revision = mediaRevision(file, stat);
+  /* the time as statSync's own mtimeMs (sec × 1000 + nsec / 1e6), to the bit: the name and the note were made of it */
+  const mtimeMs = Number(stat.mtimeNs / 1_000_000_000n) * 1000 + Number(stat.mtimeNs % 1_000_000_000n) / 1_000_000;
+  return { size: Number(stat.size), mtimeMs, revision, changed: stat.ctimeNs, key: `${root}\0${file}\0${revision}` };
+}
+
+/** Whether `copy` was put in its place after its file last changed (`changed`, its change time): a copy named as ever
+    was made of the file as it is, not of one put back at its path with its size and time. By the copy's change time,
+    not its modification time, which a copy cloned from another file keeps from it (compactRetag).
+    @param {string} copy @param {bigint} [changed] */
+function madeSince(copy, changed) {
+  if (changed === undefined) return true;
+  try { return statSync(copy, { bigint: true }).ctimeNs >= changed; } catch { return false; }
+}
+
+/**
+ * The name `file`'s copies go by (copyBase): as ever, or by the file's identity too once a copy named as ever is of
+ * the file before it was put back (made before its last change, madeSince) or one by its identity is there already.
+ * `names`: the copies a name gives, as one is looked for. @param {string} file @param {string} root
+ * @param {ReturnType<typeof playbackSource>} stat @param {(base: string) => string[]} names
+ */
+function byIdentity(file, root, stat, names) {
+  const base = copyBase(file, root, stat);
+  if (!stat.revision) return base;
+  const own = copyBase(file, root, stat, stat.revision);
+  return names(own).some((f) => existsSync(f)) || names(base).some((f) => existsSync(f) && !madeSince(f, stat.changed)) ? own : base;
+}
+
 
 /** @type {Map<string, { copy: string | null, at: number }>} what madeCopy found, by file and version */
 const found = new Map();
@@ -244,16 +419,15 @@ const found = new Map();
  */
 export function madeCopy(file, root, { recheck = false } = {}) {
   let stat;
-  try { stat = statSync(file); } catch { return null; }
-  const key = `${root}\0${file}\0${stat.size}\0${stat.mtimeMs}`;
-  const hit = found.get(key);
+  try { stat = playbackSource(file, root); } catch { return null; }
+  const hit = found.get(stat.key);
   if (hit && (hit.copy ? existsSync(hit.copy) : !recheck && Date.now() - hit.at < 2000)) {
     if (hit.copy) markUsed(hit.copy, sourceNote(file, stat));
     return hit.copy;
   }
-  const base = copyBase(file, root, stat);
-  const copy = [`${base}.mp4`, `${base}.webm`].find((f) => existsSync(f)) ?? null;
-  found.set(key, { copy, at: Date.now() });
+  const base = byIdentity(file, root, stat, (b) => [`${b}.mp4`, `${b}.webm`]);
+  const copy = [`${copyBase(file, root, stat, stat.revision)}-sensor.mp4`, `${base}.mp4`, `${base}.webm`].find((f) => existsSync(f)) ?? null;
+  found.set(stat.key, { copy, at: Date.now() });
   if (copy) markUsed(copy, sourceNote(file, stat));
   return copy;
 }
@@ -281,12 +455,12 @@ export const firstFrame = (url) => new Promise((done) => {
 /**
  * The copies `browser` needs of `files` to show them (seekableCopies, kept in `root`'s cache), each file asked of the
  * browser itself through a page that loads it from the site at `origin`, which serves `root`. `slow`: slow-seeking
- * ones too. A map from a file to its copy; it never fails: a video that can't be copied stays as it is, and is told
- * to `failed`. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
+ * ones too. A video that cannot be copied stays as it is and is told to `failed`. An exact render asks for
+ * `requirePlayable` to stop when insufficient disk space prevents a copy its browser needs to draw any picture. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean, fine?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
-export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, failed, played } = {}) {
+export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played } = {}) {
   if (!files.length) return new Map();
   /** @type {Promise<import('playwright-core').Page> | null} */
   let tester = null;
@@ -295,13 +469,25 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
     const url = `${origin.replace(/\/$/, '')}/${relative(root, file).split(sep).map(encodeURIComponent).join('/')}`;
     return (await tester).evaluate(firstFrame, url).catch(() => false);
   };
+  let copies = new Map();
+  /** @type {string | undefined} */
+  let required;
   try {
-    return await seekableCopies(files, root, { signal, plays, slow, fine, failed, played });
-  } catch {
-    return new Map();
+    copies = await seekableCopies(files, root, { signal, plays, slow, fine, played, normalizeCameraFields,
+      failed: (file, neededSpace) => {
+        if (neededSpace) required ??= file;
+        failed?.(file);
+      } });
+  } catch (error) {
+    if (error instanceof RawPlaybackError && requirePlayable) throw error;
+    // A browser without a working copy normally continues with the source file.
   } finally {
     if (tester) await (await tester).close().catch(() => {});
   }
+  if (requirePlayable && required && !signal?.aborted) {
+    throw Object.assign(new Error(`No space left on device making a playable copy of ${relative(root, required)}`), { code: 'ENOSPC' });
+  }
+  return copies;
 }
 
 /**
@@ -313,9 +499,9 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
  * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, fine?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
-export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, failed, played } = {}) {
+export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played } = {}) {
   const copies = new Map();
   outDir(root, 'seek');
   /* two at a time: on the processor each one keeps several cores busy; on the graphics chip it leaves them free */
@@ -323,21 +509,47 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
   const worker = async () => {
     for (let file = queue.shift(); file; file = queue.shift()) {
       if (signal?.aborted) return;
+      // The renderer normalizes these reordered fields from the original. An intermediate fast-seek
+      // copy can start at the first key packet, dropping the preceding displayed pictures.
+      if (normalizeCameraFields && cameraTransport(file)) {
+        const camera = await streamOf(file, signal);
+        if (reorderedCameraFields(file, camera) && shownAsIs(camera)) continue;
+      }
       let stat;
-      try { stat = statSync(file); } catch { continue; }
-      const base = copyBase(file, root, stat);
-      /* madeCopy finds it from now on, without waiting out a miss it remembers; it is used now, whichever it is */
-      const known = (/** @type {string} */ copy) => {
+      try { stat = playbackSource(file, root); } catch { continue; }
+      const { revision } = stat;
+      const sensor = await rawPlayback(file, root, signal);
+      if (sensor) {
+        copies.set(file, sensor);
+        found.set(stat.key, { copy: sensor, at: Date.now() });
+        continue;
+      }
+      /* a copy of the parts a render plays of a long file: named by them (and the copy whole, were one there, first) */
+      const wanted = played?.get(file) ? partsOf(/** @type {[number, number][]} */ (played.get(file))) : null;
+      const partsOfBase = (/** @type {string} */ b) => (wanted ? `${b}-p${hash(Buffer.from(JSON.stringify(wanted))).slice(0, 8)}` : null);
+      const namesOf = (/** @type {string} */ b) => {
+        const parts = partsOfBase(b);
+        return [fine ? `${b}${FINE}` : `${b}.mp4`, `${b}.webm`, ...(parts ? [fine ? `${parts}${FINE}` : `${parts}.mp4`] : [])];
+      };
+      const base = byIdentity(file, root, stat, namesOf);
+      /* madeCopy finds it from now on, without waiting out a miss it remembers; it is used now, whichever it is.
+         `fresh`: made just now, of the file read as it began */
+      const known = (/** @type {string} */ copy, fresh = false) => {
+        // A source can be replaced while the old descriptor is still being copied: a copy made of it is let go, named
+        // as ever it would pass for one of the file now (madeSince)
+        if (revision) {
+          let same = false;
+          try { same = mediaRevision(file) === revision; } catch { /* gone */ }
+          if (!same) { if (fresh) rmSync(copy, { force: true }); return; }
+        }
         copies.set(file, copy);
         /* one of some parts goes a day after its last use (staleCopy): a film edited since plays other parts */
         markUsed(copy, partialCopy(copy) ? { ...sourceNote(file, stat), partial: true } : sourceNote(file, stat));
-        if (!copy.endsWith(FINE) && !partialCopy(copy)) found.set(`${root}\0${file}\0${stat.size}\0${stat.mtimeMs}`, { copy, at: Date.now() });
+        if (!copy.endsWith(FINE) && !partialCopy(copy)) found.set(stat.key, { copy, at: Date.now() });
       };
-      /* a copy of the parts a render plays of a long file: named by them (and the copy whole, were one there, first) */
-      const wanted = played?.get(file) ? partsOf(/** @type {[number, number][]} */ (played.get(file))) : null;
-      const ofParts = wanted ? `${base}-p${hash(Buffer.from(JSON.stringify(wanted))).slice(0, 8)}` : null;
-      const made = [fine ? `${base}${FINE}` : `${base}.mp4`, `${base}.webm`, ...(ofParts ? [fine ? `${ofParts}${FINE}` : `${ofParts}.mp4`] : [])].find((f) => existsSync(f));
-      if (made) { known(made); continue; }
+      const ofParts = partsOfBase(base);
+      const made = namesOf(base).find((f) => existsSync(f));
+      if (made && await keepsApertureStart(file, made)) { startMediaCopy('playback-cache', partialCopy(made))?.('reused', made); known(made); continue; }
       const need = await copyNeed(file, { plays, slow, played: wanted ? played?.get(file) : null });
       if (!need) continue;
       /* with an alpha to keep: VP9, which every Chromium decodes with its alpha; else H.264 */
@@ -353,10 +565,16 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
         }
         return job;
       };
+      let waiting = making.has(out);
+      const finish = startMediaCopy(need.why === 'slow' ? 'seekable' : 'compatibility', !!need.parts);
       let result = await shared();
-      if (result === 'cancelled' && !signal?.aborted) result = await shared();
-      if (result === 'made') known(out);
-      else if (result === 'failed') failed?.(file);
+      if (result === 'cancelled' && !signal?.aborted) {
+        waiting = making.has(out);
+        result = await shared();
+      }
+      finish?.(result === 'made' && waiting ? 'shared' : result, result === 'made' ? out : null);
+      if (result === 'made') known(out, true);
+      else if (result !== 'cancelled') failed?.(file, result === 'disk-full' && need.why === 'unplayable');
     }
   };
   await Promise.all([worker(), worker()]);
@@ -367,7 +585,7 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
  * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, cameraOrigin?: number, before?: number, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
  * `hdr`: the footage is HDR of that kind, turned into SDR (HDR_TABLES) before its LUTs
  */
 
@@ -377,7 +595,7 @@ const FINE = '-fine.mp4';
     was made for, never by the preview. @param {string} copy */
 export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?(?:-srgb)?\.mp4$/.test(copy);
 
-/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled'>>} the copies being made in this process, by their path */
+/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled' | 'disk-full'>>} the copies being made in this process, by their path */
 const making = new Map();
 
 /**
@@ -388,7 +606,7 @@ const making = new Map();
  * dark gradient's dither into bands). `need.luts`: graded by these LUT files, in `out`'s folder (gradeFilter).
  * @param {string} file @param {string} out @param {CopyNeed} need @param {AbortSignal} [signal]
  * @param {boolean} [fine]
- * @returns {Promise<'made' | 'failed' | 'cancelled'>}
+ * @returns {Promise<'made' | 'failed' | 'cancelled' | 'disk-full'>}
  */
 async function makeCopy(file, out, need, signal, fine = false) {
   if (signal?.aborted) return 'cancelled';
@@ -444,18 +662,26 @@ async function makeCopy(file, out, need, signal, fine = false) {
     if (signal?.aborted) throw new Error('cancelled');
     /* graded: the LUTs read from the copy's folder by names with nothing to escape (gradeLuts) */
     const graded = need.luts?.length ? gradeFilter(need, need.alpha ? 'yuva420p' : encoder ? 'nv12' : 'yuv420p') : null;
+    const pictureFilter = graded ?? (need.aperture ? `scale=w='min(iw,${MAX_SIDE})':h='min(ih,${MAX_SIDE})':force_original_aspect_ratio=decrease:force_divisible_by=2`
+      : need.scaled ? `scale=${need.w}:${need.h}` : null);
+    const carry = cameraCarryFilter(need.before);
+    const tags = !need.alpha && !graded && (encoder || legacyMpegTarget(file)) ? await colorTagsOf(file, legacyMpegTarget(file)) : {};
+    const conversion = !graded && !need.alpha ? legacyMpegColor(file, tags) : null;
+    const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
+    const filter = [carry, conversion?.filter, pictureFilter].filter(Boolean).join(',');
     const coding = [
-      ...(graded ? ['-vf', graded] : need.scaled ? ['-vf', `scale=${need.w}:${need.h}`] : []),
+      ...(filter ? ['-vf', filter] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
         '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
-        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(graded ? GRADED_TAGS : await colorTagsOf(file))]
+        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(outputTags)]
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
-            ...(graded ? h264ColorTags(GRADED_TAGS) : [])]),
+            ...(graded || conversion ? h264ColorTags(outputTags) : [])]),
     ];
     if (need.parts) return encodeParts(coding, decoding, chip);
     /* a part of the file (need.range): from its first second, its picture starting at 0 */
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
-    await encode([...decoding, ...trim, '-i', file], coding, part, chip, graded ? { cwd: dirname(out) } : {});
+    await encode([...decoding, ...(need.aperture ? ['-copyts'] : []), ...(need.cameraOrigin !== undefined ? ['-copyts', '-itsoffset', String(-need.cameraOrigin)] : []), ...trim, '-i', file],
+      need.cameraOrigin !== undefined ? [...coding, '-movie_timescale', '90000'] : coding, part, chip, graded ? { cwd: dirname(out) } : {});
   };
   /* the parts of a long file (need.parts): each encoded with its own frames' times (writeParts); the join copied */
   const encodeParts = (/** @type {string[]} */ coding, /** @type {string[]} */ decoding, /** @type {boolean} */ chip) =>
@@ -465,13 +691,16 @@ async function makeCopy(file, out, need, signal, fine = false) {
      the render that asked for the copy */
   const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
   try {
-    /* one with an alpha all on the processor: the chip's decoding (VideoToolbox) drops an HEVC's alpha layer, and says
-       nothing */
-    if (need.alpha || fine) await make(null, []);
+    /* one with an alpha all on the processor: VideoToolbox drops an HEVC's alpha layer. For a clean aperture, apply FFmpeg's
+       software decoder geometry before any resize */
+    if (need.alpha || need.aperture || fine) await make(null, []);
     else await onTheChip(await hardwareEncoder('h264', await encoders()), make, signal);
-  } catch {
+  } catch (error) {
     drop();
-    return signal?.aborted ? 'cancelled' : 'failed';
+    if (signal?.aborted) return 'cancelled';
+    const cause = /** @type {NodeJS.ErrnoException} */ (error);
+    if (cause.code === 'ENOSPC' || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(cause.message)) return 'disk-full';
+    return 'failed';
   }
   return putInPlace(part, out);
 }
@@ -496,6 +725,26 @@ async function putInPlace(part, out) {
   } catch {
     drop();
     return 'failed';
+  }
+}
+
+/**
+ * MPEG-TS time seeks can start on a predicted picture. Read far enough back to include a key packet
+ * before the wanted span, otherwise a copied clip can keep the right PTS but show damaged pictures.
+ * @param {string} file @param {number} from relative to the container @param {number} origin @param {AbortSignal} [signal]
+ */
+async function cameraKeyStart(file, from, origin, signal) {
+  if (from <= 0) return 0;
+  for (let window = 4; ; window *= 2) {
+    const earliest = Math.max(0, from - window);
+    const interval = `${earliest ? origin + earliest : ''}%${origin + from + 1}`;
+    const info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-read_intervals', interval,
+      '-show_entries', 'packet=pts_time,dts_time,flags', '-of', 'json'], signal));
+    const key = info.packets?.findLast((/** @type {{ flags?: string, pts_time?: string, dts_time?: string }} */ packet) =>
+      packet.flags?.includes('K') && Number(packet.pts_time) <= origin + from && Number.isFinite(Number(packet.dts_time)));
+    // Seeking slightly before its decode time includes the key packet even on a coarse transport index.
+    if (key) return Math.max(0, Number(key.dts_time) - origin - 0.5);
+    if (!earliest || window >= 64) return 0;
   }
 }
 
@@ -531,7 +780,18 @@ export async function writeParts(file, target, { parts, seconds = Infinity, codi
     const one = async () => {
       for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
         const { from, to } = kept[i];
-        await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`));
+        const segment = join(work, `${i}.ts`);
+        await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], segment);
+        if (process.platform === 'darwin') {
+          // The concat demuxer probes each part anew. Under 2 KiB, even a valid TS of a static
+          // first frame can be mistaken for a program stream. Null packets carry no media or timestamps.
+          const size = statSync(segment).size;
+          if (size > 0 && size < 2048 && size % 188 === 0) {
+            const packet = Buffer.alloc(188, 0xff);
+            packet.set([0x47, 0x1f, 0xff, 0x10]);
+            appendFileSync(segment, Buffer.alloc(Math.ceil((2048 - size) / 188) * 188, packet));
+          }
+        }
         onPart?.(++written / kept.length);
       }
     };
@@ -609,14 +869,16 @@ export function gradeRange(time) {
  */
 export function gradeKey(file, luts, fine = false, range = null) {
   let stat;
-  try { stat = statSync(file); } catch { return null; }
+  try { stat = statSync(file, { bigint: true }); } catch { return null; }
+  // Media may be replaced or rewritten while retaining its path, byte count and modification time.
+  const revision = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
   const contents = [];
   for (const lut of luts) {
     const facts = lutOf(lut);
     if (!facts) return null;
     contents.push(facts.content);
   }
-  return hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0graded${GRADED_VERSION}${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}`));
+  return hash(Buffer.from(`${VERSION}\0${file}\0${revision}\0graded${GRADED_VERSION}${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}`));
 }
 
 /** The graded copy named `key` (gradeKey) in `root`'s cache, or null; nothing is said of its use. @param {string} root @param {string} key */
@@ -669,7 +931,7 @@ async function gradeNeed(file) {
   return {
     fps: n > 0 && d > 0 ? n / d : 30,
     ...(fit < 1 ? { w: even(w), h: even(h), scaled: /** @type {const} */ (true) } : { w, h }),
-    alpha: hasAlpha(stream),
+    alpha: alphaOrLayers(stream),
     matrix: !stream.color_space || stream.color_space === 'unknown' ? 'bt709' : 'auto',
     hdr: hdrKind(stream.color_transfer),
   };
@@ -706,7 +968,7 @@ async function bakedGrade(luts, dir) {
   }
 }
 
-/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled'>>} the graded copies being made in this process, by their key and folder */
+/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled' | 'disk-full'>>} the graded copies being made in this process, by their key and folder */
 const grading = new Map();
 /**
  * `grade`'s copy (key `key`) made in `root`'s cache: its LUTs copied beside it under their contents' names, which a
@@ -781,14 +1043,20 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
     for (let grade = queue.shift(); grade; grade = queue.shift()) {
       if (signal?.aborted) return;
       const key = gradeKey(grade.file, grade.luts, fine, grade.range ?? null);
-      if (!key) { failed?.(grade); continue; }
+      if (!key) { startMediaCopy('grade', !!grade.range)?.('failed'); failed?.(grade); continue; }
       /* found or made, it is used now, and says the file and the LUTs it was graded from */
       const use = (/** @type {string} */ copy) => { markUsed(copy, () => gradeNote(grade)); copies.set(key, copy); };
       const made = gradedFile(root, key);
-      if (made) { use(made); continue; }
+      if (made) { startMediaCopy('grade', !!grade.range)?.('reused', made); use(made); continue; }
+      let waiting = grading.has(root + '\0' + key);
+      const finish = startMediaCopy('grade', !!grade.range);
       let result = await makeGraded(grade, root, key, fine, signal);
-      if (result === 'cancelled' && !signal?.aborted) result = await makeGraded(grade, root, key, fine, signal);
+      if (result === 'cancelled' && !signal?.aborted) {
+        waiting = grading.has(root + '\0' + key);
+        result = await makeGraded(grade, root, key, fine, signal);
+      }
       const copy = result === 'made' ? gradedFile(root, key) : null;
+      finish?.(result === 'made' && waiting ? 'shared' : result, copy);
       if (copy) use(copy);
       else if (result !== 'cancelled') failed?.(grade);
     }
@@ -895,9 +1163,10 @@ export function guessedColors(stream, platform = process.platform) {
  * A video that says all three keeps its own, which the browser follows at any size. One that says none is shown in the
  * colors its decoder takes it to have (guessedColors), which its copy says: a copy that left them unsaid would be shown
  * in other colors, as the browser guesses for a video that says its transfer (BT.601's below 720 high, so an 854×480
- * would turn from BT.709's to BT.601's). A video that says some of its colors (a matrix alone, as ffmpeg's scale filter
- * writes it) the browser shows by those, and a copy that says a transfer as well by its size (BT.709's matrix in HD):
- * it is left as it is.
+ * would turn from BT.709's to BT.601's). For 8-bit H.264 with only a BT.709 matrix the copy names BT.709 primaries
+ * explicitly, so a small video keeps its colours when Chromium would otherwise guess them from its height.
+ * Full-range UHD 4:2:2 HEVC with explicit BT.709 colors also retains those primaries and matrix on a Mac.
+ * Other incomplete combinations keep their original signalling.
  * @param {Record<string, any> | null | undefined} stream
  * @returns {{ primaries: string, matrix: string } | null}
  */
@@ -905,8 +1174,67 @@ export function asIsColors(stream) {
   if (!stream) return null;
   const { color_primaries: primaries, color_transfer: transfer, color_space: matrix } = stream;
   if (said(primaries) && said(transfer) && said(matrix)) return { primaries: String(primaries), matrix: String(matrix) };
+  if (fullRange422Display(stream)) return { primaries: 'bt709', matrix: 'bt709' };
+  if (matrixOnly709(stream)) {
+    if (!Number.isFinite(stream.height) || !(stream.height > 0)) return null;
+    // Chromium's software decoder disregards a solitary matrix for small or interlaced H.264 on macOS.
+    const software = stream.height < 360 || INTERLACED.has(String(stream.field_order));
+    if (process.platform === 'darwin' && stream.field_order === 'progressive') {
+      return { primaries: 'bt709', matrix: 'bt709' };
+    }
+    return software ? guessedColors(stream, 'darwin') : { primaries: 'bt709', matrix: 'bt709' };
+  }
   if (said(primaries) || said(transfer) || said(matrix)) return null;
+  if (usesPortrait709(stream)) return { primaries: 'bt709', matrix: 'bt709' };
   return guessedColors(stream, 'darwin');
+}
+
+/** Apple displays this untagged vertical AVC range as BT.709. A render copy that labels
+ * its 4:4:4 pictures as SD shifts saturated colours away from the editor's playback proxy.
+ * @param {Record<string, any> | null | undefined} stream */
+function usesPortrait709(stream) {
+  if (process.platform !== 'darwin' || stream?.codec_name !== 'h264' || stream.pix_fmt !== 'yuv444p'
+      || stream.field_order !== 'progressive' || stream.sample_aspect_ratio !== '1:1'
+      || !(stream.width > 0 && stream.width < stream.height && stream.height > 576 && stream.height < 720)) return false;
+  if (said(stream.color_primaries) || said(stream.color_transfer) || said(stream.color_space)
+      || (said(stream.color_range) && stream.color_range !== 'tv')) return false;
+  return !Object.keys(stream.tags ?? {}).some(key => key.toLowerCase() === 'rotate')
+    && !(stream.side_data_list ?? []).some((/** @type {{ side_data_type?: string }} */ side) =>
+      side.side_data_type === 'Display Matrix' || side.side_data_type === 'Frame Cropping');
+}
+
+/** A full-range UHD HEVC source whose matrix and primaries are explicit while its transfer is absent.
+ * The Mac display copy preserves its 10-bit code values. Keep unknown geometry, layered video and HDR on their own path.
+ * @param {Record<string, any> | null | undefined} stream */
+function fullRange422Display(stream) {
+  return process.platform === 'darwin' && stream?.codec_name === 'hevc' && stream.pix_fmt === 'yuv422p10le'
+    && stream.width === 3840 && stream.height === 2160 && (!stream.sample_aspect_ratio || stream.sample_aspect_ratio === '1:1')
+    && (!said(stream.field_order) || stream.field_order === 'progressive')
+    && stream.color_range === 'pc' && stream.color_space === 'bt709' && stream.color_primaries === 'bt709'
+    && !said(stream.color_transfer) && !alphaOrLayers(stream)
+    && !(stream.side_data_list ?? []).some((/** @type {{ side_data_type?: string }} */ side) =>
+      /DOVI|Dolby Vision|Display Matrix|Frame Cropping/i.test(String(side.side_data_type)));
+}
+
+/** An 8-bit H.264 with a BT.709 matrix, but neither of the other two color fields.
+ * @param {Record<string, any> | null | undefined} stream */
+const matrixOnly709 = (stream) => stream?.codec_name === 'h264' && stream.pix_fmt === 'yuv420p'
+  && stream.color_space === 'bt709' && !said(stream.color_primaries) && !said(stream.color_transfer);
+
+/** A nested page may first request footage while its frame is being captured. Prepare a whole, lossless
+ * remux only within the normal whole-file budget. An arbitrary HTML page can seek anywhere in its file.
+ * @param {string} file @param {string} root @param {AbortSignal} [signal] */
+export async function lateMatrixCopy(file, root, signal) {
+  if (process.platform !== 'darwin' || statSync(file).size > AS_IS_WHOLE_BYTES) return null;
+  const stream = await streamOf(file, signal);
+  // A page may first fetch its own file after the timeline's input scan. An explicitly BT.709
+  // opaque H.264 or HEVC then needs the same lossless transfer retag as a declared video clip.
+  // Keep other gamuts, untagged material, HDR and alpha on their established paths.
+  const known709 = (stream?.codec_name === 'h264' || stream?.codec_name === 'hevc')
+    && stream.color_primaries === 'bt709' && stream.color_transfer === 'bt709' && stream.color_space === 'bt709'
+    && !alphaOrLayers(stream);
+  if ((!matrixOnly709(stream) && !known709) || Number(stream?.seconds) > MAX_SECONDS) return null;
+  return (await asIsCopies([file], root, { signal })).get(file) ?? null;
 }
 
 /**
@@ -922,36 +1250,189 @@ export function asIsColors(stream) {
  */
 export function shownAsIs(stream, platform = process.platform) {
   return platform === 'darwin' && !!stream && !['vp8', 'vp9'].includes(String(stream.codec_name)) && readAs709(stream.color_transfer)
-    && !hasAlpha(stream) && asIsColors(stream) != null;
+    && !alphaOrLayers(stream) && asIsColors(stream) != null;
+}
+
+/** Only light, short MP4s are normalized during preview. A long recording must start playing immediately. */
+const PREVIEW_TAG_BYTES = 16 * 1024 * 1024;
+
+/** @param {string} file @param {string} root */
+function previewTagTarget(file, root) {
+  if (process.platform !== 'darwin' || extname(file).toLowerCase() !== '.mp4') return null;
+  try {
+    const stat = statSync(file);
+    if (!stat.isFile() || stat.size > PREVIEW_TAG_BYTES) return null;
+    const identity = [file, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join('\0');
+    const name = hash(Buffer.from('preview matrix 709 v1\0' + identity));
+    return { path: join(root, '.openfilm', 'cache', 'seek', name + '.mp4'), stat };
+  } catch { return null; }
+}
+
+/** @param {string} file @param {string} root */
+export function readyPreviewMatrix(file, root) {
+  const target = previewTagTarget(file, root);
+  if (!target || !existsSync(target.path)) return null;
+  markUsed(target.path, sourceNote(file, target.stat));
+  return target.path;
+}
+
+/** @type {Map<string, Promise<void>>} Concurrent ranges of the same source await a single copy. */
+const previewTagJobs = new Map();
+
+/** @param {string} file @param {string} root */
+export function preparePreviewMatrix(file, root) {
+  const target = previewTagTarget(file, root);
+  if (!target || existsSync(target.path)) return;
+  const active = previewTagJobs.get(target.path);
+  if (active) return active;
+  const make = async () => {
+    // An unreadable movie must still be offered to the editor if probing it stalls.
+    const stream = await streamOf(file, AbortSignal.timeout(1500));
+    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive' || !(stream.height > 0 && stream.height < 360)
+        || !(stream.seconds > 0 && stream.seconds <= 60) || !Number.isFinite(stream.containerStart) || Math.abs(stream.containerStart) > .001
+        || !Number.isFinite(Number(stream.start_time)) || Math.abs(Number(stream.start_time)) > .001) return;
+    const free = freeSpace(dirname(target.path));
+    if (free != null && free - target.stat.size < AS_IS_ROOM) return;
+    outDir(root, 'seek');
+    const tmp = target.path + '.part-' + process.pid + '-' + randomBytes(4).toString('hex') + '.mp4';
+    try {
+      // Set AVC VUI and MP4 color fields. Keep the compressed pictures, audio and track clocks.
+      await ffmpeg(['-copyts', '-i', file, '-map', '0', '-c', 'copy',
+        '-bsf:v:0', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
+        '-color_primaries:v:0', 'bt709', '-color_trc:v:0', 'bt709', '-colorspace:v:0', 'bt709',
+        '-avoid_negative_ts', 'disabled', '-movflags', '+faststart', tmp], { timeoutMs: 5000, what: 'preview color tags' }).done;
+      if (previewTagTarget(file, root)?.path !== target.path) return;
+      await rename(tmp, target.path);
+      markUsed(target.path, sourceNote(file, target.stat));
+    } finally {
+      await rm(tmp, { force: true }).catch(() => {});
+    }
+  };
+  // A read-only or full project, or a stream that cannot be remuxed into MP4, still plays its original.
+  const job = make().catch(() => {}).finally(() => previewTagJobs.delete(target.path));
+  previewTagJobs.set(target.path, job);
+  return job;
 }
 
 /** Whether a copy can say other colors of a file's picture, by its first video stream: H.264, HEVC or AV1 whose tones
     are read as BT.709's (one that says sRGB's is shown as it is already) and whose colors it can say (asIsColors),
     without an alpha. @param {Record<string, any> | null | undefined} stream */
 const retaggable = (stream) => !!stream && Object.hasOwn(RETAG, String(stream.codec_name)) && readAs709(stream.color_transfer)
-  && !hasAlpha(stream) && asIsColors(stream) != null;
+  && !alphaOrLayers(stream) && asIsColors(stream) != null;
 
-/** @type {Map<string, Promise<Record<string, any> | null>>} each file's first video stream as shownAsIs reads it, by its path and version */
+/** @type {Map<string, { ready: boolean, promise: Promise<Record<string, any> | null> }>} each file's first video stream as shownAsIs reads it, by its path and version */
 const streamFacts = new Map();
 /** `file`'s first video stream as shownAsIs reads it, and the file's length (`seconds`), or null: asked of ffprobe once
-    a version. @param {string} file */
-function streamOf(file) {
-  let stat;
-  try { stat = statSync(file); } catch { return Promise.resolve(null); }
-  const key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
-  let facts = streamFacts.get(key);
-  if (!facts) {
-    facts = probe(file, ['-select_streams', 'v:0', '-show_entries',
-      `stream=codec_name,width,height,field_order,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'])
-      .then((out) => {
-        try {
-          const info = JSON.parse(out);
-          return info.streams?.[0] ? { ...info.streams[0], seconds: Number(info.format?.duration) } : null;
-        } catch { return null; }
-      }, () => null);
-    streamFacts.set(key, facts);
+    a version. @param {string} file  @param {AbortSignal} [signal] */
+function streamOf(file, signal) {
+  let key;
+  try {
+    if (process.platform === 'darwin' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
+    else {
+      const stat = statSync(file);
+      key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
+    }
+  } catch { return Promise.resolve(null); }
+  const cached = streamFacts.get(key);
+  // A cancelled render may stop its own ffprobe, but never one a preview or another render is awaiting.
+  if (cached && (cached.ready || !signal)) return cached.promise;
+  const camera = cameraTransport(file);
+  const facts = { ready: false, promise: probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries',
+    `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES}:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
+    .then((out) => {
+      try {
+        const info = JSON.parse(out);
+        return info.streams?.[0] ? { ...info.streams[0], seconds: Number(info.format?.duration), containerStart: Number(info.format?.start_time), firstDisplay: Number(info.frames?.[0]?.best_effort_timestamp_time) } : null;
+      } catch { return null; }
+    }, () => { signal?.throwIfAborted(); return null; }) };
+  if (!signal) streamFacts.set(key, facts);
+  return facts.promise.then(value => {
+    facts.ready = true;
+    if (!signal || value) streamFacts.set(key, facts);
+    return value;
+  });
+}
+
+export class RawPlaybackError extends Error {}
+
+/** Read a camera sensor through macOS's colour management, before either the browser or the compositor uses it.
+ * @param {string} file @param {string} root @param {AbortSignal} [signal] */
+async function rawPlayback(file, root, signal) {
+  if (process.platform !== 'darwin' || !/\.(?:mov|mp4|m4v)$/i.test(file)) return null;
+  const stream = await streamOf(file, signal);
+  if (stream?.codec_name !== 'prores_raw') return null;
+  try {
+    const fit = Math.min(1, MAX_SIDE / Math.max(stream.width, stream.height));
+    const even = (/** @type {number} */ n) => Math.max(2, Math.round(n * fit / 2) * 2);
+    const stat = playbackSource(file, root);
+    const revision = stat.revision;
+    const dest = copyBase(file, root, stat, revision) + '-sensor.mp4';
+    const copy = await developedCopy(file, dest, even(stream.width), even(stream.height), revision, signal);
+    if (mediaRevision(file) !== revision) throw new Error('The camera source changed during export.');
+    markUsed(copy, sourceNote(file, statSync(file)));
+    return copy;
+  } catch (cause) {
+    signal?.throwIfAborted();
+    throw new RawPlaybackError('The ProRes RAW source could not be developed: ' + relative(root, file), { cause });
   }
-  return facts;
+}
+
+/** A progressive camera stream without a picture delay can be compared and composed from its
+ * packet-preserving MP4 copy. The renderer and its visual comparison then use one source clock.
+ * @param {Iterable<string>} files @param {string} root @param {AbortSignal} [signal] */
+export async function cameraCompositionCopies(files, root, signal) {
+  /** @type {Map<string, string>} */
+  const eligible = new Map();
+  const raw = new Map();
+  for (const file of files) {
+    const sensor = await rawPlayback(file, root, signal);
+    if (sensor) { raw.set(file, sensor); continue; }
+    const transport = cameraTransport(file);
+    if (!transport && (process.platform !== 'darwin' || extname(file).toLowerCase() !== '.mp4')) continue;
+    let revision;
+    try {
+      if (statSync(file).size > (transport ? AS_IS_WHOLE_BYTES : PREVIEW_TAG_BYTES)) continue;
+      revision = mediaRevision(file);
+    } catch { continue; }
+    const s = await streamOf(file, signal);
+    if (!s || s.codec_name !== 'h264' || s.field_order !== 'progressive' || !retaggable(s) || !shownAsIs(s)
+      || !(s.seconds > 0 && s.seconds <= MAX_SECONDS)) continue;
+    if (transport) {
+      if (!Number.isFinite(s.containerStart) || !Number.isFinite(s.firstDisplay)
+        || Math.abs(s.firstDisplay - s.containerStart) > 1e-6) continue;
+    } else {
+      // A small, matrix-only AVC can be decoded in different colours than the larger look chart.
+      // Compare and compose from the same unlifted remux the renderer would otherwise prepare later.
+      if (!matrixOnly709(s) || s.color_range !== 'tv' || !(s.height > 0 && s.height < 360)
+        || s.seconds > 60 || s.containerStart !== 0 || Number(s.start_time) !== 0) continue;
+    }
+    eligible.set(file, revision);
+  }
+  const copies = await asIsCopies([...eligible.keys()], root, { signal });
+  // The file whose field order and clock passed the probe must still be the file that was remuxed.
+  for (const file of copies.keys()) {
+    try { if (eligible.get(file) === mediaRevision(file)) continue; } catch { /* detached or removed */ }
+    copies.delete(file);
+  }
+  return new Map([...copies, ...raw]);
+}
+
+/** A confirmed, non-backwards-compatible Dolby Vision Profile 5 base layer. Other profiles and missing metadata
+ * remain eligible for the normal colour paths. @param {string} file @param {AbortSignal} [signal] */
+export async function dolbyProfile5(file, signal) {
+  const stream = await streamOf(file, signal);
+  return stream?.codec_name === 'hevc' && stream.side_data_list?.some((/** @type {Record<string, unknown>} */ side) =>
+    side.side_data_type === 'DOVI configuration record' && side.dv_profile === 5 && side.rpu_present_flag === 1 && side.bl_present_flag === 1 && side.dv_bl_signal_compatibility_id === 0) === true;
+}
+
+/** Older full seek copies could normalize a nonzero video start to zero. Keep all other cached files, and verify
+ * the stored time only for a QuickTime aperture source that actually starts away from zero.
+ * @param {string} file @param {string} copy */
+async function keepsApertureStart(file, copy) {
+  if (process.platform !== 'darwin' || partialCopy(copy) || !/\.(?:mov|mp4|m4v|qt)$/i.test(file)) return true;
+  const source = await streamOf(file);
+  if (!source || !Number(source.start_time) || !needsApertureCopy(source)) return true;
+  return Math.abs(Number((await streamOf(copy))?.start_time) - Number(source.start_time)) < 0.0001;
 }
 
 /** The primaries and matrix a render's browser is given `file` in, as a copy it shows as it is that says them with
@@ -961,9 +1442,64 @@ export async function playedAsIs(file) {
   return shownAsIs(stream) ? asIsColors(stream) : null;
 }
 
-/** Where the copy of `file` shown as it is goes in `root`'s cache, by the file's version. */
-const asIsPath = (/** @type {string} */ file, /** @type {string} */ root, /** @type {import('node:fs').Stats} */ stat) =>
-  join(root, '.openfilm', 'cache', 'seek', `${hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0as is ${AS_IS_VERSION}`))}-srgb.mp4`);
+/** Transport stream packets retain the recorder clock. Desktop projects seek from the first media timestamp. */
+const cameraTransport = (/** @type {string} */ file) => process.platform === 'darwin' && /\.(?:mts|m2ts|m2t)$/i.test(file);
+
+/** A camera card may be restored at the same path, with the same size and modification time.
+ * @param {string} file */
+function mediaRevision(file, stat = statSync(file, { bigint: true })) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
+}
+
+/** @param {string} file @param {Record<string, any> | null | undefined} stream */
+const reorderedCameraFields = (file, stream) => cameraTransport(file) && stream?.codec_name === 'h264'
+  && INTERLACED.has(String(stream.field_order)) && Number(stream.start_time) - Number(stream.firstDisplay) > 0.001;
+
+/** Output frames that need a new camera picture. A clock on or close to a packet edge
+ * remains a normal seek. Only repeated interior samples of a continuous, zero-based
+ * progressive playback copy are shared.
+ * @param {string} file @param {string} copy @param {number} fps @param {number} count @param {AbortSignal} [signal] */
+export async function cameraCaptureFrames(file, copy, fps, count, signal) {
+  if (!cameraTransport(file) || !copy || count < 2 || count > 7200 || fps <= 0 || fps > 120) return null;
+  try {
+    const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000);
+    const source = await streamOf(file, bounded);
+    if (!reorderedCameraFields(file, source) || source?.width !== 1440 || source.height !== 1080
+      || source.sample_aspect_ratio !== '4:3' || !(Math.abs(source.firstDisplay - source.containerStart) <= 1e-6)
+      || !(source.seconds > 0 && source.seconds <= 60)) return null;
+    const data = JSON.parse(await probe(copy, ['-select_streams', 'v:0', '-show_packets', '-show_entries',
+      'stream=codec_name,width,height,field_order,sample_aspect_ratio,time_base:packet=pts,duration', '-of', 'json'], bounded));
+    const stream = data.streams?.[0];
+    if (stream?.codec_name !== 'h264' || stream.width !== 1440 || stream.height !== 1080
+      || stream.field_order !== 'progressive' || stream.sample_aspect_ratio !== '4:3' || stream.time_base !== '1/90000') return null;
+    /** @type {{pts:number, duration:number}[]} */
+    const packets = data.packets ?? [];
+    if (packets.length < 2 || packets.length > 7200) return null;
+    packets.sort((a, b) => a.pts - b.pts);
+    let end = 0;
+    for (const { pts, duration } of packets) {
+      if (pts !== end || !Number.isSafeInteger(duration) || duration <= 0) return null;
+      end += duration;
+    }
+    const capture = new Set();
+    let exposure = 0, previous = -1;
+    for (let f = 0; f < count; f++) {
+      const tick = f * 90000 / fps;
+      while (exposure + 1 < packets.length && tick >= packets[exposure + 1].pts) exposure++;
+      const { pts, duration } = packets[exposure];
+      // Allow for the browser converting the seek through media microseconds.
+      const current = tick > pts + 1 && tick < pts + duration - 1 ? exposure : -1;
+      if (current < 0 || previous !== current) capture.add(f);
+      previous = current;
+    }
+    return capture.size < count ? capture : null;
+  } catch (error) { signal?.throwIfAborted(); return null; }
+}
+
+/** Where the copy of `file` shown as it is goes in `root`'s cache, by the file's version: by its size and time, as ever,
+    and its identity too (`colorRevision` ending ` source <mediaRevision>`) as a seek copy is by it (byIdentity). */
+const asIsPath = (/** @type {string} */ file, /** @type {string} */ root, /** @type {import('node:fs').Stats} */ stat, colorRevision = '') =>
+  join(root, '.openfilm', 'cache', 'seek', `${hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0as is ${AS_IS_VERSION}${colorRevision}${cameraTransport(file) ? ' camera clock v6' : ''}`))}-srgb.mp4`);
 /** Where the copy of `parts` of a file shown as it is goes, beside its whole one (`whole`, asIsPath), by those parts:
     a film edited since plays others, and has another. */
 const asIsPartsPath = (/** @type {string} */ whole, /** @type {[number, number][]} */ parts) =>
@@ -990,11 +1526,13 @@ const sized = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${M
  * it, and are given it as it is. One made whole before is used whole. Such a file with a seek copy of some parts is
  * given to those other pages alone: it gets no copy of its own. A copy that would leave less than AS_IS_ROOM free on
  * its disk (`room`: the free space on the cache's, locations.mjs freeSpace) is not made.
+ * When filmOnly is true, no embedded page needs the original alongside a partial seek copy.
  * @param {string[]} files @param {string} root
  * @param {{ copies?: Map<string, string>, signal?: AbortSignal, failed?: (file: string, why?: string) => void,
- *   played?: Map<string, [number, number][] | null>, room?: (dir: string) => number | null }} [options]
+ *   played?: Map<string, [number, number][] | null>, room?: (dir: string) => number | null,
+ *   filmOnly?: boolean, fullRangeDisplays?: Set<string> }} [options] The source files using the full-range UHD display fix, for render checkpoints.
  */
-export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace } = {}) {
+export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace, filmOnly = false, fullRangeDisplays } = {}) {
   /** @type {Map<string, string>} */
   const made = new Map();
   if (process.platform !== 'darwin' || !files.length) return made;
@@ -1015,7 +1553,7 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
     /* the file itself: the film plays it when it has no copy; when its copy holds some parts, the film's other pages
        alone may, any part of it: copied whole for them when that is cheap, else given to them as it is */
     if (!copy) served.set(file, { file, parts });
-    else if (partialCopy(copy) && !big(file, stream)) served.set(file, { file, parts: null });
+    else if (!filmOnly && partialCopy(copy) && !big(file, stream)) served.set(file, { file, parts: null });
   }
   if (!served.size) return made;
   outDir(root, 'seek');
@@ -1025,8 +1563,13 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
     for (let of = queue.shift(); of; of = queue.shift()) {
       if (signal?.aborted) return;
       const { file, parts } = /** @type {{ file: string, parts: [number, number][] | null }} */ (served.get(of));
-      let stat;
-      try { stat = statSync(of); } catch { continue; }
+      let stat, revision, changed;
+      try {
+        stat = statSync(of);
+        const exact = statSync(of, { bigint: true });
+        revision = process.platform === 'darwin' || cameraTransport(of) ? mediaRevision(of, exact) : '';
+        changed = exact.ctimeNs;
+      } catch { continue; }
       const stream = await streamOf(of);
       /* the colors the file is shown in where the browser decodes it, as the preview plays it, though a copy of it is
          what is given here: the copy of an HEVC that seeks slowly is an H.264, whose colors a Mac's decoder may take
@@ -1037,15 +1580,36 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
       const colors = retaggable(stream) ? asIsColors(Object.hasOwn(RETAG, String(own?.codec_name)) ? own : stream) : null;
       if (!colors) continue;
       const seconds = Number(stream?.seconds);
-      const whole = asIsPath(of, root, stat);
+      // Earlier copies of this partially tagged source forced a BT.709 matrix on its software-decoded SD picture.
+      const colorRevision = usesPortrait709(own) ? ' mac portrait 444 709' : matrixOnly709(own) && own?.field_order === 'progressive' && own.height < 360 && colors.matrix === 'bt709'
+        ? ' progressive 709' : matrixOnly709(own) && colors.matrix !== 'bt709' ? ' ' + colors.matrix : '';
+      // A lossless AVC track can have ordinary I slices between its IDRs. The packet parser
+      // promotes those slices to sync samples, and a browser seek can then skip the requested picture.
+      // Use the muxed sample flags only for complete, indexed, non-reordered AVC tracks with zero origin.
+      const indexedAVC = of === file && !big(of, stream) && /\.(?:mov|mp4|m4v)$/i.test(of)
+        && stream?.codec_name === 'h264' && stream.profile === 'High 4:4:4 Predictive' && stream.pix_fmt === 'yuv420p'
+        && stream.codec_tag_string === 'avc1' && stream.is_avc === 'true' && stream.has_b_frames === 0
+        && stream.field_order === 'progressive' && Number(stream.nb_frames) > 0
+        && Number(stream.start_time) === 0 && stream.containerStart === 0;
+      const copyRevision = indexedAVC ? colorRevision + ' avc track sync' : colorRevision;
+      /* named as ever, and by the file's identity once one so named is of the file before it was put back at its path
+         with its size and time, or one by its identity is there already (byIdentity) */
+      const asEver = asIsPath(of, root, stat, copyRevision);
+      const byItself = revision ? asIsPath(of, root, stat, `${copyRevision} ${cameraTransport(of) ? 'camera' : 'source'} ${revision}`) : asEver;
+      const namesOf = (/** @type {string} */ w) => [w, ...(parts ? [asIsPartsPath(w, parts)] : [])];
+      const whole = byItself === asEver || namesOf(byItself).some((f) => existsSync(f))
+        || namesOf(asEver).some((f) => existsSync(f) && !madeSince(f, changed)) ? byItself : asEver;
       /* of a big one the film plays parts of: those parts, unless it was copied whole before */
       const ofParts = parts && big(of, stream) && !existsSync(whole) ? parts : null;
       const out = ofParts ? asIsPartsPath(whole, ofParts) : whole;
-      if (!existsSync(out)) {
+      const cached = existsSync(out);
+      const finish = startMediaCopy('original-color', !!ofParts || partialCopy(of));
+      if (!cached) {
         const need = ofParts && seconds > 0 ? Math.min(stat.size, stat.size * ofParts.reduce((n, [a, b]) => n + b - a, 0) / seconds) : stat.size;
         /* one being made here already has its room */
         const free = retagging.has(out) ? null : room(dirname(out));
         if (free != null && free - claimed - need < AS_IS_ROOM) {
+          finish?.('disk-full');
           failed?.(file, `it would take ${sized(need)} of the ${sized(Math.max(0, free - claimed))} free on the disk the project is on`);
           continue;
         }
@@ -1053,14 +1617,23 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
           let job = retagging.get(out);
           if (!job) {
             claimed += need;
-            job = (ofParts ? retagParts(of, out, ofParts, seconds, String(stream?.codec_name), colors, signal) : retagCopy(of, out, String(stream?.codec_name), colors, signal))
+            const start = cameraTransport(of) && Number.isFinite(stream?.containerStart) ? Number(stream?.containerStart) : 0;
+            // Some field-coded recordings place displayed B pictures before the first key packet.
+            const fields = reorderedCameraFields(of, stream);
+            job = (ofParts ? retagParts(of, out, ofParts, seconds, String(stream?.codec_name), colors, start, fields, signal)
+              : retagCopy(of, out, String(stream?.codec_name), colors, start, fields, indexedAVC, signal))
               .finally(() => { claimed -= need; retagging.delete(out); });
             retagging.set(out, job);
           }
           return job;
         };
+        let waiting = retagging.has(out);
         let result = await shared();
-        if (result === 'cancelled' && !signal?.aborted) result = await shared();
+        if (result === 'cancelled' && !signal?.aborted) {
+          waiting = retagging.has(out);
+          result = await shared();
+        }
+        finish?.(result === 'made' && waiting ? 'shared' : result, result === 'made' ? out : null);
         if (result !== 'made') {
           if (result === 'failed') failed?.(file);
           continue;
@@ -1068,7 +1641,16 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
       }
       /* one of some parts goes a day after its last use, as a seek copy of some parts does (staleCopy): a film edited
          since plays other parts */
+      if (revision) {
+        // A successful remux of an open descriptor can finish after its path has been replaced: one made now is let
+        // go, named as ever it would pass for a copy of the file now (madeSince)
+        let same = false;
+        try { same = mediaRevision(of) === revision; } catch { /* gone */ }
+        if (!same) { if (!cached) rmSync(out, { force: true }); continue; }
+      }
       markUsed(out, { ...sourceNote(of, stat), asIs: AS_IS_VERSION, ...(partialCopy(of) || ofParts ? { partial: true } : {}) });
+      if (cached) finish?.('reused', out);
+      if (fullRangeDisplays && fullRange422Display(own)) fullRangeDisplays.add(file);
       made.set(of, out);
     }
   };
@@ -1089,22 +1671,83 @@ function retagged(codec, colors) {
   return ['-bsf:v', `${filter}=${says.join(':')}`, '-color_trc', 'iec61966-2-1', '-color_primaries', colors.primaries, '-colorspace', colors.matrix];
 }
 
+/** Preserve sub-millisecond track/edit offsets, including a short sound lead before the first picture. */
+const cameraTimescale = (/** @type {string} */ file) => cameraTransport(file)
+  ? ['-enc_time_base', '1/90000', '-video_track_timescale', '90000', '-movie_timescale', '90000'] : [];
+
+/** Encode complete, progressive pictures when the MP4 reader cannot present the reordered camera fields. */
+const cameraCoding = (/** @type {boolean} */ fields) => fields ? ['-vf', 'bwdif=mode=send_frame:parity=auto:deint=interlaced', '-fps_mode', 'passthrough',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-bf', '0', '-g', '24'] : ['-c', 'copy'];
+
+/**
+ * Seek proxies and their whole original-color remux can differ by only a few metadata bytes.
+ * On local APFS retain their common data extents. Compare the finished FFmpeg output byte for byte
+ * with the private clone before replacing it. Unexpected layouts simply keep that finished file.
+ * @param {string} file @param {string} out @param {string} part @param {AbortSignal} [signal]
+ */
+async function compactRetag(file, out, part, signal) {
+  if (process.platform !== 'darwin' || dirname(file) !== dirname(out)) return;
+  const sibling = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`;
+  try {
+    const size = statSync(part).size;
+    if (size < 32 * 1024 * 1024 || size !== statSync(file).size || (await statfs(part)).type !== 0x1a) return;
+    signal?.throwIfAborted();
+    // This is an optional improvement to an already viable file. A clone failure must never
+    // start a plain Node copy on this path or remove the original FFmpeg output.
+    await new Promise((resolve, reject) => execFile('/bin/cp', ['-c', file, sibling], { signal }, (error) => error ? reject(error) : resolve(undefined)));
+    const clone = await open(sibling, 'r+');
+    try {
+      if ((await clone.stat()).size !== size) return;
+      const reference = await open(part, 'r');
+      try {
+        const current = Buffer.allocUnsafe(1 << 20), wanted = Buffer.allocUnsafe(current.length);
+        let changed = 0;
+        for (let at = 0; at < size; at += current.length) {
+          signal?.throwIfAborted();
+          const n = Math.min(size - at, current.length);
+          const [a, b] = await Promise.all([clone.read(current, 0, n, at), reference.read(wanted, 0, n, at)]);
+          if (a.bytesRead !== n || b.bytesRead !== n) return;
+          if (current.subarray(0, n).equals(wanted.subarray(0, n))) continue;
+          for (let block = 0; block < n; block += 4096) {
+            const end = Math.min(n, block + 4096);
+            if (current.subarray(block, end).equals(wanted.subarray(block, end))) continue;
+            // A shifted payload or substantially different layout cannot use this bounded rewrite.
+            if (++changed > 16) return;
+            const { bytesWritten } = await clone.write(wanted, block, end - block, at + block);
+            if (bytesWritten !== end - block) return;
+          }
+        }
+        signal?.throwIfAborted();
+      } finally { await reference.close(); }
+    } finally { await clone.close(); }
+    await rename(sibling, part);
+  } catch { /* Keep the fully encoded remux if sharing blocks is unavailable. */ }
+  finally { await rm(sibling, { force: true }).catch(() => {}); }
+}
+
 /**
  * `file`'s picture copied into `out` (an MP4) as it is, packet for packet at its times (`-copyts`: without it, the
  * frames of footage whose first one is not at 0 were shown a frame or two early), saying sRGB's transfer and `colors`
  * (retagged); written under a name of its own until it is whole (putInPlace).
  * @param {string} file @param {string} out @param {string} codec ffprobe's codec_name, one of RETAG's
- * @param {{ primaries: string, matrix: string }} colors @param {AbortSignal} [signal]
+ * @param {{ primaries: string, matrix: string }} colors @param {number} containerStart @param {boolean} fields @param {boolean} indexedAVC @param {AbortSignal} [signal]
  * @returns {Promise<'made' | 'failed' | 'cancelled'>}
  */
-async function retagCopy(file, out, codec, colors, signal) {
+async function retagCopy(file, out, codec, colors, containerStart, fields, indexedAVC, signal) {
   if (signal?.aborted) return 'cancelled';
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`;
   try {
-    await ffmpeg(['-copyts', '-i', file, '-map', '0:v:0', '-c', 'copy', ...retagged(codec, colors), '-f', 'mp4', part], { signal }).done;
+    const offset = containerStart ? ['-itsoffset', String(-containerStart)] : [];
+    await ffmpeg(['-copyts', ...offset, ...(indexedAVC ? ['-fflags', '+noparse+nofillin'] : []), '-i', file, '-map', '0:v:0', ...cameraCoding(fields),
+      ...retagged(codec, colors), ...cameraTimescale(file), '-f', 'mp4', part], { signal }).done;
   } catch {
     try { rmSync(part, { force: true }); } catch { /* swept */ }
     return signal?.aborted ? 'cancelled' : 'failed';
+  }
+  await compactRetag(file, out, part, signal);
+  if (signal?.aborted) {
+    await rm(part, { force: true }).catch(() => {});
+    return 'cancelled';
   }
   return putInPlace(part, out);
 }
@@ -1120,22 +1763,28 @@ async function retagCopy(file, out, codec, colors, signal) {
  * them with the frames they need. And it is as big as the file, where that takes no room (asBigAs).
  * @param {string} file @param {string} out @param {[number, number][]} parts @param {number} seconds the file's length
  * @param {string} codec ffprobe's codec_name, one of RETAG's @param {{ primaries: string, matrix: string }} colors
- * @param {AbortSignal} [signal]
+ * @param {number} origin @param {boolean} fields @param {AbortSignal} [signal]
  * @returns {Promise<'made' | 'failed' | 'cancelled'>}
  */
-async function retagParts(file, out, parts, seconds, codec, colors, signal) {
+async function retagParts(file, out, parts, seconds, codec, colors, origin, fields, signal) {
   if (signal?.aborted) return 'cancelled';
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`;
   const work = mkdtempSync(join(tmpdir(), 'openfilm-as-is-'));
   try {
     const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) && seconds > 0 ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
-    const spans = joinSpans([...parts, ...ends]);
+    let spans = joinSpans([...parts, ...ends]);
+    if (cameraTransport(file)) {
+      /** @type {[number, number][]} */
+      const decodable = [];
+      for (const [from, to] of spans) decodable.push([await cameraKeyStart(file, from, origin, signal), to]);
+      spans = joinSpans(decodable);
+    }
     /* the key frame each one's packets begin at: its time and its place in their order */
     const keys = await Promise.all(spans.map(async ([a]) => {
-      const [pts, dts] = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%+#1`, '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0']))
+      const [pts, dts] = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a + origin}%+#1`, '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0']))
         .trim().split('\n')[0].split(',').map(Number);
       if (!Number.isFinite(pts)) throw new Error(`no key frame at ${a} s`);
-      return { pts, dts: Number.isFinite(dts) ? dts : pts };
+      return { pts: pts - origin, dts: (Number.isFinite(dts) ? dts : pts) - origin };
     }));
     /** @type {{ from: number, to: number }[]} */
     const kept = [];
@@ -1150,12 +1799,14 @@ async function retagParts(file, out, parts, seconds, codec, colors, signal) {
     /* the file by a name the list holds as it is, whatever name its folder gives it (quotes, a line's end) */
     const name = `source${/^\.[A-Za-z0-9]{1,8}$/.test(extname(file)) ? extname(file) : ''}`;
     symlinkSync(file, join(work, name));
+    // For a nonzero transport clock an explicit seek to its origin can skip the opening GOP.
     const list = ['ffconcat version 1.0', ...kept.flatMap(({ from, to }, i) => [
-      `file '${name}'`, `inpoint ${us(from)}`,
-      ...(i + 1 < kept.length ? [`outpoint ${us(to + AS_IS_TAIL_S)}`, `duration ${Math.round(kept[i + 1].from * 1e6) - Math.round(from * 1e6)}us`] : []),
+      `file '${name}'`, ...(origin && from === 0 ? [] : [`inpoint ${us(from + origin)}`]),
+      ...(i + 1 < kept.length ? [`outpoint ${us(to + origin + AS_IS_TAIL_S)}`, `duration ${Math.round(kept[i + 1].from * 1e6) - Math.round(from * 1e6)}us`] : []),
     ])];
     writeFileSync(join(work, 'parts.ffconcat'), `${list.join('\n')}\n`);
-    await ffmpeg(['-copyts', '-f', 'concat', '-i', join(work, 'parts.ffconcat'), '-map', '0:v:0', '-c', 'copy', ...retagged(codec, colors), '-f', 'mp4', part], { signal }).done;
+    await ffmpeg(['-copyts', '-f', 'concat', '-i', join(work, 'parts.ffconcat'), '-map', '0:v:0',
+      ...cameraCoding(fields), ...retagged(codec, colors), ...cameraTimescale(file), '-f', 'mp4', part], { signal }).done;
     asBigAs(part, statSync(file).size);
   } catch {
     try { rmSync(part, { force: true }); } catch { /* swept */ }
@@ -1200,7 +1851,7 @@ function asBigAs(file, size) {
 
 /** A copy's name in the seek folder: a file's or a graded one (`-p…`: of some parts; `-fine`: a master export's;
     `-srgb`: one shown as it is), or a LUT a grade read. */
-const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?(?:-srgb)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
+const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?(?:-srgb|-sensor)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
 const KEPT = {
   copy: new RegExp(`^${COPY_NAME}$`),
   /* a copy or a LUT while it is written (makeCopy, makeGraded, bakedGrade) */

@@ -1993,6 +1993,8 @@ export const zhCN: Words = {
     notifications: {
       group: '通知',
       turns: '智能体做完时提醒',
+      exports: '导出完成时',
+      exportsHint: 'OpenFilm 在后台时显示完成通知。点通知回到项目。',
       turnsHint: 'OpenFilm 不在前台时，一轮做完、出错中断、或在等你回答，都会发系统通知。点通知回到那个项目。',
     },
     account: {

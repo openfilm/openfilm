@@ -1,14 +1,16 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { locate } from '../lib/shared.mjs';
 import { tellWrites } from 'openfilm/kernel/server/atomic';
 import {
-  TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, movedFilmText, nestedTimelines, orderTimelines, renameTimeline, swappedFilms, timelineName, timelineOuter,
+  TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, movedFilmText, nestedTimelines, orderTimelines, renameTimeline, swappedFilms, timelineEntries, timelineName, timelineOuter,
 } from './timelines.mjs';
 
 const FILM = `<!doctype html>
@@ -48,6 +50,32 @@ afterEach(() => {
 });
 
 const srcs = (text) => readFilmFile(text).value.tracks.flatMap((t) => t.clips.map((c) => c.src));
+
+test('export selection lists the same timelines in tab order without reading their films', async (t) => {
+  const a = await createTimeline(root, { name: 'A' });
+  const b = await createTimeline(root, { name: 'B' });
+  await orderTimelines(root, [b, '', a]);
+  writeFileSync(join(root, 'film.html'), FILM.replace('scenes/title.html', a + '/film.html'));
+  const reads = [];
+  const read = fs.readFile;
+  const spy = t.mock.method(fs, 'readFile', (file, ...options) => {
+    if (typeof file === 'string' && basename(file) === 'film.html') reads.push(relative(root, file));
+    return read(file, ...options);
+  });
+  syncBuiltinESMExports();
+  try {
+    const entries = await timelineEntries(root, 'Main');
+    assert.deepEqual(entries.map(({ folder }) => folder), [b, '', a]);
+    assert.deepEqual(reads, []);
+    const detailed = await listTimelines(root, 'Main');
+    assert.deepEqual(detailed.map(({ nests, ...entry }) => entry), entries);
+    assert.deepEqual(detailed.map(({ nests }) => nests), [[], [a], []]);
+    assert.deepEqual(reads.sort(), ['film.html', join(a, 'film.html'), join(b, 'film.html')].sort());
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 test('a film moved into a timeline names its files from there, and back out as they were', () => {
   const into = movedFilmText(FILM, '', 'timelines/Vertical');

@@ -15,6 +15,19 @@ export function readExportRanges(parts: readonly ExportRangeDraft[], totalMs: nu
   return ranges;
 }
 
+/** Visible missing footage that intersects at least one selected interval. Timeline blocks use milliseconds. */
+export function missingPicturesInRanges(
+  blocks: readonly { src: string; startMs: number; endMs: number }[],
+  ranges: readonly (readonly [number, number])[],
+): string[] {
+  const files = new Set<string>();
+  for (const block of blocks) {
+    if (block.endMs <= block.startMs) continue;
+    if (ranges.some(([from, to]) => from < block.endMs / 1000 && to > block.startMs / 1000)) files.add(block.src);
+  }
+  return [...files];
+}
+
 /** Each destination gets either one job per stretch or one job with an ordered selection. */
 export function applyRangeDelivery(jobs: readonly ExportRequest[], ranges: [number, number][], delivery: RangeDelivery): ExportRequest[] {
   if (delivery === 'merged' && ranges.length > 1) return jobs.map((job) => ({ ...job, ranges }));

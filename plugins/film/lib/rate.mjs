@@ -14,3 +14,29 @@ export function exactRate(fps) {
 
 /** The rate as ffmpeg takes it (`-r`, `-framerate`, a filter's expression), `times` over. @param {{ num: number, den: number }} rate @param {number} [times] */
 export const ffmpegRate = ({ num, den }, times = 1) => (den === 1 ? String(num * times) : `${num * times}/${den}`);
+
+// Move an exact seek just inside its frame. On the Mac a full millisecond can cross a fractional-rate cut.
+export const SEEK_NUDGE_SECONDS = process.platform === 'darwin' ? 1e-6 : 0.001;
+
+/** The interval before the first video picture on the container's presentation clock.
+ * @param {unknown} videoStart @param {unknown} containerStart */
+export function pictureLead(videoStart, containerStart) {
+  const delay = Number(videoStart) - Number(containerStart);
+  return Number.isFinite(delay) && delay > 0 ? delay : 0;
+}
+
+/** @typedef {{ num: number, den: number, tick: number }} PacketClock */
+
+/** A VP9 source whose container places nominally regular frames on a coarser clock. The filter still checks the
+ * timestamps of each actual pair of packets before taking either frame at its nominal boundary.
+ * @param {Record<string, any> | null} stream */
+export function roundedWebmClock(stream) {
+  if (process.platform !== 'darwin' || stream?.codec_name !== 'vp9' || !stream.container?.split(',').includes('matroska')
+    || Number(stream.start_time) !== 0 || Number(stream.containerStart) !== 0 || stream.avg_frame_rate !== stream.r_frame_rate) return null;
+  const [n, d] = String(stream.avg_frame_rate).split('/').map(Number);
+  const [a, b] = String(stream.time_base).split('/').map(Number);
+  const fps = n / d, tick = a * 1e6 / b;
+  return Number.isSafeInteger(n) && Number.isSafeInteger(d) && n > 0 && d > 0 && fps <= 120
+    && Number.isSafeInteger(tick) && tick > 1 && tick < 250000 / fps && Number.isSafeInteger(n * tick)
+    ? { num: n, den: d, tick } : null;
+}

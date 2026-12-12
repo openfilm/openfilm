@@ -1,5 +1,6 @@
 // @ts-check
 import { pathToFileURL } from 'node:url';
+import { sep } from 'node:path';
 import { frameSpan, nestedFirst, nleRate, xmlEscape } from './nle.mjs';
 import { filmSubtitleCuesInRange, filmSubtitleSequence, filmSubtitleText } from './film-subtitle.mjs';
 
@@ -53,7 +54,7 @@ function connectionAt(primary, frame) {
  * assets; a timeline another plays as a clip (`sequence`) is a compound clip of it (a `media` of its sequence, played
  * by a `ref-clip`, its sound in it), and a project too unless `project` is false.
  * @param {import('./nle.mjs').NleTimeline | readonly FcpTimeline[]} timelines
- * @param {{ cues?: readonly import('./film-subtitle.mjs').FilmSubtitleCue[], name?: string }} [opts]
+ * @param {{ cues?: readonly import('./film-subtitle.mjs').FilmSubtitleCue[], name?: string, mediaBase?: string }} [opts]
  */
 export function fcpxmlDocument(timelines, opts = {}) {
   /** @type {readonly FcpTimeline[]} */
@@ -84,16 +85,20 @@ export function fcpxmlDocument(timelines, opts = {}) {
   const formatOf = (/** @type {import('./nle.mjs').NleTimeline} */ t) => /** @type {string} */ (sequenceFormats.get(`${t.width}x${t.height}`));
   /** @type {Map<string, import('./nle.mjs').NleFile>} */
   const files = new Map();
+  // FCPXML resolves a relative media-rep URL against the document. Keep external originals at their file URLs.
+  const baseUrl = opts.mediaBase ? pathToFileURL(opts.mediaBase + sep).href : null;
   for (const file of items.flatMap((item) => item.timeline.files)) {
     if (files.has(file.id)) continue;
     files.set(file.id, file);
     const video = file.video;
+    const absolute = pathToFileURL(file.path).href;
+    const src = baseUrl && file.job?.kind !== 'link' && absolute.startsWith(baseUrl) ? './' + absolute.slice(baseUrl.length) : absolute;
     if (video) resources.push(format(`format-${file.id}`, video.w, video.h, video.fps ? nleRate(video.fps) : rate));
     resources.push(
       `    <asset id="${file.id}" name="${attribute(file.name)}" start="0s" duration="${time(file.durationFrames)}"`
         + (video ? ` hasVideo="1" format="format-${file.id}" videoSources="1"` : '')
         + (file.audio ? ` hasAudio="1" audioSources="1" audioChannels="${file.audio.channels}" audioRate="${file.audio.sampleRate}"` : '') + '>',
-      `      <media-rep kind="original-media" src="${attribute(pathToFileURL(file.path).href)}"/>`,
+      `      <media-rep kind="original-media" src="${attribute(src)}"/>`,
       '    </asset>',
     );
   }

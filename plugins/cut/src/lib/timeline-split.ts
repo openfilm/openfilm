@@ -48,3 +48,25 @@ export function splitHalves(
     right: { start: end, ...(ends ? { end: (fromMs + total) / 1000 } : {}), at: (startMs - parentMs + leftMs) / 1000 },
   };
 }
+
+
+/** The editor can place a cut on an exact frame even when its timestamp falls between milliseconds. */
+export function splitOnFrame(
+  clip: { at?: number; time?: number[]; speed?: number; reverse?: boolean },
+  frameSeconds: number,
+  sourceDurationMs?: number,
+): SplitHalves | null {
+  const start = clip.at ?? 0;
+  const from = clip.time?.[0] ?? 0;
+  const end = clip.time?.[1];
+  const to = end ?? (sourceDurationMs === undefined ? Infinity : sourceDurationMs / 1000);
+  const elapsed = (frameSeconds - start) * (clip.speed ?? 1);
+  if (!(elapsed > 0 && elapsed < to - from)) return null;
+  if (clip.reverse) {
+    if (!Number.isFinite(to)) return null;
+    const boundary = to - elapsed;
+    return { left: { start: boundary }, right: { start: from, end: boundary, at: frameSeconds } };
+  }
+  const boundary = from + elapsed;
+  return { left: { end: boundary }, right: { start: boundary, ...(end !== undefined ? { end } : {}), at: frameSeconds } };
+}

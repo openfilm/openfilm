@@ -224,12 +224,19 @@ function WindowGroup() {
 function NotificationsGroup() {
   const t = useT();
   const notifications = studioHost?.notifications;
+  const exports = studioHost?.exportNotifications;
   const [on, setOn] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     if (!notifications) return undefined;
     void notifications.get().then(setOn);
     return notifications.onChange(setOn);
   }, [notifications]);
+  const [exportOn, setExportOn] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    if (!exports) return undefined;
+    void exports.get().then(setExportOn);
+    return exports.onChange(setExportOn);
+  }, [exports]);
   return (
     <SettingsGroup title={t('settings.notifications.group')}>
       <SettingsItem
@@ -238,6 +245,8 @@ function NotificationsGroup() {
         /* drawn once the app has said whether they are on: no switch slid on each time the page opens */
         control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.notifications.turns')} onChange={(next) => { setOn(next); void notifications?.set(next); }} />}
       />
+      {exports && <SettingsItem title={t('settings.notifications.exports')} description={t('settings.notifications.exportsHint')}
+        control={exportOn === null ? null : <SettingsSwitch checked={exportOn} label={t('settings.notifications.exports')} onChange={(next) => { setExportOn(next); void exports.set(next); }} />} />}
     </SettingsGroup>
   );
 }

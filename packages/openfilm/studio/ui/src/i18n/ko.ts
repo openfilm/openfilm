@@ -1961,6 +1961,8 @@ export const ko: Words = {
     notifications: {
       group: '알림',
       turns: '에이전트가 끝나면 알림',
+      exports: '내보내기가 끝나면',
+      exportsHint: 'OpenFilm이 백그라운드에 있을 때 알립니다. 알림을 클릭하면 프로젝트가 열립니다.',
       turnsHint: 'OpenFilm이 앞에 있지 않을 때 한 차례가 끝나거나, 오류로 멈추거나, 답을 기다리면 시스템 알림을 보냅니다. 알림을 누르면 그 프로젝트가 열립니다.',
     },
     account: {

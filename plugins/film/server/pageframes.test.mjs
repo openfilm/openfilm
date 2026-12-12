@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -364,4 +365,26 @@ test('a film whose footage no browser decodes (ProRes) has its picture on its ca
   const jpeg = await firstPosterOf(project.id);
   const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-i', '-', '-frames:v', '1', '-vf', 'crop=4:4:iw/2:ih/2,format=rgb24', '-f', 'rawvideo', '-'], { input: jpeg });
   assert.ok(Math.abs(r - 0x20) < 20 && Math.abs(g - 0x60) < 20 && Math.abs(b - 0xc0) < 20, `the footage's colour: ${r},${g},${b}`);
+});
+
+test('explicit frame times within one millisecond stay distinct after upgrading the thumbnail cache', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Frame clock') } })).json();
+  writeFileSync(join(project.path, 'edge.html'), `<style>*{margin:0}</style><script>
+    window.film = {duration: 4, frame(t) {document.documentElement.style.background = t >= 1.50025 ? 'lime' : 'purple';}};
+  </script>`);
+  const frame = async (ms) => {
+    const res = await api(`/api/projects/${project.id}/media?what=frame&path=edge.html&ms=${ms}&w=160`);
+    assert.equal(res.status, 200);
+    return Buffer.from(await res.arrayBuffer());
+  };
+  const later = await frame(1500 + 1 / 3);
+  const cache = join(project.path, '.openfilm', 'cache', 'pageframes');
+  const legacy = createHash('sha256').update(['black', 'edge.html', '1500', '160'].join('\0')).digest('hex').slice(0, 24);
+  // The old reader saved the later picture at the rounded integer key, with a still-valid dependency stamp.
+  const current = readdirSync(cache).find(name => name.endsWith('.jpg') && readFileSync(join(cache, name)).equals(later)).slice(0, -4);
+  for (const extension of ['jpg', 'json', 'stamp']) writeFileSync(join(cache, `${legacy}.${extension}`), readFileSync(join(cache, `${current}.${extension}`)));
+  const integer = await frame(1500);
+  assert.notDeepEqual(integer, later);
+  assert.deepEqual(await frame(1499), integer);
+  assert.deepEqual(await frame(1500 + 1 / 3), later);
 });

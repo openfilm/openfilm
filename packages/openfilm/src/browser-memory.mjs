@@ -57,13 +57,26 @@ export async function processesOf(/** @type {string} */ marker) {
 
 const UNIT = /** @type {Record<string, number>} */ ({ B: 1 / 1048576, KB: 1 / 1024, MB: 1, GB: 1024, TB: 1048576 });
 
-/** Each process's footprint in MB, by pid; empty where it cannot be read on this system. @param {number[]} pids */
-export async function footprints(pids) {
+let supportsMinimum = true;
+/** Each process's footprint in MB, by pid. On macOS the guard can skip the VM maps of processes below its limit.
+ * @param {number[]} pids @param {number} [minimumMB] */
+export async function footprints(pids, minimumMB = 0) {
   /** @type {Map<number, number>} */
   const out = new Map();
   if (!pids.length) return out;
   if (process.platform === 'darwin') {
-    const { stdout } = await run('/usr/bin/footprint', pids.flatMap((p) => ['-p', String(p)]), { maxBuffer: 16 * 1024 * 1024 }).catch((e) => ({ stdout: String(e?.stdout ?? '') }));
+    const targets = pids.flatMap((p) => ['-p', String(p)]);
+    const options = { maxBuffer: 16 * 1024 * 1024 };
+    const minimum = Math.floor(minimumMB);
+    const filter = supportsMinimum && minimum > 0;
+    const { stdout } = await run('/usr/bin/footprint', filter ? ['--minFootprint', String(minimum), '-f', 'bytes', ...targets] : targets, options).catch(async (e) => {
+      if (filter && /unknown option|unrecognized option|illegal option|usage: footprint/i.test(String(e.stderr))) {
+        supportsMinimum = false;
+        return run('/usr/bin/footprint', targets, options).catch((err) => ({ stdout: String(err.stdout ?? '') }));
+      }
+      // With no process above the threshold footprint exits 66 and has no rows.
+      return { stdout: String(e.stdout ?? '') };
+    });
     for (const m of stdout.matchAll(/\[(\d+)\]:.*?Footprint:\s*([\d.]+)\s*(B|KB|MB|GB|TB)/g)) out.set(Number(m[1]), Number(m[2]) * (UNIT[m[3]] ?? 1));
   } else if (process.platform === 'linux') {
     await Promise.all(pids.map(async (p) => {
@@ -77,8 +90,8 @@ export async function footprints(pids) {
 
 /** Whether this system's footprints are read. */
 const READABLE = process.platform === 'darwin' || process.platform === 'linux';
-/** The footprints (MB) of the browser started with `marker`, each of its processes. @param {string} marker */
-const readMemory = async (marker) => [...(await footprints(await processesOf(marker))).values()];
+/** The footprints relevant to this browser's guard limit. @param {string} marker @param {number} minimumMB */
+const readMemory = async (marker, minimumMB) => [...(await footprints(await processesOf(marker), minimumMB)).values()];
 
 /**
  * Watch `browser` (started with `marker` among its arguments) until it disconnects: past `max` MB in one of its
@@ -87,7 +100,7 @@ const readMemory = async (marker) => [...(await footprints(await processesOf(mar
  * @param {import('playwright-core').Browser} browser @param {string} marker
  * @param {{ max?: number, every?: number, read?: (marker: string) => Promise<number[]> }} [opts]
  */
-export function guard(browser, marker, { max = MEMORY_MAX_MB, every = WATCH_MS, read = READABLE ? readMemory : undefined } = {}) {
+export function guard(browser, marker, { max = MEMORY_MAX_MB, every = WATCH_MS, read = READABLE ? (name) => readMemory(name, max) : undefined } = {}) {
   if (!read) return;
   let stopped = false;
   /** @type {NodeJS.Timeout | undefined} */

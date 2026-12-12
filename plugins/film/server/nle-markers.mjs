@@ -2,7 +2,7 @@
 /**
  * Where a project's markers (`.openfilm/markers.json`, markers.mjs) land in an export's timeline: the plan says which
  * clips and files there are, this says at which frame each marker sits on them. `otio.mjs` (Kdenlive and the other OTIO
- * tools) and `xmemlDocument` in `nle.mjs` (Premiere Pro, DaVinci Resolve) both place their markers here; `fcpxml.mjs`
+ * tools) and `xmemlDocument` in `nle.mjs` (Premiere Pro, DaVinci Resolve) use the same sequence-marker clock; only OTIO also places clip markers here; `fcpxml.mjs`
  * and `jianying.mjs` deliberately do not yet — an FCP7 `<marker>` and an OTIO `Marker` agree on the placement, the two
  * other formats have no shape settled for a clip marker.
  *
@@ -70,6 +70,15 @@ const onClip = (marker, clip, file, rate) => (clockOf(file) === 'source'
   ? { frame: Math.round(marker.t * rate.fps), domain: /** @type {'source' | 'sequence'} */ ('source') }
   : { frame: Math.round((marker.t * rate.fps) / (clip.speed ?? 1)), domain: /** @type {'source' | 'sequence'} */ ('sequence') });
 
+/** Timeline guides use the sequence's own frame clock, including in nested sequences.
+ * @param {readonly Marker[]} markers @param {NleTimeline} plan @param {NleRate} [rate] @returns {StackMarker[]} */
+export function sequenceMarkers(markers, plan, rate = plan.rate) {
+  return markers.filter((marker) => !marker.clip).map((marker) => ({
+    id: marker.id, name: marker.name || marker.id, color: marker.color,
+    frame: Math.max(0, Math.min(plan.durationFrames, Math.round(marker.t * rate.fps))),
+  }));
+}
+
 /**
  * The markers as the plan can carry them: on the sequence, on each clip that shows its clip, or on a track when the
  * marker fell in a handle the export trimmed away. `dropped` counts those naming no clip of the plan.
@@ -77,8 +86,7 @@ const onClip = (marker, clip, file, rate) => (clockOf(file) === 'source'
  * @returns {PlacedMarkers}
  */
 export function placeMarkers(markers, plan, rate = plan.rate) {
-  /** @type {StackMarker[]} */
-  const stack = [];
+  const stack = sequenceMarkers(markers, plan, rate);
   /** @type {ClipMarker[]} */
   const clips = [];
   /** @type {TrackMarker[]} */
@@ -98,11 +106,8 @@ export function placeMarkers(markers, plan, rate = plan.rate) {
 
   const clamp = (/** @type {number} */ frame) => Math.max(0, Math.min(plan.durationFrames, frame));
   for (const m of markers) {
+    if (!m.clip) continue;
     const name = m.name || m.id;
-    if (!m.clip) {
-      stack.push({ id: m.id, name, color: m.color, frame: clamp(Math.round(m.t * rate.fps)) });
-      continue;
-    }
     const found = byName.get(m.clip);
     if (!found?.length) { dropped++; continue; }
     /* one marker lands on every instance of its clip; only when none of them can hold it — each fell in a handle the

@@ -1,3 +1,4 @@
+import { legacyMpegColor } from './encoders.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -241,4 +242,19 @@ test('withNvencSlot caps concurrent NVENC encodes process-wide, skips non-NVENC,
   stop.abort();
   await assert.rejects(queued, /cancelled/);
   await hold;
+});
+
+test('Mac legacy MPEG-2 proxy preparation converts only complete standard-definition SDR declarations', () => {
+  const input = { codec_name: 'mpeg2video', color_primaries: 'bt470bg', color_space: 'smpte170m', color_transfer: 'bt709', color_range: 'tv' };
+  const selected = legacyMpegColor('camera.MPG', input);
+  if (process.platform === 'darwin') {
+    assert.equal(selected.tags.color_primaries, 'bt709');
+    assert.ok(selected.filter.startsWith('colorspace='));
+    assert.ok(legacyMpegColor('camera.m2t', { ...input, color_transfer: 'smpte170m', color_primaries: 'smpte170m' }));
+  } else assert.equal(selected, null);
+  for (const [key, value] of [['codec_name','h264'], ['color_primaries','unknown'], ['color_space','bt709'],
+    ['color_transfer','arib-std-b67'], ['color_transfer','smpte2084'], ['color_range','pc']]) {
+    assert.equal(legacyMpegColor('camera.mpg', { ...input, [key]: value }), null);
+  }
+  assert.equal(legacyMpegColor('unrelated.mkv', input), null);
 });

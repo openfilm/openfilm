@@ -10,6 +10,7 @@
  * each optional:
  *   own({ asked, linked, req, res, query })   answers an address of the folder before its file, true when it did (the
  *                                             film's film.html while there is none, or as a queued export froze it)
+ *   prepare(asked, query, source)              optionally finishes a media copy before resolving its file and byte range
  *   swap(asked, query, source, referer)       another file to send in the asked one's place (a proxy, a copy made to
  *                                             play it; `referer`: the page that asked, as its request says)
  *   page({ file, asked, rel, query, req, res, headers })  answers an HTML page, true when it did (the film's played by
@@ -28,7 +29,7 @@ import { readableLink, referenceSource } from './media-links.mjs';
 export const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp', '.gif': 'image/gif', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.qta': 'audio/mp4', '.wav': 'audio/wav',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.qta': 'audio/mp4', '.wav': 'audio/wav',
   '.ogg': 'audio/ogg', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
   '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.ogv': 'video/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff',
   '.ttf': 'font/ttf', '.otf': 'font/otf', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.wasm': 'application/wasm',
@@ -46,6 +47,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @typedef {{
  *   headers?: Record<string, string>,
  *   own?: (asked: OwnAsked) => boolean,
+ *   prepare?: (asked: string, query: URLSearchParams | undefined, source: string, response: Res) => Promise<void> | undefined,
  *   swap?: (asked: string, query: URLSearchParams | undefined, source: string, referer: string | undefined) => string | null | undefined,
  *   page?: (asked: PageAsked) => boolean,
  *   missed?: (asked: string) => void,
@@ -57,9 +59,10 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @param {string} root @param {FolderServing} [options]
  * @returns {(req: Req, res: Res, path: string, query?: URLSearchParams) => boolean}
  */
-export function folderServer(root, { headers: extraHeaders = {}, own, swap, page, missed } = {}) {
+export function folderServer(root, { headers: extraHeaders = {}, own, prepare, swap, page, missed } = {}) {
   root = resolve(root);
-  return (req, res, path, query) => {
+  /** @param {Req} req @param {Res} res @param {string} path @param {URLSearchParams} [query] @param {boolean} [prepared] */
+  const serveFile = (req, res, path, query, prepared = false) => {
     let rel;
     try { rel = decodeURIComponent(path); } catch { res.writeHead(400, extraHeaders).end('bad address'); return true; }
     /* an address speaks in `/`: a `\` in it (escaped as %5C) would be a separator on Windows, past every check */
@@ -76,6 +79,14 @@ export function folderServer(root, { headers: extraHeaders = {}, own, swap, page
     let inRoot = Boolean(linked);
     if (!inRoot) try { inRoot = within(realpathSync(root), realpathSync(asked)) || readableLink(root, asked); } catch { /* gone meanwhile */ }
     if (!inRoot) { missed?.(asked); return false; }
+    const pending = !prepared && prepare?.(asked, query, linked ?? asked, res);
+    if (pending) {
+      // Check the file again after the remux. The request or its media reference may have changed.
+      pending.then(() => {
+        if (!res.destroyed && !serveFile(req, res, path, query, true)) res.writeHead(403, extraHeaders).end();
+      }).catch(() => { if (!res.destroyed) res.writeHead(500, extraHeaders).end('media preparation failed'); });
+      return true;
+    }
     /* another file in its place, as the host says (a proxy, a copy made to play it) */
     const file = swap?.(asked, query, linked ?? asked, req.headers.referer) ?? linked ?? asked;
     /* given up while its file was being made (a media element that seeked on, a page closed): nothing to send, and a
@@ -112,4 +123,5 @@ export function folderServer(root, { headers: extraHeaders = {}, own, swap, page
     pipeline(createReadStream(file), res, () => {});
     return true;
   };
+  return serveFile;
 }

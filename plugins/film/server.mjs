@@ -50,8 +50,9 @@
  * clip's film as media), `close`, `repoint` and `written` (a file moved, files written for the person), `pages`
  * (what it serves of the projects on their origin), and `history` and `watch` (history.mjs, watch.mjs).
  */
-import { existsSync, statSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rmdir } from 'node:fs/promises';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { access, mkdir, readFile, readdir, rename, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
@@ -68,8 +69,10 @@ import {
 import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
+import { recentExports, rememberExport } from './server/export-history.mjs';
+import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
-import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineOuter } from './server/timelines.mjs';
+import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame } from './server/pageframes.mjs';
 
 export { history } from './history.mjs';
@@ -209,6 +212,8 @@ export async function derive(root, { what, path: at, folder, folderOf, params, l
 let exportQueue = null;
 /** @type {Map<string, string>} each project's folder by its id, for the pages told of its exports */
 const exportRoots = new Map();
+/** Writes of actually completed receipts to this Studio profile. @type {Set<Promise<void>>} */
+const historyWrites = new Set();
 /** The hidden folders of a project its render is kept aside in while the next is made (communityRender). */
 const RENDER_ASIDE = '.render-before-';
 
@@ -218,7 +223,7 @@ const RENDER_ASIDE = '.render-before-';
  * @param {string} [id]
  */
 export function busy(id) {
-  const running = id == null ? exportQueue?.busy() : exportQueue?.list(id).some((job) => job.status === 'waiting' || job.status === 'running');
+  const running = exportQueue?.busy(id);
   return running ? { error: id == null ? 'an export is running' : 'An export is queued or running', code: id == null ? 'exporting' : 'export-running' } : null;
 }
 
@@ -268,6 +273,7 @@ export async function close() {
   for (const project of await listProjects().catch(() => [])) cancelPreviews(project.path);
   await closePageFrames();
   await exporting;
+  await Promise.all(historyWrites);
 }
 
 /**
@@ -298,9 +304,9 @@ async function outerOf(path) {
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The timelines of the project in `root`, each with the id of the project it is opened as (the main one: the project itself). @param {string} root */
-async function timelinesOf(root) {
-  const list = await listTimelines(root);
+/** The timelines of the project in `root`, each with the id of the project it is opened as (the main one: the project itself). @param {string} root @param {{ nests?: boolean }} [options] */
+async function timelinesOf(root, { nests = true } = {}) {
+  const list = nests ? await listTimelines(root) : await timelineEntries(root);
   /* the id its folder keeps, once Studio knows it there; else opened (an agent's timeline, made outside the editor) */
   const idOf = async (/** @type {string} */ path) => {
     const id = (await readFile(join(path, '.openfilm', 'id'), 'utf8').catch(() => '')).trim();
@@ -357,9 +363,17 @@ export default (studio) => {
      hidden folder of it holding the render under its own name */
   /** @type {Map<string, { root: string, aside: string }>} */
   const rendersAside = new Map();
-  const exports = exportQueue = createExports({ onChange: (job) => {
+  const exports = exportQueue = createExports({ waitForFfmpeg: studio.waitForFfmpeg, onChange: (job) => {
     const at = exportRoots.get(job.project);
-    if (at) studio.emit(at, { type: 'export', job });
+    if (at) {
+      studio.emit(at, { type: 'export', job });
+      if (job.finishedAt != null && (job.status === 'done' || job.status === 'failed' || job.status === 'cancelled')) {
+        // Receipt storage can be unavailable without invalidating an already delivered file.
+        const writing = rememberExport(at, job).catch(() => {});
+        historyWrites.add(writing);
+        void writing.then(() => historyWrites.delete(writing));
+      }
+    }
     const kept = rendersAside.get(job.id);
     if (kept && job.status !== 'waiting' && job.status !== 'running') {
       rendersAside.delete(job.id);
@@ -416,8 +430,8 @@ export default (studio) => {
     const blur = (await readProjectSettings(project.path)).motionBlur;
     const ask = { kind: 'video', name, captions: false, ...(blur?.enabled ? { samples: blur.samples, shutter: blur.shutter } : {}) };
     try {
-      return await /** @type {Promise<{ id: string }>} */ (exporting(() => {
-        const job = exports.start(/** @type {any} */ (project), /** @type {any} */ (ask), { folder: project.path });
+      return await /** @type {Promise<{ id: string }>} */ (exporting(async () => {
+        const [job] = await exports.submit(/** @type {any} */ (project), { jobs: [ask], folder: project.path }, {}, { single: true, allowIndexPage: true });
         captionsApart.set(job.id, project.path);
         if (existsSync(join(project.path, aside))) {
           rendersAside.set(job.id, { root: project.path, aside });
@@ -442,16 +456,43 @@ export default (studio) => {
   return {
     /* exports (what one asks: see exports.mjs). GET also says where they go by default, what this machine encodes and
        how many subtitle cues the film has (the subtitle choices need some), and how big the project and its parts are */
-    'GET /projects/:project/exports': async ({ params, url }) => {
+    'GET /projects/:project/exports': async ({ params, url, res }) => {
       const project = await studio.project(params.project);
       const view = url.searchParams.get('view');
       if (view === 'queue') return { exports: exports.list(project.id) };
+      if (view === 'history') {
+        const live = exports.list(project.id);
+        const current = new Set(live.map((job) => job.id));
+        const former = await recentExports(project.id, project.path);
+        return { exports: [...live, ...former.filter((job) => !current.has(job.id)).map((job) => ({ ...job, previousSession: true }))] };
+      }
+      if (view === 'space') {
+        const life = new AbortController();
+        const stop = () => life.abort();
+        res.once('close', stop);
+        try { return await exportVolumeSpace(url.searchParams.get('folder') ?? '', life.signal) ?? { freeBytes: null, lowAPFS: false }; }
+        finally { res.off('close', stop); }
+      }
       if (view === 'captions') return await exports.captionInfo(project.path);
       if (view === 'project') return await projectSizes(project.path);
       const settings = async () => ({ folder: exportsRoot(), can: await exportCapabilities(), render: renderDefaults(), drafts: draftApps() });
       if (view === 'settings') return await settings();
       const [config, captions, sizes] = await Promise.all([settings(), exports.captionInfo(project.path), projectSizes(project.path)]);
       return { exports: exports.list(project.id), ...config, ...captions, project: sizes };
+    },
+    'POST /projects/:project/export-preview': async ({ req, res, params }) => {
+      const abort = new AbortController();
+      const disconnect = () => { if (!res.writableFinished) abort.abort(); };
+      res.once('close', disconnect);
+      try {
+        const project = await studio.project(params.project);
+        const body = /** @type {any} */ (await studio.readJson(req));
+        const sample = await withBlur(project.path);
+        await exporting(() => exports.selectionPreview(project, sample(body?.video), body?.filmRev, abort.signal, async (file) => {
+          res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': statSync(file).size, 'Cache-Control': 'no-store' });
+          await pipeline(createReadStream(file), res, { signal: abort.signal });
+        }));
+      } finally { res.off('close', disconnect); }
     },
     'POST /projects/:project/exports': async ({ req, params }) => {
       const project = await studio.project(params.project);
@@ -460,22 +501,23 @@ export default (studio) => {
       /* the film exported: there is none yet (the project itself, its folder, is still exported) */
       /** @type {unknown[]} */
       const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
-      if (!existsSync(join(project.path, FILM_FILE)) && kinds.some((kind) => kind !== 'project')) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
+      if (kinds.some((kind) => kind !== 'project') && !await access(join(project.path, FILM_FILE)).then(() => true, () => false)) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
       const withSampling = await withBlur(project.path);
       /* an editing project of several timelines (an nle ask's `timelines`): the project's every one, each with the id
          it is opened as, named as its tab is (the main one, never named, as the project), and the project's name */
       const several = Array.isArray(body?.jobs) && body.jobs.some((/** @type {any} */ ask) => ask?.kind === 'nle' && Array.isArray(ask.timelines));
       const outer = several ? timelineOuter(project.path) : null;
       const outerName = outer ? (await outerOf(project.path))?.name ?? project.name : undefined;
-      const timelines = outer ? (await timelinesOf(outer)).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
+      const timelines = outer ? (await timelinesOf(outer, { nests: false })).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
         name: t.name || /** @type {string} */ (outerName) })) : undefined;
-      return exporting(() => {
+      return exporting(async () => {
         /* several at once: `{ jobs: [ask…], folder? }` → `{ exports }`; one: the ask itself → `{ export }` */
         if (body && typeof body === 'object' && 'jobs' in body) {
           const request = Array.isArray(body.jobs) ? { ...body, jobs: body.jobs.map(withSampling) } : body;
-          return { exports: exports.startAll(project, request, timelines ? { timelines, name: outerName } : {}) };
+          return { exports: await exports.submit(project, request, timelines ? { timelines, name: outerName } : {}) };
         }
-        return { export: exports.start(project, withSampling(body)) };
+        const [job] = await exports.submit(project, { jobs: [withSampling(body)] }, {}, { single: true });
+        return { export: job };
       });
     },
     'DELETE /projects/:project/exports/:id': async ({ params }) => {
@@ -487,10 +529,14 @@ export default (studio) => {
     ...Object.fromEntries(['reveal', 'open'].map((how) => [`POST /projects/:project/exports/:id/${how}`,
       /** @type {import('openfilm/plugin-server').PluginHandler} */ (async ({ params }) => {
         const project = await studio.project(params.project);
-        const file = exports.list(project.id).find((j) => j.id === params.id)?.outputs[0];
-        if (!file || !existsSync(file)) throw new studio.HttpError(404, 'that export is not there any more');
+        const live = exports.list(project.id).find((j) => j.id === params.id);
+        const job = live ?? (await recentExports(project.id, project.path)).find((j) => j.id === params.id);
+        const file = job?.status === 'done' ? job.outputs[0] : undefined;
+        if (!file || !await access(file).then(() => true, () => false)) throw new studio.HttpError(404, 'that export is not there any more');
         if (how === 'reveal') reveal(file);
-        else studio.open(file);
+        else if (await studio.open(file, true) === false) {
+          throw new studio.HttpError(409, 'The system could not open this export. Import it from a compatible application.', { code: 'export-open-failed' });
+        }
         return {};
       })])),
     /* the project as a film to share with the Community (community-share.mjs): what each part of it holds and what

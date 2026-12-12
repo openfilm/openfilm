@@ -21,7 +21,9 @@ const TIME = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/;
 export function vttSeconds(/** @type {string} */ text) {
   const m = TIME.exec(text.trim());
   if (!m) return NaN;
-  return Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number((m[4] ?? '0').padEnd(3, '0')) / 1000;
+  const seconds = Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  const milliseconds = Number((m[4] ?? '0').padEnd(3, '0'));
+  return (seconds * 1000 + milliseconds) / 1000;
 }
 
 /** A WebVTT timestamp, to the millisecond: `00:01:02.500`. */

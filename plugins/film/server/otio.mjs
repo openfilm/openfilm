@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The timeline as an OpenTimelineIO document (`.otio`): JSON in the schema's own shapes — `Timeline.1`, `Stack.1`,
- * `Track.1`, `Clip.2`, `Gap.1`, `ExternalReference.1`, `Marker.1`, `LinearTimeWarp.1` — which Kdenlive opens natively
+ * `Track.1`, `Clip.2`, `Gap.1`, `ExternalReference.1`, `Marker.2`, `LinearTimeWarp.1` — which Kdenlive opens natively
  * (File › OpenTimelineIO import, since 25.04) and other pipeline tools read with the `opentimelineio` library. What
  * OTIO carries is what it applies: tracks and their order, cuts and gaps, one media link per clip, a clip's speed, and
  * markers — the sequence's as stack markers (Kdenlive's timeline guides), each clip's on its clip. What OTIO has no
@@ -38,6 +38,7 @@ import { otioMarkerColor, placeMarkers } from './nle-markers.mjs';
  * @typedef {import('./nle.mjs').NleTimeline} NleTimeline
  * @typedef {import('./nle.mjs').NleRate} NleRate
  * @typedef {import('./nle.mjs').NleClip} NleClip
+ * @typedef {import('./nle.mjs').NleTrack} NleTrack
  * @typedef {import('./nle.mjs').NleFile} NleFile
  * @typedef {import('./nle-markers.mjs').Marker} Marker
  * @typedef {ReturnType<typeof placeMarkers>} PlacedMarkers
@@ -46,7 +47,7 @@ import { otioMarkerColor, placeMarkers } from './nle-markers.mjs';
 /** The schema names and versions this writer emits (OTIO's core types). */
 const SCHEMA = /** @type {const} */ ({
   timeline: 'Timeline.1', stack: 'Stack.1', track: 'Track.1', clip: 'Clip.2', gap: 'Gap.1',
-  reference: 'ExternalReference.1', marker: 'Marker.1', warp: 'LinearTimeWarp.1',
+  reference: 'ExternalReference.1', marker: 'Marker.2', warp: 'LinearTimeWarp.1',
   time: 'RationalTime.1', range: 'TimeRange.1',
 });
 
@@ -61,7 +62,8 @@ const range = (/** @type {number} */ start, /** @type {number} */ duration, /** 
 const markerObject = (/** @type {{ id: string, name: string, color: string }} */ marker) => ({
   name: marker.name,
   comment: marker.name,
-  colors: otioMarkerColor(marker.color),
+  color: otioMarkerColor(marker.color).toUpperCase(),
+  colors: otioMarkerColor(marker.color), // compatibility with documents emitted before Marker.2
   metadata: { openfilm: { id: marker.id } },
 });
 
@@ -85,23 +87,17 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
   const toNative = (/** @type {number} */ frames, /** @type {NleRate} */ native) => Math.round(frames / rate.fps * native.fps);
   const placed = placeMarkers(markers, timeline);
 
-  /** A marker on the stack or a track: sequence frames; on a clip: its file's frames, relative to what holds it. */
-  const markersFor = (/** @type {string} */ holder) => {
-    /** @param {{ id: string, name: string, color: string, frame: number }} m @param {NleRate} r */
-    const at = (m, r) => ({ OTIO_SCHEMA: SCHEMA.marker, ...markerObject(m), marked_range: range(m.frame, 0, r), style: 'Marker' });
-    if (holder === 'stack') return placed.stack.map((m) => at(m, rate));
-    const clip = timeline.video.concat(timeline.audio).flatMap((t) => t.clips).find((c) => c.id === holder);
-    if (!clip) return [];
-    const file = files.get(clip.fileId);
-    const native = file ? nativeOf(file) : rate;
-    /* a clip marker sits where its clip shows it: for a source-backed file, back from `source_range.start_time` to the
-       file's first frame and on from there — both clocks converted to the file's own frames; for a baked one, straight
-       from the clip's first frame of the sequence */
-    return placed.clips.filter((m) => m.clipId === holder).map((m) => at({
-      ...m,
-      frame: m.domain === 'source' ? (file ? toNative(m.frame, native) : m.frame) - toNative(clip.in, native) : m.frame,
-    }, native));
-  };
+  /** @type {Map<string, PlacedMarkers['clips']>} */
+  const markersByClip = new Map();
+  for (const marker of placed.clips) {
+    const list = markersByClip.get(marker.clipId);
+    if (list) list.push(marker);
+    else markersByClip.set(marker.clipId, [marker]);
+  }
+  /** @param {{ id: string, name: string, color: string, frame: number }} marker @param {NleRate} clock @param {number} [frame] */
+  const markerAt = (marker, clock, frame = marker.frame) => ({
+    OTIO_SCHEMA: SCHEMA.marker, ...markerObject(marker), marked_range: range(frame, 0, clock), style: 'Marker',
+  });
 
   /** One media reference per clip: never shared, so `link` and `copy` both need no bookkeeping. A path a reader can
    *  open whole — see the header for why it is not a URL. Media the export wrote into its own folder (`mediaBase`) is
@@ -116,28 +112,24 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
     metadata: {},
   });
 
-  /** Everything OTIO has no field for, in one place a reader can find. @param {NleClip} clip @param {NleFile | undefined} file */
-  const openfilmMeta = (clip, file) => {
-    const track = trackOf(clip);
+  /** Everything OTIO has no field for, in one place a reader can find. @param {NleClip} clip @param {NleFile} file @param {NleTrack} track */
+  const openfilmMeta = (clip, file, track) => {
     return {
       ...(clip.motion ? { motion: { scale: clip.motion.scale, center: clip.motion.center } } : {}),
       ...(clip.gain !== undefined ? { gain: clip.gain } : {}),
       ...(clip.levels?.length ? { levels: clip.levels } : {}),
       /* the sound role lives on the track OTIO does carry; its source row and link group do not */
-      ...(track?.role ? { role: track.role } : {}),
+      ...(track.role ? { role: track.role } : {}),
       ...(clip.sourceRow ? { source_row: clip.sourceRow } : {}),
       ...(clip.linkGroup ? { link_group: clip.linkGroup } : {}),
-      ...(file?.timecode ? { timecode: file.timecode.value } : {}),
+      ...(file.timecode ? { timecode: file.timecode.value } : {}),
       enabled: clip.enabled,
       ...(clip.speed !== undefined ? { speed: clip.speed } : {}),
     };
   };
 
-  /** The plan's track that holds a clip — where its sound role lives. @param {NleClip} clip */
-  const trackOf = (clip) => timeline.video.concat(timeline.audio).find((t) => t.clips.some((c) => c.id === clip.id));
-
-  /** @param {NleClip} clip */
-  const clipObject = (clip) => {
+  /** @param {NleClip} clip @param {NleTrack} track */
+  const clipObject = (clip, track) => {
     const file = files.get(clip.fileId);
     if (!file) throw new Error(`clip ${clip.id} points at a missing file ${clip.fileId}`);
     const native = nativeOf(file);
@@ -157,35 +149,36 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
       active_media_reference_key: 'MAIN',
       media_references: { MAIN: reference(file, native) },
       source_range: range(from, length, native),
-      effects: warped ? [{ OTIO_SCHEMA: SCHEMA.warp, name: 'OpenFilm speed', enabled: true, time_scalar: clip.speed }] : [],
-      markers: markersFor(clip.id),
-      metadata: { openfilm: openfilmMeta(clip, file) },
+      effects: warped ? [{ OTIO_SCHEMA: SCHEMA.warp, name: 'OpenFilm speed', effect_name: 'LinearTimeWarp', metadata: {}, enabled: true, time_scalar: clip.speed }] : [],
+      /* Source markers are relative to the trim on the native clock. Baked markers already count from the clip's start. */
+      markers: (markersByClip.get(clip.id) ?? []).map((m) => markerAt(m, native, m.domain === 'source' ? toNative(m.frame, native) - from : m.frame)),
+      metadata: { openfilm: openfilmMeta(clip, file, track) },
     };
   };
 
   /** Gaps before and between a track's clips (never after the last: OTIO ends where its media does).
-   * @param {NleClip[]} clips */
-  const children = (clips) => {
-    /** @type {Record<string, unknown>[] } */
+   * @param {NleTrack} track */
+  const children = (track) => {
+    /** @type {(ReturnType<typeof clipObject> | { OTIO_SCHEMA: string, name: string, enabled: boolean, source_range: ReturnType<typeof range>, metadata: object })[]} */
     const out = [];
     let cursor = 0;
-    for (const clip of [...clips].sort((a, b) => a.start - b.start)) {
+    for (const clip of [...track.clips].sort((a, b) => a.start - b.start)) {
       if (clip.start > cursor) out.push({ OTIO_SCHEMA: SCHEMA.gap, name: 'Gap', enabled: true, source_range: range(0, clip.start - cursor, rate), metadata: {} });
-      out.push(clipObject(clip));
+      out.push(clipObject(clip, track));
       cursor = Math.max(cursor, clip.end);
     }
     return out;
   };
 
-  /** @param {import('./nle.mjs').NleTrack} track @param {'Video' | 'Audio'} kind @param {number} index */
+  /** @param {NleTrack} track @param {'Video' | 'Audio'} kind @param {number} index */
   const trackObject = (track, kind, index) => ({
     OTIO_SCHEMA: SCHEMA.track,
     name: track.name,
     kind,
     enabled: track.enabled,
-    children: children(track.clips),
+    children: children(track),
     /* a clip marker whose used range was trimmed away, put back on the track that holds it at its sequence frame */
-    markers: placed.tracks.filter((m) => m.track === index).map((m) => ({ OTIO_SCHEMA: SCHEMA.marker, ...markerObject(m), marked_range: range(m.frame, 0, rate), style: 'Marker' })),
+    markers: placed.tracks.filter((m) => m.track === index).map((m) => markerAt(m, rate)),
     metadata: { openfilm: { enabled: track.enabled, ...(track.sourceTrack !== undefined ? { source_track: track.sourceTrack } : {}), ...(track.role ? { role: track.role } : {}) } },
   });
 
@@ -194,17 +187,20 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
     name: timeline.name,
     global_start_time: time(0, rate),
     source_range: null,
-    markers: markersFor('stack'),
+    markers: placed.stack.map((m) => markerAt(m, rate)),
     metadata: { openfilm: { stage: { w: timeline.width, h: timeline.height }, fps: rate.fps } },
     tracks: {
       OTIO_SCHEMA: SCHEMA.stack,
       name: 'Tracks',
+      /* OTIO computes Timeline.duration() from this Stack. Without its range, a source clip can set the
+         sequence's effective rate, even when global_start_time names a different clock. */
+      source_range: range(0, timeline.durationFrames, rate),
       children: [
         ...timeline.video.map((t, i) => trackObject(t, 'Video', i)),
         ...timeline.audio.map((t, i) => trackObject(t, 'Audio', timeline.video.length + i)),
       ],
       /* the film's own markers, mirrored: Kdenlive reads the Stack's, other tools the Timeline's (see the header) */
-      markers: markersFor('stack'),
+      markers: placed.stack.map((m) => markerAt(m, rate)),
       metadata: {},
     },
   };

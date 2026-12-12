@@ -1967,6 +1967,8 @@ export const ja: Words = {
     notifications: {
       group: '通知',
       turns: 'エージェントの完了を通知',
+      exports: '書き出しが完了したとき',
+      exportsHint: 'OpenFilm がバックグラウンドにあるときに通知します。通知をクリックするとプロジェクトが開きます。',
       turnsHint: 'OpenFilm が前面にないとき、ターンの完了、エラーでの中断、回答待ちをシステム通知で知らせます。クリックするとそのプロジェクトを開きます。',
     },
     account: {

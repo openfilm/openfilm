@@ -10,3 +10,12 @@ export const TURN_NOTICE_WORDS = {
   ko: { agent: '에이전트', done: '{agent}이(가) 끝냈습니다.', failed: '{agent}이(가) 중단되었습니다: {error}', asking: '{agent}이(가) 답을 기다리고 있습니다.' },
   es: { agent: 'El agente', done: '{agent} ha terminado.', failed: '{agent} se detuvo: {error}', asking: '{agent} está esperando tu respuesta.' },
 };
+
+/** A completed export, without a file path on the lock screen. */
+export const EXPORT_COMPLETED = {
+  "en": "Your export is ready.",
+  "zh-CN": "导出已完成。",
+  "ja": "書き出しが完了しました。",
+  "ko": "내보내기를 완료했습니다.",
+  "es": "La exportación ha finalizado."
+};

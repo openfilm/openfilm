@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractTarXz, fetchFfmpeg, ffmpegIn, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
+import { extractTarXz, fetchFfmpeg, ffmpegIn, ffmpegInstallation, ffmpegOnPath, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
 import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
 
 /** A response whose body comes in one piece. */
@@ -91,4 +91,54 @@ test('requested files come out of a tar.xz archive once', { skip: process.platfo
   assert.deepEqual(extracted.get('pkg/bin/ffmpeg'), program);
   assert.throws(() => extractTarXz(archive, ['pkg/bin/missing']), /has no/);
   assert.throws(() => extractTarXz(Buffer.from('not a tar'), ['pkg/LICENSE.txt']), /tar\.xz/);
+});
+
+test('installation signals completion and preserves the download error for late or current waiters', async () => {
+  const setup = ffmpegInstallation();
+  const signal = new AbortController().signal;
+  const cancelled = new AbortController();
+  const stopped = setup.wait(cancelled.signal);
+  const ready = setup.wait(signal);
+  cancelled.abort();
+  await assert.rejects(stopped, { name: 'AbortError' });
+  setup.finish(null);
+  await ready;
+  await setup.wait(signal);
+  await assert.rejects(setup.wait(cancelled.signal), { name: 'AbortError' });
+
+  const failed = ffmpegInstallation();
+  const waiting = failed.wait(signal);
+  failed.finish('ffprobe did not match its checksum');
+  await assert.rejects(waiting, { message: 'ffprobe did not match its checksum' });
+  await assert.rejects(failed.wait(signal), { message: 'ffprobe did not match its checksum' });
+});
+
+test('a tool that exists but exits unsuccessfully is unavailable', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-probe-exit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binary = (name, code) => writeFileSync(join(dir, name), '#!/bin/sh\nexit ' + code + '\n', { mode: 0o755 });
+  binary('ffmpeg', 0);
+  binary('ffprobe', 1);
+  assert.equal(ffmpegOnPath(dir), false);
+  binary('ffprobe', 0);
+  assert.equal(ffmpegOnPath(dir), true);
+  binary('ffmpeg', 1);
+  assert.equal(ffmpegOnPath(dir), false);
+});
+
+test('only a new request after an installation failure checks for a manual repair', async () => {
+  let probes = 0;
+  let repaired = false;
+  const setup = ffmpegInstallation(() => { probes++; return repaired; });
+  const signal = new AbortController().signal;
+  const current = setup.wait(signal);
+  setup.finish('the download stalled');
+  await assert.rejects(current, { message: 'the download stalled' });
+  assert.equal(probes, 0);
+  await assert.rejects(setup.wait(signal), { message: 'the download stalled' });
+  assert.equal(probes, 1);
+  repaired = true;
+  await setup.wait(signal);
+  await setup.wait(signal);
+  assert.equal(probes, 2);
 });

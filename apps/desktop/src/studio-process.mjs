@@ -20,20 +20,23 @@
  *   ← { type: 'account:read', id }                   read the Services account for the built-in agent
  *   → { type: 'account', id, account | error }       credentials, only on this private process channel
  *   → { type: 'secrets:read' }                       as it starts: Studio's own key and its keys' vault
- *   ← { type: 'secrets', key?, vault? }              (studio-secrets.mjs), on this channel only; none: keys plain
+ *   ← { type: 'ffmpeg:setup', error }                 the pending desktop installation ended; null on success
+ *   ← { type: 'secrets', preparingFfmpeg, key?, vault? }              (studio-secrets.mjs), on this channel only; none: keys plain
  *
  * With them, Studio's key lives in memory only (run.json names the agents' key: `keepKey`) and the person's service
  * keys are sealed in providers.json with the vault (the `openfilm` package's keys.mjs).
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount } from 'openfilm/desktop-account';
-import { launch } from 'openfilm/browser';
+import { beginHeadlessInstallation, launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
+import { ffmpegInstallation, ffmpegOnPath } from './ffmpeg-runtime.mjs';
 import { nodeProgram } from 'openfilm/node-program';
+import { watchExportActivity } from './keep-awake.mjs';
 
 process.on('uncaughtExceptionMonitor', (error, origin) => {
   recordProblem({ area: 'studio', step: origin, what: `${error?.name ?? 'Error'}: ${error?.message ?? String(error)}`, code: error?.code });
@@ -41,6 +44,12 @@ process.on('uncaughtExceptionMonitor', (error, origin) => {
 
 const parent = process.parentPort;
 const send = (message) => parent.postMessage(message);
+
+const installation = ffmpegInstallation(() => {
+  if (!ffmpegOnPath(process.env.PATH)) return false;
+  send({ type: 'ffmpeg', found: true });
+  return true;
+});
 
 /** Studio's own key and its keys' vault, from the main process (none: the keychain is not there, or did not open) */
 const secrets = new Promise((resolve) => {
@@ -65,6 +74,7 @@ const hearing = new Map();
 /** the folders being let go of before a rename, by id */
 const releasing = new Map();
 parent.on('message', ({ data }) => {
+  if (data?.type === 'ffmpeg:setup') installation.finish(data.error);
   if (data?.type === 'quit') void stop();
   if (data?.type === 'working' && Array.isArray(data.folders)) working = data.folders.filter((f) => typeof f === 'string');
   if (data?.type === 'answer-part' && typeof data.delta === 'string') hearing.get(data.id)?.(data.delta);
@@ -122,15 +132,20 @@ const RELEASE_WAIT_MS = 5000;
 
 const port = Number(process.env.OPENFILM_STUDIO_PORT);
 try {
-  const { key, vault } = await secrets;
+  const { key, vault, preparingFfmpeg } = await secrets;
   studio = await startStudio({
     ...(key && vault ? { key, keepKey: true, sealer: vaultSealer(Buffer.from(vault, 'hex')) } : {}),
     port: Number.isInteger(port) ? port : 0,
     advertise: true,
+    ...(preparingFfmpeg ? { waitForFfmpeg: installation.wait } : {}),
     openBrowser: (url) => send({ type: 'open', url }),
     /* another app (or `openfilm open`) asked this Studio to stop: the window still needs it, so it stays and says so */
     stays: true,
     working: () => working,
+    onPluginEvent: watchExportActivity(
+      (active) => send({ type: 'exports-active', active }),
+      (project) => send({ type: 'export-completed', project }),
+    ),
     askAgent,
     /* the person's own Studio: it keeps the record of their media up to date (media-index.mjs) */
     indexMedia: true,
@@ -144,7 +159,7 @@ try {
   process.exit(1);
 }
 
-send({ type: 'ffmpeg', found: ['ffmpeg', 'ffprobe'].every((bin) => !spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error) });
+send({ type: 'ffmpeg', found: ffmpegOnPath(process.env.PATH) });
 
 /* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
 try {
@@ -158,7 +173,15 @@ try {
     const cli = join(dirname(createRequire(join(openfilm, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
     const node = nodeProgram();
     const child = spawn(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], { env: node.env, stdio: 'ignore', windowsHide: true });
-    child.once('exit', (code) => send(code === 0 ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message: `the download stopped (${code})` }));
-    child.once('error', (error) => send({ type: 'browser', state: 'failed', message: error.message }));
+    const finish = process.platform === 'darwin' ? beginHeadlessInstallation() : null;
+    child.once('exit', (code) => {
+      const failure = code === 0 ? null : `the download stopped (${code})`;
+      finish?.(failure);
+      send(failure === null ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message: failure });
+    });
+    child.once('error', (error) => {
+      finish?.(error.message);
+      send({ type: 'browser', state: 'failed', message: error.message });
+    });
   }
 }

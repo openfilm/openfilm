@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { alike, apart, footageOf, straight, straightGraph, straightPlan, straightRuns } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
+import { FilmPage } from './host.mjs';
 import { exactRate } from './rate.mjs';
 import { render } from './render.mjs';
+import { repeatMedia } from './repeat-media.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 };
@@ -142,10 +144,12 @@ test('read straight, each of the film\'s frames is the footage\'s frame on scree
       assert.deepEqual(numbers(file), Array.from({ length: frames }, (_, n) => n), `${fps} fps fixture preserves its frame numbers`);
     }
     const segment = (file, want, speed, frames) => ({ file, range: 'tv', matrix: 'bt709', tone: 'none', fit: 'contain', bars: false, want, speed, frames });
-    /* the frame on screen a millisecond after the moment asked (host.mjs SEEK_INSIDE_FRAME), as a browser shows it */
-    const shown = (want, speed, n, fps, of) => Math.floor((want + (n / fps) * speed + 0.001) * of);
+    /* the frame on screen immediately inside the moment asked (host.mjs SEEK_INSIDE_FRAME), as a browser shows it */
+    const shown = (want, speed, n, fps, of) => Math.floor((want + (n / fps) * speed + (process.platform === 'darwin' ? 0.000001 : 0.001)) * of);
     for (const [name, rate, plan, expected] of [
       ['24 fps footage in a 30 fps film, from its start', 30, [segment(at24, 0, 1, 40)], (n) => shown(0, 1, n, 30, 24)],
+      ['a trim just before the next source frame', 30, [segment(at30, 0.466, 1, 8)],
+        (n) => n + (process.platform === 'darwin' ? 13 : 14)],
       ['from the middle of a group of pictures', 30, [segment(at24, 1.3, 1, 30)], (n) => shown(1.3, 1, n, 30, 24)],
       ['60 fps footage at double speed', 30, [segment(at60, 0.25, 2, 20)], (n) => shown(0.25, 2, n, 30, 60)],
       ['at half speed, in a 29.97 fps film', 29.97, [segment(at24, 0.5, 0.5, 45)], (n) => shown(0.5, 0.5, n, 30000 / 1001, 24)],
@@ -253,4 +257,88 @@ test('a film of footage, a title and captions renders to the same frames with it
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('composed footage skips direct checks and its fallback reads the frozen edit when the color table cannot be saved', ffmpeg, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-planners-'));
+  const previousHome = process.env.OPENFILM_SHARED_HOME;
+  try {
+    process.env.OPENFILM_SHARED_HOME = join(dir, 'shared');
+    const source = 'testsrc2=size=640x360:rate=12,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1';
+    const sample = (name, filters = []) => execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', source,
+      '-t', '2', ...filters, '-c:v', 'libx264', '-g', '1', '-crf', '17', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', join(dir, name)]);
+    sample('footage.mp4');
+    const film = (src) => filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'shot', src, time: [0, 2], volume: 0 }] }] });
+    writeFileSync(join(dir, 'film.html'), film('footage.mp4'));
+    const options = { workers: 1, fps: 12, silent: true, fine: true, format: { ...LOSSLESS, tag: [] }, onProgress() {} };
+
+    const open = FilmPage.open;
+    let captures;
+    t.mock.method(FilmPage, 'open', async (...args) => {
+      const page = await open(...args);
+      captures = t.mock.method(page, 'capture').mock;
+      return page;
+    }, { times: 1 });
+    const made = await render([dir], { ...options, out: join(dir, 'composed.mp4') });
+    if (process.platform === 'darwin') assert.equal(made.composed, 24, made.lines.join('\n'));
+    if (made.composed) assert.equal(captures.callCount(), 0, 'no direct color comparisons in the metadata page');
+
+    /* A regular file in place of the cache directory prevents the compositor from saving any LUT. */
+    process.env.OPENFILM_SHARED_HOME = join(dir, 'unwritable');
+    mkdirSync(process.env.OPENFILM_SHARED_HOME);
+    writeFileSync(join(process.env.OPENFILM_SHARED_HOME, 'cache'), 'occupied');
+    /* The disk edit uses a different source with exactly the same frames at the direct planner's sample times.
+       The queued edit shows a blue frame between them, which must survive both direct paths. */
+    // Limited-range BT.709 blue. drawbox's named blue uses the BT.601 coefficients on a YUV input.
+    sample('queued.mp4', ['-vf', "lutyuv=y=32:u=240:v=118:enable='between(t,0.9,1.1)'"]);
+    const timeline = film('queued.mp4');
+    const fallback = await render([dir], { ...options, timeline, out: join(dir, 'fallback.mp4') });
+    const direct = await render([dir], { ...options, timeline, compose: false, out: join(dir, 'direct.mp4') });
+    assert.equal(fallback.composed, undefined);
+    assert.equal(fallback.straight, direct.straight);
+    if (process.platform === 'darwin') assert.equal(fallback.straight, 24, fallback.lines.join('\n'));
+    const decoded = (file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v', '-f', 'framemd5', '-'], { encoding: 'utf8' });
+    assert.equal(decoded(fallback.out), decoded(direct.out));
+    const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', fallback.out, '-vf', 'scale=1:1:in_color_matrix=bt709:in_range=tv,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-']);
+    assert.ok(r < 10 && g < 10 && b > 240, `the queued edit is blue at 1s, got RGB ${r},${g},${b}`);
+  } finally {
+    if (previousHome === undefined) delete process.env.OPENFILM_SHARED_HOME;
+    else process.env.OPENFILM_SHARED_HOME = previousHome;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('short native repeated footage reuses the checked frames and caption pixels, and rechecks missing media', { ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-straight-repeat-'));
+  try {
+    const source = join(dir, 'source.mp4'), output = join(dir, 'delivery.mp4');
+    numbered(source, 24, 12, '96x64');
+    const cache = await repeatMedia('native-test/project', join(dir, 'cache'));
+    assert.ok(cache);
+    const pictures = new Map();
+    const plan = {
+      segments: [{ file: source, range: 'tv', matrix: 'bt709', tone: 'none', fit: 'contain', bars: false, want: 0, speed: 1, frames: 6 }],
+      frames: 6, files: [], overlays: [{ key: 'caption', runs: [[0, 6]], at: 0 }],
+    };
+    const how = { size: { w: 96, h: 64 }, rate: exactRate(24), ground: '0x000000', format: LOSSLESS, repeat: cache, pictures };
+    const draw = (name, color) => {
+      const file = join(dir, name);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=' + color + ':s=96x64', '-frames:v', '1', file]);
+      pictures.set('caption', file);
+    };
+    draw('original.png', 'red');
+    assert.equal(await straight(plan, output, how), false);
+    const before = readFileSync(output);
+    draw('another-temp-name.png', 'red');
+    assert.equal(await straight(plan, output, how), true);
+    assert.deepEqual(readFileSync(output), before);
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(straight(plan, output, { ...how, signal: controller.signal }), /abort|cancel/i);
+    draw('edited.png', 'green');
+    assert.equal(await straight(plan, output, how), false);
+    assert.notDeepEqual(readFileSync(output), before);
+    rmSync(source);
+    await assert.rejects(straight(plan, output, how), /ffmpeg/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

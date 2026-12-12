@@ -14,6 +14,7 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,6 +81,24 @@ export function ffmpegOnPath(path) {
     const r = spawnSync(bin, ['-version'], { stdio: 'ignore', env: { ...process.env, PATH: path }, windowsHide: true });
     return !r.error && r.status === 0;
   });
+}
+
+/** The one installation the desktop started. An export can stop waiting without cancelling the download. */
+export function ffmpegInstallation(recovered = () => false) {
+  const events = new EventEmitter();
+  /** @type {string | null | undefined} */
+  let error;
+  return {
+    /** @param {string | null} result */
+    finish(result) { error = result; events.emit('ready'); },
+    /** @param {AbortSignal} signal */
+    async wait(signal) {
+      signal.throwIfAborted();
+      if (error === undefined) await once(events, 'ready', { signal });
+      else if (error !== null && recovered()) error = null;
+      if (error !== null) throw new Error(error);
+    },
+  };
 }
 
 /** Whether this machine has a build to download. */

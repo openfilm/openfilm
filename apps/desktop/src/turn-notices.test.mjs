@@ -52,3 +52,18 @@ test('turn notifications default to off and preserve an explicitly saved choice'
   writeFileSync(join(dir, 'preferences.json'), JSON.stringify({ notify: 'true' }));
   assert.equal(readPreferences(dir).notify, false, 'only a saved boolean true enables notifications');
 });
+
+test('export completion reminders are a separate explicit choice in the Mac preferences', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { readPreferences, writePreferences } = await import('./chat-ipc.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-export-notices-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(readPreferences(dir).notifyExports, false);
+  writePreferences(dir, { notify: true });
+  assert.equal(readPreferences(dir).notifyExports, false);
+  writePreferences(dir, { notify: false, notifyExports: true });
+  assert.equal(readPreferences(dir).notifyExports, true);
+  assert.equal(readPreferences(dir).notify, false);
+});

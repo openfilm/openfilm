@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sharedHome } from 'openfilm/kernel/locations';
-import { encoders } from 'openfilm/kernel/encoders';
+import { appleSoftwareHevc10, encoders, usesAppleSoftwareHevc10 } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
 import { hash } from './shared.mjs';
 
@@ -102,9 +102,9 @@ export const looksDir = () => join(sharedHome(), 'cache', 'looks');
 /**
  * The patches of a kind as the frame of a file the browser plays (a video's frames, or a PNG for a still), in `dir`;
  * null when this ffmpeg cannot write that codec.
- * @param {Kind} kind @param {string} dir @returns {Promise<{ name: string, w: number, h: number } | null>}
+ * @param {Kind} kind @param {string} dir @param {boolean} [apple10] @returns {Promise<{ name: string, w: number, h: number } | null>}
  */
-async function patches(kind, dir) {
+async function patches(kind, dir, apple10 = false) {
   const rows = Math.ceil(SIDE ** 3 / COLUMNS);
   const w = COLUMNS * PATCH, h = rows * PATCH;
   const level = (/** @type {number} */ i) => i / (SIDE - 1);
@@ -154,7 +154,7 @@ async function patches(kind, dir) {
      (lossless H.264 is a profile the Mac's decoder does not take), each patch one flat block; AV1 by SVT-AV1 or libaom
      (CRF 1 is not lossless); VP9 by libvpx, in WebM, which says its colors. Null when this ffmpeg has no such encoder:
      that footage is drawn by the browser, as before it was learned */
-  const vui = kind.codec === 'hevc' ? ['-c:v', 'libx265', '-x265-params', ['lossless=1', 'log-level=error', kind.primaries && `colorprim=${kind.primaries}`,
+  const vui = apple10 ? [...appleSoftwareHevc10, ...said, '-tag:v', 'hvc1'] : kind.codec === 'hevc' ? ['-c:v', 'libx265', '-x265-params', ['lossless=1', 'log-level=error', kind.primaries && `colorprim=${kind.primaries}`,
     kind.transfer && `transfer=${kind.transfer}`, `colormatrix=${kind.matrix}`, `range=${kind.range === 'tv' ? 'limited' : 'full'}`].filter(Boolean).join(':'), '-tag:v', 'hvc1']
     : kind.codec === 'h264' ? ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow', ...said]
       : kind.codec === 'av1' ? (have.has('libsvtav1') ? ['-c:v', 'libsvtav1', '-preset', '8', '-svtav1-params', 'lossless=1', ...said]
@@ -162,7 +162,14 @@ async function patches(kind, dir) {
         : kind.codec === 'vp9' && have.has('libvpx-vp9') ? ['-c:v', 'libvpx-vp9', '-lossless', '1', '-row-mt', '1', ...said] : null;
   if (!vui) return null;
   const name = kind.codec === 'vp9' ? 'patches.webm' : 'patches.mp4';
-  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, name)], raw);
+  // The two sampler seeks (0.5s and 1s) see the same static picture across two seconds.
+  const patchFps = apple10 ? 1 : 30;
+  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', String(patchFps), '-i', 'pipe:0', '-vf', `setparams=${tags},loop=${2 * patchFps - 1}:1:0`, ...vui, '-pix_fmt', apple10 ? 'p010le' : pix, join(dir, name)], raw);
+  if (apple10) {
+    // The LUT entries assume exact input codes. Check the decoded picture at the time used by the sampler.
+    const decoded = await run(['-ss', '1', '-i', join(dir, name), '-frames:v', '1', '-pix_fmt', pix, '-f', 'rawvideo', 'pipe:1']);
+    if (!decoded.equals(raw)) return null;
+  }
   return { name, w, h };
 }
 
@@ -184,14 +191,17 @@ function run(args, input) {
  * @returns {Promise<string | null>}
  */
 export async function learnedLook(browser, kind, filter, { renderer = '' } = {}) {
-  const key = hash(Buffer.from(JSON.stringify([VERSION, browser.version(), process.platform, process.arch, renderer, kind, filter])));
+  const apple10 = process.platform === 'darwin' && kind.source === 'video' && kind.codec === 'hevc' && kind.depth === 10
+    && kind.matrix === 'bt2020nc' && kind.transfer === 'arib-std-b67' && kind.primaries === 'bt2020' && kind.range === 'tv'
+    && await usesAppleSoftwareHevc10(await encoders());
+  const key = hash(Buffer.from(JSON.stringify([apple10 ? 3 : VERSION, browser.version(), process.platform, process.arch, renderer, kind, filter])));
   const name = `${key}.cube`;
   const dir = looksDir();
   if (existsSync(join(dir, name))) return name;
   const learning = (learn[key] ??= (async () => {
     const work = mkdtempSync(join(tmpdir(), 'openfilm-look-'));
     try {
-      const written = await patches(kind, work);
+      const written = await patches(kind, work, apple10);
       if (!written) return null;
       const { name: media, w, h } = written;
       const tag = kind.source === 'image' ? `<img id="p" src="${media}"` : `<video id="p" src="${media}" muted preload="auto"`;

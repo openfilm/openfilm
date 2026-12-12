@@ -8,11 +8,21 @@
 
 const STILL_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'bmp', 'svg']);
 
+function onMac() {
+  const host = /** @type {{ process?: {platform?: string}, navigator?: {platform?: string} }} */ (globalThis);
+  return host.process?.platform ? host.process.platform === 'darwin' : /^Mac/.test(host.navigator?.platform ?? '');
+}
+/** macOS can open the primary picture of these files with ImageIO. The desktop preview and export use its PNG. */
+export function macHeic(/** @type {string} */ path) {
+  if (!/\.hei[cf]$/i.test(path)) return false;
+  return onMac();
+}
+
 /** A still picture (it has no length of its own: its clip's `time` is how long it stays). */
 export function isStill(/** @type {string} */ src) {
   /* `> 0`: a name with no dot, or a dot file (`.jpg`), is not a picture */
   const dot = src.lastIndexOf('.');
-  return dot > 0 && STILL_EXTENSIONS.has(src.slice(dot + 1).toLowerCase());
+  return dot > 0 && (STILL_EXTENSIONS.has(src.slice(dot + 1).toLowerCase()) || macHeic(src));
 }
 
 /** A web page: an .html file (a page clip of a film sets `window.film`, SPEC.md). */
@@ -22,6 +32,7 @@ export function isPage(/** @type {string} */ src) {
 
 /* .qta: QuickTime Audio, what Voice Memos keeps a recording in since iOS 26; .caf: Core Audio's, as Apple's apps write */
 const SOUND_EXTENSIONS = new Set(['mp3', 'm4a', 'qta', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'aifc', 'caf', 'weba']);
+const MAC_CAMERA_EXTENSIONS = new Set(['mts', 'm2ts', 'm2t', 'dv', 'mpg', 'mpeg']);
 const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv']);
 
 /**
@@ -34,7 +45,7 @@ export function clipKind(src) {
   if (isPage(src)) return 'page';
   if (isStill(src)) return 'still';
   const ext = src.slice(src.lastIndexOf('.') + 1).toLowerCase();
-  if (VIDEO_EXTENSIONS.has(ext)) return 'video';
+  if (VIDEO_EXTENSIONS.has(ext) || (MAC_CAMERA_EXTENSIONS.has(ext) && onMac())) return 'video';
   if (SOUND_EXTENSIONS.has(ext)) return 'sound';
   return null;
 }
