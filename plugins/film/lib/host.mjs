@@ -383,6 +383,13 @@ const READY_MS = 60_000;
 /** How many times a page is loaded when the system has no network buffer for it (FilmPage.open). */
 const OPEN_TRIES = 3;
 
+/**
+ * A drawing that asked for something it did not wait for is drawn again once, after it has loaded: how long the host
+ * waits for what it asked for, and how often it looks (FilmPage.seek).
+ */
+const SETTLE_MS = 5_000;
+const SETTLE_POLL_MS = 50;
+
 /** How long a frame's picture may take once it is drawn. */
 const CAPTURE_MS = 30_000;
 
@@ -487,6 +494,22 @@ export class FilmPage {
       problems.push({ kind: 'request', message: `${why} ${r.url()}` });
     });
     film.page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) problems.push({ kind: 'request', message: `${r.status()} ${r.url()}` }); });
+    /* what the page asks for while it is being drawn: a canvas text asks for its font when it is drawn, an image or a
+       request it makes may be on its way, and a frame drawn with what is not there yet is not the picture of that t.
+       The host's own plumbing (`__film/…`, bar the fonts it serves for captions) and media elements are not the
+       page's: they are asked for by the host, or waited for by `seek` itself. */
+    film.loading = new Map();
+    film.asked = 0;
+    /* what a drawing asked for and did not wait for, each time t was drawn again for it (`look` says so) */
+    film.redrawn = [];
+    film.page.on('request', (r) => {
+      const url = r.url();
+      if (r.resourceType() === 'media' || /^(data|blob):/.test(url) || (url.includes('/__film/') && !url.includes('/__film/fonts/'))) return;
+      film.loading.set(r, ++film.asked);
+    });
+    const loaded = (r) => { film.loading.delete(r); };
+    film.page.on('requestfinished', loaded);
+    film.page.on('requestfailed', loaded);
     if (offline) {
       // A host that plays pages in an isolated surface with only some origins open (`network.allow`): probe them the
       // same way, so a page that reaches elsewhere fails here, with a reason, instead of later as a blank clip.
@@ -574,18 +597,27 @@ export class FilmPage {
   }
 
   /**
-   * Draw t and wait until the picture is complete; a frame that stops getting further fails after `timeoutMs` (one
-   * that says nothing of how far it is, `timeoutMs` after it began; see whileMoving). The page is told which picture
-   * of the frame this is (SPEC §2): `sample` of `samples` the host averages (motion blur), and whether it is a
-   * `preview` (a quick look: Studio's, `look`'s) rather than the film's own picture.
+   * One drawing of t, and the wait until its picture is complete (`seek` is what asks for a frame, and draws again
+   * when this one asked for something it did not wait for); a frame that stops getting further fails after
+   * `timeoutMs` (one that says nothing of how far it is, `timeoutMs` after it began; see whileMoving). The page is
+   * told which picture of the frame this is (SPEC §2): `sample` of `samples` the host averages (motion blur), and
+   * whether it is a `preview` (a quick look: Studio's, `look`'s) rather than the film's own picture.
+   * @returns {Promise<{ asked: boolean, late: boolean, lateFile: boolean }>} whether the drawing asked for a font, or a file, it did not wait for
    */
-  async seek(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false } = {}) {
+  async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false } = {}) {
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
     const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
     const drawn = this.page.evaluate(async ([t, sampling]) => {
       if (!window.film || typeof window.film.frame !== 'function') throw new Error('window.film.frame is gone (the page reloaded or replaced it)');
       window.filmHost?.time?.(t, sampling.sample);
+      // the real clock (the page's own is the film's, see FILM_CLOCK)
+      const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
+      const startedAt = realNow();
       await window.film.frame(t, sampling);
+      const endedAt = realNow();
+      /* asked for while drawing, and not waited for: a canvas text asks for its font when it is drawn. Read here, at
+         the moment the drawing ended: by the time the videos and the two frames below are through, it has loaded */
+      const asked = document.fonts?.status === 'loading';
       window.filmHost?.settle?.(t);
       // media the page moved but did not wait for: until the new frame is decoded, then until it is on screen
       // (`seeked` comes before the compositor shows the frame; captured then, it is still the previous one). One not
@@ -622,8 +654,6 @@ export class FilmPage {
         seen.at = null;
       };
       const waited = new Set();
-      // the real clock (the page's own is the film's, see FILM_CLOCK)
-      const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
       const began = realNow();
       const videoShown = (v, limit) => new Promise((resolve) => {
         const callback = typeof v.requestVideoFrameCallback === 'function';
@@ -679,7 +709,13 @@ export class FilmPage {
         if (waited.has(v) && !v.seeking && v.readyState >= 2) seen.at = frameHeld(v);
         follow(v, seen);
       }
-      return window.__filmVideos?.() ?? null;
+      /* a file the drawing began and that came in after frame(t) returned: asked for, and not waited for. One the
+         drawing waited for (SPEC §2 allows loading inside frame) ended before it returned, and is not this. A font's
+         file comes in as `css`; any other is a file of its own. */
+      const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
+      const late = lateEntries.length > 0;
+      const lateFile = lateEntries.some((entry) => entry.initiatorType !== 'css');
+      return { videos: window.__filmVideos?.() ?? null, asked, late, lateFile };
     }, [t, { sample, samples, preview }]).catch((e) => {
       const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
       /* files that failed, by their path in the folder, once, and not the ones the reason names already */
@@ -694,7 +730,7 @@ export class FilmPage {
     /* still a browser that failed (browser-pool.mjs): the render is drawn again in new ones, unless the page itself
        does not answer (stuck) */
     const stopped = `${why} of its last filmHost.progress()`;
-    const videos = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
+    const { videos, asked, late, lateFile } = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
       .catch(async (e) => { throw e.message === why || e.message === stopped ? new FrameError(`${e.message}${await stuck(this.page)}`) : e; });
     /* every seek waited out (five seconds a frame) and the picture black: when browsers can show video another way,
        the film is drawn again in those; with none, it fails before it is all drawn black */
@@ -705,6 +741,43 @@ export class FilmPage {
       if (videos.unshown >= NEVER_SHOWN) {
         throw new FrameError(`this browser never showed the film's video frames (${videos.unshown} sought), so its picture would be black. On Windows, updating the graphics driver can help.`);
       }
+    }
+    return { asked, late, lateFile };
+  }
+
+  /**
+   * Draw t; a drawing that asked for something it did not wait for (a canvas text asks for its font when it is
+   * drawn; an image or a request it made may still be on its way) is drawn again once, after it has loaded: the
+   * first drawing used what was not there yet, and the same t must draw the same picture whatever was drawn before
+   * (SPEC §2: `ready` loads fonts, images, models and data; a page that did not load a face it draws with is not
+   * left to draw it with whatever the browser has at hand). A page that loaded everything in `ready` asks for
+   * nothing while it draws and is drawn once, as before.
+   */
+  async seek(t, options = {}) {
+    for (let round = 0; ; round++) {
+      const before = this.asked;
+      const { asked, late, lateFile } = await this.drawOnce(t, options);
+      /* what this drawing asked for and did not wait for: a font still loading when frame(t) returned, or a file it
+         began while it drew that was not through by then (one still on its way is in `loading`; one it waited for
+         came in before frame(t) returned and is neither). A page that loads inside frame(t) and waits for it, which
+         SPEC §2 allows, is drawn once. */
+      const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
+      if (round >= 1 || !(asked || late || onItsWay.length > 0)) return;
+      if (round === 0) this.redrawn?.push({ t, font: asked, file: lateFile || onItsWay.some(([r]) => r.resourceType() !== 'font') });
+      /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */
+      if (!(await this.settle(before))) return;
+    }
+  }
+
+  /** Wait until what this drawing asked for has loaded; false when it is not quiet within SETTLE_MS. */
+  async settle(since = 0) {
+    const until = Date.now() + SETTLE_MS;
+    for (;;) {
+      const fonts = await this.page.evaluate(() => document.fonts?.status === 'loading').catch(() => false);
+      const pending = [...this.loading.values()].some((ordinal) => ordinal > since);
+      if (!fonts && !pending) return true;
+      if (Date.now() >= until) return false;
+      await new Promise((r) => setTimeout(r, SETTLE_POLL_MS));
     }
   }
 
