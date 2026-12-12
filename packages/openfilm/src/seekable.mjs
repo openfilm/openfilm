@@ -357,15 +357,21 @@ export async function cameraProxyClock(/** @type {string} */ file, /** @type {Ab
 export const cameraCarryFilter = (/** @type {number | undefined} */ before) =>
   before === undefined ? null : `select='gte(t,${before - 0.000001})',setpts='max(PTS,0)'`;
 
-/** Where `file`'s copy is kept in `root`'s cache, by the file's version: the path without its extension. */
-const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {{ size: number, mtimeMs: number }} */ stat, revision = '') =>
-  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${revision ? ' source ' + revision : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${legacyMpegTarget(file) ? ' 601 gamut 1' : ''}`)));
+/**
+ * Where `file`'s copy is kept in `root`'s cache, by the file's version: the path without its extension. Named by its
+ * size and time, as ever; with `identity` (a Mac's, mediaRevision) also by which file it is: a ProRes RAW copy's, and
+ * the copy of a file put back at its path with its size and time (byIdentity). Named by the identity always, every
+ * copy an earlier OpenFilm had made on a Mac was made again after the update.
+ */
+const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {{ size: number, mtimeMs: number }} */ stat, identity = '') =>
+  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${identity ? ' source ' + identity : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${legacyMpegTarget(file) ? ' 601 gamut 1' : ''}`)));
 
 /** What a copy of `file` says it is a copy of (cache-sweep.mjs): the file as its name was made from it (copyBase). */
 const sourceNote = (/** @type {string} */ file, /** @type {{ size: number, mtimeMs: number }} */ stat) => ({ v: VERSION, file, size: stat.size, mtimeMs: stat.mtimeMs });
 
 /** One file metadata read for a playback request, even when it follows a recently replaced Mac source.
- * Keep the disk name and cache-use timestamps compatible with earlier copies.
+ * Its name and note are made of its size and time as earlier copies' were (copyBase, sourceNote); on a Mac it is also
+ * known by its identity (`revision`) and change time (`changed`, byIdentity).
  * @param {string} file @param {string} root */
 function playbackSource(file, root) {
   if (process.platform !== 'darwin') {
@@ -374,8 +380,29 @@ function playbackSource(file, root) {
   }
   const stat = statSync(file, { bigint: true });
   const revision = mediaRevision(file, stat);
-  const mtimeMs = Number(stat.mtimeMs) + Number(stat.mtimeNs % 1_000_000n) / 1_000_000;
-  return { size: Number(stat.size), mtimeMs, revision, key: `${root}\0${file}\0${revision}` };
+  /* the time as statSync's own mtimeMs (sec × 1000 + nsec / 1e6), to the bit: the name and the note were made of it */
+  const mtimeMs = Number(stat.mtimeNs / 1_000_000_000n) * 1000 + Number(stat.mtimeNs % 1_000_000_000n) / 1_000_000;
+  return { size: Number(stat.size), mtimeMs, revision, changed: stat.ctimeNs, key: `${root}\0${file}\0${revision}` };
+}
+
+/** Whether `copy` was made after its file last changed (`changed`, its change time): a copy named as ever was made of
+    the file as it is, not of one put back at its path with its size and time. @param {string} copy @param {bigint} [changed] */
+function madeSince(copy, changed) {
+  if (changed === undefined) return true;
+  try { return statSync(copy, { bigint: true }).mtimeNs >= changed; } catch { return false; }
+}
+
+/**
+ * The name `file`'s copies go by (copyBase): as ever, or by the file's identity too once a copy named as ever is of
+ * the file before it was put back (made before its last change, madeSince) or one by its identity is there already.
+ * `names`: the copies a name gives, as one is looked for. @param {string} file @param {string} root
+ * @param {ReturnType<typeof playbackSource>} stat @param {(base: string) => string[]} names
+ */
+function byIdentity(file, root, stat, names) {
+  const base = copyBase(file, root, stat);
+  if (!stat.revision) return base;
+  const own = copyBase(file, root, stat, stat.revision);
+  return names(own).some((f) => existsSync(f)) || names(base).some((f) => existsSync(f) && !madeSince(f, stat.changed)) ? own : base;
 }
 
 
@@ -396,8 +423,8 @@ export function madeCopy(file, root, { recheck = false } = {}) {
     if (hit.copy) markUsed(hit.copy, sourceNote(file, stat));
     return hit.copy;
   }
-  const base = copyBase(file, root, stat, stat.revision);
-  const copy = [`${base}-sensor.mp4`, `${base}.mp4`, `${base}.webm`].find((f) => existsSync(f)) ?? null;
+  const base = byIdentity(file, root, stat, (b) => [`${b}.mp4`, `${b}.webm`]);
+  const copy = [`${copyBase(file, root, stat, stat.revision)}-sensor.mp4`, `${base}.mp4`, `${base}.webm`].find((f) => existsSync(f)) ?? null;
   found.set(stat.key, { copy, at: Date.now() });
   if (copy) markUsed(copy, sourceNote(file, stat));
   return copy;
@@ -495,22 +522,31 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
         found.set(stat.key, { copy: sensor, at: Date.now() });
         continue;
       }
-      const base = copyBase(file, root, stat, revision);
-      /* madeCopy finds it from now on, without waiting out a miss it remembers; it is used now, whichever it is */
-      const known = (/** @type {string} */ copy) => {
-        // A source can be replaced while the old descriptor is still being copied.
+      /* a copy of the parts a render plays of a long file: named by them (and the copy whole, were one there, first) */
+      const wanted = played?.get(file) ? partsOf(/** @type {[number, number][]} */ (played.get(file))) : null;
+      const partsOfBase = (/** @type {string} */ b) => (wanted ? `${b}-p${hash(Buffer.from(JSON.stringify(wanted))).slice(0, 8)}` : null);
+      const namesOf = (/** @type {string} */ b) => {
+        const parts = partsOfBase(b);
+        return [fine ? `${b}${FINE}` : `${b}.mp4`, `${b}.webm`, ...(parts ? [fine ? `${parts}${FINE}` : `${parts}.mp4`] : [])];
+      };
+      const base = byIdentity(file, root, stat, namesOf);
+      /* madeCopy finds it from now on, without waiting out a miss it remembers; it is used now, whichever it is.
+         `fresh`: made just now, of the file read as it began */
+      const known = (/** @type {string} */ copy, fresh = false) => {
+        // A source can be replaced while the old descriptor is still being copied: a copy made of it is let go, named
+        // as ever it would pass for one of the file now (madeSince)
         if (revision) {
-          try { if (mediaRevision(file) !== revision) return; } catch { return; }
+          let same = false;
+          try { same = mediaRevision(file) === revision; } catch { /* gone */ }
+          if (!same) { if (fresh) rmSync(copy, { force: true }); return; }
         }
         copies.set(file, copy);
         /* one of some parts goes a day after its last use (staleCopy): a film edited since plays other parts */
         markUsed(copy, partialCopy(copy) ? { ...sourceNote(file, stat), partial: true } : sourceNote(file, stat));
         if (!copy.endsWith(FINE) && !partialCopy(copy)) found.set(stat.key, { copy, at: Date.now() });
       };
-      /* a copy of the parts a render plays of a long file: named by them (and the copy whole, were one there, first) */
-      const wanted = played?.get(file) ? partsOf(/** @type {[number, number][]} */ (played.get(file))) : null;
-      const ofParts = wanted ? `${base}-p${hash(Buffer.from(JSON.stringify(wanted))).slice(0, 8)}` : null;
-      const made = [fine ? `${base}${FINE}` : `${base}.mp4`, `${base}.webm`, ...(ofParts ? [fine ? `${ofParts}${FINE}` : `${ofParts}.mp4`] : [])].find((f) => existsSync(f));
+      const ofParts = partsOfBase(base);
+      const made = namesOf(base).find((f) => existsSync(f));
       if (made && await keepsApertureStart(file, made)) { startMediaCopy('playback-cache', partialCopy(made))?.('reused', made); known(made); continue; }
       const need = await copyNeed(file, { plays, slow, played: wanted ? played?.get(file) : null });
       if (!need) continue;
@@ -535,7 +571,7 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
         result = await shared();
       }
       finish?.(result === 'made' && waiting ? 'shared' : result, result === 'made' ? out : null);
-      if (result === 'made') known(out);
+      if (result === 'made') known(out, true);
       else if (result !== 'cancelled') failed?.(file, result === 'disk-full' && need.why === 'unplayable');
     }
   };
