@@ -779,8 +779,8 @@ export async function projectFiles(root, parts, skip) {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     const sorted = entries.filter((entry) => !NOT_THE_PROJECT.has(entry.name) && (rel || entry.name !== TOOL_DIR) && join(dir, entry.name) !== skip)
       .sort((a, b) => a.name.localeCompare(b.name));
-    // On a Mac, batch metadata reads so a directory of page assets does not wait a full network round trip per file.
-    const batchSize = process.platform === 'darwin' ? 12 : 1;
+    // Overlap metadata reads on Windows and macOS, then visit each batch in directory order.
+    const batchSize = process.platform === 'win32' ? 8 : process.platform === 'darwin' ? 12 : 1;
     for (let pos = 0; pos < sorted.length; pos += batchSize) {
       const batch = sorted.slice(pos, pos + batchSize);
       const infos = await Promise.all(batch.map((entry) => stat(join(dir, entry.name)).catch(() => null)));
