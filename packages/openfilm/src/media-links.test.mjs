@@ -49,23 +49,23 @@ test('the file resolver and HTTP server check junctions again for every request'
   const { root, inside, outside, get } = await project(t);
   const link = join(root, 'assets', 'footage'), path = 'assets/footage/take.mp4';
   point(link, inside);
-  assert.equal(fileOf(root, 'film.html', path), join(root, path));
+  assert.equal(fileOf(root, 'index.html', path), join(root, path));
   assert.equal(await (await get(path)).text(), 'local');
 
   // A sibling whose name starts with the project name is still outside it.
   unlinkSync(link);
   point(link, outside);
-  assert.throws(() => fileOf(root, 'film.html', path), /link out/);
+  assert.throws(() => fileOf(root, 'index.html', path), /link out/);
   assert.equal((await get(path)).status, 403);
   addLinkedPlaces([outside]);
-  assert.equal(fileOf(root, 'film.html', path), join(root, path));
+  assert.equal(fileOf(root, 'index.html', path), join(root, path));
   const response = await get(path, { range: 'bytes=2-5' });
   assert.equal(response.status, 206);
   assert.equal(response.headers.get('content-range'), 'bytes 2-5/9');
   assert.equal(await response.text(), 'sewh');
 
   point(join(root, 'other'), outside);
-  assert.throws(() => fileOf(root, 'film.html', 'other/take.mp4'), /link out/);
+  assert.throws(() => fileOf(root, 'index.html', 'other/take.mp4'), /link out/);
   assert.equal((await get('other/take.mp4')).status, 403);
 });
 
