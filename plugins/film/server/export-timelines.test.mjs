@@ -32,8 +32,8 @@ const until = (exports, id) => new Promise((resolve) => {
   tick();
 });
 /** Every chosen timeline but the one only played, in one export. */
-async function exportAll(ask, drafts = null) {
-  const exports = createExports({ captions: subtitles, drafts: () => drafts });
+async function exportAll(ask, drafts = null, opts = {}) {
+  const exports = createExports({ captions: subtitles, drafts: () => drafts, ...opts });
   const [job] = exports.startAll({ id: 'main', name: 'Main', path: root }, { jobs: [{ ...ask, timelines: ['main', 'copy', 'tall'] }] },
     { timelines: timelines(), name: 'Whole' });
   const done = await until(exports, job.id);
@@ -153,4 +153,38 @@ test('several timelines as one draft: each in Timelines/, listed, one media libr
   const media = readdirSync(join(folder, 'media'));
   assert.ok(media.some((n) => n.startsWith('intro')), 'the Intro clip drawn');
   assert.ok(infos[0].materials.audios.some((a) => /tone/.test(a.name)), 'its sound heard in the main one');
+});
+
+test('parallel multi-timeline probing produces the same draft structure as sequential probing', ffmpeg, async () => {
+  const summarize = (folder) => {
+    const project = JSON.parse(readFileSync(join(folder, 'Timelines', 'project.json'), 'utf8'));
+    const infos = project.timelines.map((t) => JSON.parse(readFileSync(join(folder, 'Timelines', t.id, 'draft_info.json'), 'utf8')));
+    return {
+      media: readdirSync(join(folder, 'media')).sort(),
+      timelines: project.timelines.map((t, i) => ({
+        name: t.name,
+        canvas: [infos[i].canvas_config.width, infos[i].canvas_config.height],
+        duration: infos[i].duration,
+        videos: infos[i].materials.videos.map((v) => ({ name: v.material_name, type: v.type, duration: v.duration, w: v.width, h: v.height })),
+        audios: infos[i].materials.audios.map((a) => ({ name: a.name, duration: a.duration })),
+        tracks: infos[i].tracks.map((tr) => ({
+          type: tr.type,
+          segments: tr.segments.map((s) => ({ target: s.target_timerange, source: s.source_timerange })),
+        })),
+      })),
+    };
+  };
+  const seqDir = join(scratch, 'DraftsSeq');
+  const parDir = join(scratch, 'DraftsPar');
+  mkdirSync(seqDir, { recursive: true });
+  mkdirSync(parDir, { recursive: true });
+  const seq = await exportAll({ kind: 'nle', format: 'jianying', fps: 25 }, seqDir, { probeConcurrency: 1 });
+  const updates = [];
+  const par = await exportAll({ kind: 'nle', format: 'jianying', fps: 25 }, parDir, {
+    probeConcurrency: 4, onChange: ({ progress, phase, phaseProgress }) => updates.push({ progress, phase, phaseProgress }),
+  });
+  assert.ok(updates.some((u) => u.phase === 'preparing' && u.phaseProgress > 0 && u.phaseProgress < 1));
+  const values = updates.map((u) => u.progress);
+  assert.deepEqual(values, [...values].sort((a, b) => a - b), 'progress never goes backwards');
+  assert.deepEqual(summarize(dirname(par.out)), summarize(dirname(seq.out)));
 });

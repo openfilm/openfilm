@@ -1583,9 +1583,9 @@ const STOP_WAIT_MS = 8000;
  * (captions.mjs by default).
  * `drafts(app)`: 剪映's or CapCut's drafts folder, where its draft goes (null: the exports folder); this computer's by default.
  * @param {{ onChange?: (job: ExportJob) => void, captions?: (root: string, options?: { timelineOnly?: boolean, timeline?: string }) => Promise<{ cues: Cue[], style: SubtitleStyle, tracks?: boolean }>,
- *   waitForFfmpeg?: (signal: AbortSignal) => Promise<void>, drafts?: (app: 'jianying' | 'capcut') => string | null }} [options]
+ *   waitForFfmpeg?: (signal: AbortSignal) => Promise<void>, probeConcurrency?: number, drafts?: (app: 'jianying' | 'capcut') => string | null }} [options]
  */
-export function createExports({ onChange = () => {}, captions = subtitlesForExport, drafts = defaultDrafts, waitForFfmpeg } = {}) {
+export function createExports({ onChange = () => {}, captions = subtitlesForExport, drafts = defaultDrafts, waitForFfmpeg, probeConcurrency } = {}) {
   /** @type {ExportJob[]} */
   const jobs = [];
   // A requested selection preview shares the normal render slot. Its temporary movie is consumed
@@ -2429,12 +2429,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const rate = nleRate(fps);
     /** @type {Buffer | null} The first selected timeline's cover, shown by Jianying before it first opens the draft. */
     let draftCover = null;
-    let coverAttempted = false;
+    // Launch only after validating the sources. Each timeline gets its own page and server.
+    /** @type {ReturnType<typeof launch> | undefined} */
+    let probeBrowser;
+    const browserFor = () => (probeBrowser ??= launch());
+    const closeProbes = () => probeBrowser?.then((browser) => browser.close()).catch(() => {});
     /**
      * A timeline read as the browser plays it (its clips' times, looks and sounds), from its own project's folder.
-     * @param {NleTimelineAsk} film
+     * @param {NleTimelineAsk} film @param {(fraction: number) => void} preparing
      */
-    const readNle = async (film) => {
+    const readNle = async (film, preparing) => {
+      signal.throwIfAborted();
       const root = film.root;
       const timeline = several ? textOf(film) : film.text;
       /* the edit with every track shown: a hidden track comes over disabled, one click from back on, so it is drawn too */
@@ -2459,6 +2464,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           if (stream > 1 && stream > held) throw new MissingAudioTrackError({ clip: row.id, source: row.src, requested: stream, available: held });
         }
       }
+      preparing(0.25);
       const { cues, style: shown } = await subtitlesOf(root, true, timeline).catch((error) => {
         if (fcp || localCaptions || error instanceof CaptionSourceError) throw error;
         return { cues: [], style: null };
@@ -2475,7 +2481,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const textLooks = new Map();
       /** @type {Map<string, import('./nle.mjs').DraftMotion | { reason: string }>} footage and stills as the draft's editor moves them */
       const pictureMotions = new Map();
-      const probe = await open(scratch, { root }).catch(async (error) => {
+      signal.throwIfAborted();
+      const browser = await browserFor();
+      signal.throwIfAborted();
+      const probe = await open(scratch, { root, browser, signal }).catch(async (error) => {
         if (!(error instanceof FrameError)) throw error;
         if (error.pageReadyClip !== undefined) {
           const failed = doc.tracks.flatMap((t) => t.clips).find((row) => row.id === error.pageReadyClip && kindOf(row) === 'page');
@@ -2532,22 +2541,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             native: Number.isFinite(c.native) ? c.native : null, w: c.nw ?? null, h: c.nh ?? null,
             ...(timing && [...timing.durations, ...timing.delays].every(Number.isFinite) ? { animationTiming: timing } : {}) };
         }));
-        if (app === 'jianying' && film.chosen && !coverAttempted && loaded.length) {
-          coverAttempted = true;
-          // The editing probe exposes hidden tracks. Open the frozen, visible edit in its browser for the home card.
-          const card = await open(root, { timeline, browser: probe.browser, signal }).catch(() => null);
-          if (card) {
-            try {
-              await card.film.seek(0);
-              const { width, height } = card.film.meta;
-              const previewWidth = Math.max(1, Math.round(width * Math.min(1, 320 / Math.max(width, height))));
-              draftCover = await card.film.capture({ format: 'jpeg', width: previewWidth, quality: 85 });
-            } catch {
-              // A preview that Chromium cannot draw must not prevent delivery of editable source media.
-            } finally { await card.close(); }
-          }
-          signal.throwIfAborted();
-        }
+        preparing(0.5);
         /* a draft's lines of words, read where each shows (its page open then), frame by frame on the draft's rate:
            the editor's own text when it can hold their look (draft-texts.mjs), else drawn as every page is */
         if (app) for (const row of doc.tracks.flatMap((t) => t.clips)) {
@@ -2567,7 +2561,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* in the order they come on: the probe then only seeks forward (sought back far, a video the host waits on can
            take a second to show its frame) */
         const byStart = (/** @type {{ id: string }} */ r) => loaded.find((x) => x.id === r.id)?.at ?? Infinity;
-        if (app && ask.footage !== 'render') for (const row of doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y))) {
+        const motionRows = app && ask.footage !== 'render' ? doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y)) : [];
+        for (const [index, row] of motionRows.entries()) {
+          preparing(0.5 + 0.4 * index / motionRows.length);
           const c = loaded.find((x) => x.id === row.id);
           const kind = kindOf(row);
           /* its fades are its opacity's keyframes; another tweak of its look over its time is not read here */
@@ -2773,8 +2769,46 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     };
     try {
       /** @type {Awaited<ReturnType<typeof readNle>>[]} */
-      const read = [];
-      for (const film of reading) read.push(await readNle(film));
+      const read = new Array(reading.length);
+      // Preparation occupies the first 3% before rendering. Report a finer phase
+      // percentage while inspecting longer timelines, leaving rendering and its time estimate untouched.
+      const progress = new Array(reading.length).fill(0);
+      const report = (/** @type {number} */ index, /** @type {number} */ fraction) => {
+        progress[index] = fraction;
+        const portion = Math.floor(progress.reduce((sum, part) => sum + part, 0) * 100 / reading.length) / 100;
+        if (portion > (job.phaseProgress ?? 0)) update(job, { phaseProgress: portion,
+          progress: Math.round((0.01 + (PREPARED - 0.01) * portion) * 1000) / 1000 });
+      };
+      update(job, { phase: 'preparing', progress: 0.01, phaseProgress: 0 });
+      const limit = Math.max(1, Math.min(4, Math.floor(probeConcurrency ?? availableParallelism() / 2) || 1));
+      signal.addEventListener('abort', closeProbes, { once: true });
+      try {
+        await eachLimited(reading, limit, async (film, index) => {
+          read[index] = await readNle(film, (fraction) => report(index, fraction));
+          report(index, 1);
+        });
+        signal.throwIfAborted();
+        // The first timeline in the project supplies the cover even when a later one finished first.
+        const first = app === 'jianying' && read.find((t) => t.chosen && t.byId.size);
+        if (first) {
+          // The editing probe exposes hidden tracks. Open the frozen, visible edit in its browser for the home card.
+          const card = await open(first.root, { timeline: first.text, browser: await browserFor(), signal }).catch(() => null);
+          if (card) {
+            try {
+              await card.film.seek(0);
+              const { width, height } = card.film.meta;
+              const previewWidth = Math.max(1, Math.round(width * Math.min(1, 320 / Math.max(width, height))));
+              draftCover = await card.film.capture({ format: 'jpeg', width: previewWidth, quality: 85 });
+            } catch {
+              // A preview that Chromium cannot draw must not prevent delivery of editable source media.
+            } finally { await card.close(); }
+          }
+          signal.throwIfAborted();
+        }
+      } finally {
+        signal.removeEventListener('abort', closeProbes);
+        await closeProbes();
+      }
       /* a timeline asked for with nothing in it is left out, unless another plays it */
       const playedKeys = new Set(read.flatMap((t) => t.pictures.flatMap((p) => (p.nested ? [p.nested.key] : []))));
       const kept = read.filter((t) => !t.empty || playedKeys.has(keyOf(t.folder)));
@@ -2794,7 +2828,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /** @type {Map<import('./nle.mjs').SoundRole, string>} */
         const stems = new Map();
         if (mode === 'stems') {
-          update(job, { phase: 'audio', progress: 0.02 });
+          phase(job, 'audio');
           for (const role of STEMS) {
             const part = sounds.filter((x) => x.enabled && x.role === role);
             if (!part.length) continue;
