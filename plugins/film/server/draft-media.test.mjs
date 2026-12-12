@@ -245,6 +245,36 @@ test('an edit made during export cannot label old pixels as the new source, and 
 });
 
 
+test('Windows draft pages keep all 256 alpha values and their frame times through RGB premultiplication', { skip: process.platform !== 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-alpha-ramp-'));
+  try {
+    const file = join(dir, 'source.mov'), raw = Buffer.alloc(3 * 256 * 4);
+    for (let a = 0; a < 256; a++) {
+      raw.set([0, 255, 0, a], a * 4);
+      raw.set([a, 255 - a, (a * 79) % 256, a], (256 + a) * 4);
+      raw.set([a, 255 - a, (a * 43) % 256, 255], (512 + a) * 4);
+    }
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '16x16', '-r', '30000/1001', '-i', '-',
+      '-vf', 'setpts=2*PTS', '-fps_mode', 'passthrough', '-c:v', 'png', file], { input: raw, windowsHide: true });
+    for (const codec of ['png', 'qtrle']) {
+      const out = join(dir, codec + '.mov');
+      await finishDraftPicture(file, out, { fps: 29.97, crop: null, premultiply: true, codec, signal: new AbortController().signal });
+      assert.equal(codecOf(out), codec);
+      assert.equal(clockOf(out), clockOf(file), codec);
+      const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-pix_fmt', 'rgba', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], { windowsHide: true });
+      assert.equal(pixels.length, raw.length);
+      for (let i = 0; i < raw.length; i += 4) {
+        const a = raw[i + 3];
+        assert.equal(pixels[i + 3], a, `${codec}: alpha ${a}`);
+        for (let c = 0; c < 3; c++) {
+          const expected = Math.round(raw[i + c] * a / 255);
+          assert.ok(Math.abs(pixels[i + c] - expected) <= (a === 0 || a === 255 ? 0 : 1), `${codec}: channel ${c} at alpha ${a}`);
+        }
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a draft\'s transparent picture is written premultiplied: a half-clear shadow\'s color times its alpha, opaque and clear pixels as they were, every frame kept, in either codec', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-draft-premultiply-'));
   try {
