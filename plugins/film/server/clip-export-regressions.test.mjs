@@ -285,10 +285,14 @@ Caption
 test('off-screen clips retain filters from tag and ID selectors in a Jianying draft', ffmpeg, async () => {
   const root = join(scratch, 'draft-selectors'); mkdirSync(root);
   const original = join(root, 'red.mp4');
-  // A matrix alone lets some decoders infer SD colors for this tiny clip. Always start the CSS filters with the same red.
+  // Tag the frames themselves. With just encoder flags ffmpeg can leave only the matrix,
+  // and some decoders then infer SD colors for this tiny clip before applying the CSS.
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=160x90:rate=30:duration=1',
-    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709', '-colorspace', 'bt709', '-color_primaries', 'bt709',
-    '-color_trc', 'bt709', '-color_range', 'tv', '-pix_fmt', 'yuv420p', original]);
+    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+    '-pix_fmt', 'yuv420p', original]);
+  const tags = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+    'stream=color_space,color_transfer,color_primaries', '-of', 'json', original], { encoding: 'utf8' })).streams[0];
+  assert.deepEqual(tags, { color_space: 'bt709', color_transfer: 'bt709', color_primaries: 'bt709' });
   const clips = ['plain', 'gray', 'inverse', 'bar'].map((id, i) => ({ id, src: 'red.mp4', at: i / 5, time: [0.1, 0.3] }));
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips }] }, `<style>
     video { filter: grayscale(1) }
@@ -296,7 +300,8 @@ test('off-screen clips retain filters from tag and ID selectors in a Jianying dr
     #inverse { filter: invert(1) }
     #bar { filter: opacity(50%); clip-path: inset(38% 14%) }
   </style>`));
-  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
+  // Keep the filtered pixels lossless so reading them back tests the CSS without a second YUV conversion.
+  const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link', alpha: 'png' }));
   const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
   const [plain, gray, inverse, bar] = info.tracks[0].segments;
   const media = (s) => info.materials.videos.find((m) => m.id === s.material_id).path.replace(JIANYING_DRAFT_PATH, folder);
