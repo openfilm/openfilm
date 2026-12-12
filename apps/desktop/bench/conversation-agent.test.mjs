@@ -125,7 +125,7 @@ try {
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
   const response = await fetch(`${run.origin}/api/open`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
-    body: JSON.stringify({ path: film, fallback: 0 }),
+    body: JSON.stringify({ path: film, fallback: 0, pages: 1 }),
   });
   assert.equal(response.status, 200);
   page = await findPage((url) => url.includes('/projects/'));
@@ -369,29 +369,39 @@ try {
   await send(stablePrompt);
   await waitForSent(beforeStreaming + 1);
   const prompt = page.getByText(stablePrompt, { exact: true }).and(page.locator('p'));
-  const promptTop = () => prompt.evaluate(async (node) => {
+  const position = () => prompt.evaluate(async (node) => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return node.getBoundingClientRect().top;
+    const view = node.closest('[data-conversation-viewport]');
+    const top = node.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    return { top, height: view.clientHeight, scroll: view.scrollTop, total: view.scrollHeight };
   });
-  const startTop = await promptTop();
-  const staysPut = async (phase) => assert.ok(Math.abs(await promptTop() - startTop) <= 1, `the prompt stays in place ${phase}`);
+  const start = await position();
+  assert.ok(start.top > start.height / 2, 'sending a short prompt keeps the previous messages in view');
+  let previous = start;
+  const followsReply = async (phase, settled = false) => {
+    const next = await position();
+    assert.ok(Math.abs(next.total - next.height - next.scroll) <= 1, `the latest line stays in view ${phase}`);
+    assert.ok(Math.abs(next.top + next.scroll - start.top - start.scroll) <= 1, `the prompt keeps its place in the thread ${phase}`);
+    if (!settled) assert.ok(next.top <= previous.top + 1, `the prompt does not bounce back down ${phase}`);
+    previous = next;
+  };
   const stream = (update) => app.evaluate((_electron, value) => globalThis.streamConversationAgent(value), update);
   await stream({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Inspecting the clip.' } });
   await page.getByText('Thinking', { exact: true }).last().waitFor();
-  await staysPut('while thinking');
+  await followsReply('while thinking');
   const tool = page.locator('[data-activity-id="act:check-clip"]');
   await stream({ sessionUpdate: 'tool_call', toolCallId: 'check-clip', title: 'bash', kind: 'execute', status: 'in_progress', rawInput: { command: 'echo clip' } });
   await tool.and(page.locator('[aria-busy="true"]')).waitFor();
-  await staysPut('while the command runs');
+  await followsReply('while the command runs');
   await stream({ sessionUpdate: 'tool_call_update', toolCallId: 'check-clip', status: 'completed', rawOutput: 'clip' });
   await tool.and(page.locator('[aria-busy="false"]')).waitFor();
-  await staysPut('when the command finishes');
+  await followsReply('when the command finishes');
   await stream({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The clip is ready.' } });
   await page.getByText('The clip is ready.', { exact: true }).waitFor();
-  await staysPut('as the reply streams');
+  await followsReply('as the reply streams');
   await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));
   await sendButton.waitFor();
-  await staysPut('when the reply finishes');
+  await followsReply('when the reply finishes', true);
 
   const beforeDiagnosis = (await sent()).length;
   await send('Diagnose the interrupted model.');
