@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FilmPage, launch, serve } from './host.mjs';
 import { look } from './look.mjs';
 
 /* A page that draws canvas text with a web font it does not load in `ready`: nothing in the DOM uses the font, so the
@@ -42,4 +43,45 @@ test('a frame whose drawing asked for a font it had not loaded is drawn again on
   const r = await look([join(dir, 'shots/font.html'), '1', '0.5'], {});
   assert.equal(r.ok, true, r.lines.join('\n'));
   assert.ok(r.lines.some((line) => /same t, same picture/i.test(line)), r.lines.join('\n'));
+  /* and look says that t was drawn again, so the page's author loads its fonts in ready */
+  assert.ok(r.lines.some((line) => /drawn again/.test(line)), r.lines.join('\n'));
+});
+
+/* A page that loads inside frame(t) and waits for it, which SPEC §2 allows: drawn once per t, as before. */
+const AWAIT_PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#000">
+<canvas id="c" width="640" height="360"></canvas><script>
+const ctx = document.getElementById('c').getContext('2d');
+window.drawn = 0;
+window.film = {
+  duration: 2, width: 640, height: 360,
+  ready: Promise.resolve(),
+  async frame(t) {
+    window.drawn++;
+    const im = new Image(); im.src = 'pixel.png?' + t; await im.decode();
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 360);
+    ctx.drawImage(im, 0, 0, 640, 360);
+  },
+};
+</script></body></html>`;
+/** A 2 × 2 PNG, written as a file so that the page has to ask the host for it. */
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP476AARAwQCgAp7gV9rRjazwAAAABJRU5ErkJggg==', 'base64');
+
+test('a page that awaits what it loads inside frame(t) is drawn once per t', { timeout: 120_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-host-await-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'page.html'), AWAIT_PAGE);
+  writeFileSync(join(dir, 'pixel.png'), PIXEL);
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    const film = await FilmPage.open(browser, site.url, 'page.html');
+    await film.seek(1);
+    await film.seek(0.5);
+    await film.seek(1);
+    assert.equal(await film.page.evaluate(() => window.drawn), 3, 'each t was drawn once');
+    await film.close();
+  } finally {
+    await browser.close();
+    await site.close();
+  }
 });
