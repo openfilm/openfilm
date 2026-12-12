@@ -1,5 +1,56 @@
 # @openfilm/desktop
 
+## 0.5.6
+
+### Patch Changes
+
+- [#621](https://github.com/openfilm/openfilm/pull/621) [`e568ceb`](https://github.com/openfilm/openfilm/commit/e568ceb53ad5e11b07b169df14173f25bba5797a) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A long text on the canvas is kept whole. A note, what it said before, or a node's words over 20,000 characters were cut when the board was saved, with nothing said; the rest was gone once the project was opened again.
+
+- [#622](https://github.com/openfilm/openfilm/pull/622) [`b1f9a6c`](https://github.com/openfilm/openfilm/commit/b1f9a6ce31c125585461c4a0062121caf1551d06) Thanks [@WEBGRS](https://github.com/WEBGRS)! - On Windows, a project can be deleted right after a chat in it. The agent's process stays in the project's folder between messages, and Windows will not move a folder a process works in, so deleting said "Could not delete" until the agent's session closed on its own. Deleting now closes it first, as renaming does.
+
+- [#629](https://github.com/openfilm/openfilm/pull/629) [`0d3afa8`](https://github.com/openfilm/openfilm/commit/0d3afa8f19ccdc4c0c0b6f000d1ae8604a0659f2) Thanks [@Eyup-16](https://github.com/Eyup-16)! - Desktop: open `openfilm://` community links and Settings commands even when no project tab is open yet.
+
+- [#632](https://github.com/openfilm/openfilm/pull/632) [`f511233`](https://github.com/openfilm/openfilm/commit/f511233bc4c900a6637ffa29de91f430a5e788b4) Thanks [@Eyup-16](https://github.com/Eyup-16)! - Linux: open a Linux terminal emulator when signing in to, installing, or updating an agent from Settings.
+
+- [#631](https://github.com/openfilm/openfilm/pull/631) [`9ecce45`](https://github.com/openfilm/openfilm/commit/9ecce452089dadafc57712d1c537884cd9ee30e9) Thanks [@Eyup-16](https://github.com/Eyup-16)! - Linux: keep pop-out editor window bounds synced when maximizing or entering full screen, flash the taskbar on unfocused turn notifications, and match deep-link URL schemes case-insensitively.
+
+- [#630](https://github.com/openfilm/openfilm/pull/630) [`7b6184f`](https://github.com/openfilm/openfilm/commit/7b6184f6485067a5fc4b0755648b0326df3d7f45) Thanks [@Eyup-16](https://github.com/Eyup-16)! - Linux: bundle a full FFmpeg build with PNG and NVENC codec support so alpha, poster, and OpenTimelineIO exports work out of the box without a system FFmpeg installation.
+
+- [#627](https://github.com/openfilm/openfilm/pull/627) [`b2ae432`](https://github.com/openfilm/openfilm/commit/b2ae432f8888512a2e1104fddd000bc577357095) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A long answer of a plugin's action keeps its text. One run in a process of its own sends a long answer in pieces, and a Chinese, Japanese or Korean character, an accented letter or an emoji cut between two pieces came out as "�".
+
+- [#653](https://github.com/openfilm/openfilm/pull/653) [`d8db197`](https://github.com/openfilm/openfilm/commit/d8db1976d65eba824a569c1cbfdec156701e0197) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Speed up export preparation for footage-based films and OTIO exports with many cuts. Videos and their subtitle files now use a matching available name when an earlier export already exists. A queued video export uses the version of the timeline from when it was submitted even when the renderer reads the footage directly.
+
+  Preserve subframe source in points and align keyframes when exporting original footage to Jianying and CapCut drafts.
+
+  Keep dense video timelines within decoder and filter limits during export. Place mixed audio clips on the output sample clock so consecutive cuts in a long recording stay aligned.
+
+  On macOS, compose dense H.264 cuts in small groups while keeping a continuous encoding window for a requested bitrate. Apply shared scaling and color conversion once when eligible full-frame cuts from the same footage need upscaling.
+
+  On desktops that download FFmpeg at first launch, a media export queued during installation waits for the tools. An export can be cancelled while waiting. A later export recognizes tools repaired in the same session.
+
+  Export video with square pixels at the requested delivery dimensions so that scaling and letterboxing preserve the displayed frame shape.
+
+  Keep copied media reachable when FCPXML packages move. macOS legacy XML packages with bundled media include a relocation tool that generates a new XML for the destination folder.
+
+  Keep the desktop responsive while loading a slow timeline for export. Other projects can submit and cancel waiting jobs while the first timeline loads.
+
+  Report an unavailable numbered audio track before rendering the selected video range. Resolve media from the outer project when exporting nested timelines, and reduce repeated processing of long audio sources whose clips all start late in the recording.
+
+  On macOS, wait for an active first-run rendering tool download before starting an export that needs it. Cancelling an export also cancels its wait. Preserve the intended frame at decimal cut boundaries on frame-marked clips.
+
+  Improve export recovery after an interruption, validate delivery folders and report the progress of queued exports. Keep video orientation, audio timing and transparency when preparing editable timelines and video masters.
+
+- [#620](https://github.com/openfilm/openfilm/pull/620) [`a275084`](https://github.com/openfilm/openfilm/commit/a2750840dd754776931351e1142981b3d179daeb) Thanks [@WEBGRS](https://github.com/WEBGRS)! - On the canvas, a group's "Make all" leaves what is made and unchanged. It made again, and paid for again, a clip from a first frame with no shape picked, anything whose words name a picture or clip with @, a voice-over in the default voice, and, once the board was opened again, some nodes whose settings were picked in another order than they are saved in.
+
+- [#623](https://github.com/openfilm/openfilm/pull/623) [`91b5df0`](https://github.com/openfilm/openfilm/commit/91b5df0f5d9719571de0d4f08c10645173517f4a) Thanks [@WEBGRS](https://github.com/WEBGRS)! - On Windows, an agent that runs its commands in Git Bash, as Claude Code does, finds the app's own `openfilm`. The app wrote it only as `openfilm.cmd`, which Git Bash does not find by the name `openfilm`: the command was missing there, or was another, older one installed with npm.
+
+- [#625](https://github.com/openfilm/openfilm/pull/625) [`a1a838e`](https://github.com/openfilm/openfilm/commit/a1a838eb8def1b6d9294c6b03e0bfa76a4b36d4d) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A command's switch may come before its words: `openfilm film render --4k 3-6` renders that stretch in 4K, and `openfilm film look --full a.mp4` watches that video. The word after the switch was taken as its value, so the switch was turned off and the word dropped, without a message.
+
+- [#651](https://github.com/openfilm/openfilm/pull/651) [`144624d`](https://github.com/openfilm/openfilm/commit/144624d1f6cdeb490cd387dc4f30dcc333fa0eb6) Thanks [@YUYU-Fish2](https://github.com/YUYU-Fish2)! - Windows desktop-managed copies of Codex, OpenCode, and GitHub Copilot now open the owning app's official update page instead of running a failing CLI self-update command in the terminal.
+
+- Updated dependencies [[`25315ed`](https://github.com/openfilm/openfilm/commit/25315ed0b7e5be62d2cf8477dadf40123811876d), [`920792e`](https://github.com/openfilm/openfilm/commit/920792e464dce4e2da99e6521c983c848d167b11), [`e568ceb`](https://github.com/openfilm/openfilm/commit/e568ceb53ad5e11b07b169df14173f25bba5797a), [`9c4c19a`](https://github.com/openfilm/openfilm/commit/9c4c19afcd7218fe75c805122c0cd1059a6c57ad), [`b1f9a6c`](https://github.com/openfilm/openfilm/commit/b1f9a6ce31c125585461c4a0062121caf1551d06), [`0d3afa8`](https://github.com/openfilm/openfilm/commit/0d3afa8f19ccdc4c0c0b6f000d1ae8604a0659f2), [`d4c64bb`](https://github.com/openfilm/openfilm/commit/d4c64bbe0bed541477c6c0eb3daaff37decea020), [`b1366c5`](https://github.com/openfilm/openfilm/commit/b1366c56d53a08644d9db8cf441cbe6f27ebf322), [`b2ae432`](https://github.com/openfilm/openfilm/commit/b2ae432f8888512a2e1104fddd000bc577357095), [`d8db197`](https://github.com/openfilm/openfilm/commit/d8db1976d65eba824a569c1cbfdec156701e0197), [`a275084`](https://github.com/openfilm/openfilm/commit/a2750840dd754776931351e1142981b3d179daeb), [`6820dfb`](https://github.com/openfilm/openfilm/commit/6820dfb8ff76920d7fe2de052f46e637964f6539), [`0055095`](https://github.com/openfilm/openfilm/commit/0055095baa10c9492d688dceb0f36aeb285e0b1d), [`86958e1`](https://github.com/openfilm/openfilm/commit/86958e1d957bc458c99f9f68dfcd93e3f3178d1e), [`f8d5df3`](https://github.com/openfilm/openfilm/commit/f8d5df3e37426843264981bc91ce8a0df4581ff4), [`113ad3f`](https://github.com/openfilm/openfilm/commit/113ad3f96b2ac08d20e0d385c4432f8a80299851), [`a1a838e`](https://github.com/openfilm/openfilm/commit/a1a838eb8def1b6d9294c6b03e0bfa76a4b36d4d), [`bdb9a26`](https://github.com/openfilm/openfilm/commit/bdb9a26b5734c3698a0930e77bb77aecfff5407e)]:
+  - openfilm@0.5.6
+
 ## 0.5.5
 
 ### Patch Changes

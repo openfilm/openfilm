@@ -1,5 +1,65 @@
 # openfilm
 
+## 0.5.6
+
+### Patch Changes
+
+- [#641](https://github.com/openfilm/openfilm/pull/641) [`25315ed`](https://github.com/openfilm/openfilm/commit/25315ed0b7e5be62d2cf8477dadf40123811876d) Thanks [@MartianJ666](https://github.com/MartianJ666)! - Order the `soundAhead` pre-generation queue smallest-first so small imported clips show waveforms and playable audio promptly instead of waiting behind multi-GB recordings.
+
+- [#619](https://github.com/openfilm/openfilm/pull/619) [`920792e`](https://github.com/openfilm/openfilm/commit/920792e464dce4e2da99e6521c983c848d167b11) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A transparent VP9 WebM that was remuxed, or exported by a tool that writes its alpha tag as `ALPHA_MODE`, keeps its alpha in a render. ffprobe gives a tag's key in the file's own case, and only the lowercase `alpha_mode` that ffmpeg's encoder writes was read, so such a file with key frames more than 0.5 s apart got an H.264 copy for seeking and was drawn opaque, hiding the clip under it. The tag is now read whatever its case, also where `openfilm look` picks the decoder for a media sheet and where an editor export notes a source's alpha (#603).
+
+- [#621](https://github.com/openfilm/openfilm/pull/621) [`e568ceb`](https://github.com/openfilm/openfilm/commit/e568ceb53ad5e11b07b169df14173f25bba5797a) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A long text on the canvas is kept whole. A note, what it said before, or a node's words over 20,000 characters were cut when the board was saved, with nothing said; the rest was gone once the project was opened again.
+
+- [#626](https://github.com/openfilm/openfilm/pull/626) [`9c4c19a`](https://github.com/openfilm/openfilm/commit/9c4c19afcd7218fe75c805122c0cd1059a6c57ad) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A song with its cover picture in it (most tagged MP3, M4A and FLAC files) is a sound in an editor export. The cover was taken for a video track, so the XML, FCPXML and 剪映/CapCut projects listed the song as a video of the cover's size, and a FLAC was copied as it is in place of becoming a WAV. `openfilm film look song.mp3` shows its waveform, where it stopped with "ffmpeg could not take a frame at 0s".
+
+- [#622](https://github.com/openfilm/openfilm/pull/622) [`b1f9a6c`](https://github.com/openfilm/openfilm/commit/b1f9a6ce31c125585461c4a0062121caf1551d06) Thanks [@WEBGRS](https://github.com/WEBGRS)! - On Windows, a project can be deleted right after a chat in it. The agent's process stays in the project's folder between messages, and Windows will not move a folder a process works in, so deleting said "Could not delete" until the agent's session closed on its own. Deleting now closes it first, as renaming does.
+
+- [#629](https://github.com/openfilm/openfilm/pull/629) [`0d3afa8`](https://github.com/openfilm/openfilm/commit/0d3afa8f19ccdc4c0c0b6f000d1ae8604a0659f2) Thanks [@Eyup-16](https://github.com/Eyup-16)! - Desktop: open `openfilm://` community links and Settings commands even when no project tab is open yet.
+
+- [#650](https://github.com/openfilm/openfilm/pull/650) [`d4c64bb`](https://github.com/openfilm/openfilm/commit/d4c64bbe0bed541477c6c0eb3daaff37decea020) Thanks [@showntop](https://github.com/showntop)! - A frame whose drawing asked for a font or a file it had not loaded yet is drawn again once it has loaded, so the same moment draws the same picture in `film look` and in `film render`.
+
+- [#611](https://github.com/openfilm/openfilm/pull/611) [`b1366c5`](https://github.com/openfilm/openfilm/commit/b1366c56d53a08644d9db8cf441cbe6f27ebf322) Thanks [@Supersynergy](https://github.com/Supersynergy)! - Studio: keep Git import progress reporting working on non-English host locales.
+
+- [#627](https://github.com/openfilm/openfilm/pull/627) [`b2ae432`](https://github.com/openfilm/openfilm/commit/b2ae432f8888512a2e1104fddd000bc577357095) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A long answer of a plugin's action keeps its text. One run in a process of its own sends a long answer in pieces, and a Chinese, Japanese or Korean character, an accented letter or an emoji cut between two pieces came out as "�".
+
+- [#653](https://github.com/openfilm/openfilm/pull/653) [`d8db197`](https://github.com/openfilm/openfilm/commit/d8db1976d65eba824a569c1cbfdec156701e0197) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Speed up export preparation for footage-based films and OTIO exports with many cuts. Videos and their subtitle files now use a matching available name when an earlier export already exists. A queued video export uses the version of the timeline from when it was submitted even when the renderer reads the footage directly.
+
+  Preserve subframe source in points and align keyframes when exporting original footage to Jianying and CapCut drafts.
+
+  Keep dense video timelines within decoder and filter limits during export. Place mixed audio clips on the output sample clock so consecutive cuts in a long recording stay aligned.
+
+  On macOS, compose dense H.264 cuts in small groups while keeping a continuous encoding window for a requested bitrate. Apply shared scaling and color conversion once when eligible full-frame cuts from the same footage need upscaling.
+
+  On desktops that download FFmpeg at first launch, a media export queued during installation waits for the tools. An export can be cancelled while waiting. A later export recognizes tools repaired in the same session.
+
+  Export video with square pixels at the requested delivery dimensions so that scaling and letterboxing preserve the displayed frame shape.
+
+  Keep copied media reachable when FCPXML packages move. macOS legacy XML packages with bundled media include a relocation tool that generates a new XML for the destination folder.
+
+  Keep the desktop responsive while loading a slow timeline for export. Other projects can submit and cancel waiting jobs while the first timeline loads.
+
+  Report an unavailable numbered audio track before rendering the selected video range. Resolve media from the outer project when exporting nested timelines, and reduce repeated processing of long audio sources whose clips all start late in the recording.
+
+  On macOS, wait for an active first-run rendering tool download before starting an export that needs it. Cancelling an export also cancels its wait. Preserve the intended frame at decimal cut boundaries on frame-marked clips.
+
+  Improve export recovery after an interruption, validate delivery folders and report the progress of queued exports. Keep video orientation, audio timing and transparency when preparing editable timelines and video masters.
+
+- [#620](https://github.com/openfilm/openfilm/pull/620) [`a275084`](https://github.com/openfilm/openfilm/commit/a2750840dd754776931351e1142981b3d179daeb) Thanks [@WEBGRS](https://github.com/WEBGRS)! - On the canvas, a group's "Make all" leaves what is made and unchanged. It made again, and paid for again, a clip from a first frame with no shape picked, anything whose words name a picture or clip with @, a voice-over in the default voice, and, once the board was opened again, some nodes whose settings were picked in another order than they are saved in.
+
+- [#643](https://github.com/openfilm/openfilm/pull/643) [`6820dfb`](https://github.com/openfilm/openfilm/commit/6820dfb8ff76920d7fe2de052f46e637964f6539) Thanks [@MartianJ666](https://github.com/MartianJ666)! - Prefer CUDA decoding on Windows when an NVIDIA GPU is present, add a zero-copy `NVDEC -> scale_cuda -> h264_nvenc` pipeline for non-rotated proxy transcodes, guard `proxies`, `seekable`, and draft `opaqueH264` encodes with `withNvencSlot`, and keep hardware decoding/encoding enabled on narrow per-file format or transient NVENC session-limit errors.
+
+- [#644](https://github.com/openfilm/openfilm/pull/644) [`0055095`](https://github.com/openfilm/openfilm/commit/0055095baa10c9492d688dceb0f36aeb285e0b1d) Thanks [@emaliahiggins](https://github.com/emaliahiggins)! - OpenRouter: send OpenFilm's app attribution with image and video requests.
+
+- [#624](https://github.com/openfilm/openfilm/pull/624) [`86958e1`](https://github.com/openfilm/openfilm/commit/86958e1d957bc458c99f9f68dfcd93e3f3178d1e) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A render or an export of a range that starts exactly where a sound ends, or ends where one starts, is mixed, where it used to fail with ffmpeg's "Invalid duration for option t". Rounding left a piece of that sound a few 1e-17 seconds long in the range (0.1 + 0.2 is a hair more than 0.3), and its length reached ffmpeg written with an exponent, which ffmpeg does not read. When the piece's length rounded to 0 instead, ffmpeg took it for no limit and the rest of the sound's file played over the range. A piece shorter than one sample of the mix is now no sound, in one range, in ranges joined, and in a timeline used as a clip, and where a sound's part starts and how long it is are written in plain digits.
+
+- [#618](https://github.com/openfilm/openfilm/pull/618) [`f8d5df3`](https://github.com/openfilm/openfilm/commit/f8d5df3e37426843264981bc91ce8a0df4581ff4) Thanks [@WEBGRS](https://github.com/WEBGRS)! - The desktop app's docked sidebar no longer opens about 1 px wide when the app starts with no project open. The page could miss the window's size as it was first shown, and kept a width of 0 until it was reloaded.
+
+- [#640](https://github.com/openfilm/openfilm/pull/640) [`113ad3f`](https://github.com/openfilm/openfilm/commit/113ad3f96b2ac08d20e0d385c4432f8a80299851) Thanks [@MartianJ666](https://github.com/MartianJ666)! - Stream `ffprobe` packet output line by line in `keyTimes()` instead of buffering the full CSV stdout in memory.
+
+- [#625](https://github.com/openfilm/openfilm/pull/625) [`a1a838e`](https://github.com/openfilm/openfilm/commit/a1a838eb8def1b6d9294c6b03e0bfa76a4b36d4d) Thanks [@WEBGRS](https://github.com/WEBGRS)! - A command's switch may come before its words: `openfilm film render --4k 3-6` renders that stretch in 4K, and `openfilm film look --full a.mp4` watches that video. The word after the switch was taken as its value, so the switch was turned off and the word dropped, without a message.
+
+- [#637](https://github.com/openfilm/openfilm/pull/637) [`bdb9a26`](https://github.com/openfilm/openfilm/commit/bdb9a26b5734c3698a0930e77bb77aecfff5407e) Thanks [@MartianJ666](https://github.com/MartianJ666)! - Kill full process trees on Windows cancellation in direct renders and preview cache workers, fall back to `SIGKILL` if `taskkill` fails, and retry transient Windows file locks (`EPERM`/`EACCES`/`EBUSY`) when moving finished proxy and preview cache files into place.
+
 ## 0.5.5
 
 ### Patch Changes
