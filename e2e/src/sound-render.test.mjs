@@ -305,11 +305,25 @@ test('WAV cut optimization preserves interleaved summation and final 16-bit roun
       { limit: false, clips: unit, name: 'unit gain' },
     ]) {
       const renders = [];
+      const floats = [];
+      // On arm64, FFmpeg 9.1 can quantize the very same mix differently at
+      // packet boundaries with a second, fractional-gain input. Compare its
+      // native float mix too, and use one scalar conversion for the s16 check.
+      const compareGain = name === 'other input with gain' && process.platform === 'darwin' && process.arch === 'arm64';
+      const pcmCodec = compareGain ? ['-cpuflags', '0', '-c:a', 'pcm_s16le'] : ['-c:a', 'pcm_s16le'];
       // A regular file as the temporary directory forces the general decoder.
       for (const tmp of [files[0], dir]) {
         process.env.TMPDIR = tmp;
-        await mix(clips, 0.2, out, ['-c:a', 'pcm_s16le'], { limit });
+        if (compareGain) {
+          await mix(clips, 0.2, out, F32, { limit });
+          floats.push(execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'f32le', '-']));
+        }
+        await mix(clips, 0.2, out, pcmCodec, { limit });
         renders.push(execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 's16le', '-']));
+      }
+      if (compareGain) {
+        assert.equal(floats[0].length, 9600 * 8);
+        assert.ok(floats[0].equals(floats[1]), 'other input with gain before quantization');
       }
       assert.equal(renders[0].length, 9600 * 4);
       if (name === 'gain at half steps') {
