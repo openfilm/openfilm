@@ -1,0 +1,23 @@
+/* Runs with macOS system frameworks only. ImageIO joins HEIC tiles and honors the camera orientation. */
+ObjC.import('Foundation');
+ObjC.import('ImageIO');
+ObjC.import('CoreGraphics');
+function run(args) {
+  const input = $.CGImageSourceCreateWithURL($.NSURL.fileURLWithPath(args[0]), $());
+  if (!input || Number($.CGImageSourceGetCount(input)) !== 1) throw Error('Expected a single HEIC picture.');
+  const index = $.CGImageSourceGetPrimaryImageIndex(input);
+  const info = ObjC.deepUnwrap(ObjC.castRefToObject($.CGImageSourceCopyPropertiesAtIndex(input, index, $())));
+  if (!info || !info.PixelWidth || !info.PixelHeight) throw Error('Unable to read HEIC dimensions.');
+  const options = $({ kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+    kCGImageSourceThumbnailMaxPixelSize: Math.max(info.PixelWidth, info.PixelHeight), kCGImageSourceShouldCacheImmediately: true });
+  const image = $.CGImageSourceCreateThumbnailAtIndex(input, index, options);
+  const width = $.CGImageGetWidth(image), height = $.CGImageGetHeight(image);
+  if (!width || !height) throw Error('Unable to decode the primary HEIC picture.');
+  const color = $.CGColorSpaceCreateWithName($.kCGColorSpaceSRGB);
+  const bitmap = $.CGBitmapContextCreate(null, width, height, 8, width * 4, color, $.kCGImageAlphaPremultipliedLast);
+  if (!bitmap || !$.CGBitmapContextGetWidth(bitmap)) throw Error('Unable to allocate the HEIC picture.');
+  $.CGContextDrawImage(bitmap, $.CGRectMake(0, 0, width, height), image);
+  const target = $.CGImageDestinationCreateWithURL($.NSURL.fileURLWithPath(args[1]), $('public.png'), 1, $());
+  $.CGImageDestinationAddImage(target, $.CGBitmapContextCreateImage(bitmap), $());
+  if (!$.CGImageDestinationFinalize(target)) throw Error('Unable to save the decoded HEIC picture.');
+}

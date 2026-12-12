@@ -1994,6 +1994,8 @@ export const en = {
     notifications: {
       group: 'Notifications',
       turns: 'When the agent finishes',
+      exports: 'When an export finishes',
+      exportsHint: 'Notify when OpenFilm is in the background. Click to open the project.',
       turnsHint: 'When OpenFilm isn’t in front: a notification when a turn is done, stops with an error, or waits for your answer. Clicking it opens the project.',
     },
     account: {

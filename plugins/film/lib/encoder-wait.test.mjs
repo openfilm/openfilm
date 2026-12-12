@@ -43,3 +43,72 @@ test('an encoder still writing frames out is waited for however long it takes; o
   await flushed;
   assert.equal(failed?.code, 'ENCODER_STALLED', 'a minute without a frame: stopped');
 });
+
+test('only two consecutive stalls of the same VideoToolbox graph reach the encoder fallback', async () => {
+  const { graphFailure, RepeatedEncoderStall } = await import('./encoder-wait.mjs');
+  const timeout = () => Object.assign(new Error('ffmpeg: encoder stopped responding for 60 s'), { code: 'ENCODER_STALLED' });
+  const first = timeout(), second = timeout(), decoder = new Error('invalid input stream');
+  const hardware = ['-c:v', 'h264_videotoolbox'];
+  assert.equal(graphFailure(null, first, hardware), first);
+  assert.equal(graphFailure(first, decoder, hardware), decoder);
+  assert.equal(graphFailure(decoder, second, hardware), second);
+  assert.equal(graphFailure(first, second, ['-c:v', 'libx264']), second);
+  const exhausted = graphFailure(first, second, hardware);
+  assert.ok(exhausted instanceof RepeatedEncoderStall);
+  assert.equal(exhausted.code, 'ENCODER_STALLED');
+  assert.equal(exhausted.cause, second);
+});
+
+test('a damaged video sample is terminal only when the Mac software decoder also rejects it', { skip: process.platform !== 'darwin' }, async t => {
+  const { mkdtemp, writeFile, chmod, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join, delimiter } = await import('node:path');
+  const { encodeGraph, FootageDecodeError } = await import('./encoder-wait.mjs');
+  const folder = await mkdtemp(join(tmpdir(), 'openfilm-decode-'));
+  const saved = process.env.PATH;
+  t.after(async () => { process.env.PATH = saved; await rm(folder, { recursive: true, force: true }); });
+  const command = join(folder, 'ffmpeg');
+  await writeFile(command, [
+    '#!/bin/sh',
+    'case " $* " in *" -xerror "*) ;; *) exit 0;; esac',
+    'case " $* " in',
+    '  *" damaged.mp4 "*) echo "Error submitting packet to decoder: Invalid data found when processing input" >&2; exit 1;;',
+    '  *" disk-full.mp4 "*) echo "Error writing trailer: No space left on device" >&2; exit 1;;',
+    '  *) exit 0;;',
+    'esac',
+  ].join('\n'));
+  await chmod(command, 0o755);
+  process.env.PATH = folder + delimiter + saved;
+  await encodeGraph(['-i', 'healthy.mp4', 'out.mp4'], {});
+  await assert.rejects(encodeGraph(['-hwaccel', 'videotoolbox', '-i', 'damaged.mp4', 'out.mp4'], {}), e =>
+    e instanceof Error && !(e instanceof FootageDecodeError) && e.message.includes('Error submitting packet to decoder'));
+  await assert.rejects(encodeGraph(['-i', 'damaged.mp4', 'out.mp4'], {}), FootageDecodeError);
+  await assert.rejects(encodeGraph(['-i', 'disk-full.mp4', 'out.mp4'], {}), e =>
+    e instanceof Error && !(e instanceof FootageDecodeError) && e.message.includes('No space left'));
+});
+
+test('two consecutive stalls on the ordinary Mac HEVC graph skip another try on that encoder', async () => {
+  const { graphFailure, RepeatedEncoderStall } = await import('./encoder-wait.mjs');
+  const { appleSoftwareHevc10, hardwareOptions } = await import('openfilm/kernel/encoders');
+  const stall = () => Object.assign(new Error('ffmpeg: encoder stopped responding for 60 s'), { code: 'ENCODER_STALLED' });
+  const first = stall(), second = stall();
+  const chip = 'hevc_videotoolbox';
+  const high = hardwareOptions(chip, 2e6, { quality: 'high' });
+  for (const video of [high, hardwareOptions(chip, 2e6, { quality: 'standard' }), hardwareOptions(chip, 2e6)]) {
+    const failure = graphFailure(first, second, video, 'darwin');
+    assert.ok(failure instanceof RepeatedEncoderStall);
+    assert.equal(failure.code, 'ENCODER_STALLED');
+    assert.equal(failure.cause, second);
+    assert.match(failure.message, /^ffmpeg: /);
+  }
+  for (const other of [null, new Error('cancelled'), new Error('ffmpeg: corrupt packet'), new Error('ffmpeg: no space left')]) {
+    assert.equal(graphFailure(other, second, high, 'darwin'), second);
+    assert.equal(graphFailure(first, other, high, 'darwin'), other);
+  }
+  for (const video of [appleSoftwareHevc10, hardwareOptions(chip, 2e6, { quality: 'master' }),
+    ...['-alpha_quality', '-require_hw', '-allow_sw', '-require_sw'].map(option => [...high, option, '1']),
+    ['-c:v', 'libx265'], ['-c:v', 'hevc_nvenc'], ['-c:v', 'libvpx-vp9'], []]) {
+    assert.equal(graphFailure(first, second, video, 'darwin'), second);
+  }
+  for (const platform of ['linux', 'win32']) assert.equal(graphFailure(first, second, high, platform), second);
+});

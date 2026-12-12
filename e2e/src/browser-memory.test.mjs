@@ -44,6 +44,15 @@ test('the most a browser may hold is a quarter of the machine\'s memory, between
   assert.ok(MEMORY_MAX_MB >= 2048 && MEMORY_MAX_MB <= 8192);
 });
 
+test('the macOS guard still measures a process above its requested minimum', { skip: process.platform !== 'darwin' }, async () => {
+  const sizes = await footprints([process.pid], 1);
+  assert.ok((sizes.get(process.pid) ?? 0) > 1);
+  // Older macOS versions may return all rows. In either mode, this process is below the upper limit.
+  const limit = 8192;
+  const below = await footprints([process.pid], limit);
+  assert.ok((below.get(process.pid) ?? 0) < limit);
+});
+
 const watched = process.platform === 'darwin' || process.platform === 'linux';
 
 test('a canvas drawn stroke by stroke through a blur stays a few hundred MB in the host\'s browser, its processes found and their memory read', { skip: !watched && 'memory not read on this system', timeout: 60_000 }, async () => {

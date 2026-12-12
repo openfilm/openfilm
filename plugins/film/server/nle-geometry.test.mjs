@@ -85,3 +85,64 @@ test('a clip placed low on the stage is planned to stay on it', () => {
   assert.ok(wrong.y + wrong.h > stage.h, 'the stage\'s shape would have put it past the stage');
   assert.ok(rect.y + rect.h <= stage.h);
 });
+
+test('drafts place upright and quarter-turned MOV originals on their display axes', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { probeSource } = await import('./nle.mjs');
+  try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); }
+  catch { t.skip('requires ffmpeg'); return; }
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-draft-display-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const sar of ['1:1', '2:1', '4:3', '8:7', '3:4']) {
+    const source = join(dir, 'camera-' + sar.replace(':', '-') + '.mov');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=30', '-t', '0.1',
+      '-vf', 'setsar=' + sar.replace(':', '/'), '-c:v', 'libx264', source]);
+    for (const [turn, flip] of [[0, false], [90, false], [-90, false], [180, false], [90, true], [45, false]]) {
+      const rotated = join(dir, String(turn) + '-' + flip + '.mov');
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-display_rotation', String(turn),
+        ...(flip ? ['-display_hflip'] : []), '-i', source, '-c', 'copy', rotated]);
+      const ordinary = await probeSource(rotated);
+      const draft = await probeSource(rotated, true);
+      assert.deepEqual([ordinary.w, ordinary.h], [96, 64]);
+      const turnsAxes = Math.abs(turn) === 90 && !flip;
+      const [horizontal, vertical] = sar.split(':').map(Number);
+      const displayWidth = Math.floor(96 * horizontal / vertical);
+      const upright = process.platform === 'darwin' && turn === 0 && !flip;
+      assert.deepEqual([draft.w, draft.h], turnsAxes ? [64, displayWidth] : [upright ? displayWidth : 96, 64], 'SAR ' + sar + ', rotate ' + turn + ', flip ' + flip);
+    }
+  }
+});
+
+test('Mac drafts keep coded geometry for GIFs and invalid MOV pixel aspect ratios', {
+  skip: process.platform !== 'darwin',
+}, async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { probeSource } = await import('./nle.mjs');
+  try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); }
+  catch { t.skip('requires ffmpeg'); return; }
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-draft-sar-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const mov = join(dir, 'original.mov');
+  const gif = join(dir, 'image.gif');
+  for (const file of [mov, gif]) {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=24',
+      '-frames:v', '4', '-vf', 'setsar=3/4', '-c:v', file === mov ? 'libx264' : 'gif', file]);
+  }
+  assert.equal((await probeSource(gif, true)).w, 96);
+  assert.equal((await probeSource(mov, true)).w, 72);
+  const data = await readFile(mov);
+  const pasp = data.indexOf('pasp');
+  assert.ok(pasp > 0);
+  for (const [num, den] of [[1, 97], [2147483647, 1]]) {
+    data.writeUInt32BE(num, pasp + 4);
+    data.writeUInt32BE(den, pasp + 8);
+    await writeFile(mov, data);
+    assert.equal((await probeSource(mov, true)).w, 96);
+  }
+});

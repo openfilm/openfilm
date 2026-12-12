@@ -26,16 +26,17 @@
  * a clip moved past it plays its file until the film's new parts have theirs. It goes a day after its last use.
  */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
-import { basename, join } from 'node:path';
+import { dirname, basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
-import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
-import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
-import { keyGap, probe } from './derived.mjs';
+import { colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
+import { developRaw } from '../../src/macos-camera.mjs';
+import { cameraCarryFilter, cameraProxyClock, decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
+import { keyGap, probe, probedBefore } from './derived.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
 
@@ -125,10 +126,20 @@ const sourceNote = (/** @type {string} */ file, /** @type {import('node:fs').Sta
  * Where `rel`'s proxy at `height` is kept: named by the file itself (so it stays its proxy when the file is renamed or
  * moved) and its version (so a changed file gets a new one). `note`: what the proxy says it is a proxy of.
  */
-function proxyFile(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ height) {
+function proxyFile(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ height, /** @type {string | undefined} */ codec = undefined) {
   const abs = readable(root, rel);
   const info = statSync(abs);
-  const name = createHash('sha1').update(`${VERSION}\0${info.dev}:${info.ino}\0${info.size}\0${Math.round(info.mtimeMs)}\0${height}`).digest('hex').slice(0, 20);
+  let sensor = '';
+  if (process.platform === 'darwin' && /\.(?:mov|mp4|m4v)$/i.test(rel)) {
+    const known = codec ?? probedBefore(root, rel, info.size, info.mtimeMs)?.codec;
+    // An older copy might contain undeveloped sensor values. Wait for the real file probe before offering it.
+    if (!known) throw new Error('Waiting for the camera source format');
+    if (known === 'prores_raw') {
+      const s = statSync(abs, { bigint: true });
+      sensor = ' sensor sRGB 2 ' + [s.dev, s.ino, s.ctimeNs, s.mtimeNs].join('/');
+    }
+  }
+  const name = createHash('sha1').update(`${VERSION}\0${info.dev}:${info.ino}\0${info.size}\0${Math.round(info.mtimeMs)}\0${height}${sensor}${process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mov|avi|mkv)$/i.test(abs) ? ' camera geometry and clock' : ''}${legacyMpegTarget(abs) ? ' 601 gamut 1' : ''}`).digest('hex').slice(0, 20);
   return { abs, base: join(proxiesDir(root), name), note: sourceNote(abs, info) };
 }
 
@@ -336,7 +347,7 @@ async function queueProxies(root, rels, height, on, told, played) {
     try { facts = await probe(root, rel); } catch { continue; }
     if (!(Number(facts.width) > 0 && Number(facts.height) > 0)) continue;
     let file;
-    try { file = proxyFile(root, rel, height); } catch { continue; }
+    try { file = proxyFile(root, rel, height, facts.codec); } catch { continue; }
     const { abs, base, note } = file;
     const alpha = facts.alpha === true;
     const out = `${base}.${alpha ? 'webm' : 'mp4'}`;
@@ -348,7 +359,7 @@ async function queueProxies(root, rels, height, on, told, played) {
     const seconds = Number(facts.duration) > 0 ? Number(facts.duration) : 0;
     /* a long video the film plays parts of, which the editor's browser decodes as it is: a proxy of those parts (a clip
        past them plays its file, partsProxy) */
-    const wanted = !needed && !alpha && seconds > LONG_S && played?.get(rel) ? partsOf(/** @type {[number, number][]} */ (played.get(rel)), seconds) : null;
+    const wanted = !needed && !alpha && !(process.platform === 'darwin' && facts.codec === 'prores_raw') && seconds > LONG_S && played?.get(rel) ? partsOf(/** @type {[number, number][]} */ (played.get(rel)), seconds) : null;
     const parts = wanted && wanted.reduce((n, [a, b]) => n + b - a, 0) <= LONG_S ? wanted : null;
     const target = parts ? `${partsName(base, parts)}.mp4` : out;
     const said = parts ? { ...note, parts } : note;
@@ -403,6 +414,20 @@ const processorDecodes = (codec) => codec === 'h264' && process.platform === 'da
  * @param {string} codec the footage's @param {boolean} alpha @param {(ratio: number) => void} progress @param {AbortSignal} signal
  */
 async function proxy(abs, out, size, fps, seconds, codec, alpha, progress, signal) {
+  if (process.platform === 'darwin' && codec === 'prores_raw') {
+    mkdirSync(dirname(out), { recursive: true });
+    const part = out + '.part-' + randomUUID() + '.mp4';
+    const before = statSync(abs, { bigint: true });
+    try {
+      await developRaw(abs, part, size.w, size.h, signal, true);
+      signal.throwIfAborted();
+      const after = statSync(abs, { bigint: true });
+      if (after.dev !== before.dev || after.ino !== before.ino || after.size !== before.size || after.ctimeNs !== before.ctimeNs || after.mtimeNs !== before.mtimeNs) throw new Error('The camera source changed during playback preparation.');
+      renameSync(part, out);
+    }
+    finally { rmSync(part, { force: true }); }
+    return;
+  }
   if (alpha) {
     const decoding = codec === 'vp9' ? ['-c:v', 'libvpx-vp9'] : codec === 'vp8' ? ['-c:v', 'libvpx'] : [];
     return make(abs, out, size, fps, seconds, progress, null, decoding, signal, true);
@@ -443,9 +468,12 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.mp4`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
-  const coding = ['-vf', `scale=${size.w}:${size.h}`, ...(encoder
-    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
-    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'])];
+  const tags = encoder || legacyMpegTarget(abs) ? await colorTagsOf(abs, legacyMpegTarget(abs)) : {};
+  const conversion = legacyMpegColor(abs, tags);
+  const filter = [conversion?.filter, `scale=${size.w}:${size.h}`].filter(Boolean).join(',');
+  const coding = ['-vf', filter, ...(encoder
+    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(conversion?.tags ?? tags)]
+    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p', ...(conversion ? h264ColorTags(conversion.tags) : [])])];
   /** @param {string[]} input @param {string[]} how @param {string} target */
   const run = (input, how, target) => new Promise((done, fail) => {
     const copied = how[0] === '-c' && how[1] === 'copy';
@@ -479,14 +507,18 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.${alpha ? 'webm' : 'mp4'}`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
+  const tags = !alpha && (encoder || legacyMpegTarget(abs)) ? await colorTagsOf(abs, legacyMpegTarget(abs)) : {};
+  const conversion = !alpha ? legacyMpegColor(abs, tags) : null;
   const codec = alpha
     ? ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '5', '-b:v', '0', '-crf', '29', '-g', String(gop), '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0']
     : encoder
-    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
-    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'];
+    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(conversion?.tags ?? tags)]
+    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p', ...(conversion ? h264ColorTags(conversion.tags) : [])];
+  const clock = await cameraProxyClock(abs, signal);
+  const filters = [cameraCarryFilter(clock?.before), conversion?.filter, `scale=${size.w}:${size.h}`].filter(Boolean).join(',');
   return new Promise((done, fail) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...decoding, '-i', abs,
-      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', `scale=${size.w}:${size.h}`, ...codec,
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...decoding, ...(clock ? ['-copyts', '-itsoffset', String(-clock.cameraOrigin)] : []), '-i', abs,
+      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', filters, ...codec, ...(clock ? ['-movie_timescale', '90000'] : []),
       ...(alpha ? ['-c:a', 'libopus'] : ['-c:a', 'aac', '-profile:a', 'aac_low', '-movflags', '+faststart']),
       '-ac', '2', '-b:a', '160k', '-progress', 'pipe:1', '-nostats', part], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
     if (low) try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* left as it is */ }

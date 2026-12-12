@@ -64,6 +64,7 @@ export class Limiter {
   /** @param {number} [ceilingDb] @param {number} [rate] */
   constructor(ceilingDb = CEILING_DB, rate = RATE) {
     this.ceiling = dbGain(ceilingDb);
+    this.quietSample = this.ceiling / 2.1;
     this.ahead = Math.round(rate * ATTACK);
     /** The frames between a sample going in and coming out. */
     this.latency = limiterLatency(rate);
@@ -88,6 +89,7 @@ export class Limiter {
     /** frames taken in so far */
     this.n = 0;
     /** the latest frame that needs the gain under 1, and the latest such frame that went out */
+    this.filterThrough = -Infinity;
     this.low = -Infinity;
     this.held = -Infinity;
     this.gain = 1;
@@ -105,14 +107,19 @@ export class Limiter {
     /* frame n - 5's true peak: its own samples, and the four points between it and the one before */
     const at = (n - 5) & MASK;
     let p = Math.max(Math.abs(xl[at]), Math.abs(xr[at]));
-    for (let k = 0; k < 4 * TAPS; k += TAPS) {
-      let a = 0, b = 0;
-      for (let j = 0; j < TAPS; j++) {
-        const h = PHASES[k + j], back = (n - j) & MASK;
-        a += h * xl[back];
-        b += h * xr[back];
+    // Every interpolation phase has an absolute coefficient sum below 2.1 (maximum 2.023).
+    // If all 12 input samples fit this bound, no interpolated point can lower the gain.
+    if (!(Math.abs(l) <= this.quietSample && Math.abs(r) <= this.quietSample)) this.filterThrough = n + TAPS - 1;
+    if (n <= this.filterThrough) {
+      for (let k = 0; k < 4 * TAPS; k += TAPS) {
+        let a = 0, b = 0;
+        for (let j = 0; j < TAPS; j++) {
+          const h = PHASES[k + j], back = (n - j) & MASK;
+          a += h * xl[back];
+          b += h * xr[back];
+        }
+        p = Math.max(p, Math.abs(a), Math.abs(b));
       }
-      p = Math.max(p, Math.abs(a), Math.abs(b));
     }
     peak[at] = p;
     /* frame n - 6's gain needed: under the ceiling at its own sample and at the points on both sides of it */

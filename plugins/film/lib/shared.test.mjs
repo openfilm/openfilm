@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { COMMAND_ROOM, UsageError, audioChannels, audioClips, checkSound, fadeFilter, ffmpeg, fileOf, mix, mixGraph, parseTarget } from './shared.mjs';
+import { COMMAND_ROOM, UsageError, audioChannels, audioClips, checkSound, fadeFilter, ffmpeg, fileOf, filmSound, mix, mixGraph, parseTarget, rangeArgument } from './shared.mjs';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { defineProcessor } from 'openfilm/kernel/sound-engine';
 import { levelOf } from 'openfilm/kernel/media-tools';
@@ -253,6 +253,32 @@ test('checkSound: a sound\'s numbers are numbers before they reach ffmpeg', () =
   assert.throws(() => audioClips('/nowhere', 'film.html', [{ ...sound, speed: 'fast' }]), /speed must be a number/);
 });
 
+test('shared audio drops only the common prefix while keeping fractional cuts on the original source clock', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-shared-prefix-'));
+  try {
+    const file = join(dir, 'clock.wav');
+    const input = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=419:sample_rate=44100:duration=2', file]);
+    assert.equal(input.status, 0, input.stderr.toString());
+    const clips = [
+      { file, at: 0, from: 1.10931, to: 1.50317, volume: 0.7, channels: 1 },
+      { file, at: 0.2, from: 0.22231, to: 0.96227, volume: 0.5, channels: 1, reverse: true },
+    ];
+    const { inputs, filter } = mixGraph(clips, 1);
+    const common = '[0:a]atrim=start=0.22231,asplit=2';
+    assert.ok(filter.includes(common));
+    const checksum = (graph) => {
+      const run = spawnSync('ffmpeg', ['-v', 'error', ...inputs, '-filter_complex', graph, '-map', '[out]',
+        '-c:a', 'pcm_f32le', '-f', 'hash', '-hash', 'sha256', '-'], { encoding: 'utf8' });
+      assert.equal(run.status, 0, run.stderr);
+      return run.stdout.trim();
+    };
+    assert.equal(checksum(filter), checksum(filter.replace(common, '[0:a]asplit=2')));
+    assert.ok(mixGraph([{ ...clips[0], from: 0 }, clips[1]], 1).filter.startsWith('[0:a]asplit=2'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a sound used by many clips is one input, split and cut in the graph: the same mix as one input each', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-mix-shared-'));
   try {
@@ -273,6 +299,40 @@ test('a sound used by many clips is one input, split and cut in the graph: the s
     /* the same parts, each from a file of its own: each its own input, seeking to its part */
     await mix([clip(tone, parts[0]), clip(join(dir, 'copy.wav'), parts[1]), clip(join(dir, 'tone-3.wav'), parts[2])].map((c, i) => (i === 2 ? { ...c, file: (copyFileSync(tone, join(dir, 'tone-3.wav')), join(dir, 'tone-3.wav')) } : c)), 3, each, ['-c:a', 'pcm_s16le']);
     for (const t of [0.2, 0.5, 1.25, 1.7, 2.05, 2.25, 2.6]) assert.ok(Math.abs(levelAt(one, t) - levelAt(each, t)) < 0.01, `the same sound at ${t} s`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a late sound starts on the chosen output sample, including when its source rate differs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-mix-placement-'));
+  try {
+    for (const rate of [44100, 48000]) {
+      const tone = join(dir, `${rate}.wav`);
+      const made = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `aevalsrc=0.5:s=${rate}:d=0.1`, tone]);
+      assert.equal(made.status, 0, String(made.stderr));
+      const window = (sample, before) => {
+        const { inputs, filter } = mixGraph([{ file: tone, at: sample / 48000, from: 0, to: 0.1, volume: 1, channels: 1 }], sample / 48000 + 0.1);
+        const trimmed = filter + `;[out]atrim=start_sample=${sample - before}:end_sample=${sample + 16}[window]`;
+        const run = spawnSync('ffmpeg', ['-v', 'error', ...inputs, '-filter_complex', trimmed, '-map', '[window]', '-f', 's16le', '-']);
+        assert.equal(run.status, 0, String(run.stderr));
+        return run.stdout;
+      };
+      const reference = window(0, 0);
+      assert.equal(reference.length, 16 * 4);
+      assert.ok(reference.readInt16LE(0) > 0);
+      for (const start of [375 * 48000, 375 * 48000 + 1]) {
+        assert.deepEqual(window(start, 8), Buffer.concat([Buffer.alloc(8 * 4), reference]), `${rate} Hz at output sample ${start}`);
+      }
+      const chained = join(dir, `chain-${rate}.wav`);
+      await mix([{ file: tone, at: 7 / 48000, from: 0, to: 0.1, volume: 1, channels: 1, chain: [{ name: 'test-pass' }] }],
+        0.11, chained, ['-c:a', 'pcm_s16le']);
+      const pcm = spawnSync('ffmpeg', ['-v', 'error', '-i', chained, '-af', 'atrim=end_sample=23', '-f', 's16le', '-']);
+      assert.equal(pcm.status, 0, String(pcm.stderr));
+      assert.equal(pcm.stdout.length, 23 * 4);
+      assert.deepEqual(pcm.stdout.subarray(0, 7 * 4), Buffer.alloc(7 * 4));
+      assert.ok(pcm.stdout.readInt16LE(7 * 4) > 0, 'a processor starts on the same output sample');
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -430,6 +490,30 @@ function threeSounds(dir) {
   return file;
 }
 
+test('an export reports a missing named sound only in the stretches being delivered', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-export-track-'));
+  try {
+    threeSounds(dir);
+    const sound = (at, stream) => ({ src: 'rec.mp4', at, from: 0, to: 1, stream });
+    const probe = { root: dir, entry: 'film.html', film: { meta: { sounds: [sound(0, 1), sound(1, 4), sound(2, 2)] } } };
+    const read = (from, ranges) => filmSound(probe, from, undefined, ranges).then((clips) => clips.map((c) => c.stream ?? 1));
+    assert.deepEqual(await read(0, [{ from: 0, to: 1 }, { from: 2, to: 3 }]), [1, 2]);
+    assert.deepEqual(await read(2, [{ from: 0, to: 1 }]), [2]);
+    assert.deepEqual(await read(0), [1, 2]);
+    await assert.rejects(read(0, [{ from: 0, to: 1.1 }]), /#track=4.*rec\.mp4/);
+    await assert.rejects(read(1, [{ from: 0, to: 1 }]), /#track=4.*rec\.mp4/);
+    const touching = { src: 'rec.mp4', stream: 4, at: 0.1, from: 0, to: 0.2 };
+    probe.film.meta.sounds = [touching];
+    assert.deepEqual(await read(0.3, [{ from: 0, to: 1 }]), []);
+    assert.deepEqual(await read(0, [{ from: 0, to: 0.1 }, { from: 0.3, to: 0.4 }]), []);
+    touching.to += 1 / 48000;
+    await assert.rejects(read(0.3, [{ from: 0, to: 1 }]), /#track=4/);
+    await assert.rejects(read(0, [{ from: 0, to: 0.1 }, { from: 0.3, to: 0.4 }]), /#track=4/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a sound of a file that holds several plays the one it names (#track=): its channels, the graph, the mix', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-streams-'));
   try {
@@ -441,8 +525,8 @@ test('a sound of a file that holds several plays the one it names (#track=): its
     assert.deepEqual(clips.map((c) => c.stream ?? 1), [1, 2]);
     /* each of a file's sounds is an input of its own, its sound by number; the first as before */
     const { filter } = mixGraph(clips, 3);
-    assert.match(filter, /^\[0:a\]asetpts/);
-    assert.match(filter, /;\[1:a:1\]asetpts/);
+    assert.ok(filter.startsWith('[0:a]'));
+    assert.ok(filter.includes(';[1:a:1]'));
     const out = join(dir, 'mix.wav');
     const heard = async (stream) => {
       await mix([{ file: rec, ...(stream > 1 ? { stream } : {}), at: 0, from: 0, to: 3, volume: 1, speed: 1 }], 3, out, ['-c:a', 'pcm_s16le']);
@@ -457,5 +541,76 @@ test('a sound of a file that holds several plays the one it names (#track=): its
     assert.ok(Math.abs(levelAt(out, 0.5, 200) - quiet) < 0.002 && Math.abs(levelAt(out, 2, 200) - quiet) < 0.002, 'both parts are the second sound');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('a decoded timestamp gap is silent inside a cut, including a shared source and reversed playback', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-sound-gap-'));
+  const rate = 48000;
+  const signal = Buffer.alloc(rate * 2);
+  for (let i = 0; i < rate; i++) signal.writeInt16LE(4500 + Math.round(1100 * Math.sin(i * 0.1)), i * 2);
+  const ff = (args, input = undefined) => {
+    const r = spawnSync('ffmpeg', ['-v', 'error', ...args], { input });
+    assert.equal(r.status, 0, String(r.stderr));
+    return r.stdout;
+  };
+  try {
+    for (const hasGap of [false, true]) {
+      const file = join(dir, hasGap ? 'gap.nut' : 'continuous.nut');
+      const packets = 'asetnsamples=n=1024:p=0' + (hasGap ? ',aselect=not(eq(n\\,4))' : '');
+      ff(['-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', 'pipe:0', '-af', packets, '-c:a', 'pcm_s16le', file], signal);
+      for (const windows of [[[0, 12000]], [[4608, 12000], [2048, 4608]], [[12000, 0]]]) {
+        const samples = [];
+        const clips = windows.map(([a, b]) => {
+          const start = Math.min(a, b), end = Math.max(a, b), reverse = a > b;
+          const clip = { file, from: start / rate, to: end / rate, at: samples.length / rate, volume: 1, channels: 1, reverse };
+          for (let i = 0; i < end - start; i++) {
+            const index = reverse ? end - 1 - i : start + i;
+            samples.push(hasGap && index >= 4096 && index < 5120 ? 0 : signal.readInt16LE(index * 2));
+          }
+          return clip;
+        });
+        const { inputs, filter } = mixGraph(clips, samples.length / rate);
+        const out = ff([...inputs, '-filter_complex', filter, '-map', '[out]', '-f', 's16le', '-']);
+        assert.equal(out.length, samples.length * 4);
+        for (let i = 0; i < samples.length; i++) {
+          assert.equal(out.readInt16LE(i * 4), samples[i]);
+          assert.equal(out.readInt16LE(i * 4 + 2), samples[i]);
+        }
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a pitch-preserving speed change never plays past its clip on the mix sample grid', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-tempo-end-'));
+  try {
+    const rate = 48000, cut = 8000;
+    const file = join(dir, 'meter.wav'), out = join(dir, 'mix.wav');
+    const gen = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'aevalsrc=0.2:s=48000:d=1', file]);
+    assert.equal(gen.status, 0, String(gen.stderr));
+    const start = 120;
+    await mix([{ file, at: start / rate, from: 0.8 - cut * 2 / rate, to: 0.8, volume: 1, channels: 1, speed: 2, reverse: true }],
+      0.3, out, ['-c:a', 'pcm_s16le'], { limit: false });
+    const pcm = spawnSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 's16le', '-']);
+    assert.equal(pcm.status, 0, String(pcm.stderr));
+    assert.equal(pcm.stdout.length, 0.3 * rate * 4);
+    for (let i = 0; i < pcm.stdout.length / 4; i++) {
+      assert.equal(Math.abs(pcm.stdout.readInt16LE(i * 4)) > 4, i >= start && i < start + cut);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a video range keeps the soundtrack sample at fractional-frame and near-zero selections', () => {
+  for (const selection of [[136 / 60, 160 / 60], [1e-8, 8 / 23.976], [0, 1 / 120]]) {
+    const parsed = parseTarget([rangeArgument(selection)]).range;
+    assert.ok(parsed);
+    assert.deepEqual(parsed.map(t => Math.round(t * 48000)), selection.map(t => Math.round(t * 48000)));
+    assert.ok(Math.abs(parsed[0] - selection[0]) < 1e-9 && Math.abs(parsed[1] - selection[1]) < 1e-9);
   }
 });

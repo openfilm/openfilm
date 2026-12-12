@@ -711,3 +711,26 @@ test('a render at a scale between two pixels writes an even picture, and says th
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an SDR MP4 drawn from a browser page carries BT.709 container color', { skip: !hasFfmpeg }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-page-mp4-color-'));
+  try {
+    writeFileSync(join(dir, 'film.html'), '<meta name="viewport" content="width=256,height=144"><section><iframe src="paint.html#t=0,0.2"></iframe></section>');
+    writeFileSync(join(dir, 'paint.html'), '<style>body{margin:0;background:#888}</style><script>window.film={width:256,height:144,duration:.2,frame(t){document.body.style.background=t<.1?"#888":"#aaa"}}</script>');
+    const out = join(dir, 'page.mp4');
+    await render([dir], { out, fps: 10, workers: 1, hardware: false, silent: true });
+    const probe = JSON.parse(execFileSync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=nb_frames,color_space,color_primaries,color_transfer,color_range:stream_side_data=side_data_type',
+      '-of', 'json', out,
+    ], { encoding: 'utf8' }));
+    const stream = probe.streams[0];
+    assert.equal(Number(stream.nb_frames), 2);
+    assert.deepEqual([stream.color_space, stream.color_primaries, stream.color_transfer, stream.color_range],
+      ['bt709', 'bt709', 'bt709', 'tv']);
+    assert.ok(!stream.side_data_list?.some((item) => item.side_data_type === 'ICC Profile'));
+    assert.ok(readFileSync(out).includes(Buffer.from('colrnclx')), 'QuickTime reads BT.709 from the MP4 color box');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

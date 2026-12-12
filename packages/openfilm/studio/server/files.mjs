@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
-import { copyFile, cp, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, statfs, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, statfs, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -547,6 +547,40 @@ export async function extractAudio(root, rel) {
   return posix(relative(root, out));
 }
 
+/** AVCHD transport streams have no file-wide keyframe index. A seek may first decode a later GOP.
+ * Accept a picture only after seeing one on or before the playhead, and move the seek back when necessary.
+ * @param {string} file @param {number} seconds @param {string} output */
+async function freezeTransportFrame(file, seconds, output) {
+  const info = await new Promise((resolve, reject) => execFile('ffprobe',
+    ['-v', 'error', '-show_entries', 'format=start_time,duration', '-of', 'json', file], { timeout: 15_000, windowsHide: true },
+    (error, stdout) => error ? reject(error) : resolve(stdout)));
+  const { format } = JSON.parse(String(info));
+  if (seconds >= Number.parseFloat(format?.duration)) return;
+  const target = (Number.parseFloat(format?.start_time) || 0) + seconds;
+  const deadline = Date.now() + 60_000;
+  let preroll = 0;
+  for (;;) {
+    const seek = Math.max(0, seconds - preroll);
+    // trim bounds a missed seek. With no preceding frame, select emits nothing and fps cannot fill the gap.
+    const guard = seek ? `trim=end=${target + 1},select='if(isnan(prev_selected_t),lte(t,${target + 1e-7}),1)',` : '';
+    // The Cut canvas sizes still images by their pixel dimensions. Bake the camera's display
+    // aspect into the PNG so that freezing anamorphic footage preserves the original framing.
+    const squarePixels = "scale=w='max(1,round(iw*if(gt(sar,0),sar,1)))':h=ih,setsar=1";
+    const filter = `${guard}fps=1000:start_time=${target}:round=up:eof_action=pass,${squarePixels}`;
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) throw new Error('taking the frame did not finish within 60 s');
+    try {
+      await ffmpeg(['-xerror', '-copyts', '-noaccurate_seek', '-ss', String(seek), '-i', file, '-vf', filter,
+        '-frames:v', '1', '-an', '-update', '1', '-atomic_writing', '1', output], { timeoutMs, what: 'taking the frame' }).done;
+    } catch (error) {
+      // Some cameras point a mid-GOP seek into a partial slice. Retry decoder errors from a prior GOP only.
+      if (!seek || !(error instanceof Error) || !/error while decoding|decoding error|invalid data found when processing input|corrupt decoded frame/i.test(error.message)) throw error;
+    }
+    if (existsSync(output) || seek === 0) return;
+    preroll = preroll ? preroll * 4 : 1;
+  }
+}
+
 /**
  * A frame of a video made a still beside it, full size, as PNG: `<name>-frame-<seconds>s.png` (`-2`… when taken), the
  * frame at `ms` of the file's own time. What the timeline's "Freeze frame" puts on the film.
@@ -558,13 +592,41 @@ export async function freezeFrame(root, rel, ms) {
   if (!(Number.isFinite(ms) && ms >= 0)) throw new FileError('which moment? ms from 0', 400);
   const stem = basename(abs, extname(abs));
   const secs = String(Math.round(ms) / 1000).replace('.', '_');
-  let out = join(dirname(abs), `${stem}-frame-${secs}s.png`);
-  for (let n = 2; existsSync(out); n++) out = join(dirname(abs), `${stem}-frame-${secs}s-${n}.png`);
-  const own = inside(root, posix(relative(root, out)));
-  /* seeking before the input lands on the frame itself (ffmpeg decodes from the keyframe before it) */
-  await ffmpeg(['-ss', String(ms / 1000), '-i', abs, '-frames:v', '1', '-an', '-update', '1', own], { timeoutMs: 60_000, what: 'taking the frame' }).done;
-  if (!existsSync(own)) throw new FileError(`${basename(rel)} has no frame at ${Math.round(ms) / 1000} s`, 422);
-  return posix(relative(root, out));
+  const folder = dirname(abs);
+  const temporary = await mkdtemp(join(folder, '.openfilm-frame-'));
+  const frame = join(temporary, 'frame.png');
+  try {
+    if (process.platform === 'darwin' && /\.(?:mts|m2ts|m2t)$/i.test(abs)) {
+      await freezeTransportFrame(abs, ms / 1000, frame);
+    } else {
+      // Retain the pictures between the preceding keyframe and the playhead. At tick zero,
+      // rounding presentation times up selects the last picture already on screen.
+      await ffmpeg(['-noaccurate_seek', '-ss', String(ms / 1000), '-i', abs,
+        '-vf', 'fps=1000:start_time=0:round=up:eof_action=pass', '-frames:v', '1', '-an', '-update', '1', frame],
+      { timeoutMs: 60_000, what: 'taking the frame' }).done;
+    }
+    if (!existsSync(frame)) throw new FileError(`${basename(rel)} has no frame at ${Math.round(ms) / 1000} s`, 422);
+    // Two timeline actions can finish the same frame at once. Publish the completed PNG under
+    // an unused name, including on external volumes that do not support hard links.
+    for (let n = 1; ; n++) {
+      const name = `${stem}-frame-${secs}s${n === 1 ? '' : '-' + n}.png`;
+      const result = posix(relative(root, join(folder, name)));
+      const destination = inside(root, result);
+      try {
+        try {
+          await link(frame, destination);
+        } catch (error) {
+          if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK', 'EINVAL'].includes(String(/** @type {NodeJS.ErrnoException} */ (error).code))) throw error;
+          await copyFile(frame, destination, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+        }
+        return result;
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error;
+      }
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 }
 
 /**

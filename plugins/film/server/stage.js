@@ -1798,7 +1798,7 @@
      */
     captions() {
       const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-      return (hooks()?.captions?.() ?? []).map(({ el, ...cue }) => ({ ...cue, box: rect(el), text: rect(el.querySelector('.cue-text') ?? el) }));
+      return (hooks()?.captions?.() ?? []).map(({ el, ...cue }) => ({ ...cue, box: rect(el), text: rect(el.querySelector('.cue-text, [data-subtitle-text]') ?? el) }));
     },
     vision({ id }) { return hooks()?.vision?.(id) ?? { phase: 'idle' }; },
     visionPreview(args) { hooks()?.visionPreview?.(args); },

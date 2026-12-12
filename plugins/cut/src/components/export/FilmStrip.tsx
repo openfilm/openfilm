@@ -56,47 +56,53 @@ export const THUMB_W = 240;
  * goes on), and a strip frame scaled up only before any was (never in place of a sharp one: it is a ninth as wide).
  */
 export function useStill(frames: Frames, url: string, standIn: () => string | undefined): string | undefined {
-  const last = React.useRef<string | undefined>(undefined);
+  const last = React.useRef<{ frames: Frames; src: string } | null>(null);
   const own = frames.get(url);
-  if (own) last.current = own;
-  return own ?? last.current ?? standIn();
+  if (own) last.current = { frames, src: own };
+  return own ?? (last.current?.frames === frames ? last.current.src : undefined) ?? standIn();
 }
 
 /**
  * Frames from the server, one at a time, the first of `wanted` not drawn yet first: a frame no longer wanted is never
  * asked for. Each is kept as a picture in this page while it is open, so showing it again asks the server nothing.
  */
-export function useFilmFrames(wanted: readonly string[]): Frames {
+export function useFilmFrames(wanted: readonly string[], revision?: string | null): Frames {
   const [, drawn] = React.useReducer((n: number) => n + 1, 0);
-  const state = React.useRef({ done: new Map<string, string>(), failed: new Set<string>(), busy: false, alive: true, wanted });
-  state.current.wanted = wanted;
+  const enabled = wanted.length > 0;
+  // A reopened dialog can have new media at the same path even when film.html did not change.
+  const cache = React.useMemo(() => ({
+    done: new Map<string, string>(), failed: new Set<string>(), busy: false, active: false,
+    wanted: [] as readonly string[],
+  }), [enabled, revision]);
+  cache.wanted = wanted;
   const next = React.useCallback(() => {
-    const s = state.current;
-    if (s.busy || !s.alive) return;
-    const url = s.wanted.find((u) => !s.done.has(u) && !s.failed.has(u));
+    if (cache.busy || !cache.active) return;
+    const url = cache.wanted.find((u) => !cache.done.has(u) && !cache.failed.has(u));
     if (!url) return;
-    s.busy = true;
+    cache.busy = true;
     void fetch(url)
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then((blob) => { if (s.alive) s.done.set(url, URL.createObjectURL(blob)); }, () => { s.failed.add(url); })
+      .then((blob) => {
+        if (cache.active) cache.done.set(url, URL.createObjectURL(blob));
+      }, () => { if (cache.active) cache.failed.add(url); })
       .finally(() => {
-        s.busy = false;
-        if (!s.alive) return;
+        cache.busy = false;
+        if (!cache.active) return;
         drawn();
         next();
       });
-  }, []);
-  React.useEffect(() => next(), [wanted.join('\n'), next]);
+  }, [cache]);
   React.useEffect(() => {
-    const s = state.current;
-    s.alive = true;
+    cache.active = true;
+    next();
     return () => {
-      s.alive = false;
-      for (const u of s.done.values()) URL.revokeObjectURL(u);
-      s.done.clear();
+      cache.active = false;
+      for (const url of cache.done.values()) URL.revokeObjectURL(url);
+      cache.done.clear();
     };
-  }, []);
-  return { get: (url) => state.current.done.get(url) };
+  }, [cache, next]);
+  React.useEffect(() => next(), [wanted.join('\n'), next]);
+  return React.useMemo(() => ({ get: (url: string) => cache.done.get(url) }), [cache]);
 }
 
 /** An element's size, kept up to date. */

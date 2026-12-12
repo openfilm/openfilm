@@ -1967,6 +1967,8 @@ export const es: Words = {
     notifications: {
       group: 'Notificaciones',
       turns: 'Avisar cuando el agente termine',
+      exports: 'Cuando termina una exportación',
+      exportsHint: 'Recibe una notificación cuando OpenFilm está en segundo plano. Haz clic para abrir el proyecto.',
       turnsHint: 'Cuando OpenFilm no está al frente: una notificación cuando un turno termina, se detiene por un error o espera tu respuesta. Al hacer clic se abre el proyecto.',
     },
     account: {

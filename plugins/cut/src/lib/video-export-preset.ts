@@ -59,14 +59,23 @@ export function videoExportPreset(id: string, projectFps: number): VideoExportSe
     : { ...DEFAULT_VIDEO_EXPORT };
 }
 
+/** A named preset belongs to the current film. Only a custom FPS is kept across projects. */
+export function videoExportFps(settings: VideoExportSettings, projectFps: number): number {
+  const platform = exportPreset(settings.preset);
+  if (platform) return presetFps(platform, projectFps);
+  return settings.fps === 'source' ? projectFps : settings.fps;
+}
+
 /** Editing a preset makes a custom configuration; picking a preset explicitly replaces that label as well. */
 export function patchVideoExport(
   current: VideoExportSettings,
-  patch: Partial<VideoExportSettings>
+  patch: Partial<VideoExportSettings>,
+  projectFps?: number,
 ): VideoExportSettings {
-  if (Object.entries(patch).every(([key, value]) => current[key as keyof VideoExportSettings] === value))
+  const fps = projectFps !== undefined && exportPreset(current.preset) ? videoExportFps(current, projectFps) : current.fps;
+  if (Object.entries(patch).every(([key, value]) => (key === 'fps' ? fps : current[key as keyof VideoExportSettings]) === value))
     return current;
-  return { ...current, ...patch, preset: patch.preset ?? 'custom' };
+  return { ...current, fps, ...patch, preset: patch.preset ?? 'custom' };
 }
 
 /** Keep older video settings. As before, opening Export starts with sound enabled. */

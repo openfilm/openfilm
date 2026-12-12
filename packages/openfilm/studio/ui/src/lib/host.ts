@@ -349,6 +349,8 @@ export interface StudioHost {
     set: (on: boolean) => Promise<unknown>;
     onChange: (listener: (on: boolean) => void) => () => void;
   };
+  /** macOS: a notification when a live background export finishes. */
+  exportNotifications?: StudioHost['notifications'];
   /** Windows: whether × puts the window in the notification area (on until turned off), for Settings › General. */
   tray?: {
     get: () => Promise<boolean>;

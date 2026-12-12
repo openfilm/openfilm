@@ -7,7 +7,7 @@
  */
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CLIPS_NOTE, SPEECH_NOTE, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
+import { CLIPS_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
 import { editProjectFilm, readProjectFilm } from './film.mjs';
@@ -187,10 +187,16 @@ const idsOf = (v) => (Array.isArray(v) && v.length ? v.map(String) : null);
  * @param {string} root @param {readonly string[] | null} [clips]
  */
 async function speechVtt(root, clips = null) {
-  const style = { ...FILM_SUBTITLE_DEFAULT, ...(await readSubtitleStyle(root)) };
+  const stored = await readSubtitleStyle(root);
+  const style = stored ?? FILM_SUBTITLE_DEFAULT;
   const { cues } = await filmCaptions(root);
   const said = clips ? cues.filter((c) => c.src !== undefined && clips.includes(c.src)) : cues;
-  return subtitlesVtt(filmSubtitleShown(said, style), style, clips);
+  const shown = filmSubtitleShown(said, style);
+  const text = subtitlesVtt(shown, style, clips);
+  if (!stored || !shown.length) return text;
+  const vtt = readVtt(text);
+  vtt.notes.push(await subtitleLayoutNote(vtt, style, shown));
+  return writeVtt(vtt);
 }
 
 /**
@@ -235,8 +241,23 @@ export async function syncSpeechCaptions(root, { name, label }) {
        all (a cut took out a caption's words with its sound) */
     const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
     if (!untouchedSpeech(was) && words(was) !== words(said)) return {};
+    const ordinary = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => writeVtt({ ...v, notes: v.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)) });
+    // Upgrade only a proven unedited migration. If somebody changed the track's styling, position or
+    // words, keep that WebVTT authoritative; an editor opening it must not reinstate the old look.
+    const stamped = was.notes.some((n) => n.startsWith(SUBTITLE_LAYOUT_NOTE));
+    if (stamped && !await subtitleLayout(was)) return {};
+    const keepLayout = said.notes.some((n) => n.startsWith(SUBTITLE_LAYOUT_NOTE))
+      && (stamped || ordinary(was) === ordinary(said));
+    if (keepLayout) {
+      const next = writeVtt(said);
+      if (next === writeVtt(was)) return {};
+      await writeAtomic(captionFile(root, speech.src), next);
+      studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);
+      return { updated: speech.src };
+    }
+    if (JSON.stringify(was.cues) === JSON.stringify(said.cues)) return {};
     const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
-    const next = writeVtt({ ...was, notes: said.notes, styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
+    const next = writeVtt({ ...was, notes: said.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)), styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
     if (next === writeVtt(was)) return {};
     await writeAtomic(captionFile(root, speech.src), next);
     studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);

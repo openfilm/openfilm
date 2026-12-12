@@ -75,3 +75,15 @@ test('recent, samples, and project faces in Studio', () => {
   const css = projectFontFaceCss([{ ...project[0]!, faces: [{ ...face('Geist', 'fonts/My Geist.ttf'), src: [{ path: 'fonts/My Geist.ttf', format: 'truetype' }, { local: 'Geist' }] }] }], 'http://localhost:5/p/t/');
   assert.equal(css, '@font-face { font-family: "OpenFilm Project Geist"; src: url("http://localhost:5/p/t/fonts/My%20Geist.ttf") format("truetype"), local("Geist"); font-weight: 100 900; font-style: normal; font-display: swap; }');
 });
+
+
+test('export warnings only include missing faces explicitly used by overlapping text from the declaring page', async () => {
+  const { missingExportFaces } = await import('./font-menu.ts');
+  const clip = { family: '"Local title", serif', page: 'title.html', startMs: 1000, endMs: 2000 };
+  const face = { family: 'Local title', weight: [400, 400] as [number, number], style: 'normal' as const, src: [{path:'font.woff2'}], file: 'title.html' };
+  const font = {family: face.family, weights: [400], faces: [face], missing: true as const};
+  assert.deepEqual(missingExportFaces([clip,clip], [font], [[1,1.5]]), ['Local title']);
+  assert.deepEqual(missingExportFaces([clip], [font], [[0,1],[2,3]]), []);
+  assert.deepEqual(missingExportFaces([{...clip, page:'other.html'}], [font], null), []);
+  assert.deepEqual(missingExportFaces([clip], [{...font, missing:undefined}], null), []);
+});

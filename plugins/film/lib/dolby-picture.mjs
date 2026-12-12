@@ -1,0 +1,69 @@
+// A Profile 5 base layer is IPTPQc2. A browser can decode it as ordinary YCbCr and still draw a green/purple picture.
+// A file merely present in the project, loaded for sound or covered by another clip must not prevent delivery.
+import { fileOf } from 'openfilm/kernel/media-links';
+import { dolbyProfile5 } from 'openfilm/kernel/seekable';
+import { srcHref } from './film-doc.mjs';
+
+/** A known Profile 5 clip actually changes a selected film frame. The cheap stream facts are shared with the normal
+ * seek/colour preparation. Only a matching file needs the two picture comparisons, and only at its selected times.
+ * @param {import('./host.mjs').FilmPage} film @param {string} root @param {string} entry
+ * @param {{first:number,last:number}[]} ranges @param {number} fps @param {number} samples @param {number} shutter
+ * @param {number} end @param {{burn?:boolean,crop?:{x:number,y:number,width:number,height:number}}} view @param {AbortSignal} [signal] */
+export async function checkDolbyPicture(film, root, entry, ranges, fps, samples, shutter, end, view, signal) {
+  // Burned subtitles wrap the same timeline in an iframe. Seek and capture its parent, including the actual framing and captions.
+  const stage = view.burn ? await (await film.page.locator('iframe#film').elementHandle())?.contentFrame() : film.page.mainFrame();
+  if (!stage) return;
+  const capture = () => view.crop ? film.page.screenshot({ clip: view.crop, timeout: 20_000 }) : film.capture();
+  const clips = await stage.evaluate(() => (window.__filmEditor?.stage?.clips?.() ?? [])
+    .filter(c => c.kind === 'video' && !c.missing && !c.hidden && !c.disabled && c.end > c.at)
+    .map(c => ({ id: c.id, src: c.src, at: c.at, end: c.end })));
+  const reach = samples > 1 ? Math.abs(shutter) / (2 * fps) : 0;
+  const candidates = [];
+  for (const clip of clips) {
+    if (!ranges.some(r => clip.at <= (r.last - 1) / fps + reach && clip.end > r.first / fps - reach)) continue;
+    signal?.throwIfAborted();
+    let file;
+    try { file = fileOf(root, entry, srcHref(clip.src)); } catch { continue; }
+    if (await dolbyProfile5(file, signal)) candidates.push(clip);
+  }
+  if (!candidates.length) return;
+  for (const { first, last } of ranges) {
+    for (let frame = first; frame < last; frame++) {
+      signal?.throwIfAborted();
+      for (let k = 0; k < samples; k++) {
+        const offset = samples > 1 ? (k / samples - 0.5) * shutter : 0;
+        const t = Math.max(0, Math.min((frame + offset) / fps, end - 1e-4));
+        const active = candidates.filter(c => c.at <= t && t < c.end);
+        if (!active.length) continue;
+        await film.seek(t, { sample: k, samples });
+        for (const clip of active) {
+          const node = await stage.evaluateHandle(id => {
+            const c = window.__filmEditor.stage.clips().find(c => c.id === id);
+            const el = c?.node;
+            if (!c?.shown || !(el instanceof HTMLElement) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+            const rect = el.getBoundingClientRect();
+            return rect.width && rect.height && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight ? el : null;
+          }, clip.id);
+          try {
+            const el = node.asElement();
+            if (!el) continue;
+            const before = await capture();
+            const saved = await el.evaluate(element => {
+              const style = element.style;
+              const saved = [style.getPropertyValue('visibility'), style.getPropertyPriority('visibility')];
+              style.setProperty('visibility', 'hidden', 'important');
+              return saved;
+            });
+            let hidden;
+            try { hidden = await capture(); }
+            finally { await el.evaluate((element, [value, priority]) => element.style.setProperty('visibility', value, priority), saved); }
+            // A moving unrelated web page must not be mistaken for an exposed video; repeat the original picture.
+            if (!before.equals(hidden) && before.equals(await capture())) {
+              throw new Error(`Cannot render "${srcHref(clip.src)}" in colour: Dolby Vision Profile 5 requires its Dolby Vision colour transform. Replace this clip with a colour-managed HDR10 or SDR rendition, or export an editing project referencing the original media.`);
+            }
+          } finally { await node.dispose(); }
+        }
+      }
+    }
+  }
+}

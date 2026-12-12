@@ -106,6 +106,10 @@ test('drafts retain two cut WAV tracks below three video rows, with Unicode path
         assert.equal(done.status, 'failed', 'an incomplete draft must not be reported as exported');
         assert.match(done.error, /audio/i);
         assert.ok(done.error.includes(src), 'the error identifies the missing or unreadable source');
+        assert.deepEqual(done.unavailableMedia, {
+          clip: 'required-audio', source: src,
+          reason: name === 'without an audio stream' ? 'noAudio' : name,
+        });
       });
     }
   } finally {

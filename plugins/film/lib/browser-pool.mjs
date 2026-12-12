@@ -1,7 +1,7 @@
 // Browsers kept for many renders: Studio's editing-project export draws page after page with the same ones, instead
 // of starting a browser for each page. A render borrows some (take) and gives them back (give); each page opens its
 // own tab in them and closes it after.
-import { launch } from './host.mjs';
+import { launch, PageFrameError } from './host.mjs';
 
 /**
  * Pages a browser draws before it is closed and a new one started. A browser's memory measured flat over 20 pages
@@ -87,4 +87,5 @@ const BROWSER_FAILED = /browser drawing the page closed|target (page, context or
  * page's own error (a frame that throws, a file that is missing) or a loop in its code would fail again.
  * @param {unknown} e
  */
-export const browserFailed = (e) => e instanceof Error && BROWSER_FAILED.test(e.message) && !/still running code/.test(e.message);
+export const browserFailed = (e) => e instanceof Error && BROWSER_FAILED.test(e.message) && !/still running code/.test(e.message)
+  && !(process.platform === 'darwin' && e instanceof PageFrameError && /target (page, context or browser has been )?closed|unable to capture screenshot/i.test(e.message));

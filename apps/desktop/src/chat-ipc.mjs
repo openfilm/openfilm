@@ -71,8 +71,8 @@ export async function withAgentRecord(found, prompt = null) {
 export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
-    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tray: raw.tray !== false, trayTold: raw.trayTold === true, closeAsked: raw.closeAsked === true };
-  } catch { return { developer: false, changes: true, notify: false, tray: true, trayTold: false, closeAsked: false }; }
+    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, notifyExports: raw.notifyExports === true, tray: raw.tray !== false, trayTold: raw.trayTold === true, closeAsked: raw.closeAsked === true };
+  } catch { return { developer: false, changes: true, notify: false, notifyExports: false, tray: true, trayTold: false, closeAsked: false }; }
 }
 
 /** Keep `patch` in the app's own preferences, with the rest as readPreferences gives them; returns them all. */
@@ -243,7 +243,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:prefs', async () => readPreferences(dataDir));
   handle('desktop:prefs:set', async (next) => {
     const patch = {};
-    for (const key of ['developer', 'changes', 'notify', 'tray']) if (typeof next[key] === 'boolean') patch[key] = next[key];
+    for (const key of ['developer', 'changes', 'notify', 'notifyExports', 'tray']) if (typeof next[key] === 'boolean') patch[key] = next[key];
     /* × set in Settings is said for good: it asks no more */
     if ('tray' in patch) patch.closeAsked = true;
     const prefs = writePreferences(dataDir, patch);

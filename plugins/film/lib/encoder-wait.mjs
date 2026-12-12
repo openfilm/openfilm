@@ -1,3 +1,5 @@
+import { ffmpeg } from 'openfilm/kernel/media-tools';
+
 /**
  * A pipe write or encoder flush can wait forever when a GPU driver stops responding. This is an inactivity
  * deadline for an encoder operation, never a limit on how long drawing a film may take. The caller stops the
@@ -32,3 +34,60 @@ export function encoderWait(pending, { signal, timeoutMs = 60_000, alive } = {})
     timer.unref?.();
   });
 }
+
+/** Run a file-to-file encoding graph until it finishes or stops advancing. Abort and reap the same process
+ * before another decoder, encoder or browser may write its output path.
+ * @param {string[]} args
+ * @param {{ cwd?: string, signal?: AbortSignal, timeoutMs?: number, onFrames?: (n: number) => void }} options */
+export async function encodeGraph(args, { cwd, signal, timeoutMs, onFrames }) {
+  signal?.throwIfAborted();
+  const stop = new AbortController();
+  const alive = { at: Date.now() };
+  let written = 0;
+  // With VideoToolbox an input picture can fail and ffmpeg can still exit successfully.
+  // The fps filter then repeats the preceding picture. Stop this attempt before it is cached.
+  const checked = process.platform === 'darwin';
+  const run = ffmpeg(checked ? ['-xerror', ...args] : args, { cwd, signal: stop.signal, onFrames(n) {
+    if (n > written) {
+      written = n;
+      alive.at = Date.now();
+    }
+    onFrames?.(n);
+  } });
+  try {
+    await encoderWait(run.done, { signal, timeoutMs, alive });
+  } catch (error) {
+    // A hardware read error is retried normally. A damaged stream that the CPU also
+    // cannot read must be reported instead of being replaced with browser frames.
+    if (checked && !args.includes('-hwaccel') && error instanceof Error
+        && /(?:error (?:submitting packet to decoder|while decoding stream|during decoding)|corrupt input packet|invalid NAL unit size|packet corrupt)/i.test(error.message)) {
+      throw new FootageDecodeError(error.message, { cause: error });
+    }
+    throw error;
+  } finally {
+    stop.abort();
+    await run.done.catch(() => {});
+  }
+}
+
+/** Both decoders were tried with the same encoder. Preserve the watchdog code for the software retry.
+ * @param {unknown} previous @param {unknown} error @param {string[]} video @param {NodeJS.Platform} [platform] */
+export function graphFailure(previous, error, video, platform = process.platform) {
+  const stalled = (/** @type {unknown} */ value) => value instanceof Error &&
+    /** @type {NodeJS.ErrnoException} */ (value).code === 'ENCODER_STALLED';
+  if (!stalled(previous) || !stalled(error)) return error;
+  const codec = video.indexOf('-c:v');
+  const encoder = codec < 0 ? null : video[codec + 1];
+  // Apple's software Main 10 session shares the HEVC encoder name. Keep special sessions on their own paths.
+  const ordinaryHevc = platform === 'darwin' && encoder === 'hevc_videotoolbox' &&
+    !video.some(arg => ['-alpha_quality', '-require_sw', '-allow_sw', '-require_hw', '-profile:v'].includes(arg));
+  if (encoder !== 'h264_videotoolbox' && !ordinaryHevc) return error;
+  return new RepeatedEncoderStall(/** @type {Error} */ (error).message, { cause: error });
+}
+
+export class RepeatedEncoderStall extends Error {
+  code = 'ENCODER_STALLED';
+}
+
+/** The input decoder could not deliver the requested source pictures. */
+export class FootageDecodeError extends Error {}
