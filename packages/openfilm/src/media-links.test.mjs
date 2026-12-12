@@ -38,12 +38,24 @@ async function project(t, hooks = {}) {
   writeFileSync(join(outside, 'take.mp4'), 'elsewhere');
   const serve = folderServer(root, hooks);
   server.on('request', (req, res) => {
-    if (!serve(req, res, req.url)) res.writeHead(403).end();
+    const url = new URL(req.url, 'http://localhost');
+    if (url.origin !== 'http://localhost' || !serve(req, res, url.pathname, url.searchParams)) res.writeHead(403).end();
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const get = (path, headers) => fetch(`http://127.0.0.1:${server.address().port}/${path}`, { headers });
   return { root, inside, outside, get };
 }
+
+test('directory redirects keep the mount and encoded name, and file queries stay separate', async t => {
+  const { inside, get } = await project(t);
+  const sub = join(inside, 'A #1');
+  mkdirSync(sub);
+  writeFileSync(join(sub, 'index.html'), 'folder');
+  const response = await get('original/A%20%231?view=1');
+  assert.equal(new URL(response.url).pathname, '/original/A%20%231/');
+  assert.equal(await response.text(), 'folder');
+  assert.equal(await (await get('original/take.mp4?view=1')).text(), 'local');
+});
 
 test('the file resolver and HTTP server check junctions again for every request', async t => {
   const { root, inside, outside, get } = await project(t);

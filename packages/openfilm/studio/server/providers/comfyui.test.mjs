@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import comfyui, { comfyuiRoute, graphOf, madeFile, polling, readWorkflow, sizeFor, specOf } from './comfyui.mjs';
 import { services } from '../get.mjs';
+import { json } from '../http.mjs';
 
 polling.ms = 5;
 
@@ -280,7 +281,9 @@ test('Settings adds, renames and takes away workflows, and refuses one ComfyUI s
   let changes = 0;
   const server = createServer((req, res) => {
     const parts = new URL(req.url, 'http://x').pathname.split('/').filter(Boolean);
-    comfyuiRoute(req, res, parts, async () => { changes += 1; }).catch((e) => { res.writeHead(e.status ?? 500); res.end(JSON.stringify({ error: e.message, ...e.extra })); });
+    comfyuiRoute(req, res, parts, async () => { changes += 1; }).catch((e) => {
+      json(res, e.status ?? 500, { error: e.status ? e.message : 'Unexpected server error', ...e.extra });
+    });
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -294,6 +297,7 @@ test('Settings adds, renames and takes away workflows, and refuses one ComfyUI s
 
   res = await api('workflows', 'POST', { name: 'wan.json', workflow: { nodes: [], links: [] } });
   assert.equal(res.status, 400);
+  assert.match(res.headers.get('content-type'), /^application\/json\b/);
   const refusal = await res.json();
   assert.match(refusal.error, /Export \(API\)/);
   assert.equal(refusal.code, 'saved');

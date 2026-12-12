@@ -2716,8 +2716,10 @@ test('a project export reports an incomplete unpacked timeline without reading a
     <script type="application/json" src="not-code.json"></script>
     <script data-note="sample src='not-a-script.js'"></script>
     <!-- <script src="unused.js"></script> -->
+    <scr<!-- separator -->ipt src="split.js"></script>
     <script>const example = '<script src="example.js">';</script>
-    <template><script src="template.js"></script></template>`);
+    <template><script src="template.js"></script></template>
+    <!-- <script src="unfinished.js"></script>`);
   const queue = createExports();
   for (const as of ['zip', 'folder']) {
     const job = await ended(queue, queue.start(project('Incomplete', dir), { kind: 'project', as }));

@@ -21,7 +21,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { readableFile, readableMedia, referenceSource } from './media-links.mjs';
 
@@ -62,15 +62,16 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  */
 export function folderServer(root, { headers: extraHeaders = {}, parallelMedia = false, own, prepare, swap, page, missed } = {}) {
   root = resolve(root);
+  const prefix = root.endsWith(sep) ? root : root + sep;
   /** @param {Req} req @param {Res} res @param {string} path @param {URLSearchParams} [query] @param {boolean} [prepared] */
   const serveFile = (req, res, path, query, prepared = false) => {
     let rel;
     try { rel = decodeURIComponent(path); } catch { res.writeHead(400, extraHeaders).end('bad address'); return true; }
     /* an address speaks in `/`: a `\` in it (escaped as %5C) would be a separator on Windows, past every check */
     if (rel.includes('\\') || rel.includes('\0')) { res.writeHead(400, extraHeaders).end('bad address'); return true; }
-    if (rel.endsWith('/')) rel += 'index.html';
+    if (!rel || rel.endsWith('/')) rel += 'index.html';
     const asked = normalize(join(root, rel));
-    if (asked !== root && !asked.startsWith(root + sep)) return false;
+    if (!asked.startsWith(prefix)) return false;
     const linked = referenceSource(root, asked);
     /* an address of the folder answered by its host before its file */
     if (own?.({ asked, linked, req, res, query })) return true;
@@ -123,7 +124,11 @@ export function folderServer(root, { headers: extraHeaders = {}, parallelMedia =
     if (res.destroyed) return true;
     let stat;
     try { stat = sourceStat && file === (linked ?? asked) ? sourceStat : statSync(file); } catch { res.writeHead(404, extraHeaders).end('not found'); return true; }
-    if (stat.isDirectory()) { res.writeHead(302, { ...extraHeaders, location: `${path}/` }).end(); return true; }
+    if (stat.isDirectory()) {
+      // Stay relative to the host's mount, even when the request has several leading slashes.
+      res.writeHead(302, { ...extraHeaders, location: './' + encodeURIComponent(basename(asked)) + '/' }).end();
+      return true;
+    }
     const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
     const headers = { ...extraHeaders, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes',
       ...(type.startsWith('video/') ? { 'x-openfilm-media-id': createHash('sha256').update(`${file}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`).digest('hex') } : {}),

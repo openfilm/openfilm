@@ -879,7 +879,8 @@ export async function projectFiles(root, parts, skip, active = FILM_FILE) {
 /** Direct script loads on a page a clip uses. Ignore inert markup, inline code and pages with a different URL base.
  * @param {string} html */
 function* pageScripts(html) {
-  const tags = html.replace(/<!--[\s\S]*?-->/g, '')
+  // Keep a separator so text on either side of a comment cannot become a tag.
+  const tags = html.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
     .replace(/<(script|style|template|noscript|textarea)\b([^>]*)>[\s\S]*?<\/\1\s*>/gi, '<$1$2>');
   if (/<base\s[^>]*\bhref\s*=/i.test(tags)) return;
   for (const [, attrs] of tags.matchAll(/<script\s+([^>]*)>/gi)) {
