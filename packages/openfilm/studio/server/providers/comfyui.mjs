@@ -395,7 +395,7 @@ const JSON_TYPE = { 'content-type': 'application/json' };
  */
 async function send(base, path, init, ctx) {
   try {
-    return await fetch(`${base}${path}`, { ...init, signal: ctx.signal });
+    return await fetch(`${base}${path}`, { signal: ctx.signal, ...init });
   } catch (e) {
     if (ctx.signal.aborted) throw e;
     throw new Error(`ComfyUI is not answering at ${base}: open ComfyUI, or set where it is in Studio (Settings → Services → ComfyUI).`);
@@ -580,15 +580,32 @@ async function run(verb, args, ctx) {
   if (verb === 'video' && asked !== null && r.seconds !== null && Math.abs(asked - r.seconds) >= 1) said.push(`${flow.name} makes ${r.seconds} s clips, as its workflow says`);
   for (const seed of r.seeds) graph[seed.id].inputs[seed.input] = Math.floor(Math.random() * 2 ** 48);
 
-  const res = await send(base, '/prompt', { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ prompt: graph, client_id: randomUUID() }) }, ctx);
-  if (!res.ok) throw new Error(await refusal(res));
-  const id = text(/** @type {any} */ (await res.json().catch(() => ({})))?.prompt_id);
-  if (!id) throw new Error('ComfyUI did not take the workflow.');
-  ctx.say(`Made by ${flow.name} in ComfyUI (${base}).`);
-  const stopHere = () => { void stop(base, id); };
-  ctx.signal.addEventListener('abort', stopHere, { once: true });
+  // ComfyUI may already have queued the prompt when cancellation arrives. Return immediately to the
+  // caller but keep reading the acknowledgement so we can remove exactly that prompt from the queue.
+  ctx.signal.throwIfAborted();
+  const submitted = send(base, '/prompt', { method: 'POST', headers: JSON_TYPE, signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({ prompt: graph, client_id: randomUUID() }) }, ctx).then(async (res) => {
+    if (!res.ok) throw new Error(await refusal(res));
+    const id = text(/** @type {any} */ (await res.json().catch(() => ({})))?.prompt_id);
+    if (!id) throw new Error('ComfyUI did not take the workflow.');
+    return id;
+  });
+  let stopHere = () => {};
+  /** @type {Promise<never>} */
+  const cancelled = new Promise((_, reject) => {
+    stopHere = () => {
+      reject(ctx.signal.reason);
+      void submitted.then((id) => stop(base, id)).catch(() => {});
+    };
+    ctx.signal.addEventListener('abort', stopHere, { once: true });
+  });
   let entry;
-  try { entry = await ended(base, id, ctx); } finally { ctx.signal.removeEventListener('abort', stopHere); }
+  try {
+    const id = await Promise.race([submitted, cancelled]);
+    ctx.signal.throwIfAborted();
+    ctx.say(`Made by ${flow.name} in ComfyUI (${base}).`);
+    entry = await ended(base, id, ctx);
+  } finally { ctx.signal.removeEventListener('abort', stopHere); }
 
   const file = madeFile(entry, verb);
   if (!file) throw new Error(`ComfyUI ran ${flow.name} but saved no ${verb === 'video' ? 'clip' : 'picture'}: end the workflow in a ${verb === 'video' ? 'Save Video' : 'Save Image'} node.`);

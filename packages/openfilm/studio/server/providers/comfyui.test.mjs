@@ -117,7 +117,7 @@ const png = (w, h) => {
  * A ComfyUI that takes workflows and keeps what it was sent; `history` says what a prompt's history is when asked
  * (null: still running).
  */
-async function fakeComfy(t, { history = () => null, refuse = null } = {}) {
+async function fakeComfy(t, { history = () => null, refuse = null, beforeReply } = {}) {
   const sent = { prompts: [], uploads: [], deleted: [], interrupted: [] };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -134,6 +134,7 @@ async function fakeComfy(t, { history = () => null, refuse = null } = {}) {
     if (url.pathname === '/prompt') {
       if (refuse) return reply(400, refuse);
       sent.prompts.push(JSON.parse(body.toString('utf8')));
+      await beforeReply?.();
       return reply(200, { prompt_id: `p${sent.prompts.length}`, number: 1, node_errors: {} });
     }
     if (url.pathname.startsWith('/history/')) {
@@ -253,6 +254,23 @@ test('ComfyUI not running says so; a run stopped is taken off its queue', async 
   stop.abort();
   await assert.rejects(running);
   for (let i = 0; i < 100 && !comfy.sent.deleted.length; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(comfy.sent.deleted, ['p1']);
+});
+
+test('cancelling before ComfyUI replies still removes the accepted prompt', { timeout: 5000 }, async (t) => {
+  const accepted = Promise.withResolvers();
+  const acknowledge = Promise.withResolvers();
+  const comfy = await fakeComfy(t, { beforeReply: () => { accepted.resolve(); return acknowledge.promise; } });
+  home(t, comfy.url, { flux: FLUX });
+  const stop = new AbortController();
+  const { ctx } = context('flux');
+  ctx.signal = stop.signal;
+  const running = comfyui.run('image', { out: 'a', prompt: 'x' }, ctx);
+  await accepted.promise;
+  stop.abort();
+  try { await assert.rejects(running, { name: 'AbortError' }); }
+  finally { acknowledge.resolve(); }
+  for (let i = 0; i < 100 && !comfy.sent.deleted.length; i++) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(comfy.sent.deleted, ['p1']);
 });
 
