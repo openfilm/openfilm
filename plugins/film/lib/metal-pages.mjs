@@ -85,9 +85,9 @@ function inspect({ ids, host, empty }) {
 
 /** @typedef {{ overlay?: string, overlays?: string[], overlayIndices?: number[] }} Overlay */
 /** @param {{browser: import('playwright-core').Browser, site: {url:string, usedExternal:()=>boolean}, entry:string,
- * scale:number, fps:number, end:number, signal?:AbortSignal,
+ * scale:number, fps:number, end:number, signal?:AbortSignal, measured?:import('playwright-core').Page,
  * expected?:{first:number,last:number,windows:import('./metal-layers.mjs').MetalWindow[]}}} options */
-export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected }) {
+export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected, measured }) {
   signal?.throwIfAborted();
   if (site.usedExternal() || !(fps > 0 && scale > 0 && end > 0)) return null;
   /** @type {import('playwright-core').BrowserContext | undefined} */
@@ -108,6 +108,18 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
       context = await browser.newContext(options);
       signal?.throwIfAborted();
       await context.addInitScript(observePage);
+      // A separate transparent tab must still check page behavior and the
+      // complete cut list. Skip reopening each 4K recording just for its size.
+      if (measured && expected && process.platform === 'win32') {
+        const facts = await watchPagePlanning(measured, measured.evaluate(() => {
+          const clips = /** @type {any[]} */ (/** @type {any} */ (window).__filmEditor.stage.clips());
+          return [...new Map(clips.filter(c => c.kind === 'video' && !c.missing && c.row?.src)
+            .map(c => [c.row.src, { src: c.row.src, w: c.nw, h: c.nh, duration: c.native }])).values()];
+        }));
+        await context.addInitScript(({ origin, facts }) => {
+          if (window === window.top && location.origin === origin) /** @type {any} */ (window).__filmOverlayVideoFacts = facts;
+        }, { origin: new URL(site.url).origin, facts });
+      }
       return context;
     };
     const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true });

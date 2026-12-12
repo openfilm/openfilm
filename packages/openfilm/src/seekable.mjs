@@ -1468,8 +1468,10 @@ export async function canPrepareAhead(file, signal) {
  * The native reader also checks the actual track, aperture and sample clock.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function metalSource(file, signal) {
-  if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
+  const windows = process.platform === 'win32';
+  if (windows ? !/\.mp4$/i.test(file) : process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
   const s = await streamOf(file, signal);
+  if (windows && (s?.codec_name !== 'h264' || Math.max(s.width, s.height) > 4096)) return false;
   return !!s && (s.codec_name === 'h264' || (s.codec_name === 'hevc' && s.codec_tag_string === 'hvc1' && s.profile === 'Main'))
     && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && !needsApertureCopy(s) && !alphaOrLayers(s)
     && ['bt709', 'smpte170m'].includes(s.color_space) && s.color_space === s.color_primaries

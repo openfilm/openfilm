@@ -27,6 +27,7 @@ import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 import { deliveryOutputs, encodeMetal } from './metal.mjs';
 import { pageFilm, planMetal, sampleMetal } from './metal-timeline.mjs';
 import { metalPages } from './metal-pages.mjs';
+import { encodeWindows, prepareWindows } from './windows-compositor.mjs';
 
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 /**
@@ -205,8 +206,13 @@ export async function render(args, opts = {}) {
       Math.max(to, Math.round(to * fps) / fps + Math.max(0, reach - 1 / fps))]) : [];
   let failed = true;
   let probe;
+  // The Windows headless shell can lack DXC. Dawn's built-in compiler
+  // works there without distributing a separate compiler with Studio.
+  const windowsGPU = process.platform === 'win32' && opts.verifyDolbyPicture && !pool
+    && opts.metal !== false && /(?:clip-path|mask-image|mix-blend-mode|filter)\s*:/i.test(opts.timeline ?? '');
   try {
-    probe = await open(target, { root: opts.root, timeline: opts.timeline, renderRanges, swap, onSource, missed, grade, prepare: (file, query, source) => prepareLate?.(file, query, source), ...(pool ? { browser: lent[0] } : {}) });
+    probe = await open(target, { root: opts.root, timeline: opts.timeline, renderRanges, swap, onSource, missed, grade, prepare: (file, query, source) => prepareLate?.(file, query, source), ...(pool ? { browser: lent[0] } : {}),
+      ...(windowsGPU ? { launch: { args: ['--disable-dawn-features=use_dxc'] } } : {}) });
   } catch (e) {
     await pool?.give(lent, { retire: true });
     throw e;
@@ -355,20 +361,26 @@ export async function render(args, opts = {}) {
   const pagesOnly = canCompose && !grades.length && !plain.size && pageFilm(source?.timeline);
   const reuseProbe = pagesOnly && scale === 1 && !pool && !opts.keepsChange && !videos.size;
   let metal = null;
+  let windowsStage;
   const deliveryPixels = FORMATS['.mp4'].pix;
   const nativeRaster = format.pix === deliveryPixels || format.pix === `scale=${size.w}:${size.h}:flags=lanczos,setsar=1,${deliveryPixels}`;
-  if (process.platform === 'darwin' && process.arch === 'arm64' && opts.metal !== false && canCompose
+  const nativeEncoder = windowsGPU
+    ? !software && plain.size && size.w % 4 === 0 && /^(h264|hevc)_(amf|qsv|nvenc)$/.test(encoder)
+    : process.platform === 'darwin' && process.arch === 'arm64' && ['h264_videotoolbox', 'hevc_videotoolbox'].includes(encoder)
+      && format.video.includes('-q:v');
+  if (nativeEncoder && opts.metal !== false && canCompose
     && opts.verifyDolbyPicture && !opts.verifyDolbyPicture.burn && !pool && !selection && entry === main
     && !grades.length && !opts.keepsChange && !opts.fine && !opts.partSeconds && !opts.holdStill
     && size.w === meta.width * scale && size.h === meta.height * scale && Math.max(size.w, size.h) <= 4096
-    && extname(out).toLowerCase() === '.mp4' && ['h264_videotoolbox', 'hevc_videotoolbox'].includes(encoder)
-    && format.video.includes('-q:v') && nativeRaster && source?.timeline != null
+    && extname(out).toLowerCase() === '.mp4' && nativeRaster && source?.timeline != null
     && (pagesOnly || (plain.size && (plain.size > 1 || total >= 10 * fps || /<iframe\b|(?:clip-path|mask-image|mix-blend-mode|animation|filter)\s*:/i.test(source.timeline))))) {
     const cancel = () => void browser.close().catch(() => {});
     opts.signal?.addEventListener('abort', cancel, { once: true });
     try {
       opts.signal?.throwIfAborted();
+      if (windowsGPU) windowsStage = prepareWindows(browser, size.w, size.h);
       metal = await planMetal({ probe, size, scale, first: f0, last: f1, fps, end, plain, signal: opts.signal });
+      if (windowsGPU && metal?.chunks.some(c => c.mode !== 'metal')) metal = null;
       opts.signal?.throwIfAborted();
     } catch (error) {
       if (opts.signal?.aborted || error instanceof PagePlanningTimeout) {
@@ -377,6 +389,7 @@ export async function render(args, opts = {}) {
       }
     } finally { opts.signal?.removeEventListener('abort', cancel); }
   }
+  if (!metal) await windowsStage?.close();
   const tryCompose = !metal && !pagesOnly && canCompose;
   const tryStraight = !metal && canRead && (plain.size > 0 || grades.length > 0);
   let cameraFile = null;
@@ -690,7 +703,7 @@ export async function render(args, opts = {}) {
     // Older Mac manifests could register a chunk drawn from a web resource before the process stopped.
     ...(process.platform === 'darwin' ? { externalCheckpoint: 1, strictFootageDecode: 1 } : {}),
     ...(pageCuts.length ? { pageCuts } : {}),
-    ...(metal ? { metal: 2, intervals: hash(Buffer.from(JSON.stringify(metal.chunks.map(c => [c.a, c.b, c.mode])))) } : {}),
+    ...(metal ? { ...(windowsGPU ? { webgpu: 2 } : { metal: 2 }), intervals: hash(Buffer.from(JSON.stringify(metal.chunks.map(c => [c.a, c.b, c.mode])))) } : {}),
     ...(fullRangeDisplays.size ? { fullRangeDisplays: [...fullRangeDisplays].sort() } : {}),
     ...(opts.timeline !== undefined ? { timeline: hash(Buffer.from(opts.timeline)) } : {}),
     ...(frameHolds ? { frameHolds: [...frameHolds] } : {}),
@@ -705,6 +718,7 @@ export async function render(args, opts = {}) {
   let straightFrames = 0;
   /** frames composed here (compose.mjs) */
   let composedFrames = 0;
+  let gpuFallbacks = 0;
   // Keep both delivery alternatives until the size of the *whole* movie is
   // known. A detailed shot must not be rate-limited just because its neighbors
   // occupy other chunks. Only files produced in this attempt are trusted.
@@ -1030,7 +1044,7 @@ export async function render(args, opts = {}) {
         try {
           for (let c = left.shift(); c && !stop.signal.aborted; c = left.shift()) {
             if (c.mode !== 'browser' && !helperMissing) {
-              const finish = entered(c, 'composition', c.mode === 'motion' ? 'metal-motion' : 'metal');
+              const finish = entered(c, 'composition', windowsGPU ? 'webgpu' : c.mode === 'motion' ? 'metal-motion' : 'metal');
               let made = 0;
               let ok = false;
               try {
@@ -1038,12 +1052,20 @@ export async function render(args, opts = {}) {
                 if (plan) {
                   for (const { file } of plan.movies) onSource(file, file);
                   if (c.pages && overlays === undefined) overlays = await metalPages({
-                    browser: engine, site, entry, scale, fps, end, signal: stop.signal, expected: metal.expected });
+                    browser: engine, site, entry, scale, fps, end, signal: stop.signal, expected: metal.expected,
+                    ...(windowsGPU ? { measured: probe.film.page } : {}) });
                   const ink = c.pages ? await overlays?.draw(c.a, c.b, c.b - c.a > 64) : {};
                   if (ink) {
                     const { picture, rateFile } = delivery(c);
-                    await encodeMetal({ ...plan, ...ink }, store.drawing(c), { rate, format: picture, rateFile,
-                      onFrame: () => { made++; progress(); }, signal: stop.signal, timeoutMs: opts.encoderTimeoutMs });
+                    const how = { rate, format: picture, rateFile, onFrame: () => { made++; progress(); },
+                      signal: stop.signal, timeoutMs: opts.encoderTimeoutMs };
+                    if (windowsGPU) {
+                      const stage = windowsStage;
+                      windowsStage = undefined;
+                      const encoding = encodeWindows({ ...plan, ...ink }, store.drawing(c), { ...how, browser: engine, stage });
+                      encodes.push(encoding.catch(() => {}));
+                      await encoding;
+                    } else await encodeMetal({ ...plan, ...ink }, store.drawing(c), how);
                     if (rateFile) rateParts.set(c, rateFile);
                     ok = true;
                   }
@@ -1051,7 +1073,7 @@ export async function render(args, opts = {}) {
               } catch (error) {
                 stop.signal.throwIfAborted();
                 if (error instanceof PagePlanningTimeout) throw error;
-                if (error?.code === 'ENOENT' || error?.code === 'EACCES') helperMissing = true;
+                if (windowsGPU || error?.code === 'ENOENT' || error?.code === 'EACCES') helperMissing = true;
               }
               if (ok) {
                 await store.finished(c, used);
@@ -1060,9 +1082,10 @@ export async function render(args, opts = {}) {
                 continue;
               }
               if (made) unprogress(made);
+              if (windowsGPU) gpuFallbacks++;
               finish?.('fallback');
             }
-            refusedBy.set(c, c.mode === 'browser' ? 'stage-effects' : 'metal-fallback');
+            refusedBy.set(c, c.mode === 'browser' ? 'stage-effects' : windowsGPU ? 'webgpu-fallback' : 'metal-fallback');
             stop.signal.throwIfAborted();
             await prepareBrowser(c);
             stop.signal.throwIfAborted();
@@ -1339,7 +1362,10 @@ export async function render(args, opts = {}) {
     ...(heldFrames ? { heldFrames } : {}),
     /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
     gpu: { renderer, switches: drawingOf(browser) },
-    ...(clock.seeks ? { drawing: { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } } : {}),
+    ...(clock.seeks || (metal && windowsGPU) ? { drawing: {
+      ...(clock.seeks ? { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } : {}),
+      ...(metal && windowsGPU ? { webgpuFrames: composedFrames, webgpuFallbacks: gpuFallbacks } : {}),
+    } } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
@@ -1349,7 +1375,7 @@ export async function render(args, opts = {}) {
       `→ ${shown(out)}`,
       `  ${total} frames · ${fmt(to - from)} at ${Number(fps.toFixed(3))} fps · ${size.w}×${size.h}${samples > 1 ? ` · ${samples} samples/frame` : ''}${alpha ? ' · alpha' : ''} · ${workers} worker${workers > 1 ? 's' : ''} · ${encoder} · ${seconds.toFixed(1)} s`,
       ...(straightFrames ? [`  ${straightFrames} of them read straight from the footage`] : []),
-      ...(composedFrames && metal ? [`  ${composedFrames} of them composed by Metal`] : []),
+      ...(composedFrames && metal ? [`  ${composedFrames} of them composed by ${windowsGPU ? 'WebGPU' : 'Metal'}`] : []),
       ...(composedFrames && composing ? [`  ${composedFrames} of them composed by ffmpeg, the pages over them drawn ${composing.drawnPictures()} time${composing.drawnPictures() === 1 ? '' : 's'}`] : []),
       ...loudnessLines(opts.loudness, loud, opts.silent),
       ...(reused ? [`  ${reused} of ${chunks.length} chunks were drawn by a render that stopped, and used`] : []),

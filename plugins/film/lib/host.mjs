@@ -5,14 +5,14 @@ import { execFile } from 'node:child_process';
 import { pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, normalize, resolve, sep } from 'node:path';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile } from './film-doc.mjs';
-import { readableLink, referenceSource } from 'openfilm/kernel/media-links';
+import { readableFile, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
 import { macHeic } from 'openfilm/kernel/media-kind';
-import { TYPES, folderServer, within } from 'openfilm/kernel/folder-server';
+import { TYPES, folderServer } from 'openfilm/kernel/folder-server';
 import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
 import { serveVision } from 'openfilm/kernel/vision-assets';
@@ -323,7 +323,7 @@ function fileInRoot(root, address) {
   try {
     const linked = referenceSource(root, file);
     if (linked) return statSync(linked).isFile() ? linked : null;
-    return (within(realpathSync(root), realpathSync(file)) || readableLink(root, file)) && statSync(file).isFile() ? file : null;
+    return readableFile(root, file) && statSync(file).isFile() ? file : null;
   } catch { return null; }
 }
 

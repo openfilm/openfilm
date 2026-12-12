@@ -102,6 +102,15 @@ const limited = gate(6);
  * Asked as `?film-facts`: a host that plays a lighter copy in a file's place (a proxy) answers this with the file.
  */
 const factsBySrc = new Map();
+// The transparent overlay tab draws pages alone. Its parent export already
+// measured the same frozen timeline's video metadata in this browser.
+if (window === window.top && window.filmHost?.reuseWakeFrame && Array.isArray(window.__filmOverlayVideoFacts)) {
+  for (const { src, w, h, duration } of window.__filmOverlayVideoFacts) {
+    if (typeof src !== 'string' || !(w > 0 && h > 0 && duration > 0) || ![w, h, duration].every(Number.isFinite)) continue;
+    factsBySrc.set('video\0' + url(src).href, Promise.resolve({ w, h, duration }));
+  }
+  delete window.__filmOverlayVideoFacts;
+}
 function factsOf(src, needPicture = false) {
   const href = url(src).href;
   const key = needPicture ? `video\0${href}` : href;
@@ -467,13 +476,25 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
   const callback = typeof v.requestVideoFrameCallback === 'function';
   // Windows can preload a cut at exactly its first requested picture. Seeking to the same
   // nudged time again produces no new presentation callback and costs a full retry timeout.
-  // Require both the decoder and the compositor to report the requested frame boundary.
+  // Require both the decoder and the compositor to report the same picture.
   const host = v.ownerDocument.defaultView.filmHost;
   if (host?.reuseWakeFrame && callback && v.paused && t > 0 && c.wokeAt === t
       && sameFrame(v.currentTime * 1e6, (t + host.seekNudge) * 1e6)
-      && c.presented != null && sameFrame(c.presented * 1e6, t * 1e6)) {
-    const decoded = heldAt(v);
-    if (decoded != null && sameFrame(decoded * 1e6, t * 1e6) && sameFrame(decoded * 1e6, c.presented * 1e6)) return true;
+      && c.presented != null) {
+    if (sameFrame(c.presented * 1e6, t * 1e6)) {
+      const decoded = heldAt(v);
+      if (decoded != null && sameFrame(decoded * 1e6, t * 1e6) && sameFrame(decoded * 1e6, c.presented * 1e6)) return true;
+    } else if (host.stillFrames && !v.seeking && v.readyState >= 2) {
+      // A strip sample often falls inside a picture. Check the actual decoded interval,
+      // including the host's seek offset, even for variable-rate footage.
+      try {
+        const picture = new v.ownerDocument.defaultView.VideoFrame(v);
+        const start = picture.timestamp + (v.__filmFrom ?? 0) * 1e6, duration = picture.duration;
+        picture.close();
+        if (duration > 0 && sameFrame(start, c.presented * 1e6) && start <= t * 1e6
+            && (t + host.seekNudge) * 1e6 < start + duration - 1.5) return true;
+      } catch { /* no readable timestamp: use the normal seek */ }
+    }
   }
   // The first seek can already be within SAME_TIME after loading a trimmed clip on Mac.
   // Only reuse it if the compositor has shown the decoded frame. A silent decoder still
@@ -1640,9 +1661,12 @@ function pageLoaded(c) {
  * at t, and let none rest unless far too many are awake (a scrub: the rest is done once it stops, see draw).
  */
 function near(t, { only = false, playing = false, scrub = false } = {}) {
+  // Export stills jump between distant moments. Keep every active layer, but release
+  // off-screen decoders instead of preloading several seconds of unrelated footage.
+  const still = EXACT_HOST && window.filmHost?.stillFrames;
   // The export queue is already preparing future files. Speculative video requests would occupy every
   // connection while those copies are made, keeping even the first frame from reading its own bytes.
-  nearOf('video', AWAKE_MAX, t, only || (EXACT_HOST && window.filmHost?.preparingVideo));
+  nearOf('video', still ? 0 : AWAKE_MAX, t, still || only || (EXACT_HOST && window.filmHost?.preparingVideo));
   if (scrub) dwell(t);
   else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD);
 }

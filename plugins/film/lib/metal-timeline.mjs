@@ -110,10 +110,14 @@ export async function planMetal(context) {
   const clips = windows.map(c => ({ ...c }));
   /** @type {Map<string,Clip[]>} */
   const sources = new Map();
+  /** @type {Map<string, string>} */
+  const resolved = new Map();
   for (const c of clips) {
     if (c.kind === 'sound') continue;
     if (c.kind !== 'video' && c.kind !== 'page') { c.blocked = true; continue; }
-    const file = fileOf(root, entry, srcHref(c.src));
+    const href = srcHref(c.src);
+    const file = resolved.get(href) ?? fileOf(root, entry, href);
+    resolved.set(href, file);
     if (c.kind === 'video') {
       if (!plain.has(file)) return null;
       c.file = file;

@@ -906,6 +906,48 @@ test('Windows exact seeks reuse a decoded cut only when its first frame was also
   }
 });
 
+test('Windows strip samples release distant decoders and reuse only a presented picture covering the requested time', { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = footage('of-strip-sample-');
+  const clips = [10, 11, 12].map((at) => ({ id: `v${at}`, src: 'a.mp4', at, time: [1.025, 1.925] }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const s = await open(dir);
+  try {
+    const seen = await s.film.page.evaluate(async (cuts) => {
+      window.filmHost.stillFrames = true;
+      const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const results = [];
+      for (const { id, at } of cuts) {
+        const v = document.getElementById(id);
+        let seeks = 0, key = 0;
+        const waiting = new Map();
+        const present = (mediaTime) => {
+          const callbacks = [...waiting.values()];
+          waiting.clear();
+          for (const cb of callbacks) cb(0, { mediaTime });
+        };
+        v.requestVideoFrameCallback = (cb) => { waiting.set(++key, cb); return key; };
+        v.cancelVideoFrameCallback = (key) => waiting.delete(key);
+        // The middle cut reports the wrong frame until explicitly sought again.
+        v.addEventListener('loadeddata', () => present(at === 11 ? 0.9 : 1), { once: true });
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: clock.get, set(value) {
+          clock.set.call(this, value);
+          if (++seeks >= 2) queueMicrotask(() => present(1));
+        } });
+        await window.film.frame(at);
+        const frame = new VideoFrame(v);
+        results.push({ attached: [...document.querySelectorAll('video[src]')].map((e) => e.id), seeks, decoded: frame.timestamp });
+        frame.close();
+      }
+      return results;
+    }, clips);
+    assert.deepEqual(seen, [
+      { attached: ['v10'], seeks: 1, decoded: 1_000_000 },
+      { attached: ['v11'], seeks: 2, decoded: 1_000_000 },
+      { attached: ['v12'], seeks: 1, decoded: 1_000_000 },
+    ]);
+  } finally { await s.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('an exact frame of a video sought there waits for its own frame on screen, not one presented before the seek was done', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
   const dir = footage('of-sought-frame-');
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mp4', at: 1, time: [0, 4] }] }] }));

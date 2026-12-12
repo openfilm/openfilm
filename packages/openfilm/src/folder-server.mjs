@@ -20,10 +20,10 @@
  * that (403).
  */
 import { createHash } from 'node:crypto';
-import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
-import { readableLink, referenceSource } from './media-links.mjs';
+import { readableFile, referenceSource } from './media-links.mjs';
 
 /** What a folder's files are sent as, by their extension (anything else is bytes). @type {Record<string, string>} */
 export const TYPES = {
@@ -73,11 +73,12 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
     const linked = referenceSource(root, asked);
     /* an address of the folder answered by its host before its file */
     if (own?.({ asked, linked, req, res, query })) return true;
-    try { statSync(linked ?? asked); } catch { missed?.(asked); res.writeHead(404, extraHeaders).end('not found'); return true; }
+    let sourceStat;
+    try { sourceStat = statSync(linked ?? asked); } catch { missed?.(asked); res.writeHead(404, extraHeaders).end('not found'); return true; }
     // a link out of the folder is not followed: a folder from elsewhere (a film cloned, a plugin) can bring one to any
     // of the person's files. Only media the person linked is (src/media-links.mjs)
     let inRoot = Boolean(linked);
-    if (!inRoot) try { inRoot = within(realpathSync(root), realpathSync(asked)) || readableLink(root, asked); } catch { /* gone meanwhile */ }
+    if (!inRoot) try { inRoot = readableFile(root, asked); } catch { /* gone meanwhile */ }
     if (!inRoot) { missed?.(asked); return false; }
     const pending = !prepared && prepare?.(asked, query, linked ?? asked, res);
     if (pending) {
@@ -93,7 +94,7 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
        pipe to the closed response would throw */
     if (res.destroyed) return true;
     let stat;
-    try { stat = statSync(file); } catch { res.writeHead(404, extraHeaders).end('not found'); return true; }
+    try { stat = file === (linked ?? asked) ? sourceStat : statSync(file); } catch { res.writeHead(404, extraHeaders).end('not found'); return true; }
     if (stat.isDirectory()) { res.writeHead(302, { ...extraHeaders, location: `${path}/` }).end(); return true; }
     const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
     const headers = { ...extraHeaders, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes',

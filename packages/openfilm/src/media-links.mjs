@@ -70,6 +70,25 @@ export function readableLink(root, abs) {
   try { return linkAllowed(realpathSync.native(abs)); } catch { return false; }
 }
 
+/** Check both paths in the same namespace. Windows resolves a mapped drive
+ * and its junctions in one system call, without walking every SMB component.
+ * Some providers do not support normalized names. Never retry a denial.
+ * @param {string} root @param {string} file */
+export function readableFile(root, file) {
+  let base, real;
+  if (process.platform === 'win32') {
+    try { base = realpathSync.native(root); real = realpathSync.native(file); }
+    catch (error) {
+      if (!['ENOSYS', 'ENOTSUP', 'EINVAL'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '')) throw error;
+    }
+  }
+  if (base == null || real == null) {
+    base = realpathSync(root);
+    real = realpathSync(file);
+  }
+  return real === base || real.startsWith(base.endsWith(sep) ? base : base + sep) || readableLink(root, file);
+}
+
 /* Some Windows shares accept ordinary files but refuse reparse points. Keep those links in the project metadata.
    A project from elsewhere still cannot approve a source: that permission lives in Studio's local links.json. */
 /** @typedef {{ name: string, to: string, directory: boolean, added: number }} MediaReference */
@@ -154,9 +173,6 @@ export function fileOf(/** @type {string} */ root, /** @type {string} */ entry, 
   if (file !== home && !file.startsWith(home + sep)) throw new Error(`${src}: outside the film's folder`);
   const linked = referenceSource(home, file);
   if (linked) return linked;
-  if (existsSync(file)) {
-    const real = realpathSync(file), base = realpathSync(home);
-    if (real !== base && !real.startsWith(base + sep) && !readableLink(home, file)) throw new Error(`${src}: a link out of the film's folder`);
-  }
+  if (existsSync(file) && !readableFile(home, file)) throw new Error(`${src}: a link out of the film's folder`);
   return file;
 }
