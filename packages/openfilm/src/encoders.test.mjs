@@ -202,6 +202,7 @@ test('Windows overlaps the reference decode with one device and still checks its
     const name = args.includes('-hwaccel') ? args[args.indexOf('-hwaccel') + 1] : 'cpu';
     calls.push(name);
     proc.pid = name === 'cpu' ? 101 : 102;
+    proc.kill = signal => calls.push([name, signal]);
     proc.stdout = new EventEmitter();
     proc.stdin = new EventEmitter();
     proc.stdin.end = data => assert.equal(data, sample);
@@ -244,6 +245,19 @@ test('Windows overlaps the reference decode with one device and still checks its
     decoders.get('cpu')(null);
     assert.deepEqual(await failed.result, []);
     assert.deepEqual(calls, ['sample', 'cpu', 'cuda', ['/pid', '102', '/T', '/F']]);
+    decoders.get('cuda')(null);
+
+    const before = process.listeners('exit');
+    const interrupted = await start('interrupted');
+    const cleanup = process.listeners('exit').filter(handler => !before.includes(handler));
+    assert.equal(cleanup.length, 2);
+    // Invoke only this trial's cleanup, never the test runner's own exit listeners.
+    for (const stop of cleanup) stop();
+    assert.deepEqual(calls.slice(-2), [['cpu', 'SIGKILL'], ['cuda', 'SIGKILL']]);
+    decoders.get('cuda')(null);
+    decoders.get('cpu')(null);
+    assert.deepEqual(await interrupted.result, []);
+    assert.ok(process.listeners('exit').every(handler => !cleanup.includes(handler)));
 
     devices = [];
     assert.deepEqual(await (await start('none')).result, []);

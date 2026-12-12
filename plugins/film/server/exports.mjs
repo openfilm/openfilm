@@ -3963,7 +3963,9 @@ function render(args, opts) {
       });
     });
     child.on('error', (e) => settle(() => fail(e)));
-    child.on('exit', (code, sig) => settle(() => {
+    // Windows may report process exit before the last IPC message. Wait for the pipes
+    // to drain so the worker's actual result wins. A silent exit is still a failure.
+    child.on(process.platform === 'win32' ? 'close' : 'exit', (code, sig) => settle(() => {
       fail(signal?.aborted ? new Error('cancelled') : rendererStopped(said, code, sig));
     }));
     child.send({ args, opts: { ...rest, traceRoutes: !!onChunkRoute } });

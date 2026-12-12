@@ -27,15 +27,33 @@ export function encoders() {
   return encoderList;
 }
 
+// A one-shot Windows renderer can exit during calibration or cancellation, before a
+// speculative decoder check is awaited. Its timers will no longer run. Use the child
+// handle so only our own FFmpeg can be stopped, even if Windows recycles a PID.
+/** @param {import('node:child_process').ChildProcess} proc */
+function watchDecoderCheck(proc) {
+  if (process.platform !== 'win32' || !proc?.pid) return;
+  const stop = () => {
+    if (proc.exitCode == null && proc.signalCode == null) {
+      try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+    }
+  };
+  const finished = () => process.off('exit', stop);
+  process.once('exit', stop);
+  proc.once('exit', finished);
+  proc.once('close', finished);
+}
+
 /** @type {Promise<Set<string>> | null} */
 let accelList = null;
 /** The hardware decoders this machine's ffmpeg has (`-hwaccels`), asked again while there is no ffmpeg. @returns {Promise<Set<string>>} */
 function hwaccels() {
   accelList ??= new Promise((done) => {
-    execFile('ffmpeg', ['-hide_banner', '-hwaccels'], { windowsHide: true }, (error, stdout) => {
+    const proc = execFile('ffmpeg', ['-hide_banner', '-hwaccels'], { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
       if (error) accelList = null;
       done(new Set(error ? [] : String(stdout).split('\n').slice(1).map((l) => l.trim()).filter(Boolean)));
     });
+    watchDecoderCheck(proc);
   });
   return accelList;
 }
@@ -290,9 +308,10 @@ export function decoderCandidates(platform = process.platform, nodes = platform 
 /** A moment of H.264 (ten frames, raw), for trying decoders on; null when this ffmpeg can't make one. @returns {Promise<Buffer | null>} */
 function sampleH264() {
   return new Promise((done) => {
-    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10',
+    const proc = execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'h264', 'pipe:1'], { encoding: 'buffer', maxBuffer: 16 << 20, timeout: 20_000, windowsHide: true },
     (error, stdout) => done(error || !stdout.length ? null : stdout));
+    watchDecoderCheck(proc);
   });
 }
 
@@ -306,6 +325,7 @@ function decodedMd5(options, sample, signal) {
   return new Promise((done) => {
     const proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...options, '-f', 'h264', '-i', 'pipe:0', '-pix_fmt', 'yuv420p', '-f', 'md5', '-'],
       { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    watchDecoderCheck(proc);
     let out = '';
     proc.stdout.on('data', (d) => { out += d; });
     /* a decoder that hangs is not one to wait for: its whole tree ended (an ffmpeg that is a shim runs the real one as
