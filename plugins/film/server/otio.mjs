@@ -32,6 +32,7 @@
  *     the `.otio`, which is what `mediaBase` below makes of the copied media.
  */
 import { isAbsolute, relative } from 'node:path';
+import { mediaFrames } from './nle.mjs';
 import { otioMarkerColor, placeMarkers } from './nle-markers.mjs';
 
 /**
@@ -105,9 +106,8 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
    * @param {NleFile} file @param {NleRate} native */
   const reference = (file, native) => ({
     OTIO_SCHEMA: SCHEMA.reference,
-    target_url: mediaBase && inside(file.path, mediaBase) ? relative(mediaBase, file.path) : file.path,
-    /* the plan measures a file's length on the sequence clock; in the reference it is the file's own frames */
-    available_range: range(0, toNative(file.durationFrames, native), native),
+    target_url: mediaBase && file.job?.kind !== 'link' && inside(file.path, mediaBase) ? relative(mediaBase, file.path) : file.path,
+    available_range: range(0, mediaFrames(file, rate), native),
     media_reference_mask: null,
     metadata: {},
   });
@@ -141,7 +141,8 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
        and the warp says how fast it plays the file from `start_time`: a 2× clip of six seconds of footage is three
        seconds long, and the clip after it starts three seconds later, not six */
     const warped = clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6;
-    const from = toNative(clip.in, native), length = warped ? toNative(clip.end - clip.start, native) : toNative(clip.out, native) - from;
+    const from = clip.nativeRange?.start ?? toNative(clip.in, native);
+    const length = warped ? toNative(clip.end - clip.start, native) : (clip.nativeRange?.end ?? toNative(clip.out, native)) - from;
     return {
       OTIO_SCHEMA: SCHEMA.clip,
       name: clip.name,
@@ -151,7 +152,7 @@ export function otioDocument(timeline, { markers = [], mediaBase } = {}) {
       source_range: range(from, length, native),
       effects: warped ? [{ OTIO_SCHEMA: SCHEMA.warp, name: 'OpenFilm speed', effect_name: 'LinearTimeWarp', metadata: {}, enabled: true, time_scalar: clip.speed }] : [],
       /* Source markers are relative to the trim on the native clock. Baked markers already count from the clip's start. */
-      markers: (markersByClip.get(clip.id) ?? []).map((m) => markerAt(m, native, m.domain === 'source' ? toNative(m.frame, native) - from : m.frame)),
+      markers: (markersByClip.get(clip.id) ?? []).map((m) => markerAt(m, native, m.domain === 'source' ? (m.nativeFrame ?? toNative(m.frame, native)) - from : m.frame)),
       metadata: { openfilm: openfilmMeta(clip, file, track) },
     };
   };

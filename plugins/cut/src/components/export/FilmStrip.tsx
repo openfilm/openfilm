@@ -16,14 +16,14 @@
  * drag, and a drag held at an end carries the view along. The frames are fixed per zoom level, so panning and zooming
  * back ask the server for nothing new; one not drawn yet shows a wider level's.
  *
- * Every picture is the server's (pageframes.mjs), the film drawn as an export draws it. The server draws one frame at
- * a time, so they are asked for one at a time here too (`useFilmFrames`), the first wanted first: a moment dragged
- * past is never asked for.
+ * Every picture is the server's (pageframes.mjs), the film drawn as an export draws it. The stage has priority.
+ * On Windows the strip can start while the stage loads (`useFilmFrames`).
  */
 import { Loader2 } from 'lucide-react';
 import React from 'react';
 
 import { formatFilmTime, formatTimecode, snapToFrame, stepFrames, type FilmFrameBox } from '@openfilm/film/page';
+import { filmFrames, type StageFrame } from '../../lib/export-frames';
 import { momentAt } from '../../lib/export-moments';
 
 /** A stretch on the strip, film ms. */
@@ -40,7 +40,7 @@ const STAGE_GAP = 18;
 export const stripHeight = (w: number) => Math.min(52, Math.max(40, Math.round(w / 14.2)));
 
 /** The frames drawn so far, by address (as pictures held in this page). */
-export interface Frames { get: (url: string) => string | undefined }
+export type Frames = Pick<ReturnType<typeof filmFrames>, 'get' | 'failed'>;
 
 /**
  * The width the stage's picture is drawn at: the film's own, as a 1080p export makes it (the server draws a page's
@@ -53,56 +53,25 @@ export const THUMB_W = 240;
 
 /**
  * The stage's picture: the moment's own once drawn; till then the last one drawn (sharp, a moment behind, as a drag
- * goes on), and a strip frame scaled up only before any was (never in place of a sharp one: it is a ninth as wide).
+ * goes on), or a smaller picture at the exact same time. Only fall back to a nearby moment if the stage failed.
  */
-export function useStill(frames: Frames, url: string, standIn: () => string | undefined): string | undefined {
+export function useStill(frames: Frames, still: StageFrame, standIn: () => string | undefined): string | undefined {
   const last = React.useRef<{ frames: Frames; src: string } | null>(null);
-  const own = frames.get(url);
+  const own = frames.get(still.url);
   if (own) last.current = { frames, src: own };
-  return own ?? (last.current?.frames === frames ? last.current.src : undefined) ?? standIn();
+  return own ?? (last.current?.frames === frames ? last.current.src : undefined) ?? frames.get(still.thumb)
+    ?? (frames.failed(still.url) ? standIn() : undefined);
 }
 
-/**
- * Frames from the server, one at a time, the first of `wanted` not drawn yet first: a frame no longer wanted is never
- * asked for. Each is kept as a picture in this page while it is open, so showing it again asks the server nothing.
- */
-export function useFilmFrames(wanted: readonly string[], revision?: string | null): Frames {
+/** Keep frames only for this project, revision and open dialog. Media at the same path can change between visits. */
+export function useFilmFrames(projectId: string, still: StageFrame | null, thumbs: readonly string[], revision?: string | null): Frames {
   const [, drawn] = React.useReducer((n: number) => n + 1, 0);
-  const enabled = wanted.length > 0;
-  // A reopened dialog can have new media at the same path even when film.html did not change.
-  const cache = React.useMemo(() => ({
-    done: new Map<string, string>(), failed: new Set<string>(), busy: false, active: false,
-    wanted: [] as readonly string[],
-  }), [enabled, revision]);
-  cache.wanted = wanted;
-  const next = React.useCallback(() => {
-    if (cache.busy || !cache.active) return;
-    const url = cache.wanted.find((u) => !cache.done.has(u) && !cache.failed.has(u));
-    if (!url) return;
-    cache.busy = true;
-    void fetch(url)
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then((blob) => {
-        if (cache.active) cache.done.set(url, URL.createObjectURL(blob));
-      }, () => { if (cache.active) cache.failed.add(url); })
-      .finally(() => {
-        cache.busy = false;
-        if (!cache.active) return;
-        drawn();
-        next();
-      });
-  }, [cache]);
-  React.useEffect(() => {
-    cache.active = true;
-    next();
-    return () => {
-      cache.active = false;
-      for (const url of cache.done.values()) URL.revokeObjectURL(url);
-      cache.done.clear();
-    };
-  }, [cache, next]);
-  React.useEffect(() => next(), [wanted.join('\n'), next]);
-  return React.useMemo(() => ({ get: (url: string) => cache.done.get(url) }), [cache]);
+  const enabled = !!still || thumbs.length > 0;
+  const frames = React.useMemo(() => filmFrames(drawn, typeof navigator !== 'undefined' && /^Win/i.test(navigator.platform)),
+    [enabled, projectId, revision]);
+  React.useEffect(() => frames.clear, [frames]);
+  React.useEffect(() => { if (enabled) frames.request(still, thumbs); }, [frames, enabled, still?.url, thumbs.join('\n')]);
+  return frames;
 }
 
 /** An element's size, kept up to date. */
@@ -546,7 +515,8 @@ export function FilmStrip({
             const src = cellSrc(i, ms);
             return (
               <div key={`${level}:${i}`} className="absolute inset-y-0 overflow-hidden" style={{ left: x(i * step), width: Math.ceil((step / v.span) * trackW) + 0.5 }}>
-                {src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" /> : null}
+                {src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" />
+                  : <div className="h-full border-r border-black/30 bg-white/10 motion-safe:animate-pulse" />}
               </div>
             );
           })}

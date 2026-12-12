@@ -1,7 +1,7 @@
 // @ts-check
 import { pathToFileURL } from 'node:url';
 import { sep } from 'node:path';
-import { frameSpan, nestedFirst, nleRate, xmlEscape } from './nle.mjs';
+import { frameSpan, mediaFrames, nestedFirst, nleRate, xmlEscape } from './nle.mjs';
 import { filmSubtitleCuesInRange, filmSubtitleSequence, filmSubtitleText } from './film-subtitle.mjs';
 
 const STEM_ROLES = { voice: 'dialogue.Voice', footage: 'dialogue.Footage', sfx: 'effects', music: 'music' };
@@ -12,7 +12,7 @@ const BASIC_TITLE = '.../Titles.localized/Bumper:Opener.localized/Basic Title.lo
  * @typedef {import('./nle.mjs').NleClip} NleClip
  * @typedef {{ start: number, end: number, in: number, clip?: NleClip, children: string[] }} PrimarySegment
  * @typedef {{ enabled: boolean, lane: number, offset: number, kind: 'video' | 'audio',
- *   children?: string[], audio?: string[], audioRole?: string, inheritedSpeed?: number }} ClipPlacement
+ *   children?: string[], audio?: string[], audioRole?: string, inheritedSpeed?: number, owner?: NleClip }} ClipPlacement
  * @typedef {{ timeline: import('./nle.mjs').NleTimeline, cues?: readonly import('./film-subtitle.mjs').FilmSubtitleCue[], project?: boolean }} FcpTimeline
  *   A timeline of the document, its subtitles, and whether it is a project (else only a compound clip others play)
  */
@@ -64,7 +64,8 @@ export function fcpxmlDocument(timelines, opts = {}) {
   const { rate } = items[0].timeline;
   /** Exact rational seconds, including 1001-based rates, without decimal time drift. @param {number} frames @param {typeof rate} [r] */
   const time = (frames, r = rate) => {
-    const precision = Number.isInteger(frames) ? 1 : 1_000_000;
+    // Keep the timescale inside a 32-bit denominator for fractional NTSC source frames.
+    const precision = Number.isInteger(frames) ? 1 : r.ntsc ? 10_000 : 1_000_000;
     return `${Math.round(frames * precision) * (r.ntsc ? 1001 : 1)}/${r.timebase * (r.ntsc ? 1000 : 1) * precision}s`;
   };
   const decimal = (/** @type {number} */ n) => String(Math.round(n * 1e6) / 1e6);
@@ -85,6 +86,20 @@ export function fcpxmlDocument(timelines, opts = {}) {
   const formatOf = (/** @type {import('./nle.mjs').NleTimeline} */ t) => /** @type {string} */ (sequenceFormats.get(`${t.width}x${t.height}`));
   /** @type {Map<string, import('./nle.mjs').NleFile>} */
   const files = new Map();
+  /** @param {import('./nle.mjs').NleFile} file @param {number} [speed] */
+  const mediaLength = (file, speed = 1) => {
+    if (!file.sourceDuration) return time(file.durationFrames / speed);
+    return file.nativeRate ? time(mediaFrames(file, rate) / speed, file.nativeRate)
+      : `${Math.round(file.sourceDuration * 1e6 / speed)}/1000000s`;
+  };
+  // The outer clip and unrelated connections remain on the sequence clock. Its video
+  // and embedded sound share the original recording's clock inside the clip.
+  /** @param {NleClip} clip @param {number} [delta] @param {number} [speed] */
+  const sourceTime = (clip, delta = 0, speed = 1) => {
+    const native = files.get(clip.fileId)?.nativeRate;
+    return native && clip.nativeRange ? time((clip.nativeRange.start + delta * native.fps / rate.fps) / speed, native)
+      : time((clip.in + delta) / speed);
+  };
   // FCPXML resolves a relative media-rep URL against the document. Keep external originals at their file URLs.
   const baseUrl = opts.mediaBase ? pathToFileURL(opts.mediaBase + sep).href : null;
   for (const file of items.flatMap((item) => item.timeline.files)) {
@@ -95,7 +110,7 @@ export function fcpxmlDocument(timelines, opts = {}) {
     const src = baseUrl && file.job?.kind !== 'link' && absolute.startsWith(baseUrl) ? './' + absolute.slice(baseUrl.length) : absolute;
     if (video) resources.push(format(`format-${file.id}`, video.w, video.h, video.fps ? nleRate(video.fps) : rate));
     resources.push(
-      `    <asset id="${file.id}" name="${attribute(file.name)}" start="0s" duration="${time(file.durationFrames)}"`
+      `    <asset id="${file.id}" name="${attribute(file.name)}" start="0s" duration="${mediaLength(file)}"`
         + (video ? ` hasVideo="1" format="format-${file.id}" videoSources="1"` : '')
         + (file.audio ? ` hasAudio="1" audioSources="1" audioChannels="${file.audio.channels}" audioRate="${file.audio.sampleRate}"` : '') + '>',
       `      <media-rep kind="original-media" src="${attribute(src)}"/>`,
@@ -123,7 +138,7 @@ export function fcpxmlDocument(timelines, opts = {}) {
     /** a clip of another timeline's sound (the compound clip plays it), by its picture's link */
     const nestedSound = new Map(timeline.audio.flatMap((track) => track.clips.flatMap((clip) => (clip.sequence !== undefined && clip.linkGroup ? [[clip.linkGroup, clip]] : []))));
     /** @param {NleClip} clip @param {ClipPlacement} placement */
-    const clipXml = (clip, { enabled, lane, offset, kind, children = [], audio = [], audioRole, inheritedSpeed = 1 }) => {
+    const clipXml = (clip, { enabled, lane, offset, kind, children = [], audio = [], audioRole, inheritedSpeed = 1, owner }) => {
       const compound = clip.sequence !== undefined ? compounds.get(clip.sequence) : undefined;
       if (clip.sequence !== undefined && !compound) throw new Error(`clip ${clip.id} plays a missing timeline ${clip.sequence}`);
       const tag = compound ? 'ref-clip' : kind === 'video' ? 'clip' : 'audio';
@@ -138,17 +153,18 @@ export function fcpxmlDocument(timelines, opts = {}) {
         ...(stems || !sound || !sound.enabled ? ['srcEnable="video"'] : []),
       ] : [
         ...(kind === 'audio' ? [`ref="${clip.fileId}"`] : [`format="${sequenceFormat}"`]), `name="${attribute(clip.name)}"`, `lane="${lane}"`,
-        `offset="${time(offset)}"`, `start="${time(kind === 'audio' ? clip.in / speed : clip.in)}"`, `duration="${time(duration)}"`,
+        `offset="${owner ? sourceTime(owner, offset - owner.in) : time(offset)}"`, `start="${kind === 'audio' ? sourceTime(clip, 0, speed) : time(clip.in)}"`, `duration="${time(duration)}"`,
         `enabled="${enabled && clip.enabled ? 1 : 0}"`,
       ];
       if (audioRole) attrs.push(`role="${attribute(audioRole)}"`);
       const lines = [`${pad}<${tag} ${attrs.join(' ')}>`];
       const retime = () => {
         if (Math.abs(speed - 1) <= 1e-6) return;
-        const length = compound ? compound.item.timeline.durationFrames : files.get(clip.fileId)?.durationFrames ?? clip.out;
+        const file = compound ? null : files.get(clip.fileId);
+        const length = (/** @type {number} */ divisor) => file ? mediaLength(file, divisor) : time((compound?.item.timeline.durationFrames ?? clip.out) / divisor);
         lines.push(`${pad}  <timeMap preservesPitch="1">`,
           `${pad}    <timept time="0s" value="0s" interp="linear"/>`,
-          `${pad}    <timept time="${time(length / speed)}" value="${time(length)}" interp="linear"/>`, `${pad}  </timeMap>`);
+          `${pad}    <timept time="${length(speed)}" value="${length(1)}" interp="linear"/>`, `${pad}  </timeMap>`);
       };
       const transform = () => {
         if (!clip.motion) return;
@@ -162,7 +178,7 @@ export function fcpxmlDocument(timelines, opts = {}) {
         transform();
         if (sound?.gain !== undefined && !stems) lines.push(`${pad}  <adjust-volume amount="${decibels(sound.gain)}"/>`);
       } else if (kind === 'video') {
-        lines.push(`${pad}  <video ref="${clip.fileId}" name="${attribute(clip.name)}" offset="${time(clip.in)}" start="${time(clip.in / speed)}" duration="${time(duration)}">`);
+        lines.push(`${pad}  <video ref="${clip.fileId}" name="${attribute(clip.name)}" offset="${time(clip.in)}" start="${sourceTime(clip, 0, speed)}" duration="${time(duration)}">`);
         retime();
         // Disable automatic fitting: the planner's scale is relative to the source's own pixels.
         lines.push(`${pad}  <adjust-conform type="none"/>`);
@@ -174,7 +190,7 @@ export function fcpxmlDocument(timelines, opts = {}) {
         if (clip.levels?.length) {
           lines.push(`${pad}  <adjust-volume>`, `${pad}    <param name="amount">`, `${pad}      <keyframeAnimation>`);
           for (const key of clip.levels) {
-            lines.push(`${pad}        <keyframe time="${time(clip.in + key.when * (clip.speed ?? 1))}" value="${decibels(key.value)}"/>`);
+            lines.push(`${pad}        <keyframe time="${sourceTime(clip, key.when * (clip.speed ?? 1))}" value="${decibels(key.value)}"/>`);
           }
           lines.push(`${pad}      </keyframeAnimation>`, `${pad}    </param>`, `${pad}  </adjust-volume>`);
         } else if (clip.gain !== undefined) lines.push(`${pad}  <adjust-volume amount="${decibels(clip.gain)}"/>`);
@@ -187,18 +203,18 @@ export function fcpxmlDocument(timelines, opts = {}) {
       .sort((a, b) => a - b);
     const audioRoles = new Map(sourceTracks.map((track, i) => [track, `OpenFilm A${i + 1}`]));
     /** Paired footage sound follows its own picture; unrelated sound stays connected to the primary storyline.
-     * @type {Map<string, { start: number, in: number, speed: number, children: string[] }>}
+     * @type {Map<string, { start: number, in: number, speed: number, children: string[], owner: NleClip }>}
      */
     const linked = new Map();
     for (const segment of primary) {
       if (!segment.clip?.linkGroup) continue;
       const children = /** @type {string[]} */ ([]);
-      linked.set(segment.clip.linkGroup, { start: segment.start, in: segment.in, speed: segment.clip.speed ?? 1, children });
+      linked.set(segment.clip.linkGroup, { start: segment.start, in: segment.in, speed: segment.clip.speed ?? 1, children, owner: segment.clip });
     }
     const overlays = timeline.video.slice(1).flatMap((track, i) => track.clips.map((clip) => {
       const { parent, offset } = connectionAt(primary, clip.start);
       const audio = /** @type {string[]} */ ([]);
-      if (clip.linkGroup) linked.set(clip.linkGroup, { start: clip.start, in: clip.in, speed: clip.speed ?? 1, children: audio });
+      if (clip.linkGroup) linked.set(clip.linkGroup, { start: clip.start, in: clip.in, speed: clip.speed ?? 1, children: audio, owner: clip });
       return { clip, parent, offset, lane: i + 1, enabled: track.enabled, audio };
     }));
     timeline.audio.forEach((track, i) => {
@@ -210,7 +226,7 @@ export function fcpxmlDocument(timelines, opts = {}) {
         const parent = picture ?? connectionAt(primary, clip.start).parent;
         const inheritedSpeed = picture?.speed ?? 1;
         const offset = parent.in + (clip.start - parent.start) * inheritedSpeed;
-        parent.children.push(...clipXml(clip, { enabled: track.enabled, lane: -i - 1, offset, kind: 'audio', audioRole, inheritedSpeed }));
+        parent.children.push(...clipXml(clip, { enabled: track.enabled, lane: -i - 1, offset, kind: 'audio', audioRole, inheritedSpeed, owner: picture?.owner }));
       }
     });
     for (const { clip, parent, ...placement } of overlays) {

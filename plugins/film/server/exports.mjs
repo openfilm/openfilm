@@ -127,6 +127,7 @@ import { draftTimedRange, prepareDraftTimedSound, writeDraftTimedFootage } from 
 import { captionNeedsRendering, jianyingCaptionFonts } from './jianying-captions.mjs';
 import { freeName, isTextClipSrc, jianyingText, sampleTextPage } from './draft-texts.mjs';
 import { draftPictureMotion, editorMotion } from './draft-pictures.mjs';
+import { metalLayers } from '../lib/metal-layers.mjs';
 import { slidesPdf, writePptx } from './slides.mjs';
 import { CaptionSourceError, subtitlesForExport } from './captions.mjs';
 import { coverAsFirstFrame } from './covers.mjs';
@@ -2582,6 +2583,14 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
            (draft-pictures.mjs); what the editor can't hold stays drawn */
         /* in the order they come on: the probe then only seeks forward (sought back far, a video the host waits on can
            take a second to show its frame) */
+        // On short layered edits the same flat-stage reader used for compositing can
+        // prove a filter is static without decoding an intermediate frame per clip.
+        // It restores hidden clips and rejects dynamic selectors and animated filters.
+        const end = loaded.reduce((t, c) => Math.max(t, c.end), 0);
+        const count = Math.ceil(end * rate.fps);
+        const layers = process.platform === 'win32' && app && ask.footage !== 'render' && count <= 600 && /filter\s*:/i.test(markup)
+          ? await metalLayers(probe.film.page, count, rate.fps, end) : null;
+        const filtered = new Set(layers?.frames.flat().filter(l => l.filter && l.filter !== 'none').map(l => l.id));
         const byStart = (/** @type {{ id: string }} */ r) => byId.get(r.id)?.at ?? Infinity;
         if (app && ask.footage !== 'render') for (const row of doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y))) {
           const c = byId.get(row.id);
@@ -2597,6 +2606,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const styled = Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect || lutsOf(row).length);
           if (!styled && !fade && containMotion(f, doc.stage, row.box, { fit: c.fit ?? undefined, position: c.position ?? undefined }).kind !== 'bake') continue;
           signal.throwIfAborted();
+          if (filtered.has(row.id)) {
+            pictureMotions.set(row.id, { reason: 'a filter' });
+            continue;
+          }
           const span = frameSpan(c.at, c.end, rate);
           const seconds = Array.from({ length: Math.max(0, span.end - span.start) }, (_, i) => Math.min(c.end - c.at, Math.max(0, (span.start + i) / rate.fps - c.at)));
           if (!seconds.length) continue;
@@ -2839,7 +2852,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             audioTracks: fcp || app || otio ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), draftAudioSlices: app === 'jianying', footage: ask.footage ?? 'auto',
             /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing; the
                sound of a timeline played as a clip is heard on the one playing it (Resolve drops a nested sequence's audio) */
-            originals: xmeml, ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
+            originals: xmeml, draftOriginals: Boolean(app && ask.media === 'link'),
+            ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
         if (xmeml && t.markers.length) plan.sequenceMarkers = sequenceMarkers(t.markers, plan);
         return { ...t, stems, plan, cache: cacheFor ? await cacheFor(t.root, t.browserVersion, plan.files) : null };
       };

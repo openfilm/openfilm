@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NLE_APPS, nleLabel, readSavedNle } from './nle-settings.ts';
+import { DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from './nle-settings.ts';
 
 test('a saved editing destination comes back as it was chosen, OpenTimelineIO too', () => {
   const kept = readSavedNle({ app: 'otio', media: 'link' });
@@ -14,7 +14,24 @@ test('a saved editing destination comes back as it was chosen, OpenTimelineIO to
   assert.equal(readSavedNle({}).app, 'auto');
   /* media is only ever link or copy: anything else is the default */
   for (const media of ['link', 'copy']) assert.equal(readSavedNle({ media }).media, media);
-  for (const media of ['source', undefined, 1]) assert.equal(readSavedNle({ media }).media, 'copy', String(media));
+  assert.equal(DEFAULT_NLE_MEDIA, 'link');
+  for (const media of ['source', undefined, null, 1]) assert.equal(readSavedNle({ media }).media, 'link', String(media));
+});
+
+test('the previous automatic copy choice becomes a link, explicit media choices survive future loads', () => {
+  const previous = { app: 'auto', fps: 'source', audio: 'clips', media: 'copy', alphaDraft: 'auto', alphaXml: 'prores4444' };
+  const migrated = readSavedNle(previous);
+  assert.deepEqual(migrated, { app: 'auto', media: 'link', mediaChosen: false });
+  assert.deepEqual(readSavedNle({ ...previous, ...migrated }), migrated);
+  for (const choice of [{ media: 'copy' }, { ...previous, mediaChosen: true }, { ...previous, app: 'draft' },
+    { ...previous, fps: 24 }, { ...previous, audio: 'stems' }, { ...previous, alphaDraft: 'png' },
+    { ...previous, alphaXml: 'png' }, { ...previous, draftCaptions: 'srt' }]) {
+    const kept = readSavedNle(choice);
+    assert.equal(kept.media, 'copy');
+    assert.equal(kept.mediaChosen, true);
+    assert.equal(readSavedNle({ ...previous, ...kept }).media, 'copy');
+  }
+  assert.deepEqual(readSavedNle({ ...previous, media: 'link', mediaChosen: true }), { app: 'auto', media: 'link', mediaChosen: true });
 });
 
 test('each editing destination is labelled by what opens its file: an app, or the format itself', () => {

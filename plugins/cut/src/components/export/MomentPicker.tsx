@@ -21,6 +21,7 @@ const EVERY_SECONDS = [1, 2, 3, 5, 10, 15, 30, 60];
 
 export interface MomentPickerProps {
   projectId: string;
+  revision?: string | null | undefined;
   totalMs: number;
   fps: number;
   stage: { w: number; h: number };
@@ -54,13 +55,13 @@ export function MomentPicker(props: MomentPickerProps) {
   const [cells, setCells] = React.useState<readonly number[]>([]);
   const url = (ms: number) => filmFrameUrl(projectId, ms, STILL_W);
   const thumb = (ms: number) => filmFrameUrl(projectId, ms, THUMB_W);
-  const frames = useFilmFrames([
-    url(cursor),
+  const still = { url: url(cursor), thumb: thumb(cursor) };
+  const frames = useFilmFrames(projectId, still, [
     ...[...cells].sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor)).map(thumb),
     ...value.map(thumb),
-  ]);
+  ], props.revision);
   /* while the moment's picture is drawn, the last one stays (a strip frame only before there was one) */
-  const stillSrc = useStill(frames, url(cursor), () => (cells.length
+  const stillSrc = useStill(frames, still, () => (cells.length
     ? frames.get(thumb(cells.reduce((a, b) => (Math.abs(b - cursor) < Math.abs(a - cursor) ? b : a))))
     : undefined));
 
