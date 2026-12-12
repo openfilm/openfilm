@@ -6,12 +6,25 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chipDelivery, holdsQuality } from 'openfilm/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
-import { metalChunks, pageFilm } from './metal-timeline.mjs';
+import { metalChunks, pageBehavior, pageFilm } from './metal-timeline.mjs';
 import { render } from './render.mjs';
 
 const video = { kind: 'video', a: 0, b: 100, track: 2, file: 'a.mov' };
 const page = { kind: 'page', a: 0, b: 100, track: 1 };
 const spans = chunks => chunks.map(c => [c.a, c.b, c.mode]);
+
+test('only a single plain empty frame script gets the static page hint', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-page-hint-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'page.html');
+  const frame = '<script>window.film={frame(){}}';
+  writeFileSync(path, frame + '</SCRIPT>');
+  assert.equal(await pageBehavior(path), 'static');
+  writeFileSync(path, frame + '</script\t\n bar>');
+  assert.equal(await pageBehavior(path), 'moving');
+  writeFileSync(path, frame + '</script><script>draw()</script\t\n bar>');
+  assert.equal(await pageBehavior(path), 'moving');
+});
 
 test('a nonzero range keeps local effects, gaps, layer order and overlapping cuts on the global frame grid', () => {
   const chunks = metalChunks([video, { ...page, b: 18 }, { ...page, a: 20, b: 27, moving: true },
