@@ -532,6 +532,9 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       }
       let stat;
       try { stat = playbackSource(file, root); } catch { continue; }
+      // This short AVC is already playable. Serving a slow-seek transcode made from the
+      // partially tagged original would disagree with both preview and composition checks.
+      if (process.platform === 'win32' && plays && readyPreviewMatrix(file, root)) continue;
       const { revision } = stat;
       const sensor = await rawPlayback(file, root, signal);
       if (sensor) {
@@ -1276,7 +1279,7 @@ const PREVIEW_TAG_BYTES = 16 * 1024 * 1024;
 
 /** @param {string} file @param {string} root */
 function previewTagTarget(file, root) {
-  if (process.platform !== 'darwin' || extname(file).toLowerCase() !== '.mp4') return null;
+  if ((process.platform !== 'darwin' && process.platform !== 'win32') || extname(file).toLowerCase() !== '.mp4') return null;
   try {
     const stat = statSync(file);
     if (!stat.isFile() || stat.size > PREVIEW_TAG_BYTES) return null;
@@ -1289,24 +1292,32 @@ function previewTagTarget(file, root) {
 /** @param {string} file @param {string} root */
 export function readyPreviewMatrix(file, root) {
   const target = previewTagTarget(file, root);
-  if (!target || !existsSync(target.path)) return null;
+  if (!target || matrixMisses.has(target.path) || !existsSync(target.path)) return null;
   markUsed(target.path, sourceNote(file, target.stat));
   return target.path;
 }
 
 /** @type {Map<string, Promise<void>>} Concurrent ranges of the same source await a single copy. */
 const previewTagJobs = new Map();
+// After a failed remux, repeated Windows byte-range requests must keep reading the
+// original. The path includes the source revision and the project's cache directory.
+/** @type {Set<string>} */
+const matrixMisses = new Set();
 
 /** @param {string} file @param {string} root */
 export function preparePreviewMatrix(file, root) {
   const target = previewTagTarget(file, root);
-  if (!target || existsSync(target.path)) return;
+  if (!target || matrixMisses.has(target.path) || existsSync(target.path)) return;
   const active = previewTagJobs.get(target.path);
   if (active) return active;
   const make = async () => {
     // An unreadable movie must still be offered to the editor if probing it stalls.
     const stream = await streamOf(file, AbortSignal.timeout(1500));
-    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive' || !(stream.height > 0 && stream.height < 360)
+    // Windows Chromium can infer SD colors even with a BT.709 matrix when the other two
+    // fields are absent. Keep this lossless remux limited to small, zero-origin SDR MP4s.
+    const windows = process.platform === 'win32';
+    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive'
+        || !(stream.height > 0 && stream.height < (windows ? 720 : 360)) || (windows && stream.color_range !== 'tv')
         || !(stream.seconds > 0 && stream.seconds <= 60) || !Number.isFinite(stream.containerStart) || Math.abs(stream.containerStart) > .001
         || !Number.isFinite(Number(stream.start_time)) || Math.abs(Number(stream.start_time)) > .001) return;
     const free = freeSpace(dirname(target.path));
@@ -1327,7 +1338,13 @@ export function preparePreviewMatrix(file, root) {
     }
   };
   // A read-only or full project, or a stream that cannot be remuxed into MP4, still plays its original.
-  const job = make().catch(() => {}).finally(() => previewTagJobs.delete(target.path));
+  const job = make().catch(() => {}).finally(() => {
+    previewTagJobs.delete(target.path);
+    if (process.platform === 'win32' && !existsSync(target.path)) {
+      matrixMisses.add(target.path);
+      if (matrixMisses.size > 256) matrixMisses.delete(/** @type {string} */ (matrixMisses.values().next().value));
+    }
+  });
   previewTagJobs.set(target.path, job);
   return job;
 }
@@ -1345,7 +1362,7 @@ const streamFacts = new Map();
 function streamOf(file, signal) {
   let key;
   try {
-    if (process.platform === 'darwin' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
+    if (process.platform === 'darwin' || process.platform === 'win32' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
     else {
       const stat = statSync(file);
       key = `${file}\0${stat.size}\0${stat.mtimeMs}`;

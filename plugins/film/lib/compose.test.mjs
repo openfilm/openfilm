@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, hasCompositionWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
@@ -231,6 +231,34 @@ test('a plan: each clip on its frames from the second it shows, the pages\' pict
   assert.deepEqual(plan.pictures, [{ state: 1, runs: [[0, 2], [10, 20]], at: 10 }]);
 });
 
+test('continuous AVC pieces share an input only at exact source ticks with unchanged placement and look', () => {
+  const rate = { num: 30, den: 1, fps: 30 };
+  const pieces = [0, 1, 2, 3].map(i => ({ layer: layer({ id: String(i), order: i, regularAVC: true }),
+    first: 3 * i, frame: 30 + 3 * i, frames: 3, want: (i % 3) / 10 }));
+  const plan = { frames: 12, pieces, pictures: [] };
+  const merged = continuousFootage(plan, rate, 1);
+  assert.deepEqual(merged.pieces, [{ ...pieces[0], frames: 9 }, pieces[3]]);
+  assert.deepEqual(pieces.map(p => p.frames), [3, 3, 3, 3]);
+  assert.equal(merged.frames, plan.frames);
+  for (const change of [{ regularAVC: false }, { file: 'other.mp4' }, { track: 2 }, { speed: 0.5 }, { motion: {} },
+    { packetClock: {} }, { box: { x: 1, y: 0, w: 640, h: 360 } }, { look: { ...pieces[0].layer.look, cube: 'other.cube' } }]) {
+    const altered = { ...plan, pieces: pieces.with(1, { ...pieces[1], layer: layer({ regularAVC: true, ...change }) }) };
+    assert.equal(continuousFootage(altered, rate, 1), altered);
+  }
+  for (const change of [{ first: 2 }, { first: 4 }, { want: 0.100001 }]) {
+    const altered = { ...plan, pieces: pieces.with(1, { ...pieces[1], ...change }) };
+    assert.equal(continuousFootage(altered, rate, 1), altered);
+  }
+  const overlay = { ...plan, pictures: [{ state: 1, runs: [[0, 12]], at: 30 }] };
+  assert.equal(continuousFootage(overlay, rate, 1), overlay);
+  const fractional = { ...plan, pieces: [{ ...pieces[0], frames: 1 }, { ...pieces[1], first: 1, want: 1 / 30 }] };
+  assert.equal(continuousFootage(fractional, rate, 1), fractional);
+  const layers = Array.from({ length: 50 }, (_, i) => layer({ id: String(i), at: i / 10, end: (i + 1) / 10, from: i / 10, regularAVC: true }));
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers };
+  const parts = composeParts(film, new Int32Array(150), 0, 0, 150, 30, 5, { rate, scale: 1 });
+  assert.deepEqual(parts.map(p => [p.a, p.b, composeInputs(p.plan), p.plan.pieces[0].frames]), [[0, 150, 1, 150]]);
+});
+
 test('dense cuts split by input count and preserve the source frame and repeating page at every boundary', () => {
   const fps = 30, from = 60;
   for (const count of [COMPOSE_INPUTS - 1, COMPOSE_INPUTS, COMPOSE_INPUTS + 1, 120]) {
@@ -317,7 +345,8 @@ test('a dense cut and an uncut reference deliver the same decoded frames, exact 
       assert.equal(id, frame);
     }
     // Preserve a requested minimum encoder window even when its cuts cannot all enter one graph.
-    const held = await draw('held.mp4', 13, 5, false, 0);
+    const held = await draw('held.mp4', 13, 5, false, process.platform === 'win32' ? 39 : 0);
+    if (process.platform === 'win32') assert.equal(held[0], reference[0]);
     assert.equal(held[1], reference[1]);
     if (process.platform === 'darwin') {
       // An uncut, rate-limited reference and a dense window containing the same footage and tone.

@@ -21,7 +21,8 @@ import { renderSelection, selectionClips, selectionFrame } from './render-ranges
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
 import { alike, asShown, captionsAlone, framesIn, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
-import { COMPOSE_INPUTS, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, inputBoundedParts, pictureKeys } from './compose.mjs';
+import { COMPOSE_INPUTS, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys } from './compose.mjs';
+import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 import { deliveryOutputs, encodeMetal } from './metal.mjs';
 import { pageFilm, planMetal, sampleMetal } from './metal-timeline.mjs';
@@ -490,6 +491,7 @@ export async function render(args, opts = {}) {
   /** @type {{ a: number, b: number }[]} */
   let chunks = [];
   const straightInputs = (/** @type {ReturnType<typeof straightPlan>} */ p) => p ? p.segments.length + p.overlays.length : 0;
+  const continuous = process.platform === 'win32' ? { rate, scale } : undefined;
   if (metal) {
     chunks = metal.chunks;
   } else if (opts.partSeconds > 1) {
@@ -506,7 +508,8 @@ export async function render(args, opts = {}) {
     if (streamTarget && composing) alignRateWindows(chunks, composing.runs, fps, opts.partSeconds);
     for (const c of chunks) {
       if (composing?.runs.some((r) => r.composed && r.a <= c.a && r.b >= c.b)) {
-        const plan = composePlan(composing.film, composing.states, f0, c.a, c.b, fps, end);
+        const raw = composePlan(composing.film, composing.states, f0, c.a, c.b, fps, end);
+        const plan = continuous ? continuousFootage(raw, rate, scale) : raw;
         if (composeInputs(plan) <= COMPOSE_INPUTS || streamTarget) composedPlans.set(c, plan);
       } else if (footage) {
         const plan = straightPlan(footage, c.a, c.b, fps, end);
@@ -517,7 +520,7 @@ export async function render(args, opts = {}) {
     for (const run of composing.runs) {
       if (!run.composed) { chunks.push(...chunksOf(run.a, run.b, fps, opts.partSeconds)); continue; }
       for (const { a, b } of composedIn(run)) {
-        for (const part of composeParts(composing.film, composing.states, f0, a, b, fps, end)) {
+        for (const part of composeParts(composing.film, composing.states, f0, a, b, fps, end, continuous)) {
           chunks.push(part);
           composedPlans.set(part, part.plan);
         }
@@ -835,7 +838,8 @@ export async function render(args, opts = {}) {
       /* a film checked before, as it is now (its film, its files, the same encoder): not checked again */
       const book = join(outDir(dir, 'render'), 'keeps-change.json');
       const key = hash(Buffer.from(JSON.stringify([opts.timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8'), [...used].sort(),
-        (composing?.film.layers ?? []).flatMap((l) => (l.file ? [[l.file, signature(l.file)]] : [])), format.video, format.pix, size, fps, moments])));
+        (composing?.film.layers ?? []).flatMap((l) => (l.file ? [[l.file, signature(l.file)]] : [])), format.video, format.pix, size, fps, moments,
+        ...(process.platform === 'win32' ? [HEADLESS_RASTER_VERSION] : [])])));
       /** @type {Record<string, { kept: boolean, alike: number | null, at: number }>} */
       let known = {};
       try { known = JSON.parse(readFileSync(book, 'utf8')); } catch { known = {}; }
@@ -851,7 +855,7 @@ export async function render(args, opts = {}) {
       let drawing = Promise.resolve();
       const framesOf = async (/** @type {number[]} */ run) => {
         if (composing && run.every(composedAt)) {
-          const parts = composeParts(composing.film, composing.states, f0, run[0], run[0] + run.length, fps, end);
+          const parts = composeParts(composing.film, composing.states, f0, run[0], run[0] + run.length, fps, end, continuous);
           const samples = [];
           for (const { plan } of parts) {
             /** @type {Map<number, string>} */

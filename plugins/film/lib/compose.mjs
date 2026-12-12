@@ -29,9 +29,10 @@ import { pipeline } from 'node:stream/promises';
 import { extname, join } from 'node:path';
 import { clipFade, clipSpan, fadeGain, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { watchPagePlanning } from './host.mjs';
-import { footageFrames, framesIn, num } from './direct.mjs';
+import { footageFrames, footageTick, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
+import { preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
 import { ffmpegRate, roundedWebmClock } from './rate.mjs';
 import { encoderWait, encodeGraph, graphFailure } from './encoder-wait.mjs';
 import { removeLetGo } from './render-resume.mjs';
@@ -44,7 +45,7 @@ import { COMMAND_ROOM, ffmpeg, fileOf, filterScriptOption, hash, kill, outDir } 
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
  *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
- *   packetClock?: import('./rate.mjs').PacketClock, pixelSizeVerified?: boolean, repeatsCaptureFrames?: boolean, shown?: { kind: Kind, cube: string } | null, played?: { kind: Kind, cube: string } | null, motion?: Motion | null }} Layer
+ *   packetClock?: import('./rate.mjs').PacketClock, regularAVC?: boolean, pixelSizeVerified?: boolean, repeatsCaptureFrames?: boolean, shown?: { kind: Kind, cube: string } | null, played?: { kind: Kind, cube: string } | null, motion?: Motion | null }} Layer
  *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`). Footage a render's browser is
  *   given as a copy it shows as it is (seekable.mjs asIsCopies) has that copy's look too (`shown`): checked in the look
  *   of the file as the film's page plays it, it is composed in the copy's (composeFilm), that one kept as `played`
@@ -313,7 +314,16 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       onLayer?.(index, prepared.length);
       if (!item?.key || !item.layer.file || streams.has(item.key)) continue;
       streams.set(item.key, undefined); // Reserve this source before another worker can claim it.
-      streams.set(item.key, await probed(item.layer.file, item.layer.kind === 'still', signal));
+      const file = item.layer.file;
+      let stream = await probed(file, item.layer.kind === 'still', signal);
+      // A remuxed SD recording must not teach the color cache how an unmodified source
+      // with incomplete tags is displayed (a longer file or a failed remux, for example).
+      if (process.platform === 'win32' && item.layer.kind === 'video' && stream?.codec_name === 'h264' && stream.color_space === 'bt709'
+          && !stream.color_transfer && !stream.color_primaries && stream.height < 720 && stream.color_range === 'tv') {
+        await preparePreviewMatrix(file, root);
+        if (readyPreviewMatrix(file, root)) stream = { ...stream, color_primaries: 'bt709', color_transfer: 'bt709' };
+      }
+      streams.set(item.key, stream);
     }
   };
   // Share reads across cuts, but work with the single browser page in its original layer order.
@@ -368,6 +378,9 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       if (stream?.field_order && !['progressive', 'unknown'].includes(stream.field_order)) { layer.why.push('fields'); continue; }
       const packetClock = roundedWebmClock(stream);
       if (packetClock) layer.packetClock = packetClock;
+      if (process.platform === 'win32' && stream?.codec_name === 'h264' && stream.field_order === 'progressive'
+          && stream.pix_fmt === 'yuv420p' && Number(stream.start_time) === 0 && Number(stream.containerStart) === 0
+          && stream.avg_frame_rate === stream.r_frame_rate && Number.parseFloat(stream.avg_frame_rate) > 0) layer.regularAVC = true;
       layer.pixelSizeVerified = uprightRaster(stream, layer.own);
       layer.repeatsCaptureFrames = sparseRecording(stream);
     } else {
@@ -826,10 +839,14 @@ export function composePlan(film, states, f0, a, b, fps, duration) {
  * absolute film frame at every split, including a clip or an overlay spanning that boundary.
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} a @param {number} b
  * @param {number} fps @param {number} duration
+ * @param {{ rate: Rate, scale: number }} [delivery] Combine continuous footage before budgeting decoder inputs.
  * @returns {{ a: number, b: number, plan: Plan }[]}
  */
-export function composeParts(film, states, f0, a, b, fps, duration) {
-  return inputBoundedParts(a, b, (from, to) => composePlan(film, states, f0, from, to, fps, duration), composeInputs);
+export function composeParts(film, states, f0, a, b, fps, duration, delivery) {
+  return inputBoundedParts(a, b, (from, to) => {
+    const plan = composePlan(film, states, f0, from, to, fps, duration);
+    return delivery ? continuousFootage(plan, delivery.rate, delivery.scale) : plan;
+  }, composeInputs);
 }
 
 /**
@@ -1150,6 +1167,39 @@ async function graphOption(graph, inputs) {
   const file = join(tmpdir(), `openfilm-compose-${process.pid}-${++scripts}.filter`);
   writeFileSync(file, graph);
   return { args: [await filterScriptOption(), file], done: () => rmSync(file, { force: true }) };
+}
+
+/**
+ * A razor cut with no change in source time or appearance needs only one decoder. On Windows,
+ * opening a D3D device per short piece can cost more than decoding the clip. Keep the original
+ * encoder windows and validated cuts. An overlap could change stacking, so leave it alone.
+ * @param {Plan} plan @param {Rate} rate @param {number} scale
+ * @returns {Plan}
+ */
+export function continuousFootage(plan, rate, scale) {
+  if (plan.pictures.length || plan.pieces.length < 2) return plan;
+  /** @type {Piece[]} */
+  const pieces = [];
+  for (const piece of plan.pieces) {
+    const l = piece.layer;
+    if (l.kind !== 'video' || !l.file || !l.regularAVC || l.motion || l.packetClock || l.speed !== 1 || l.look?.kind.codec !== 'h264') return plan;
+    const prev = pieces.at(-1);
+    if (prev) {
+      const end = prev.first + prev.frames;
+      if (end > piece.first) return plan;
+      // footageFrames anchors each seek on a whole microsecond. Joining across a fractional
+      // tick could move a boundary frame even when the authored times look continuous.
+      const elapsed = prev.frames * rate.den * 1e6 / rate.num;
+      if (end === piece.first && Number.isInteger(elapsed) && footageTick(piece.want) - footageTick(prev.want) === elapsed
+          && l.file === prev.layer.file && l.track === prev.layer.track && l.look.cube === prev.layer.look?.cube
+          && JSON.stringify(placed(l, scale)) === JSON.stringify(placed(prev.layer, scale))) {
+        prev.frames += piece.frames;
+        continue;
+      }
+    }
+    pieces.push({ ...piece });
+  }
+  return pieces.length === plan.pieces.length ? plan : { ...plan, pieces };
 }
 
 /**
