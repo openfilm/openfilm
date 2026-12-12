@@ -2,6 +2,7 @@ import { legacyMpegColor } from './encoders.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -148,6 +149,75 @@ test('each system\'s decoders, in the order tried: the Mac\'s media engine; NVID
   assert.deepEqual(decoderCandidates('linux', ['/dev/dri/renderD128', '/dev/dri/renderD129']), [['-hwaccel', 'vaapi', '-hwaccel_device', '/dev/dri/renderD128'], ['-hwaccel', 'cuda']]);
   assert.deepEqual(decoderCandidates('linux', []), [['-hwaccel', 'cuda']], 'no render node: no VA-API');
   assert.deepEqual(decoderCandidates('freebsd'), []);
+});
+
+test('Windows overlaps the reference decode with one device and still checks its pixels in preference order', async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const sample = Buffer.from('H.264');
+  const calls = [], decoders = new Map();
+  let devices = ['cuda', 'd3d11va'];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    if (args.includes('-hwaccels')) done(null, ['Hardware acceleration methods:', ...devices].join('\n'));
+    else { calls.push('sample'); done(null, sample); }
+  });
+  const spawn = t.mock.method(childProcess, 'spawn', (file, args) => {
+    const proc = new EventEmitter();
+    if (file === 'taskkill') { calls.push(args); return proc; }
+    const name = args.includes('-hwaccel') ? args[args.indexOf('-hwaccel') + 1] : 'cpu';
+    calls.push(name);
+    proc.pid = name === 'cpu' ? 101 : 102;
+    proc.stdout = new EventEmitter();
+    proc.stdin = new EventEmitter();
+    proc.stdin.end = data => assert.equal(data, sample);
+    decoders.set(name, hash => {
+      proc.stdout.emit('data', 'MD5=' + hash);
+      proc.emit('close', hash ? 0 : 1);
+    });
+    return proc;
+  });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const start = async name => {
+    calls.length = 0;
+    decoders.clear();
+    const fresh = await import(`./encoders.mjs?decode-${name}`);
+    const result = fresh.hardwareDecoding();
+    assert.equal(fresh.hardwareDecoding(), result, 'concurrent callers share a single trial');
+    await tick();
+    return { result };
+  };
+  try {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    syncBuiltinESMExports();
+    const match = await start('match');
+    assert.deepEqual(calls, ['sample', 'cpu', 'cuda']);
+    decoders.get('cuda')('abc');
+    decoders.get('cpu')('abc');
+    assert.deepEqual(await match.result, ['-hwaccel', 'cuda']);
+    assert.deepEqual(calls, ['sample', 'cpu', 'cuda']);
+
+    const fallback = await start('fallback');
+    decoders.get('cpu')('abc');
+    await tick();
+    assert.ok(!decoders.has('d3d11va'));
+    decoders.get('cuda')('bad');
+    await tick();
+    decoders.get('d3d11va')('abc');
+    assert.deepEqual(await fallback.result, ['-hwaccel', 'd3d11va']);
+
+    const failed = await start('failed');
+    decoders.get('cpu')(null);
+    assert.deepEqual(await failed.result, []);
+    assert.deepEqual(calls, ['sample', 'cpu', 'cuda', ['/pid', '102', '/T', '/F']]);
+
+    devices = [];
+    assert.deepEqual(await (await start('none')).result, []);
+    assert.deepEqual(calls, [], 'without a candidate no sample or decoder starts');
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    spawn.mock.restore();
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('the chip\'s decoding is one that decodes here, or none; footage decodes either way', ffmpeg, async () => {
