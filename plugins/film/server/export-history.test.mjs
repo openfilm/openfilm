@@ -29,7 +29,8 @@ test('finished exports survive in one Studio profile, scoped to the same registe
   const records = join(home,'export-history',sub);
   const [first,second] = await readdir(records);
   const stale = JSON.parse(await readFile(join(records,second),'utf8'));
-  assert.equal((await stat(join(records,first))).mode & 0o777, 0o600);
+  // Windows stat mirrors the read/write attribute across all three classes, independently of the ACL.
+  assert.equal((await stat(join(records, first))).mode & 0o777, process.platform === 'win32' ? 0o666 : 0o600);
   await Promise.all([writeFile(join(records,first),'{'),writeFile(join(records,second),JSON.stringify({...stale,outputs:['relative.mov']}))]);
   assert.equal((await recentExports('a-project',root,home)).length,1);
   for (let i=10; i<112; i++) await rememberExport(root,make(i),home);

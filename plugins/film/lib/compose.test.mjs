@@ -177,7 +177,12 @@ test('a dense cut and an uncut reference deliver the same decoded frames, exact 
     run(['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=2', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
       '-vf', 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
       '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1', 'picture.mp4']);
-    // Keep the original native-resolution reference. A separate smooth, frame-varying picture exercises enlargement
+    // Six grey bars encode the source frame without the sharp chroma edges that can make the software
+    // browser decline the composition probe. Check the numbers as well as comparing both decoded streams.
+    run(['-f', 'lavfi', '-i', "nullsrc=s=640x360:r=30:d=2,geq=lum='16+219*mod(floor(N/pow(2,floor(X/112))),2)':cb=128:cr=128",
+      '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'setsar=1,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
+      '-bsf:v', 'h264_metadata=sample_aspect_ratio=1/1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1', 'clock.mp4']);
+    // Keep the full-color target reference. A separate smooth, frame-varying picture exercises enlargement
     // without high-frequency edges that the existing browser/ffmpeg spatial comparison can legitimately reject.
     run(['-f', 'lavfi', '-i', "nullsrc=s=320x180:r=30:d=2,geq=lum='16+219*if(between(X,32,192)*between(Y,24,156),mod(N,2),gte(mod(N,4),2))':cb='128':cr='128'",
       '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'setsar=1,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
@@ -185,7 +190,7 @@ test('a dense cut and an uncut reference deliver the same decoded frames, exact 
     run(['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=1.3', 'tone.wav']);
     const format = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
     const draw = async (/** @type {string} */ name, /** @type {number} */ count, partSeconds = 1, target = false, composed = 39, encoderTimeoutMs = 60_000, enlarge = false) => {
-      const clips = Array.from({ length: count }, (_, i) => ({ id: 'clip' + i, src: enlarge ? 'small.mp4' : 'picture.mp4', at: i / 10, time: [i / 10, count === 1 ? 1.3 : (i + 1) / 10], volume: 0 }));
+      const clips = Array.from({ length: count }, (_, i) => ({ id: 'clip' + i, src: enlarge ? 'small.mp4' : target ? 'picture.mp4' : 'clock.mp4', at: i / 10, time: [i / 10, count === 1 ? 1.3 : (i + 1) / 10], volume: 0 }));
       const timeline = filmHtml({ stage: enlarge ? { w: 320, h: 180 } : { w: 640, h: 360 }, tracks: [{ clips }, { clips: [{ id: 'tone', src: 'tone.wav', time: [0, 1.3] }] }] });
       writeFileSync(join(dir, 'film.html'), timeline);
       const box = { w: 640, h: 360 };
@@ -201,6 +206,12 @@ test('a dense cut and an uncut reference deliver the same decoded frames, exact 
     };
     const reference = await draw('uncut.mp4', 1);
     assert.deepEqual(await draw('cuts.mp4', 13), reference);
+    const bars = run(['-i', 'cuts.mp4', '-vf', 'crop=624:16:0:160,scale=6:1:flags=neighbor,format=gray', '-f', 'rawvideo', '-']);
+    assert.equal(bars.length, 39 * 6);
+    for (let frame = 0; frame < 39; frame++) {
+      const id = bars.subarray(frame * 6, frame * 6 + 6).reduce((n, value, bit) => n + ((value > 127 ? 1 : 0) << bit), 0);
+      assert.equal(id, frame);
+    }
     // Preserve a requested minimum encoder window even when its cuts cannot all enter one graph.
     const held = await draw('held.mp4', 13, 5, false, 0);
     assert.equal(held[1], reference[1]);

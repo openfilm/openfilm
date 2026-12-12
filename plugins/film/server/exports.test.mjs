@@ -1230,9 +1230,12 @@ test('markers reach the .otio: the film’s on the timeline, a clip’s on its c
   /* the marker of a clip this export does not have: dropped, and notes.txt says so */
   const notes = readFileSync(join(dirname(done.out), 'notes.txt'), 'utf8');
   assert.match(notes, /1 clip marker\(s\) were dropped/);
-  /* the Premiere/Resolve XML carries none yet: not opened in either app */
+  /* Legacy XML carries the sequence marker only. A clip marker must never become a sequence marker. */
   const xml = await exported({ kind: 'nle', format: 'xml', fps: rate, audio: 'clips', subtitles: false }, 'Markers xml', folder);
-  assert.doesNotMatch(readFileSync(xml.out, 'utf8'), /<marker>/);
+  const sequence = readFileSync(xml.out, 'utf8');
+  assert.deepEqual(sequence.match(/<marker>[\s\S]*?<\/marker>/g), [
+    '<marker><name>Beat</name><in>10</in><out>-1</out></marker>',
+  ]);
 });
 
 test('Final Cut Pro keeps source audio rows when an effect overlaps adjacent narration clips', () => {

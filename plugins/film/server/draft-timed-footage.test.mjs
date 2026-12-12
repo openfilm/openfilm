@@ -50,13 +50,18 @@ test('repeated identical EOF trims share the same baked media while keeping inde
   assert.deepEqual(clips.map(c => [c.start, c.end, c.fileId]), [[0, 24, timeline.files[1].id], [30, 54, timeline.files[1].id]]);
   assert.notEqual(clips[0].id, clips[1].id);
 });
-test('readFilmFile exposes written starts only on request; assigned IDs and normal millisecond editing are unchanged', () => {
-  const markup = '<section><video src="a.mp4#t=1.6016,2.002"></video><video id="b" src="a.mp4#t=1.602,2.002"></video></section>';
+test('readFilmFile reports written starts by assigned ID and preserves exact source frames when rounding other trims', () => {
+  // 1.6016 is frame 48 at 30000/1001 fps. One microsecond later is off that grid.
+  const markup = '<section><video src="a.mp4#t=1.6016,2.002"></video>'
+    + '<video id="b" src="a.mp4#t=1.602,2.002"></video>'
+    + '<video src="a.mp4#t=1.601601,2.002"></video></section>';
   const written = new Map();
   const withSource = readFilmFile(markup, written);
   assert.deepEqual(withSource, readFilmFile(markup));
   const clips = withSource.doc.tracks[0].clips;
-  assert.deepEqual(clips.map(c => [written.get(c.id), c.time[0]]), [[1.6016, 1.602], [1.602, 1.602]]);
+  assert.deepEqual(clips.map(c => [written.get(c.id), c.time[0]]), [
+    [1.6016, 48 * 1001 / 30000], [1.602, 1.602], [1.601601, 1.602],
+  ]);
 });
 test('sparse retiming preserves original stereo samples and cannot silently drop a cropped, collided, or sustained transient', () => {
   const pcm = Buffer.alloc(7200 * 8);

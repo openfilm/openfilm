@@ -558,8 +558,14 @@ test('a decoded timestamp gap is silent inside a cut, including a shared source 
   try {
     for (const hasGap of [false, true]) {
       const file = join(dir, hasGap ? 'gap.nut' : 'continuous.nut');
-      const packets = 'asetnsamples=n=1024:p=0' + (hasGap ? ',aselect=not(eq(n\\,4))' : '');
-      ff(['-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', 'pipe:0', '-af', packets, '-c:a', 'pcm_s16le', file], signal);
+      // Cut out the samples explicitly. Count consumed samples rather than the decoder's input packets.
+      const input = hasGap ? Buffer.concat([signal.subarray(0, 4096 * 2), signal.subarray(5120 * 2)]) : signal;
+      const packets = 'asetnsamples=n=1024:p=0' + (hasGap ? ',asetpts=N+1024*gte(N\\,4096)' : '');
+      ff(['-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', 'pipe:0', '-af', packets, '-c:a', 'pcm_s16le', file], input);
+      const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts', '-of', 'json', file]);
+      assert.equal(probe.status, 0, String(probe.stderr));
+      const pts = JSON.parse(String(probe.stdout)).packets.map(({ pts }) => pts);
+      assert.deepEqual(pts.slice(0, 5), [0, 1024, 2048, 3072, hasGap ? 5120 : 4096]);
       for (const windows of [[[0, 12000]], [[4608, 12000], [2048, 4608]], [[12000, 0]]]) {
         const samples = [];
         const clips = windows.map(([a, b]) => {

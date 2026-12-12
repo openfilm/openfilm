@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mix } from '../../plugins/film/lib/shared.mjs';
@@ -312,7 +312,30 @@ test('WAV cut optimization preserves interleaved summation and final 16-bit roun
         renders.push(execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 's16le', '-']));
       }
       assert.equal(renders[0].length, 9600 * 4);
-      assert.ok(renders[0].equals(renders[1]), name);
+      if (name === 'gain at half steps') {
+        // Each half-integer has two nearest s16 values. Scalar and vector conversions can break
+        // ties differently. Check every channel against its source, including exact pre-quantization gain.
+        const source = readFileSync(files[0]);
+        for (const tmp of [files[0], dir]) {
+          process.env.TMPDIR = tmp;
+          await mix(clips, 0.2, out, F32, { limit });
+          const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'f32le', '-']);
+          assert.equal(raw.length, 9600 * 8);
+          const pcm = renders[tmp === dir ? 1 : 0];
+          assert.equal(pcm.length, 9600 * 4);
+          for (const c of clips) {
+            const start = Math.round(c.at * RATE) * 2, from = Math.round(c.from * RATE) * 2;
+            for (let i = 0; i < 1200 * 2; i++) {
+              const exact = source.readInt16LE(44 + (from + i) * 2) / 2;
+              assert.equal(raw.readFloatLE((start + i) * 4), exact / 32768);
+              const sample = pcm.readInt16LE((start + i) * 2);
+              assert.ok(Math.abs(sample - exact) <= 0.5, 'nearest s16 at sample ' + (start + i));
+            }
+          }
+        }
+      } else {
+        assert.ok(renders[0].equals(renders[1]), name);
+      }
     }
   } finally {
     if (previous === undefined) delete process.env.TMPDIR;

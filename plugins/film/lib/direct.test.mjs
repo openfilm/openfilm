@@ -264,7 +264,8 @@ test('composed footage skips direct checks and its fallback reads the frozen edi
   const previousHome = process.env.OPENFILM_SHARED_HOME;
   try {
     process.env.OPENFILM_SHARED_HOME = join(dir, 'shared');
-    const sample = (name, filters = []) => execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=12',
+    const source = 'testsrc2=size=640x360:rate=12,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1';
+    const sample = (name, filters = []) => execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', source,
       '-t', '2', ...filters, '-c:v', 'libx264', '-g', '1', '-crf', '17', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', join(dir, name)]);
     sample('footage.mp4');
     const film = (src) => filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'shot', src, time: [0, 2], volume: 0 }] }] });
@@ -288,7 +289,8 @@ test('composed footage skips direct checks and its fallback reads the frozen edi
     writeFileSync(join(process.env.OPENFILM_SHARED_HOME, 'cache'), 'occupied');
     /* The disk edit uses a different source with exactly the same frames at the direct planner's sample times.
        The queued edit shows a blue frame between them, which must survive both direct paths. */
-    sample('queued.mp4', ['-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=blue:t=fill:enable='between(t,0.9,1.1)'"]);
+    // Limited-range BT.709 blue. drawbox's named blue uses the BT.601 coefficients on a YUV input.
+    sample('queued.mp4', ['-vf', "lutyuv=y=32:u=240:v=118:enable='between(t,0.9,1.1)'"]);
     const timeline = film('queued.mp4');
     const fallback = await render([dir], { ...options, timeline, out: join(dir, 'fallback.mp4') });
     const direct = await render([dir], { ...options, timeline, compose: false, out: join(dir, 'direct.mp4') });
@@ -297,7 +299,7 @@ test('composed footage skips direct checks and its fallback reads the frozen edi
     if (process.platform === 'darwin') assert.equal(fallback.straight, 24, fallback.lines.join('\n'));
     const decoded = (file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v', '-f', 'framemd5', '-'], { encoding: 'utf8' });
     assert.equal(decoded(fallback.out), decoded(direct.out));
-    const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', fallback.out, '-vf', 'scale=1:1,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-']);
+    const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', fallback.out, '-vf', 'scale=1:1:in_color_matrix=bt709:in_range=tv,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-']);
     assert.ok(r < 10 && g < 10 && b > 240, `the queued edit is blue at 1s, got RGB ${r},${g},${b}`);
   } finally {
     if (previousHome === undefined) delete process.env.OPENFILM_SHARED_HOME;

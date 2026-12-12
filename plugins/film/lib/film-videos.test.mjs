@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmVideoParts, mediaOnlyTimeline, pageCutFrames } from './film-videos.mjs';
 
-const root = '/tmp/selection-project';
+const root = join(tmpdir(), 'selection-project');
 const source = join(root, 'source.mov');
 const ordinary = '<video src="source.mov#t=30,46" at="120"></video>';
 

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { constants, watch } from 'node:fs';
 import { lstat, open, readlink, rmdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -45,8 +45,8 @@ export async function selectedMount(dir, table, signal) {
     signal?.throwIfAborted();
     const external = mountedAncestor(path, table);
     if (external) return { ...external, ...(path === dir ? {} : { alias: dir, resolved: path }) };
-    const parts = path.split('/').filter(Boolean);
-    let current = '/';
+    let current = parse(path).root;
+    const parts = path.slice(current.length).split(sep).filter(Boolean);
     let link = false;
     for (const [i, part] of parts.entries()) {
       current = join(current, part);
