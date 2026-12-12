@@ -857,7 +857,7 @@ test('a graded copy is named by its LUTs\' contents: a LUT changed in place make
   }
 });
 
-test('a video clip without --of-lut gets only the ungraded playback copy for its source revision', ffmpeg, async () => {
+test('a video clip without --of-lut gets the same copy as ever, named as ever, and no graded one', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-seekable-ungraded-'));
   try {
     const file = join(dir, 'slow.mp4');
@@ -867,13 +867,7 @@ test('a video clip without --of-lut gets only the ungraded playback copy for its
        compose.mjs) needs no copy */
     await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, straight: false, onProgress() {} });
     const stat = statSync(file);
-    // A Mac playback copy distinguishes replacements that preserve both size and modification time.
-    let revision = '';
-    if (process.platform === 'darwin') {
-      const source = statSync(file, { bigint: true });
-      revision = ' source ' + [source.dev, source.ino, source.size, source.mtimeNs, source.ctimeNs].join('/');
-    }
-    const named = `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}${revision}`))}.mp4`;
+    const named = `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}`))}.mp4`;
     assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')).filter((f) => !f.includes('.part') && !asIsCopy(f)), [named]);
     assert.equal(madeCopy(file, dir), join(dir, '.openfilm/cache/seek', named));
     /* the render said the copy it played is used, and of what; then it swept the folder, where nothing was old */
