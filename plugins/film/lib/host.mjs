@@ -602,7 +602,7 @@ export class FilmPage {
    * `timeoutMs` (one that says nothing of how far it is, `timeoutMs` after it began; see whileMoving). The page is
    * told which picture of the frame this is (SPEC §2): `sample` of `samples` the host averages (motion blur), and
    * whether it is a `preview` (a quick look: Studio's, `look`'s) rather than the film's own picture.
-   * @returns {Promise<{ asked: boolean, late: boolean }>} whether the drawing asked for a font, or a file, it did not wait for
+   * @returns {Promise<{ asked: boolean, late: boolean, lateFile: boolean }>} whether the drawing asked for a font, or a file, it did not wait for
    */
   async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false } = {}) {
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
@@ -710,9 +710,12 @@ export class FilmPage {
         follow(v, seen);
       }
       /* a file the drawing began and that came in after frame(t) returned: asked for, and not waited for. One the
-         drawing waited for (SPEC §2 allows loading inside frame) ended before it returned, and is not this. */
-      const late = performance.getEntriesByType('resource').some((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
-      return { videos: window.__filmVideos?.() ?? null, asked, late };
+         drawing waited for (SPEC §2 allows loading inside frame) ended before it returned, and is not this. A font's
+         file comes in as `css`; any other is a file of its own. */
+      const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
+      const late = lateEntries.length > 0;
+      const lateFile = lateEntries.some((entry) => entry.initiatorType !== 'css');
+      return { videos: window.__filmVideos?.() ?? null, asked, late, lateFile };
     }, [t, { sample, samples, preview }]).catch((e) => {
       const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
       /* files that failed, by their path in the folder, once, and not the ones the reason names already */
@@ -727,7 +730,7 @@ export class FilmPage {
     /* still a browser that failed (browser-pool.mjs): the render is drawn again in new ones, unless the page itself
        does not answer (stuck) */
     const stopped = `${why} of its last filmHost.progress()`;
-    const { videos, asked, late } = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
+    const { videos, asked, late, lateFile } = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
       .catch(async (e) => { throw e.message === why || e.message === stopped ? new FrameError(`${e.message}${await stuck(this.page)}`) : e; });
     /* every seek waited out (five seconds a frame) and the picture black: when browsers can show video another way,
        the film is drawn again in those; with none, it fails before it is all drawn black */
@@ -739,7 +742,7 @@ export class FilmPage {
         throw new FrameError(`this browser never showed the film's video frames (${videos.unshown} sought), so its picture would be black. On Windows, updating the graphics driver can help.`);
       }
     }
-    return { asked, late };
+    return { asked, late, lateFile };
   }
 
   /**
@@ -753,14 +756,14 @@ export class FilmPage {
   async seek(t, options = {}) {
     for (let round = 0; ; round++) {
       const before = this.asked;
-      const { asked, late } = await this.drawOnce(t, options);
+      const { asked, late, lateFile } = await this.drawOnce(t, options);
       /* what this drawing asked for and did not wait for: a font still loading when frame(t) returned, or a file it
          began while it drew that was not through by then (one still on its way is in `loading`; one it waited for
          came in before frame(t) returned and is neither). A page that loads inside frame(t) and waits for it, which
          SPEC §2 allows, is drawn once. */
-      const onItsWay = [...this.loading.values()].some((ordinal) => ordinal > before);
-      if (round >= 1 || !(asked || late || onItsWay)) return;
-      if (round === 0) this.redrawn?.push({ t, font: asked, file: late || onItsWay });
+      const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
+      if (round >= 1 || !(asked || late || onItsWay.length > 0)) return;
+      if (round === 0) this.redrawn?.push({ t, font: asked, file: lateFile || onItsWay.some(([r]) => r.resourceType() !== 'font') });
       /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */
       if (!(await this.settle(before))) return;
     }
