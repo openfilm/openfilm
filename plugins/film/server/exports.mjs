@@ -2929,10 +2929,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /* the chip's ProRes until one of the pages has to do without it: the rest do without it too */
       let hardware = true;
       const stop = new AbortController();
-      const quit = () => stop.abort();
-      signal.addEventListener('abort', quit, { once: true });
       /* the pages' browsers, started once for all of them */
       const pool = drawer();
+      /** @type {Promise<void> | undefined} */
+      let closingPool;
+      const closePool = () => (closingPool ??= pool.close());
+      // A page may never return from its current frame. Close its own worker on abort, not after all pages settle.
+      const closeOnStop = () => { closePool().catch(() => {}); };
+      stop.signal.addEventListener('abort', closeOnStop, { once: true });
+      const quit = () => stop.abort();
+      signal.addEventListener('abort', quit, { once: true });
+      if (signal.aborted) quit();
       /** @type {Set<Promise<void>>} */
       const drawing = new Set();
       /** @type {Promise<void>[]} */
@@ -3252,7 +3259,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         await Promise.all(pages);
       } finally {
         signal.removeEventListener('abort', quit);
-        await pool.close();
+        stop.signal.removeEventListener('abort', closeOnStop);
+        await closePool();
       }
       if (signal.aborted) throw new Error('cancelled');
       if (failed) throw failed;
