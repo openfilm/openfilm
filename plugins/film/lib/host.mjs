@@ -5,14 +5,14 @@ import { execFile } from 'node:child_process';
 import { pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, normalize, resolve, sep } from 'node:path';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile } from './film-doc.mjs';
-import { readableLink, referenceSource } from 'openfilm/kernel/media-links';
+import { readableFile, readableMedia, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
 import { macHeic } from 'openfilm/kernel/media-kind';
-import { TYPES, folderServer, within } from 'openfilm/kernel/folder-server';
+import { TYPES, folderServer } from 'openfilm/kernel/folder-server';
 import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
 import { serveVision } from 'openfilm/kernel/vision-assets';
@@ -59,7 +59,7 @@ function FilmDate(...a){const d=a.length?new D(...a):new D(calendarTime());retur
 // Not reached from here: a 2D context in a worker, and DOM text, whose `font-size` takes the same road.
 export const FONT_GRID = `(()=>{const SIZE=/^((?:[^"'(),\\/]*?\\s)?)\\+?((?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)px(?=[\\s\\/"'])/i;for(const C of[self.CanvasRenderingContext2D,self.OffscreenCanvasRenderingContext2D]){const d=C&&Object.getOwnPropertyDescriptor(C.prototype,'font');if(!d||!d.set||d.set.__film)continue;const set=function(v){const s=String(v),m=SIZE.exec(s);d.set.call(this,m&&m[2]>=1?m[1]+Math.round(m[2]*32)/32+'px'+s.slice(m[0].length):s)};set.__film=true;Object.defineProperty(C.prototype,'font',{configurable:true,enumerable:true,get:d.get,set})}})();`;
 // Before any page script: the host flag, the seek fix, the clock and the font sizes above.
-export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
+export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'},reuseWakeFrame:${process.platform === 'win32'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
 // For a host that keeps a film's pages open while a person watches (Studio's preview), after HOST_FLAG: how many WebGL
 // contexts the page has made, as `filmHost.gl`. A browser gives one process only so many (16), and takes the oldest
 // away past that, so the timeline keeps few of the pages that draw in 3D open at once, and many more of those that made
@@ -138,9 +138,9 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found. `film`: the film `timeline` and `renderRanges` are of, in the folder
  * (its own film.html; a timeline's of it, `timelines/<name>/film.html`, served with the project its files are named from).
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string, parallelMedia?: boolean }} [options]
  */
-export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, prepare, swap, onSource, missed, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
+export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, prepare, swap, onSource, missed, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE, parallelMedia = false } = {}) {
   root = resolve(root);
   /* the film `timeline` and `renderRanges` are of: the folder's own, or one of a part of it (`timelines/<name>/film.html`) */
   const rootFilm = join(root, mainFilm);
@@ -157,7 +157,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
   /** @type {Map<string, string>} */
   const photos = new Map();
   const files = folderServer(root, {
-    headers: extraHeaders, missed,
+    headers: extraHeaders, missed, parallelMedia,
     prepare: (file, query, source, response) => {
       if (query?.has('film-facts') || query?.has('of-original')) return;
       if (macHeic(file)) {
@@ -265,8 +265,13 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       /* how long a video's frames last, for the timeline's exact frames: `?of=` the video, from the film's folder
          (as media-facts takes a file); an address from the folder's root, as it was asked before, is still one */
       const of = query?.get('of') ?? '';
-      const file = fileInRoot(root, of.startsWith('/') ? of : `${path.slice(0, -'/__film/frame-duration'.length)}/${of}`);
+      const address = of.startsWith('/') ? of : `${path.slice(0, -'/__film/frame-duration'.length)}/${of}`;
       const answer = (clock) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(clock ?? { seconds: null }));
+      if (parallelMedia && process.platform === 'win32') {
+        void probeMedia(root, address, frameClock, answer, res);
+        return true;
+      }
+      const file = fileInRoot(root, address);
       if (!file) answer(null);
       else {
         // The URL names the original even when Chromium is reading its transparent
@@ -287,8 +292,13 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
     if (path.endsWith('/__film/media-facts')) {
       /* what a video or sound is when the browser cannot read it (ProRes, a codec it has no decoder for): its length
          and picture size as ffprobe reads them (`?of=` the file, from the film's folder) */
-      const file = fileInRoot(root, `${path.slice(0, -'/__film/media-facts'.length)}/${query?.get('of') ?? ''}`);
+      const address = `${path.slice(0, -'/__film/media-facts'.length)}/${query?.get('of') ?? ''}`;
       const answer = (facts) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(facts));
+      if (parallelMedia && process.platform === 'win32') {
+        void probeMedia(root, address, mediaFacts, answer, res);
+        return true;
+      }
+      const file = fileInRoot(root, address);
       if (!file) answer(null);
       else void mediaFacts(file).then(answer);
       return true;
@@ -313,8 +323,19 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
   };
 }
 
+// Metadata probes obey the same file boundary as byte-range requests. A cancelled
+// request need not launch ffprobe once its network path has resolved.
+async function probeMedia(root, address, probe, answer, res) {
+  let value = null;
+  try {
+    const file = await fileInRoot(root, address, true);
+    if (file && !res.destroyed) value = await probe(file);
+  } catch { /* missing or no longer readable */ }
+  if (!res.destroyed) answer(value);
+}
+
 /** The file an address names inside `root` (not through a link out of it, but for media the person linked), or null. */
-function fileInRoot(root, address) {
+function fileInRoot(root, address, parallel = false) {
   let rel;
   try { rel = decodeURIComponent(address); } catch { return null; }
   if (!rel.startsWith('/') || rel.includes('\\') || rel.includes('\0')) return null;
@@ -323,7 +344,9 @@ function fileInRoot(root, address) {
   try {
     const linked = referenceSource(root, file);
     if (linked) return statSync(linked).isFile() ? linked : null;
-    return (within(realpathSync(root), realpathSync(file)) || readableLink(root, file)) && statSync(file).isFile() ? file : null;
+    if (parallel && process.platform === 'win32') return readableMedia(root, file)
+      .then(allowed => allowed && statSync(file).isFile() ? file : null, () => null);
+    return readableFile(root, file) && statSync(file).isFile() ? file : null;
   } catch { return null; }
 }
 
@@ -415,7 +438,7 @@ export function mediaFacts(file) {
 const externalUse = new Map();
 
 export async function serve(root, { port = 0, prepare, swap, onSource, missed, grade, timeline, renderRanges, film } = {}) {
-  const files = folderFiles(root, { prepare, swap, onSource, missed, grade, timeline, renderRanges, film });
+  const files = folderFiles(root, { prepare, swap, onSource, missed, grade, timeline, renderRanges, film, parallelMedia: process.platform === 'win32' });
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!files(req, res, url.pathname, url.searchParams)) res.writeHead(403).end();
@@ -601,7 +624,7 @@ const stuck = async (/** @type {import('playwright-core').Page} */ page) =>
 
 /** One web page in one browser tab. */
 export class FilmPage {
-  static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, offline = false, network = {}, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown } = {}) {
+  static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, offline = false, network = {}, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null } = {}) {
     const film = new FilmPage();
     film.problems = [];
     film.onVideoNotShown = onVideoNotShown;
@@ -611,6 +634,14 @@ export class FilmPage {
     film.scale = scale;
     /* `size`: a page clip's (SPEC §1), what a page without a size of its own is laid out at, from its first layout */
     const laid = size?.w > 0 && size?.h > 0 ? { width: Math.round(size.w), height: Math.round(size.h) } : { width: 1920, height: 1080 };
+    // Only the transparent, page-only pass of the same frozen film can reuse these
+    // dimensions. It never plays the underlying videos. Nested pages load normally.
+    const facts = transparent && overlayFrom && process.platform === 'win32'
+      ? await watchPagePlanning(overlayFrom, overlayFrom.evaluate(() => {
+        const clips = /** @type {any[]} */ (/** @type {any} */ (window).__filmEditor.stage.clips());
+        return [...new Map(clips.filter(c => c.kind === 'video' && !c.missing && c.row?.src)
+          .map(c => [c.row.src, { src: c.row.src, w: c.nw, h: c.nh, duration: c.native }])).values()];
+      })) : null;
     film.context = await browser.newContext({ viewport: laid, deviceScaleFactor: scale });
     // Persistent media caching can hash local requests; changing external resources have no such identity.
     film.externalRequests = new Set();
@@ -629,6 +660,11 @@ export class FilmPage {
        that size allows, where an editor's preview keeps them as it always did */
     await film.context.addInitScript(() => { Object.defineProperty(window, '__filmExact', { value: true }); });
     film.page = await film.context.newPage();
+    if (facts?.length) {
+      await film.page.addInitScript(({ origin, facts }) => {
+        if (window === window.top && location.origin === origin) /** @type {any} */ (window).__filmOverlayVideoFacts = facts;
+      }, { origin: new URL(origin).origin, facts });
+    }
     const problems = film.problems;
     film.page.on('pageerror', (e) => problems.push({ kind: 'error', message: e.message }));
     film.page.on('console', (m) => {

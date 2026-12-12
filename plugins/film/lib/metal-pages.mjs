@@ -85,9 +85,9 @@ function inspect({ ids, host, empty }) {
 
 /** @typedef {{ overlay?: string, overlays?: string[], overlayIndices?: number[] }} Overlay */
 /** @param {{browser: import('playwright-core').Browser, site: {url:string, usedExternal:()=>boolean}, entry:string,
- * scale:number, fps:number, end:number, signal?:AbortSignal,
+ * scale:number, fps:number, end:number, signal?:AbortSignal, measured?:import('playwright-core').Page,
  * expected?:{first:number,last:number,windows:import('./metal-layers.mjs').MetalWindow[]}}} options */
-export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected }) {
+export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected, measured }) {
   signal?.throwIfAborted();
   if (site.usedExternal() || !(fps > 0 && scale > 0 && end > 0)) return null;
   /** @type {import('playwright-core').BrowserContext | undefined} */
@@ -110,7 +110,7 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
       await context.addInitScript(observePage);
       return context;
     };
-    const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true });
+    const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true, overlayFrom: expected ? measured : null });
     const unsafe = () => !!closing || site.usedExternal() || !!tab.externalRequests.size || !!tab.problems.length;
     // A page can choose a different duration at delivery scale. Never lay a
     // transparent capture over footage planned from a different set of cuts.

@@ -102,6 +102,15 @@ const limited = gate(6);
  * Asked as `?film-facts`: a host that plays a lighter copy in a file's place (a proxy) answers this with the file.
  */
 const factsBySrc = new Map();
+// The transparent overlay tab draws pages alone. Its parent export already
+// measured the same frozen timeline's video metadata in this browser.
+if (window === window.top && window.filmHost?.reuseWakeFrame && Array.isArray(window.__filmOverlayVideoFacts)) {
+  for (const { src, w, h, duration } of window.__filmOverlayVideoFacts) {
+    if (typeof src !== 'string' || !(w > 0 && h > 0 && duration > 0) || ![w, h, duration].every(Number.isFinite)) continue;
+    factsBySrc.set('video\0' + url(src).href, Promise.resolve({ w, h, duration }));
+  }
+  delete window.__filmOverlayVideoFacts;
+}
 function factsOf(src, needPicture = false) {
   const href = url(src).href;
   const key = needPicture ? `video\0${href}` : href;
@@ -417,13 +426,18 @@ const LOADED_PRESENT_MS = 120; // and a frame a file was loaded at (see glanceOn
 const SEEK_TRIES = 3;
 
 /**
- * A dropped presentation callback can require two more seeks. On Mac, fit both into the decoded
+ * A dropped presentation callback can require two more seeks. Fit both into the decoded
  * packet containing the request, leaving room for the host nudge and microsecond rounding.
  * The actual packet end matters here even for constant-rate footage at fractional frame rates.
  */
 function retryVideoTime(v, requested, retry, limits) {
   const win = v.ownerDocument.defaultView;
-  if (!win.filmHost?.pictureClock) return requested + retry * 0.0005;
+  const host = win.filmHost;
+  if (!host?.pictureClock && !host?.reuseWakeFrame) return requested + retry * 0.0005;
+  // Windows adds a millisecond in the currentTime setter, even on retries.
+  // Mac's one-microsecond nudge is already included in the rounding margin.
+  const nudge = host.pictureClock ? 0 : host.seekNudge;
+  const target = requested + nudge;
   const origin = v.__filmFrom ?? 0;
   let until = limits?.to ?? Infinity;
   try {
@@ -431,13 +445,29 @@ function retryVideoTime(v, requested, retry, limits) {
     try {
       const start = frame.timestamp / 1e6 + origin;
       const end = start + frame.duration / 1e6;
-      if (start <= requested + 1e-6 && requested < end) {
+      if (start <= target + 1e-6 && target < end) {
         until = Math.min(until, end);
-        return requested + retry * Math.min(0.0005, Math.max(0, until - requested - 3e-6) / SEEK_TRIES);
+        // Near the end, retry inside the original nudge instead of advancing
+        // into the next picture or seeking to the same rounded instant.
+        if (nudge && until - target < nudge && target - start >= nudge) {
+          return requested - retry * nudge / SEEK_TRIES;
+        }
+        return requested + retry * Math.min(0.0005, Math.max(0, until - target - 3e-6) / SEEK_TRIES);
       }
     } finally { frame.close(); }
   } catch { /* No packet timing available. */ }
-  return requested + Math.min(retry * 1e-6, Math.max(0, until - requested - 3e-6));
+  return requested + Math.min(retry * 1e-6, Math.max(0, until - target - 3e-6));
+}
+
+/** Require the presented packet to cover the request and the host's offset, even for variable-rate footage. */
+function presentedPacket(v, presented, t, nudge) {
+  try {
+    const picture = new v.ownerDocument.defaultView.VideoFrame(v);
+    const start = picture.timestamp + (v.__filmFrom ?? 0) * 1e6, duration = picture.duration;
+    picture.close();
+    return duration > 0 && sameFrame(start, presented * 1e6) && start <= t * 1e6
+      && (t + nudge) * 1e6 < start + duration - 1.5;
+  } catch { return false; }
 }
 
 /**
@@ -465,6 +495,20 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
   }
   const exactPresentation = v.ownerDocument.defaultView.filmHost?.pictureClock;
   const callback = typeof v.requestVideoFrameCallback === 'function';
+  // Windows can preload a cut at exactly its first requested picture. Seeking to the same
+  // nudged time again produces no new presentation callback and costs a full retry timeout.
+  // Require both the decoder and the compositor to report the same picture.
+  const host = v.ownerDocument.defaultView.filmHost;
+  if (host?.reuseWakeFrame && callback && v.paused && t > 0 && c.wokeAt === t
+      && sameFrame(v.currentTime * 1e6, (t + host.seekNudge) * 1e6)
+      && c.presented != null) {
+    if (sameFrame(c.presented * 1e6, t * 1e6)) {
+      const decoded = heldAt(v);
+      if (decoded != null && sameFrame(decoded * 1e6, t * 1e6) && sameFrame(decoded * 1e6, c.presented * 1e6)) return true;
+    } else if (host.stillFrames && !v.seeking && v.readyState >= 2) {
+      if (presentedPacket(v, c.presented, t, host.seekNudge)) return true;
+    }
+  }
   // The first seek can already be within SAME_TIME after loading a trimmed clip on Mac.
   // Only reuse it if the compositor has shown the decoded frame. A silent decoder still
   // needs the usual bounded retries so it cannot mask every subsequent missing picture.
@@ -501,6 +545,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
      moment, the seek is made again; the last try waits as long as a slow machine may need */
   for (let tries = 1; ; tries++) {
     const last = tries === SEEK_TRIES || !callback;
+    let thisPresentation = null;
     let handle = 0;
     let timer = 0;
     let settle = (/** @type {boolean} */ _shown) => {};
@@ -509,7 +554,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
         settle = done;
         const next = () => {
           handle = v.requestVideoFrameCallback((now, meta) => {
-            onScreen = meta.mediaTime + (v.__filmFrom ?? 0);
+            thisPresentation = onScreen = meta.mediaTime + (v.__filmFrom ?? 0);
             if (right(onScreen)) done(true); else next();
           });
         };
@@ -533,9 +578,16 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
     /* the frame it holds was presented before the seek was done, or was on screen already (a frame held a second,
        sought again inside it): nothing more comes, and it is the one */
     if (onScreen != null && (exactPresentation ? right(onScreen) : held != null && sameFrame(onScreen * 1e6, held * 1e6))) settle(true);
-    const shown = presented ? await presented : true;
+    let shown = presented ? await presented : true;
     clearTimeout(timer);
     if (handle) v.cancelVideoFrameCallback?.(handle);
+    // A long GOP can take longer to decode than the presentation timer. A callback
+    // arriving before seeked cannot resolve the timed-out promise a second time.
+    // Only this attempt's presentation may rescue it, never a previous try's.
+    if (!shown && host?.reuseWakeFrame && !exactPresentation && !missed && v.paused
+        && thisPresentation != null && held != null && sameFrame(thisPresentation * 1e6, held * 1e6)) {
+      shown = presentedPacket(v, thisPresentation, requested, host.seekNudge);
+    }
     if (shown || last) {
       if (!missed && shown) {
         missed = missedFrameEdge(v, t, frame, packet);
@@ -1630,9 +1682,12 @@ function pageLoaded(c) {
  * at t, and let none rest unless far too many are awake (a scrub: the rest is done once it stops, see draw).
  */
 function near(t, { only = false, playing = false, scrub = false } = {}) {
+  // Export stills jump between distant moments. Keep every active layer, but release
+  // off-screen decoders instead of preloading several seconds of unrelated footage.
+  const still = EXACT_HOST && window.filmHost?.stillFrames;
   // The export queue is already preparing future files. Speculative video requests would occupy every
   // connection while those copies are made, keeping even the first frame from reading its own bytes.
-  nearOf('video', AWAKE_MAX, t, only || (EXACT_HOST && window.filmHost?.preparingVideo));
+  nearOf('video', still ? 0 : AWAKE_MAX, t, still || only || (EXACT_HOST && window.filmHost?.preparingVideo));
   if (scrub) dwell(t);
   else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD);
 }

@@ -271,7 +271,7 @@ async function hasSparseAnchors(file, parts, seconds, signal) {
  * (partsOf) when they come to no more than a whole copy would be: an hour's interview of which a film plays a few
  * minutes. A Mac render can use this path for a few brief excerpts from a shorter recording too, when
  * the source clock and packets at the cuts allow the same frames to be preserved.
- * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null, signal?: AbortSignal }} [options]
+ * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', played?: [number, number][] | null, signal?: AbortSignal }} [options]
  * @returns {Promise<{ why: 'unplayable' | 'slow' | 'aperture', fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, parts?: [number, number][], seconds?: number } | null>}
  */
 export async function copyNeed(file, { plays, slow = true, played = null, signal } = {}) {
@@ -319,6 +319,10 @@ export async function copyNeed(file, { plays, slow = true, played = null, signal
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
   }
   if (w > MAX_SIDE || h > MAX_SIDE) return null;
+  // A short draft effect can seek to a different frame of a long GOP dozens of
+  // times. Only make an extra whole-source copy for short HD/UHD recordings.
+  // The export keeps the original path and trim range for editing.
+  if (slow === 'draft' && (w * h < 1920 * 1080 || !(Number(info.format?.duration) <= 30))) return null;
   const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length), signal }) : null;
   if (!slowly) return null;
   const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
@@ -472,7 +476,7 @@ export const firstFrame = (url) => new Promise((done) => {
  * ones too. A video that cannot be copied stays as it is and is told to `failed`. An exact render asks for
  * `requirePlayable` to stop when insufficient disk space prevents a copy its browser needs to draw any picture. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
 export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   if (!files.length) return new Map();
@@ -513,7 +517,7 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
  * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
 export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   const copies = new Map();
@@ -532,6 +536,9 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       }
       let stat;
       try { stat = playbackSource(file, root); } catch { continue; }
+      // This short AVC is already playable. Serving a slow-seek transcode made from the
+      // partially tagged original would disagree with both preview and composition checks.
+      if (process.platform === 'win32' && plays && readyPreviewMatrix(file, root)) continue;
       const { revision } = stat;
       const sensor = await rawPlayback(file, root, signal);
       if (sensor) {
@@ -1276,7 +1283,7 @@ const PREVIEW_TAG_BYTES = 16 * 1024 * 1024;
 
 /** @param {string} file @param {string} root */
 function previewTagTarget(file, root) {
-  if (process.platform !== 'darwin' || extname(file).toLowerCase() !== '.mp4') return null;
+  if ((process.platform !== 'darwin' && process.platform !== 'win32') || extname(file).toLowerCase() !== '.mp4') return null;
   try {
     const stat = statSync(file);
     if (!stat.isFile() || stat.size > PREVIEW_TAG_BYTES) return null;
@@ -1289,24 +1296,32 @@ function previewTagTarget(file, root) {
 /** @param {string} file @param {string} root */
 export function readyPreviewMatrix(file, root) {
   const target = previewTagTarget(file, root);
-  if (!target || !existsSync(target.path)) return null;
+  if (!target || matrixMisses.has(target.path) || !existsSync(target.path)) return null;
   markUsed(target.path, sourceNote(file, target.stat));
   return target.path;
 }
 
 /** @type {Map<string, Promise<void>>} Concurrent ranges of the same source await a single copy. */
 const previewTagJobs = new Map();
+// After a failed remux, repeated Windows byte-range requests must keep reading the
+// original. The path includes the source revision and the project's cache directory.
+/** @type {Set<string>} */
+const matrixMisses = new Set();
 
 /** @param {string} file @param {string} root */
 export function preparePreviewMatrix(file, root) {
   const target = previewTagTarget(file, root);
-  if (!target || existsSync(target.path)) return;
+  if (!target || matrixMisses.has(target.path) || existsSync(target.path)) return;
   const active = previewTagJobs.get(target.path);
   if (active) return active;
   const make = async () => {
     // An unreadable movie must still be offered to the editor if probing it stalls.
     const stream = await streamOf(file, AbortSignal.timeout(1500));
-    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive' || !(stream.height > 0 && stream.height < 360)
+    // Windows Chromium can infer SD colors even with a BT.709 matrix when the other two
+    // fields are absent. Keep this lossless remux limited to small, zero-origin SDR MP4s.
+    const windows = process.platform === 'win32';
+    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive'
+        || !(stream.height > 0 && stream.height < (windows ? 720 : 360)) || (windows && stream.color_range !== 'tv')
         || !(stream.seconds > 0 && stream.seconds <= 60) || !Number.isFinite(stream.containerStart) || Math.abs(stream.containerStart) > .001
         || !Number.isFinite(Number(stream.start_time)) || Math.abs(Number(stream.start_time)) > .001) return;
     const free = freeSpace(dirname(target.path));
@@ -1327,7 +1342,13 @@ export function preparePreviewMatrix(file, root) {
     }
   };
   // A read-only or full project, or a stream that cannot be remuxed into MP4, still plays its original.
-  const job = make().catch(() => {}).finally(() => previewTagJobs.delete(target.path));
+  const job = make().catch(() => {}).finally(() => {
+    previewTagJobs.delete(target.path);
+    if (process.platform === 'win32' && !existsSync(target.path)) {
+      matrixMisses.add(target.path);
+      if (matrixMisses.size > 256) matrixMisses.delete(/** @type {string} */ (matrixMisses.values().next().value));
+    }
+  });
   previewTagJobs.set(target.path, job);
   return job;
 }
@@ -1345,7 +1366,7 @@ const streamFacts = new Map();
 function streamOf(file, signal) {
   let key;
   try {
-    if (process.platform === 'darwin' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
+    if (process.platform === 'darwin' || process.platform === 'win32' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
     else {
       const stat = statSync(file);
       key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
@@ -1451,8 +1472,10 @@ export async function canPrepareAhead(file, signal) {
  * The native reader also checks the actual track, aperture and sample clock.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function metalSource(file, signal) {
-  if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
+  const windows = process.platform === 'win32';
+  if (windows ? !/\.mp4$/i.test(file) : process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
   const s = await streamOf(file, signal);
+  if (windows && (s?.codec_name !== 'h264' || Math.max(s.width, s.height) > 4096)) return false;
   return !!s && (s.codec_name === 'h264' || (s.codec_name === 'hevc' && s.codec_tag_string === 'hvc1' && s.profile === 'Main'))
     && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && !needsApertureCopy(s) && !alphaOrLayers(s)
     && ['bt709', 'smpte170m'].includes(s.color_space) && s.color_space === s.color_primaries

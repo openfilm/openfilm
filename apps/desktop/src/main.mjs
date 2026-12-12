@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -18,7 +18,7 @@ import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfi
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
-import { childEnvironment, lastPathSource, loginShellEnvironment } from './environment.mjs';
+import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
 import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
@@ -68,8 +68,8 @@ const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** The page's zoom (View → Zoom In / Out, the same for each tab), which the window's buttons follow (titlebar.mjs) */
 let titlebarZoom = 1;
-/** Windows' window buttons over the top bar: the board's color, and the text's; as tall as the bar is on screen */
-const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#eeeeee', symbolColor: t === 'dark' ? '#ebebed' : '#1c1c1c', height: windowsButtonsHeight(titlebarZoom) });
+/** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
+const overlayColours = (t) => ({ color: '#00000000', symbolColor: t === 'dark' ? '#a3a3a3' : '#525252', height: windowsButtonsHeight(titlebarZoom) });
 
 /* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
    launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
@@ -912,17 +912,29 @@ function setTheme(next) {
 /** @type {Tray | null} */
 let tray = null;
 let trayLanguage = null;
-async function showTray() {
+function showTray() {
   if (!windows || !win || quitting) return;
   if (!tray) {
-    /* from source the repository's icon; installed, the program's own (resedit wrote it into OpenFilm.exe) */
-    const own = here('../build/icon.ico');
-    const icon = existsSync(own) ? nativeImage.createFromPath(own)
-      : await app.getFileIcon(process.execPath, { size: 'normal' }).catch(() => nativeImage.createEmpty());
-    if (tray || !win || quitting) return;
-    tray = new Tray(icon);
+    /* The transparent mark from shell/index.html, in the taskbar's ink. Read the system theme before
+       setTheme overrides Electron's nativeTheme for Studio's menus and dialogs. */
+    const icon = (dark) => here(dark ? './tray-white.png' : './tray-black.png');
+    let dark = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+    tray = new Tray(icon(dark));
     tray.setToolTip(PRODUCT_NAME);
     tray.on('click', () => focusWindow());
+    /* Windows broadcasts WM_SETTINGCHANGE in bursts. The taskbar can switch independently of the app. */
+    let pending;
+    win.hookWindowMessage(0x001a, () => {
+      clearTimeout(pending);
+      pending = setTimeout(async () => {
+        const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+        const settings = await regQuery(key, 1500, ['REG_DWORD']);
+        const light = Number(settings?.values.SystemUsesLightTheme);
+        if (quitting || !tray || (light !== 0 && light !== 1) || dark === (light === 0)) return;
+        dark = light === 0;
+        tray.setImage(icon(dark));
+      }, 250);
+    });
   }
   const language = appLanguage(state.language, app.getPreferredSystemLanguages());
   if (language === trayLanguage) return;
@@ -1244,7 +1256,7 @@ async function start() {
   });
   /* the computer shutting down or signing out: nothing held back */
   if (windows) win.on('session-end', () => markQuitting());
-  void showTray();
+  showTray();
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
   browser = createBrowser({
@@ -1298,7 +1310,7 @@ async function start() {
     state = { ...state, language: next.slice(0, 20) };
     try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
     showMenu();
-    void showTray();
+    showTray();
   });
   /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
   ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));

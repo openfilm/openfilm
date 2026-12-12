@@ -99,8 +99,8 @@ export function metalChunks(clips, first, last, fps) {
 }
 
 /** No source decode, frame rendering or per-frame page scan during planning.
- * @param {Context} context */
-export async function planMetal(context) {
+ * @param {Context} context @param {boolean} [whole] Require a native plan for every frame. */
+export async function planMetal(context, whole = false) {
   const { probe, plain, first, last, fps, end, signal } = context;
   const { film, site, root, entry } = probe;
   const windows = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end));
@@ -108,12 +108,19 @@ export async function planMetal(context) {
   if (!windows || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
   /** @type {Clip[]} */
   const clips = windows.map(c => ({ ...c }));
+  // Windows cannot mix native and browser windows yet. A blocked layer (e.g.
+  // a held JPEG) already rules it out before we reopen any network footage.
+  if (whole && clips.some(c => c.kind !== 'sound' && (c.blocked || c.moving || !['video', 'page'].includes(c.kind)))) return null;
   /** @type {Map<string,Clip[]>} */
   const sources = new Map();
+  /** @type {Map<string, string>} */
+  const resolved = new Map();
   for (const c of clips) {
     if (c.kind === 'sound') continue;
     if (c.kind !== 'video' && c.kind !== 'page') { c.blocked = true; continue; }
-    const file = fileOf(root, entry, srcHref(c.src));
+    const href = srcHref(c.src);
+    const file = resolved.get(href) ?? fileOf(root, entry, href);
+    resolved.set(href, file);
     if (c.kind === 'video') {
       if (!plain.has(file)) return null;
       c.file = file;

@@ -27,7 +27,7 @@
  * @typedef {import('./nle.mjs').NleClip} NleClip
  * @typedef {import('./nle.mjs').NleFile} NleFile
  * @typedef {{ id: string, name: string, color: string, frame: number }} StackMarker sequence frames
- * @typedef {{ id: string, name: string, color: string, clipId: string, frame: number, domain: 'source' | 'sequence' }} ClipMarker
+ * @typedef {{ id: string, name: string, color: string, clipId: string, frame: number, nativeFrame?: number, domain: 'source' | 'sequence' }} ClipMarker
  *   `source`: the plan's frames of the file's used range — what its `clip.in`/`out` are counted in; `sequence`: the
  *   sequence's, from the clip's first frame
  * @typedef {{ id: string, name: string, color: string, track: number, frame: number }} TrackMarker
@@ -117,14 +117,20 @@ export function placeMarkers(markers, plan, rate = plan.rate) {
       const speed = clip.speed ?? 1;
       if (!file) continue;
       const { frame, domain } = onClip(m, clip, file, rate);
-      if (frame >= clip.in && frame <= clip.out) {
-        clips.push({ id: m.id, name, color: m.color, clipId: clip.id, frame, domain });
+      // Rounding the marker on the sequence clock first can move it before a linked clip's trim.
+      const native = domain === 'source' && file.sourceDuration && file.nativeRate ? file.nativeRate.fps : undefined;
+      const point = native ? Math.round(m.t * native) : frame;
+      const first = native ? clip.nativeRange?.start ?? Math.round(clip.in * native / rate.fps) : clip.in;
+      const last = native ? clip.nativeRange?.end ?? Math.round(clip.out * native / rate.fps) : clip.out;
+      if (point >= first && point <= last) {
+        clips.push({ id: m.id, name, color: m.color, clipId: clip.id, frame, domain, ...(native ? { nativeFrame: point } : {}) });
         held = true;
         continue;
       }
       /* outside the part of the file its clip uses: the same moment on the timeline, on the track that holds it. A
          source-backed file counts from the file's own frame; a baked one from the clip's first frame. */
-      const at = Math.round(clip.start + (domain === 'source' ? frame - clip.in : frame) / speed);
+      const delta = native ? (point - first) * rate.fps / native : domain === 'source' ? frame - clip.in : frame;
+      const at = Math.round(clip.start + delta / speed);
       if (video && Number.isFinite(at)) fallback ??= { track, frame: clamp(at) };
     }
     if (!held) {

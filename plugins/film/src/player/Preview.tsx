@@ -68,6 +68,8 @@ export type PreviewHandle = {
   onStage?(listener: (e: StageEvent) => void): () => void;
   /** The frame showing the film now: its box is the picture's. */
   frame?(): HTMLIFrameElement | null;
+  /** The visible frame only after a completed, paused draw at this time. Never seek for a snapshot. */
+  pausedFrame?(seconds: number): HTMLIFrameElement | null;
   /** Move focus into the picture (an in-place text edit types there). */
   focus?(): void;
   /** Load the film again behind the picture (a page or a file it uses changed on disk). */
@@ -209,6 +211,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
    */
   const line = useRef<Anchor | null>(null);
   const stillSeek = useRef<StillSeek | null>(null);
+  const pausedPicture = useRef<{ key: number; t: number } | null>(null);
   const requestSeek = (t: number, scrub = false) => {
     const key = shownRef.current?.key;
     const had = stillSeek.current;
@@ -216,6 +219,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     line.current = null;
     /* Keep a same-position exact seek during a drag, and upgrade from a scrub when the position is committed. */
     if (!wasPlaying && had && had.key === key && had.t === t && (scrub || !had.scrub)) return had;
+    pausedPicture.current = null;
     had?.finish?.();
     if (key == null) { stillSeek.current = null; return null; }
     const request: StillSeek = { key, t, seq: ++seq.current, scrub };
@@ -302,6 +306,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       });
     },
     play(anchor) {
+      pausedPicture.current = null;
       const key = stillSeek.current?.drawn ? stillSeek.current.key : shownRef.current?.key;
       stillSeek.current?.finish?.();
       stillSeek.current = null;
@@ -313,6 +318,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       for (const key of up.current) post(key, { type: 'renders', list });
     },
     update(film, head) {
+      pausedPicture.current = null;
       updates.current += 1;
       latest.current = film;
       if (head != null) latestHead.current = head;
@@ -328,9 +334,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       }
     },
     captions() {
+      pausedPicture.current = null;
       for (const key of up.current) post(key, { type: 'captions' });
     },
     preview(clip, overrides) {
+      pausedPicture.current = null;
       post(shownRef.current?.key, { type: 'preview', clip, overrides });
     },
     pick(x, y) {
@@ -356,6 +364,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       return () => { listeners.current.delete(listener); };
     },
     frame: () => elements.current.get(shownRef.current?.key ?? -1) ?? null,
+    pausedFrame(t) {
+      const picture = pausedPicture.current;
+      if (!picture || line.current || picture.key !== shownRef.current?.key || Math.abs(picture.t - t) > 1e-6) return null;
+      return elements.current.get(picture.key) ?? null;
+    },
     reload,
     focus() {
       const el = elements.current.get(shownRef.current?.key ?? -1);
@@ -409,6 +422,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     const request = stillSeek.current;
     const wanted = request?.t ?? time();
     if (drawn && Math.abs(wanted - t) <= 1e-6) {
+      if (!request?.scrub) pausedPicture.current = { key, t };
       if (request) {
         request.key = key;
         request.drawn = true;
@@ -542,6 +556,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         const request = stillSeek.current;
         if (request?.key === key && request.seq === Number(m.seekSeq ?? m.seq)) {
           request.drawn = m.drawn !== false;
+          if (request.drawn && !request.scrub) pausedPicture.current = { key, t: request.t };
           if (request.drawn) request.finish?.(true);
           else if (m.terminal) {
             stillSeek.current = null;

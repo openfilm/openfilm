@@ -223,7 +223,7 @@ async function stampOf(/** @type {string} */ root, /** @type {string[]} */ files
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 24);
 }
 
-/** @type {Map<string, string>} the version of each project's film.html whose footage got its copies */
+/** @type {Map<string, {version:string, ready:Promise<void>}>} share preparation across the stage and strip. */
 const copied = new Map();
 /**
  * The copies the film's footage needs to be drawn by this browser (seekable.mjs), made once for each version of
@@ -232,11 +232,20 @@ const copied = new Map();
  */
 async function filmCopies(root, base, info) {
   const version = `${info.mtimeMs}:${info.size}`;
-  if (copied.get(root) === version) return;
+  const known = copied.get(root);
+  if (known?.version === version) return known.ready;
   const b = await started().catch(() => null);
   if (!b) return;
-  await browserCopies(b, base, root, filmVideos(root, FILM_FILE));
-  copied.set(root, version);
+  // The first requests may all have been waiting on the same browser launch.
+  const pending = copied.get(root);
+  if (pending?.version === version) return pending.ready;
+  const ready = browserCopies(b, base, root, filmVideos(root, FILM_FILE)).then(() => {});
+  copied.set(root, { version, ready });
+  try { await ready; }
+  catch (error) {
+    if (copied.get(root)?.ready === ready) copied.delete(root);
+    throw error;
+  }
 }
 
 /** The film's last poster, in `.openfilm/cache/`: what its card shows at once while the poster of a changed film is drawn. */
@@ -661,7 +670,8 @@ function forget(/** @type {string} */ url, /** @type {number} */ w, /** @type {s
   const key = keyOf(url, w, version, size);
   const page = open.get(key);
   open.delete(key);
-  void page?.then((p) => p.close(), () => {});
+  // The browser may already have closed this context while a frame was timing out.
+  void page?.then((p) => p.close()).catch(() => {});
 }
 
 /**
@@ -684,7 +694,16 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
      without a resize */
   /* on black, as the film shows a page with nothing below it (white, the browser's default, hid a white title) */
   const since = Date.now();
-  const opening = (async () => FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, waitMs: 15_000, readyMs: FRAME_MS }))();
+  const opening = (async () => {
+    const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, waitMs: 15_000, readyMs: FRAME_MS });
+    if (process.platform === 'win32' && url.endsWith(`/${FILM_PAGE}`)) {
+      await page.page.evaluate(() => {
+        const host = Reflect.get(window, 'filmHost');
+        if (host) host.stillFrames = true;
+      });
+    }
+    return page;
+  })();
   open.set(key, opening);
   opening.then((page) => openedAt.set(page, since), () => {});
   opening.catch((e) => {
@@ -698,7 +717,7 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
     if (!oldest) break;
     const page = open.get(oldest);
     open.delete(oldest);
-    void page?.then((p) => p.close(), () => {});
+    void page?.then((p) => p.close()).catch(() => {});
   }
   return opening;
 }

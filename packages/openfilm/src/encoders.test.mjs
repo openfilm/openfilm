@@ -1,7 +1,9 @@
 import { legacyMpegColor } from './encoders.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,6 +62,74 @@ test('which encoders can be held to a quality: H.264 and HEVC on a chip that tak
   assert.equal(await holdsQuality('hevc_videotoolbox'), false);
 });
 
+test('AMF quality trials and retries at small sizes leave full-size exports alone', async (t) => {
+  const trials = [];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    const input = args[args.indexOf('-i') + 1];
+    trials.push([args[args.indexOf('-c:v') + 1], input]);
+    done(input.includes('320x180') ? new Error('encoder init failed') : null);
+  });
+  syncBuiltinESMExports();
+  try {
+    const fresh = await import('./encoders.mjs?small-amf');
+    const small = { w: 320, h: 180 }, larger = { w: 320, h: 240 };
+    for (const codec of ['h264_amf', 'hevc_amf']) {
+      assert.equal(await fresh.holdsQuality(codec, small), false);
+      assert.equal(await fresh.holdsQuality(codec, small), false);
+      assert.equal(await fresh.holdsQuality(codec, larger), true);
+      assert.equal(await fresh.holdsQuality(codec, { w: 1920, h: 1080 }), true);
+      fresh.unheld(codec, larger);
+      assert.equal(await fresh.holdsQuality(codec, larger), false);
+      assert.equal(await fresh.holdsQuality(codec), true);
+      assert.deepEqual(trials.splice(0), ['320x180', '320x240', '640x360'].map(s => [codec, `testsrc2=size=${s}:rate=30`]));
+    }
+    for (const codec of ['h264_nvenc', 'hevc_qsv', 'h264_videotoolbox']) {
+      assert.equal(await fresh.holdsQuality(codec, small), true);
+      assert.equal(await fresh.holdsQuality(codec), true);
+      assert.deepEqual(trials.splice(0), [[codec, 'testsrc2=size=640x360:rate=30']]);
+    }
+  } finally {
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('Windows AMF quality selection skips only the redundant rate trial and remembers failed modes', async (t) => {
+  const trials = [];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    const codec = args[args.indexOf('-c:v') + 1];
+    const quality = args.includes('-qvbr_quality_level');
+    trials.push([codec, quality]);
+    done(quality && args.includes('testsrc2=size=320x180:rate=30') ? new Error('unsupported') : null);
+  });
+  syncBuiltinESMExports();
+  try {
+    const fresh = await import('./encoders.mjs?amf-first');
+    const full = { w: 1920, h: 1080 }, small = { w: 320, h: 180 };
+    const select = (codec, size, ...names) => fresh.hardwareEncoder(codec, new Set(names), 'win32', size);
+    for (const preferred of ['h264_nvenc', 'h264_qsv']) {
+      assert.equal(await select('h264', full, 'h264_amf', preferred), preferred);
+      assert.deepEqual(trials.splice(0), [[preferred, false]]);
+    }
+    const choose = () => select('h264', full, 'h264_amf');
+    assert.deepEqual(await Promise.all([choose(), choose()]), ['h264_amf', 'h264_amf']);
+    assert.equal(await fresh.holdsQuality('h264_amf', full), true);
+    assert.deepEqual(trials.splice(0), [['h264_amf', true]]);
+    assert.equal(await select('h264', undefined, 'h264_amf'), 'h264_amf');
+    assert.deepEqual(trials.splice(0), [['h264_amf', false]]);
+    assert.equal(await select('hevc', small, 'hevc_amf'), 'hevc_amf');
+    assert.equal(await fresh.holdsQuality('hevc_amf', small), false);
+    assert.deepEqual(trials.splice(0), [['hevc_amf', true], ['hevc_amf', false]]);
+    fresh.broken('h264_amf');
+    assert.equal(await choose(), null);
+    assert.equal(await select('h264', full, 'h264_amf', 'h264_mf'), 'h264_mf');
+    assert.deepEqual(trials, [['h264_mf', false]]);
+  } finally {
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test('a chip\'s delivery: at its bitrate, or held to a quality with a bitrate\'s options for a file past two and a half times it', () => {
   const more = ['-colorspace', 'bt709'];
   const byRate = chipDelivery('h264_nvenc', 8e6, { gop: 60 }, more);
@@ -115,6 +185,89 @@ test('each system\'s decoders, in the order tried: the Mac\'s media engine; NVID
   assert.deepEqual(decoderCandidates('linux', ['/dev/dri/renderD128', '/dev/dri/renderD129']), [['-hwaccel', 'vaapi', '-hwaccel_device', '/dev/dri/renderD128'], ['-hwaccel', 'cuda']]);
   assert.deepEqual(decoderCandidates('linux', []), [['-hwaccel', 'cuda']], 'no render node: no VA-API');
   assert.deepEqual(decoderCandidates('freebsd'), []);
+});
+
+test('Windows overlaps the reference decode with one device and still checks its pixels in preference order', async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const sample = Buffer.from('H.264');
+  const calls = [], decoders = new Map();
+  let devices = ['cuda', 'd3d11va'];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    if (args.includes('-hwaccels')) done(null, ['Hardware acceleration methods:', ...devices].join('\n'));
+    else { calls.push('sample'); done(null, sample); }
+  });
+  const spawn = t.mock.method(childProcess, 'spawn', (file, args) => {
+    const proc = new EventEmitter();
+    if (file === 'taskkill') { calls.push(args); return proc; }
+    const name = args.includes('-hwaccel') ? args[args.indexOf('-hwaccel') + 1] : 'cpu';
+    calls.push(name);
+    proc.pid = name === 'cpu' ? 101 : 102;
+    proc.kill = signal => calls.push([name, signal]);
+    proc.stdout = new EventEmitter();
+    proc.stdin = new EventEmitter();
+    proc.stdin.end = data => assert.equal(data, sample);
+    decoders.set(name, hash => {
+      proc.stdout.emit('data', 'MD5=' + hash);
+      proc.emit('close', hash ? 0 : 1);
+    });
+    return proc;
+  });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const start = async name => {
+    calls.length = 0;
+    decoders.clear();
+    const fresh = await import(`./encoders.mjs?decode-${name}`);
+    const result = fresh.hardwareDecoding();
+    assert.equal(fresh.hardwareDecoding(), result, 'concurrent callers share a single trial');
+    await tick();
+    return { result };
+  };
+  try {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    syncBuiltinESMExports();
+    const match = await start('match');
+    assert.deepEqual(calls, ['sample', 'cpu', 'cuda']);
+    decoders.get('cuda')('abc');
+    decoders.get('cpu')('abc');
+    assert.deepEqual(await match.result, ['-hwaccel', 'cuda']);
+    assert.deepEqual(calls, ['sample', 'cpu', 'cuda']);
+
+    const fallback = await start('fallback');
+    decoders.get('cpu')('abc');
+    await tick();
+    assert.ok(!decoders.has('d3d11va'));
+    decoders.get('cuda')('bad');
+    await tick();
+    decoders.get('d3d11va')('abc');
+    assert.deepEqual(await fallback.result, ['-hwaccel', 'd3d11va']);
+
+    const failed = await start('failed');
+    decoders.get('cpu')(null);
+    assert.deepEqual(await failed.result, []);
+    assert.deepEqual(calls, ['sample', 'cpu', 'cuda', ['/pid', '102', '/T', '/F']]);
+    decoders.get('cuda')(null);
+
+    const before = process.listeners('exit');
+    const interrupted = await start('interrupted');
+    const cleanup = process.listeners('exit').filter(handler => !before.includes(handler));
+    assert.equal(cleanup.length, 2);
+    // Invoke only this trial's cleanup, never the test runner's own exit listeners.
+    for (const stop of cleanup) stop();
+    assert.deepEqual(calls.slice(-2), [['cpu', 'SIGKILL'], ['cuda', 'SIGKILL']]);
+    decoders.get('cuda')(null);
+    decoders.get('cpu')(null);
+    assert.deepEqual(await interrupted.result, []);
+    assert.ok(process.listeners('exit').every(handler => !cleanup.includes(handler)));
+
+    devices = [];
+    assert.deepEqual(await (await start('none')).result, []);
+    assert.deepEqual(calls, [], 'without a candidate no sample or decoder starts');
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    spawn.mock.restore();
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('the chip\'s decoding is one that decodes here, or none; footage decodes either way', ffmpeg, async () => {

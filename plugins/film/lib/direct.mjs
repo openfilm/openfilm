@@ -362,6 +362,9 @@ export function straightRuns(film, f0, f1, fps, duration, { grid, least }) {
 /** A number as ffmpeg's filters read it: plain decimals, never an exponent. */
 export const num = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n) : n.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''));
 
+/** The exact input tick used to anchor a seek. @param {number} want */
+export const footageTick = (want) => Math.floor((want + SEEK_NUDGE_SECONDS) * 1e6 + 1e-3);
+
 /**
  * A file's frames on the film's clock, as a browser shows them: ffmpeg's options that open `file` a little before the
  * moment `want` (its own second the first frame shows), and the start of a chain that takes input `n` to `frames` of
@@ -380,7 +383,7 @@ export function footageFrames(file, s, rate, decoding = []) {
   /* times are kept to the microsecond, as a browser keeps them: a frame's, to the nearest; the moment asked,
      rounded down. So a frame that begins a fraction of a microsecond after the moment is not on screen yet (at
      29.97 fps, footage shot at 30 has such a frame every thousand) */
-  const asked = Math.floor(moment * 1e6 + 1e-3);
+  const asked = footageTick(s.want);
   let align = '';
   const clock = s.packetClock;
   const sourceStep = s.speed * 1e6 / fps;

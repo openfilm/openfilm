@@ -127,6 +127,7 @@ import { draftTimedRange, prepareDraftTimedSound, writeDraftTimedFootage } from 
 import { captionNeedsRendering, jianyingCaptionFonts } from './jianying-captions.mjs';
 import { freeName, isTextClipSrc, jianyingText, sampleTextPage } from './draft-texts.mjs';
 import { draftPictureMotion, editorMotion } from './draft-pictures.mjs';
+import { metalLayers } from '../lib/metal-layers.mjs';
 import { slidesPdf, writePptx } from './slides.mjs';
 import { CaptionSourceError, subtitlesForExport } from './captions.mjs';
 import { coverAsFirstFrame } from './covers.mjs';
@@ -136,6 +137,7 @@ import { filmSubtitleCuesInRange, filmSubtitleCuesInRanges, filmSubtitleSequence
 import { zipFiles } from 'openfilm/kernel/server/zip';
 import { zipProject } from './project-zip.mjs';
 import { cloneFile, eachLimited } from 'openfilm/kernel/server/clone';
+import { draftCaches, openWithStills, writeNleMedia } from './nle-io.mjs';
 import { inProject } from 'openfilm/kernel/server/files';
 import { clipFile, filmClosure, folderView } from './closure.mjs';
 import { compoundFolder, srcOutOf } from './compound.mjs';
@@ -144,7 +146,7 @@ import { PROJECT_PARTS, TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { filesOf, outerProject, projectShares } from 'openfilm/kernel/project-folder';
 import { exportsRoot } from 'openfilm/kernel/locations';
 import { problemsFile, recordProblem, redact } from 'openfilm/problems';
-import { compactDraftPng, draftAlpha, draftCache, draftCodec, draftCrop, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, finishDraftPicture, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
+import { compactDraftPng, draftAlpha, draftCodec, draftCrop, draftPartPath, draftRgbProfile, draftRleProfile, finishDraftPicture, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
 import { staticCaptionFrames } from './draft-captions.mjs';
 import { postprocessingLimit, workGate } from './work-gate.mjs';
 
@@ -371,6 +373,14 @@ export function captionsLeftOut(text) {
 /** What the export dialog may offer: the encoders behind each choice that depends on this machine's ffmpeg. */
 export async function exportCapabilities() {
   const have = await encoders();
+  // The dialog can offer H.264 as soon as libx264 is known. In parallel, validate
+  // the default Windows hardware path exactly once per process, before Export is
+  // clicked. The actual job still checks the requested size and its hardware flag.
+  if (process.platform === 'win32' && have.has('libx264')) {
+    const size = { w: 640, h: 360 };
+    void hardwareEncoder('h264', have, process.platform, size)
+      .then(encoder => encoder ? holdsQuality(encoder, size) : false).catch(() => {});
+  }
   const [h264, hevc, proresChip] = await Promise.all([
     have.has('libx264') || hardwareEncoder('h264', have),
     have.has('libx265') || hardwareEncoder('hevc', have),
@@ -779,8 +789,8 @@ export async function projectFiles(root, parts, skip) {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     const sorted = entries.filter((entry) => !NOT_THE_PROJECT.has(entry.name) && (rel || entry.name !== TOOL_DIR) && join(dir, entry.name) !== skip)
       .sort((a, b) => a.name.localeCompare(b.name));
-    // On a Mac, batch metadata reads so a directory of page assets does not wait a full network round trip per file.
-    const batchSize = process.platform === 'darwin' ? 12 : 1;
+    // Overlap metadata reads on Windows and macOS, then visit each batch in directory order.
+    const batchSize = process.platform === 'win32' ? 8 : process.platform === 'darwin' ? 12 : 1;
     for (let pos = 0; pos < sorted.length; pos += batchSize) {
       const batch = sorted.slice(pos, pos + batchSize);
       const infos = await Promise.all(batch.map((entry) => stat(join(dir, entry.name)).catch(() => null)));
@@ -1138,10 +1148,16 @@ const HEVC_709 = ['-bsf:v', 'hevc_metadata=colour_primaries=1:transfer_character
  * engine is Apple's own encoder). Master goes to the chip only where its master quality was measured (chipMaster:
  * the Mac's, five times x264 slow's speed at its PSNR), and only for a film whose picture the chip keeps (render's
  * `keepsChange`); elsewhere it stays x264 and x265 at their slowest and best.
- * @param {VideoCodec} codec @param {Quality} quality
+ * @param {VideoCodec} codec @param {Quality} quality @param {string} [platform]
  */
-const chipCodec = (codec, quality) => (codec === 'h264' || codec === 'hevc' ? codec
-  : codec === 'prores422hq' || codec === 'prores4444' ? 'prores' : null);
+export function chipCodec(codec, quality, platform = process.platform) {
+  if (codec === 'prores422hq' || codec === 'prores4444') return 'prores';
+  if (codec !== 'h264' && codec !== 'hevc') return null;
+  // No Windows encoder has a calibrated master preset. Avoid starting its driver and
+  // trial encodes before the first software master, leaving other qualities unprobed.
+  if (platform === 'win32' && quality === 'master') return null;
+  return codec;
+}
 
 /**
  * How render should encode a codec: its encoder (for the person's list), and the container format render takes,
@@ -1850,7 +1866,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   /** Render the film (or `target`) to `out`, with progress. @param {ExportJob} job @param {string} target @param {string} out @param {Record<string, unknown>} opts @param {AbortSignal} signal */
   const renderTo = (job, target, out, opts, signal, share = 0.96) => {
     const range = job.ask.range ? [rangeArgument(job.ask.range)] : [];
-    return render([target, ...range], { ...opts, ...routeOptions(job), ...(process.platform === 'darwin' && process.env.OPENFILM_APP_LOGS && job.kind === 'video' ? { repeatScope: repeatSession + '/' + job.project } : {}), ...(job.ask.workers != null ? { workers: renderWorkerLimit(job.ask.workers) } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), out, signal, onProgress: frames(job, share),
+    const reuse = (process.platform === 'darwin' || process.platform === 'win32') && process.env.OPENFILM_APP_LOGS && job.kind === 'video';
+    return render([target, ...range], { ...opts, ...routeOptions(job), ...(reuse ? { repeatScope: repeatSession + '/' + job.project } : {}), ...(job.ask.workers != null ? { workers: renderWorkerLimit(job.ask.workers) } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), out, signal, onProgress: frames(job, share),
       /* the work before the first frame (opening the film, looking at how to make it): the start of the bar */
       onPrepare: (/** @type {number} */ k) => { if (!job.framesDone) update(job, { phase: 'preparing', phaseProgress: k, progress: Math.max(job.progress, Math.floor(PREPARED * k * 1000) / 1000) }); },
       onEncoder: (/** @type {string} */ encoder) => update(job, { encoder, rate: 0, etaMs: null }),
@@ -1910,8 +1927,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const have = await encoders();
       /* a bitrate asked is held on the processor (targetEncoding) */
       const chipFor = ask.bitrate ? null : chipCodec(codec, quality);
-      const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have) : null;
-      let held = found ? await holdsQuality(found) : false;
+      const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have, process.platform, size) : null;
+      let held = found ? await holdsQuality(found, size) : false;
       /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
          the processor never falls back to a chip) */
       const hw = found && (quality !== 'master' || (held && chipMaster(found))) ? found : null;
@@ -1989,7 +2006,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           };
           let failure = /** @type {unknown} */ (e);
           if (hw && held && /** @type {{ code?: string }} */ (e)?.code !== 'ENCODER_STALLED') {
-            unheld(hw);
+            unheld(hw, size);
             held = false;
             failure = await again(hw).then(() => null, (err) => err);
             if (failure && !gaveUp(failure)) throw failure;
@@ -2443,7 +2460,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         : { stage: await stageOf(root), tracks: [{ clips: [{ src: 'index.html', id: title }] }] };
       const markup = timeline ?? '';
       /* a source out of the project fails the export before anything is drawn */
-      for (const track of doc.tracks) for (const row of track.clips) clipPath(root, row.src, row.id);
+      const stills = new Set();
+      for (const track of doc.tracks) for (const row of track.clips) {
+        const path = clipPath(root, row.src, row.id);
+        if (process.platform === 'win32' && kindOf(row) === 'still') stills.add(path);
+      }
       const media = doc.tracks.flatMap((track) => track.clips).filter((row) => kindOf(row) === 'sound' || kindOf(row) === 'video');
       for (let i = 0; i < media.length; i += 4) {
         signal.throwIfAborted();
@@ -2475,7 +2496,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const textLooks = new Map();
       /** @type {Map<string, import('./nle.mjs').DraftMotion | { reason: string }>} footage and stills as the draft's editor moves them */
       const pictureMotions = new Map();
-      const probe = await open(scratch, { root }).catch(async (error) => {
+      const opening = open(scratch, { root }).catch(async (error) => {
         if (!(error instanceof FrameError)) throw error;
         if (error.pageReadyClip !== undefined) {
           const failed = doc.tracks.flatMap((t) => t.clips).find((row) => row.id === error.pageReadyClip && kindOf(row) === 'page');
@@ -2500,9 +2521,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         }
         throw error;
       });
+      const probe = await openWithStills(opening, stills, factsOf, signal);
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * brokenImage: boolean, hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
+      /** @type {Map<string, (typeof loaded)[number]>} */
+      let byId;
       /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number], levels?: [number, number][] })[]} */
       const nestedSounds = probe.film.meta.sounds;
       const probeUrl = new URL(probe.entry, probe.site.url);
@@ -2532,6 +2556,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             native: Number.isFinite(c.native) ? c.native : null, w: c.nw ?? null, h: c.nh ?? null,
             ...(timing && [...timing.durations, ...timing.delays].every(Number.isFinite) ? { animationTiming: timing } : {}) };
         }));
+        byId = new Map(loaded.map((c) => [c.id, c]));
         if (app === 'jianying' && film.chosen && !coverAttempted && loaded.length) {
           coverAttempted = true;
           // The editing probe exposes hidden tracks. Open the frozen, visible edit in its browser for the home card.
@@ -2551,7 +2576,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* a draft's lines of words, read where each shows (its page open then), frame by frame on the draft's rate:
            the editor's own text when it can hold their look (draft-texts.mjs), else drawn as every page is */
         if (app) for (const row of doc.tracks.flatMap((t) => t.clips)) {
-          const c = loaded.find((x) => x.id === row.id);
+          const c = byId.get(row.id);
           if (!c || kindOf(row) !== 'page' || !isTextClipSrc(row.src) || row.reverse || !(c.speed > 0) || !(c.end > c.at)) continue;
           signal.throwIfAborted();
           const span = frameSpan(c.at, c.end, rate);
@@ -2566,9 +2591,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
            (draft-pictures.mjs); what the editor can't hold stays drawn */
         /* in the order they come on: the probe then only seeks forward (sought back far, a video the host waits on can
            take a second to show its frame) */
-        const byStart = (/** @type {{ id: string }} */ r) => loaded.find((x) => x.id === r.id)?.at ?? Infinity;
+        // On short layered edits the same flat-stage reader used for compositing can
+        // prove a filter is static without decoding an intermediate frame per clip.
+        // It restores hidden clips and rejects dynamic selectors and animated filters.
+        const end = loaded.reduce((t, c) => Math.max(t, c.end), 0);
+        const count = Math.ceil(end * rate.fps);
+        const layers = process.platform === 'win32' && app && ask.footage !== 'render' && count <= 600 && /filter\s*:/i.test(markup)
+          ? await metalLayers(probe.film.page, count, rate.fps, end) : null;
+        const filtered = new Set(layers?.frames.flat().filter(l => l.filter && l.filter !== 'none').map(l => l.id));
+        const byStart = (/** @type {{ id: string }} */ r) => byId.get(r.id)?.at ?? Infinity;
         if (app && ask.footage !== 'render') for (const row of doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y))) {
-          const c = loaded.find((x) => x.id === row.id);
+          const c = byId.get(row.id);
           const kind = kindOf(row);
           /* its fades are its opacity's keyframes; another tweak of its look over its time is not read here */
           if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade')) || /\.svg$/i.test(row.src)
@@ -2581,6 +2614,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const styled = Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect || lutsOf(row).length);
           if (!styled && !fade && containMotion(f, doc.stage, row.box, { fit: c.fit ?? undefined, position: c.position ?? undefined }).kind !== 'bake') continue;
           signal.throwIfAborted();
+          if (filtered.has(row.id)) {
+            pictureMotions.set(row.id, { reason: 'a filter' });
+            continue;
+          }
           const span = frameSpan(c.at, c.end, rate);
           const seconds = Array.from({ length: Math.max(0, span.end - span.start) }, (_, i) => Math.min(c.end - c.at, Math.max(0, (span.start + i) / rate.fps - c.at)));
           if (!seconds.length) continue;
@@ -2595,7 +2632,6 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         await probe.close();
       }
       if (signal.aborted) throw new Error('cancelled');
-      const byId = new Map(loaded.map((c) => [c.id, c]));
 
       const rows = ask.format === 'fcpxml' ? doc.tracks.flatMap((track) => {
         const blocks = track.clips.flatMap((clip) => {
@@ -2786,7 +2822,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       stage = await observeDraftStage(staging, destination);
       await mkdir(join(staging, 'media'));
       const shared = nleShared();
-      const engine = app ? await draftEngineVersion() : '';
+      const cacheFor = app ? await draftCaches() : null;
       /** A timeline planned: its stems mixed, its clips on the editor's tracks. @param {(typeof kept)[number]} t */
       const planOf = async (t) => {
         const { doc, sounds, duration, scratch } = t;
@@ -2824,9 +2860,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             audioTracks: fcp || app || otio ? 'source' : 'roles', alpha: prores ? 'prores4444' : 'png', editable: Boolean(app), embeddedAudio: Boolean(app), draftAudioSlices: app === 'jianying', footage: ask.footage ?? 'auto',
             /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing; the
                sound of a timeline played as a clip is heard on the one playing it (Resolve drops a nested sequence's audio) */
-            originals: xmeml, ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
+            originals: xmeml, draftOriginals: Boolean(app && ask.media === 'link'),
+            ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
         if (xmeml && t.markers.length) plan.sequenceMarkers = sequenceMarkers(t.markers, plan);
-        return { ...t, stems, plan, cache: app ? draftCache(t.root, `${engine}:${t.browserVersion}`) : null };
+        return { ...t, stems, plan, cache: cacheFor ? await cacheFor(t.root, t.browserVersion, plan.files) : null };
       };
       /** @typedef {Awaited<ReturnType<typeof planOf>>} Planned */
       /** @type {Planned[]} */
@@ -2957,7 +2994,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const pix = YUV_709('yuv420p');
           return { format: { video: [...made.format.video, ...H264_709], pix }, ...(cpu ? { keepsChange: { video: [...cpu.format.video, ...H264_709], pix } } : {}) };
         };
-        const chip = await hardwareEncoder(codec, have);
+        const candidate = codec === 'h264' ? chipCodec(codec, 'master') : codec;
+        const chip = candidate ? await hardwareEncoder(candidate, have) : null;
         try {
           return await draw(await formats(chip));
         } catch (e) {
@@ -2981,7 +3019,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         const fps = rate.fps;
         const pix = `${EVEN},${YUV_709('yuv420p')}`;
         const made = async (/** @type {string | null} */ chip) => encoding('h264', 'master', stage, fps, have, chip, chip ? await holdsQuality(chip) : false);
-        let chip = await hardwareEncoder('h264', have);
+        const candidate = chipCodec('h264', 'master');
+        let chip = candidate ? await hardwareEncoder(candidate, have) : null;
         if (chip && (await made(chip)).encoder !== chip) chip = null;
         if (chip) {
           const video = [...(await made(chip)).format.video, ...H264_709];
@@ -3142,7 +3181,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               for (const [k, v] of Object.entries(result.drawing ?? {})) drawing[k] = (drawing[k] ?? 0) + v;
               return result;
             };
-            if (asDrawn) await draw({ format: AS_DRAWN, holdStill: true }, drawnFile);
+            if (asDrawn) {
+              // pictureKeys can only hold HTML pages. In an isolated video it seeks the first frame
+              // of each chunk just to return unknown, before the normal warm-up and exact seeks.
+              // An animated element can depend on how many times the host settles its first
+              // style. Leave its original load, key scan and warm-up sequence intact.
+              const draftSeek = process.platform === 'win32' && p.kind === 'video';
+              const draftVideo = draftSeek && !byId.get(id)?.animationTiming;
+              await draw({ format: AS_DRAWN, holdStill: !draftVideo, draftVideo, draftSeek }, drawnFile);
+            }
             else if (app && alpha !== 'png') await asEditorsPlay(draw, alpha === 'prores' ? 'prores' : 'h264', doc.stage);
             else if ((await draw(pngFormat ? { format: pngFormat } : { hardware })).encoder === 'prores_ks') hardware = false;
           } finally {
@@ -3259,11 +3306,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
 
       update(job, { phase: 'encoding', progress: 0.9, rate: 0, etaMs: null });
       const others = [...owner.keys()].filter((f) => f.job.kind !== 'render' && f.job.kind !== 'link');
-      /** @type {import('playwright-core').Browser | null} */
-      let browser = null;
+      /** @type {{ browser?: import('playwright-core').Browser }} */
+      const raster = {};
       try {
-        for (const [i, file] of others.entries()) {
-          if (signal.aborted) throw new Error('cancelled');
+        await writeNleMedia(others, signal, async (file) => {
           const make = file.job;
           const to = staged(file);
           phase(job, make.kind === 'copy' || make.kind === 'stem' ? 'copying' : 'encoding');
@@ -3273,8 +3319,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           else if (make.kind === 'draft-audio-slice') await run(draftAudioSliceArgs(make, to), signal);
           else if (make.kind === 'stem') await cloneFile(/** @type {string} */ (ownerOf(file).ctx.stems.get(make.role)), to);
           else if (make.kind === 'raster') {
-            browser ??= await launch();
-            await rasterize(browser, make.from, make.w, make.h, to);
+            raster.browser ??= await launch();
+            await rasterize(raster.browser, make.from, make.w, make.h, to);
           } else if (make.kind === 'transcode') {
             const finish = process.platform === 'darwin' ? startMediaCopy('transcode', !!make.segment, copyObserver(job)) : undefined;
             try {
@@ -3287,10 +3333,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             // Full video conversions can retain timecode; use the produced file's metadata, not the original's.
             if (!app && !fcp && !otio && file.video && !make.segment) file.timecode = (await probeSource(to)).timecode;
           }
-          update(job, { progress: Math.floor((0.9 + 0.08 * ((i + 1) / others.length)) * 100) / 100 });
-        }
+        }, (completed) => {
+          const progress = Math.floor((0.9 + 0.08 * (completed / others.length)) * 100) / 100;
+          if (process.platform !== 'win32' || progress !== job.progress) update(job, { progress });
+        });
       } finally {
-        await browser?.close();
+        await raster.browser?.close();
       }
 
       update(job, { phase: 'packaging', progress: 0.98 });
@@ -3945,7 +3993,9 @@ function render(args, opts) {
       });
     });
     child.on('error', (e) => settle(() => fail(e)));
-    child.on('exit', (code, sig) => settle(() => {
+    // Windows may report process exit before the last IPC message. Wait for the pipes
+    // to drain so the worker's actual result wins. A silent exit is still a failure.
+    child.on(process.platform === 'win32' ? 'close' : 'exit', (code, sig) => settle(() => {
       fail(signal?.aborted ? new Error('cancelled') : rendererStopped(said, code, sig));
     }));
     child.send({ args, opts: { ...rest, traceRoutes: !!onChunkRoute } });

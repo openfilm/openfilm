@@ -50,7 +50,7 @@ export function pageSource({ editorOrigin, policy }) {
       ...(isProjectFolder(root) ? { noFilm: NO_ASSETS } : {}),
       headers: policy(),
       prepare: (file, query, source) => {
-        if (process.platform === 'darwin' && !query?.has('of-grade') && clipKind(file) === 'video') {
+        if ((process.platform === 'darwin' || process.platform === 'win32') && !query?.has('of-grade') && clipKind(file) === 'video') {
           return preparePreviewMatrix(source, root);
         }
       },

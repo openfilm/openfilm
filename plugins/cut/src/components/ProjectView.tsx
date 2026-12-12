@@ -107,6 +107,8 @@ import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
+import { startExportSnapshot, type ExportSnapshot } from '../lib/export-snapshot';
+import { stripPreview } from '../lib/export-strip-preview';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
 import { RetimeFilmDialog } from './RetimeFilmDialog';
 import { ExportTray, type ExportTrayHandle } from './export/ExportTray';
@@ -3310,11 +3312,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (!selectedBlocks.length) return;
     setMarkedRange(orderedRange(Math.min(...selectedBlocks.map((b) => b.startMs)), Math.max(...selectedBlocks.map((b) => b.endMs))));
   }, [selectedBlocks]);
-  const [exportTarget, setExportTarget] = React.useState<{ kind: 'film'; range: FilmRange | null } | { kind: 'clip'; id: string } | null>(null);
+  const [exportTarget, setExportTarget] = React.useState<{ kind: 'film'; range: FilmRange | null; snapshot?: ExportSnapshot | null } | { kind: 'clip'; id: string } | null>(null);
   const exportOpen = exportTarget != null;
-  const openFilmExport = React.useCallback(() => {
+  const openFilmExport = React.useCallback((snapshot: ExportSnapshot | null = null) => {
     if (previewError && !markedRange) toast.showError(`${t('plugin.cut.project.filmCannotExport')} ${previewError}`);
-    else if (totalMs > 0) setExportTarget({ kind: 'film', range: markedRange });
+    else if (totalMs > 0) setExportTarget({ kind: 'film', range: markedRange, snapshot });
     else toast.show(t('plugin.cut.project.filmNotReady'));
   }, [markedRange, previewError, totalMs, toast, t]);
   /* Clicking a range in chat briefly points it out, separately from the editing selection. */
@@ -5256,6 +5258,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     () => (film.film ? filmShape(film.film as unknown as FilmDoc, info?.spans ?? [], mediaFacts) : null),
     [film.film, info, mediaFacts],
   );
+  const exportStripPreview = React.useMemo(() => {
+    if (!exportOpen || !film.rev || candidate || filmProblem || previewError || !/^Win/i.test(navigator.platform)) return;
+    return stripPreview(projectId, timelineTracks, mtimeOf, strips, loadedThumbs, mediaTrouble);
+  }, [exportOpen, film.rev, candidate, filmProblem, previewError, projectId, timelineTracks, mtimeOf, strips, loadedThumbs, mediaTrouble]);
 
   /* what the shell reaches of the edit when it needs it (shell/frame): the picture drawn again, the files the film
      plays; what changing the workbench shown asks of the edit (playing stopped); what the
@@ -5383,8 +5389,24 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      canvas has its own bars), the picked keyframes' menu, which is kept in the bar, what the edit knows of the film
      for the project's card. Each the same one until what it shows
      changes: the buttons call the edit's functions as the latest render made them */
+  const pressedExport = React.useRef<ReturnType<typeof startExportSnapshot>>(null);
+  const pausedFrame = () => markedRange || playing || playPending.current || shuttleFrame.current || previewError
+    || filmProblem || candidate || pickedMedia || libraryTrial || missingHere || preparingHere || ungraded || agentWorking
+    ? null : preview.current?.pausedFrame?.(timeRef.current / 1000) ?? null;
   const barDoes = useSteady({
-    askExport: openFilmExport,
+    pressExport() {
+      pressedExport.current = null;
+      if (!studioHost?.capture || !/^Win/i.test(navigator.platform) || !film.rev) return;
+      const frame = pausedFrame();
+      if (frame) pressedExport.current = startExportSnapshot(frame, {
+        projectId, revision: film.rev, files: pageFilesTick, ms: timeRef.current,
+      }, studioHost.capture);
+    },
+    askExport(pointer: boolean) {
+      const take = pressedExport.current;
+      pressedExport.current = null;
+      openFilmExport(pointer && take ? take(pausedFrame()) : null);
+    },
   });
   /* the film's export wherever a workbench of the film is shown (the edit, Screening…); not over the canvas, which
      makes material and has bars of its own */
@@ -5393,7 +5415,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     {exportAway ? null : (<>
     <Tooltip label={t('plugin.cut.projectMenu.export')} side="bottom" action="export">
       <button type="button" aria-label={t('plugin.cut.projectMenu.export')} aria-haspopup="dialog" aria-expanded={exportOpen} className={TOP_BTN}
-        onClick={() => barDoes.askExport()}>
+        onPointerDown={(e) => { if (e.button === 0) barDoes.pressExport(); }}
+        onPointerCancel={() => { pressedExport.current = null; }}
+        onClick={(e) => barDoes.askExport(e.detail > 0)}>
         <Upload size={16} />
       </button>
     </Tooltip>
@@ -5937,6 +5961,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       <ExportCenter
         covers={{ projectId, list: coverList?.covers ?? [], main: coverList?.main ?? null, edit: () => coverTile.open() }}
         open={exportOpen}
+        stripPreview={exportStripPreview}
+        snapshot={exportTarget?.kind === 'film' ? exportTarget.snapshot : null}
         onClose={() => setExportTarget(null)}
         projectId={projectId}
         displayedRevision={film.rev}

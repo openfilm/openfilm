@@ -33,7 +33,7 @@ import { CustomFrame } from '../FramePicker';
 import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../../lib/font-menu';
 import { familyRenders } from '../../lib/use-fonts';
 import { applyRangeDelivery, missingPicturesInRanges, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
-import { NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
+import { DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
@@ -46,6 +46,8 @@ import premiereIcon from '../../assets/editors/premiere.png';
 import resolveIcon from '../../assets/editors/resolve.png';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill, type StripPart } from './FilmStrip';
 import { MomentPicker } from './MomentPicker';
+import { exportSnapshotAt, type ExportSnapshot } from '../../lib/export-snapshot';
+import type { StripPreview } from '../../lib/export-strip-preview';
 import { ExportSelectionPreview } from './ExportSelectionPreview';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
@@ -121,7 +123,7 @@ interface Settings {
   /** the app it is for: `draft` 剪映 (in Chinese) or CapCut (elsewhere), the same draft; `auto`: the draft when that app
       is on this computer, else Premiere Pro */
   nle: { app: 'auto' | 'draft' | keyof typeof NLE_APPS; fps: number | 'source'; audio: 'clips' | 'stems';
-    media: 'link' | 'copy';
+    media: 'link' | 'copy'; mediaChosen: boolean;
     draftCaptions?: 'native' | 'srt';
     /** How the pages are written: for a draft, and for Premiere Pro or DaVinci Resolve (Final Cut Pro takes ProRes). */
     alphaDraft: NleAlpha; alphaXml: NleAlpha };
@@ -143,7 +145,7 @@ const DEFAULTS: Settings = {
   gif: { width: 640, fps: 15, frame: 'current', fill: 'contain', burn: true },
   alpha: { codec: 'prores4444', source: WHOLE_FILM, shortEdge: 1080, scale: 1, fps: 30, audio: true },
   audio: { format: 'wav', mix: true, stems: false, loudness: DELIVERY_LOUDNESS },
-  nle: { app: 'auto', fps: 'source', audio: 'clips', media: 'copy', alphaDraft: 'auto', alphaXml: 'prores4444' },
+  nle: { app: 'auto', fps: 'source', audio: 'clips', media: DEFAULT_NLE_MEDIA, mediaChosen: false, alphaDraft: 'auto', alphaXml: 'prores4444' },
   subtitles: { format: 'srt' },
   images: { as: 'files', format: 'png', shortEdge: 1080, frame: 'current', fill: 'contain', burn: false },
   project: { as: 'zip', history: false, chat: false, logs: false },
@@ -244,6 +246,8 @@ function codecAvailable(codec: ExportVideoCodec, can: ExportCapabilities | null)
 
 export interface ExportCenterProps {
   open: boolean;
+  stripPreview?: StripPreview;
+  snapshot?: ExportSnapshot | null;
   onClose: () => void;
   projectId: string;
   /** Save pending edits before choosing the displayed revision to export. */
@@ -405,7 +409,7 @@ export function ExportCenter(props: ExportCenterProps) {
   }, [open]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) { setHydrated(false); return; }
     const loaded = loadSettings(language, props.projectFps ?? 30);
     const loadedAlphaClip = props.mgBlocks?.some((b) => b.clipId === loaded.alpha.source) ?? false;
     setS(props.focusClipId
@@ -875,9 +879,11 @@ export function ExportCenter(props: ExportCenterProps) {
   const [playingSelection, playSelection] = React.useState<string | null>(null);
   React.useEffect(() => { if (!open) playSelection(null); }, [open]);
   const [peekMs, setPeekMs] = React.useState<number | null>(null);
-  React.useEffect(() => { if (open) setPeekMs(null); }, [open]);
   /** the moments the strip's frames show (it says, as its width changes) */
   const [stripCells, setStripCells] = React.useState<readonly number[]>([]);
+  React.useEffect(() => {
+    if (!open) { setPeekMs(null); setStripCells([]); }
+  }, [open]);
   const restMs = scope === 'timeline' && timelineRange
     ? (timelineRange.startMs + timelineRange.endMs) / 2
     : props.playheadMs != null && props.playheadMs >= 0 && props.playheadMs < totalMs ? props.playheadMs : totalMs / 2;
@@ -891,15 +897,20 @@ export function ExportCenter(props: ExportCenterProps) {
   );
   const cardMs = (b: { clipId: string; startMs: number; durMs: number }) =>
     momentAt(b.clipId === WHOLE_FILM ? restMs : b.startMs + b.durMs / 2, totalMs, projectFps);
-  const frames = useFilmFrames(!open || !(totalMs > 0) ? [] : [
-    ...(dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length) ? [stillUrl] : []),
+  // The first render still has the last visit's settings. Wait for this visit's range and destination.
+  const drawFrames = open && hydrated && totalMs > 0;
+  const still = { url: stillUrl, thumb: thumbUrl(stillMs) };
+  const stageShown = dest === 'video' || dest === 'gif' || (dest === 'alpha' && !blocks.length);
+  const frames = useFilmFrames(props.projectId, drawFrames && stageShown ? still : null, !drawFrames ? [] : [
     ...(dest === 'alpha' && blocks.length ? alphaCards.map((b) => thumbUrl(cardMs(b))) : []),
     ...(stripShown ? stripCells.map(thumbUrl) : []),
   ], props.displayedRevision);
   /* while the picked moment's picture loads, its strip frame's (or the last one shown) stands in */
-  const stillSrc = useStill(frames, stillUrl, () => (stripCells.length
+  const stillSrc = useStill(frames, still, () => (stripCells.length
     ? frames.get(thumbUrl(stripCells.reduce((a, b) => (Math.abs(b - stillMs) < Math.abs(a - stillMs) ? b : a))))
     : undefined));
+  const openingStill = drawFrames && dest === 'video' && peekMs == null && !frames.failed(still.url)
+    ? exportSnapshotAt(props.snapshot, props.projectId, props.displayedRevision, props.fontFilesRevision, stillMs) : undefined;
   const advancedRef = React.useRef<HTMLElement>(null);
 
   /* ── the range: the stretches exported, as the strip draws them and the time fields say them ── */
@@ -1433,11 +1444,15 @@ export function ExportCenter(props: ExportCenterProps) {
           label={x('nleMedia')}
           value={s.nle.media}
           options={[
-            { value: 'copy', label: x('nleMediaCopy'), sub: x('nleMediaCopyHint') },
             { value: 'link', label: x('nleMediaLink'), sub: x('nleMediaLinkHint') },
+            { value: 'copy', label: x('nleMediaCopy'), sub: x('nleMediaCopyHint') },
           ]}
-          onChange={(media) => patch('nle', { media })}
+          onChange={(media) => patch('nle', { media, mediaChosen: true })}
         />
+        <p className="mt-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('nleMediaGeneratedHint')}</p>
+        {nleApp === 'draft' && s.nle.media === 'link' && (
+          <p className="mt-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('nleDraftLinkedEffectsHint')}</p>
+        )}
       </Section>,
     );
     if (nleApp === 'draft' && draftApp === 'jianying') {
@@ -1581,8 +1596,10 @@ export function ExportCenter(props: ExportCenterProps) {
   /* One set of frames, delivered as picture files, a zip, PDF or PPTX. */
   if (dest === 'images') {
     stageOwn = true;
-    stageBody = (
+    stageBody = drawFrames ? (
       <MomentPicker
+        revision={props.displayedRevision}
+        stripPreview={props.stripPreview}
         projectId={props.projectId}
         totalMs={totalMs}
         fps={projectFps}
@@ -1597,7 +1614,7 @@ export function ExportCenter(props: ExportCenterProps) {
         max={imageDocument ? MOMENTS_MAX.slides : MOMENTS_MAX.frames}
         note={captions > 0 && s.images.burn && !captionTracks ? x('moments.noSubtitles') : undefined}
       />
-    );
+    ) : null;
     sections.push(
       <Section key="output">
         <Field label={x('imageOutput')} note={x(s.images.as === 'files' ? 'imageFilesHint' : s.images.as === 'zip' ? 'imageZipHint' : `slidesHint.${s.images.as}`)}>
@@ -1722,6 +1739,7 @@ export function ExportCenter(props: ExportCenterProps) {
         fps={projectFps}
         ratio={stage.w / Math.max(1, stage.h)}
         frameSrc={(ms) => frames.get(thumbUrl(ms))}
+        preview={props.stripPreview}
         onCells={setStripCells}
         playhead={stillMs}
         onPlayhead={(ms) => { playSelection(null); setPeekMs(ms); }}
@@ -1731,7 +1749,7 @@ export function ExportCenter(props: ExportCenterProps) {
         onPart={editPart}
         snaps={boundaryMs}
         label={x('stripHint')}
-        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom') }}
+        labels={{ from: x('rangeFrom'), to: x('rangeTo'), fit: x('stripFit'), zoom: x('stripZoom'), preview: x('stripSourcePreview') }}
       />
     </>
   ) : null;
@@ -1830,7 +1848,7 @@ export function ExportCenter(props: ExportCenterProps) {
                   ratio={stagePicture ? stagePicture.w / Math.max(1, stagePicture.h) : undefined}
                   still={stagePicture ? (size) => previewActive && previewRequest
                     ? <ExportSelectionPreview key={previewRequest} projectId={props.projectId} request={previewRequest} size={size} />
-                    : <StageStill box={stagePicture!} size={size} src={stillSrc} label={x('stagePreview')} /> : undefined}
+                    : <StageStill box={stagePicture!} size={size} src={stillSrc ?? openingStill} label={x('stagePreview')} /> : undefined}
                   body={stageBody}
                   grow={stageGrow}
                   below={below}

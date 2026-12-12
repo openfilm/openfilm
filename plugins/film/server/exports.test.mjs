@@ -9,8 +9,8 @@ import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createExports, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
-import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
+import { chipCodec, createExports, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
+import { chipMaster, encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, levelKeyframes, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -27,6 +27,20 @@ import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 };
+
+test('Windows software masters skip hardware probes without changing other export choices', () => {
+  for (const codec of ['h264', 'hevc']) {
+    for (const maker of ['nvenc', 'qsv', 'amf', 'mf']) {
+      assert.equal(chipMaster(`${codec}_${maker}`), false, 'revisit Windows master selection when a chip is calibrated');
+    }
+    assert.equal(chipCodec(codec, 'master', 'win32'), null);
+    for (const quality of ['standard', 'high']) assert.equal(chipCodec(codec, quality, 'win32'), codec);
+    assert.equal(chipCodec(codec, 'master', 'darwin'), codec);
+  }
+  for (const codec of ['prores422hq', 'prores4444']) assert.equal(chipCodec(codec, 'master', 'darwin'), 'prores');
+  assert.equal(chipCodec('vp9', 'high', 'win32'), null);
+});
+
 /** The processes started by `parent` whose command matches `pattern`: pgrep's, or on Windows the system's process list. */
 function children(parent, pattern) {
   if (process.platform !== 'win32') return spawnSync('pgrep', ['-P', String(parent), '-f', pattern], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).map(Number);

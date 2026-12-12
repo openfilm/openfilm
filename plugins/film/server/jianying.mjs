@@ -199,6 +199,8 @@ export function jianyingDraft(timeline, opts) {
   const fps = timeline.rate.fps;
   /** frame → microseconds, on the plan's rate */
   const us = (/** @type {number} */ frame) => Math.round((frame * 1e6) / fps);
+  // The library and the segment's material must expose all of a linked recording, including subframe handles.
+  const mediaUs = (/** @type {NleFile} */ file) => file.sourceDuration ? Math.round(file.sourceDuration * 1e6) : us(file.durationFrames);
   const span = (/** @type {number} */ from, /** @type {number} */ to) => ({ start: us(from), duration: us(to) - us(from) });
   const sourceRange = (/** @type {NleClip} */ clip) => clip.draftSourceRange ?? span(clip.in, clip.out);
   const files = new Map(timeline.files.map((f) => [f.id, f]));
@@ -225,7 +227,7 @@ export function jianyingDraft(timeline, opts) {
     const id = randomUUID().toUpperCase();
     const inside = draftMediaPath(file);
     library.push({
-      ai_group_type: '', create_time: -1, duration: kind === 'photo' ? 5_000_000 : us(file.durationFrames), enter_from: 0,
+      ai_group_type: '', create_time: -1, duration: kind === 'photo' ? 5_000_000 : mediaUs(file), enter_from: 0,
       extra_info: name, file_Path: inside ? `./${inside}` : file.path, height: file.video?.h ?? 0, id, import_time: -1, import_time_ms: -1, item_source: 1,
       material_color_tag: '', md5: '', metetype: kind, roughcut_time_range: { duration: -1, start: -1 },
       sub_time_range: { duration: -1, start: -1 }, type: 0, width: file.video?.w ?? 0,
@@ -250,7 +252,7 @@ export function jianyingDraft(timeline, opts) {
       materials.videos.push({
         audio_fade: null, category_id: '', category_name: 'local', check_flag: 63487,
         crop: { upper_left_x: 0, upper_left_y: 0, upper_right_x: 1, upper_right_y: 0, lower_left_x: 0, lower_left_y: 1, lower_right_x: 1, lower_right_y: 1 },
-        crop_ratio: 'free', crop_scale: 1, duration: still ? PHOTO_US : us(file.durationFrames),
+        crop_ratio: 'free', crop_scale: 1, duration: still ? PHOTO_US : mediaUs(file),
         height: file.video?.h ?? timeline.height, width: file.video?.w ?? timeline.width,
         id, local_material_id: register(file, still ? 'photo' : 'video', name), material_id: linkedVideo ? '' : id, material_name: name, media_path: '',
         path, type: still ? 'photo' : 'video',
@@ -258,7 +260,7 @@ export function jianyingDraft(timeline, opts) {
     } else {
       materials.audios.push({
         app_id: 0, category_id: '', category_name: 'local', check_flag: 3, copyright_limit_type: 'none',
-        duration: us(file.durationFrames), effect_id: '', formula_id: '', id, local_material_id: register(file, 'music', name), music_id: id,
+        duration: mediaUs(file), effect_id: '', formula_id: '', id, local_material_id: register(file, 'music', name), music_id: id,
         name, path,
         source_platform: 0, type: 'extract_music', wave_points: [],
       });
@@ -387,7 +389,8 @@ export function jianyingDraft(timeline, opts) {
   /* pictures and lines of words, layered as in the film: the plan's first track is the bottom one, as 剪映's first
      video track (its main track) is; a film track's words over its pictures */
   /** @type {{ order: number, write: (index: number) => Record<string, any> }[]} */
-  const layers = timeline.video.map((t, i) => ({ order: t.sourceTrack ?? timeline.video.length - i, write: (/** @type {number} */ index) => ({
+  // Never make the disabled backups the magnetic main track.
+  const layers = timeline.video.map((t, i) => ({ order: t.backup ? -1 : t.sourceTrack ?? timeline.video.length - i, write: (/** @type {number} */ index) => ({
       attribute: 0, flag: 0, id: hex(), is_default_name: false, name: t.name, type: 'video',
       segments: t.clips.map((c) => {
         const file = /** @type {NleFile} */ (files.get(c.fileId));
