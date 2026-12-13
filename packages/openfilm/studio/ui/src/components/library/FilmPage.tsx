@@ -276,6 +276,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const official = byOpenFilm(owner);
   const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
   const title = film.title;
+  const poster = film.picture ?? film.poster;
   const kind = kindOf(film.category);
   const length = lengthOf(film.duration);
   /* its 说明 in the person's language when it was written in it too, else its own; the person may read either */
@@ -465,7 +466,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     <div ref={scroller} className={styles.page} data-community-scroll="" data-film-page={film.id} data-community-example-page={film.id}>
       <div className={styles.bar} data-shown={barShown || undefined} aria-hidden={!barShown}>
         <div className={styles.barInner}>
-          {film.poster ? <img className={styles.barPicture} src={film.poster} alt="" /> : null}
+          {poster ? <img className={styles.barPicture} src={poster} alt="" /> : null}
           <span className={styles.barWords}><b>{title}</b><span>{shownName}</span></span>
           <span className={styles.barActs}>
             <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
@@ -479,7 +480,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           {pending ? pending.banner : null}
           {onBack ? <button type="button" className={styles.back} onClick={onBack}><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button> : null}
           <div ref={stage} className={styles.stage}>
-            <FilmPlayer ref={player} src={playable} poster={film.poster} duration={film.duration} chapters={chapters} label={title}
+            <FilmPlayer ref={player} src={playable} poster={poster} duration={film.duration} chapters={chapters} label={title}
               top={switcher} empty={empty} onChapter={setChapter} frames={film.playback?.frames} onStart={() => { setBegun(true); plays.start(); }} onStop={plays.stop} onChapters={chaptersOpen}
               onEnded={nextFilm ? () => setEnding(nextFilm) : undefined} />
             {ending && held ? <UpNextCountdown key={ending.id} film={ending} onCancel={() => setEnding(null)} onPlay={() => { setEnding(null); playCollection(held.collection, entryOfFilm(ending)); }} /> : null}

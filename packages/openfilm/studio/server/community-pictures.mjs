@@ -258,7 +258,7 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
    * and given as `pictureAt` while it is not kept here: a card fetches it from there itself (over HTTP/2), then asks
    * Studio for it so it is kept. Through Studio (HTTP/1.1) a browser had a few at a time in flight, each until its
    * bytes came from the CDN: the first time, a screen's posters came in waves, the last 4.8 s after (2026-12-11).
-   * @template {{ id: string, owner?: string | null | undefined, url?: string | undefined, shared?: boolean | undefined, posterFile?: string | null | undefined }} F
+   * @template {{ id: string, owner?: string | null | undefined, url?: string | undefined, shared?: boolean | undefined, posterFile?: string | null | undefined, posterSha256?: string }} F
    * @param {F[]} films @param {(owner: string, name: string) => string} posterAt where each poster is fetched from
    * @returns {Promise<Array<F & { picture?: string, pictureAt?: string, look?: PictureLook }>>}
    */
@@ -332,12 +332,12 @@ export async function tutorialCover(owner, name, read) {
 }
 
 /**
- * A film's poster: kept by its owner, name and version (its manifest's address), and the poster's own address when the
- * index names it (a film shared again with only its words and poster changed keeps its manifest: its new poster is
- * another picture). @param {{ owner?: string | null, id: string, url?: string, posterFile?: string | null }} film
+ * A cover can change without a new manifest. The index has its digest even before playback has a CDN address.
+ * @param {{ id: string, url?: string, posterFile?: string | null, posterSha256?: string }} film
  */
 export function filmPictureKey(film) {
-  return `film:${film.id}@${versionOf(film.posterFile ? `${film.url} ${film.posterFile}` : film.url)}`;
+  const picture = film.posterFile ?? film.posterSha256;
+  return `film:${film.id}@${versionOf(picture ? `${film.url} ${picture}` : film.url)}`;
 }
 
 /** An article's cover: kept by its owner, name and version. @param {string} owner @param {string} name @param {number | string | null | undefined} version */

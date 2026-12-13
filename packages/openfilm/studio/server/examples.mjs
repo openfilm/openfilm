@@ -57,7 +57,7 @@ let savedRaw = /** @type {unknown} */ (null);
  *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true, homeOnly?: true,
  *   contents?: { parts: string[], files: number | null, bytes: number | null },
  *   playback?: { master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } },
- *   posterFile?: string, look?: import('./community-pictures.mjs').PictureLook,
+ *   posterFile?: string, posterSha256?: string, look?: import('./community-pictures.mjs').PictureLook,
  *   readme?: { text: string, whole: boolean, languages?: string[] } }} Example
  * `posterFile`: its poster's own address on the Community's media, beside its playback (posterFileOf)
  * `look`: its poster's look as the index carries it (indexLook), until Studio has drawn its own
@@ -110,10 +110,16 @@ export function exampleSeconds(value) {
  * @returns {string | null}
  */
 export function posterFileOf(poster, master) {
-  const sha = poster && typeof poster === 'object' ? /** @type {{ sha256?: unknown }} */ (poster).sha256 : null;
-  if (typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha) || typeof master !== 'string') return null;
+  const sha = posterDigest(poster);
+  if (!sha || typeof master !== 'string') return null;
   const beside = /^(https:\/\/[^/?#]+\/films\/[^/?#]+\/[^/?#]+\/)v\d+\/[^?#]+$/.exec(master);
   return beside ? `${beside[1]}picture-${sha}.jpg` : null;
+}
+
+/** @param {unknown} poster */
+function posterDigest(poster) {
+  const sha = poster && typeof poster === 'object' ? /** @type {{ sha256?: unknown }} */ (poster).sha256 : null;
+  return typeof sha === 'string' && /^[a-f0-9]{64}$/.test(sha) ? sha : null;
 }
 
 /**
@@ -162,6 +168,7 @@ export function readExamples(raw) {
     /* where anyone plays it, once the Community put it there (its HLS, a preview for its card, its frames for the bar) */
     const playback = playbackOf(entry.playback);
     const posterFile = posterFileOf(entry.poster, playback?.master);
+    const posterSha256 = posterDigest(entry.poster);
     const look = indexLook(entry.poster?.look);
     const readme = readmeOf(entry.readme);
     out.push({
@@ -172,6 +179,7 @@ export function readExamples(raw) {
       poster,
       video: playback?.preview ?? null,
       ...(posterFile ? { posterFile } : {}),
+      ...(posterSha256 ? { posterSha256 } : {}),
       ...(look ? { look } : {}),
       duration: exampleSeconds(entry.duration),
       url: hostedAddress(owner, name, manifest),

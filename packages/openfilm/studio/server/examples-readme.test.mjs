@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { filmPictureKey } from './community-pictures.mjs';
 import { indexLook, posterFileOf, readExamples, readTutorials } from './examples.mjs';
 
 const film = (readme) => ({ owner: 'mira', name: 'night', title: 'Night', via: 'openfilm', hosted: { manifest: 'a'.repeat(64) }, ...(readme === undefined ? {} : { readme }) });
@@ -43,4 +44,14 @@ test('a picture\'s look the index carries reaches its card: its colour, itself s
   ] });
   assert.deepEqual(post?.look, { color: '#405060', lqip, shape: 0.75 });
   assert.equal(words?.look, undefined);
+});
+
+test('a cover-only update invalidates the Community card even without a streaming address', () => {
+  const listed = (sha256) => readExamples({ examples: [{ ...film(), poster: { sha256 } }] })[0];
+  const before = listed('b'.repeat(64));
+  const after = listed('c'.repeat(64));
+  assert.equal(before.url, after.url, 'the project manifest stays the same');
+  assert.notEqual(filmPictureKey(before), filmPictureKey(after));
+  assert.equal(filmPictureKey(after), filmPictureKey(listed('c'.repeat(64))));
+  assert.equal(filmPictureKey(listed('invalid')), filmPictureKey(listed(undefined)));
 });

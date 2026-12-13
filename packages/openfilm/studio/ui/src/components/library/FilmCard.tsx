@@ -75,7 +75,8 @@ function useSeen(film: FilmExample): string[] {
  */
 function Cover({ film, pointed, radius }: { film: FilmExample; pointed: boolean; radius?: number }) {
   const t = useT();
-  const [failed, setFailed] = React.useState(false);
+  const poster = film.picture ?? film.poster;
+  const [failed, setFailed] = React.useState<string | null>(null);
   const [playing, setPlaying] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
   React.useEffect(() => {
@@ -90,7 +91,7 @@ function Cover({ film, pointed, radius }: { film: FilmExample; pointed: boolean;
   const spoken = spokenMark(film.spoken, language);
   return (
     <span className={styles.cover} data-previewing={playing || undefined} style={radius ? { borderRadius: radius } : undefined}>
-      {(film.picture ?? film.poster) && !failed ? <CardPicture src={(film.picture ?? film.poster)!} direct={film.pictureAt} look={film.look} onFailed={() => setFailed(true)} />
+      {poster && failed !== poster ? <CardPicture src={poster} direct={film.pictureAt} look={film.look} onFailed={() => setFailed(poster)} />
         : <span className={styles.placeholder}><Clapperboard size={24} strokeWidth={1.5} aria-hidden /></span>}
       {playing && film.video ? (
         <>

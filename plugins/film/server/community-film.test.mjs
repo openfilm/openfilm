@@ -593,7 +593,7 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   /* one listed from a repository, as before the Community was OpenFilm's own, is none */
   assert.deepEqual(examples.map((e) => e.id), ['mika.rain-night', 'noor.other']);
   assert.deepEqual(examples[0], {
-    id: 'mika.rain-night', title: '雨夜', description: 'Rain.', poster: 'https://service.test/v1/community/films/mika/rain-night/poster', video: null, duration: 42.3,
+    id: 'mika.rain-night', title: '雨夜', description: 'Rain.', poster: 'https://service.test/v1/community/films/mika/rain-night/poster', posterSha256: 'c'.repeat(64), video: null, duration: 42.3,
     url: `https://service.test/v1/community/films/mika/rain-night#${digest}`, category: 'music-video', segments: [], owner: 'mika', shared: true,
     contents: { parts: ['edit'], files: 3, bytes: 99 },
   });

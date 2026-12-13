@@ -34,6 +34,7 @@
 import * as React from 'react';
 import { BookOpen, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Eye, FolderOpen, Loader2, Maximize2, PenLine, Undo2, X } from 'lucide-react';
 import { api, projectEvents } from '@/api';
+import { onProjectCoverChange } from '@/lib/projects-page';
 import { useLanguage, useT } from '@/i18n';
 import { usePart } from '@/studio/parts';
 import { shareApi, type FilmPart, type FilmShareable } from '@/lib/community-share';
@@ -54,7 +55,7 @@ import { MakerMark } from './CommunityHome';
 import { FilmPage } from './FilmPage';
 import { AddToCollection, putInCollection } from './FilmCollections';
 import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
-import { FilmCoverPicker } from './FilmCoverPicker';
+import { FilmCoverPicker, useFilmCover } from './FilmCoverPicker';
 import { FilmModelField } from './FilmModelField';
 import { ChaptersDialog, ChaptersLine } from './FilmChapters';
 import { ArticleLink, ReadmeText, ReadmeWindow, useFilmReadme } from './FilmReadmeEditor';
@@ -412,10 +413,14 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   /* its cover: the project's, or a picture put in its place (the project's cover with it). A film edited: a picture put
      in its place goes as its poster alone (the project's cover left as it is), else the project's that replaces its
      video, else the Community's */
-  const [coverAt, setCoverAt] = React.useState(0);
+  const [coverAt, setCoverAt] = React.useState(Date.now);
+  React.useEffect(() => onProjectCoverChange((id) => {
+    if (id === projectId) setCoverAt(Date.now());
+  }), [projectId]);
   const [covering, setCovering] = React.useState(false);
-  const poster = editing && d.poster ? `data:image/jpeg;base64,${d.poster}`
-    : projectId ? `/api/projects/${encodeURIComponent(projectId)}/poster?v=${coverAt}` : listing?.poster ?? '';
+  const cover = useFilmCover(editing && d.poster ? `data:image/jpeg;base64,${d.poster}`
+    : projectId ? `/api/projects/${encodeURIComponent(projectId)}/poster?v=${coverAt}` : listing?.picture ?? listing?.poster ?? '');
+  const { poster } = cover;
   /* the project's cover opened large: drawn at its own size, not the card's (a picture put in comes as it is) */
   const posterLarge = editing && d.poster ? poster : projectId ? `${poster}&w=${COVER_LARGE_W}` : poster;
   const setCover = async (file: Blob) => {
@@ -651,7 +656,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
           {/* its cover: what its card shows */}
           <section className={styles.card} data-film-publish-cover="">
             <h2>{t('filmPublish.cover')}<small>{t(keeps && !d.poster ? 'filmPublish.coverHintListed' : 'filmPublish.coverHint')}</small></h2>
-            <FilmCoverPicker poster={poster} large={posterLarge} busy={covering} onPicture={pickPicture} hint={editing ? t('filmPublish.coverUploadHintEdit') : undefined} />
+            <FilmCoverPicker cover={cover} large={posterLarge} busy={covering} onPicture={pickPicture} hint={editing ? t('filmPublish.coverUploadHintEdit') : undefined} />
           </section>
 
           {/* 更多: all that need not be filled, folded until opened */}

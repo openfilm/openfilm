@@ -9,11 +9,25 @@ import { ImageOff, Loader2, Upload, X } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/i18n';
+import { posterRetryDelay, posterTry } from '@/lib/projects-page';
 import styles from './FilmPublishParts.module.css';
 
-export function FilmCoverPicker({ poster, large, busy, onPicture, hint }: {
+/** A newly chosen design may still be drawing. Keep the card, player and large view on the same try. */
+export function useFilmCover(url: string) {
+  const [attempt, setAttempt] = React.useState<{ url: string; n: number; failed: boolean } | null>(null);
+  const { n, failed } = attempt?.url === url ? attempt : { n: 0, failed: false };
+  const delay = failed && url.startsWith('/api/projects/') ? posterRetryDelay(n) : null;
+  React.useEffect(() => {
+    if (delay == null) return;
+    const timer = window.setTimeout(() => setAttempt({ url, n: n + 1, failed: false }), delay);
+    return () => window.clearTimeout(timer);
+  }, [url, n, delay]);
+  return { poster: posterTry(url, n), failed, retrying: delay != null, onError: () => setAttempt({ url, n, failed: true }) };
+}
+
+export function FilmCoverPicker({ cover, large, busy, onPicture, hint }: {
   /** the cover as it is now */
-  poster: string;
+  cover: ReturnType<typeof useFilmCover>;
   /** the same cover drawn larger, for it opened large (none: `poster`) */
   large?: string | undefined;
   /** a picture being put in */
@@ -23,20 +37,19 @@ export function FilmCoverPicker({ poster, large, busy, onPicture, hint }: {
   hint?: string | undefined;
 }) {
   const t = useT();
-  /* none yet (a film not drawn yet): said so rather than a broken picture */
-  const [unloaded, setUnloaded] = React.useState<string | null>(null);
+  const { poster, failed, retrying, onError } = cover;
   const [open, setOpen] = React.useState(false);
   return (
     <div className={styles.cover}>
       <figure className={styles.coverBig} data-film-cover="">
-        {poster !== unloaded ? (
+        {!failed ? (
           <button type="button" className={styles.coverOpen} onClick={() => setOpen(true)} aria-label={t('filmPublish.coverLarge')} title={t('filmPublish.coverLarge')} data-film-cover-open="">
-            <img src={poster} alt="" onError={() => setUnloaded(poster)} />
+            <img src={poster} alt="" onError={onError} />
           </button>
-        ) : (
+        ) : retrying ? null : (
           <span className={styles.coverNone}><ImageOff size={22} aria-hidden />{t('filmPublish.coverNone')}</span>
         )}
-        {busy ? <span className={styles.coverBusy}><Loader2 size={20} className={styles.spin} aria-hidden /></span> : null}
+        {busy || retrying ? <span className={styles.coverBusy}><Loader2 size={20} className={styles.spin} aria-hidden /></span> : null}
       </figure>
       <div className={styles.coverSide}>
         <button type="button" className={styles.coverUpload} onClick={onPicture} disabled={busy} data-film-cover-upload="">
@@ -44,7 +57,7 @@ export function FilmCoverPicker({ poster, large, busy, onPicture, hint }: {
         </button>
         <small className={styles.coverHint}>{hint ?? t('filmPublish.coverUploadHint')}</small>
       </div>
-      {open && poster !== unloaded ? <CoverLarge poster={poster} large={large ?? poster} onClose={() => setOpen(false)} /> : null}
+      {open && !failed ? <CoverLarge poster={poster} large={large ?? poster} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }
