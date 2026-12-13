@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- [#658](https://github.com/openfilm/openfilm/pull/658) [`4923f93`](https://github.com/openfilm/openfilm/commit/4923f936e6184feca8de801597b9546df7fb0c4a) Thanks [@ken3ypa](https://github.com/ken3ypa)! - Studio can read an empty media file without a stream error while the file is still being written.
+
 - [`452997e`](https://github.com/openfilm/openfilm/commit/452997e9d7c5fc50ddfbfd981043fcc1089fd152) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Speed up Jianying and CapCut draft exports. On Apple silicon, supported SDR clips keep their individual tracks, transparency and masks during hardware rendering. Other effects continue to use the browser. Moving an unchanged layer can reuse its previous export.
 
   Show progress for rendering, processing layers and saving. Automatic concurrency now accounts for the resolution of the original footage.

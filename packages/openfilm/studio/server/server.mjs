@@ -3067,6 +3067,7 @@ function sendMedia(req, res, file, { keep = false, check = false } = {}) {
     return undefined;
   }
   res.writeHead(range ? 206 : 200, { 'content-type': type, 'content-length': to - from + 1, 'accept-ranges': 'bytes', ...kept, ...(range ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}) });
+  if (size === 0) { res.end(); return undefined; }
   /* A cancelled preview is normal: pipeline closes its file; its callback deliberately ignores the error. */
   pipeline(createReadStream(file, { start: from, end: to }), res, () => {});
   return undefined;
