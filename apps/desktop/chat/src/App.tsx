@@ -1338,6 +1338,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
   const switchSession = (id: string) => {
     if (id === shownSession.current) return;
+    app.switchingConversation();
     pendingDrops.current.clear();
     const text = latestDraft.current;
     if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {

@@ -270,13 +270,22 @@ const mainPageInFront = (id) => Boolean(win) && !win.isDestroyed() && win.isVisi
  * the page shown in the window in front, drawn again, then loaded anew if it still gives none; each step said in the
  * log with why it was checked.
  */
+const checkMainPage = (v, id, say) => {
+  // A Windows view can keep its previous surface even when the renderer is answering.
+  if (windows) v.webContents.invalidate?.();
+  return keepPaintedOnce(v.webContents, {
+    readySelector: '#root > *',
+    visible: () => mainPageInFront(id) && views.get(id) === v,
+    log: say,
+  });
+};
 const pictureChecks = createPictureChecks({
   check(w, why) {
     const said = (line) => log(`${new Date().toISOString()} ${why}: ${line}`);
     if (w === win) {
       const id = pagePresentation?.currentId();
       const v = id == null ? null : views.get(id);
-      if (v && !v.webContents.isDestroyed()) void keepPaintedOnce(v.webContents, { visible: () => mainPageInFront(id), log: said });
+      if (v && !v.webContents.isDestroyed()) void checkMainPage(v, id, said);
       return;
     }
     const bench = [...benchPages.values()].find((b) => b.window === w);
@@ -447,7 +456,7 @@ function presentation() {
       if (!win) return;
       revealPage(win.contentView, v, views.values());
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
-      void keepPaintedOnce(v.webContents, { visible: () => mainPageInFront(id), log });
+      void checkMainPage(v, id, log);
       if (mac) v.webContents.setBackgroundThrottling(true);
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
@@ -1387,6 +1396,10 @@ async function start() {
   const toldChats = (projectId, except) => {
     for (const view of views.values()) if (!view.webContents.isDestroyed() && view.webContents !== except) view.webContents.send('desktop:conversations:changed', { projectId });
   };
+  // Same-project switches stay inside the chat. Ask before rendering, while it can still signal us.
+  ipcMain.on('desktop:conversations:switching', (event) => {
+    if (fromPage(event) && activeView()?.webContents === event.sender) pictureChecks.suspect([win], 'conversation changed');
+  });
   ipcMain.on('desktop:conversations:publish', (event, { projectId, list } = {}) => {
     if (!fromPage(event) || typeof projectId !== 'string' || !projectId) return;
     const page = event.sender;

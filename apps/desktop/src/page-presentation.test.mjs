@@ -343,7 +343,7 @@ test('native readiness includes a submitted compositor surface, with a bounded t
   const ready = paintPage(contents, { readySelector: '[data-titlebar]' }).then(() => { done = true; });
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
   assert.equal(done, false);
-  submitted(); await ready; assert.equal(done, true);
+  submitted({ isEmpty: () => false }); await ready; assert.equal(done, true);
   await paintPage({ ...contents, capturePage: () => new Promise(() => {}) }, { paintTimeoutMs: 5 });
 });
 
@@ -384,7 +384,7 @@ test('a page raised without a frame is asked to draw again, then loaded anew; on
     const contents = {
       isDestroyed: () => false,
       async executeJavaScript() { return true; },
-      capturePage: () => (asked++ >= frames ? Promise.resolve({}) : new Promise(() => {})),
+      capturePage: () => (asked++ >= frames ? Promise.resolve({ isEmpty: () => false }) : new Promise(() => {})),
       invalidate: () => events.push('invalidate'),
       reload: () => events.push('reload'),
     };
@@ -453,4 +453,55 @@ test('a window whose page may have lost its picture is checked once it is in fro
   gone.focused = true;
   assert.equal(checks.focused(gone), false, 'a closed window is let go');
   assert.equal(checked.length, 4);
+});
+
+test('a cached bitmap cannot vouch for a conversation whose renderer stopped painting', async () => {
+  let captures = 0;
+  const contents = {
+    isDestroyed: () => false,
+    executeJavaScript: async () => false,
+    capturePage: async () => { captures++; return { isEmpty: () => false }; },
+  };
+  assert.equal(await paintPage(contents), false);
+  assert.equal(captures, 0);
+});
+
+test('a missing editor, empty native image or failed capture after a switch gets a fresh frame', async () => {
+  for (const failure of ['unmounted', 'empty', 'rejected']) {
+    const events = [];
+    let mounted = true;
+    const contents = {
+      isDestroyed: () => false,
+      executeJavaScript: async (script) => {
+        if (failure === 'unmounted' && !events.length && script.includes('#root > *')) mounted = false;
+        return mounted;
+      },
+      capturePage: async () => {
+        if (failure === 'rejected' && !events.length) throw new Error('no compositor surface');
+        return { isEmpty: () => failure === 'empty' && !events.length };
+      },
+      invalidate: () => { events.push('invalidate'); mounted = true; },
+      reload: () => events.push('reload'),
+    };
+    assert.equal(await keepPainted(contents, { readySelector: '#root > *' }), 'redrawn', failure);
+    assert.deepEqual(events, ['invalidate']);
+  }
+});
+
+test('persistent capture errors reload only the live page still in front', async () => {
+  for (const situation of ['front', 'switched', 'closed', 'navigating']) {
+    const events = [];
+    let attempts = 0;
+    const contents = {
+      isDestroyed: () => situation === 'closed' && attempts > 0,
+      isLoadingMainFrame: () => situation === 'navigating',
+      executeJavaScript: async () => true,
+      capturePage: async () => { attempts++; throw new Error('no frame'); },
+      invalidate: () => events.push('invalidate'),
+      reload: () => events.push('reload'),
+    };
+    const result = await keepPainted(contents, { visible: () => situation !== 'switched' || attempts === 1 });
+    assert.deepEqual(events, situation === 'front' ? ['invalidate', 'reload'] : situation === 'closed' ? [] : ['invalidate']);
+    assert.equal(result, situation === 'front' ? 'reloaded' : 'left');
+  }
 });

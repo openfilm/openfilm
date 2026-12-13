@@ -28,6 +28,7 @@ interface AppBridge {
   /** Studio's language (its <html lang>) */
   onLanguage(listener: (language: string) => void): () => void;
   onProject(listener: (project: Project) => void): () => void;
+  switchingConversation: () => void;
   publishConversations: (current: HostProjectConversations | null) => void;
   conversationManagerSlot: () => ConversationManagerSlot | null;
   onConversationManagerSlot: (listener: () => void) => () => void;

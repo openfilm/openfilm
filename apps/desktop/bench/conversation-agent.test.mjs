@@ -130,6 +130,8 @@ try {
   assert.equal(response.status, 200);
   page = await findPage((url) => url.includes('/projects/'));
   await page.waitForSelector('[data-prompt-editor]');
+  // A covered WebContentsView already has a composer. Reload only after the host has raised it.
+  await page.waitForFunction(() => document.hasFocus());
   // Reload after Playwright has attached so the stored global choice precedes the chat's hydration.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-prompt-editor]');
@@ -247,7 +249,8 @@ try {
      the project's line unfolds its conversations */
   const newChat = async () => { await page.locator('[data-conversation-new]:visible').first().click(); };
   const selectChat = async (name) => {
-    if (!(await sidebar.count())) await page.locator('[data-project-sidebar-trigger]').press('ArrowDown');
+    // Keep it docked through focus changes and the reload below.
+    if (!(await sidebar.isVisible())) await page.locator('[data-project-sidebar-trigger]').click();
     await sidebar.waitFor();
     const folded = sidebar.locator('[data-navigation-project][aria-expanded="false"]');
     if (await folded.count()) await folded.first().click();
@@ -263,7 +266,22 @@ try {
   await send('Hold this task before switching conversations.');
   await waitForSent(8);
   await editor.fill('Draft belongs to the first conversation.');
+  // A same-project switch never goes through tab presentation. Lose its first frame and observe a real redraw.
+  await app.evaluate(({ ipcMain, nativeImage }) => {
+    globalThis.conversationFrames = 0;
+    ipcMain.once('desktop:conversations:switching', ({ sender }) => {
+      const capture = sender.capturePage.bind(sender);
+      sender.capturePage = async (rect, options) => {
+        if (rect?.width !== 1 || rect?.height !== 1) return capture(rect, options);
+        if (++globalThis.conversationFrames === 1) return nativeImage.createEmpty();
+        sender.capturePage = capture;
+        return capture(rect, options);
+      };
+    });
+  });
   await newChat();
+  for (let i = 0; i < 100 && await app.evaluate(() => globalThis.conversationFrames) < 2; i++) await page.waitForTimeout(50);
+  assert.equal(await app.evaluate(() => globalThis.conversationFrames), 2, 'the empty surface is checked again');
   assert.equal(await title.innerText(), 'New chat');
   assert.equal(await title.getAttribute('aria-haspopup'), null);
   assert.equal((await editor.innerText()).trim(), '');

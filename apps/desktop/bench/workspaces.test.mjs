@@ -258,6 +258,8 @@ async function checkNavigation(page, chat, output) {
   await navigator.locator('[data-navigation-new-project]').click();
   const opened = await until(async () => page.context().pages().find(p => p.url() !== currentProject && /\/projects\//.test(p.url())));
   await opened.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
+  // Until the new view is raised the pointer still belongs to the previous page.
+  await opened.waitForFunction(() => document.hasFocus());
   const otherSidebar = await openSidebar(opened);
   const openedId = new URL(opened.url()).pathname.split('/').pop();
   await otherSidebar.locator(`[data-navigation-project="${openedId}"]`).hover();

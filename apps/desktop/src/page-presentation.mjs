@@ -109,6 +109,8 @@ export async function paintPage(contents, { paintTimeoutMs = 500, readySelector 
       new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeout); }),
     ]);
     if (readySelector && !painted) throw new Error('Editor did not become ready');
+    // capturePage can return the last submitted bitmap while the renderer is stuck.
+    if (!painted) return false;
   } finally { clearTimeout(timer); }
   if (contents.isDestroyed()) throw new Error('Page closed while painting');
   // requestAnimationFrame runs before paint. A tiny capture also waits for Chromium's submitted surface, without
@@ -117,7 +119,7 @@ export async function paintPage(contents, { paintTimeoutMs = 500, readySelector 
   if (contents.capturePage) {
     try {
       captured = await Promise.race([
-        contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }).then(() => true),
+        contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }).then(image => !image.isEmpty()),
         new Promise(resolve => { timer = setTimeout(() => resolve(false), paintTimeoutMs); }),
       ]);
     } finally { clearTimeout(timer); }
@@ -133,14 +135,22 @@ export async function paintPage(contents, { paintTimeoutMs = 500, readySelector 
  * whether the page is still the one shown in a window in front (a window covered or minimized draws nothing, rightly).
  * Says what was done: 'painted', 'redrawn', 'reloaded', or 'left' (no longer shown, nothing done).
  */
-export async function keepPainted(contents, { visible = () => true, firstMs = 2_000, againMs = 4_000, log = () => {} } = {}) {
-  const frame = (ms) => (contents.isDestroyed() ? Promise.resolve(true) : paintPage(contents, { paintTimeoutMs: ms }).catch(() => true));
+export async function keepPainted(contents, { visible = () => true, firstMs = 2_000, againMs = 4_000, readySelector = null, log = () => {} } = {}) {
+  const frame = async (ms) => {
+    if (contents.isDestroyed()) return false;
+    try {
+      return await paintPage(contents, { paintTimeoutMs: ms, readySelector, readyTimeoutMs: ms });
+    } catch {
+      // A live view can reject a capture when it has lost its surface. Treat it like a missing frame.
+      return false;
+    }
+  };
   if (await frame(firstMs)) return 'painted';
   if (!visible() || contents.isDestroyed()) return 'left';
   log('page: raised without a frame; asked to draw again\n');
   contents.invalidate?.();
   if (await frame(againMs)) return 'redrawn';
-  if (!visible() || contents.isDestroyed()) return 'left';
+  if (!visible() || contents.isDestroyed() || contents.isLoadingMainFrame?.()) return 'left';
   log('page: still no frame; loaded again\n');
   contents.reload();
   return 'reloaded';

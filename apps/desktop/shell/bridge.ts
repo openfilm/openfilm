@@ -39,6 +39,7 @@ interface Native {
   conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
     open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+    switching(): void;
     onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
@@ -766,6 +767,7 @@ const ready = hello.then((h) => {
   onTheme: theme.on,
   onLanguage: language.on,
   onProject: (listener: Listener<Project>) => project.on((p) => { if (p) listener(p); }),
+  switchingConversation: native.conversations.switching,
   publishConversations: publishConversations,
   conversationManagerSlot: managerSlot.get,
   onConversationManagerSlot: managerSlot.on,
