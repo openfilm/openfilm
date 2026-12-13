@@ -78,11 +78,13 @@ test('seeking past a loading chapter responds at once, and playback can still wa
        time, Linux and Windows drawing in software and the Mac runner on its three cores alike (to look into); the seek and
        the wait for the slow chapter above are held everywhere */
     const ahead = process.platform === 'darwin' && !process.env.CI;
-    const nextChapter = ahead ? page.waitForRequest((request) => request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/next.html')) : null;
     chapter.resolve();
     await page.waitForFunction(() => Number(document.querySelector('[data-timeline] [role="slider"][aria-valuemax]')?.getAttribute('aria-valuenow')) > 14_200);
-    if (nextChapter) {
-      await nextChapter;
+    if (ahead) {
+      /* The film may already have opened this page while waiting at the slow seek. Check the live frame,
+         including a page that navigated then and stayed open when playback started. */
+      const nextChapter = (frame) => frame.parentFrame() === filmFrame && frame.url().split(/[?#]/)[0].endsWith('/next.html');
+      if (!filmFrame.childFrames().some(nextChapter)) await page.waitForEvent('framenavigated', nextChapter);
       assert.ok(Number(await ruler.getAttribute('aria-valuenow')) < 16_000, 'the next page opens well ahead of its cut');
     }
     await viewer.getByRole('button', { name: 'Pause', exact: true }).click();

@@ -17,7 +17,7 @@ const settle = (url: string) => new Promise<void>((done) => {
   onerror: (() => void) | null = null;
   set src(url: string) { asked.push(url); void settle(url).then(() => (url.includes('broken') ? this.onerror : this.onload)?.()); }
 };
-const { MEDIA_IN_FLIGHT, mediaFetch, mediaImage } = await import('./media-queue.ts');
+const { MEDIA_IN_FLIGHT, holdMediaQueue, mediaFetch, mediaImage } = await import('./media-queue.ts');
 
 const tick = () => new Promise((done) => setTimeout(done, 0));
 const answer = async (url: string) => { answers.get(url)!(); await tick(); await tick(); };
@@ -115,4 +115,70 @@ test('visible cards go before timeline thumbnails and background scans', async (
   await answer('scan-waiting');
   await Promise.all(got);
   assert.equal(most, MEDIA_IN_FLIGHT);
+});
+
+test('playback holds queued pictures, strips and scans while letting probes use the freed connections', async () => {
+  asked.length = 0;
+  most = 0;
+  const running = [mediaImage('running-picture'), mediaFetch('running-scan', undefined, 'background')];
+  const queued = [
+    mediaFetch('scan-after-play', undefined, 'background'),
+    mediaImage('normal-picture'),
+    mediaFetch('visible-strip', undefined, 'thumbnail'),
+    mediaImage('visible-picture', undefined, 'visible'),
+  ];
+  const release = holdMediaQueue();
+  const another = holdMediaQueue();
+  const probes = [mediaFetch('normal-probe'), mediaFetch('visible-probe', undefined, 'visible')];
+  await answer('running-picture');
+  await answer('running-scan');
+  assert.deepEqual(asked, ['running-picture', 'running-scan', 'visible-probe', 'normal-probe']);
+  release();
+  release();
+  await answer('visible-probe');
+  await answer('normal-probe');
+  assert.equal(out, 0, 'the second hold still applies');
+  another();
+  await tick();
+  assert.deepEqual(asked.slice(4), ['visible-strip', 'visible-picture']);
+  await answer('visible-strip');
+  await answer('visible-picture');
+  assert.deepEqual(asked.slice(6), ['normal-picture', 'scan-after-play']);
+  await answer('normal-picture');
+  await answer('scan-after-play');
+  await Promise.all([...running, ...probes, ...queued]);
+  assert.equal(most, MEDIA_IN_FLIGHT);
+});
+
+test('holds also cover idle page lines and recheck whether a picture is wanted on each resume', async () => {
+  asked.length = 0;
+  const page = (n: number) => `/media?what=frame&path=held-${n}.html`;
+  const scan = '/media?what=probe&path=held-scan.html';
+  const probe = '/media?what=probe&path=held-probe.html';
+  const release = holdMediaQueue();
+  let wanted = true;
+  const stale = mediaImage(page(0), () => wanted);
+  const shared = mediaImage(page(1), () => wanted);
+  const again = mediaImage(page(1));
+  const queued = [mediaImage(page(2)), mediaImage(page(3)), mediaFetch(scan, undefined, 'background')];
+  const active = mediaFetch(probe);
+  await tick();
+  assert.deepEqual(asked, [probe]);
+  await answer(probe);
+  wanted = false;
+  release();
+  assert.equal(await stale, null);
+  await tick();
+  assert.deepEqual(asked, [probe, scan, page(1), page(2)]);
+  const resume = holdMediaQueue();
+  await answer(page(1));
+  await answer(page(2));
+  await answer(scan);
+  assert.equal(out, 0);
+  resume();
+  await tick();
+  assert.equal(asked.at(-1), page(3));
+  await answer(page(3));
+  assert.deepEqual(await Promise.all([shared, again]), [true, true]);
+  await Promise.all([...queued, active]);
 });

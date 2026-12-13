@@ -11,7 +11,7 @@ import { startStudio } from 'openfilm/server';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-test('a selected head trims under the hand at a shared cut, then magnetic following clips close up on release', { timeout: 90_000, skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+test('head trims close up on release at a shared cut and can extend the magnetic track at zero', { timeout: 90_000, skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-head-trim-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -22,7 +22,7 @@ test('a selected head trims under the hand at a shared cut, then magnetic follow
     await mkdir(root, { recursive: true });
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25:duration=12', '-pix_fmt', 'yuv420p', join(root, 'clip.mp4')]);
     const original = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
-      { id: 'a', src: 'clip.mp4', time: [0, 4] },
+      { id: 'a', src: 'clip.mp4', time: [0.5, 4.5] },
       { id: 'b', src: 'clip.mp4', at: 4, time: [2, 6] },
       { id: 'c', src: 'clip.mp4', at: 8, time: [6, 10] },
     ] }] });
@@ -32,6 +32,8 @@ test('a selected head trims under the hand at a shared cut, then magnetic follow
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const clips = async () => readFilmFile(await readFile(path, 'utf8')).value.tracks[0].clips;
+    const layout = async () => (await clips()).map(c => [c.id, c.at ?? 0, c.time]);
+    const initial = await layout();
     const until = async (check) => {
       for (let i = 0; i < 100; i += 1) {
         if (await check()) return;
@@ -82,7 +84,7 @@ test('a selected head trims under the hand at a shared cut, then magnetic follow
       await page.mouse.up();
       await until(async () => (await clips())[1].time[0] > 2.5);
       const [first, trimmed, next] = await clips();
-      assert.deepEqual(first.time, [0, 4], 'the previous clip is untouched');
+      assert.deepEqual(first.time, [0.5, 4.5], 'the previous clip is untouched');
       const amount = trimmed.time[0] - 2;
       assert.ok(Math.abs(amount - 1) < 0.05);
       assert.equal(trimmed.time[1], 6, 'only the source head was trimmed');
@@ -90,7 +92,7 @@ test('a selected head trims under the hand at a shared cut, then magnetic follow
       assert.ok(Math.abs(next.at - (magnet ? 8 - amount : 8)) < 0.001);
       assert.deepEqual(next.time, [6, 10]);
       await page.locator('button[aria-label^="Undo"]').click();
-      await until(async () => JSON.stringify((await clips()).map(c => [c.id, c.at ?? 0, c.time])) === JSON.stringify([['a', 0, [0, 4]], ['b', 4, [2, 6]], ['c', 8, [6, 10]]]));
+      await until(async () => JSON.stringify(await layout()) === JSON.stringify(initial));
       await page.waitForFunction(({ id, width }) => Math.abs(document.querySelector(`[data-block-id="${id}"]`).getBoundingClientRect().width - width) < 2,
         { id: await middle.getAttribute('data-block-id'), width: before.width });
       // Cancelling a head trim restores both its edge and all following clips.
@@ -108,6 +110,30 @@ test('a selected head trims under the hand at a shared cut, then magnetic follow
       const tail = await a.boundingBox();
       assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-trim]')?.getAttribute('data-trim'),
         { x: tail.x + tail.width + 2, y }), 'end');
+
+      // Pull past zero with snapping on. Only half a second of the source precedes the first frame.
+      await page.locator('[data-timeline-snap="0"] button').click();
+      const head = tail.x + 2;
+      await page.mouse.move(head, y);
+      await page.mouse.down();
+      await page.mouse.move(head - 0.75 * pxPerSecond, y, { steps: 8 });
+      await page.locator('[data-gesture-tip]').waitFor();
+      const heldFirst = await a.boundingBox();
+      const growth = magnet ? 0.5 * pxPerSecond : 0;
+      assert.equal(heldFirst.x, tail.x, 'the first clip stays at zero');
+      assert.ok(Math.abs(heldFirst.width - tail.width - growth) < 2, 'the preview grows only as far as the source allows');
+      assert.ok(Math.abs((await middle.boundingBox()).x - restored.x - growth) < 2, 'the next clip follows the preview');
+      assert.ok(Math.abs((await c.boundingBox()).x - following.x - growth) < 2, 'the rest of the track follows too');
+      assert.equal(await readFile(path, 'utf8'), unchanged);
+      await page.mouse.up();
+      if (magnet) {
+        await until(async () => (await clips())[0].time[0] === 0);
+        assert.deepEqual(await layout(), [['a', 0, [0, 4.5]], ['b', 4.5, [2, 6]], ['c', 8.5, [6, 10]]]);
+        await page.locator('button[aria-label^="Undo"]').click();
+        await until(async () => JSON.stringify(await layout()) === JSON.stringify(initial));
+      } else {
+        assert.equal(await readFile(path, 'utf8'), unchanged);
+      }
       assert.deepEqual(errors, []);
       await page.close();
     }

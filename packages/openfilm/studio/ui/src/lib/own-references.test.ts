@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lookup } from '../i18n/index.ts';
 import { commandOfOwn, factsOf, OWN_KIND_OWNER, referenceOf, studioRefOf } from './own-references.ts';
+import { clock, readReference, referenceIntoPart, referenceOutOfPart } from './references.ts';
 import type { StudioRef } from './host.ts';
 
 
@@ -19,7 +20,7 @@ test('a file: its link, what the agent is told of it, its pill and its card', ()
   assert.equal(r.facts, 'file assets/image/logo.png (image, 1200×400)');
   assert.deepEqual(r.card, { title: 'File', rows: [['Path', 'assets/image/logo.png'], ['Kind', 'image'], ['Size', '1200×400']] });
   /* each of Studio's own kinds is the library's or the examples' */
-  assert.deepEqual(OWN_KIND_OWNER, { file: 'library', voice: 'library', example: 'examples' });
+  assert.deepEqual(OWN_KIND_OWNER, { file: 'library', folder: 'library', voice: 'library', example: 'examples' });
   /* a reference of anyone else's is not taken for one of Studio's own */
   assert.equal(studioRefOf({ ...r, owner: 'local/grade' }), null);
   /* the chat's own pill of a file of the project is that file */
@@ -28,6 +29,22 @@ test('a file: its link, what the agent is told of it, its pill and its card', ()
   for (const [language, title] of [['zh-CN', '文件'], ['ja', 'ファイル'], ['ko', '파일'], ['es', 'Archivo']]) {
     assert.equal(lookup('references.title.file', language as 'zh-CN'), title);
   }
+});
+
+test("a stretch of a file (the part marked in Cut's source viewer): its link names it, the agent is told only it is meant, its pill and card say which", () => {
+  const part: StudioRef = { kind: 'file', path: 'assets/talk.mp4', fileKind: 'video', duration: 147.3, w: 1920, h: 1080, start: 114.933, end: 120 };
+  const r = referenceOf(part);
+  assert.equal(r.link, 'assets/talk.mp4#t=114.933,120');
+  /* a pill of its own: another stretch of the same file is another pill, the whole file another still */
+  assert.equal(r.id, 'assets/talk.mp4#t=114.933,120');
+  assert.notEqual(r.id, referenceOf({ ...part, start: 1, end: 2 }).id);
+  assert.notEqual(r.id, referenceOf({ ...part, start: undefined, end: undefined }).id);
+  assert.equal(r.detail, `${clock(114.933)}–${clock(120)}`);
+  assert.equal(r.facts, 'file assets/talk.mp4 (video, 1920×1080, 147.300 s) · only its 114.933–120.000 s (5.067 s long) is meant');
+  assert.deepEqual(r.card?.rows.find(([key]) => key === 'Part'), ['Part', '114.9–120.0 s']);
+  /* kept with its pill and given back as it was */
+  const kept = studioRefOf(JSON.parse(JSON.stringify(r)));
+  assert.deepEqual(kept?.kind === 'file' ? [kept.start, kept.end] : null, [114.933, 120]);
 });
 
 test('a file a service made says who made it and the words it was asked with, and keeps them', () => {
@@ -51,6 +68,24 @@ test('an example, or a part of it; a voice of the library: named, and how the ag
   assert.deepEqual([v.id, v.owner, v.label, v.detail, v.card!.text], ['library:voice:cartesia/db6b0ed5', 'library', 'Skylar', 'Cartesia', ['Friendly guide']]);
   assert.match(v.facts, /^voice "Skylar" of Cartesia for voice-over, id `db6b0ed5` · speaks en-US · speak in it with `openfilm media get tts --via openfilm --model cartesia\/sonic-3\.6 --voice db6b0ed5`/);
   assert.match(referenceOf({ ...voice, id: 'Aanya', provider: 'inworld', service: 'Inworld', name: 'Aanya', via: null, models: [] }).facts, /not connected: the person connects Inworld or OpenFilm in Studio's Settings › Services first/);
+});
+
+test('a shared project folder is one reference, from any timeline, with the original path in the card and command', () => {
+  const path = 'assets/外拍 #1/100%';
+  const folder: StudioRef = { kind: 'folder', path };
+  const ref = referenceOf(folder);
+  assert.equal(ref.link, 'assets/外拍 %231/100%25');
+  assert.deepEqual([ref.id, ref.owner, ref.kind, ref.label, ref.icon], [ref.link, 'library', 'folder', '100%', 'folder']);
+  assert.equal(ref.facts, `folder ${path}`);
+  assert.deepEqual(ref.card, { title: 'Folder', rows: [['Path', path]] });
+  const read = readReference(JSON.parse(JSON.stringify(ref)), ref.owner);
+  assert.deepEqual(read, { reference: ref });
+  assert.deepEqual(studioRefOf(ref), folder);
+  assert.deepEqual(commandOfOwn(folder), { type: 'show-folder', path });
+  for (const within of ['', 'timelines/B/', 'parts/closeup/']) {
+    assert.deepEqual(referenceIntoPart(ref, within), ref);
+    assert.deepEqual(referenceOutOfPart(ref, within), ref);
+  }
 });
 
 test('pressed, each goes where it is, as the chat sent it before', () => {

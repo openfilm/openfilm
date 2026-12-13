@@ -8,6 +8,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStudio } from 'openfilm/server';
 import { filmHtml } from '../lib/film-doc.mjs';
+import { listCovers, mainCover, makeCover, setMainCover } from './covers.mjs';
 
 let studio, scratch;
 before(async () => {
@@ -98,6 +99,58 @@ test('a card waits a moment only for a film\'s first poster: drawn on, it is ask
   assert.ok(Date.now() - t0 < 4000, 'answered within moments');
   const poster = await firstPosterOf(project.id);
   assert.deepEqual([...poster.subarray(0, 2)], [0xff, 0xd8]);
+});
+
+test('a picture made the cover replaces the designed one on its card, and the design is kept to be chosen again', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Covered') } })).json();
+  writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="margin:0;background:#f00"><script>window.film = { duration: 2, frame() {} };</script></body>`);
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
+  const designed = await makeCover(project.path, { name: 'square', stage: { w: 200, h: 200 }, color: '#00ff00' });
+  await setMainCover(project.path, designed);
+  /* the designed one shown, drawn */
+  let shown;
+  for (let tries = 0; tries < 40 && !shown; tries += 1) {
+    const res = await api(`/api/projects/${project.id}/poster?design=1`);
+    if (res.status === 200) shown = Buffer.from(await res.arrayBuffer());
+    else await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.ok(shown, 'the designed cover drawn');
+  /* a picture put in its place, as the publish page uploads one */
+  const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x36', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
+  const put = await fetch(`${studio.origin}/api/projects/${project.id}/cover`, { method: 'PUT', headers: { 'x-studio-key': studio.key, 'content-type': 'image/png' }, body: png });
+  assert.equal(put.status, 200);
+  const card = await api(`/api/projects/${project.id}/poster`);
+  assert.equal(card.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await card.arrayBuffer()).equals(png), 'the picture, not the design');
+  assert.equal((await api(`/api/projects/${project.id}/poster?design=1`)).status, 404);
+  const covers = await listCovers(project.path);
+  assert.equal(await mainCover(project.path, covers), null);
+  assert.deepEqual(covers.map((c) => c.folder), [designed], 'the design kept');
+});
+
+test('a card\'s picture asked for at a width of its own (the publish page\'s cover opened large) is drawn that wide', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Large') } })).json();
+  writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="margin:0;background:#c60"><script>window.film = { duration: 2, frame() {} };</script></body>`);
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
+  /* asked for again while it is drawn (503), as the large view does */
+  const drawn = async (q) => {
+    for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) {
+      const res = await api(`/api/projects/${project.id}/poster${q}`);
+      if (res.status !== 503) {
+        assert.equal(res.status, 200);
+        return jpegSize(Buffer.from(await res.arrayBuffer()));
+      }
+    }
+    assert.fail('never drawn');
+  };
+  /* no cover designed: the film's first frame */
+  assert.deepEqual(await drawn(''), { w: 480, h: 270 }, 'the card\'s');
+  assert.deepEqual(await drawn('?w=960'), { w: 960, h: 540 });
+  /* a designed one, of a portrait film: its picture's width is the film's, drawn as a 1920 wide one is at that width */
+  await setMainCover(project.path, await makeCover(project.path, { name: 'tall', stage: { w: 1080, h: 1920 }, color: '#00ff00' }));
+  assert.deepEqual(await drawn(''), { w: 270, h: 480 }, 'the card\'s');
+  assert.deepEqual(await drawn('?w=960'), { w: 540, h: 960 });
+  assert.deepEqual(await drawn('?w=1920'), { w: 1080, h: 1920 }, 'its own size');
 });
 
 test('a film that has nothing in it has no poster', async () => {
@@ -365,6 +418,46 @@ test('a film whose footage no browser decodes (ProRes) has its picture on its ca
   const jpeg = await firstPosterOf(project.id);
   const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-i', '-', '-frames:v', '1', '-vf', 'crop=4:4:iw/2:ih/2,format=rgb24', '-f', 'rawvideo', '-'], { input: jpeg });
   assert.ok(Math.abs(r - 0x20) < 20 && Math.abs(g - 0x60) < 20 && Math.abs(b - 0xc0) < 20, `the footage's colour: ${r},${g},${b}`);
+});
+
+test('a nested film with an offline timed soundtrack still draws previews without relaxing the sound check', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Offline sound') } })).json();
+  const folder = join(project.path, 'parts', 'intro');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'card.html'), '<script>window.film={duration:4,frame(){document.body.style.background="lime"}}</script>');
+  writeFileSync(join(folder, 'film.html'), filmHtml({ tracks: [
+    { clips: [{ id: 'card', src: 'card.html' }] },
+    { clips: [{ id: 'sound', src: 'offline.mp3', time: [27, 39] }] },
+  ] }));
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [
+    { clips: [{ id: 'intro', src: 'parts/intro/film.html' }] },
+  ] }));
+  const media = `/api/projects/${project.id}/media`;
+  const frame = await api(`${media}?what=frame&path=film.html&ms=0&w=480`);
+  assert.equal(frame.status, 200);
+  assert.deepEqual([...new Uint8Array(await frame.arrayBuffer()).slice(0, 2)], [0xff, 0xd8]);
+  const sound = await api(`${media}?what=wave&path=parts/intro/film.html`);
+  assert.equal(sound.status, 422);
+  assert.match(await sound.text(), /offline\.mp3/);
+});
+
+test('retrying the export preview after restoring a picture also clears failed strip frames', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Retry still') } })).json();
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ id: 'art', src: 'art.svg', time: [0, 5] }] }] }));
+  const url = `/api/projects/${project.id}/media?what=frame&path=film.html`;
+  const still = url + '&ms=0&w=1920';
+  const strip = url + '&ms=2500&w=240';
+  for (const at of [still, strip]) {
+    const missing = await api(at);
+    assert.equal(missing.status, 422);
+    assert.match(await missing.text(), /art\.svg/);
+  }
+  writeFileSync(join(project.path, 'art.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="lime"/></svg>');
+  for (const at of [still + '&retry=1', strip]) {
+    const frame = await api(at);
+    assert.equal(frame.status, 200);
+    assert.match(frame.headers.get('content-type'), /image\/jpeg/);
+  }
 });
 
 test('explicit frame times within one millisecond stay distinct after upgrading the thumbnail cache', async () => {

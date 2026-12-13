@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { holdsQuality } from 'openfilm/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
-import { metalParams, metalPlan } from './metal.mjs';
-import { render } from './render.mjs';
+import { layerCoverage, metalParams, metalPlan } from './metal.mjs';
+import { AS_DRAWN, render } from './render.mjs';
+import { draftAlpha } from '../server/draft-media.mjs';
 
 const shot = { id: 'base', src: 'a.mp4', time: 1, box: [0, 0, 1080, 1920], position: [0.5, 0.5],
   scale: 1, opacity: 1, blend: 'normal', clip: 'none', filter: 'none', mask: 'none' };
@@ -43,10 +44,88 @@ test('Metal shares only contiguous forward reads and checks the source against t
   assert.deepEqual(result.frames.map(frame => frame.map(l => l.movie)), [[0], [0, 1], [1, 2], [], [3]]);
   assert.throws(() => plan([[{ ...shot, src: 'another.mov' }]]));
   assert.throws(() => plan([[shot, shot, shot, shot]]));
+  for (const fps of [30, 60, 30000 / 1001]) {
+    const frames = Array.from({ length: 240 }, (_, i) => [stamp(Math.floor(i * 2e6 / fps))]);
+    assert.equal(metalPlan(frames, root, 'film.html', new Set([file]), fps).movies.length, 1);
+  }
+});
+
+test('alpha scans cover every window in timeline order or fall back to a full scan', () => {
+  const chunks = [{ a: 30, b: 33 }, { a: 33, b: 35 }];
+  const covered = new Map([[chunks[1], { frames: 2, spans: [{ from: 0, to: 2, opaque: false }], crop: { x: 12, y: 0, w: 12, h: 6 } }]]);
+  assert.equal(layerCoverage(chunks, covered), null);
+  covered.set(chunks[0], { frames: 3, spans: [{ from: 0, to: 3, opaque: false }], crop: { x: 0, y: 1, w: 20, h: 11 } });
+  assert.deepEqual(layerCoverage(chunks, covered), {
+    frames: 5, spans: [{ from: 0, to: 5, opaque: false }], crop: { x: 0, y: 0, w: 24, h: 12 },
+  });
+  covered.get(chunks[0]).frames--;
+  assert.equal(layerCoverage(chunks, covered), null);
 });
 
 const mac = process.platform === 'darwin' && process.arch === 'arm64'
   && spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
+test('isolated draft footage keeps straight alpha, clipping and source time, including browser fallback',
+  { skip: !mac, timeout: 120_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'of-metal-layer-'));
+    try {
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=16:d=0.5',
+        '-f', 'lavfi', '-i', 'color=blue:s=320x180:r=16:d=0.5', '-filter_complex',
+        '[0:v][1:v]concat=n=2:v=1:a=0,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-colorspace', 'bt709', '-color_trc', 'bt709', join(dir, 'shot.mp4')]);
+      const draw = async (name, style, staged = true) => {
+        const out = join(dir, name + '.mov');
+        const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+          { id: 'shot', src: 'shot.mp4', time: [0.25, 1], style: 'object-fit: cover; ' + style },
+        ] }] });
+        writeFileSync(join(dir, 'film.html'), timeline);
+        const result = await render([dir], { timeline, fps: 8, out, workers: 1, format: AS_DRAWN,
+          draftLayer: true, draftStaging: staged, alpha: true, silent: true, holdStill: true, onProgress() {} });
+        const data = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-pix_fmt', 'rgba', '-f', 'rawvideo', '-'], { maxBuffer: 2 << 20 });
+        assert.equal(data.length, 320 * 180 * 4 * 6);
+        const pixel = (f, x, y) => {
+          const start = 4 * ((f * 180 + y) * 320 + x);
+          return [...data.subarray(start, start + 4)];
+        };
+        if (result.layerAlpha) assert.deepEqual(result.layerAlpha, await draftAlpha(out, new AbortController().signal, 8));
+        return { result, pixel };
+      };
+      const style = 'opacity: .5; clip-path: circle(40px at 50% 50%); filter: contrast(1.1)';
+      const check = ({ pixel }) => {
+        assert.equal(pixel(0, 10, 10)[3], 0);
+        for (let f = 0; f < 6; f++) {
+          const center = pixel(f, 160, 90);
+          assert.ok(Math.abs(center[3] - 128) <= 1);
+          assert.ok(center[f < 2 ? 0 : 2] > 220, JSON.stringify(center));
+        }
+      };
+      const isolated = await draw('isolated', style);
+      assert.equal(isolated.result.composed, 6);
+      check(isolated);
+      const full = await draw('compressed', 'filter: brightness(.9)', false);
+      assert.deepEqual(full.result.layerAlpha.spans, [{ opaque: true, from: 0, to: 6 }]);
+      const polygon = await draw('diagonal', 'clip-path: polygon(0% 58%, 65% 43%, 56% 79%, 0% 94%)');
+      assert.ok(polygon.result.layerAlpha.crop.w <= 208);
+      const install = process.env.OPENFILM_INSTALL_DIR;
+      try {
+        process.env.OPENFILM_INSTALL_DIR = dir;
+        const fallback = await draw('missing', style);
+        assert.equal(fallback.result.layerAlpha, undefined);
+        check(fallback);
+        const runtime = join(dir, 'Contents', 'Resources', 'runtime');
+        mkdirSync(runtime, { recursive: true });
+        writeFileSync(join(runtime, 'openfilm-metal'), '#!/bin/sh\ncat >/dev/null\necho . >&2\n', { mode: 0o755 });
+        const legacy = await draw('old', style);
+        assert.equal(legacy.result.layerAlpha, undefined);
+        check(legacy);
+      } finally {
+        if (install == null) delete process.env.OPENFILM_INSTALL_DIR;
+        else process.env.OPENFILM_INSTALL_DIR = install;
+      }
+      const unsupported = await draw('blur', style + ' blur(1px)');
+      assert.equal(unsupported.result.composed, undefined);
+      check(unsupported);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 test('Mac delivery preserves cuts, masks, static overlays and the original clock, and can cancel or fall back',
   { skip: !mac, timeout: 120_000 }, async t => {
     if (!await holdsQuality('h264_videotoolbox')) return t.skip('no hardware H.264 quality mode');

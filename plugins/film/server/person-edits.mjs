@@ -34,7 +34,7 @@ import { basename, join, relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { replaceFile, tempPath } from 'openfilm/kernel/server/atomic';
-import { compare, hashOf, keepFilm, keptClips, keptHash, keptSize, keptValue, lineDistance, linesNew, mergeLines, mergeWrite } from './person-merge.mjs';
+import { NONE, compare, hashOf, keepFilm, keptClips, keptHash, keptSize, keptValue, lineDistance, linesNew, mergeLines, mergeWrite } from './person-merge.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue @typedef {import('./ops.mjs').Op} Op @typedef {import('./person-merge.mjs').KeptFilm} KeptFilm */
 /**
@@ -44,7 +44,7 @@ import { compare, hashOf, keepFilm, keptClips, keptHash, keptSize, keptValue, li
  * bytes: the first seen, the version before each run of the person's edits (the copy an agent had while the person
  * worked), and the versions an agent asked for notes at (about to read) and passed one on at. `changed`: what a person's version changed from
  * the one before (its units), so edits of one thing in a row are kept as one version (a drag, say).
- * `over`: a write Studio wrote a merge over (what it had there was kept out of the film). `gap`: versions right before
+ * `over`: a write Studio wrote a merge over (what it had there was kept out of the film), and never was. `gap`: versions right before
  * it were let go. The first version is never let go.
  * @typedef {{ hash: string, film?: KeptFilm, data?: Buffer | null, size: number, person: boolean, anchor: boolean, changed?: string, over?: boolean, gap?: boolean }} Version
  */
@@ -154,7 +154,7 @@ function addVersion(s, kept, { film, data = null, person = false, changed, ancho
   if (person && changed && last?.person && !last.anchor && last.changed === changed) kept.versions.pop();
   else if (person && last && !last.person) last.anchor = true;
   const before = kept.versions.at(-1)?.film;
-  const size = film ? keptSize(film, (t) => !before?.tracks.includes(t)) : data == null ? 0 : deflateRawSync(data).length;
+  const size = film ? keptSize(film, (t) => !before?.tracks.includes(t), before?.keyframes !== film.keyframes) : data == null ? 0 : deflateRawSync(data).length;
   kept.versions.push({ hash, ...(film ? { film } : { data: data == null ? null : deflateRawSync(data) }), size, person, anchor: anchor || !kept.versions.length, ...(changed ? { changed } : {}) });
   /* the oldest version that may go, but never the first nor the last two; its bytes, or -1 when none may. The one
      after it knows a version before it was let go */
@@ -188,19 +188,30 @@ const contentOf = (/** @type {Version} */ v) => (v.data == null ? null : inflate
 /**
  * Studio wrote film.html for the person: `before` and `after` the film's values, `rev` the text written. (An undo is a
  * write like any other here.) What it changed is the person's again: told of before or not, it is kept anew.
- * @param {string} root @param {FilmValue | null} before @param {FilmValue} after @param {string} rev @param {{ ops?: Op[], undo?: boolean }} [_edit]
+ * `by: 'studio'`: Studio wrote it by itself, for no one (a caption track of what is said, a clip pointed at its file
+ * found elsewhere): a version Studio has, as a write it took in, and nothing of the person's, so no agent is told the
+ * person changed it (a user, 2026-12-12: told by the agent that they had changed what they never touched, "到底是谁
+ * 做的呢？"). Studio's own note says it (studioWrote).
+ * @param {string} root @param {FilmValue | null} before @param {FilmValue} after @param {string} rev
+ * @param {{ ops?: Op[], undo?: boolean, by?: 'studio' }} [edit]
  */
-export function filmWritten(root, before, after, rev, _edit = {}) {
+export function filmWritten(root, before, after, rev, { by } = {}) {
   const s = state(root);
   const kept = s.film;
   let was = kept.film ?? null;
   if (before) {
     const had = keepFilm(before, was);
     /* not what Studio last had (a write of someone else's it did not merge): that is a version too */
-    if (!was || had.stage !== was.stage || had.tracks.length !== was.tracks.length || had.tracks.some((t, i) => t !== was?.tracks[i])) addVersion(s, kept, { film: had });
+    if (!was || had.stage !== was.stage || had.keyframes !== was.keyframes || had.tracks.length !== was.tracks.length || had.tracks.some((t, i) => t !== was?.tracks[i])) addVersion(s, kept, { film: had });
     was = had;
   }
   const now = keepFilm(after, was);
+  if (by === 'studio') {
+    addVersion(s, kept, { film: now });
+    kept.film = now;
+    kept.seen = rev;
+    return;
+  }
   /** @type {string[]} */
   let changed = [];
   if (was) {
@@ -289,6 +300,9 @@ export async function mergeFilmWrite(root, { rev, value }) {
   }
   kept.seen = rev;
   const theirs = keepFilm(value, ours);
+  /* a write the film once was (a copy from before, sent again) stays a version it was: kept out now, its values are
+     still ones the film had, not the writer's own (person-merge.mjs stale) */
+  const was = kept.versions.some((v) => v.hash === keptHash(theirs) && !v.over);
   addVersion(s, kept, { film: theirs });
   /* clips the write renamed: what the person did to them is under their new ids */
   const ids = new Map(merge.renamed);
@@ -323,7 +337,7 @@ export async function mergeFilmWrite(root, { rev, value }) {
     return null;
   }
   const written = kept.versions.find((v) => v.film === theirs || v.hash === keptHash(theirs));
-  if (written) written.over = true;
+  if (written && !was) written.over = true;
   return { value: merge.value, kept: merge.kept.map((key) => ({ key, words: words(key) })) };
 }
 
@@ -382,7 +396,7 @@ function inWorker(root, input) {
   const had = sent.get(root) ?? new Set();
   /** @type {Map<number, import('./person-merge.mjs').KeptTrack>} */
   const fresh = new Map();
-  const versions = input.versions.map((v) => ({ stage: v.stage, tracks: v.tracks.map((t) => {
+  const versions = input.versions.map((v) => ({ stage: v.stage, keyframes: v.keyframes, tracks: v.tracks.map((t) => {
     let n = trackIds.get(t);
     if (n === undefined) trackIds.set(t, (n = ++tracks));
     if (!had.has(n)) fresh.set(n, t);
@@ -511,10 +525,11 @@ export function mergeFileWrite(root, path, theirs) {
     console.error(`Studio: a write of ${path} could not be merged, so the person's stands over it: ${/** @type {Error} */ (e).message}`);
     out = kept.ours;
   }
+  const was = kept.versions.some((v) => v.hash === (theirs == null ? '-' : hashOf(theirs)) && !v.over);
   addVersion(s, kept, { data: theirs });
   if (same(out, theirs)) return take();
   const written = kept.versions.find((v) => v.hash === (theirs == null ? '-' : hashOf(theirs)));
-  if (written) written.over = true;
+  if (written && !was) written.over = true;
   addVersion(s, kept, { data: out });
   Object.assign(kept, { ours: out, seen: out });
   s.said.set(`file\0${path}`, path);
@@ -659,19 +674,24 @@ function noteOne(root, agent) {
   const id = randomUUID();
   notes.set(id, { root, agent, keys: [...due.map(([key]) => key), ...wrote.map(([key]) => `studio\0${key}`)], changed: since, at: now, clock: ask });
   const said = [...new Set(due.map(([, words]) => words))];
-  const lines = wrote.map(([, w]) => w.line);
+  /** @type {string[]} */
+  const lines = [];
   if (said.length || changed.length) {
-    lines.unshift([
+    lines.push([
       said.length ? `The person changed these in Studio while you worked, and they stand over what you wrote: ${listed(said)}.` : '',
       changed.length ? `The person changed these in Studio since you last looked: ${listed(changed)}.` : '',
       /* Claude Code's rule for a change made outside its tools (its edited_text_file note), which ends a fight over them */
       /* and as its older one (take it into account as you proceed): what the agent made may need to follow, and what it
          looked at before is not the project now (bench, 2026-12-07: told the person had deleted a shot, an agent said
-         its end card might be left after a gap rather than look, and left its music running six seconds past the end) */
-      'That is on purpose: take them as the current state rather than undoing them, and fit your own work to them; if one looks wrong for what you were asked, say so in your reply instead of undoing it. A look you took before them is out of date. Read a file again before you change it: a change you make then is yours, unless the person changes the same thing after this note.',
+         its end card might be left after a gap rather than look, and left its music running six seconds past the end).
+         A write that puts one back as it was is an older copy's (person-merge.mjs mergeWrite): the person undoes their
+         own edits */
+      'That is on purpose: take them as the current state rather than undoing them, and fit your own work to them; if one looks wrong for what you were asked, say so in your reply instead of undoing it (the person undoes their own edits in Studio: a write that puts one back as it was before is taken for an older copy). A look you took before them is out of date. Read a file again before you change it: a change you make then is yours, unless the person changes the same thing after this note.',
       said.length ? 'While another agent works here too, what the person changed stands over a change of yours unless you send the very write that was kept out again, unchanged.' : '',
     ].filter(Boolean).join(' '));
   }
+  /* Identify automatic edits explicitly so the agent can explain who made each change. */
+  if (wrote.length) lines.push(`Done by OpenFilm itself, not by the person nor by you: ${wrote.map(([, w]) => w.line).join(' ')} If you mention it to the person, say OpenFilm did it automatically.`);
   return { id, line: lines.join(' ') };
 }
 
@@ -751,11 +771,18 @@ function clipWords(/** @type {{ clip: any, track: number }} */ { clip, track }) 
 /**
  * What a unit the person changed is now, said after its words in a note, as Claude Code shows its model the change
  * made to a file on disk rather than only its name: a clip added (where it is) or removed (where it was), a clip's
- * field as it is now, the track a clip is on now. Nothing for the rest (their words say where to look in film.html).
+ * field as it is now, the track a clip is on now, an @keyframes' body now. Nothing for the rest (their words say where
+ * to look in film.html).
  * @param {{ film: Kept }} s @param {string} key
  */
 function asNow(s, key) {
   const [kind, id, name] = key.split('\0');
+  if (kind === 'keyframes') {
+    /* a dragged keyframe, as film.html has it now (a long body: its words say where) */
+    const film = s.film.film;
+    const body = film?.keyframes && film.keyframes !== NONE ? JSON.parse(film.keyframes)[id] : undefined;
+    return body === undefined ? ' removed' : body.length <= 240 ? `: now { ${body} }` : '';
+  }
   if (kind !== 'clip' && kind !== 'field' && kind !== 'track') return '';
   const now = clipIn(s.film.film, id);
   if (kind === 'clip') {
@@ -786,6 +813,7 @@ function words(/** @type {string} */ key) {
     case 'track': return `clip ${id} track`;
     case 'flag': return `a track ${name === 'hidden' ? 'shown or hidden' : name === 'muted' ? 'muted or not' : 'locked or not'}`;
     case 'captions': return `the caption track ${id}`;
+    case 'keyframes': return `@keyframes ${id}`;
     case 'order': return 'the tracks\' order';
     case 'film': return 'film.html as a whole (your write could not be merged; it is kept aside in the project\'s history)';
     default: return 'the stage size';

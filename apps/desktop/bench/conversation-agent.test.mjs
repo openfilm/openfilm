@@ -125,11 +125,18 @@ try {
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
   const response = await fetch(`${run.origin}/api/open`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
-    body: JSON.stringify({ path: film, fallback: 0 }),
+    body: JSON.stringify({ path: film, fallback: 0, pages: 1 }),
   });
   assert.equal(response.status, 200);
   page = await findPage((url) => url.includes('/projects/'));
   await page.waitForSelector('[data-prompt-editor]');
+  // On macOS the staged view can have focus before its first capture finishes. present() restores throttling.
+  if (process.platform === 'darwin') {
+    const presented = () => app.evaluate(({ webContents }, url) =>
+      webContents.getAllWebContents().some(w => w.getURL() === url && w.getBackgroundThrottling()), page.url());
+    for (let i = 0; i < 150 && !await presented(); i++) await page.waitForTimeout(100);
+    assert.ok(await presented(), 'the project was raised');
+  }
   // Reload after Playwright has attached so the stored global choice precedes the chat's hydration.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-prompt-editor]');
@@ -203,32 +210,16 @@ try {
   await waitForSent(2);
   await stop.waitFor();
   assert.equal(await savedTitle.locator('svg').count(), 0, 'the running conversation keeps a plain title');
-  /* a message written while the conversation's turn runs waits for it and stops nothing (lib/queued-messages; a
-     person, 2026-12-05: "执行B的时候A就停止了") */
+  /* a message sent while the conversation's turn runs stops it at once and goes on from there (River, 2026-12-09:
+     "随时打断，继续调整") */
   await editor.fill('Send while another reply is running.');
   assert.equal(await composerAction.count(), 1);
   assert.equal(await stop.count(), 0);
-  const queueButton = page.getByRole('button', { name: 'Send after this task', exact: true });
-  assert.equal(await queueButton.isEnabled(), true);
+  assert.equal(await sendButton.isEnabled(), true);
   const stopsBefore = await app.evaluate(() => globalThis.conversationAgentStops);
-  await queueButton.click();
-  const queue = page.locator('[data-chat-queue]');
-  await queue.getByText('Send while another reply is running.', { exact: true }).waitFor();
-  assert.equal((await sent()).length, 2);
-  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore, 'the running turn goes on');
-  await stop.waitFor();
-  /* a second waits behind it, and is taken back into the composer to change */
-  await send('Take this one back.');
-  const second = queue.locator(':scope > *').nth(1);
-  await second.getByText('Take this one back.', { exact: true }).waitFor();
-  await second.getByRole('button', { name: 'Edit', exact: true }).click();
-  await editor.getByText('Take this one back.').waitFor();
-  assert.equal(await queue.locator(':scope > *').count(), 1);
-  await editor.fill('');
-  /* Stop and send: the running turn stops for it */
   await app.evaluate(() => { globalThis.holdConversationStop = true; });
-  await queue.getByRole('button', { name: 'Stop and send', exact: true }).click();
-  await queue.waitFor({ state: 'detached' });
+  await sendButton.click();
+  await page.getByText('Send while another reply is running.', { exact: true }).waitFor();
   assert.equal((await sent()).length, 2);
   assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore + 1);
   await app.evaluate(() => {
@@ -263,19 +254,39 @@ try {
      the project's line unfolds its conversations */
   const newChat = async () => { await page.locator('[data-conversation-new]:visible').first().click(); };
   const selectChat = async (name) => {
-    if (!(await sidebar.count())) await page.locator('[data-project-sidebar-trigger]').press('ArrowDown');
+    // Keep it docked through focus changes and the reload below.
+    if (!(await sidebar.isVisible())) await page.locator('[data-project-sidebar-trigger]').click();
     await sidebar.waitFor();
     const folded = sidebar.locator('[data-navigation-project][aria-expanded="false"]');
     if (await folded.count()) await folded.first().click();
     await sidebar.locator('[data-navigation-session]').filter({ has: page.getByText(name, { exact: true }) }).click();
   };
   const mode = (workbench) => page.waitForFunction((id) => window.openfilmDesktop.workbench()?.current === id, workbench);
+  /* a project with no startup editor chosen opens on the new tab: Cut is opened from it, as a person would */
+  const cutTab = page.locator('[data-titlebar] [data-workbench-tab="cut"]');
+  if (await cutTab.count()) await cutTab.click();
+  else await page.locator('[data-new-workbench-page] [data-mode-option="cut"]').click();
   await page.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   await mode('cut');
   await send('Hold this task before switching conversations.');
   await waitForSent(8);
   await editor.fill('Draft belongs to the first conversation.');
+  // A same-project switch never goes through tab presentation. Lose its first frame and observe a real redraw.
+  await app.evaluate(({ ipcMain, nativeImage }) => {
+    globalThis.conversationFrames = 0;
+    ipcMain.once('desktop:conversations:switching', ({ sender }) => {
+      const capture = sender.capturePage.bind(sender);
+      sender.capturePage = async (rect, options) => {
+        if (rect?.width !== 1 || rect?.height !== 1) return capture(rect, options);
+        if (++globalThis.conversationFrames === 1) return nativeImage.createEmpty();
+        sender.capturePage = capture;
+        return capture(rect, options);
+      };
+    });
+  });
   await newChat();
+  for (let i = 0; i < 100 && await app.evaluate(() => globalThis.conversationFrames) < 2; i++) await page.waitForTimeout(50);
+  assert.equal(await app.evaluate(() => globalThis.conversationFrames), 2, 'the empty surface is checked again');
   assert.equal(await title.innerText(), 'New chat');
   assert.equal(await title.getAttribute('aria-haspopup'), null);
   assert.equal((await editor.innerText()).trim(), '');
@@ -292,7 +303,6 @@ try {
   await mode('canvas');
   const canvas = page.locator('[data-workspace-kept="canvas"]');
   await canvas.waitFor();
-  await canvas.evaluate((node) => { window.fixtureCanvas = node; });
   /* a message in another conversation leaves the running one working: both go on at once (App.tsx openTurn stops
      only the same conversation's turn, since 2026-12-04) */
   const beforeSwitch = await app.evaluate(() => globalThis.conversationAgentStops);
@@ -308,7 +318,10 @@ try {
   assert.equal(await title.count(), 1);
   await selectChat('Start work in this conversation.');
   await mode('canvas');
-  assert.equal(await canvas.evaluate((node) => node === window.fixtureCanvas), true);
+  /* the conversation's own canvas, shown again as it is come back to (each conversation its own board since
+     822ac873a, its box made again for it: not the same element) */
+  await page.locator('[data-workspace-kept="canvas"]:not([aria-hidden="true"])').waitFor();
+  assert.equal(await page.locator('[data-workspace-kept="canvas"]').count(), 1);
   await page.evaluate(() => {
     const { projectId } = window.openfilmDesktop.workbench();
     localStorage.setItem(`openfilm.chat.tabs:${projectId}`, JSON.stringify(['saved', 'old-blank-a', 'old-blank-b', 'codex-chat']));
@@ -379,29 +392,39 @@ try {
   await send(stablePrompt);
   await waitForSent(beforeStreaming + 1);
   const prompt = page.getByText(stablePrompt, { exact: true }).and(page.locator('p'));
-  const promptTop = () => prompt.evaluate(async (node) => {
+  const position = () => prompt.evaluate(async (node) => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return node.getBoundingClientRect().top;
+    const view = node.closest('[data-conversation-viewport]');
+    const top = node.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    return { top, height: view.clientHeight, scroll: view.scrollTop, total: view.scrollHeight };
   });
-  const startTop = await promptTop();
-  const staysPut = async (phase) => assert.ok(Math.abs(await promptTop() - startTop) <= 1, `the prompt stays in place ${phase}`);
+  const start = await position();
+  assert.ok(start.top > start.height / 2, 'sending a short prompt keeps the previous messages in view');
+  let previous = start;
+  const followsReply = async (phase, settled = false) => {
+    const next = await position();
+    assert.ok(Math.abs(next.total - next.height - next.scroll) <= 1, `the latest line stays in view ${phase}`);
+    assert.ok(Math.abs(next.top + next.scroll - start.top - start.scroll) <= 1, `the prompt keeps its place in the thread ${phase}`);
+    if (!settled) assert.ok(next.top <= previous.top + 1, `the prompt does not bounce back down ${phase}`);
+    previous = next;
+  };
   const stream = (update) => app.evaluate((_electron, value) => globalThis.streamConversationAgent(value), update);
   await stream({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Inspecting the clip.' } });
   await page.getByText('Thinking', { exact: true }).last().waitFor();
-  await staysPut('while thinking');
+  await followsReply('while thinking');
   const tool = page.locator('[data-activity-id="act:check-clip"]');
   await stream({ sessionUpdate: 'tool_call', toolCallId: 'check-clip', title: 'bash', kind: 'execute', status: 'in_progress', rawInput: { command: 'echo clip' } });
   await tool.and(page.locator('[aria-busy="true"]')).waitFor();
-  await staysPut('while the command runs');
+  await followsReply('while the command runs');
   await stream({ sessionUpdate: 'tool_call_update', toolCallId: 'check-clip', status: 'completed', rawOutput: 'clip' });
   await tool.and(page.locator('[aria-busy="false"]')).waitFor();
-  await staysPut('when the command finishes');
+  await followsReply('when the command finishes');
   await stream({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The clip is ready.' } });
   await page.getByText('The clip is ready.', { exact: true }).waitFor();
-  await staysPut('as the reply streams');
+  await followsReply('as the reply streams');
   await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));
   await sendButton.waitFor();
-  await staysPut('when the reply finishes');
+  await followsReply('when the reply finishes', true);
 
   const beforeDiagnosis = (await sent()).length;
   await send('Diagnose the interrupted model.');

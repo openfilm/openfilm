@@ -13,6 +13,7 @@ private struct Layer: Decodable {
 }
 private struct Job: Decodable {
     let width, height: Int
+    let draftLayer: Bool?
     let overlay: Data?
     let overlays: [Data]?
     let overlayIndices: [Int]?
@@ -21,6 +22,33 @@ private struct Job: Decodable {
 }
 
 private enum Failure: Error { case plan, device, texture, overlay, render, output }
+
+// Read the actual quantized alpha, including one-level shadows. This buffer
+// is still owned by the completed draw until the frame has left the pipe.
+private func coverage(_ buffer: MTLBuffer, _ width: Int, _ height: Int) -> String {
+    let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
+    var left = width, top = height, right = -1, bottom = -1
+    var minimum: UInt8 = 255
+    for y in 0..<height {
+        let row = bytes.advanced(by: 4 * y * width + 3)
+        var first = width, last = -1
+        for x in 0..<width {
+            let alpha = row[4 * x]
+            minimum = min(minimum, alpha)
+            if alpha != 0 {
+                first = min(first, x)
+                last = x
+            }
+        }
+        if last >= 0 {
+            left = min(left, first)
+            right = max(right, last)
+            top = min(top, y)
+            bottom = y
+        }
+    }
+    return "+\(minimum) \(left) \(top) \(right + 1) \(bottom + 1)\n"
+}
 
 private let shader = """
 #include <metal_stdlib>
@@ -61,7 +89,7 @@ float3 onStage(float3 rgb) {
     return select(1.055 * pow(c, float3(1.0/2.4)) - .055, 12.92 * c, c <= .0031308);
 }
 
-float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, texture2d<float> uv) {
+float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, texture2d<float> uv, thread float& coverage, bool isolated) {
     float2 size = l.box.zw;
     // The browser snaps the origin of a scaled video to a device pixel.
     float2 p = (pos - round(l.box.xy + size * (0.5 - l.style.x * 0.5))) / l.style.x;
@@ -73,6 +101,13 @@ float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, text
     } else if (l.mask.z == 2) {
         alpha *= saturate((l.clip.z - distance(p, l.clip.xy)) * l.style.x + 0.5);
     } else if (l.mask.z == 3) {
+        // The half-plane approximation can otherwise add a pixel beyond a
+        // sharp vertex. A pixel outside the polygon's bounds has zero area.
+        if (isolated) {
+            float2 lo = min(min(l.ab.xy, l.ab.zw), min(l.cd.xy, l.cd.zw));
+            float2 hi = max(max(l.ab.xy, l.ab.zw), max(l.cd.xy, l.cd.zw));
+            if (any(p + 0.5 / l.style.x <= lo) || any(p - 0.5 / l.style.x >= hi)) return base;
+        }
         float d = min(min(edge(p, l.ab.xy, l.ab.zw), edge(p, l.ab.zw, l.cd.xy)),
                       min(edge(p, l.cd.xy, l.cd.zw), edge(p, l.cd.zw, l.ab.xy)));
         alpha *= saturate(d * l.style.x + 0.5);
@@ -105,6 +140,12 @@ float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, text
     rgb = saturate(rgb);
     if (l.style.w == 1) rgb = onStage(rgb);
     for (int i = 0; i < 6 && l.fx[i].x != 0; ++i) rgb = saturate(grade(rgb, l.fx[i]));
+    // A draft stores the isolated layer as straight RGBA. Its editor applies
+    // coverage when placing it above the other, independently movable tracks.
+    if (isolated) {
+        coverage = alpha;
+        return rgb;
+    }
     if (l.style.z == 1) rgb = 1.0 - (1.0 - base) * (1.0 - rgb);
     return mix(base, rgb, alpha);
 }
@@ -117,14 +158,15 @@ kernel void compose(texture2d<float> y0 [[texture(0)]], texture2d<float> uv0 [[t
                     device uchar4* output [[buffer(2)]], uint2 pixel [[thread_position_in_grid]]) {
     float2 p = float2(pixel) + .5;
     float3 c = float3(0);
-    if (info.y > 0) c = draw(c, p, layers[0], y0, uv0);
-    if (info.y > 1) c = draw(c, p, layers[1], y1, uv1);
-    if (info.y > 2) c = draw(c, p, layers[2], y2, uv2);
+    float coverage = info.w == 0 ? 1.0 : 0.0;
+    if (info.y > 0) c = draw(c, p, layers[0], y0, uv0, coverage, info.w != 0);
+    if (info.y > 1) c = draw(c, p, layers[1], y1, uv1, coverage, false);
+    if (info.y > 2) c = draw(c, p, layers[2], y2, uv2, coverage, false);
     if (info.z > 0) {
         float4 ink = overlay.read(pixel);
         c = c * (1 - ink.a) + ink.rgb;
     }
-    output[pixel.y * info.x + pixel.x] = uchar4(uchar3(round(saturate(c.bgr) * 255)), 255);
+    output[pixel.y * info.x + pixel.x] = uchar4(round(saturate(float4(c.bgr, coverage)) * 255));
 }
 """
 
@@ -232,6 +274,8 @@ private final class Renderer {
     func render(_ layers: [Layer], _ inputs: [Input], _ buffer: MTLBuffer, frame: Int) throws -> () throws -> Void {
         guard layers.count <= 3 else { throw Failure.plan }
         let page = try overlay(at: frame)
+        let isolated = job.draftLayer == true
+        guard !isolated || (layers.count == 1 && page == nil) else { throw Failure.plan }
         var params = [Float](repeating: 0, count: 56 * 3)
         var pixels = [CVPixelBuffer]()
         var textures = [CVMetalTexture]()
@@ -292,7 +336,7 @@ private final class Renderer {
         encoder.setComputePipelineState(pipeline)
         for (slot, plane) in planes.enumerated() { encoder.setTexture(plane, index: slot) }
         encoder.setTexture(page ?? blank, index: 6)
-        var info = SIMD4<UInt32>(UInt32(job.width), UInt32(layers.count), page == nil ? 0 : 1, 0)
+        var info = SIMD4<UInt32>(UInt32(job.width), UInt32(layers.count), page == nil ? 0 : 1, isolated ? 1 : 0)
         encoder.setBytes(params, length: params.count * MemoryLayout<Float>.size, index: 0)
         encoder.setBytes(&info, length: MemoryLayout.size(ofValue: info), index: 1)
         encoder.setBuffer(buffer, offset: 0, index: 2)
@@ -310,7 +354,7 @@ private final class Renderer {
                 guard n > 0 else { throw Failure.output }
                 offset += n
             }
-            fputs(".\n", stderr)
+            fputs(isolated ? coverage(buffer, self.job.width, self.job.height) : ".\n", stderr)
         }
     }
 

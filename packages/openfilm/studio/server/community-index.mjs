@@ -57,23 +57,48 @@ export function indexCurrent() {
 const sameTag = (/** @type {string | null | undefined} */ a, /** @type {string | null | undefined} */ b) => Boolean(a && b) && a?.replace(/^W\//, '') === b?.replace(/^W\//, '');
 /** @type {Map<string, Promise<{ status: number, raw?: any }>>} */
 const asking = new Map();
+/** @type {Map<string, number>} */
+const limitedUntil = new Map();
 
-/** The index at `base`, as its answer says it (304: the one read last), one read at a time. @param {string} base @param {typeof fetch} get @param {AbortSignal} [signal] */
-function readAt(base, get, signal) {
+/** Respect the service's Retry-After across all the windows sharing this Studio. */
+export function indexRetryMs() {
+  return Math.max(0, (limitedUntil.get(`${communityService()}/v1/community/index`) ?? 0) - Date.now());
+}
+
+/** The index at `base`, as its answer says it (304: the one read last), one read at a time. @param {string} base @param {typeof fetch} get @param {AbortSignal} [signal]
+ * @param {boolean} [refresh] @returns {Promise<{ status: number, raw?: any }>} */
+function readAt(base, get, signal, refresh = false) {
   const kept = lastRead.get(base);
+  const announced = told;
   /* the one the Community said it is now: no need to ask */
-  if (kept && sameTag(kept.tag, told)) return Promise.resolve({ status: 200, raw: kept.raw });
-  const at = told ? `${base}?v=${encodeURIComponent(told)}` : base;
+  if (!refresh && kept && sameTag(kept.tag, told)) return Promise.resolve({ status: 200, raw: kept.raw });
+  if ((limitedUntil.get(base) ?? 0) > Date.now()) return Promise.resolve({ status: 429 });
+  // A missed push must not pin a visit to the last tag forever. A newly announced
+  // tag, on the other hand, has its own URL and wins over an older read in flight.
+  const at = told && !sameTag(kept?.tag, told) ? `${base}?v=${encodeURIComponent(told)}` : base;
   const joined = asking.get(at);
   if (joined) return joinedOn(joined, signal);
   /* one asker giving up does not end a read others may have joined: it ends on its own clock, answered or not */
   const clock = AbortSignal.timeout(EACH_MS);
   const read = Promise.race([(async () => {
-    const res = await get(at, { signal: clock, headers: { accept: 'application/json', ...(kept ? { 'if-none-match': kept.tag } : {}) }, cache: 'no-store' });
+    const res = await get(at, { signal: clock, headers: { accept: 'application/json', ...(kept ? { 'if-none-match': kept.tag } : {}), ...(refresh ? { 'cache-control': 'no-cache' } : {}) }, cache: 'no-store' });
+    if (res.status === 429) {
+      const seconds = Number(res.headers.get('retry-after'));
+      limitedUntil.set(base, Date.now() + (seconds > 0 && Number.isFinite(seconds) ? seconds : 10) * 1000);
+    }
+    if ((refresh || kept) && res.headers.get('x-openfilm-edge') === 'stale') {
+      await res.body?.cancel().catch(() => {});
+      return { status: 503 };
+    }
     if (res.status === 304 && kept) { await res.body?.cancel().catch(() => {}); return { status: 200, raw: kept.raw }; }
     if (!res.ok) { await res.body?.cancel().catch(() => {}); return { status: res.status }; }
     const raw = await res.json();
     const tag = res.headers.get('etag');
+    if (announced !== told || clock.aborted) return { status: 409 };
+    // Older edges can still serve a previous unversioned response after a live
+    // update. Do not replace the announced copy with an older cache hit.
+    if (refresh && told && !sameTag(told, tag) && res.headers.get('x-openfilm-edge') === 'hit') return { status: 409 };
+    if (refresh && told && tag && !sameTag(told, tag)) told = tag;
     if (tag && raw && typeof raw === 'object') lastRead.set(base, { tag, raw }); else lastRead.delete(base);
     return { status: 200, raw };
   })(), /** @type {Promise<never>} */ (new Promise((_, reject) => { clock.addEventListener('abort', () => reject(clock.reason), { once: true }); }))])
@@ -91,16 +116,16 @@ function joinedOn(read, signal) {
 /**
  * The Community's index, from the first address that answers with one. Throws, saying what each answered, when none
  * does. @param {typeof fetch} [get] (OpenFilm's service over its kept connection unless said)
- * @param {{ signal?: AbortSignal, accept?: (raw: any) => boolean }} [options]
+ * @param {{ signal?: AbortSignal, accept?: (raw: any) => boolean, refresh?: boolean }} [options]
  * `accept`: what counts as one (an index of version 1 unless said)
  * @returns {Promise<{ raw: any, from: string }>}
  */
-export async function fetchCommunityIndex(get = serviceFetch, { signal, accept = (raw) => raw?.version === 1 && Array.isArray(raw.skills) } = {}) {
+export async function fetchCommunityIndex(get = serviceFetch, { signal, accept = (raw) => raw?.version === 1 && Array.isArray(raw.skills), refresh = false } = {}) {
   /** @type {string[]} */
   const tried = [];
   for (const at of communityServices().map((b) => `${b}/v1/community/index`)) {
     try {
-      const { status, raw } = await readAt(at, get, signal);
+      const { status, raw } = await readAt(at, get, signal, refresh);
       if (status !== 200) { tried.push(`${at}: ${status}`); continue; }
       if (!accept(raw)) { tried.push(`${at}: not an index`); continue; }
       return { raw: withoutDeleted(raw), from: at };

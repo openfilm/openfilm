@@ -12,10 +12,13 @@ export type MomentsKind = 'images' | 'slides' | 'frames';
 /** The most each export takes (exports.mjs checks the same). */
 export const MOMENTS_MAX: Record<MomentsKind, number> = { images: 500, slides: 200, frames: 500 };
 
-/** The film drawn at `ms`, `w` px wide, as Studio's server draws it for an export (pageframes.mjs). */
-export function filmFrameUrl(projectId: string, ms: number, w: number, exact = false): string {
-  // Chosen video frames can start inside a millisecond. Moment-list exports use whole milliseconds.
-  return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(FILM_DOC_FILE)}&ms=${exact ? ms : Math.round(ms)}&w=${Math.round(w)}`;
+/**
+ * The film drawn at `ms`, `w` px wide, as Studio's server draws it for an export (pageframes.mjs); `rev`, the revision
+ * of film.html it is of, so a frame drawn of the film before an edit is never shown for it after. `exact`: a chosen
+ * video frame can start inside a millisecond, so its time is sent as it is; moment-list exports use whole milliseconds.
+ */
+export function filmFrameUrl(projectId: string, ms: number, w: number, rev?: string, exact = false): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(FILM_DOC_FILE)}&ms=${exact ? ms : Math.round(ms)}&w=${Math.round(w)}${rev ? `&v=${encodeURIComponent(rev)}` : ''}`;
 }
 
 /** The last frame of a film `totalMs` long. */

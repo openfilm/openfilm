@@ -375,7 +375,14 @@ export function createServiceFetch({ fallback = (input, init) => fetch(input, in
   return Object.assign(serviceFetch, { closeAll });
 }
 
-/** Studio's, for OpenFilm's service alone (community-share.mjs ask): any other address goes by fetch. */
+/**
+ * Studio's, for OpenFilm's service (community-share.mjs ask) and, with the service at openfilm.dev, the Community's
+ * media beside it (assets.openfilm.dev: the posters Studio keeps, community-pictures.mjs), so twenty posters come over
+ * one connection rather than twenty: any other address goes by fetch.
+ */
 export const serviceFetch = createServiceFetch({ only: () => {
-  try { return [new URL(serviceUrl('API', 'https://openfilm.dev')).origin]; } catch { return []; }
+  try {
+    const api = new URL(serviceUrl('API', 'https://openfilm.dev'));
+    return [api.origin, ...(api.origin === 'https://openfilm.dev' ? ['https://assets.openfilm.dev'] : [])];
+  } catch { return []; }
 } });

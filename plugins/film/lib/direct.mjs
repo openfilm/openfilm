@@ -21,7 +21,7 @@ import { readVtt, subtitleLayout } from './captions.mjs';
 import { clipFade, clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
-import { ffmpegRate, pictureLead, roundedWebmClock, SEEK_NUDGE_SECONDS } from './rate.mjs';
+import { ffmpegRate, footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { fileOf, kill } from './shared.mjs';
 
 /**
@@ -42,6 +42,31 @@ import { fileOf, kill } from './shared.mjs';
  *   says which), over its frames [a, b) counted from the plan's first, and the film's frame to draw it at
  * @typedef {{ segments: Segment[], frames: number, files: string[], overlays: Overlay[] }} Plan
  */
+
+/**
+ * Avoid filling the desktop cache with one-off chunks of a long film. This inexpensive
+ * prefilter only selects candidates. The full decoder arguments, graph, overlay bytes
+ * and current media identities still have to match in straight() for any actual hit.
+ * Keep packet clocks out of the index: each can hold a whole recording's timestamps.
+ * @param {Iterable<Plan>} plans
+ * @returns {Set<Plan>}
+ */
+export function repeatedPlans(plans) {
+  /** @type {Map<string, Plan>} */
+  const first = new Map();
+  /** @type {Set<Plan>} */
+  const repeated = new Set();
+  for (const plan of plans) {
+    const key = JSON.stringify(plan.segments.map((s) => 'gap' in s ? [s.frames]
+      : [s.file, Math.round(s.want * 1e6), s.speed, s.frames, s.fit, s.bars, s.range, s.matrix, s.tone]));
+    const earlier = first.get(key);
+    if (earlier) {
+      repeated.add(earlier);
+      repeated.add(plan);
+    } else first.set(key, plan);
+  }
+  return repeated;
+}
 
 /** How far before the frame it wants a file is opened: the frames before it are decoded and thrown away. */
 const LEAD = 0.5;
@@ -95,13 +120,13 @@ export function footageOf(s, platform = process.platform) {
   if (matrix !== 'bt709' && !SD.includes(matrix)) return null;
   if (said(s.color_primaries) && s.color_primaries !== 'bt709' && !SD.includes(s.color_primaries)) return null;
   if (said(s.color_transfer) && !['bt709', 'smpte170m', 'iec61966-2-1'].includes(s.color_transfer)) return null;
-  const packetClock = roundedWebmClock(s);
+  const packetClock = footageClock(s, platform);
   return { ...(packetClock ? { packetClock } : {}), codec: String(s.codec_name), pix: s.pix_fmt, w: s.width, h: s.height, range: s.color_range === 'pc' || s.pix_fmt === 'yuvj420p' ? 'pc' : 'tv',
     matrix: matrix === 'bt709' ? 'bt709' : 'bt601', srgb: s.color_transfer === 'iec61966-2-1', tone: 'none' };
 }
 
 /** What the film's page says of its clips' elements, in the page: each track's, in order, with how its CSS leaves it. */
-const pageFacts = () => {
+const pageFacts = (/** @type {boolean} */ checkBox) => {
   const spans = /** @type {any} */ (window).__filmSpans?.();
   if (!spans) return null;
   const flat = (/** @type {string} */ v) => v === 'none' || v === 'normal' || v === 'matrix(1, 0, 0, 1, 0, 0)';
@@ -126,7 +151,13 @@ const pageFacts = () => {
         const css = getComputedStyle(el);
         const r = el.getBoundingClientRect();
         /* as the film's CSS leaves it when it adds nothing: the box alone, the picture whole and in the middle of it */
-        const plain = css.opacity === '1' && flat(css.mixBlendMode) && flat(css.clipPath) && !filtered(el) && flat(css.maskImage) && flat(css.animationName)
+        // A file's color samples can both come from a different, unedited cut of the same file.
+        // A crop or a border inside the box can change the picture without changing its outer rect.
+        const crop = checkBox && css.getPropertyValue('object-view-box');
+        const plain = (!crop || crop === 'none' || crop === 'auto')
+          && (!checkBox || (css.backgroundImage === 'none' && (css.outlineStyle === 'none' || parseFloat(css.outlineWidth) === 0)
+            && [css.borderRightWidth, css.borderBottomWidth].every((v) => parseFloat(v) === 0)))
+          && css.opacity === '1' && flat(css.mixBlendMode) && flat(css.clipPath) && !filtered(el) && flat(css.maskImage) && flat(css.animationName)
           && flat(css.transform) && flat(css.rotate) && flat(css.scale) && flat(css.translate) && flat(css.boxShadow) && flat(css.backdropFilter)
           && [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.borderTopWidth, css.borderLeftWidth,
             css.paddingTop, css.paddingLeft, css.paddingRight, css.paddingBottom].every((v) => parseFloat(v) === 0)
@@ -151,7 +182,7 @@ const pageFacts = () => {
 export async function layersOf(film, root, entry, graded, timeline, renderRanges) {
   const text = timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8');
   const doc = readFilmFile(text).doc;
-  const facts = doc && await film.page.evaluate(pageFacts);
+  const facts = doc && await film.page.evaluate(pageFacts, process.platform === 'darwin');
   if (!doc || !facts || facts.depth !== 'none' || facts.tracks.length !== doc.tracks.length) return null;
   const stage = doc.stage;
   /* the stage behind the clips: a plain color, for what a video does not cover of it */
@@ -362,6 +393,9 @@ export function straightRuns(film, f0, f1, fps, duration, { grid, least }) {
 /** A number as ffmpeg's filters read it: plain decimals, never an exponent. */
 export const num = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n) : n.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''));
 
+/** The exact input tick used to anchor a seek. @param {number} want @param {number} [nudge] */
+export const footageTick = (want, nudge = SEEK_NUDGE_SECONDS) => Math.floor((want + nudge) * 1e6 + 1e-3);
+
 /**
  * A file's frames on the film's clock, as a browser shows them: ffmpeg's options that open `file` a little before the
  * moment `want` (its own second the first frame shows), and the start of a chain that takes input `n` to `frames` of
@@ -376,15 +410,17 @@ export function footageFrames(file, s, rate, decoding = []) {
      of microseconds that reads `lead` of the film's frames at that moment, so every frame decoded lands at or after
      its 0 (its start filled with the first picture); a frame of the film is the last of the file's begun by its
      tick. The ones wanted are told by their number from the clock's start: a time would be rounded to the clock */
-  const moment = s.want + SEEK_NUDGE_SECONDS;
+  // At 30 fps, a 1 ms offset would show the next 30000/1001 picture early on frames 1–30.
+  const clock = s.packetClock;
+  const nudge = clock && 'windowsNtsc' in clock ? 1e-6 : SEEK_NUDGE_SECONDS;
+  const moment = s.want + nudge;
   /* times are kept to the microsecond, as a browser keeps them: a frame's, to the nearest; the moment asked,
      rounded down. So a frame that begins a fraction of a microsecond after the moment is not on screen yet (at
      29.97 fps, footage shot at 30 has such a frame every thousand) */
-  const asked = Math.floor(moment * 1e6 + 1e-3);
+  const asked = footageTick(s.want, nudge);
   let align = '';
-  const clock = s.packetClock;
   const sourceStep = s.speed * 1e6 / fps;
-  if (clock && sourceStep > clock.tick + 2) {
+  if (clock && 'tick' in clock && sourceStep > clock.tick + 2) {
     // The source packet clock and the output timeline are independent. A half-speed clip lands exactly
     // on every other source-frame boundary; a sub-frame trim need not land on a boundary at all.
     const units = 1000000 * clock.den;

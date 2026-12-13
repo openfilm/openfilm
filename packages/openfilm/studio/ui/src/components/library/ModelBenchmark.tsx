@@ -5,13 +5,14 @@
  * Its page, as the Community's other places are (FilmsPage): its name and a line, then its boards as chips (All first).
  * All is a card a board, its first five and its best value, and a card on where the figures come from and how the
  * picks are made. A board: how it scores, where from and as of when; its picks (the strongest, the best value, the
- * cheapest worth having), each saying in a line why it was picked and taking the person to its row; then every model
- * in a table that is searched, narrowed to a maker (an agent, on the agents board), and ordered by any figure it shows,
- * its head staying in view; the agents board also compares the agents alone (one model in each); last, how the picks
- * are made. On the Community's first page, a shelf of the first boards' cards.
+ * cheapest worth having), each saying in a line why it was picked and taking the person to its row; its first models
+ * side by side in bars, as Arena draws them (CompareChart); then every model in a table that is searched, narrowed to a
+ * maker (an agent, on the agents board), and ordered by any figure it shows, its head staying in view; the agents board
+ * also compares the agents alone (one model in each); last, how the picks are made. On the Community's first page, a
+ * shelf of the first boards' cards.
  *
  * A maker is its mark or its logo (BrandIcon, lib/maker-logos) and its name, never a colour of its own or an initial;
- * the picks are words, not badges of colour.
+ * the picks are words, not badges of colour (only the chart's bars take the strongest's and the best value's).
  */
 import * as React from 'react';
 import { ArrowDown, ArrowUp, ArrowUpRight, ChevronRight, Coins, ListFilter, Scale, Search, Trophy } from 'lucide-react';
@@ -123,7 +124,7 @@ function Source({ board, view }: { board: Board; view: BoardView }) {
 function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
   const words = useWords();
   const view = board.views[0]!;
-  const rows = ranked(board.metric, view.rows).filter(row => !row.estimate).slice(0, top);
+  const rows = ranked(board.metric, view.rows).slice(0, top);
   const picks = picksOf(board.metric, view.rows);
   return (
     <article className={styles.card} data-board-card={board.key}>
@@ -217,7 +218,7 @@ function PickCards({ board, rows, picks, onPick }: { board: Board; rows: readonl
   type Card = { kind: PickKind | 'place'; label: string; row?: BoardRow; why: string };
   const cards: Card[] = [];
   if (!best) {
-    rows.filter(row => !row.estimate).slice(0, 3).forEach((row, i) => cards.push({
+    rows.slice(0, 3).forEach((row, i) => cards.push({
       kind: 'place', label: words.w('place', { n: i + 1 }), row,
       why: i === 0 ? words.w('whyFirstOnly') : words.w('behindFirst', { n: words.gap(board, rows[0]!.score, row.score) }),
     }));
@@ -250,6 +251,103 @@ function PickCards({ board, rows, picks, onPick }: { board: Board; rows: readonl
         </div>
       ))}
     </div>
+  );
+}
+
+const CHART_MOST = 15;
+/** the width a model's bar and name want at least */
+const CHART_COLUMN = 80;
+
+/** A tidy step for a scale: 1, 2, 2.5 or 5 times a power of ten, the first that makes at most `parts` steps of `span`. */
+function stepOf(span: number, parts: number): number {
+  const rough = span / parts;
+  const power = 10 ** Math.floor(Math.log10(rough || 1));
+  return [1, 2, 2.5, 5, 10].map(m => m * power).find(step => step >= rough)!;
+}
+
+/** The board's first models side by side, as Arena draws its own: a bar each up from a floor under them all, its score
+ * on top and its 95% interval a whisker, an estimate hatched, the strongest and the best value in their colours; below
+ * each, its mark, name and setting. Pressed, its row in the table. As many as the width holds, fifteen at most. */
+function CompareChart({ board, rows, picks, onPick }: { board: Board; rows: readonly Ranked[]; picks: Picks; onPick: (key: string) => void }) {
+  const words = useWords();
+  const frame = React.useRef<HTMLDivElement>(null);
+  const [fits, setFits] = React.useState(12);
+  React.useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return undefined;
+    const measure = () => setFits(Math.max(4, Math.min(CHART_MOST, Math.floor(el.clientWidth / CHART_COLUMN))));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const shown = rows.slice(0, fits);
+  const low = (row: BoardRow) => row.score - (row.ci ?? 0);
+  const high = (row: BoardRow) => row.score + (row.ci ?? 0);
+  const lo = Math.min(...shown.map(low));
+  const hi = Math.max(...shown.map(high));
+  /* the floor is under them all by as much again as they span (Arena's: 1600 under 1723–1829), so the last bar still
+     stands tall enough to be read against the first; never under nothing */
+  const step = stepOf(hi - Math.max(0, lo - (hi - lo)), 3);
+  const floor = Math.max(0, Math.floor((lo - (hi - lo)) / step) * step);
+  const at = (n: number) => Math.max(0, Math.min(1, (n - floor) / (hi - floor || 1)));
+  const ticks: number[] = [];
+  for (let i = 0; floor + i * step <= hi + 1e-9; i += 1) ticks.push(floor + i * step);
+  const tick = (n: number) => `${n.toLocaleString(words.language, { useGrouping: false, maximumFractionDigits: 2 })}${board.metric === 'wer' ? '%' : ''}`;
+  const pickOf = (row: BoardRow): PickKind | undefined => (picks.best?.key === row.key ? 'best' : picks.value?.key === row.key ? 'value' : undefined);
+  const has = {
+    ci: shown.some(row => row.ci), estimate: shown.some(row => row.estimate),
+    best: shown.some(row => pickOf(row) === 'best'), value: shown.some(row => pickOf(row) === 'value'),
+  };
+  const sayOf = (row: Ranked) => [
+    [titleOf(row), row.agent ? row.name : '', row.variant, row.estimate ? words.w('estimate') : ''].filter(Boolean).join(' · '),
+    `${words.w(`scoreLabel_${board.metric}`)} ${words.score(board, row.score)}${row.ci ? ` ±${row.ci}` : ''}`,
+    board.unit ? `${words.w(`unit_${board.unit}`)} ${words.cost(board, row.price)}` : '',
+    row.ranks && row.ranks[0] !== row.ranks[1] ? words.w('ranks', { a: row.ranks[0], b: row.ranks[1] }) : '',
+  ].filter(Boolean).join('\n');
+  return (
+    <section className={styles.chart} aria-label={words.w('chartTitle', { n: shown.length })} data-board-chart={board.key}>
+      <header className={styles.chartHead}>
+        <h2>{words.w('chartTitle', { n: shown.length })}</h2>
+        <ul className={styles.legend}>
+          {board.metric === 'wer' ? <li>{words.w('chartLower')}</li> : null}
+          {has.best ? <li><i className={styles.swatch} data-pick="best" />{words.w('pick_best')}</li> : null}
+          {has.value ? <li><i className={styles.swatch} data-pick="value" />{words.w('pick_value')}</li> : null}
+          {has.estimate ? <li><i className={styles.swatch} data-estimate="" />{words.w('estimate')}</li> : null}
+          {has.ci ? <li><i className={styles.swatch} data-ci="" />{words.w('chartCi')}</li> : null}
+        </ul>
+      </header>
+      <div ref={frame} className={styles.chartFrame}>
+        <div className={styles.chartGrid} aria-hidden>
+          {ticks.map(t => <span key={t} style={{ '--t': at(t) } as React.CSSProperties}><i>{tick(t)}</i></span>)}
+        </div>
+        <ol className={styles.chartCols} style={{ '--n': shown.length } as React.CSSProperties}>
+          {shown.map(row => {
+            const v = at(row.score);
+            const icon = iconOf(row);
+            return (
+              <li key={row.key}>
+                <button type="button" className={styles.col} data-pick={pickOf(row)} data-estimate={row.estimate || undefined}
+                  title={sayOf(row)} aria-label={sayOf(row)} onClick={() => onPick(row.key)}
+                  style={{ '--v': v, '--lo': row.ci ? at(low(row)) : v, '--hi': row.ci ? at(high(row)) : v } as React.CSSProperties}>
+                  <span className={styles.colPlot} aria-hidden>
+                    <b className={styles.colValue}>{words.score(board, row.score)}</b>
+                    <span className={styles.colBar} />
+                    {row.ci ? <span className={styles.colWhisker} /> : null}
+                  </span>
+                  <span className={styles.colWho} aria-hidden>
+                    <BrandIcon id={icon.id} name={icon.name} logo={icon.logo} size={20} />
+                    <b>{titleOf(row)}</b>
+                    {row.agent ? <small>{row.name}</small> : row.variant ? <small>{row.variant}</small> : null}
+                    {row.estimate ? <small className={styles.colTag}>{words.w('estimate')}</small> : null}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
   );
 }
 
@@ -308,8 +406,9 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
     const scores = rows.map(row => row.score).sort((a, b) => a - b);
     const at = (q: number) => scores[Math.min(scores.length - 1, Math.max(0, Math.round(q * (scores.length - 1))))]!;
     const [floor, ceiling] = board.metric === 'wer' ? [at(0.8), scores[0]!] : [at(0.2), scores[scores.length - 1]!];
-    return (n: number) => `${Math.round((0.04 + 0.96 * Math.max(0, Math.min(1, (n - floor) / (ceiling - floor || 1)))) * 100)}%`;
+    return (n: number) => (0.04 + 0.96 * Math.max(0, Math.min(1, (n - floor) / (ceiling - floor || 1)))) * 100;
   }, [rows, board.metric]);
+  const pct = (n: number) => `${Math.round(n * 10) / 10}%`;
 
   const cols = ['40px', 'minmax(240px, 2.6fr)', 'minmax(150px, 1.2fr)', board.unit ? 'minmax(88px, .75fr)' : '', board.extra ? 'minmax(88px, .75fr)' : '', released ? '88px' : ''].filter(Boolean).join(' ');
   const header = (key: SortKey, label: string, tip?: string) => {
@@ -350,13 +449,17 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
         </div>
         {shown.map(row => (
           <div key={row.key} role="row" className={styles.tRow} data-row-key={row.key} data-focus={focus === row.key || undefined}>
-            <span role="cell" className={styles.rank} data-top={(!row.estimate && row.rank <= 3) || undefined}
-              title={row.estimate ? words.w('estimateTip') : row.ranks && row.ranks[0] !== row.ranks[1] ? words.w('ranks', { a: row.ranks[0], b: row.ranks[1] }) : undefined}>{row.estimate ? '—' : row.rank}</span>
+            <span role="cell" className={styles.rank} data-top={row.rank <= 3 || undefined}
+              title={row.ranks && row.ranks[0] !== row.ranks[1] ? words.w('ranks', { a: row.ranks[0], b: row.ranks[1] }) : undefined}>{row.rank}</span>
             <span role="cell" className={styles.whoCell}><Who row={row} picked={pickOf(row)} /></span>
             <span role="cell" className={styles.score}>
               <b>{words.score(board, row.score)}</b>
               {row.ci ? <small title={words.w('ci', { n: row.ci })}>±{row.ci}</small> : <small />}
-              <span className={styles.meter} data-estimate={row.estimate || undefined} aria-hidden><i style={{ width: reach(row.score) }} /></span>
+              <span className={styles.meter} data-estimate={row.estimate || undefined} aria-hidden>
+                <i style={{ width: pct(reach(row.score)) }} />
+                {/* its 95% interval, as Arena's table draws it */}
+                {row.ci ? <b style={{ left: pct(reach(row.score - row.ci)), width: pct(reach(row.score + row.ci) - reach(row.score - row.ci)) }} /> : null}
+              </span>
             </span>
             {board.unit ? <span role="cell" className={styles.num} data-none={row.price == null || undefined}>{words.cost(board, row.price)}</span> : null}
             {board.extra ? (
@@ -466,6 +569,7 @@ function BoardPage({ board }: { board: Board }) {
         </div>
       ) : null}
       <PickCards board={board} rows={rows} picks={picks} onPick={setFocus} />
+      <CompareChart key={`chart ${view.key}`} board={board} rows={rows} picks={picks} onPick={setFocus} />
       <BoardTable key={view.key} board={board} rows={rows} picks={picks} focus={focus} onFocused={() => setFocus(null)} />
       {board.key === 'agents' ? <HarnessCompare rows={view.rows} /> : null}
       <Notes board={board} />

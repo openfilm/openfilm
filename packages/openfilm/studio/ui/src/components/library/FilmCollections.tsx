@@ -26,6 +26,7 @@ import { usePublicMaker, useMyName } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { showPluginsLine, openCollection } from '@/lib/plugins-window';
 import { lengthOf, useFilms, type FilmExample } from '@/lib/film-pages';
+import { warmStream } from '@/lib/film-stream';
 import {
   COLLECTION_LIMITS, collectionsApi, entryOfFilm, nextIn, playCollection, setPlayingHow, useCollections, useMyCollections,
   type FilmCollection, type Playing,
@@ -141,6 +142,8 @@ export function UpNextCountdown({ film, onPlay, onCancel }: { film: FilmExample;
     return () => window.clearInterval(tick);
   }, []);
   React.useEffect(() => { if (left <= 0) play.current(); }, [left]);
+  /* its start read in the five seconds, so it plays at once when they are up (lib/film-stream) */
+  React.useEffect(() => { warmStream(film.playback?.master, true); }, [film.playback?.master]);
   return (
     <div className={styles.countdown} role="dialog" aria-label={t('collection.upNextIn').replace('{n}', String(Math.max(0, left)))} data-collection-countdown="">
       <div className={styles.countdownBox}>

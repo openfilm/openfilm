@@ -62,7 +62,7 @@ function useHostAgents(): HostAgent[] | null {
 
 /** The person's own agents (the app's AGENTS), in the roster's order. */
 const OWN: readonly HostAgentId[] = ['codex', 'claude', 'copilot', 'cursor', 'opencode', 'codebuddy', 'qwen', 'kimi', 'minimax', 'deepseek', 'antigravity',
-  'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'];
+  'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'doubao'];
 const MORE_ORDER: Partial<Record<HostAgentId, number>> = { antigravity: 0, deepseek: 1 };
 /** whose maker's mark is its company's */
 function AgentMark({ id }: { id: HostAgentId }) {
@@ -177,7 +177,8 @@ export function AgentsSection() {
       return { ok: true };
     }
     if (!r.error && !r.code) return { ok: true };
-    if (r.code === 'not-a-program') {
+    /* another tool called `doubao` is not ByteDance's Doubao CLI: no component of it here either */
+    if (r.code === 'not-a-program' || r.code === 'not-doubao-cli') {
       setHelp(agent.id);
       setNotice({ id: agent.id, text: t('settings.agents.folderNoAgent').replaceAll('{name}', agent.name) });
       return { ok: true };

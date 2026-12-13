@@ -12,3 +12,10 @@ test('a signalled worker keeps its encoder message when available', () => {
   assert.ok(rendererStopped('', null, 'SIGKILL') instanceof RendererStoppedError);
   assert.equal(rendererStopped('', null, 'SIGKILL').message, 'the renderer stopped (SIGKILL)');
 });
+
+test('normal worker failures and requests to stop do not qualify for crash recovery', () => {
+  assert.equal(rendererStopped('SIGKILL', 1, null).crashed, false);
+  assert.equal(rendererStopped('', null, 'SIGTERM').crashed, false);
+  assert.equal(rendererStopped('', null, 'SIGKILL').crashed, true);
+  assert.equal(rendererStopped('', null, 'SIGSEGV').crashed, true);
+});

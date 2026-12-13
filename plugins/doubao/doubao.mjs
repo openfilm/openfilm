@@ -78,6 +78,24 @@ const definition = {
   samples: [...SAMPLE_FOLDERS],
 };
 
+/**
+ * What Volcengine said of a request it refused, for the person and for Volcengine's support: its code and message (its
+ * headers, else the start of the body) and its log id. Empty when it said nothing.
+ * @param {Response} res @param {import('openfilm/service').RunContext} ctx
+ */
+async function volcengineSaid(res, ctx) {
+  /* the body only when it is text or JSON, which Studio's door blanks the key out of on its way here (in the plugin
+     host `hide` has no key to blank); another answer could carry it as it is */
+  const textual = /^(?:text\/|application\/(?:[\w.+-]*\+)?json\b)/i.test(res.headers.get('content-type') ?? '');
+  const body = textual ? (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim() : '';
+  if (!textual) await res.body?.cancel().catch(() => {});
+  const code = res.headers.get('X-Api-Status-Code');
+  const message = res.headers.get('X-Api-Message') || body.slice(0, 200);
+  const log = res.headers.get('X-Tt-Logid');
+  const parts = [code && `code ${code}`, message, log && `log id ${log}`].filter(Boolean);
+  return parts.length ? `: ${ctx.door.hide(parts.join(', '))}` : '';
+}
+
 /** The flash recognition: the recording inside the request, the transcript in the answer. @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx */
 async function flash(args, ctx) {
   const src = needed(args, 'src');
@@ -95,7 +113,11 @@ async function flash(args, ctx) {
   const status = response.headers.get('X-Api-Status-Code');
   if (!response.ok) {
     if (response.status === 402) throw noBalance(NAME);
-    throw new Error(`Doubao HTTP ${response.status}. Use a Volcengine Speech API key with flash recognition access (not an Ark chat key), and check the balance. Volcengine no longer opens flash recognition to new accounts: OpenFilm's own service runs Doubao ASR 2.0. Request id: ${requestId}. Not retried.`);
+    const said = await volcengineSaid(response, ctx);
+    /* refused: most often an app that does not have flash recognition (Volcengine stopped opening it to new accounts),
+       which is not a wrong key; and with a key alone ASR 2.0 is no way out (it reads from a web address) */
+    if (response.status === 401 || response.status === 403) throw new Error(`Volcengine refused Doubao ASR Flash with this key (HTTP ${response.status}${said}). Its app must have Doubao ASR Flash (${FLASH}) turned on in the Volcengine console, and the key must be a Speech API key, not an Ark chat key; Volcengine no longer turns flash recognition on for new accounts. With your own key Doubao ASR 2.0 cannot read files on this computer either: transcribe on OpenFilm's service, or with another provider. Request id: ${requestId}. Not retried.`);
+    throw new Error(`Doubao HTTP ${response.status}${said}. Use a Volcengine Speech API key with flash recognition access (not an Ark chat key), and check the balance. Volcengine no longer opens flash recognition to new accounts: OpenFilm's own service runs Doubao ASR 2.0. Request id: ${requestId}. Not retried.`);
   }
   const result = doubaoResult(await response.json(), status);
   return { files: [], index: [{ src, ...result, transcribed: true }],
@@ -109,7 +131,9 @@ async function flash(args, ctx) {
  */
 async function recognize(args, ctx) {
   const src = needed(args, 'src');
-  if (!ctx.link) throw new Error(`Doubao ASR 2.0 reads the recording from a web address, and with your own key OpenFilm has nowhere to put it. Use --model ${FLASH} if your account has flash recognition, or OpenFilm's own service.`);
+  /* with the person's own key the recording stays on this computer: OpenFilm gives one a web address only for a run on
+     its own service, where it pays for the room (#648) */
+  if (!ctx.link) throw new Error(`Doubao ASR 2.0 reads the recording from a web address, so with your own Volcengine key it cannot reach a file on this computer: OpenFilm gives a recording a web address only for runs on its own service. With your key, use Doubao ASR Flash (--model ${FLASH}) if your Volcengine app has it turned on; or run Doubao ASR 2.0 on OpenFilm's service, with credits.`);
   const base = serviceUrl('DOUBAO_ASR', SPEECH);
   const headers = (/** @type {string} */ id) => ({ 'Content-Type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Resource-Id': ASR, 'X-Api-Request-Id': id, 'X-Api-Sequence': '-1' });
   let id = text(ctx.resume?.task);

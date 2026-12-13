@@ -68,11 +68,14 @@
  *                                            to (the film's: a web page's facts and frames, a compound clip's sound),
  *                                            before Studio's own; `ask`: { what, path, folder, folderOf, params, look? }
  *   projectCover(root)    → { version, draw(folder) } | null   the project's designed cover and its revision
+ *   coverSet(root)        a picture was made the project's cover (cover.mjs): it replaces the one shown, so the
+ *                                            designed cover steps aside (the film's: none of its designs chosen)
  *   poster(root, folder)  → picture | null | undefined   the project's card when it has no cover of its own (null:
  *                                            being drawn; undefined: nothing to show)
- *   repoint(root, from, to) → number   a file of the project moved from `from` to `to` (a folder: what is in it too):
- *                                            what its documents use of it pointed at where it is now (the film's
- *                                            clips' src), and how many uses it moved
+ *   repoint(root, from, to, o) → number   a file of the project moved from `from` to `to` (a folder: what is in it
+ *                                            too): what its documents use of it pointed at where it is now (the film's
+ *                                            clips' src), and how many uses it moved; `o.by` 'studio' when Studio
+ *                                            found the file there by itself, not a move of the person's
  *   written(root, before, after, o)   Studio wrote files of the project for the person (a subtitle edit, a page's
  *                                            links after a move): each one's content before and after, by path (null:
  *                                            no file). Called at once, before the write is seen: the film library keeps
@@ -222,7 +225,7 @@ export async function fromPlugins(name, home) {
 
 /** The designed cover, if a plugin has one for the project. Read the providers once for a list of projects. */
 export async function projectCoverReader() {
-  /** @typedef {{ version: string, draw: (folder: string) => Promise<Buffer | null> }} ProjectCover */
+  /** @typedef {{ version: string, draw: (folder: string, width?: number) => Promise<Buffer | null> }} ProjectCover */
   const hooks = await fromPlugins('projectCover');
   return async (/** @type {string} */ root) => {
     for (const { value } of hooks) {
@@ -302,13 +305,15 @@ export async function busyInPlugins(id, home) {
 /**
  * A file of the project at `root` moved from `from` to `to` (paths in it; a folder: what is in it too): each plugin on
  * points what its documents use of it at where it is now (its server code's `repoint`). How many uses moved, in all.
- * @param {string} root @param {string} from @param {string} to @param {string} [home] @returns {Promise<number>}
+ * `by: 'studio'`: Studio found the file there by itself (media-reconnect.mjs), no one moved it in Studio.
+ * @param {string} root @param {string} from @param {string} to @param {string} [home] @param {{ by?: 'studio' }} [o]
+ * @returns {Promise<number>}
  */
-export async function repointInPlugins(root, from, to, home) {
+export async function repointInPlugins(root, from, to, home, o = {}) {
   let moved = 0;
   for (const { id, value } of await fromPlugins('repoint', home)) {
     if (typeof value !== 'function') continue;
-    moved += Number(await Promise.resolve().then(() => value(root, from, to)).catch((e) => { console.warn(`plugin ${id}: repoint failed (${e?.message ?? e})`); return 0; })) || 0;
+    moved += Number(await Promise.resolve().then(() => value(root, from, to, o)).catch((e) => { console.warn(`plugin ${id}: repoint failed (${e?.message ?? e})`); return 0; })) || 0;
   }
   return moved;
 }

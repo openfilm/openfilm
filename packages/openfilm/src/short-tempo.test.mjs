@@ -61,7 +61,11 @@ test('short isolated clicks and a shared AAC file retain their original sound an
     for (const [i, clips] of cases.entries()) {
       const expected = join(dir, `reference-${i}.wav`), actual = join(dir, `actual-${i}.wav`);
       const { inputs, filter } = mixGraph(clips, 0.35);
-      execFileSync('ffmpeg', ['-v', 'error', ...inputs, '-filter_complex', filter, '-map', '[out]', ...encode, expected]);
+      // Compare the same PCM16 conversion on Apple silicon. Direct float-to-s16
+      // in FFmpeg truncates some samples, while the export rounds to nearest.
+      const rounded = process.platform === 'darwin' && process.arch === 'arm64';
+      const reference = rounded ? filter + ';[out]aformat=sample_fmts=dbl[reference]' : filter;
+      execFileSync('ffmpeg', ['-v', 'error', ...inputs, '-filter_complex', reference, '-map', rounded ? '[reference]' : '[out]', ...encode, expected]);
       await mix(clips, 0.35, actual, encode);
       if (process.platform === 'darwin' && i === 0) {
         const pcm = samples(actual);

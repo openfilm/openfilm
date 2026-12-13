@@ -36,10 +36,10 @@ export function momentsOf(f0, f1) {
   });
 }
 
-/** ffmpeg, its standard output as bytes. @param {string[]} args @param {Buffer} [input] @returns {Promise<Buffer>} */
-function run(args, input) {
+/** ffmpeg, its standard output as bytes. @param {string[]} args @param {Buffer} [input] @param {AbortSignal} [signal] @returns {Promise<Buffer>} */
+function run(args, input, signal) {
   return new Promise((done, fail) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...args], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...args], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, signal });
     /** @type {Buffer[]} */
     const out = [];
     let err = '';
@@ -83,6 +83,37 @@ export const alikeOf = (s) => (!s.count || s.xx / s.count < STILL ? null : s.yy 
 
 /** One run of frames and its changes alike: as {@link changeSums}. @param {Buffer} a @param {Buffer} b @param {number} w @param {number} h @param {number} n */
 export const changeAlike = (a, b, w, h, n) => alikeOf(changeSums(a, b, w, h, n));
+
+/**
+ * Short draft layers already exist as seekable lossless frames. Compare the
+ * actual master with the source in two reads, using the same moments and
+ * threshold as the trial encodes. Shared frames count once per sampled run.
+ * @param {string} source @param {string} master @param {string} pix
+ * @param {{w:number,h:number}} size @param {number} frames @param {AbortSignal} signal
+ */
+export async function masterKeepsChange(source, master, pix, { w, h }, frames, signal) {
+  const moments = momentsOf(0, frames);
+  if (!moments.length) return true;
+  const indices = [...new Set(moments.flat())];
+  const bytes = w * h;
+  if (indices.length * bytes > 42_000_000) throw new Error('master sample too large');
+  const select = "select='" + indices.map(i => `eq(n,${i})`).join('+') + "'";
+  /** @param {string} file @param {string[]} filters */
+  const read = (file, filters) => run(['-xerror', '-threads', '2', '-i', file, '-map', '0:v:0', '-an',
+    '-vf', [select, ...filters, 'format=gray'].join(','), '-fps_mode', 'passthrough',
+    '-frames:v', String(indices.length), '-f', 'rawvideo', 'pipe:1'], undefined, signal);
+  const [a, b] = await Promise.all([read(source, [pix]), read(master, [])]);
+  if (a.length !== bytes * indices.length || a.length !== b.length) return false;
+  const sums = { xy: 0, xx: 0, yy: 0, count: 0 };
+  for (const moment of moments) {
+    const from = indices.indexOf(moment[0]) * bytes;
+    const to = from + moment.length * bytes;
+    const s = changeSums(a.subarray(from, to), b.subarray(from, to), w, h, moment.length);
+    sums.xy += s.xy; sums.xx += s.xx; sums.yy += s.yy; sums.count += s.count;
+  }
+  const alike = alikeOf(sums);
+  return alike == null || alike >= KEPT;
+}
 
 /**
  * The frames of one moment, as ffmpeg reads them: its input options (`-i pipe:0` among them) and the bytes it reads

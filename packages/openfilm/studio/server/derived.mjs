@@ -40,9 +40,7 @@ export class MediaError extends Error {
 /** @typedef {{ size: number, busy: number, waiting: (() => void)[] }} Slots */
 /**
  * How many ffmpeg and ffprobe run at once for what the editor is waiting on (a file's facts, a poster, a frame, a
- * strip of key frames): three, and on a machine of more cores half of them, up to six. A film's strips are begun
- * together when it is opened (server.mjs filmStripsSoon); with five at once on ten cores its thumbnails were all in
- * a seventh sooner than with three.
+ * strip of key frames): three, and on a machine of more cores half of them, up to six.
  * @type {Slots}
  */
 const SLOTS = { size: Math.max(3, Math.min(6, Math.floor(availableParallelism() / 2))), busy: 0, waiting: [] };
@@ -92,6 +90,20 @@ async function cached(/** @type {string} */ root, /** @type {string} */ kind, /*
   return bytes;
 }
 
+/* The bin, timeline and proxy scan can all get here before the first ffprobe has written the file. Share
+   that read only for the same project and source revision. Failed probes can be tried again. */
+/** @type {Map<string, Promise<Buffer>>} */
+const probing = new Map();
+function cachedProbe(/** @type {string} */ root, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
+  const id = join(root, TOOL_DIR, 'cache', 'probe', name);
+  let pending = probing.get(id);
+  if (!pending) {
+    pending = cached(root, 'probe', name, make).finally(() => probing.delete(id));
+    probing.set(id, pending);
+  }
+  return pending;
+}
+
 /**
  * The name a file's probe is kept under: a photograph's of its own (one kept before did not read its Exif, below), and
  * any other's since it says how many sounds the file has (one kept before did not).
@@ -129,7 +141,7 @@ export async function probe(root, rel) {
   /* a photograph a phone took upright has its pixels on their side and an Exif that says so, which ffprobe does not
      say: its size is as it is shown, like a turned video's (kept under a name of its own: one read before was not) */
   const photo = /\.jpe?g$/i.test(rel);
-  const bytes = await cached(root, 'probe', probeFileName(root, rel, key), async () => {
+  const bytes = await cachedProbe(root, probeFileName(root, rel, key), async () => {
     if (macHeic(rel)) {
       const picture = await open(await heicPicture(root, abs), 'r');
       try {
@@ -224,7 +236,7 @@ export function soundsOfVideoFiles(root, listing) {
  */
 export async function keyGap(root, rel) {
   const { abs, key } = await source(root, rel);
-  const bytes = await cached(root, 'probe', `${key}.gop.json`, async () => Buffer.from(JSON.stringify({ gap: await keyFrameGap(abs) })));
+  const bytes = await cachedProbe(root, `${key}.gop.json`, async () => Buffer.from(JSON.stringify({ gap: await keyFrameGap(abs) })));
   return JSON.parse(bytes.toString()).gap ?? null;
 }
 

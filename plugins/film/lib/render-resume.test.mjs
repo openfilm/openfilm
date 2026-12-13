@@ -8,6 +8,22 @@ import { alignRateWindows, chunkFolder, chunkStore, chunksOf, removeLetGo, setti
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'of-resume-'));
 
+test('draft staging never sweeps siblings or leaves a failed layer in the export', async () => {
+  const dir = scratch();
+  try {
+    const sibling = '.parts-99999999-neighbour';
+    mkdirSync(join(dir, sibling));
+    const store = chunkStore(dir, join(dir, 'layer.mov'), '.mov', { ephemeral: true });
+    await store.start('draft');
+    const chunk = { a: 0, b: 3 };
+    writeFileSync(store.drawing(chunk), 'picture');
+    await store.finished(chunk, new Map());
+    assert.ok(existsSync(store.file(chunk)));
+    store.close(false);
+    assert.deepEqual(readdirSync(dir), [sibling]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a film is cut in chunks of whole seconds, one to ten, by its frames alone: every frame once, in order, each seam on a whole millisecond', () => {
   const cover = (chunks, f0, f1) => {
     assert.equal(chunks[0].a, f0);

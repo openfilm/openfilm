@@ -118,3 +118,45 @@ test('told the index\'s tag: the one read last is it, nothing asked; another one
   await fetchCommunityIndex(get);
   assert.deepEqual(asked.slice(2), [at]);
 });
+
+test('a visit catches a missed push, shares the request, and backs off when limited', async (t) => {
+  const home = isolated(t);
+  const { forgetIndex, listExamples, listFeatured, refreshIndex } = await import('./examples.mjs');
+  process.env.OPENFILM_COMMUNITY_URL = 'http://localhost:4020';
+  t.after(() => { indexIs(null); forgetIndex(); });
+  t.mock.timers.enable({ apis: ['Date'], now: 100000 });
+  let tag = '"one"', limited = false;
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push([url, opts.headers]);
+    if (limited) return new Response(null, { status: 429, headers: { 'retry-after': '18' } });
+    const name = tag.slice(1, -1);
+    return Response.json({ ...index, examples: [{ owner: 'mira', name, title: name, via: 'openfilm', hosted: { manifest: 'a'.repeat(64) } }],
+      featured: { homeItems: { films: ['example:mira/' + name] } } }, { headers: { etag: tag } });
+  };
+  const options = { fetchImpl, home, source: 'openfilm' };
+  const first = await refreshIndex(options);
+  indexIs(tag);
+  tag = '"two"';
+  t.mock.timers.tick(30_000);
+  const initial = listExamples(options);
+  const [next, same] = await Promise.all([refreshIndex(options), refreshIndex(options)]);
+  assert.equal((await initial)[0].id, 'mira.one');
+  assert.notEqual(next.revision, first.revision);
+  assert.deepEqual(next, same);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][1]['if-none-match'], '"one"');
+  assert.equal(calls[1][1]['cache-control'], 'no-cache');
+  assert.equal((await listExamples(options))[0].id, 'mira.two');
+  assert.deepEqual((await listFeatured(options)).homeItems.films, ['example:mira/two']);
+  limited = true;
+  assert.equal((await refreshIndex(options)).retryAfterMs, 18000);
+  assert.equal((await listExamples(options))[0].id, 'mira.two');
+  t.mock.timers.tick(10000);
+  assert.equal((await refreshIndex(options)).retryAfterMs, 8000);
+  assert.equal(calls.length, 3);
+  t.mock.timers.tick(8000);
+  limited = false;
+  assert.deepEqual(await refreshIndex(options), next);
+  assert.equal(calls.length, 4);
+});

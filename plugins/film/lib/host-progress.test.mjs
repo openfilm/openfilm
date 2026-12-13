@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage, launch, serve } from './host.mjs';
 import { render } from './render.mjs';
+import { browserFailed } from './browser-pool.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
@@ -63,6 +64,29 @@ test('a page\'s own ready that says it gets further is waited for past the limit
     await assert.rejects(FilmPage.open(browser, site.url, 'mute.html', { readyMs: 1000 }), /film\.ready did not finish within 1 s/);
   } finally {
     await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a browser ended while its page loads is a browser that failed, drawn again; a page whose film never comes is its own', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-open-crash-'));
+  /* window.film comes after 5 s: the browser is ended before, as a crash would end it */
+  writeFileSync(join(dir, 'late.html'), '<!doctype html><script>setTimeout(()=>{window.film={duration:1,frame(){}}},5000)</script>');
+  writeFileSync(join(dir, 'never.html'), '<!doctype html><p>no film here</p>');
+  const site = await serve(dir);
+  try {
+    const browser = await launch();
+    const opening = FilmPage.open(browser, site.url, 'late.html', { waitMs: 10_000 });
+    /* once its page has loaded, while it waits for window.film */
+    setTimeout(() => { void browser.close(); }, 2000);
+    /* what ended it, as the wait for window.film met it: not a film that did not come, nor the closing of what was gone */
+    await assert.rejects(opening, (e) => browserFailed(e) && !/did not appear|browserContext\.close/.test(e.message));
+    const other = await launch();
+    try {
+      await assert.rejects(FilmPage.open(other, site.url, 'never.html', { waitMs: 500 }), (e) => /did not appear within 0\.5 s/.test(e.message) && !browserFailed(e));
+    } finally { await other.close(); }
+  } finally {
     await site.close();
     rmSync(dir, { recursive: true, force: true });
   }

@@ -43,6 +43,8 @@
   color: var(--text-muted);
 }
 .sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+/* the account not read yet: said in the muted colour, a hint and not a name */
+.sidebarReading { color: var(--text-muted); font-weight: 450; }
 
 /* The account's menu, in the menu's own measures: its head one panel (as Manus's), its contents starting where the
    lines' icons do (5 + 4 + 4 = 13 in), its corners the menu's less its padding, its words the lines' size; in it the
@@ -55,8 +57,14 @@
 .switch:hover, .switch[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .switch:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .switchStill, .switchStill:hover { background: transparent; cursor: default; }
+/* who they are: the line that opens their profile, and ⇅ at its end, a button of its own that opens the accounts */
+.who { display: flex; align-items: center; gap: 2px; }
+.who > .switch { flex: 1; width: auto; min-width: 0; }
+.switchSide { display: grid; flex: none; place-items: center; width: 28px; height: 46px; border-radius: 6px; outline: none; }
+.switchSide:hover, .switchSide[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.switchSide:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .switchMark { flex: none; width: 15px; height: 15px; color: var(--menu-muted); }
-.switch:hover .switchMark, .switch[aria-expanded='true'] .switchMark { color: var(--text); }
+.switchSide:hover .switchMark, .switchSide[aria-expanded='true'] .switchMark { color: var(--text); }
 .panelButton { display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border-radius: 6px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-size: var(--menu-font-small); font-weight: 500; outline: none; transition: background-color 120ms ease, opacity 120ms ease; }
 .panelButton:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
 .panelButton:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }

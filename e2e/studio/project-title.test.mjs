@@ -128,7 +128,8 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await tile.click();
     const shape = design.locator(`[data-cover-tab="${landscape.folder}"]`);
     await shape.click();
-    await shape.and(editor.locator('[aria-selected="true"]')).waitFor();
+    /* the size picked is pressed (Cut's Segmented, a group of toggle buttons since 8d2712b90) */
+    await shape.and(editor.locator('[aria-pressed="true"]')).waitFor();
     await design.locator('[data-cover-done]').click();
     await design.waitFor({ state: 'detached' });
     await tile.locator(`img[src*="path=${encodeURIComponent(landscape.folder)}"]`).waitFor();

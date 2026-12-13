@@ -42,6 +42,12 @@ export function parseLink(link: string): Link | null {
 const pathInLink = (path: string) => path.replace(/%/g, '%25').replace(/#/g, '%23');
 
 /** A number of seconds as a link writes it: at most six decimals, no exponent. */
+const seconds = (t: number) => String(Number(Math.max(0, t).toFixed(6)));
+
+/** The link to a file of the project, or to a stretch of it (`#t=start,end`, its seconds) when one is given. */
+export function fileLink(path: string, part?: { start: number; end: number } | null): string {
+  return `${pathInLink(path)}${part && part.end > part.start ? `#t=${seconds(part.start)},${seconds(part.end)}` : ''}`;
+}
 
 const SECONDS = '(\\d+(?:\\.\\d+)?)';
 const TIME = new RegExp(`^t=${SECONDS}(?:,${SECONDS})?$`);

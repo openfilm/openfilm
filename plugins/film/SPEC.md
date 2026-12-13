@@ -57,6 +57,9 @@ where, and CSS that says how each looks. A page draws a shot.
     microphone and the computer's sound apart): an `<audio>` of it plays its first, or the one its fragment names by
     number, as Media Fragments name a track: `#track=2`, with a part `#t=12,15&track=2`. A `<video>`'s own sound is
     its first.
+    For video and audio, an explicit out point may exceed the measured duration by up to 50 ms of source time
+    to account for rounding and container timing. The in point must be inside the file. The cut stays at the
+    written time and the picture holds its last available frame until the cut.
   - `id`: unique across the film; without it, the file's name.
   - `at`: where it starts on the film, in seconds from 0 (default 0).
   - `speed` on videos, sounds and pages: the playback rate, 0.1 to 100, sound keeping its pitch. The clip lasts

@@ -450,7 +450,11 @@ export async function repairLibraryReferences(/** @type {string} */ root) {
 
 /** Existing library additions are also reused by the editor's usual drag/insert path. */
 export async function existingLibraryAsset(/** @type {string} */ root, /** @type {unknown} */ source) {
-  const meta = typeof source === 'string' ? (await readCatalog()).items[source] : null;
+  /* only a thing of the person's own library is bound to a project: OpenFilm's own (`openfilm/…`) never reads it, so
+     one is taken while that library's disk is away (River, 2026-12-09: a sticker on a cover failed with "The asset
+     library is unavailable at …/Saved") */
+  if (typeof source !== 'string' || !source.startsWith('saved/')) return null;
+  const meta = (await readCatalog()).items[source];
   if (!meta) return null;
   const binding = (await bindingsOf(root)).find((item) => item.assetId === meta.id);
   if (!binding) return null;

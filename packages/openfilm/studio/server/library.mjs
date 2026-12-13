@@ -201,12 +201,20 @@ export function notHere(ids) {
   });
 }
 
-/** Fetch what a thing of the index needs before it goes in (partsOf). @param {unknown} id */
+/**
+ * Fetch what a thing of the index needs before it goes in (partsOf). A thing of the Community the catalog read before
+ * has is fetched at once, the catalog read again behind it; only one it does not have yet waits for that reading (a
+ * minute after the last one, every click waited for it, up to its timeouts on a slow line).
+ * @param {unknown} id
+ */
 export async function fetchItem(id) {
   if (typeof id !== 'string') return false;
-  if (isCommunity(id)) await refreshCommunity();
-  const items = /** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex()).items;
-  const item = items.find((i) => i.id === id);
+  const find = () => (/** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex())).items.find((i) => i.id === id);
+  let item = find();
+  if (isCommunity(id)) {
+    const reading = refreshCommunity();
+    if (!item) { await reading; item = find(); }
+  }
   if (!item) return false;
   for (const rel of partsOf(item)) if (!(await fetchLibrary(rel))) return false;
   return true;

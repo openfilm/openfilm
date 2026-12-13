@@ -116,3 +116,79 @@ print(json.dumps([enabled(**settings) for settings in json.load(sys.stdin)]))
     await t.test(name, () => assert.equal(results[i], expected));
   }
 });
+
+test('copied whole 30p clocks require a matching audio pair and a package-local media path', async () => {
+  const { confirmBlenderMovieClocks } = await import('./otio-blender.mjs');
+  const stop = AbortSignal.abort(new Error('cancelled before probing'));
+  function copy(fps, url = 'media/clock.mp4') {
+    const doc = linkedFilm();
+    doc.metadata.openfilm.fps = fps;
+    doc.tracks.source_range.duration.value = Math.round(fps * 4);
+    for (const t of doc.tracks.children) t.children[0].media_references.MAIN.target_url = url;
+    return doc;
+  }
+  for (const fps of [24_000/1_001, 24, 25, 50, 60_000/1_001]) {
+    const doc = copy(fps);
+    await assert.rejects(confirmBlenderMovieClocks(doc, '/stage', stop), /cancelled before probing/);
+    assert.equal(doc.metadata.openfilm.complete_30_fps, undefined);
+  }
+  for (const url of ['media/../outside.mp4', '/other/movie.mp4', 'source.mov', 'media/clip.mp4/child.mp4']) {
+    await confirmBlenderMovieClocks(copy(50, url), '/stage', stop);
+  }
+  for (const change of [
+    doc => { doc.tracks.children[1].children[0].source_range.duration.value--; },
+    doc => { doc.tracks.children[1].children[0].metadata.openfilm.link_group = 'other'; },
+    doc => { doc.tracks.children[0].children[0].effects.push({}); },
+    doc => { doc.tracks.children[0].enabled = false; },
+    doc => { doc.tracks.source_range.duration.value--; },
+  ]) {
+    const doc = copy(50);
+    change(doc);
+    await confirmBlenderMovieClocks(doc, '/stage', stop);
+    assert.equal(doc.metadata.openfilm.complete_30_fps, undefined);
+  }
+  // 30-to-60 already uses exact doubling. Avoid a second probe at this rate.
+  await confirmBlenderMovieClocks(copy(60), '/stage', stop);
+});
+
+test('portable OTIO verifies the staged movie before recording a full 30p clock', async (t) => {
+  for (const tool of ['ffmpeg', 'ffprobe']) {
+    if (spawnSync(tool, ['-version'], { stdio: 'ignore' }).status !== 0) return t.skip(tool + ' unavailable');
+  }
+  const { confirmBlenderMovieClocks } = await import('./otio-blender.mjs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createHash } = await import('node:crypto');
+  const dir = await fs.mkdtemp(join(tmpdir(), 'openfilm-portable-clock-'));
+  t.after(() => fs.rm(dir, { force: true, recursive: true }));
+  await fs.mkdir(join(dir, 'media'));
+  const movie = join(dir, 'media', 'full clip.mp4');
+  const signal = new AbortController().signal;
+  function writeMovie(rate) {
+    const result = spawnSync('ffmpeg', [
+      '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64x36:rate=' + rate,
+      '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '4', '-c:v', 'libx264', '-threads', '1',
+      '-c:a', 'aac', movie,
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  async function proof(rate) {
+    const doc = linkedFilm();
+    doc.metadata.openfilm.fps = rate;
+    doc.tracks.source_range.duration.value = Math.round(rate * 4);
+    for (const track of doc.tracks.children) {
+      track.children[0].media_references.MAIN.target_url = 'media/full clip.mp4';
+    }
+    await confirmBlenderMovieClocks(doc, dir, signal);
+    return doc.metadata.openfilm.complete_30_fps;
+  }
+  writeMovie(30);
+  const bytes = await fs.readFile(movie);
+  const expected = { frames: 120, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+  assert.deepEqual(await proof(50), expected);
+  assert.deepEqual(await proof(24_000 / 1_001), expected);
+  assert.equal(await proof(60), undefined);
+  // The document still reports 120 source frames after the file is replaced.
+  writeMovie(24);
+  assert.equal(await proof(50), undefined);
+});

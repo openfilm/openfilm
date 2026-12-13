@@ -4,20 +4,23 @@
  * and Go on sends what the service still lacks (Studio's `community/share/<id>/again`); its × puts it away. On its way,
  * its × cancels it, asked once more (Studio's `community/share/<id>/cancel`; River, 2026-12-06: "所有发布类型都可以后台
  * 异步（也可以中途取消等等操作）"). A publish page is left as soon as its share is on its way: a notice says it goes on
- * here. As one ends while the window is in front, a notice says it went to review (See: the person's works; a post
- * listed at once: the post) or that it failed, and what its page left to be done once it was done is done (its draft
- * cleared). While any is on its way the computer is kept from sleeping, which would drop its files.
+ * here. As one ends done while the window is in front, its card says so for a moment (uploaded; a post listed at once:
+ * published) with a little celebration, and goes; how its review stands is the creator studio's to show, read again as
+ * it ends (lib/share-progress sawShare; River, 2026-12-11: the upload done and a celebration is enough, its review is
+ * seen in the creator studio).
+ * One that failed is said in a notice. What its page left to be done once it was done is done (its draft cleared).
+ * While any is on its way the computer is kept from sleeping, which would drop its files.
  *
  * Studio is asked how its shares are every second while one is on its way, every few seconds otherwise, and at once
  * when a window says one began or ended (lib/share-progress tellShares); a share a page of this window shows is left to
  * that page.
  */
 import * as React from 'react';
-import { AlertCircle, RotateCcw, Upload, X } from 'lucide-react';
+import { AlertCircle, Check, RotateCcw, Upload, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { shareApi, type ShareJob } from '@/lib/community-share';
 import { openPlugins } from '@/lib/plugins-window';
-import { keepSharePlace, onShares, shareDone, shareDropped, shareEnded, sharePlaces, shareStoppable, stepShare, tellShares, useFollowedShares, useShareSpeed } from '@/lib/share-progress';
+import { keepSharePlace, onShares, sawShare, shareDone, shareDropped, shareEnded, sharePlaces, shareStoppable, stepShare, tellShares, useFollowedShares, useShareSpeed } from '@/lib/share-progress';
 import { useSaid } from './library/CommunityShare';
 import { Bar, leftIn, shortState } from './library/PublishProgress';
 import { Toast, useToast } from './Toast';
@@ -27,17 +30,26 @@ type Listed = ShareJob & { id: string };
 const RUNNING_MS = 1000;
 const IDLE_MS = 6000;
 const ended = shareEnded;
-/* where a share that is done is seen: a post listed at once, its own page; anything else, the person's works */
-const seeDone = (job: ShareJob) => {
-  const post = job.kind === 'tutorial' && job.submission?.state === 'approved' ? /^tutorials\/(.+)$/.exec(job.submission.tutorial?.id ?? '')?.[1] : null;
-  return post ? () => openPlugins({ line: 'tutorials', sub: post }) : () => openPlugins({ line: 'publish' });
-};
+/* how long a share done stays said in its card (its celebration, then it fades: PublishingNotice.module.css) */
+const CHEER_MS = 3200;
+/* the bits of confetti from its tick: which way, how far, what colour */
+const CONFETTI = [
+  { a: 0, d: 19, c: 'var(--accent)' }, { a: 36, d: 15, c: '#f5b942' }, { a: 72, d: 21, c: '#ff6b8a' }, { a: 108, d: 16, c: 'var(--ok)' },
+  { a: 144, d: 20, c: '#6aa8ff' }, { a: 180, d: 15, c: '#f5b942' }, { a: 216, d: 21, c: 'var(--accent)' }, { a: 252, d: 16, c: '#ff6b8a' },
+  { a: 288, d: 20, c: 'var(--ok)' }, { a: 324, d: 15, c: '#6aa8ff' },
+] as const;
 
 export function PublishingNotice() {
   const t = useT();
   const toast = useToast();
   const followed = useFollowedShares();
   const [shares, setShares] = React.useState<Listed[]>([]);
+  /* shares that ended done as this window watched: their card says so for a moment, then they are put away */
+  const [cheering, setCheering] = React.useState<Listed[]>([]);
+  const cheers = React.useRef(new Map<string, number>());
+  React.useEffect(() => () => {
+    for (const [id, timer] of cheers.current) { window.clearTimeout(timer); void shareApi.putAway(id).catch(() => {}); }
+  }, []);
   const running = React.useRef(false);
   const read = React.useCallback(() => {
     void shareApi.jobs().then((all) => { running.current = all.some((j) => !ended(j.state)); setShares(all); }, () => {});
@@ -66,6 +78,7 @@ export function PublishingNotice() {
     for (const job of shares) {
       const before = known.get(job.id);
       known.set(job.id, job.state);
+      sawShare(job.id, job.state);
       const title = job.title || t('publishProgress.untitled');
       if (job.state === 'done') shareDone(job.id);
       if (job.state === 'failed') shareDropped(job.id);
@@ -75,8 +88,13 @@ export function PublishingNotice() {
       }
       if (!before || ended(before) || !ended(job.state) || followed.has(job.id) || document.hidden) continue;
       if (job.state === 'done') {
-        toast.show(t(job.submission?.state === 'approved' ? 'publishProgress.publishedToast' : 'publishProgress.doneToast').replace('{title}', title), { label: t('publishProgress.see'), run: seeDone(job) });
-        void shareApi.putAway(job.id).catch(() => {}).finally(tellShares);
+        if (cheers.current.has(job.id)) continue;
+        setCheering((all) => [...all.filter((j) => j.id !== job.id), job]);
+        cheers.current.set(job.id, window.setTimeout(() => {
+          cheers.current.delete(job.id);
+          setCheering((all) => all.filter((j) => j.id !== job.id));
+          void shareApi.putAway(job.id).catch(() => {}).finally(tellShares);
+        }, CHEER_MS));
       } else toast.showError(t('publishProgress.failedToast').replace('{title}', title));
     }
   }, [shares]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,6 +112,7 @@ export function PublishingNotice() {
   const shown = shares.filter((job) => job.state !== 'done' && !followed.has(job.id)).slice(0, 3);
   return (
     <>
+      {cheering.map((job) => <DoneCard key={job.id} job={job} />)}
       {shown.map((job) => <ShareCard key={job.id} job={job} onChange={read} />)}
       <Toast toast={toast.current} />
     </>
@@ -140,6 +159,35 @@ function ShareCard({ job, onChange }: { job: Listed; onChange: () => void }) {
         <button type="button" className={styles.again} onClick={again} disabled={going} data-publishing-again=""><RotateCcw size={13} aria-hidden />{t('publishProgress.again')}</button>
       ) : <Bar share={share} />}
       {asking && stoppable ? <AskCancel onCancel={cancel} onKeep={() => setAsking(false)} /> : null}
+    </section>
+  );
+}
+
+/**
+ * A share done, said for a moment where its card was: uploaded (a post listed at once: published) over its title, a
+ * tick that pops with a few bits of confetti, its bar full; then the card fades.
+ */
+function DoneCard({ job }: { job: Listed }) {
+  const t = useT();
+  const title = job.title || t('publishProgress.untitled');
+  const words = t(job.submission?.state === 'approved' ? 'publishProgress.cardPublished' : 'publishProgress.cardDone');
+  return (
+    <section className={styles.card} data-publishing-card="done" role="status" aria-label={`${words} · ${title}`}>
+      <div className={styles.row}>
+        <div className={styles.head}>
+          <span className={styles.mark} data-done="">
+            <Check size={14} strokeWidth={2.6} aria-hidden />
+            {CONFETTI.map((bit, i) => (
+              <i key={i} className={styles.bit} aria-hidden style={{ '--a': `${bit.a}deg`, '--d': `${bit.d}px`, '--c': bit.c, '--w': `${120 + (i % 3) * 40}ms` } as React.CSSProperties} />
+            ))}
+          </span>
+          <span className={styles.text}>
+            <strong>{words}</strong>
+            <small>{title}</small>
+          </span>
+        </div>
+      </div>
+      <Bar share={1} />
     </section>
   );
 }

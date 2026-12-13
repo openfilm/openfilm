@@ -2,8 +2,8 @@
  * A clip's volume over its time on the timeline: its volume line through its points (lib/clip-volume), across its
  * sound. Straight between two points: the line goes by the volume's cube root, as its level does between them (SPEC §1),
  * so what is drawn is what is heard; where a point's stretch has a curve (Ease In, Ease Out, Ease), that curve. Drawn on
- * the clip under the pointer (and while one of its points is picked): its points diamonds, white, lit when picked. On
- * the clip under the pointer (`live`) the line and its points take the hand: a point dragged moves (up and down its
+ * every clip with points, quiet (its points grey) but on the clip under the pointer or selected: its points diamonds,
+ * white, lit when picked. On the clip under the pointer (`live`) the line and its points take the hand: a point dragged moves (up and down its
  * level, along the clip its time), the line between two dragged moves both, ⌘/⌥-click on the line adds one,
  * right-click on a point opens its menu.
  */

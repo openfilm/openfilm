@@ -14,6 +14,7 @@ import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { cleanMoments, everyCount, everyMoments, filmFrameUrl, momentAt, sameFrame, sceneMiddles } from '../../lib/export-moments';
 import { filmFrameBox, formatFilmTime, formatTimecode, type FilmFrameBox, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
 import { FilmStrip, StageColumn, StageStill, STILL_W, THUMB_W, useFilmFrames, useStill } from './FilmStrip';
+import type { StripPreview } from '../../lib/export-strip-preview';
 
 /** How wide every picture is drawn: the large one's width, the strip's and the list's shown smaller. */
 /** The intervals "every few seconds" offers. */
@@ -21,6 +22,9 @@ const EVERY_SECONDS = [1, 2, 3, 5, 10, 15, 30, 60];
 
 export interface MomentPickerProps {
   projectId: string;
+  /** the revision of the film saved, its frames drawn of (null while it is being saved: none asked for yet) */
+  rev: string | null;
+  stripPreview?: StripPreview;
   totalMs: number;
   fps: number;
   stage: { w: number; h: number };
@@ -52,17 +56,15 @@ export function MomentPicker(props: MomentPickerProps) {
   const full = value.length >= max;
 
   const [cells, setCells] = React.useState<readonly number[]>([]);
-  const url = (ms: number) => filmFrameUrl(projectId, ms, STILL_W);
-  const thumb = (ms: number) => filmFrameUrl(projectId, ms, THUMB_W);
-  const frames = useFilmFrames([
-    url(cursor),
-    ...[...cells].sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor)).map(thumb),
+  const rev = props.rev;
+  const url = (ms: number) => filmFrameUrl(projectId, ms, STILL_W, rev ?? undefined);
+  const thumb = (ms: number) => filmFrameUrl(projectId, ms, THUMB_W, rev ?? undefined);
+  const frame = { url: url(cursor), thumb: thumb(cursor) };
+  const frames = useFilmFrames(projectId, rev == null ? null : frame, rev == null ? [] : [
+    ...cells.map(thumb),
     ...value.map(thumb),
-  ]);
-  /* while the moment's picture is drawn, the last one stays (a strip frame only before there was one) */
-  const stillSrc = useStill(frames, url(cursor), () => (cells.length
-    ? frames.get(thumb(cells.reduce((a, b) => (Math.abs(b - cursor) < Math.abs(a - cursor) ? b : a))))
-    : undefined));
+  ], rev);
+  const still = useStill(frames, frame);
 
   const set = (list: number[]) => {
     onChange(list);
@@ -119,7 +121,7 @@ export function MomentPicker(props: MomentPickerProps) {
     <div onKeyDown={onKey} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <StageColumn
         ratio={box.w / Math.max(1, box.h)}
-        still={(size) => <StageStill box={box} size={size} src={stillSrc} label={formatFilmTime(cursor)} />}
+        still={(size) => <StageStill box={box} size={size} {...still} label={formatFilmTime(cursor)} />}
         below={(
           <>
             <div className="flex min-w-0 items-center gap-1.5">
@@ -154,6 +156,7 @@ export function MomentPicker(props: MomentPickerProps) {
               fps={fps}
               ratio={props.stage.w / Math.max(1, props.stage.h)}
               frameSrc={(ms) => frames.get(thumb(ms))}
+              preview={props.stripPreview}
               onCells={setCells}
               playhead={cursor}
               onPlayhead={(ms) => { setCursor(ms); if (selected != null && !sameFrame(selected, ms, fps)) setSelected(null); }}
@@ -163,7 +166,7 @@ export function MomentPicker(props: MomentPickerProps) {
               onMoveMark={move}
               snaps={snaps}
               label={m('strip')}
-              labels={{ fit: t('plugin.cut.exportCenter.stripFit'), zoom: t('plugin.cut.exportCenter.stripZoom') }}
+              labels={{ fit: t('plugin.cut.exportCenter.stripFit'), zoom: t('plugin.cut.exportCenter.stripZoom'), preview: t('plugin.cut.exportCenter.stripSourcePreview') }}
             />
             <Picked
               value={value}

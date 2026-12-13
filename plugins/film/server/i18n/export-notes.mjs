@@ -1,5 +1,13 @@
 // @ts-check
-/** Bilingual instructions shipped with editing projects, independent of the app's display language. */
+/** Instructions shipped with editing projects, independent of the app's display language. */
+export const capCutMoveNotes = [
+  'Move the entire CapCut draft folder, including its media subfolder. If any files appear offline, manually relink them to the copies in media.', '',
+  '移动 CapCut 草稿时，请保留整个文件夹，包括里面的 media 子文件夹。如果提示素材丢失，请在 CapCut 中手动重新链接到 media 里的副本。', '',
+  'Mueve toda la carpeta del borrador de CapCut, incluida la subcarpeta media. Si faltan archivos, vuelve a vincularlos manualmente a las copias de media.', '',
+  'CapCut の下書きは media サブフォルダを含めてフォルダごと移動してください。素材が見つからない場合は、media 内のコピーに手動で再リンクしてください。', '',
+  'CapCut 초안을 옮길 때는 media 하위 폴더를 포함한 전체 폴더를 옮기세요. 파일을 찾을 수 없다고 표시되면 media 폴더의 복사본에 수동으로 다시 연결하세요.', '',
+];
+
 export const blenderNotes = [
   'Blender on macOS: double-click "Open in Blender.command" in Finder. Requires Blender with native OpenTimelineIO import.',
   'Blender creates a new Blender Project folder. Open its .blend directly after moving the entire delivery.',

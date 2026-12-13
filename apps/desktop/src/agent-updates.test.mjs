@@ -300,6 +300,21 @@ test('Antigravity updates with its own agy update, never its installer, which le
     "& 'C:\\Users\\you\\AppData\\Local\\agy\\bin\\agy.exe' update");
 });
 
+test("Doubao updates with its own doubao update (npm's shim on Windows), and npm's registry says its latest version", async () => {
+  /* an npm install on a Mac: the PATH's link to the package's script, which takes `update` itself */
+  const real = '/opt/homebrew/lib/node_modules/@bytedance/doubao-cli/scripts/run.cjs';
+  const read = (p) => { if (p.endsWith('/@bytedance/doubao-cli/package.json')) return JSON.stringify({ name: '@bytedance/doubao-cli' }); throw new Error('absent'); };
+  assert.equal(agentUpdatePlan({ id: 'doubao', path: '/opt/homebrew/bin/doubao' }, { ...native, realpath: () => real, read }).command, "'/opt/homebrew/bin/doubao' update");
+  /* Windows: the found program is the script npm's doubao.cmd runs, which PowerShell would open as a document */
+  const script = 'C:\\Users\\you\\AppData\\Roaming\\npm\\node_modules\\@bytedance\\doubao-cli\\scripts\\run.cjs';
+  assert.equal(agentUpdatePlan({ id: 'doubao', path: script }, { ...native, win: true }).command, "& 'C:\\Users\\you\\AppData\\Roaming\\npm\\doubao.cmd' update");
+  assert.equal(UPDATE_PACKAGES.doubao, '@bytedance/doubao-cli');
+  let asked;
+  const latest = await latestAgentVersion('doubao', { fetch: async (url) => { asked = url; return json({ latest: '2.40.2' }); } });
+  assert.equal(asked, 'https://registry.npmjs.org/-/package/%40bytedance%2Fdoubao-cli/dist-tags');
+  assert.equal(latest, '2.40.2');
+});
+
 test('terminal completion records an exit code when the wrapper is terminated', async t => {
   if (process.platform === 'win32') return;
   const dir = mkdtempSync(join(tmpdir(), 'of-update-signal-')); t.after(() => rmSync(dir, { recursive: true, force: true }));

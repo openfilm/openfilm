@@ -191,6 +191,12 @@ export function MakerPicture({ name, size = 24, avatar, fallback }: { name: stri
   return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} className="shrink-0 rounded-full bg-[var(--bg-field)] object-cover" style={{ width: size, height: size }} />;
 }
 
+/** Someone's name as their Community page says it (`shown`, else their account's, until it is read). */
+export function MakerName({ name, shown }: { name: string; shown?: string | undefined }) {
+  const profile = usePublicMaker(name);
+  return <>{profile?.displayName || shown || makerName(name)}</>;
+}
+
 /** The author and a link to their profile. */
 export function WorkMaker({ name, shown, mark, onOpen, after }: {
   name: string; /** their name as it is said (a GitHub owner's own capitals) */ shown?: string | undefined;

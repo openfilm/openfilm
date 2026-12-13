@@ -7,8 +7,8 @@ export declare const GL_COUNT: string;
 /** Injected with the clock: a px size given to a 2D canvas context's `font` is rounded to 1/32 px, so no two sizes share a cached font. */
 export declare const FONT_GRID: string;
 export declare function injectFirst(html: string, tag: string): string;
-export type PrepareMedia = (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined;
-export declare function serve(root: string, opts?: { port?: number; prepare?: PrepareMedia; timeline?: string; renderRanges?: [number, number][] }): Promise<{ url: string; usedExternal(): boolean; close(): Promise<void> }>;
+export type PrepareMedia = (file: string, query: URLSearchParams | undefined, source: string, referer?: string) => Promise<void> | undefined;
+export declare function serve(root: string, opts?: { port?: number; prepare?: PrepareMedia; timeline?: string; clipView?: { file: string, html: string }; renderRanges?: [number, number][]; skipMissingAudio?: boolean; pictureOnly?: boolean }): Promise<{ url: string; usedExternal(): boolean; close(): Promise<void> }>;
 /** Listen on 127.0.0.1 at `port`; for port 0, never at a port browsers refuse to open. The port it listens on. */
 export declare function listenLocal(server: import('node:net').Server, port?: number): Promise<number>;
 export interface LaunchOptions { headed?: boolean; channel?: string | null; args?: string[]; env?: Record<string, string | undefined> }
@@ -26,6 +26,7 @@ export interface PageNetwork { allow?: readonly string[]; fetch?(url: string, he
 export declare class FrameError extends Error {
   missingFiles: string[];
   pageReadyClip?: string;
+  trimPastEndClip?: string;
 }
 export interface PageFrameFailure { clip: string; source: string; time: number }
 export declare class PageFrameError extends FrameError { localVideoTimedOut: boolean; pageFrameFailure?: PageFrameFailure }
@@ -42,7 +43,8 @@ export interface FilmMeta { duration: number | null; width: number; height: numb
 /** `stream`: which of its file's sounds, from 1 (film.html's #track=); the first without one. */
 export interface FilmSound { clip: string; src: string; audioOnly?: boolean; stream?: number; at: number; from: number; to?: number; volume: number; speed: number; reverse?: boolean; fade?: [number, number]; levels?: [number, number][] }
 export declare class FilmPage {
-  static open(browser: Browser, origin: string, entry: string, opts?: { scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
+  readonly scale: number;
+  static open(browser: Browser, origin: string, entry: string, opts?: { pageObserver?: () => void; scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; pictureOnly?: boolean; overlayFrom?: Page | null; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
   meta: FilmMeta;
   problems: Array<{ kind: string; message: string }>;

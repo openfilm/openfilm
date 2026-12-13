@@ -11,7 +11,8 @@ import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
 
 // Studio and its export queue share this module in the desktop utility process.
-// Only its own first-run installer creates a wait. An installed browser has no gate.
+// Only the Mac desktop starts this gate, from its first browser probe through any
+// installation. Once the probe launches, exports do not wait for browser cleanup.
 /** @type {{ events: EventEmitter, timeout: AbortSignal } | null} */
 let installing = null;
 
@@ -86,7 +87,9 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
   };
   /* a Mac's GPU through Metal (without it, SwiftShader on the CPU), the stronger one on a Mac with two, as the preview
      asks; on Windows and Linux the first of their ways that draws (WINDOWS_WAYS, LINUX_WAYS) */
+  const angle = process.env.OPENFILM_ANGLE;
   const browser = extra.some((a) => a.startsWith('--use-angle')) ? await open([])
+    : angle && /^(d3d11|d3d9|gl|gles|metal|vulkan|swiftshader|default)$/.test(angle) ? await open([`--use-angle=${angle}`])
     : process.platform === 'darwin' ? await open(['--use-angle=metal', '--force_high_performance_gpu'])
     : process.platform === 'win32' ? await onWindows(open)
     : process.platform === 'linux' ? await onLinux(open)

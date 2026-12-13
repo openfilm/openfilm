@@ -21,6 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { HttpError, inProject, json, readJson, recycle, sharedHome, writeAtomic } from 'openfilm/plugin-server';
+import { intoPart, intoProject } from './home.mjs';
 
 const NAME_MAX = 60;
 const ABOUT_MAX = 2000;
@@ -154,13 +155,24 @@ export async function charactersRoute(req, res, parts) {
 }
 
 /**
- * A project's `canvas-characters[/:id]`: one kept from its files, one's pictures brought into it. True when it was this route.
+ * A project's `canvas-characters[/:id]`: one kept from its files, one's pictures brought into it. True when it was this
+ * route. `home`: the part of the project asking (home.mjs; none, the project itself), whose page names the pictures
+ * from where it is: those it names are read so, and those brought in go in the project's assets/, named so for it.
  * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest
+ * @param {Partial<import('./home.mjs').Home>} [home]
  */
-export async function projectCharactersRoute(req, res, root, rest) {
+export async function projectCharactersRoute(req, res, root, rest, home = {}) {
   const [head, id, more] = rest.split('/');
   if (head !== 'canvas-characters' || more !== undefined || req.method !== 'POST') return false;
-  if (id === undefined) json(res, 200, { character: await saveCharacter(root, await readJson(req)) });
-  else json(res, 200, await useCharacter(root, decodeURIComponent(id)));
+  const part = home.part ?? '';
+  if (id === undefined) {
+    const body = /** @type {unknown} */ (await readJson(req));
+    const pictures = body && typeof body === 'object' && Array.isArray(/** @type {any} */ (body).pictures) ? /** @type {any} */ (body).pictures : null;
+    const asked = pictures ? { ...body, pictures: pictures.map((/** @type {any} */ p) => (p && typeof p.path === 'string' ? { ...p, path: intoProject(part, p.path) ?? p.path } : p)) } : body;
+    json(res, 200, { character: await saveCharacter(root, asked) });
+  } else {
+    const used = await useCharacter(root, decodeURIComponent(id));
+    json(res, 200, { ...used, pictures: used.pictures.map((p) => ({ ...p, path: intoPart(part, p.path) })) });
+  }
   return true;
 }

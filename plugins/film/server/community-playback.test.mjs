@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmPlayback, playbackMaking, playbackWhole } from './community-playback.mjs';
+import { filmPlayback, PLAYBACK_LADDER, PLAYBACK_MAX_BYTES, playbackMade, playbackMaking, playbackRates, playbackWhole } from './community-playback.mjs';
 import { prepareFilmPlayback } from './community-film.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -96,4 +96,58 @@ test('a render\'s playback begun as Publish opens is joined by the share, not cu
   assert.equal(await playbackWhole(made.dir), true);
   /* made before: found, nothing cut again */
   assert.equal((await prepareFilmPlayback(root)).progress, 1);
+});
+
+/** All a playback's sizes take at most, sound and the rest with them (bytes), at the rates given. */
+const most = (rungs, seconds, sound = true) => (rungs.reduce((n, r) => n + r.kbps + (sound ? 128 : 0), 0) * 1000 / 8) * seconds + 8 * 2 ** 20;
+
+test('each size takes no more bits than the render holds, and all of them fit what the Community takes', () => {
+  /* River's film (2026-12-11): 26 minutes of a still page, its picture at 0.9 Mb/s; cut at the ladder's own rates it came
+     to 1353 MiB, and was refused after the whole cut */
+  const river = playbackRates({ height: 1080, seconds: 1585, kbps: 917 });
+  assert.deepEqual(river.map((r) => r.height), [1080, 720, 480, 360]);
+  assert.ok(river[0].kbps <= 917 * 1.15 && river[0].kbps > 900, JSON.stringify(river));
+  assert.ok(most(river, 1585) <= PLAYBACK_MAX_BYTES);
+  /* a short film that moves a lot: the ladder as it is */
+  assert.deepEqual(playbackRates({ height: 1080, seconds: 300, kbps: 8000 }), PLAYBACK_LADDER);
+  /* longer: all of it fits, the largest sizes left out before the others go under a quarter, the smallest kept */
+  for (const minutes of [10, 20, 30, 60, 120, 240]) {
+    const rungs = playbackRates({ height: 1080, seconds: minutes * 60, kbps: 8000 });
+    assert.ok(most(rungs, minutes * 60) <= PLAYBACK_MAX_BYTES, `${minutes} min`);
+    assert.equal(rungs.at(-1).height, 360, `${minutes} min`);
+    assert.ok(rungs.every((r) => r.kbps >= 120), `${minutes} min`);
+  }
+  assert.deepEqual(playbackRates({ height: 1080, seconds: 20 * 60, kbps: 8000 }).map((r) => r.height), [1080, 720, 480, 360]);
+  assert.deepEqual(playbackRates({ height: 1080, seconds: 60 * 60, kbps: 8000 }).map((r) => r.height), [480, 360]);
+  /* a render whose bits are not known: the ladder, made to fit */
+  assert.ok(most(playbackRates({ height: 1080, seconds: 3600 }), 3600) <= PLAYBACK_MAX_BYTES);
+  /* too long to fit in one size: said before anything is made */
+  assert.throws(() => playbackRates({ height: 1080, seconds: 6 * 3600, kbps: 8000 }), /too long to be played in the Community/);
+});
+
+test('a playback kept larger than the Community takes is not used again', async (t) => {
+  const root = folder(t);
+  const sha256 = 'cd'.repeat(32);
+  const dir = join(root, '.openfilm', 'community', 'playback', sha256.slice(0, 32));
+  mkdirSync(dir, { recursive: true });
+  cut(dir);
+  writeFileSync(join(dir, 'preview.mp4'), 'x');
+  writeFileSync(join(dir, 'made.json'), JSON.stringify({ master: 'master.m3u8', preview: 'preview.mp4', frames: { path: 'frames.jpg', step: 1, width: 160, height: 90, columns: 10, count: 1 } }));
+  assert.equal(await playbackMade(root, sha256), true);
+  /* cut by an older OpenFilm at the ladder's whole rates: larger than the Community takes, so cut again */
+  truncateSync(join(dir, 'v0', 'seg_00001.m4s'), PLAYBACK_MAX_BYTES);
+  assert.equal(await playbackMade(root, sha256), false);
+});
+
+test('a still render is cut small: its sizes take what it needs, not their most', { skip: !haveFfmpeg && 'no ffmpeg here' }, async (t) => {
+  const root = folder(t);
+  const render = join(root, 'Still.mp4');
+  /* 20 seconds of one picture, in 1080p, with sound */
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=1', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=20',
+    '-filter_complex', '[0:v]trim=end_frame=1,loop=loop=599:size=1:start=0,setpts=N/30/TB[v]', '-map', '[v]', '-map', '1:a', '-c:v', 'libx264', '-c:a', 'aac', '-t', '20', render]);
+  const made = await filmPlayback(root, render, 'ef'.repeat(32));
+  const v0 = made.files.filter((f) => f.path.startsWith('v0/')).reduce((n, f) => n + f.bytes, 0);
+  /* at the ladder's set 5 Mb/s it was 12.5 MB of picture; at one quality a still picture is a small part of that */
+  assert.ok(v0 < 2_000_000, `${v0} bytes in 1080p`);
+  assert.match(readFileSync(join(made.dir, 'master.m3u8'), 'utf8'), /BANDWIDTH=\d+/);
 });

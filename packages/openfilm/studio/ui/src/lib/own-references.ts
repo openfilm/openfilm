@@ -10,7 +10,7 @@
  */
 import type { StudioCommand, StudioRef } from './host.ts';
 import { clock, referenceId, type Reference, type ReferenceCard } from './references.ts';
-import { linkOfCommand, parseLink } from './links.ts';
+import { fileLink, parseLink } from './links.ts';
 import { lookup } from '../i18n/index.ts';
 
 const span = (start: number, end: number) => `${start.toFixed(1)}–${end.toFixed(1)} s`;
@@ -25,12 +25,18 @@ const quote = (text: string, max: number) => JSON.stringify(words(text, max));
 
 /** Who each of Studio's own kinds belongs to. */
 export const OWN_KIND_OWNER: Readonly<Record<StudioRef['kind'], string>> = Object.freeze({
-  file: 'library', voice: 'library', example: 'examples',
+  file: 'library', folder: 'library', voice: 'library', example: 'examples',
 });
 
-/** Where it is, as a link (lib/links): a file; null for an example and a voice, which are no place in the project. */
+/** A file's stretch, when only that is meant (its seconds). */
+const partOf = (ref: StudioRef) => (ref.kind === 'file' && ref.end != null && ref.end > (ref.start ?? 0) ? { start: ref.start ?? 0, end: ref.end } : null);
+
+/**
+ * Where it is, as a link (lib/links): a file, or the stretch of it meant (`#t=`); null for an example and a voice,
+ * which are no place in the project.
+ */
 function linkOf(ref: StudioRef): string | null {
-  return ref.kind === 'file' ? linkOfCommand({ type: 'show-file', path: ref.path }) : null;
+  return (ref.kind === 'file' || ref.kind === 'folder') && ref.path ? fileLink(ref.path, partOf(ref)) : null;
 }
 
 /** Its id: one pill for one thing. A file by its link; an example and a voice, which have no link, by their own. */
@@ -45,11 +51,16 @@ function idOf(ref: StudioRef, link: string | null): string {
 /** The pill: its words, the quieter words after them, its mark. */
 function pillOf(ref: StudioRef): Pick<Reference, 'label' | 'detail' | 'icon' | 'tone'> {
   switch (ref.kind) {
-    case 'file': return {
-      label: ref.path.split('/').pop() || ref.path,
-      icon: 'paperclip',
-      ...(ref.w && ref.h ? { detail: `${ref.w}×${ref.h}` } : ref.duration ? { detail: clock(ref.duration) } : {}),
-    };
+    case 'folder': return { label: ref.path.split('/').pop() || ref.path, icon: 'folder' };
+    case 'file': {
+      const part = partOf(ref);
+      return {
+        label: ref.path.split('/').pop() || ref.path,
+        icon: 'paperclip',
+        /* a stretch of it: which, as the source viewer marked it */
+        ...(part ? { detail: `${clock(part.start)}–${clock(part.end)}` } : ref.w && ref.h ? { detail: `${ref.w}×${ref.h}` } : ref.duration ? { detail: clock(ref.duration) } : {}),
+      };
+    }
     /* an example: its title, and the part when one was picked */
     case 'example': return { label: clipped(ref.title, 40), icon: 'clapperboard', ...(ref.segment ? { detail: ref.segment } : ref.end ? { detail: `${clock(ref.start ?? 0)}–${clock(ref.end)}` } : {}) };
     /* a voice: its name, and its service */
@@ -65,11 +76,13 @@ function cardOf(ref: StudioRef): ReferenceCard {
     if (value !== null && value !== undefined && value !== '') rows.push([t(key), String(value)]);
   };
   switch (ref.kind) {
+    case 'folder': return { title: lookup('gallery.fromFolder'), rows: [[t('path'), ref.path]] };
     case 'file':
       row('path', ref.path);
       row('kind', ref.fileKind);
       if (ref.w && ref.h) row('size', `${ref.w}×${ref.h}`);
       if (ref.duration) row('length', `${ref.duration.toFixed(1)} s`);
+      row('part', partOf(ref) ? span(partOf(ref)!.start, partOf(ref)!.end) : null);
       row('words', ref.made?.prompt ? `“${words(ref.made.prompt, 120)}”` : null);
       break;
     case 'example':
@@ -90,12 +103,16 @@ function cardOf(ref: StudioRef): ReferenceCard {
 /** What the agent is told of it, after its link: one line, without its number or picture. */
 export function factsOf(ref: StudioRef): string {
   switch (ref.kind) {
+    case 'folder': return `folder ${ref.path}`;
     case 'file': {
       const facts = [ref.fileKind, ref.w && ref.h ? `${ref.w}×${ref.h}` : null, ref.duration ? sec(ref.duration) : null].filter(Boolean);
       /* one a service made: how, so the agent can ask for more like it (`openfilm media get`) */
       const by = ref.made ? [ref.made.by, ref.made.model].filter(Boolean).join(' ') : '';
+      const part = partOf(ref);
       return [
         `file ${ref.path}${facts.length ? ` (${facts.join(', ')})` : ''}`,
+        /* the part the person marked: what they mean, not the whole file */
+        part ? `only its ${part.start.toFixed(3)}–${part.end.toFixed(3)} s (${(part.end - part.start).toFixed(3)} s long) is meant` : null,
         by ? `made by ${by}` : null,
         ref.made?.prompt ? `prompt ${quote(ref.made.prompt, 600)}` : null,
       ].filter(Boolean).join(' · ');
@@ -163,6 +180,7 @@ export function studioRefOf(reference: Pick<Reference, 'owner' | 'kind' | 'data'
  */
 export function commandOfOwn(ref: StudioRef): StudioCommand {
   switch (ref.kind) {
+    case 'folder': return { type: 'show-folder', path: ref.path };
     case 'file': return { type: 'show-file', path: ref.path };
     case 'example': return { type: 'show-examples', open: { kind: 'example', id: ref.id } };
     case 'voice': return { type: 'settings', section: 'providers' };

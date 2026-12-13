@@ -65,9 +65,11 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     const clipMenu = await menu();
     assert.deepEqual(clipMenu.slice(0, 2), [`refer|Reference in chat${REFER_KEYS}`, '-']);
     for (const id of ['duplicate', 'speed', 'mute', 'copy-attrs']) assert.ok(clipMenu.some((row) => row.startsWith(`${id}|`)), id);
-    /* Speed is checked while on, and the clip's edges say so; it is in the menu only, not in the timeline's toolbar */
+    /* Speed is checked while on, and the clip's edges say so; it is in the menu (with its key, R), not in the timeline's
+       toolbar */
+    assert.ok(clipMenu.includes('speed|Change speed by dragging edgesR'), 'its key beside it');
     assert.equal(await page.locator('[data-timeline] button[aria-label^="Speed"]').count(), 0);
-    await page.getByRole('menuitem', { name: /^Speed/ }).click();
+    await page.getByRole('menuitem', { name: /^Change speed by dragging edges/ }).click();
     await until(() => page.locator('[data-timeline][data-speed-mode]').count(), 'Speed turns the edges into speed handles');
     assert.ok(await video.locator('[data-speed-handle]').count() > 0, 'the clip\'s edges change its speed');
     /* said by the frame's color alone: no bars or dots on its edges */
@@ -77,6 +79,22 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     await until(async () => (await menu())?.some((row) => row.startsWith('speed|✓')), 'Speed is checked in the menu');
     await page.getByRole('menuitem', { name: /^Copy attributes/ }).click();
     await page.getByText(/^Attributes copied:/).waitFor({ state: 'visible' });
+    /* R does what the entry does, without the menu: off, and on again for the selected clip */
+    const speedMode = () => page.locator('[data-timeline][data-speed-mode]').count();
+    await page.keyboard.press('r');
+    await until(async () => !(await speedMode()), 'R turns speed by edges off');
+    await page.keyboard.press('r');
+    await until(speedMode, 'R turns it on again');
+    /* with nothing selected (Esc ends the speed, Esc again lets the clip go): the clip under the playhead, selected */
+    await page.keyboard.press('Escape');
+    await until(async () => !(await speedMode()), 'Esc ends the speed');
+    await page.keyboard.press('Escape');
+    await until(async () => !(await video.locator('[data-block-frame]').count()), 'Esc again lets the clip go');
+    await page.keyboard.press('r');
+    await until(speedMode, 'R with nothing selected');
+    assert.equal(await video.locator('[data-block-frame="speed"]').count(), 1, 'the video under the playhead, on the main track');
+    await page.keyboard.press('Escape');
+    await until(async () => !(await speedMode()), 'Esc ends it');
 
     /* a layer's row in the Layers panel and the layer on the picture: one menu, the layer selected */
     const row = page.locator('[data-layers-panel] [role="treeitem"]').filter({ hasText: 'Arrives on time' });

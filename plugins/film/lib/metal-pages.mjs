@@ -12,7 +12,7 @@ const MAX_BYTES = 48 * 1024 * 1024;
 
 /** A script or event can modify CSSOM or schedule a callback and then remove the evidence from the markup.
  * Install before loading the authored document, including when the timeline wakes a page again. */
-function observePage() {
+export function observePage() {
   if (window === window.top) return;
   let edited = false;
   Object.defineProperty(window, '__filmMetalEdited', { get: () => edited });
@@ -41,8 +41,15 @@ function intervals() {
 
 /** Inspect the visible frame after FilmPage.seek has advanced the nested clocks and waited for painted RAF work.
  * A bare no-op page with no source of change can stand until the next clip boundary. Otherwise capture every frame.
- * @param {{ ids: string[], host: string, empty: string }} how */
-function inspect({ ids, host, empty }) {
+ * @param {{ ids: string[], host: string, empty: string, whole?: boolean, cssClock?: boolean }} how */
+export function inspect({ ids, host, empty, whole = false, cssClock = false }) {
+  if (whole) {
+    if (document.getAnimations().length || document.fonts.status !== 'loaded' ||
+      document.querySelector('video, canvas, img, svg, embed, object, marquee, link[rel=stylesheet], meta[http-equiv]')) return null;
+    for (const el of document.querySelectorAll('*')) {
+      if (el.shadowRoot || el.getAttributeNames().some(name => name.startsWith('on'))) return null;
+    }
+  }
   const stage = /** @type {any} */ (window).__filmEditor.stage;
   const active = /** @type {any[]} */ (stage.clips()).filter(c => c.el?.style.visibility === 'visible');
   if (active.length !== ids.length || stage.captions().length) return null;
@@ -63,8 +70,9 @@ function inspect({ ids, host, empty }) {
     const [first, ...scripts] = [...doc.scripts];
     if (!first || first.text !== host || first.src || win.__filmMetalEdited !== false || scripts.some(s => s.src || unsafe.test(s.text))) return null;
     if (scripts.length !== 1 || !still.test(scripts[0].text)
-      || clip.moves || clip.fade || clip.overrides?.length || frame.getAnimations().length || doc.getAnimations().length
+      || clip.moves || clip.fade || clip.overrides?.length || frame.getAnimations().length || (!cssClock && doc.getAnimations().length)
       || doc.adoptedStyleSheets.length || doc.querySelector('canvas, img, svg, picture, link, marquee, input, textarea, select, [contenteditable], [autofocus]')) fixed = false;
+    if (whole && (doc.querySelector('meta[http-equiv], progress, meter, details, dialog') || win.filmHost?.frameRequested)) return null;
     for (const el of doc.querySelectorAll('*')) {
       if (el.shadowRoot || !independent(win.getComputedStyle(el))) return null;
       if (el.scrollTop || el.scrollLeft) fixed = false;
@@ -76,7 +84,10 @@ function inspect({ ids, host, empty }) {
     if (fixed) {
       const css = [...doc.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText));
       const markup = doc.documentElement.outerHTML;
-      if (/\b(?:url|image-set|paint)\s*\(|@import|@keyframes|\b(?:animation|transition)[-\w]*\s*:/i.test(markup + css.join(''))) fixed = false;
+      const text = markup + css.join('');
+      if (cssClock && /:(?:hover|active|focus|target|visited|link|any-link|has)\b|\bscript\b/i.test(css.join(''))) fixed = false;
+      if (/\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i.test(text)
+        || !cssClock && /@keyframes|\banimation[-\w]*\s*:/i.test(text)) fixed = false;
       state.push(clip.id, win.location.href, markup, css, frame.style.cssText, frame.getBoundingClientRect().toJSON());
     }
   }
@@ -85,9 +96,9 @@ function inspect({ ids, host, empty }) {
 
 /** @typedef {{ overlay?: string, overlays?: string[], overlayIndices?: number[] }} Overlay */
 /** @param {{browser: import('playwright-core').Browser, site: {url:string, usedExternal:()=>boolean}, entry:string,
- * scale:number, fps:number, end:number, signal?:AbortSignal,
+ * scale:number, fps:number, end:number, signal?:AbortSignal, measured?:import('playwright-core').Page,
  * expected?:{first:number,last:number,windows:import('./metal-layers.mjs').MetalWindow[]}}} options */
-export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected }) {
+export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected, measured }) {
   signal?.throwIfAborted();
   if (site.usedExternal() || !(fps > 0 && scale > 0 && end > 0)) return null;
   /** @type {import('playwright-core').BrowserContext | undefined} */
@@ -110,7 +121,7 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
       await context.addInitScript(observePage);
       return context;
     };
-    const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true });
+    const tab = await FilmPage.open(owned, site.url, entry, { scale, transparent: true, offline: true, overlayFrom: expected ? measured : null });
     const unsafe = () => !!closing || site.usedExternal() || !!tab.externalRequests.size || !!tab.problems.length;
     // A page can choose a different duration at delivery scale. Never lay a
     // transparent capture over footage planned from a different set of cuts.

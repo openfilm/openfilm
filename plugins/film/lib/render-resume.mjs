@@ -194,13 +194,13 @@ export function sweep(renderDir, now = Date.now()) {
  * chunk where it was drawn, used from there, and the render goes on keeping nothing for a later one (2026-11-30: a
  * 剪映 draft's every export failed with "EBUSY: resource busy or locked, rename … resume.json.new -> … resume.json").
  * @param {string} renderDir @param {string} out @param {string} ext the chunks' container (`.mp4`)
- * @param {{ canReuse?: () => boolean, rename?: (from: string, to: string) => void, wait?: { limit?: number, every?: number } }} [o] the rename
+ * @param {{ ephemeral?: boolean, canReuse?: () => boolean, rename?: (from: string, to: string) => void, wait?: { limit?: number, every?: number } }} [o] the rename
  *   (for tests), and how long and how often a held file is tried again
  */
-export function chunkStore(renderDir, out, ext, { canReuse = () => true, rename = renameSync, wait } = {}) {
-  sweep(renderDir);
+export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = () => true, rename = renameSync, wait } = {}) {
+  if (!ephemeral) sweep(renderDir);
   const shared = chunkFolder(renderDir, out);
-  const busy = ownerOf(shared) !== null;
+  const busy = ephemeral || ownerOf(shared) !== null;
   const folder = busy ? join(renderDir, `.parts-${process.pid}-${hash(Buffer.from(`${Date.now()}:${Math.random()}`))}`) : shared;
   mkdirSync(folder, { recursive: true });
   held.add(folder);
@@ -240,7 +240,7 @@ export function chunkStore(renderDir, out, ext, { canReuse = () => true, rename 
       const file = join(folder, MANIFEST);
       try {
         await whileHeld(() => writeFileSync(`${file}.new`, JSON.stringify({ settings, files })), wait);
-        await whileHeld(() => rename(`${file}.new`, file), wait);
+        await whileHeld(() => { if (!unkept) rename(`${file}.new`, file); }, wait);
       } catch {
         unkept = true;
         /* none left to be read as this render's: the chunks already in place were drawn from what it said */
@@ -312,6 +312,10 @@ export function chunkStore(renderDir, out, ext, { canReuse = () => true, rename 
         return;
       }
       left.set(name(c), from);
+    },
+    discard() {
+      unkept = true;
+      if (!busy) try { rmSync(join(folder, MANIFEST), { force: true }); } catch { /* close also removes it */ }
     },
     /** @param {boolean} ok */
     close(ok) {

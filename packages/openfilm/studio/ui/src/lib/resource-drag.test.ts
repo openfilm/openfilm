@@ -1,6 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearResourceDrag, peekResourceDrag, readResourceDragData, setResourceDragData } from './resource-drag.ts';
+import { clearResourceDrag, dragLocalMedia, localMediaOf, localMediaPaths, peekResourceDrag, readResourceDragData, setResourceDragData } from './resource-drag.ts';
+
+test('a library drag keeps disk paths inside its window and resolves only safe relative paths', async () => {
+  const values = new Map<string, string>();
+  const source = { setData: (k: string, v: string) => values.set(k, v), getData: (k: string) => values.get(k) ?? '' };
+  let reads = 0;
+  dragLocalMedia(source, async () => {
+    reads++;
+    return localMediaPaths('/library', ['saved/旅行 #1', 'assets/other', 'saved/../other', 'saved//other', 'saved/x\\y'], true);
+  });
+  assert.equal(reads, 0);
+  assert.ok([...values.values()].every(v => !v.includes('library')));
+  assert.equal(localMediaOf({ getData: () => '/other' }), null);
+  const resolve = localMediaOf(source);
+  clearResourceDrag();
+  assert.equal(localMediaOf(source), null);
+  assert.deepEqual(await resolve!(), ['/library/旅行 #1']);
+  assert.deepEqual(localMediaPaths('D:\\shoot', ['assets/scene', 'D:/folder', '/etc', '../elsewhere'], false), ['D:\\shoot\\assets\\scene']);
+});
 
 test('a source range survives drag serialization', () => {
   const values = new Map<string, string>();

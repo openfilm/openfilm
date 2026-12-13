@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
+import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
 import { levelAt, mediaPlays, type VolumeEase } from '../../lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
@@ -66,6 +66,26 @@ test('the sound\'s lead over the page\'s clock is eased in a little at a time, t
   assert.equal(easedLead(3.25, 3.26), 3.25 + EASE_STEP, 'further: one step toward it');
   assert.equal(easedLead(3.25, 3.24), 3.25 - EASE_STEP);
   assert.equal(easedLead(3.25, 3.25 + JUMP + 0.01), 3.25 + JUMP + 0.01, 'far off: another device, taken at once');
+});
+
+test('the next fetch follows the nearest use of each sound across edits and seeks, keeping ties in queue order', () => {
+  const clip = (at: number, stream: number) => ({ src: 'rec.mp4', stream, at, from: 0, to: 2, volume: 1, speed: 1 });
+  const sounds = [clip(0, 1), clip(10, 1), clip(20, 1), clip(12, 2), clip(12, 3)];
+  const queued = [{ src: 'removed.mp4' }, { src: 'rec.mp4#track=3' }, { src: 'rec.mp4#track=2' }, { src: 'rec.mp4' }];
+  assert.equal(nextSoundFetch(sounds, queued, 11), 3, 'the middle use is playing');
+  assert.equal(nextSoundFetch(sounds, queued, 12), 1, 'both tracks start now, track 3 was queued first');
+  assert.equal(nextSoundFetch(sounds, queued, 14), 3, 'an upcoming use comes before a past one');
+  assert.equal(nextSoundFetch(sounds.slice(0, 2), queued, 24), 3, 'a past use comes before a removed sound');
+  assert.equal(nextSoundFetch([], queued, 0), 0, 'only removed sounds remain');
+  assert.equal(nextSoundFetch(sounds, [], 0), -1);
+});
+
+test('choosing among a thousand waiting fetches reads each clip once', () => {
+  let reads = 0;
+  const queued = Array.from({ length: 1000 }, (_, i) => ({ src: `${i}.mp4` }));
+  const sounds = queued.map(({ src }, at) => ({ get src() { reads++; return src; }, at, from: 0, to: 1, volume: 1, speed: 1 }));
+  assert.equal(nextSoundFetch(sounds, queued, 720.5), 720);
+  assert.equal(reads, sounds.length);
 });
 
 test('sounds are started a few seconds ahead of the film, each once, solo leaving the others out', () => {

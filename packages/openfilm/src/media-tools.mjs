@@ -10,11 +10,14 @@ import { createHash } from 'node:crypto';
 import { prepareTempoTails, preparedTempo, slowEndGuard } from './short-tempo.mjs';
 import { constants, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { mkdtemp, open as openMedia, rm, statfs } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { mkdtemp, open as openMedia, rm, stat, statfs } from 'node:fs/promises';
+import { isAbsolute, join, relative } from 'node:path';
+import { probeByDisk, warmWindowsStorage, windowsStorage } from './windows-storage.mjs';
 import { fileOf } from './media-links.mjs';
 import { Bus, RATE, clipChain } from './sound-engine.mjs';
-import { renderSound } from './sound-render.mjs';
+import { renderSound, roundPcm16 } from './sound-render.mjs';
+
+export { warmWindowsStorage, windowsStorage };
 
 export function outDir(root, sub) {
   const dir = join(root, '.openfilm', 'cache', sub);
@@ -138,6 +141,10 @@ export function audioClips(root, entry, clips, from = 0) {
 }
 
 export function soundSources(root, entry, clips, from) {
+  // Resolve repeated sounds once within this synchronous pass. Each new request
+  // still validates the project links and checks for replaced files.
+  const resolved = new Map();
+  const present = new Map();
   return (clips ?? []).map((c) => {
     checkSound(c);
     const speed = c.speed ?? 1;
@@ -152,23 +159,34 @@ export function soundSources(root, entry, clips, from) {
       : undefined;
     /* which of its file's sounds: the first unless it names another (film.html's #track=) */
     const stream = c.stream > 1 ? { stream: c.stream } : {};
-    return { file: fileOf(root, entry, c.src), ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
+    const file = resolved.get(c.src) ?? fileOf(root, entry, c.src);
+    if (process.platform === 'win32') resolved.set(c.src, file);
+    return { file, ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
       ...(c.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) };
   })
     /* a sound is in the mix when at least one sample of it is left after `from`: one that ends there is left a few
        1e-17 s by rounding (0.3 - 0.1 is 0.19999999999999998), which is no sound, and no length ffmpeg reads */
-    .filter((c) => (c.to == null || (c.to - c.from) / c.speed >= 1 / RATE) && existsSync(c.file));
+    .filter((c) => {
+      if (!(c.to == null || (c.to - c.from) / c.speed >= 1 / RATE)) return false;
+      if (process.platform !== 'win32') return existsSync(c.file);
+      if (!present.has(c.file)) present.set(c.file, existsSync(c.file));
+      return present.get(c.file);
+    });
 }
 
 /** ffmpeg's index of a file's `stream`th sound (film.html's #track=, from 1): `a:0` for the first. */
 export const soundIndex = (stream) => (stream > 1 ? stream - 1 : 0);
 
 const audioStreams = new Map();
+const audioProbeLimit = process.platform === 'win32' ? { timeout: 20_000, killSignal: 'SIGKILL' } : {};
 const macAacContainer = (file) => process.platform === 'darwin' && /\.(?:mov|mp4|m4a|m4v)$/i.test(file);
 const audioTrack = (file, stream) => file + "\0" + soundIndex(stream);
-function audioVersion(file, stream) {
-  let version = '';
-  try { const s = statSync(file); version = `${s.mtimeMs}:${s.size}`; } catch { /* probe reports a missing file */ }
+function audioVersion(file, stream, facts) {
+  if (facts === undefined) {
+    try { facts = statSync(file); } catch { /* probe reports a missing file */ }
+  }
+  const identity = facts && process.platform === 'win32' ? `${facts.dev}:${facts.ino}:${facts.ctimeMs}:` : '';
+  const version = facts ? `${identity}${facts.mtimeMs}:${facts.size}` : '';
   return `${file}\0${version}\0${soundIndex(stream)}`;
 }
 
@@ -202,7 +220,7 @@ function readChannels(file, out) {
 export function audioChannels(file, stream = 1) {
   const key = audioVersion(file, stream);
   if (!audioStreams.has(key)) {
-    const r = spawnSync('ffprobe', channelArgs(file, stream), { encoding: 'utf8', windowsHide: true });
+    const r = spawnSync('ffprobe', channelArgs(file, stream), { encoding: 'utf8', windowsHide: true, ...audioProbeLimit });
     if (r.error) throw new Error(`ffprobe: ${/** @type {NodeJS.ErrnoException} */ (r.error).code === 'ENOENT' ? 'not found on the PATH (it comes with ffmpeg)' : r.error.message}`);
     try {
       const info = readChannels(file, (r.stdout ?? '').trim());
@@ -213,26 +231,58 @@ export function audioChannels(file, stream = 1) {
   return audioStreams.get(key).channels;
 }
 
+// A disconnected volume can stall stat before ffprobe even starts. Let a
+// cancellation finish now. A late stat result cannot schedule any new reads.
+async function windowsAudioFacts(file, signal) {
+  let timer, abort;
+  const stop = new Promise((_, fail) => {
+    abort = () => fail(signal.reason);
+    signal?.addEventListener('abort', abort, { once: true });
+    timer = setTimeout(() => fail(new Error('ffprobe: audio file lookup timed out')), 20_000);
+    timer.unref();
+  });
+  try { return await Promise.race([stat(file).catch(() => null), stop]); }
+  finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
 /**
- * Prime the same audio metadata cache asynchronously, with four files in flight.
+ * Prime the same audio metadata cache asynchronously. On Windows prefer
+ * independent readers and share the stat result with the volume lookup.
  * @param {(string | { file: string, stream?: number })[]} files @param {AbortSignal} [signal]
  */
 export async function knowAudioChannels(files, signal) {
   const unique = [...new Map(files.map((f) => (typeof f === 'string' ? { file: f, stream: 1 } : { file: f.file, stream: f.stream ?? 1 }))
     .map((f) => [audioTrack(f.file, f.stream), f])).values()];
-  const probe = async ({ file, stream }) => {
-    const key = audioVersion(file, stream);
+  const probe = async ({ file, stream, facts }) => {
+    signal?.throwIfAborted();
+    const key = audioVersion(file, stream, facts);
     if (audioStreams.has(key)) return;
-    const said = await new Promise((done) => execFile('ffprobe', channelArgs(file, stream),
-      { signal, windowsHide: true }, (error, out) => done(error ? null : out.trim())));
+    const said = await new Promise((done, fail) => execFile('ffprobe', channelArgs(file, stream),
+      { signal, windowsHide: true, ...audioProbeLimit }, (error, out) => {
+        // A timed out network read must not be repeated synchronously by audioChannels.
+        if (process.platform === 'win32' && error?.killed && !signal?.aborted) fail(new Error('ffprobe: audio track lookup timed out'));
+        else done(error ? null : out.trim());
+      }));
     if (said != null) {
       try { audioStreams.set(key, readChannels(file, said)); } catch { /* retried by audioChannels */ }
     }
   };
-  for (let i = 0; i < unique.length; i += 4) {
+  if (process.platform === 'win32') {
     signal?.throwIfAborted();
-    await Promise.all(unique.slice(i, i + 4).map(probe));
-  }
+    if (unique.length >= 12 && unique.some(item => isAbsolute(item.file))) void warmWindowsStorage();
+    const metadataSignal = signal && AbortSignal.any([signal]);
+    await probeByDisk(unique, item => {
+      signal?.throwIfAborted();
+      if (!isAbsolute(item.file)) return windowsStorage(item.file);
+      return windowsAudioFacts(item.file, metadataSignal).then(facts => {
+        item.facts = facts;
+        return windowsStorage(item.file, facts?.dev);
+      });
+    }, probe);
+  } else for (let i = 0; i < unique.length; i += 4) await Promise.all(unique.slice(i, i + 4).map(probe));
   signal?.throwIfAborted();
 }
 
@@ -274,6 +324,7 @@ export function hasAudio(file, stream = 1) {
 
 /** atempo chain for a playback rate (pitch kept); each stage takes 0.5–2. */
 function tempo(speed) {
+  if (!(Number.isFinite(speed) && speed > 0)) throw new Error('audio speed must be a positive number');
   const out = [];
   let s = speed;
   while (s > 2) { out.push('atempo=2'); s /= 2; }
@@ -284,10 +335,11 @@ function tempo(speed) {
 
 /** atempo can emit more samples than a clip lasts. Keep its result inside the same sample grid as its placement. */
 function clipTempo(c, index = 0) {
-  if (!c.speed || c.speed === 1) return '';
+  if (c.speed == null || c.speed === 1) return '';
   const prepared = preparedTempo(c, index);
   if (prepared) return prepared;
-  const stretch = ',' + tempo(c.speed);
+  const stages = tempo(c.speed);
+  const stretch = stages ? ',' + stages : '';
   if (c.to == null) return stretch;
   const start = Math.round(c.at * RATE);
   const end = Math.round((c.at + (c.to - (c.from ?? 0)) / c.speed) * RATE);
@@ -409,11 +461,15 @@ export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a',
   // Bound the samples areverse buffers to the part the export actually uses.
   const used = clips.filter((c) => !c.reverse || c.at < duration);
   const leads = await macSourceLeads(used, signal);
+  const channels = new Map();
   const all = used.map((c) => {
     const from = c.reverse ? Math.max(c.from, c.to - (duration - c.at) * (c.speed ?? 1)) : c.from;
-    const lead = leads.size ? leads.get(audioTrack(c.file, c.stream)) || 0 : 0;
+    const track = audioTrack(c.file, c.stream);
+    const lead = leads.get(track) || 0;
+    const count = c.channels ?? channels.get(track) ?? audioChannels(c.file, c.stream);
+    if (process.platform === 'win32' && c.channels == null) channels.set(track, count);
     return { ...c, from: (from ?? 0) + lead, ...(c.to == null ? {} : { to: c.to + lead }),
-      channels: c.channels ?? audioChannels(c.file, c.stream) };
+      channels: count };
   });
   const tempoDir = await prepareTempoTails(all, { signal, audioDirection, soundIndex, audioInput });
   try {
@@ -447,23 +503,44 @@ function pcmEdits(clips, at) {
   return edits;
 }
 
-// Only plain PCM at the mix rate has this one-to-one sample clock. Do not infer it from
-// the extension, or seek into compressed WAV, RF64, edit lists or truncated recordings.
+// Only PCM with an exact sample clock can be read by byte offset. A regular FFmpeg WAV
+// puts a LIST/INFO chunk before data. Allow that and RIFF padding, never a list of
+// audio segments, a second data chunk, RF64 or a truncated recording.
 async function canonicalWave(file, channels, end) {
   let fd;
   try {
     fd = await openMedia(file, constants.O_RDONLY | constants.O_NONBLOCK);
     const stat = await fd.stat();
-    if (!stat.isFile() || (channels !== 1 && channels !== 2)) return false;
-    const h = Buffer.alloc(44);
+    if (!stat.isFile() || stat.size < 44 || (channels !== 1 && channels !== 2)) return false;
+    const h = Buffer.alloc(Math.min(stat.size, 64 * 1024));
     const block = 2 * channels;
-    return (await fd.read(h, 0, 44, 0)).bytesRead === 44
-      && h.toString('latin1', 0, 4) === 'RIFF' && h.readUInt32LE(4) === stat.size - 8
-      && h.toString('latin1', 8, 16) === 'WAVEfmt ' && h.readUInt32LE(16) === 16
-      && h.readUInt16LE(20) === 1 && h.readUInt16LE(22) === channels && h.readUInt32LE(24) === RATE
-      && h.readUInt32LE(28) === RATE * block && h.readUInt16LE(32) === block && h.readUInt16LE(34) === 16
-      && h.toString('latin1', 36, 40) === 'data' && h.readUInt32LE(40) === stat.size - 44
-      && (stat.size - 44) % block === 0 && end * block <= stat.size - 44 && h;
+    const { bytesRead } = await fd.read(h, 0, h.length, 0);
+    if (bytesRead < 44 || h.toString('latin1', 0, 4) !== 'RIFF' || h.readUInt32LE(4) !== stat.size - 8
+      || h.toString('latin1', 8, 16) !== 'WAVEfmt ' || h.readUInt32LE(16) !== 16
+      || h.readUInt16LE(20) !== 1 || h.readUInt16LE(22) !== channels || h.readUInt32LE(24) !== RATE
+      || h.readUInt32LE(28) !== RATE * block || h.readUInt16LE(32) !== block || h.readUInt16LE(34) !== 16) return false;
+    let at = 36;
+    while (at + 8 <= bytesRead) {
+      const kind = h.toString('latin1', at, at + 4);
+      const size = h.readUInt32LE(at + 4);
+      at += 8;
+      if (kind === 'data') {
+        return size === stat.size - at && size % block === 0 && end * block <= size && h.subarray(0, at);
+      }
+      if (at + size > bytesRead) return false;
+      if (kind === 'LIST') {
+        if (size < 4 || h.toString('latin1', at, at + 4) !== 'INFO') return false;
+        // A malformed embedded tag can make the normal WAV decoder reject the recording.
+        for (let tag = at + 4; tag < at + size; ) {
+          if (tag + 8 > at + size) return false;
+          const length = h.readUInt32LE(tag + 4);
+          tag += 8 + length + (length & 1);
+          if (tag > at + size) return false;
+        }
+      } else if (kind !== 'JUNK') return false;
+      at += size + (size & 1);
+    }
+    return false;
   } catch {
     return false;
   } finally {
@@ -482,8 +559,12 @@ async function writePcmEdits(first, edits, bytes, dest, expected, signal) {
     const initial = await input.stat();
     const output = await openMedia(dest, 'wx', 0o600);
     try {
-      const header = Buffer.alloc(44);
-      if ((await input.read(header, 0, 44, 0)).bytesRead !== 44 || !header.equals(expected)) return false;
+      const offset = expected.length;
+      const original = Buffer.alloc(offset);
+      if ((await input.read(original, 0, offset, 0)).bytesRead !== offset || !original.equals(expected)
+          || initial.size !== original.readUInt32LE(4) + 8) return false;
+      // The private mix input is always a plain WAV, independent of the source's metadata.
+      const header = Buffer.concat([original.subarray(0, 36), original.subarray(offset - 8)]);
       header.writeUInt32LE(bytes + 36, 4);
       header.writeUInt32LE(bytes, 40);
       await output.writeFile(header, { signal });
@@ -492,7 +573,7 @@ async function writePcmEdits(first, edits, bytes, dest, expected, signal) {
         for (let pos = from * block; pos < to * block; ) {
           signal?.throwIfAborted();
           const size = Math.min(buf.length, to * block - pos);
-          if ((await input.read(buf, 0, size, 44 + pos)).bytesRead !== size) return false;
+          if ((await input.read(buf, 0, size, offset + pos)).bytesRead !== size) return false;
           await output.writeFile(buf.subarray(0, size), { signal });
           pos += size;
         }
@@ -556,6 +637,42 @@ async function withPcmEdits(all, limit, signal, render) {
   }
 }
 
+// Hundreds of adjacent repetitions otherwise mix hundreds of increasingly long prefixes of silence.
+// Loop a short, sample-exact period only after checking its decoded clock. The bus still runs once,
+// continuously across every cut. Keep the general graph for gaps, priming offsets and mixed tracks.
+async function repeatedPeriod(clips, duration, signal) {
+  if (clips.length < 8 || clips.length > 4096) return;
+  const first = clips[0];
+  const size = Math.round(first.to * RATE);
+  if (!macAacContainer(first.file) || !(size >= 1024 && size <= 16 * RATE)
+      || size / RATE !== first.to || Math.round(duration * RATE) !== size * clips.length
+      || (first.channels !== 1 && first.channels !== 2)) return;
+  if (!clips.every((c, i) => c.file === first.file && soundIndex(c.stream) === soundIndex(first.stream)
+      && (c.from ?? 0) === 0 && c.to === first.to && Math.round(c.at * RATE) === i * size
+      && !c.reverse && (c.speed ?? 1) === 1 && !c.fade && !c.chain?.length
+      && c.volume === first.volume && c.channels === first.channels)) return;
+  if (!audioStreams.get(audioVersion(first.file, first.stream))?.sampleClock) return;
+  const args = ['-v', 'error', '-select_streams', `a:${soundIndex(first.stream)}`,
+    '-read_intervals', `%+${first.to + 0.1}`, '-show_frames', '-show_entries',
+    'frame=pts,nb_samples,channels:stream=codec_name,time_base,sample_rate', '-of', 'json', first.file];
+  const out = await new Promise((done) => execFile('ffprobe', args,
+    { signal, timeout: 1500, maxBuffer: 512 * 1024, windowsHide: true },
+    (error, text, warning) => done(error || warning ? null : text)));
+  signal?.throwIfAborted();
+  if (!out) return;
+  try {
+    const { streams, frames } = JSON.parse(out);
+    const track = streams[0];
+    if (track.codec_name !== 'aac' || track.time_base !== '1/48000' || Number(track.sample_rate) !== RATE) return;
+    let end = 0;
+    for (const frame of frames) {
+      if (frame.pts !== end || frame.channels !== first.channels || !Number.isInteger(frame.nb_samples) || frame.nb_samples <= 0) return;
+      end += frame.nb_samples;
+      if (end >= size) return size;
+    }
+  } catch { /* An incomplete optional probe leaves the regular mix intact. */ }
+}
+
 async function mixPrepared(all, duration, file, codec, { limit, signal }) {
   const chained = all.filter((c) => c.chain?.length);
   const plain = chained.length ? all.filter((c) => !c.chain?.length) : all;
@@ -567,7 +684,12 @@ async function mixPrepared(all, duration, file, codec, { limit, signal }) {
     const from = at.reduce((earliest, i) => Math.min(earliest, plain[i].from ?? 0), Infinity);
     if (from >= 90 && await optionalAudioProbe(() => nativeFlac(file, from), signal)) seekable.add(at);
   }
-  const { inputs, filter } = plain.length ? groupedMixGraph(plain, duration, uses, seekable) : { inputs: [], filter: '' };
+  const period = process.platform === 'darwin' && limit && !chained.length && uses.size === 1
+    ? await repeatedPeriod(plain, duration, signal) : undefined;
+  const { inputs, filter: graphFilter } = plain.length ? groupedMixGraph(plain, duration, uses, seekable, period) : { inputs: [], filter: '' };
+  const direct = !limit && plain.length > 0 && !chained.length;
+  const round = direct && roundPcm16(codec);
+  const filter = round ? graphFilter + ';[out]aformat=sample_fmts=dbl[pcm]' : graphFilter;
   /* a mix takes seconds; one that has not ended in minutes never will */
   const timeoutMs = (120 + duration * 2) * 1000;
   /* a long graph goes in a file of its own: a command line has a limit (32,767 characters on Windows), and a film of
@@ -577,8 +699,8 @@ async function mixPrepared(all, duration, file, codec, { limit, signal }) {
   if (script) writeFileSync(script, filter);
   try {
     const graph = script ? [await filterScriptOption(), script] : ['-filter_complex', filter];
-    const source = [...inputs, ...graph, '-map', '[out]', '-t', String(duration)];
-    if (!limit && plain.length && !chained.length) { await ffmpeg([...source, ...codec, file], { signal, timeoutMs, what: 'mixing the sound' }).done; return; }
+    const source = [...inputs, ...graph, '-map', round ? '[pcm]' : '[out]', '-t', String(duration)];
+    if (direct) { await ffmpeg([...source, ...codec, file], { signal, timeoutMs, what: 'mixing the sound' }).done; return; }
     await renderSound({ source: plain.length ? source : null, clips: chained.map(chainClip), bus: limit ? new Bus() : null,
       frames: Math.round(duration * RATE), out: file, codec, signal, timeoutMs, what: 'mixing the sound' });
   } finally {
@@ -713,11 +835,57 @@ export function mixGraph(clips, duration) {
 function soundGroups(clips) {
   /** @type {Map<string, number[]>} */
   const uses = new Map();
-  clips.forEach((c, i) => { const key = `${soundIndex(c.stream)}\0${c.file}`; uses.set(key, [...(uses.get(key) ?? []), i]); });
+  clips.forEach((c, i) => {
+    const key = audioTrack(c.file, c.stream);
+    const indices = uses.get(key);
+    if (indices) indices.push(i);
+    else uses.set(key, [i]);
+  });
   return uses;
 }
 
-function groupedMixGraph(clips, duration, uses, seekable) {
+// A recording with many short excerpts can otherwise send every decoded frame
+// down dozens of filter chains. Decode continuously to preserve AAC history.
+// Keep complete frames at the edges and the original PTS for each cut's atrim.
+function sparseAudio(clips, at) {
+  if (process.platform !== 'win32' || at.length < 8 || at.length > 128 || !/\.(mp4|mov|m4a)$/i.test(clips[at[0]].file)) return '';
+  const windows = [];
+  for (const i of [...at].sort((a, b) => clips[a].from - clips[b].from)) {
+    const { from, to, reverse } = clips[i];
+    if (reverse || !(from >= 0 && Number.isFinite(to) && to > from)) return '';
+    const prior = windows.at(-1);
+    if (prior && from - prior[1] < 4) prior[1] = Math.max(prior[1], to);
+    else windows.push([from, to]);
+  }
+  const end = windows.at(-1)[1], span = end - windows[0][0];
+  if (span < 120 || windows.length > 32 || windows.reduce((n, [a, b]) => n + b - a, 0) * 3 > span) return '';
+  const keep = windows.map(([a, b]) => `lte(t,${num(b + 0.2)})*gte(t+samples_n/sample_rate,${num(a - 0.2)})`).join('+');
+  return `atrim=end=${num(end + 0.2)},aselect='isnan(t)+${keep}',`;
+}
+
+// Identical sped-up effects can share the time stretch through stereo conversion.
+// clipTempo includes the trim length rounded at this placement on the sample grid.
+function tempoInputs(clips, at, repeats) {
+  if (process.platform !== 'win32' || at.length < 4) return at;
+  const cuts = new Map();
+  return at.filter(i => {
+    const c = clips[i];
+    if (!(c.speed > 1) || c.reverse || c.fade || c.chain?.length || c.to == null) return true;
+    const key = JSON.stringify([c.from, c.to, c.channels, c.volume, clipTempo(c, i)]);
+    const first = cuts.get(key);
+    if (first === undefined) { cuts.set(key, i); return true; }
+    if (!repeats.has(first)) repeats.set(first, [first]);
+    repeats.get(first).push(i);
+    return false;
+  });
+}
+
+function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
+  const repetitions = period ? clips.length : 1;
+  if (period) {
+    clips = clips.slice(0, 1);
+    uses = soundGroups(clips);
+  }
   const inputs = [];
   const splits = [];
   /** @type {string[]} */
@@ -725,15 +893,21 @@ function groupedMixGraph(clips, duration, uses, seekable) {
   /** @type {number[]} source time still present after trimming a shared input */
   const origins = [];
   const sampleClocks = new Set();
+  const repeats = new Map();
+  // Each file and stream pair contributes one input, regardless of its seek options.
+  let inputIndex = 0;
   for (const at of uses.values()) {
-    const n = inputs.filter((a) => a === '-i').length;
+    const n = inputIndex++;
     const first = clips[at[0]];
     if (at.length === 1 && !first.reverse && (first.speed ?? 1) === 1 && macAacContainer(first.file)
         && audioStreams.get(audioVersion(first.file, first.stream))?.sampleClock) sampleClocks.add(at[0]);
     const path = first.file;
     /* its sound: `[n:a]` is the file's first, `[n:a:1]` its second */
     const sound = `${n}:a${soundIndex(first.stream) ? `:${soundIndex(first.stream)}` : ''}`;
-    if (at.length === 1) {
+    if (period) {
+      inputs.push('-vn', '-i', path);
+      source[0] = `[${sound}]atrim=end_sample=${period},`;
+    } else if (at.length === 1) {
       const c = first;
       const input = audioInput(c);
       inputs.push(...input.seek, '-vn', '-i', path);
@@ -747,10 +921,11 @@ function groupedMixGraph(clips, duration, uses, seekable) {
         inputs.push('-ss', seek, '-itsoffset', seek);
       }
       inputs.push('-vn', '-i', path);
+      const takes = tempoInputs(clips, at, repeats);
       const prefix = earliest > 0 ? `atrim=start=${num(earliest)},` : '';
       const clock = rawMacDv(path) && at.some(i => clips[i].from > 0) ? `aresample=${RATE},` : '';
-      splits.push(`[${sound}]${clock}${prefix}asplit=${at.length}${at.map((i) => `[s${i}]`).join('')}`);
-      for (const i of at) {
+      splits.push(`[${sound}]${clock}${prefix}${sparseAudio(clips, takes)}asplit=${takes.length}${takes.map((i) => `[s${i}]`).join('')}`);
+      for (const i of takes) {
         const c = clips[i];
         const cut = c.from > 0 || c.to != null ? `atrim=${c.from > 0 ? `start=${num(c.from)}` : ''}${c.from > 0 && c.to != null ? ':' : ''}${c.to != null ? `end=${num(c.to)}` : ''},` : '';
         source[i] = `[s${i}]${cut}`;
@@ -759,13 +934,18 @@ function groupedMixGraph(clips, duration, uses, seekable) {
     }
   }
   const chains = clips.map((c, i) => {
+    // Delay each placement separately and preserve the original floating-point sum order.
+    const place = period ? `aloop=loop=${repetitions - 1}:size=${period}:start=0[a${i}]` : `adelay=${Math.round(c.at * RATE)}S:all=1[a${i}]`;
+    if (!source[i]) return `[repeat${i}]${place}`;
     const fade = fadeFilter(c.fade);
     const trim = `${audioDirection(c, origins[i], sampleClocks.has(i))}${clipTempo(c, i)}${fade ? `,${fade}` : ''}`;
-    // A millisecond delay can land several samples early or late deep in a film. Place each clip on the mix sample clock.
-    const delay = Math.round(c.at * RATE);
     /* a mono sound on both sides at its own level, as a browser plays it (ffmpeg's own upmix puts it 3 dB lower) */
     const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
-    return `${source[i]}${trim},volume=${c.volume}${mono},aresample=${RATE},aformat=channel_layouts=stereo,adelay=${delay}S:all=1[a${i}]`;
+    const processed = `${source[i]}${trim},volume=${c.volume}${mono},aresample=${RATE},aformat=channel_layouts=stereo`;
+    const same = repeats.get(i);
+    if (!same) return `${processed},${place}`;
+    splits.push(`${processed},asplit=${same.length}${same.map(j => `[repeat${j}]`).join('')}`);
+    return `[repeat${i}]${place}`;
   });
   /* padded to the film's length and no further, and cut there: the mix always ends. The mix is given its timestamps
      first, from its samples (it starts at 0 and has no gaps): at times amix's frames come without any (ffmpeg 8 on

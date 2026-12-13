@@ -22,10 +22,9 @@
  *
  * It reads through a `View`, so the same rule reads the folder now (`folderView`) or a version kept in history.
  */
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
 import { FILM_FILE, readFilmFile } from '../lib/film-doc.mjs';
-import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
+import { srcOutOf } from './compound.mjs';
 import { AUDIO, VIDEO, isMediaFile, projectFiles } from 'openfilm/kernel/server/folder-files';
 
 /* the kernel's (folder-files.mjs), named here for what imports them from here */
@@ -176,10 +175,11 @@ function htmlRefs(/** @type {string} */ text) {
 /* ── the closure ─────────────────────────────────────────────────────────── */
 
 /**
- * The files of the film `view` holds: path → size. Empty when it has no film.html.
- * @param {View} view @returns {Promise<Map<string, number>>}
+ * The files of the film `view` holds: path → size. A project backup also follows the other timelines it includes,
+ * resolved from the same project root even if the first timeline never plays them as clips.
+ * @param {View} view @param {string | Iterable<string>} [timelines] @returns {Promise<Map<string, number>>}
  */
-export async function filmClosure(view) {
+export async function filmClosure(view, timelines = []) {
   /** @type {Map<string, number>} */
   const held = new Map();
   /** @type {Map<string, Promise<number | null>>} */
@@ -310,30 +310,39 @@ export async function filmClosure(view) {
     }
   };
 
+  for (const film of typeof timelines === 'string' ? [timelines] : timelines) {
+    if (film !== FILM_FILE && clipFile(film) === film && !film.includes('\\')) await take(film, film);
+  }
   const filmText = await view.text(FILM_FILE);
-  if (filmText == null) return held;
-  held.set(FILM_FILE, (await sizeOf(FILM_FILE)) ?? Buffer.byteLength(filmText));
+  if (filmText == null && !queue.length) return held;
+  if (filmText != null) held.set(FILM_FILE, (await sizeOf(FILM_FILE)) ?? Buffer.byteLength(filmText));
   for (const path of STUDIO_STATE) {
     const size = await view.size(path).catch(() => null);
     if (size != null) held.set(path, size);
   }
-  /* the clips, as the film reads them (a film with problems still names its files) */
-  let value = null;
-  try { value = readFilmFile(filmText).value; } catch { /* read as HTML below */ }
-  for (const track of value?.tracks ?? []) {
-    for (const clip of /** @type {{ src?: unknown, overrides?: unknown }[]} */ (track.clips ?? [])) {
-      if (typeof clip?.src !== 'string') continue;
-      const file = clipFile(clip.src);
-      if (file) await take(file, FILM_FILE);
-      /* a picture the person put in a page's place (an override's `url()`), named from the page's folder */
-      const dir = posix.dirname(clip.src) === '.' ? '' : posix.dirname(clip.src);
-      for (const o of Array.isArray(clip.overrides) ? clip.overrides : []) {
-        for (const v of Object.values(o?.style ?? {})) if (typeof v === 'string') for (const r of cssRefs(v)) await ref(r, [dir], clip.src);
+  /* A film names its files more precisely than a general HTML page can (quotes, #, ?). Read nested films the
+     same way, each from its own folder. A picture placed by an override is named from the page it changes. */
+  const clipsOf = async (/** @type {string} */ text, /** @type {string} */ path, /** @type {string} */ here) => {
+    let value = null;
+    try { value = readFilmFile(text).value; } catch { /* read as HTML below */ }
+    const source = (/** @type {unknown} */ src) => typeof src === 'string' && !src.includes('\\')
+      ? clipFile(here ? srcOutOf(src, here) : src) : null;
+    for (const track of value?.tracks ?? []) {
+      const captions = source(track.captions?.src);
+      if (captions) await take(captions, path);
+      for (const clip of /** @type {{ src?: unknown, overrides?: unknown }[]} */ (track.clips ?? [])) {
+        const file = source(clip?.src);
+        if (!file) continue;
+        await take(file, path);
+        const dir = posix.dirname(file) === '.' ? '' : posix.dirname(file);
+        for (const o of Array.isArray(clip.overrides) ? clip.overrides : []) {
+          for (const v of Object.values(o?.style ?? {})) if (typeof v === 'string') for (const r of cssRefs(v)) await ref(r, [dir], file);
+        }
       }
     }
-  }
+  };
   /* and the film read as the page it is: its head, and any clip the reading above did not take */
-  queue.push({ path: FILM_FILE, page: FILM_FILE, imports: {} });
+  if (filmText != null) queue.push({ path: FILM_FILE, page: FILM_FILE, imports: {} });
 
   while (queue.length) {
     const { path, page, imports } = /** @type {{ path: string, page: string, imports: Record<string, string> }} */ (queue.shift());
@@ -343,6 +352,7 @@ export async function filmClosure(view) {
     const here = posix.dirname(path) === '.' ? '' : posix.dirname(path);
     const pageDir = posix.dirname(page) === '.' ? '' : posix.dirname(page);
     if (ext === 'html' || ext === 'htm' || ext === 'svg') {
+      if (path === FILM_FILE || path.endsWith('/' + FILM_FILE)) await clipsOf(text, path, here);
       if (path !== FILM_FILE && ext !== 'svg') await besidePage(path);
       const found = htmlRefs(text);
       const map = { ...imports, ...found.imports };

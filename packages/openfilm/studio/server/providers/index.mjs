@@ -24,6 +24,7 @@ import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
 import { appIconIn } from '../../../src/skills.mjs';
 import openfilm, { runsAt } from './openfilm.mjs';
 import local from './local.mjs';
+import comfyui, { comfyuiRoute } from './comfyui.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
 import { catalogOf, defaultOf, wayOf } from './catalog.mjs';
 import { hostedProvider, programServices } from '../service-programs.mjs';
@@ -34,8 +35,11 @@ import { hostedProvider, programServices } from '../service-programs.mjs';
  * @typedef {import('../http.mjs').Req} Req @typedef {import('../http.mjs').Res} Res
  */
 
-/** The kernel's own two: the OpenFilm account (its credits) and Local services, which takes no key. */
-const KERNEL = [openfilm, local];
+/**
+ * The kernel's own three: the OpenFilm account (its credits), and two that take no key and run on the person's own
+ * computer: Local services, and their ComfyUI with the workflows they brought (comfyui.mjs).
+ */
+const KERNEL = [openfilm, local, comfyui];
 /**
  * The plugins that bring a service (src/plugins.mjs `service`), by id: what their manifests say (its name by
  * language, what it is, its website, the service it is shown with, whether it comes with OpenFilm) before any code runs.
@@ -52,7 +56,7 @@ const SHIPPED = [...DECLARED.values()].flatMap((p) => {
   return [hostedProvider({ id: p.id, plugin: { uid: `openfilm/${p.id}`, source: 'shipped', folder: join(pluginsDir(), p.id) },
     decl: /** @type {import('../../../src/service-manifest.mjs').ServiceDecl} */ (p.service) })];
 });
-/** The services: OpenFilm's own from their plugins, then the kernel's two. @type {Provider[]} */
+/** The services: OpenFilm's own from their plugins, then the kernel's three. @type {Provider[]} */
 const BASE = [...SHIPPED, ...KERNEL];
 /**
  * Those, then the ones the person added (added.mjs) and those the person's plugins bring (each run by its plugin's
@@ -117,6 +121,9 @@ async function named(id, verb, settings, strict) {
   const provider = OWN.find((p) => p.id === id);
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
+  if (provider === comfyui && (!provider.verbs.includes(verb) || !providerKey(provider, settings))) {
+    return fail(`No ComfyUI workflow makes ${verb === 'video' ? 'clips' : verb === 'image' ? 'pictures' : verb}: the person adds one in Studio (the OpenFilm logo at the top left opens Settings → Services → ComfyUI), as ComfyUI exports it (Workflow → Export (API)).`);
+  }
   if (provider.ready && !provider.verbs.includes(verb)) {
     return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the OpenFilm logo at the top left opens Settings → Services → Local services).`);
   }
@@ -379,6 +386,13 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
   await servicesReady();
   if (!parts.length && req.method === 'GET') return json(res, 200, await state());
   if (parts.length === 2 && parts[0] === 'openfilm' && parts[1] === 'account' && req.method === 'GET') return json(res, 200, await localAccount());
+  /* the person's ComfyUI: where it is, and the workflows it runs (comfyui.mjs); one added connects it again */
+  if (parts[0] === 'comfyui' && (parts.length === 1 || parts[1] === 'workflows')) {
+    return comfyuiRoute(req, res, parts.slice(1), async () => {
+      await changeSettings((s) => { s.off = s.off.filter((id) => id !== comfyui.id); });
+      await freshProviders();
+    });
+  }
   if (parts[0] === 'custom' && parts.length <= 2) {
     const id = parts[1] ?? null;
     if (id === null ? req.method !== 'POST' : req.method !== 'PUT' && req.method !== 'DELETE') throw new HttpError(405, 'POST to add, PUT or DELETE one');

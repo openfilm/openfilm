@@ -9,7 +9,7 @@ import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 
 test(
-  'dropping multiple files onto the empty import card and occupied media pane imports each once',
+  'media pane imports each dropped file once and keeps folder drag previews intact',
   { timeout: 90000 },
   async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'of-media-drop-'));
@@ -22,7 +22,7 @@ test(
       await mkdir(join(root, 'assets'), { recursive: true });
       await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [] }));
       const project = await openProject(root);
-      studio = await startStudio({ port: 0, openBrowser: () => {} });
+      studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
       browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
       const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
       const errors = [];
@@ -73,6 +73,10 @@ test(
       ]);
       const doc = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).doc;
       assert.equal(doc.tracks.flatMap((t) => t.clips).length, 0, 'dropping onto media does not also insert clips');
+      await mkdir(join(root, 'assets', 'Rushes'));
+      await mkdir(join(root, 'assets', 'Archive'));
+      await page.reload();
+      await checkFolderDrag(page, pane);
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();
@@ -85,3 +89,38 @@ test(
     }
   },
 );
+
+// The native drag snapshot clips the selection ring at the left and right edges of a folder.
+async function checkFolderDrag(page, pane) {
+  const folder = pane.locator('[data-media-folder][data-media-key="assets/Rushes"]');
+  const target = pane.locator('[data-media-folder][data-media-key="assets/Archive"]');
+  await folder.click();
+  const face = folder.locator('.folder-tile[data-on]');
+  const box = await face.boundingBox();
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await folder.dispatchEvent('dragstart', { dataTransfer, clientX: Math.round(box.x), clientY: Math.round(box.y) });
+  await page.locator('body').dispatchEvent('dragover', { dataTransfer, clientX: 500, clientY: 350 });
+  const preview = page.locator('body > [aria-hidden="true"] [data-media-folder] .folder-tile[data-on]');
+  await preview.waitFor({ timeout: 2000 });
+  const ghost = await preview.boundingBox();
+  assert.ok(Math.abs(ghost.x - 500) < 1 && Math.abs(ghost.y - 350) < 1, 'the same point stays under the pointer');
+  assert.ok(Math.abs(ghost.width - box.width) < 1);
+  assert.ok(await preview.evaluate((tile) => {
+    for (let el = tile.parentElement; el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).overflow !== 'visible') return false;
+    }
+    return getComputedStyle(tile).pointerEvents === 'none';
+  }), 'the drag picture leaves room for the outer ring and does not intercept drops');
+  const open = pane.locator('.folder-art[data-open]');
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await target.locator('.folder-art[data-open]').waitFor();
+  await folder.dispatchEvent('dragover', { dataTransfer });
+  await open.waitFor({ state: 'detached', timeout: 2000 });
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await open.waitFor();
+  await folder.dispatchEvent('dragend', { dataTransfer });
+  await dataTransfer.dispose();
+  await open.waitFor({ state: 'detached', timeout: 2000 });
+  assert.equal(await preview.count(), 0);
+  assert.ok(await face.isVisible(), 'the original stays selected when the drag is cancelled');
+}

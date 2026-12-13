@@ -25,7 +25,7 @@ const MODELS = {
   translate: [
     { id: 'gpt-6-luna', name: 'GPT-6 Luna' },
     { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
-    { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
   ],
 };
 /** The qualities each picture model has, the finest last. */

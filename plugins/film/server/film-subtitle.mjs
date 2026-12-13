@@ -526,11 +526,11 @@ export function filmSubtitleFontSizePx(/** @type {FilmSubtitleStyle} */ style, /
  * translation could not be cut as finely as its original, the same words follow pieces of one line: shown alone they
  * are one cue (not the same words flashing anew, nor repeated in a file).
  * @template {FilmSubtitleCue} T
- * @param {readonly T[]} cues @param {Pick<FilmSubtitleStyle, 'language' | 'bilingual'>} style @returns {T[]}
+ * @param {readonly T[]} cues @param {Pick<FilmSubtitleStyle, 'language' | 'bilingual'> | null} style @returns {T[]}
  */
 export function filmSubtitleShown(cues, style) {
+  if (!style?.language) return [...cues];
   const language = style.language;
-  if (!language) return [...cues];
   /** @type {T[]} */
   const out = [];
   for (const cue of cues) {

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alike, apart, footageOf, straight, straightGraph, straightPlan, straightRuns } from './direct.mjs';
+import { alike, apart, footageOf, repeatedPlans, straight, straightGraph, straightPlan, straightRuns } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage } from './host.mjs';
 import { exactRate } from './rate.mjs';
@@ -133,6 +133,30 @@ function numbers(file) {
   return [...out.matchAll(/YAVG=([\d.]+)/g)].map((m) => Math.round((Number(m[1]) - 16) / 2));
 }
 const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' };
+
+test('Windows reads the active NTSC packet across an integer-rate delivery, a split and a speed change', {
+  skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 60_000,
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-ntsc-tick-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'source.mp4');
+  numbered(file, '30000/1001', 60, '160x90');
+  const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_streams', '-show_format', '-show_frames', '-of', 'json', file]));
+  const stream = info.streams[0];
+  const footage = footageOf({ ...stream, container: info.format.format_name, containerStart: info.format.start_time });
+  const [num, den] = stream.time_base.split('/').map(Number);
+  const pts = info.frames.map(f => f.pts * num / den);
+  const source = film([video('a', 0, 0, 2, { file, footage })]);
+  for (const [fps, first, count, speed] of [[30, 0, 60, 1], [30, 30, 30, 1], [29.97, 0, 60, 1], [30, 0, 60, 0.5]]) {
+    source.layers[0].speed = speed;
+    const rate = exactRate(fps);
+    const plan = straightPlan(source, first, first + count, rate.fps, 2);
+    const out = join(dir, `out-${fps}-${first}-${speed}.mp4`);
+    await straight(plan, out, { size: { w: 160, h: 90 }, rate, ground: '0x000000', format: LOSSLESS });
+    assert.deepEqual(numbers(out), Array.from({ length: count }, (_, n) =>
+      pts.findLastIndex(t => t <= (n + first) * speed / rate.fps + 1e-9)), `${fps} fps at ${speed}x from frame ${first}`);
+  }
+});
 
 test('read straight, each of the film\'s frames is the footage\'s frame on screen at that moment: across rates, speeds and cuts', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-straight-'));
@@ -308,6 +332,20 @@ test('composed footage skips direct checks and its fallback reads the frozen edi
   }
 });
 
+test('long direct renders select repeated source windows without indexing packet timestamps', () => {
+  const clip = { file: 'A.mov', frames: 24, want: 0.1, speed: 1, tone: 'none', fit: 'contain', bars: false, range: 'tv', matrix: 'bt709' };
+  const window = (changes = {}) => ({
+    segments: [{ gap: true, frames: 2 }, { ...clip, ...changes }], frames: 26, files: [clip.file], overlays: [],
+  });
+  const first = window({ packetClock: { toJSON() { throw new Error('unbounded clock'); } } });
+  const second = window({ want: 60.1 - 60 });
+  const third = window();
+  const unique = [window({ file: 'B.mov' }), window({ speed: 2 }), window({ frames: 23 }), window({ want: 0.100002 }),
+    window({ fit: 'cover' }), window({ tone: 'srgb' })];
+  assert.deepEqual([...repeatedPlans([first, ...unique, second, third])], [first, second, third]);
+  assert.equal(repeatedPlans(unique).size, 0);
+});
+
 test('short native repeated footage reuses the checked frames and caption pixels, and rechecks missing media', { ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-straight-repeat-'));
   try {
@@ -341,4 +379,45 @@ test('short native repeated footage reuses the checked frames and caption pixels
     rmSync(source);
     await assert.rejects(straight(plan, output, how), /ffmpeg/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a Mac fallback keeps the crop and single-edge borders on later cuts of a calibrated file', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-direct-box-'));
+  const shared = process.env.OPENFILM_SHARED_HOME;
+  try {
+    // Prevent LUT writes so the direct planner handles all four cuts of one source.
+    process.env.OPENFILM_SHARED_HOME = join(dir, 'shared');
+    mkdirSync(process.env.OPENFILM_SHARED_HOME);
+    writeFileSync(join(process.env.OPENFILM_SHARED_HOME, 'cache'), 'occupied');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+      'color=c=0x909090:size=320x180:rate=12:duration=4,drawbox=x=80:y=44:w=160:h=92:c=0x202020:t=fill',
+      '-an', '-c:v', 'libx264', '-g', '1', '-crf', '17', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709',
+      '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', join(dir, 'shot.mp4')]);
+    const styles = ['', 'object-view-box:inset(25%);', 'border-right:40px solid lime;', 'border-bottom:30px solid yellow;'];
+    const clips = styles.map((style, i) =>
+      `<video id="clip${i}" src="shot.mp4#t=${i},${i + 1}" at="${i}" muted style="box-sizing:border-box;${style}"></video>`);
+    writeFileSync(join(dir, 'film.html'), `<meta name="viewport" content="width=320,height=180"><section>${clips.join('')}</section>`);
+    const result = await render([dir], {
+      out: join(dir, 'out.mp4'), workers: 1, fps: 12, silent: true, fine: true, format: { ...LOSSLESS, tag: [] }, onProgress() {},
+    });
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-map', '0:v', '-pix_fmt', 'rgb24',
+      '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], { maxBuffer: 10 * 1024 * 1024 });
+    assert.equal(pixels.length, 48 * 320 * 180 * 3);
+    for (let i = 0; i < 48; i++) {
+      const pixel = (x, y) => pixels.subarray(((i * 180 + y) * 320 + x) * 3, ((i * 180 + y) * 320 + x) * 3 + 3);
+      if (i < 12) assert.ok(pixel(20, 20).every(c => c > 120 && c < 165), 'uncropped ' + i);
+      else if (i < 24) assert.ok(pixel(20, 20).every(c => c < 55), 'crop ' + i);
+      else {
+        const [r, g, b] = i < 36 ? pixel(308, 90) : pixel(160, 170);
+        assert.ok((i < 36 ? r < 35 : r > 210) && g > 210 && b < 35, 'border ' + i);
+      }
+    }
+    assert.equal(result.straight, 12, 'only the plain first cut should be decoded directly');
+  } finally {
+    if (shared === undefined) delete process.env.OPENFILM_SHARED_HOME;
+    else process.env.OPENFILM_SHARED_HOME = shared;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

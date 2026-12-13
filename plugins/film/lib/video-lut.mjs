@@ -35,7 +35,8 @@ void main() {
 
 /** @type {{ gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, size: WebGLUniformLocation | null, picture: WebGLTexture | null } | null | undefined} */
 let chip;
-/** @type {Map<string, WebGLTexture | null>} the LUTs on the chip, by key, the last used last */
+/** @type {Map<string, { texture: WebGLTexture | null, data: Float32Array }>} the LUTs on the chip, by key, the last used last, each with the
+    data it holds */
 const textures = new Map();
 /** @type {Map<object, HTMLCanvasElement>} each clip's canvas */
 const canvases = new Map();
@@ -75,21 +76,33 @@ function context() {
   return (chip = { gl, canvas, size: gl.getUniformLocation(program, 'size'), picture });
 }
 
-/** `lut` on the chip, bound to the LUT's unit; made once a key. @param {WebGL2RenderingContext} gl @param {Lut} lut */
+/**
+ * `lut` on the chip, bound to the LUT's unit; made once a key, and again when the key comes with other data: a grade's
+ * files written again keep their key (its files' names) and are baked anew, and the texture of the grade before must
+ * not stand for them (#645: a slider dragged showed the grade before the drag until its copy was made).
+ * @param {WebGL2RenderingContext} gl @param {Lut} lut
+ */
 function bindLut(gl, lut) {
-  let texture = textures.get(lut.key);
-  if (texture === undefined) {
-    texture = gl.createTexture();
+  const kept = textures.get(lut.key);
+  const texture = kept ? kept.texture : gl.createTexture();
+  if (!kept) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, texture);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
     if (textures.size >= KEPT) {
       const [oldest, old] = textures.entries().next().value ?? [];
-      if (oldest !== undefined) { gl.deleteTexture(old ?? null); textures.delete(oldest); }
+      if (oldest !== undefined) { gl.deleteTexture(old?.texture ?? null); textures.delete(oldest); }
     }
-  } else textures.delete(lut.key);
-  textures.set(lut.key, texture);
+  } else {
+    textures.delete(lut.key);
+    if (kept.data !== lut.data) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_3D, texture);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
+    }
+  }
+  textures.set(lut.key, { texture, data: lut.data });
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_3D, texture);
 }

@@ -47,7 +47,9 @@ export function simpleKdenliveMix(plan) {
       end = c.end;
     }
   }
-  return used.size === plan.files.length && plan.video[0].clips.some(c => c.in > 0)
+  // OTIO import can also lose a WAV in-point or a fixed level when all video starts at zero.
+  const needsAudio = plan.audio[0].clips.some(c => c.in > 0 || (c.gain ?? 1) !== 1);
+  return used.size === plan.files.length && (needsAudio || plan.video[0].clips.some(c => c.in > 0))
     && Math.max(...[...plan.video, ...plan.audio].map(t => t.clips[t.clips.length - 1].end)) === plan.durationFrames;
 }
 

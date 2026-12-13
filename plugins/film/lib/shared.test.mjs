@@ -620,3 +620,18 @@ test('a video range keeps the soundtrack sample at fractional-frame and near-zer
     assert.ok(Math.abs(parsed[0] - selection[0]) < 1e-9 && Math.abs(parsed[1] - selection[1]) < 1e-9);
   }
 });
+
+test('mix graph keeps first-use input order and per-stream cut order across interleaved edits', () => {
+  const clips = Array.from({ length: 1024 }, (_, i) => ({
+    file: i % 4 === 1 ? 'other.wav' : 'recording.mov', stream: i % 4 === 2 ? 2 : 1,
+    at: i / 8, from: 0, to: 0.125, channels: 2, volume: 1,
+  }));
+  const { inputs, filter } = mixGraph(clips, 128);
+  assert.deepEqual(inputs, ['-vn', '-i', 'recording.mov', '-vn', '-i', 'other.wav', '-vn', '-i', 'recording.mov']);
+  const splits = filter.split(';', 3);
+  for (const [i, name] of ['0:a', '1:a', '2:a:1'].entries()) {
+    const cuts = clips.flatMap((_, j) => (j % 4 === 3 ? 0 : j % 4) === i ? [`[s${j}]`] : []);
+    assert.equal(splits[i], `[${name}]asplit=${cuts.length}${cuts.join('')}`);
+  }
+  assert.ok(filter.includes(clips.map((_, i) => `[a${i}]`).join('') + 'amix=inputs=1024:'));
+});

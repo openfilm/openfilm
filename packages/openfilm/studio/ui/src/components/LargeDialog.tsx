@@ -34,7 +34,7 @@ if (typeof window !== 'undefined') {
   }, true);
 }
 
-export function LargeDialog({ label, labelledBy, onClose, onEscape, side, children, closeLabel, focusFirst, embedded = false }: {
+export function LargeDialog({ label, labelledBy, onClose, onEscape, side, children, closeLabel, focusFirst, embedded = false, noClose = false, rise = false }: {
   /** what the window is called, when no heading in it names it (`labelledBy`) */
   label?: string;
   labelledBy?: string;
@@ -52,6 +52,10 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
    * it left free; Esc in it still goes back, then closes.
    */
   embedded?: boolean;
+  /** its Close drawn by the page itself, where the page has it (the cover design's, in its side's head, as the export center's) */
+  noClose?: boolean;
+  /** it rises as it opens, as the export center does */
+  rise?: boolean;
 }) {
   const dialog = React.useRef<HTMLDivElement>(null);
   const latest = React.useRef({ onClose, onEscape });
@@ -109,13 +113,16 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
     <div className="fixed inset-0 z-[10050] grid place-items-center bg-[var(--dialog-shade)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {/* Esc pressed in the window is its own, before Studio's keys under it (a picked clip let go, a toast) */}
       <div ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': label })}
-        onKeyDown={escape} className={`${LARGE_DIALOG} outline-none`}>
+        onKeyDown={escape} className={`${LARGE_DIALOG} outline-none`}
+        style={rise ? { animation: 'openfilm-rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
         {nav}
         <div className="relative flex min-w-0 flex-1 flex-col">
-          <button type="button" onClick={onClose} aria-label={closeLabel}
-            className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-            <X size={19} strokeWidth={1.75} />
-          </button>
+          {noClose ? null : (
+            <button type="button" onClick={onClose} aria-label={closeLabel}
+              className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+              <X size={19} strokeWidth={1.75} />
+            </button>
+          )}
           {children}
         </div>
       </div>

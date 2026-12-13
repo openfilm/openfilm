@@ -3,7 +3,7 @@
  * a column with wide margins), under a billboard of its picks (library/FilmBillboard, River 2026-12-06: "用C"): those
  * a maintainer put first on the Community's first page, then the most liked, of the sort chosen; none while searching.
  * Its sorts as chips (only those some film is of, the most films first) in a bar that stays at the top; at its right the
- * filter (where they come from, what is spoken), the order, the films' search and the way to publish one's own (a button, not a place among the films:
+ * filter (where they come from, what is spoken, the models they were made with), the order, the films' search and the way to publish one's own (a button, not a place among the films:
  * River, 2026-12-05; the search in the page, not the window's bar: River, 2026-12-07: no search or Publish in the window's top
  * bar, they belong to each page); then the films in a grid across the whole page, 1 to 5 across, the page at most 2260 wide
  * (FilmCard). What is typed narrows them by name, words and sort. The last chip, while there are any, is the makers' collections, in the
@@ -14,10 +14,12 @@ import { ArrowUpDown, ListFilter } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm } from '@/lib/library';
 import { askPublishKind } from '@/lib/community-share';
+import { useCommunityIndexEra } from '@/lib/community-live';
 import { useSocial } from '@/lib/community-social';
 import type { Example } from '@/lib/project-sources';
 import { filmEntry, filmSort, spokenName, useFilmKind, useFilms, type FilmExample } from '@/lib/film-pages';
 import { kindRank } from '@/lib/film-kinds';
+import { hasModel, modelsAmong, onFilmsMadeWith, takeAskedModel } from '@/lib/film-models';
 import { filmsLeft, moreFilms, useNearEnd } from '@/lib/community-feed';
 import { SidePageMenuButton } from '../SidePage';
 import { StoreBar } from './StoreBar';
@@ -32,7 +34,7 @@ import { useRemix } from './ExamplePage';
 import styles from './FilmsPage.module.css';
 
 type Source = 'all' | 'official' | 'creators';
-type Order = 'popular' | 'newest' | 'length' | 'title';
+type Order = 'featured' | 'popular' | 'newest' | 'length' | 'title';
 const ALL = '*';
 /* the chip of the makers' collections (no film's sort is named so) */
 const COLLECTIONS = '#collections';
@@ -41,7 +43,7 @@ const COLLECTIONS = '#collections';
 const PICKS = 5;
 
 /* what the person chose last, for the next visit in this window */
-let chosen: { sort: string; source: Source; order: Order; spoken: string } = { sort: ALL, source: 'all', order: 'popular', spoken: ALL };
+let chosen: { sort: string; source: Source; order: Order; spoken: string; model: string } = { sort: ALL, source: 'all', order: 'featured', spoken: ALL, model: ALL };
 
 export function FilmsPage({ examples, query = '', projectId }: {
   /** the films, when the caller has read them (else read here) */
@@ -52,14 +54,17 @@ export function FilmsPage({ examples, query = '', projectId }: {
   const social = useSocial();
   const kindOf = useFilmKind();
   const films = useFilms(examples);
-  const [choice, setChoice] = React.useState(chosen);
+  /* a model asked for from a film's page before this opened: the films made with it, of every sort */
+  const [choice, setChoice] = React.useState(() => { const asked = takeAskedModel(); if (asked) chosen = { ...chosen, sort: ALL, model: asked }; return chosen; });
   const choose = (patch: Partial<typeof chosen>) => setChoice((now) => { chosen = { ...now, ...patch }; return chosen; });
+  React.useEffect(() => onFilmsMadeWith((model) => choose({ sort: ALL, model })), []);
   const { remix, dialog } = useRemix();
   /* what was asked for in the films' own search, with Enter or 查看全部结果 (else what the Community's search asked) */
   const [find, setFind] = React.useState('');
   /* the films a maintainer put first on the Community's first page (lib/community-featured), as read last */
+  const indexEra = useCommunityIndexEra();
   const [featured, setFeatured] = React.useState<Featured | null>(() => seenFeatured());
-  React.useEffect(() => { let live = true; void sourcesApi.featured().then((f) => { if (live) setFeatured(f); }); return () => { live = false; }; }, []);
+  React.useEffect(() => { let live = true; void sourcesApi.featured().then((f) => { if (live) setFeatured(f); }); return () => { live = false; }; }, [indexEra]);
 
   const all = films ?? [];
   const likes = (f: FilmExample) => { const e = filmEntry(f); return e ? social.counts[e]?.likes ?? 0 : 0; };
@@ -74,18 +79,27 @@ export function FilmsPage({ examples, query = '', projectId }: {
   const spokens = [...new Set(all.map((f) => f.spoken).filter((s): s is string => Boolean(s)))].sort((a, b) => (a === 'none' ? 1 : b === 'none' ? -1 : a.localeCompare(b)));
   const spoken = choice.spoken !== ALL && spokens.includes(choice.spoken) ? choice.spoken : ALL;
   const spokenWords = (s: string) => (s === ALL ? t('film.languageAll') : s === 'none' ? t('film.noDialogue') : spokenName(s, language) ?? s);
+  /* the models they were made with, the most films first (River, 2026-12-10: "films can be filtered by model") */
+  const madeWith = modelsAmong(all);
+  const model = choice.model !== ALL ? madeWith.find((m) => m.toLowerCase() === choice.model.toLowerCase()) ?? ALL : ALL;
   const q = (find.trim() || query.trim()).toLowerCase();
-  const list = all
+  const matches = all
     .filter((f) => sort === ALL || filmSort(f.category) === sort)
     .filter((f) => choice.source === 'all' || byOpenFilm(f.owner) === (choice.source === 'official'))
     .filter((f) => spoken === ALL || (f.spoken ?? '') === spoken)
-    .filter((f) => !q || [f.title, f.description, kindOf(f.category) ?? '', f.owner ?? ''].some((w) => w.toLowerCase().includes(q)))
+    .filter((f) => model === ALL || hasModel(f.models ?? [], model))
+    .filter((f) => !q || [f.title, f.description, kindOf(f.category) ?? '', f.owner ?? '', ...(f.models ?? [])].some((w) => w.toLowerCase().includes(q)))
     .sort((a, b) => (choice.order === 'title' ? a.title.localeCompare(b.title, language)
-      : choice.order === 'newest' ? (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0) || a.title.localeCompare(b.title, language)
+      : choice.order === 'newest' || choice.order === 'featured' ? (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0) || a.title.localeCompare(b.title, language)
       : choice.order === 'length' ? (b.duration ?? 0) - (a.duration ?? 0)
         : likes(b) - likes(a) || a.title.localeCompare(b.title, language)));
-  /* the billboard's: of the sort chosen, with a picture, the maintainer's first (on All), then the most liked */
-  const picks = q || sort === COLLECTIONS ? [] : homeFirst(
+  // Keep explicit sorts and search results independent of the editorial order.
+  const list = choice.order === 'featured' && !q
+    ? homeFirst(matches, (f) => filmEntry(f) ?? f.id, featured?.homeItems?.films)
+    : matches;
+  /* the billboard's: of the sort chosen, with a picture, the maintainer's first (on All), then the most liked; none while
+     the films of a model are shown */
+  const picks = q || sort === COLLECTIONS || model !== ALL ? [] : homeFirst(
     all.filter((f) => (f.picture ?? f.poster) && (sort === ALL || filmSort(f.category) === sort)).sort((a, b) => likes(b) - likes(a) || a.title.localeCompare(b.title, language)),
     (f) => filmEntry(f) ?? f.id, sort === ALL ? featured?.homeItems?.films : undefined,
   ).slice(0, PICKS);
@@ -97,8 +111,8 @@ export function FilmsPage({ examples, query = '', projectId }: {
       : choice.order === 'newest' ? (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0) : 0));
   const sourceWords: Record<Source, string> = { all: t('film.sourceAll'), official: t('communityHome.official'), creators: t('film.sourceCreators') };
   /* how many of the filters narrow the films now (the filter's mark lit while any does) */
-  const filtered = (choice.source === 'all' ? 0 : 1) + (spoken === ALL ? 0 : 1);
-  const orderWords: Record<Order, string> = { popular: t('communityHome.sort_popular'), newest: t('communityHome.sort_latest'), length: t('film.orderLength'), title: t('film.orderTitle') };
+  const filtered = (choice.source === 'all' ? 0 : 1) + (spoken === ALL ? 0 : 1) + (model === ALL ? 0 : 1);
+  const orderWords: Record<Order, string> = { featured: t('assetDrawer.place_featured'), popular: t('communityHome.sort_popular'), newest: t('communityHome.sort_latest'), length: t('film.orderLength'), title: t('film.orderTitle') };
   /* the project chosen first, the one open now among them, then its own publish page (River, 2026-12-06: Publish should ask
      for the project first, not jump here) */
   const publish = () => askPublishKind('film', projectId ?? undefined);
@@ -110,7 +124,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
     <div className={styles.page} data-community-scroll="" data-community-films="">
       <div className={styles.column}>
         <h1 className={styles.hidden}>{t('communityHome.films')}</h1>
-        {picks.length ? <FilmBillboard films={picks} onRemix={remix} /> : null}
+        {picks.length ? <FilmBillboard key={featured?.homeItems?.films?.join()} films={picks} onRemix={remix} /> : null}
         <StoreBar label={t('communityHome.films')} chosen={sort} onChip={(key) => choose({ sort: key })}
           chips={[ALL, ...sorts, ...(collections.length ? [COLLECTIONS] : [])].map((key) => ({ key, data: { 'data-film-sort': key },
             label: key === ALL ? t('communityHome.profileAll') : key === COLLECTIONS ? t('collection.many') : kindOf(key) ?? key }))}
@@ -123,10 +137,11 @@ export function FilmsPage({ examples, query = '', projectId }: {
               items={[
                 { id: 'source', label: t('film.filterSource'), submenu: (['all', 'official', 'creators'] as const).map((s) => ({ id: s, label: sourceWords[s], checked: choice.source === s, onSelect: () => choose({ source: s }) })) },
                 ...(spokens.length > 1 ? [{ id: 'spoken', label: t('film.filterLanguage'), submenu: [ALL, ...spokens].map((s) => ({ id: s, label: spokenWords(s), checked: spoken === s, onSelect: () => choose({ spoken: s }) })) }] : []),
+                ...(madeWith.length ? [{ id: 'model', label: t('film.filterModel'), submenu: [ALL, ...madeWith].map((m) => ({ id: m, label: m === ALL ? t('film.modelAll') : m, checked: model === m, onSelect: () => choose({ model: m }) })) }] : []),
               ]} />
             <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${orderWords[choice.order]}`}
               data={{ 'data-film-order': choice.order }}
-              items={(['popular', 'newest', 'length', 'title'] as const).map((o) => ({ id: o, label: orderWords[o], checked: choice.order === o, onSelect: () => choose({ order: o }) }))} />
+              items={(['featured', 'popular', 'newest', 'length', 'title'] as const).map((o) => ({ id: o, label: orderWords[o], checked: choice.order === o, onSelect: () => choose({ order: o }) }))} />
           </>}
           publish={{ label: t('publishGuide.publish_film'), run: publish, data: { 'data-film-publish': '' } }} />
 

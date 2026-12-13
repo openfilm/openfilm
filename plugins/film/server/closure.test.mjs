@@ -137,6 +137,24 @@ test('a folder without film.html holds no film', async () => {
   assert.equal((await filmClosure(folderView(root))).size, 0);
 });
 
+test('a nested film resolves clip and caption names literally and overrides from the page they change', async () => {
+  const root = folder({
+    'film.html': filmHtml({ tracks: [{ clips: [{ id: 'scene', src: 'parts/Scene/film.html' }] }] }),
+    'parts/Scene/film.html': filmHtml({ tracks: [
+      { clips: [{ id: 'page', src: "../../pages/dad's clip.html", time: [0, 1],
+        overrides: [{ at: 'img.logo', style: { content: 'url(../assets/logo.png)' } }] }] },
+      { clips: [], captions: { kind: 'captions', src: "../../assets/cut's #1.vtt" } },
+    ] }),
+    "pages/dad's clip.html": '<img class="logo">',
+    "assets/cut's #1.vtt": 'WEBVTT',
+    'assets/logo.png': 'image',
+    'parts/assets/logo.png': 'wrong folder',
+  });
+  const held = await filmClosure(folderView(root));
+  for (const path of ["pages/dad's clip.html", "assets/cut's #1.vtt", 'assets/logo.png']) assert.ok(held.has(path), path);
+  assert.ok(!held.has('parts/assets/logo.png'));
+});
+
 test('a file name made whole at run time takes the small code, data and fonts of the folder it names, not its pictures or what is not named', async () => {
   const root = folder({
     'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'c', src: 'page.html', at: 0, time: [0, 1] }] }] }),

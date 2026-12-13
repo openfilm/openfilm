@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_DEFINITIONS, AGENT_IDS, OWN_AGENT_IDS, isAgentId } from './agent-definitions.mjs';
+import { AGENT_DEFINITIONS, AGENT_IDS, OWN_AGENT_IDS, isAgentId, offeredOn } from './agent-definitions.mjs';
 import { AGENTS } from './agents.mjs';
 import { AGENT_PROGRAMS, AGENT_DOWNLOADS } from './agent-installation.mjs';
 import { AGENT_IDS as rosterIds, AGENT_NAMES as rosterNames } from './agent-roster.mjs';
@@ -33,4 +33,11 @@ test('agent id validation accepts own key and rejects unknown ids and inherited 
   for (const value of [null, undefined, 0, {}, [], new String('codex'), '', 'unknown', 'Codex', '__proto__', 'constructor', 'toString']) {
     assert.equal(isAgentId(value), false);
   }
+});
+
+test("an agent built only for some computers is offered on those alone (Doubao CLI's npm package)", () => {
+  for (const platform of ['darwin-arm64', 'win32-x64', 'linux-x64']) assert.equal(offeredOn('doubao', platform), true, platform);
+  for (const platform of ['darwin-x64', 'win32-arm64', 'linux-arm64']) assert.equal(offeredOn('doubao', platform), false, platform);
+  /* the others name no platform: every computer */
+  for (const id of AGENT_IDS.filter((id) => id !== 'doubao')) assert.equal(offeredOn(id, 'win32-arm64'), true, id);
 });

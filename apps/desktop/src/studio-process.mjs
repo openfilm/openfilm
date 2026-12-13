@@ -27,6 +27,7 @@
  * keys are sealed in providers.json with the vault (the `openfilm` package's keys.mjs).
  */
 import { spawn } from 'node:child_process';
+import { watchShellInstallation } from './installed-shell.mjs';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -130,6 +131,9 @@ function release(folder) {
 }
 const RELEASE_WAIT_MS = 5000;
 
+// An export can arrive while the first launch is still checking for a missing shell.
+// Register before Studio is reachable. The probe and installer share one deadline.
+const finish = process.platform === 'darwin' || process.platform === 'win32' ? beginHeadlessInstallation() : null;
 const port = Number(process.env.OPENFILM_STUDIO_PORT);
 try {
   const { key, vault, preparingFfmpeg } = await secrets;
@@ -163,25 +167,37 @@ send({ type: 'ffmpeg', found: ffmpegOnPath(process.env.PATH) });
 
 /* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
 try {
-  await (await launch()).close();
-  send({ type: 'browser', state: 'ready' });
+  const browser = await launch();
+  finish?.(null);
+  // The verified launch already released the exports.
+  if (finish) void browser.close().catch(() => {});
+  else await browser.close();
+  if (!stopping) send({ type: 'browser', state: 'ready' });
 } catch (e) {
-  if (!/Executable doesn't exist/.test(e?.message ?? '')) send({ type: 'browser', state: 'failed', message: e?.message ?? String(e) });
-  else {
+  if (stopping) {
+    finish?.('Studio is closing');
+  } else if (!/Executable doesn't exist/.test(e?.message ?? '')) {
+    // An unrelated probe failure never starts an installer. Let exports try their own launch.
+    finish?.(null);
+    send({ type: 'browser', state: 'failed', message: e?.message ?? String(e) });
+  } else {
     send({ type: 'browser', state: 'downloading' });
-    const openfilm = dirname(createRequire(import.meta.url).resolve('openfilm/package.json'));
-    const cli = join(dirname(createRequire(join(openfilm, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
-    const node = nodeProgram();
-    const child = spawn(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], { env: node.env, stdio: 'ignore', windowsHide: true });
-    const finish = process.platform === 'darwin' ? beginHeadlessInstallation() : null;
-    child.once('exit', (code) => {
-      const failure = code === 0 ? null : `the download stopped (${code})`;
-      finish?.(failure);
-      send(failure === null ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message: failure });
-    });
-    child.once('error', (error) => {
-      finish?.(error.message);
-      send({ type: 'browser', state: 'failed', message: error.message });
-    });
+    const report = (message) => {
+      finish?.(message);
+      if (!stopping) send(message === null ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message });
+    };
+    try {
+      const openfilm = dirname(createRequire(import.meta.url).resolve('openfilm/package.json'));
+      const cli = join(dirname(createRequire(join(openfilm, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
+      const node = nodeProgram();
+      const child = spawn(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], {
+        env: node.env, stdio: finish ? ['ignore', 'pipe', 'ignore'] : 'ignore', windowsHide: true,
+      });
+      const probe = async () => stopping ? null : launch();
+      watchShellInstallation(child, finish ? probe : null, report);
+    } catch (error) {
+      if (!finish) throw error;
+      report(error?.message ?? String(error));
+    }
   }
 }

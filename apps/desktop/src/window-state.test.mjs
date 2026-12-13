@@ -11,6 +11,8 @@ test('a first launch has the defaults; a saved state comes back; odd values are 
   const tabs = { tabs: [{ projectId: 'a', title: 'Launch' }, { projectId: null, title: '' }], active: 1 };
   writeWindowState(dir, { bounds: { x: 10, y: 20, width: 1400, height: 900 }, maximized: false, chatWidth: 500, chatOpen: false, tabs, language: 'zh-CN' });
   assert.deepEqual(readWindowState(dir), { bounds: { x: 10, y: 20, width: 1400, height: 900 }, maximized: false, chatWidth: 500, chatOpen: false, tabs, language: 'zh-CN', windows: [] });
+  writeWindowState(dir, { tabs: { ...tabs, offSidebar: ['b', null, '', 4, 'c'] } });
+  assert.deepEqual(readWindowState(dir).tabs.offSidebar, ['b', 'c']);
   writeFileSync(join(dir, 'window.json'), JSON.stringify({ bounds: { x: 0, y: 0, width: 10, height: 'tall' }, chatWidth: 12, tabs: 'many', language: 7 }));
   assert.deepEqual(readWindowState(dir), { bounds: null, maximized: false, chatWidth: CHAT_MIN, chatOpen: true, tabs: null, language: null, windows: [] });
 });

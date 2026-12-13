@@ -14,7 +14,7 @@
  * (settleProjectFilm), so the person's edits stay.
  */
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
@@ -79,6 +79,25 @@ export async function pageClipLook(root, id) {
   return null;
 }
 
+/** @type {Map<string, { mtime: number, stage: { w: number, h: number } | null }>} each project's stage, by film.html's time */
+const stages = new Map();
+/**
+ * The film's stage (its picture's size), as film.html has it now: what a page with no size of its own is laid out at,
+ * in the preview and the export. Read again only when film.html changed (a thumbnail asks it, many at a time).
+ * @param {string} root @returns {Promise<{ w: number, h: number } | null>}
+ */
+export async function filmStageOf(root) {
+  const at = await stat(join(root, FILM_FILE)).catch(() => null);
+  if (!at) return null;
+  const had = stages.get(root);
+  if (had?.mtime === at.mtimeMs) return had.stage;
+  const stage = (await readProjectFilm(root).catch(() => null))?.value?.stage ?? null;
+  const sized = stage && stage.w > 0 && stage.h > 0 ? { w: stage.w, h: stage.h } : null;
+  stages.set(root, { mtime: at.mtimeMs, stage: sized });
+  if (stages.size > 50) stages.delete(stages.keys().next().value ?? '');
+  return sized;
+}
+
 /** @type {Map<string, Promise<unknown>>} each project's reads and writes of film.html, one at a time */
 const queues = new Map();
 /** @template T @param {string} root @param {() => Promise<T>} job @returns {Promise<T>} */
@@ -135,10 +154,11 @@ async function settle(/** @type {string} */ root, stable = false, tries = 0) {
  * Change the film on disk as Studio does for the person, once any write of someone else's is merged: `change` gets
  * its value to change (a copy) and returns whether it changed it. Written only over the text it was read as (else it
  * is done again on the newer file), and recorded as the person's edit (person-edits.mjs) with the edit's `ops` when
- * there are some; an `undo` is done with the edits it puts back. Null when nothing changed.
+ * there are some; an `undo` is done with the edits it puts back; one Studio makes by itself (`by: 'studio'`) is
+ * Studio's, not the person's. Null when nothing changed.
  * @template {{ value: FilmValue }} R
  * @param {string} root @param {(value: FilmValue, current: Awaited<ReturnType<typeof readProjectFilm>>) => R | null} change
- * @param {{ ops?: Op[], undo?: boolean }} [edit]
+ * @param {{ ops?: Op[], undo?: boolean, by?: 'studio' }} [edit]
  * @returns {Promise<(R & { text: string, rev: string, current: Awaited<ReturnType<typeof readProjectFilm>> }) | null>}
  */
 export function changeProjectFilm(root, change, edit = {}) {
@@ -247,10 +267,11 @@ function changedSinceSeen(seen, now, ops) {
  * saw with this edit done (the revision written, unless the file had changed: then one kept for the next edit's base
  * and the export of what is shown). Throws EditError: `conflict` when an operation names a clip that is gone, or
  * anything changed since that film was shown, or that film is not known any more; `invalid` when the result is not a
- * film. `undo`: the edit puts back an earlier one of the person's.
- * @param {string} root @param {string | null} base @param {Op[]} ops @param {{ undo?: boolean }} [o]
+ * film. `undo`: the edit puts back an earlier one of the person's. `by: 'studio'`: Studio makes it by itself, not for
+ * the person (person-edits.mjs filmWritten).
+ * @param {string} root @param {string | null} base @param {Op[]} ops @param {{ undo?: boolean, by?: 'studio' }} [o]
  */
-export async function editProjectFilm(root, base, ops, { undo = false } = {}) {
+export async function editProjectFilm(root, base, ops, { undo = false, by } = {}) {
   /** @type {{ text: string, value: FilmValue } | null} the film the edit was made on, when the file is another now */
   let shown = null;
   const done = await changeProjectFilm(root, (start, current) => {
@@ -274,7 +295,7 @@ export async function editProjectFilm(root, base, ops, { undo = false } = {}) {
     const { doc, problems } = readFilm(value);
     if (!doc) throw new EditError(problems.join('\n'), 'invalid');
     return { value, doc };
-  }, { ops, undo });
+  }, { ops, undo, ...(by ? { by } : {}) });
   if (!done) throw new EditError('nothing to edit', 'invalid');
   const rebased = base != null && base !== done.current.rev;
   return { text: done.text, rev: done.rev, view: rebased ? viewOf(root, shown, ops) ?? done.rev : done.rev, value: done.value, doc: done.doc, rebased };

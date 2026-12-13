@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { deferOptionalProxies, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -36,14 +36,20 @@ test('a proxy is its height on the short side, even, the shape kept, never large
   assert.deepEqual(proxySize(1280, 720, 1080), { w: 1280, h: 720 });
 });
 
-test('heavy footage gets a proxy in the background, with the same frames at the same times; light footage none', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+test('heavy footage waits for all exports before its optional proxy and keeps the same frame clock', { skip: !hasFfmpeg && 'no ffmpeg' }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'of-proxies-'));
   mkdirSync(join(root, 'assets'));
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=2560x1440:rate=25:duration=1', '-pix_fmt', 'yuv420p', join(root, 'assets', 'big.mp4')]);
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25:duration=1', '-pix_fmt', 'yuv420p', join(root, 'assets', 'small.mp4')]);
+  const resume = deferOptionalProxies(), other = deferOptionalProxies();
+  t.after(() => { resume(); other(); });
   const first = await ensureProxies(root, ['assets/big.mp4', 'assets/small.mp4'], 540);
   assert.deepEqual(Object.keys(first), ['assets/big.mp4']);
-  assert.ok(['waiting', 'making'].includes(first['assets/big.mp4'].state));
+  assert.equal(first['assets/big.mp4'].state, 'waiting');
+  resume();
+  resume();
+  assert.equal((await ensureProxies(root, ['assets/big.mp4'], 540))['assets/big.mp4'].state, 'waiting');
+  other();
   let states = first;
   for (const end = Date.now() + 30_000; states['assets/big.mp4']?.state !== 'ready' && Date.now() < end;) {
     await new Promise((r) => setTimeout(r, 100));
@@ -107,7 +113,8 @@ test('footage slow to scrub: H.264 whose key frames are far apart on a large pic
   assert.equal(await slowToScrub(root, 'assets/far.webm', facts(1080, 1920, 'vp9')), false, 'not H.264: it may have an alpha a proxy would lose');
 });
 
-test('a compatibility copy of ProRes 4444 keeps transparency', { skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+test('a required ProRes 4444 copy still runs during export and keeps transparency', { skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+  t.after(deferOptionalProxies());
   const root = mkdtempSync(join(tmpdir(), 'of-alpha-proxy-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const rel = 'transparent.mov';

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cancelShare, putShareAway, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
+import { RESUME_WITHIN_MS, cancelShare, holdShares, myWorks, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
+import { asking } from './http.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -178,4 +179,110 @@ test('a file\'s SHA-256 is known again while it is as it was, read anew once it 
   /* written since: read again */
   utimesSync(file, mtime, new Date(mtime.getTime() + 5000));
   assert.equal(await sha256OfFile(file), sha('bbbb'));
+});
+
+const until = async (what, ok) => {
+  for (let i = 0; i < 400; i += 1) { if (ok()) return; await new Promise((r) => setTimeout(r, 10)); }
+  throw new Error(`waited for ${what}`);
+};
+
+test('a share on its way is kept as the request that began it until it ends; Studio started again begins it again, its account\'s only', async (t) => {
+  const { folder } = fixture(t);
+  const kept = join(process.env.OPENFILM_HOME, 'shares');
+  const at = (id) => join(kept, `${id}.json`);
+  const body = { ...words, from: { kind: 'folder', folder } };
+  const asked = (get) => asking.run({ method: 'POST', path: '/api/community/share/skill', body }, () => startCodeShare(body, { fetch: get }));
+  let answer = () => {};
+  const cloud = service({
+    'POST /v1/community/code': () => new Promise((r) => { answer = r; }),
+    'POST /v1/community/submissions/k1/commit': { submission: { id: 'k1', state: 'reviewing' } },
+  });
+  const { job } = await asked(cloud.get);
+  await until('its request kept', () => existsSync(at(job)));
+  const record = JSON.parse(readFileSync(at(job), 'utf8'));
+  assert.deepEqual([record.path, record.body], ['/api/community/share/skill', body]);
+  /* whose account it was, not the key */
+  assert.equal(record.account, sha('ofk_test_key').slice(0, 16));
+  assert.equal(readFileSync(at(job), 'utf8').includes('ofk_test_key'), false);
+  answer(Response.json({ submission: { id: 'k1', state: 'uploading' }, uploads: [] }));
+  assert.equal((await ended(job)).state, 'done');
+  await until('its request let go', () => !existsSync(at(job)));
+
+  /* one that fails is the person's to begin again, as it was asked: not begun again by itself */
+  const refused = () => Response.json({ error: 'rate_limited', message: 'Later.' }, { status: 429 });
+  let tries = 0;
+  let answerAgain = () => {};
+  const flaky = service({
+    'POST /v1/community/code': () => (tries++ ? new Promise((r) => { answerAgain = r; }) : refused()),
+    'POST /v1/community/submissions/k2/commit': { submission: { id: 'k2', state: 'reviewing' } },
+  });
+  const { job: broke } = await asked(flaky.get);
+  assert.equal((await ended(broke)).state, 'failed');
+  await until('the failed one let go', () => !existsSync(at(broke)));
+  const { job: again } = await shareAgain(broke);
+  await until('begun again, kept as first asked', () => existsSync(at(again)));
+  assert.deepEqual(JSON.parse(readFileSync(at(again), 'utf8')).body, body);
+  answerAgain(Response.json({ submission: { id: 'k2', state: 'uploading' }, uploads: [] }));
+  assert.equal((await ended(again)).state, 'done');
+  await until('done, let go', () => !existsSync(at(again)));
+  const failing = service({ 'POST /v1/community/code': refused });
+
+  /* one Studio cuts off as it stops is kept, its failing then not a failure of its own */
+  holdShares();
+  t.after(() => holdShares(false));
+  const { job: cut } = await asked(failing.get);
+  await ended(cut);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(existsSync(at(cut)));
+  holdShares(false);
+
+  /* started again: this account's begun again (each let go here), another's left for it, one too old or unreadable let go */
+  const write = (name, record) => writeFileSync(join(kept, name), typeof record === 'string' ? record : JSON.stringify(record));
+  write('theirs.json', { path: '/api/community/share', body: {}, account: 'someone-else-000', at: new Date().toISOString() });
+  write('old.json', { path: '/api/community/share', body: {}, account: record.account, at: new Date(Date.now() - RESUME_WITHIN_MS - 1000).toISOString() });
+  write('broken.json', '{');
+  write('elsewhere.json', { path: 'https://example.test/x', body: {}, account: record.account, at: new Date().toISOString() });
+  /* Studio not reached: kept for its next start */
+  assert.equal(await resumeShares(async () => { throw new TypeError('fetch failed'); }), 0);
+  assert.ok(existsSync(at(cut)));
+  const posted = [];
+  assert.equal(await resumeShares(async (path, sent) => { posted.push([path, sent]); }), 1);
+  assert.deepEqual(posted, [['/api/community/share/skill', body]]);
+  assert.deepEqual(readdirSync(kept), ['theirs.json']);
+  /* refused (its project gone, say): let go */
+  write('gone.json', { path: '/api/plugins/example/projects/gone/community/share', body: {}, account: record.account, at: new Date().toISOString() });
+  assert.equal(await resumeShares(async () => { throw Object.assign(new Error('no such project'), { status: 404 }); }), 0);
+  assert.ok(existsSync(join(kept, 'gone.json')), 'a plain error is not a refusal');
+  const { HttpError } = await import('./http.mjs');
+  assert.equal(await resumeShares(async () => { throw new HttpError(404, 'no such project'); }), 0);
+  assert.deepEqual(readdirSync(kept), ['theirs.json']);
+  /* none here at all: nothing asked */
+  assert.equal(await resumeShares(async () => { throw new Error('not asked'); }), 0);
+});
+
+test('my works: a version whose files no share here is sending any more is interrupted, not uploading for good', async (t) => {
+  const { folder } = fixture(t);
+  const sub = (id, state, d, film) => ({ id, state, title: film.title, items: [], createdAt: `2026-12-1${d}T12:00:00.000Z`, updatedAt: `2026-12-1${d}T12:00:00.000Z`, film });
+  const rain = (v) => ({ id: 'films/mika/rain', title: 'Rain', version: v });
+  const wind = { id: 'films/mika/wind', title: 'Wind', version: 1 };
+  let answer = () => {};
+  let hand = () => {};
+  const cloud = service({
+    'GET /v1/community/submissions?items=first': { submissions: [sub('r1', 'approved', 0, rain(1)), sub('r2', 'uploading', 1, rain(2)), sub('w1', 'uploading', 2, wind)] },
+    'GET /v1/community/social': { items: {} },
+    'POST /v1/community/code': () => new Promise((r) => { answer = r; }),
+    'POST /v1/community/submissions/w1/commit': () => new Promise((r) => { hand = () => r({ submission: { id: 'w1', state: 'reviewing' } }); }),
+  });
+  const states = async () => (await myWorks({ fetch: cloud.get })).works.map((w) => [w.key, w.state, w.pending]);
+  assert.deepEqual(await states(), [['films/mika/wind', 'interrupted', null], ['films/mika/rain', 'listed', 'interrupted']]);
+  /* a share getting ready may be any one's: none is said interrupted meanwhile */
+  const { job } = await startCodeShare({ ...words, from: { kind: 'folder', folder } }, { fetch: cloud.get });
+  await until('asking', () => shareJob(job)?.doing === 'asking');
+  assert.deepEqual(await states(), [['films/mika/wind', 'uploading', null], ['films/mika/rain', 'listed', 'uploading']]);
+  /* once it has its version, that one alone is being sent */
+  answer(Response.json({ submission: { id: 'w1', state: 'uploading' }, uploads: [] }));
+  await until('handing', () => shareJob(job)?.state === 'handing');
+  assert.deepEqual(await states(), [['films/mika/wind', 'uploading', null], ['films/mika/rain', 'listed', 'interrupted']]);
+  hand();
+  await ended(job);
 });

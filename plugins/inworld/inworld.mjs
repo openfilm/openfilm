@@ -255,10 +255,7 @@ async function video(args, ctx, send) {
   await ctx.checkpoint?.(job);
   let state = job;
   while (state?.status !== 'completed') {
-    if (['failed', 'cancelled'].includes(state?.status)) {
-      const why = state.error?.code === 'content_filtered' ? 'its content filter stopped it' : text(state.error?.message) || text(state.error?.code) || state.status;
-      throw new Error(`${NAME} could not make it: ${why}`);
-    }
+    if (['failed', 'cancelled'].includes(state?.status)) throw new Error(failure(state));
     await sleep(polling.ms, ctx.signal);
     state = await send(`/v1/videos/${encodeURIComponent(job.id)}`);
   }
@@ -279,6 +276,23 @@ async function video(args, ctx, send) {
     receipt: { provider: 'inworld', model, src: path, dur, taskId: job.id, ...(size.w ? { width: size.w, height: size.h } : {}), hasAudio: true, resolution, ...notes(said) },
     cost: billedBy(NAME),
   };
+}
+
+/**
+ * Why a clip was not made, with all Inworld said of it: its words, its code and status, and the job, which Inworld
+ * keeps for 7 days and can be asked about again (`GET /v1/videos/<job>`). A failure on Inworld's side (a 5xx, as
+ * MiniMax's `generation_failed` 503 that failed 4 of 21 clips in six minutes on 2026-12-12) is said to be worth
+ * trying again; the run's own text was all the admin console had to go by.
+ * @param {any} state the job as Inworld last answered
+ */
+export function failure(state) {
+  const error = state?.error ?? {};
+  const code = text(error.code);
+  const status = number(error.http_status);
+  const why = code === 'content_filtered' ? 'its content filter stopped it' : text(error.message).replace(/\.$/, '') || code || text(state?.status) || 'failed';
+  const facts = [code, status ? String(status) : ''].filter(Boolean).join(', ');
+  const job = text(state?.id);
+  return `${NAME} could not make it: ${why}${facts ? ` (${facts})` : ''}.${job ? ` Job: ${job}.` : ''}${status !== null && status >= 500 ? ' It failed on Inworld\'s side: try again shortly.' : ''}`;
 }
 
 /** A made clip's signed address again (Inworld answers each asking with a fresh one, for 7 days); never submits a clip. */

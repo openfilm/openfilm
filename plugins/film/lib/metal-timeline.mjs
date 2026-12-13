@@ -29,8 +29,8 @@ export function pageFilm(text) {
 
 /** A hint for batching, never permission to hold a frame. The transparent
  * tab decides from the actual DOM and the script it ran.
- * @param {string} path @param {AbortSignal} [signal] */
-export async function pageBehavior(path, signal) {
+ * @param {string} path @param {AbortSignal} [signal] @param {boolean} [cssClock] */
+export async function pageBehavior(path, signal, cssClock = false) {
   try {
     const info = await stat(path);
     if (!info.isFile() || info.size > 128 * 1024) return 'moving';
@@ -44,8 +44,11 @@ export async function pageBehavior(path, signal) {
     const [open, close] = tags;
     if (tags.length !== 2 || open[0].startsWith('</') || close[0].toLowerCase() !== '</script>') return 'moving';
     const body = text.slice(open.index + open[0].length, close.index);
-    return !EMPTY_PAGE_FRAME.test(body) ||
-      /@keyframes|\banimation\s*:|<(?:canvas|svg|img|link)\b/i.test(text) ? 'moving' : 'static';
+    if (!EMPTY_PAGE_FRAME.test(body) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|svg|img|link)\b/i.test(text)) return 'moving';
+    if (cssClock && /@keyframes|\banimation[-\w]*\s*:/i.test(text)) {
+      return /\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i.test(text) ? 'moving' : 'css';
+    }
+    return /@keyframes|\banimation\s*:/i.test(text) ? 'moving' : 'static';
   } catch { signal?.throwIfAborted(); return 'browser'; }
 }
 
@@ -104,8 +107,8 @@ export function metalChunks(clips, first, last, fps) {
 }
 
 /** No source decode, frame rendering or per-frame page scan during planning.
- * @param {Context} context */
-export async function planMetal(context) {
+ * @param {Context} context @param {boolean} [whole] Require a native plan for every frame. */
+export async function planMetal(context, whole = false) {
   const { probe, plain, first, last, fps, end, signal } = context;
   const { film, site, root, entry } = probe;
   const windows = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end));
@@ -113,12 +116,19 @@ export async function planMetal(context) {
   if (!windows || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
   /** @type {Clip[]} */
   const clips = windows.map(c => ({ ...c }));
+  // Windows cannot mix native and browser windows yet. A blocked layer (e.g.
+  // a held JPEG) already rules it out before we reopen any network footage.
+  if (whole && clips.some(c => c.kind !== 'sound' && (c.blocked || c.moving || !['video', 'page'].includes(c.kind)))) return null;
   /** @type {Map<string,Clip[]>} */
   const sources = new Map();
+  /** @type {Map<string, string>} */
+  const resolved = new Map();
   for (const c of clips) {
     if (c.kind === 'sound') continue;
     if (c.kind !== 'video' && c.kind !== 'page') { c.blocked = true; continue; }
-    const file = fileOf(root, entry, srcHref(c.src));
+    const href = srcHref(c.src);
+    const file = resolved.get(href) ?? fileOf(root, entry, href);
+    resolved.set(href, file);
     if (c.kind === 'video') {
       if (!plain.has(file)) return null;
       c.file = file;

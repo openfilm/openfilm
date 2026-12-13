@@ -6,6 +6,14 @@
 import { spawn } from 'node:child_process';
 import { RATE } from './sound-engine.mjs';
 
+// On Apple silicon, FFmpeg can truncate planar floats but round interleaved floats
+// up at ties. Widen only at the PCM16 boundary so stems and the bus both round to
+// the nearest sample (ties to even), independent of packet size and alignment.
+/** @param {string[]} codec */
+export function roundPcm16(codec) {
+  return process.platform === 'darwin' && process.arch === 'arm64' && codec.includes('pcm_s16le');
+}
+
 /** Frames processed at a time. */
 const BLOCK = 4096;
 /** ffmpeg's raw sound in and out of Node: 32-bit float, stereo, at the engine's rate. */
@@ -92,7 +100,8 @@ class Frames {
 export async function renderSound({ source, clips = [], bus, frames, out, codec, signal, timeoutMs = 0, what = 'the sound' }) {
   if (signal?.aborted) throw new Error('cancelled');
   if (source == null && !Number.isFinite(frames)) throw new Error('a sound of silence needs a length');
-  const encoder = ffmpeg([...RAW, '-i', 'pipe:0', ...codec, out], 'in');
+  const format = roundPcm16(codec) ? ['-af', 'aformat=sample_fmts=dbl'] : [];
+  const encoder = ffmpeg([...RAW, '-i', 'pipe:0', ...format, ...codec, out], 'in');
   const decoder = source ? ffmpeg([...source, ...RAW, 'pipe:1'], 'out') : null;
   /** @type {Map<ChainClip, { run: ReturnType<typeof ffmpeg>, frames: Frames, at: number, ended: boolean }>} */
   const open = new Map();

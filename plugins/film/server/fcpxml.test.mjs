@@ -163,6 +163,23 @@ test('subtitle titles on an audio-only timeline omit empty cues and end at the n
   assert.match(xml, /name="Second" lane="1" offset="25\/25s" start="0s" duration="25\/25s"/);
 });
 
+test('connections at cuts use the next source or gap, even when tracks visit frames out of order', () => {
+  const [main, layer] = timeline.video;
+  const next = { ...main.clips[0], name: 'next', start: 60, end: 80, in: 7, out: 27 };
+  const points = [89, 80, 79, 60, 59, 15, 14, 0];
+  const clips = points.map((start) => ({
+    ...layer.clips[0], name: 'at-' + start, start, end: start + 1, out: 1,
+  }));
+  const xml = fcpxmlDocument({ ...timeline, video: [{ ...main, clips: [next, ...main.clips] }, { ...layer, clips }] });
+  const offsets = [...xml.matchAll(/name="at-(\d+)" lane="1" offset="(\d+)\/30000s"/g)]
+    .map((m) => [Number(m[1]), Number(m[2]) / 1001]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(offsets, [[0, 0], [14, 14], [15, 30], [59, 74], [60, 7], [79, 26], [80, 0], [89, 9]]);
+  for (const start of [-1, 90]) {
+    const bad = { ...layer, clips: [{ ...layer.clips[0], start, end: start + 1, out: 1 }] };
+    assert.throws(() => fcpxmlDocument({ ...timeline, video: [main, bad] }), /no primary storyline segment/);
+  }
+});
+
 test('invalid plans fail instead of silently attaching a connection to an unrelated primary clip', () => {
   const sound = timeline.audio[0].clips[0];
   assert.throws(() => fcpxmlDocument({ ...timeline, audio: [{ enabled: true, clips: [
