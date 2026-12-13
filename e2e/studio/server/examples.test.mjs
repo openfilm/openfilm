@@ -203,13 +203,14 @@ test('a new person sees no films until the service answers: OpenFilm comes with 
 });
 
 test('the Community\'s index with no films yet (or unreadable): the films shown so far stay, its news is read', async () => {
-  const { EXAMPLES_INDEX, listExamples, listNews } = await import('../../../packages/openfilm/studio/server/examples.mjs?empty');
+  const { EXAMPLES_INDEX, listExamples, listNews, refreshIndex } = await import('../../../packages/openfilm/studio/server/examples.mjs?empty');
   const home = homeThatRead(['one-prompt']);
   const fetchImpl = /** @type {typeof fetch} */ (async () => new Response(JSON.stringify({ version: 1, skills: [], news: [{ id: 'hi', title: { en: 'Hi' }, from: '2026-01-01' }] })));
   assert.deepEqual((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).map((e) => e.id), ['openfilm.one-prompt']);
   await new Promise((done) => setTimeout(done, 20));
   assert.deepEqual((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).map((e) => e.id), ['openfilm.one-prompt'], 'still there after the service answered');
   assert.deepEqual((await listNews({ source: EXAMPLES_INDEX, fetchImpl, home, today: '2026-11-28' })).map((n) => n.id), ['hi']);
+  assert.ok((await refreshIndex({ source: EXAMPLES_INDEX, fetchImpl, home })).retryAfterMs > 0, 'news only does not confirm a film revision');
 });
 
 test('a share gone live is in the next list at once: forgetting the index read here waits for OpenFilm\'s service, not the copy on disk', async () => {

@@ -552,7 +552,12 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
   let ok = false;
   try {
     /* the Community's index: from OpenFilm's service */
-    const raw = source === EXAMPLES_INDEX ? (await fetchCommunityIndex(fetchImpl, { refresh, accept: (v) => Array.isArray(v?.examples) })).raw
+    const raw = source === EXAMPLES_INDEX ? (await fetchCommunityIndex(fetchImpl, {
+      refresh,
+      // A news-only index can update announcements over the saved list. A
+      // film revalidation must still receive the film list before reporting success.
+      accept: (v) => Array.isArray(v?.examples) || (!refresh && v?.version === 1 && Array.isArray(v.news)),
+    })).raw
       : /^https?:\/\//.test(source) ? await fetchImpl(source, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? res.json() : null))
         : JSON.parse(await readFile(source, 'utf8'));
     read = { examples: readExamples(raw), news: raw?.news ?? null, featured: readFeatured(raw), tutorials: readTutorials(raw), more: readMore(raw), collections: readCollections(raw) };
