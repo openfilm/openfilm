@@ -16,6 +16,8 @@
     "typecheck": "pnpm -r --if-present typecheck && node packages/openfilm/node_modules/typescript/bin/tsc -p plugins",
     "audit:public": "node scripts/audit-public.mjs",
     "check:pack": "node scripts/check-pack.mjs",
+    "check:local": "node --test scripts/pr.test.mjs && pnpm typecheck && pnpm test && pnpm audit:public && gitleaks git --log-opts=HEAD --config .gitleaks.toml --redact --no-banner . && pnpm check:pack",
+    "pr": "node scripts/pr.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {
