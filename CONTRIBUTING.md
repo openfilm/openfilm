@@ -27,6 +27,8 @@ From the root:
 | `pnpm build` | Studio's editor and the desktop app's window |
 | `pnpm audit:public` | what must not be in a public repository: secrets (gitleaks), home folders, paths out of the repository, prose in another language than English outside the translations, dependencies outside this workspace |
 | `pnpm check:pack` | packs `openfilm` as npm would get it, lists its files and checks them |
+| `pnpm check:local` | local tests, type checks, public audit, Git history scan and package checks (requires gitleaks) |
+| `pnpm pr` | open a pull request using GitHub CLI and select the other desktop system for CI |
 | `pnpm changeset` | adds a changeset to your pull request (below, Releases) |
 
 `pnpm --filter <package> <script>` runs one package's script; the packages are `openfilm`, `@openfilm/shared` and
@@ -129,7 +131,9 @@ for something new; `major` only by agreement), and write a line for the changelo
 file it writes in `.changeset/`. A change to tests, docs or CI alone needs none (`pnpm changeset --empty` says so).
 Each line in the changelog links its pull request and thanks its author.
 
-All the packages share one version. When changesets reach `main`, the release workflow opens a "Version packages"
+All the packages share one version. Run `pnpm check:local` before releasing. For npm, run the **release** workflow
+on `main` to prepare the version PR. The workflow also runs when the generated `packages/openfilm/CHANGELOG.md`
+reaches `main`, so ordinary merges skip release jobs. Pending changesets go into a "Version packages"
 pull request that bumps it and writes the changelogs; merging it publishes `openfilm` to npm (with provenance, from CI
 only). Then a maintainer pushes the tag `v<version>`: the desktop workflow builds the app, signs and notarizes it, and
 puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a maintainer publishes it to a channel
@@ -254,9 +258,20 @@ showed. When a service changes and its provider breaks, whoever added it is aske
 
 ## Pull requests
 
-Keep each one to one change, with a test when it fixes a bug. `pnpm test` and `pnpm typecheck` must pass on macOS,
-Windows and Linux (CI runs all three, and all three must pass), and `pnpm audit:public` must find nothing. A
-maintainer reviews every pull request, and may ask for changes. It is squash-merged, so its title becomes the
+Keep each PR to one change, with a test when it fixes a bug. Run `pnpm typecheck`, `pnpm test` and
+`pnpm audit:public` locally. Use `pnpm check:local` for the full set including the package and Git history.
+
+After pushing your branch, run `pnpm pr --title "…" --body "…"` with GitHub CLI signed in. Add `--draft` for work
+in progress or `--base <branch>` for a stacked PR. On macOS this selects Windows tests. On Windows (including WSL)
+it checks **Developed on Windows** in the PR description to select macOS tests. When opening a PR on GitHub,
+check that box yourself if you use Windows. PRs without the marker default to Windows tests.
+
+CI runs on opening, reopening, marking ready or pushing to a ready PR. It skips drafts and documentation-only
+changes. If you switch computers, update the checkbox before pushing. To test a branch on demand, run **ci** in
+Actions and choose Windows or macOS. The **agents** compatibility check is also manual. Merging into `main`
+requires a PR and resolved conversations. Cloud tests are advisory.
+
+A maintainer reviews every pull request, and may ask for changes. It is squash-merged, so its title becomes the
 commit's: name the part and the change, as the history does (`Studio: …`, `CLI: …`, `Desktop: …`). Add a changeset
 when the change ships (above, Releases).
 

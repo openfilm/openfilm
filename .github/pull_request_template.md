@@ -2,6 +2,10 @@
 
 <!-- What this changes, and why. Link the issue it fixes (Fixes #123). -->
 
+## CI
+
+- [ ] Developed on Windows (check for macOS tests, leave blank for Windows tests)
+
 ## Checklist
 
 - [ ] One change
