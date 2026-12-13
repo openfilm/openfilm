@@ -119,7 +119,8 @@ export async function paintPage(contents, { paintTimeoutMs = 500, readySelector 
   if (contents.capturePage) {
     try {
       captured = await Promise.race([
-        contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }).then(image => !image.isEmpty()),
+        // A covered view can reject with UnknownVizError. As with a timeout, check it again once raised.
+        contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }).then(image => !image.isEmpty(), () => false),
         new Promise(resolve => { timer = setTimeout(() => resolve(false), paintTimeoutMs); }),
       ]);
     } finally { clearTimeout(timer); }

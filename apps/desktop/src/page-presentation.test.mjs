@@ -347,6 +347,17 @@ test('native readiness includes a submitted compositor surface, with a bounded t
   await paintPage({ ...contents, capturePage: () => new Promise(() => {}) }, { paintTimeoutMs: 5 });
 });
 
+test('a compositor error under the outgoing view leaves the loaded page for its foreground check', async () => {
+  const contents = {
+    loadURL: async () => {},
+    isDestroyed: () => false,
+    executeJavaScript: async () => true,
+    capturePage: async () => { throw new Error('UnknownVizError'); },
+  };
+  await preparePage(contents, 'https://studio.invalid/', { readySelector: '[data-titlebar]' });
+  assert.equal(await paintPage(contents), false);
+});
+
 test('an editor that never mounts is not presented as a ready destination', async () => {
   await assert.rejects(paintPage({
     isDestroyed: () => false,

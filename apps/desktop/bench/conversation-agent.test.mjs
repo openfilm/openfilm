@@ -130,8 +130,13 @@ try {
   assert.equal(response.status, 200);
   page = await findPage((url) => url.includes('/projects/'));
   await page.waitForSelector('[data-prompt-editor]');
-  // A covered WebContentsView already has a composer. Reload only after the host has raised it.
-  await page.waitForFunction(() => document.hasFocus());
+  // On macOS the staged view can have focus before its first capture finishes. present() restores throttling.
+  if (process.platform === 'darwin') {
+    const presented = () => app.evaluate(({ webContents }, url) =>
+      webContents.getAllWebContents().some(w => w.getURL() === url && w.getBackgroundThrottling()), page.url());
+    for (let i = 0; i < 150 && !await presented(); i++) await page.waitForTimeout(100);
+    assert.ok(await presented(), 'the project was raised');
+  }
   // Reload after Playwright has attached so the stored global choice precedes the chat's hydration.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-prompt-editor]');
