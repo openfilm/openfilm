@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { desktopInstaller, opener, startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
+import { libraryRoot } from '../../../packages/openfilm/studio/server/saved.mjs';
 import { filmHtml, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
 
 let studio, scratch, opened, openedFiles;
@@ -1292,6 +1293,31 @@ test('a byte range past a media file\'s end is answered 416, not left hanging', 
   assert.equal(part.status, 206);
   assert.equal(part.headers.get('content-range'), 'bytes 2-4/10');
   assert.equal(await part.text(), '234');
+});
+
+test('an empty media file without a range header is answered 200, not ERR_OUT_OF_RANGE', async () => {
+  const root = await libraryRoot();
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'empty.mp4'), Buffer.alloc(0));
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...args) => errors.push(args);
+  try {
+    const full = await fetch(`${studio.origin}/api/saved/file?path=saved/empty.mp4`, {
+      headers: { 'x-studio-key': studio.key }, signal: AbortSignal.timeout(2000),
+    });
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('content-length'), '0');
+    assert.equal(await full.text(), '');
+    assert.deepEqual(errors, []);
+    const ranged = await fetch(`${studio.origin}/api/saved/file?path=saved/empty.mp4`, {
+      headers: { 'x-studio-key': studio.key, range: 'bytes=0-0' }, signal: AbortSignal.timeout(2000),
+    });
+    assert.equal(ranged.status, 416);
+    assert.equal(ranged.headers.get('content-range'), 'bytes */0');
+  } finally {
+    console.error = originalError;
+  }
 });
 
 test('a new project starts in the subtitle look Studio sends with it, written before anything else; an opened one gets none (#286)', async () => {
