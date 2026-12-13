@@ -18,6 +18,7 @@ import { RELOCATE_XML } from './xmeml-relocation.mjs';
 import { pptxParts } from './slides.mjs';
 import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
 import { zipFiles } from 'openfilm/kernel/server/zip';
+import { kill as killOwnProbe } from '../lib/shared.mjs';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml, levelAt } from '../lib/film-doc.mjs';
@@ -1902,20 +1903,79 @@ ${breaks ? "if(t>1)throw new Error('the page broke');" : ''}document.body.style.
 });
 
 /** A film of three pages long enough to be ended partway, for a draft. */
-function threePages(name) {
+function threePages(t, name, { stall = false } = {}) {
   const dir = join(scratch, name);
   mkdirSync(dir, { recursive: true });
   const page = (hue) => `<!doctype html><body style="margin:0;width:320px;height:180px"><script>window.film={duration:4,width:320,height:180,frame(t){
+${stall ? 'if(t>=1.2)return new Promise(()=>{});' : ''}
 document.body.style.background='hsl('+Math.round(${hue}+t*60)+',70%,40%)'}}</script></body>`;
   for (const [i, id] of ['a', 'b', 'c'].entries()) writeFileSync(join(dir, `${id}.html`), page(i * 100));
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ src: 'a.html', id: 'a' }, { src: 'b.html', id: 'b', at: 4 }, { src: 'c.html', id: 'c', at: 8 }] }] }));
   const drafts = join(scratch, `${name} drafts`);
   mkdirSync(drafts, { recursive: true });
-  return { dir, drafts, exports: createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) }) };
+  const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
+  // A failed or timed-out test must not leave its draft worker running into the next test.
+  t.after(() => exports.stopAll());
+  return { dir, drafts, exports };
 }
 
-test('剪映: the pages\' browsers, ended partway as a crash would end them, are started again and the draft is whole', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async () => {
-  const { dir, exports } = threePages('Crashing browsers');
+const draftFixtureExitTest = 'a draft test that leaves a live browser stops its own pool before exiting';
+const activeDraftMarker = 'draft cleanup probe reached real active browser';
+test(draftFixtureExitTest, { ...ffmpeg, timeout: 70_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  if (process.env.OPENFILM_DRAFT_EXIT_PROBE === '1') {
+    const { dir, exports } = threePages(t, 'Stalled draft', { stall: true });
+    const job = exports.start(project('Stalled draft', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
+    const reached = await until(exports, job.id, (j) => j.status !== 'waiting' && (j.status !== 'running' || (j.framesDone ?? 0) > 20));
+    assert.equal(reached.status, 'running', reached.error);
+    const [worker] = children(process.pid, 'render-worker');
+    assert.ok(worker && children(worker, 'chrom').length > 0, 'a real draft pool owns browsers');
+    console.log(activeDraftMarker);
+    // Leave a running job deliberately, as an early test failure would. Cleanup belongs to the fixture.
+    return;
+  }
+
+  const env = { ...process.env, OPENFILM_DRAFT_EXIT_PROBE: '1' };
+  delete env.NODE_TEST_CONTEXT; // Start a new test runner, not a serialized child of this one.
+  const child = spawn(process.execPath, [
+    '--test', '--experimental-test-isolation=none', '--test-reporter=spec',
+    '--test-name-pattern', `^${draftFixtureExitTest}$`, fileURLToPath(import.meta.url),
+  ], {
+    env,
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let reached = false;
+  let stoppedOutside = false;
+  const stopProbe = () => {
+    if (!child.pid || child.exitCode != null || child.signalCode != null) return;
+    if (process.platform === 'win32') killOwnProbe(child);
+    else try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+  };
+  const expire = () => { stoppedOutside = true; stopProbe(); };
+  let guard = setTimeout(expire, 45_000);
+  t.after(() => { clearTimeout(guard); stopProbe(); });
+  child.stdout.on('data', (data) => {
+    output += data;
+    if (!reached && output.includes(activeDraftMarker)) {
+      reached = true;
+      clearTimeout(guard);
+      guard = setTimeout(expire, 16_000);
+    }
+  });
+  child.stderr.on('data', (data) => { output += data; });
+  const { code, signal } = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+  clearTimeout(guard);
+  assert.ok(reached, `no real active draft reached: ${output.slice(-1600)}`);
+  assert.equal(stoppedOutside, false, `live draft prevented natural child exit: ${output.slice(-1600)}`);
+  assert.deepEqual({ code, signal }, { code: 0, signal: null }, output.slice(-1600));
+});
+
+test('剪映: the pages\' browsers, ended partway as a crash would end them, are started again and the draft is whole', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  const { dir, exports } = threePages(t, 'Crashing browsers');
   const job = exports.start(project('Crashing browsers', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
   /* every browser the pages are drawing in, ended at once */
@@ -1929,8 +1989,8 @@ test('剪映: the pages\' browsers, ended partway as a crash would end them, are
   for (const id of ['a', 'b', 'c']) assert.equal(frameCount(join(dirname(done.out), 'media', `${id}.mov`)), 120, `${id}: every frame`);
 });
 
-test('剪映: the process drawing the pages, ended partway, fails the draft with the reason and leaves nothing', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async () => {
-  const { dir, drafts, exports } = threePages('Crashing drawer');
+test('剪映: the process drawing the pages, ended partway, fails the draft with the reason and leaves nothing', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  const { dir, drafts, exports } = threePages(t, 'Crashing drawer');
   const job = exports.start(project('Crashing drawer', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
   const [worker] = children(process.pid, 'render-worker');
@@ -1942,8 +2002,8 @@ test('剪映: the process drawing the pages, ended partway, fails the draft with
   assert.deepEqual(readdirSync(drafts), [], 'no draft, and no part of one');
 });
 
-test('剪映: a draft cancelled partway stops drawing at once, its browsers closed, nothing left', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async () => {
-  const { dir, drafts, exports } = threePages('Cancelled draft');
+test('剪映: a draft cancelled partway stops drawing at once, its browsers closed, nothing left', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
+  const { dir, drafts, exports } = threePages(t, 'Cancelled draft');
   const job = exports.start(project('Cancelled draft', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
   const [worker] = children(process.pid, 'render-worker');
