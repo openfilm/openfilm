@@ -8,7 +8,8 @@ description: The project's canvas in OpenFilm, the board beside the edit. Read i
 The canvas is a board beside the edit: notes, the project's files, and nodes that make a picture, a clip or a sound,
 wired into each other. Nothing on it is in the film until it is put on the timeline. A node is pointed at, by the
 person and by you, with a link to its board's file and its id: `.openfilm/canvas.json#n7`. A project can have several
-canvases. Your conversation works on one of them: the one it worked on before, else the one the person has open when
+canvases, and they are the project's: the same whichever of its timelines is shown, kept in the project's own
+`.openfilm/` (a timeline's folder under timelines/ has none of its own). Your conversation works on one of them: the one it worked on before, else the one the person has open when
 you first read or change a canvas, and it stays yours while the person looks at others. `openfilm canvas` says which it
 is and names the others; when the person means another, name it with `--board <id or name>`.
 

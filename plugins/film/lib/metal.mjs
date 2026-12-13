@@ -117,7 +117,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1) {
       const last = previous.findIndex(m => {
         const times = movies[m].times;
         const gap = t - times[times.length - 1];
-        return movies[m].file === file && gap >= 0 && gap <= 2e6 / fps;
+        return movies[m].file === file && gap >= 0 && gap <= Math.ceil(2e6 / fps);
       });
       const movie = last < 0 ? movies.push({ file, times: [] }) - 1 : previous.splice(last, 1)[0];
       movies[movie].times.push(t);
@@ -132,7 +132,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1) {
 }
 
 /** @typedef {NonNullable<ReturnType<typeof metalPlan>> & {width:number, height:number,
- * overlay?:string, overlays?:string[], overlayIndices?:number[]}} MetalPlan */
+ * draftLayer?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[]}} MetalPlan */
 
 /** Both versions take the same uncompressed picture. Only the size of the
  * entire film determines whether to use the bitrate version.
@@ -145,18 +145,66 @@ export function deliveryOutputs(format, file, rateFile, timing = []) {
     : ['-vf', format.pix, ...timing, ...format.video, file];
 }
 
+// A renderer can serve many clips. A pre-alpha helper is unsuitable for
+// all isolated layers, but can still render opaque delivery movies.
+let opaqueOnly = '';
+
+/** A mixed render still needs a full scan. Only use exact alpha data when
+ * every interval was produced and verified by the compositor.
+ * @typedef {{frames:number, spans:{opaque:boolean,from:number,to:number}[], crop:{x:number,y:number,w:number,h:number}|null}} Coverage
+ * @param {{a:number,b:number}[]} chunks @param {Map<{a:number,b:number},Coverage>} byChunk */
+export function layerCoverage(chunks, byChunk) {
+  /** @type {Coverage} */
+  const result = { frames: 0, spans: [], crop: null };
+  let left = Infinity, top = Infinity, right = 0, bottom = 0;
+  for (const c of chunks) {
+    const data = byChunk.get(c);
+    if (!data || data.frames !== c.b - c.a || !data.spans.length) return null;
+    for (const span of data.spans) {
+      const last = result.spans.at(-1);
+      if (last?.opaque === span.opaque) last.to = result.frames + span.to;
+      else result.spans.push({ opaque: span.opaque, from: result.frames + span.from, to: result.frames + span.to });
+    }
+    if (data.crop) {
+      const { x, y, w, h } = data.crop;
+      left = Math.min(left, x); top = Math.min(top, y);
+      right = Math.max(right, x + w); bottom = Math.max(bottom, y + h);
+    }
+    result.frames += data.frames;
+  }
+  if (right > left && bottom > top) result.crop = { x: left, y: top, w: right - left, h: bottom - top };
+  return result;
+}
+
 /** @param {MetalPlan} plan @param {string} file
  * @param {{rate: {fps:number,num:number,den:number}, format: {pix: string, video: string[], ceiling?: {bits:number, video:string[]}},
  * signal?: AbortSignal, onFrame: () => void, timeoutMs?:number, rateFile?:string}} options */
 export async function encodeMetal(plan, file, { rate, format, signal, onFrame, timeoutMs, rateFile }) {
   const exe = await encoderWait(metalExecutable(), { signal, timeoutMs: 120_000 });
   signal?.throwIfAborted();
+  if (plan.draftLayer && exe === opaqueOnly) throw new Error('compositor lacks alpha support');
   const alive = { at: Date.now() };
   /** @type {import('node:child_process').ChildProcess[]} */
   const children = [];
   /** @type {Promise<void>[]} */
   const exits = [];
   let written = 0;
+  /** @type {{opaque:boolean,from:number,to:number}[]} */
+  const spans = [];
+  let left = plan.width, top = plan.height, right = 0, bottom = 0;
+  /** @param {string} line */
+  function coverage(line) {
+    if (!/^\+\d+ \d+ \d+ \d+ \d+$/.test(line)) return false;
+    const [min, x, y, x2, y2] = line.slice(1).split(' ').map(Number);
+    if (min > 255 || x > plan.width || y > plan.height || x2 > plan.width || y2 > plan.height
+      || (min && (x || y || x2 !== plan.width || y2 !== plan.height))) return false;
+    const last = spans.at(-1), opaque = min === 255;
+    if (last?.opaque === opaque) last.to++;
+    else spans.push({ opaque, from: written, to: written + 1 });
+    left = Math.min(left, x); top = Math.min(top, y);
+    right = Math.max(right, x2); bottom = Math.max(bottom, y2);
+    return true;
+  }
   /** @param {string} cmd @param {string[]} args @param {import('node:child_process').StdioOptions} stdio */
   function start(cmd, args, stdio) {
     const child = spawn(cmd, args, { stdio });
@@ -172,7 +220,14 @@ export async function encodeMetal(plan, file, { rate, format, signal, onFrame, t
       const lines = (pending + data).split('\n');
       pending = lines.pop() ?? '';
       for (const line of lines) {
-        if (cmd === exe && line === '.') {
+        // An older helper ignores draftLayer and flattens onto black. Only
+        // accept the explicit alpha acknowledgement for every isolated frame.
+        if (cmd === exe && plan.draftLayer && line === '.') {
+          opaqueOnly = exe;
+          kill(child);
+          return;
+        }
+        if (cmd === exe && (plan.draftLayer ? coverage(line) : line === '.')) {
           written++;
           alive.at = Date.now();
           onFrame();
@@ -196,6 +251,8 @@ export async function encodeMetal(plan, file, { rate, format, signal, onFrame, t
     if (written !== plan.frames.length) throw new Error('incomplete picture');
     const counts = await Promise.all((rateFile ? [file, rateFile] : [file]).map(p => framesIn(p, signal)));
     if (counts.some(n => n !== written)) throw new Error('incomplete encode');
+    if (plan.draftLayer) return { frames: written, spans, crop: right > left && bottom > top
+      ? { x: left, y: top, w: right - left, h: bottom - top } : null };
   } finally {
     for (const child of children) kill(child);
     await Promise.allSettled(exits);

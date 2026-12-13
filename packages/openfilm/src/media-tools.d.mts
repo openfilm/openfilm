@@ -19,6 +19,9 @@ export declare function ffmpeg(args: string[], opts?: { input?: boolean; timeout
 export declare function outDir(root: string, sub: string): string;
 export declare function hash(buf: Buffer): string;
 export declare function knowAudioChannels(files: (string | { file: string; stream?: number })[], signal?: AbortSignal): Promise<void>;
+export declare function warmWindowsStorage(): Promise<void>;
+/** Pass the canonical path or the file's stat.dev to account for junctions. */
+export declare function windowsStorage(file: string, dev?: number): { kind: 'ssd' | 'hdd' | 'network' | 'unknown'; device: string };
 export declare function checkSound<T extends { src: string }>(sound: T): T;
 export declare function shown(path: string): string;
 export declare const fmt: (t: number) => string;

@@ -95,6 +95,13 @@ export const FEED = updates ? `${updates}/${targetPlatform}/${arch}` : null;
 const NOTARY_PROFILE = process.env.OPENFILM_NOTARY_PROFILE || 'openfilm-notary';
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
+/* execFile cannot start the .cmd shims on Windows. Invoke the package managers' JavaScript entry points there. */
+const packageManager = (cmd, args, opts) => {
+  if (process.platform !== 'win32') return execFileSync(cmd, args, opts);
+  const cli = cmd === 'npm' ? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js') : process.env.npm_execpath;
+  if (!cli || !existsSync(cli)) throw new Error(`Cannot find the ${cmd} CLI. Run the release via pnpm with Node.js and npm installed.`);
+  return execFileSync(process.execPath, [cli, ...args], opts);
+};
 const pkg = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
 
 /* 1. the window's page, and Studio's editor for the package */
@@ -109,7 +116,10 @@ mkdirSync(stage, { recursive: true });
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
 cpSync(join(desktop, 'shell/dist'), join(stage, 'shell/dist'), { recursive: true });
 if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png'));
-const pack = (dir) => execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', work, '--silent'], { cwd: dir, encoding: 'utf8' }).trim().split('\n').pop();
+/* the mark OpenFilm shows in the notification area (main.mjs showTray): Windows' own icon of OpenFilm.exe, as Electron
+   asks the shell for it, is the plain program icon every .exe without one gets, not the one resedit wrote */
+if (win) cpSync(join(desktop, 'build/icon.ico'), join(stage, 'build/icon.ico'));
+const pack = (dir) => packageManager('npm', ['pack', '--ignore-scripts', '--pack-destination', work, '--silent'], { cwd: dir, encoding: 'utf8' }).trim().split('\n').pop();
 /* the plugins that come with OpenFilm go in the package's own folder while it is packed (the release packs with
    --ignore-scripts, so the package's prepack does not), then away again */
 run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs')], { cwd: protocol });
@@ -117,7 +127,7 @@ let packed;
 try { packed = pack(protocol); } finally { run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs'), '--clean'], { cwd: protocol }); }
 const dependencies = { ...pkg.dependencies, openfilm: `file:../${packed}` };
 /* npm takes the versions pnpm's lockfile has (locked-versions.mjs): what the tests ran with, not the latest */
-const lockedTree = JSON.parse(execFileSync('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: desktop, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }))[0];
+const lockedTree = JSON.parse(packageManager('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: desktop, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }))[0];
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify({
   name: 'openfilm-desktop',
   productName: NAME,
@@ -135,7 +145,7 @@ writeFileSync(join(stage, 'package.json'), `${JSON.stringify({
   dependencies,
   overrides: lockedOverrides(lockedTree, pkg.dependencies),
 }, null, 2)}\n`);
-run('npm', ['install', '--omit=dev', '--omit=optional', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error'], { cwd: stage });
+packageManager('npm', ['install', '--omit=dev', '--omit=optional', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error'], { cwd: stage, stdio: 'inherit' });
 const offLock = versionsOffLock(lockedTree, join(stage, 'node_modules'));
 if (offLock.length) {
   throw new Error(`The installer's packages are not the lockfile's:\n${offLock.map((p) => `  ${p.name} ${p.version} (locked: ${p.locked.join(', ')})`).join('\n')}`);
@@ -229,10 +239,14 @@ await builder.build({
         'libuuid1',
         'libsecret-1-0',
       ],
-      artifactName: `${executableName}_\${version}_\${arch}.\${ext}`,
+      /* the downloads keep one name from version to version, as the .dmg and .exe do: the website links the latest
+         release's by it (OpenFilm-x64.deb, OpenFilm-x64.AppImage) */
+      artifactName: `${NAME.replace(' ', '-')}-${arch}.\${ext}`,
     },
     appImage: {
-      artifactName: `${NAME.replace(' ', '-')}-\${version}-\${arch}.\${ext}`,
+      /* also what the app updates itself from (latest-linux.yml): a name without a version is overwritten in place, so
+         a launcher pointing at it keeps working after an update */
+      artifactName: `${NAME.replace(' ', '-')}-${arch}.\${ext}`,
     },
     win: {
       icon: join(desktop, 'build/icon.ico'),
@@ -266,7 +280,7 @@ await builder.build({
     /* what the app's own Node runs (2b): the CLI the agents run, the agents' adapters, OpenFilm's own agent, what Studio
        starts, and every package they need. The rest (the main process's own code, the updater) stays in the archive */
     asarUnpack: unpackPatterns(unpacked),
-    files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...(linux ? ['build/icon.png'] : [])],
+    files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...(linux ? ['build/icon.png'] : []), ...(win ? ['build/icon.ico'] : [])],
     /* The runtime programs (2b) run as files of their own beside the archive. */
     extraResources: [{ from: runtime, to: 'runtime' }],
     directories: { output: out, buildResources: join(desktop, 'build') },

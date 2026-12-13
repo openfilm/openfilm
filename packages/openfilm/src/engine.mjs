@@ -11,11 +11,12 @@
  */
 export const ENGINE_CHROMIUM = 156;
 /**
- * Invalidate saved frames when their renderer changes. Windows version 2 uses Direct3D on the stronger chip.
+ * Invalidate saved frames when their renderer changes. Windows version 3 preserves the matrix
+ * of short SD H.264 recordings with missing primaries and transfer tags.
  * Mac version 1 preserves the colour of H.264 with a BT.709 matrix and missing primaries and transfer tags.
  */
 export const HEADLESS_RASTER_VERSION = process.platform === 'darwin' ? 'darwin-raster-1'
-  : process.platform === 'win32' ? 'win32-raster-2' : '';
+  : process.platform === 'win32' ? 'win32-raster-3' : '';
 
 /**
  * Chromium's features as one `--enable-features` value. Chromium keeps only the last `--enable-features` switch it is

@@ -85,6 +85,40 @@ test('analysis fingerprints distinguish replaced media even when its name, size 
   } finally { await site.close(); rmSync(root,{recursive:true,force:true}); }
 });
 
+test('Windows frame clock and media facts recheck a junction even when the source has already been probed', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  try { execFileSync('ffprobe', ['-version'], { stdio: 'ignore', windowsHide: true }); }
+  catch { return t.skip('no ffprobe'); }
+  const dir = mkdtempSync(join(tmpdir(), 'of-clock-links-'));
+  const home = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = join(dir, 'home');
+  const root = join(dir, 'project'), link = join(root, 'assets', 'reel');
+  const local = join(root, 'local'), away = join(dir, 'outside');
+  let site;
+  t.after(async () => {
+    await site?.close();
+    if (home === undefined) delete process.env.OPENFILM_HOME;
+    else process.env.OPENFILM_HOME = home;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  for (const folder of [local, away]) {
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'take.y4m'), 'YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420jpeg\nFRAME\n000000');
+  }
+  symlinkSync(local, link, 'junction');
+  site = await serve(root);
+  const ask = route => fetch(`${site.url}/__film/${route}?of=assets/reel/take.y4m`).then(r => r.json());
+  const probe = () => Promise.all([ask('frame-duration'), ask('media-facts')]);
+  const [clock, facts] = await probe();
+  assert.equal(clock.seconds, .04);
+  assert.deepEqual([facts.w, facts.h], [2, 2]);
+  fs.unlinkSync(link);
+  symlinkSync(away, link, 'junction');
+  assert.deepEqual(await probe(), [{ seconds: null }, null]);
+});
+
 test('cancelled media requests close their files so the project can be renamed', { timeout: 10000 }, async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-host-cancel-'));
   const root = join(scratch, 'film');
@@ -692,7 +726,7 @@ test('a frame whose picture Chromium could not give is asked for again after two
   assert.equal(other.asked, 1);
 });
 
-test('empty Mac capture replies retry the current composited frame and stop at the existing bound', { skip: process.platform !== 'darwin' }, async () => {
+test('empty Mac and Windows capture replies retry the current composited frame and stop at the existing bound', { skip: !['darwin', 'win32'].includes(process.platform) }, async () => {
   for (const empties of [0, 1, 3, 4]) {
     const frame = flakyCapture(0, '');
     frame.cdp.send = async () => ({ data: ++frame.asked <= empties ? '' : Buffer.from('image').toString('base64') });
@@ -700,5 +734,34 @@ test('empty Mac capture replies retry the current composited frame and stop at t
     else await assert.rejects(frame.capture(), /Unable to capture screenshot/);
     assert.equal(frame.asked, Math.min(empties + 1, 4));
     assert.equal(frame.waited, Math.min(empties, 3));
+  }
+});
+
+test('media preparation sees the same requester as byte range substitution', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'of-media-reference-')));
+  writeFileSync(join(root, 'cut.mp4'), 'abcdefgh');
+  const prepared = [], served = [];
+  const site = await serve(root, {
+    prepare: (file, query, source, referer) => { prepared.push(referer); return Promise.resolve(); },
+    swap: (file, query, source, referer) => { served.push(referer); return null; },
+  });
+  try {
+    const sources = [site.url + '/film.html?x=1', site.url + '/child.html', undefined];
+    for (const referer of sources) {
+      const res = await fetch(site.url + '/cut.mp4', { headers: { range: 'bytes=1-3', ...(referer ? { referer } : {}) } });
+      assert.equal(res.status, 206);
+      assert.equal(await res.text(), 'bcd');
+    }
+    assert.deepEqual(prepared, sources);
+    assert.deepEqual(served, sources);
+    for (const flag of ['film-facts', 'of-original']) {
+      const res = await fetch(site.url + '/cut.mp4?' + flag);
+      await res.arrayBuffer();
+    }
+    assert.deepEqual(prepared, sources);
+    assert.deepEqual(served, sources);
+  } finally {
+    await site.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

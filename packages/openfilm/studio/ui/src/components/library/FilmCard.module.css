@@ -4,7 +4,10 @@
 
 .card { display: flex; flex-direction: column; min-width: 0; text-align: left; outline: none; }
 .cover { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); isolation: isolate; }
-.cover img, .cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* its cover and its preview whole in the card's 16:9, never cut, the room a square or tall one leaves black, as YouTube
+   shows a thumbnail of another shape (River, 2026-12-11: a square cover's title was cut off its card; "show them
+   whole", "as the mature ones do") */
+.cover img, .cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .cover img { transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
 .card:hover .cover:not([data-previewing]) img, .row:hover .cover:not([data-previewing]) img { transform: scale(1.04); }
 .card:focus-visible .cover, .row:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }

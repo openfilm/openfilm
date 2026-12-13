@@ -5,39 +5,49 @@
  * sizes it comes in, each size its own playlist, an init piece and 4-second pieces in fMP4, their key frames every 2
  * seconds in every size, so a player moves between sizes at any piece), a few seconds with no sound for its card
  * (`preview.mp4`), and its frames in one picture for the bar's pointer (`frames.jpg`, every `step` seconds). A size is
- * made only up to the render's own: a 720p film comes in 720p, 480p and 360p.
+ * made only up to the render's own: a 720p film comes in 720p, 480p and 360p. Each at one quality, its bits at most its
+ * share: never more than the render's own picture holds, all of them within what the Community takes (playbackRates).
  *
  * Made once per render: kept in Studio's folder of the project (never shared as one of its files) under the render's
  * SHA-256, and used again for the next share of the same render while every size in it is whole.
  *
- * A render made with the film's caption tracks out of its picture (Publish's) is played with them beside it, as the
- * video sites carry subtitles (playbackCaptions): each track's file as it is, named in a master playlist of its own as
- * HLS subtitles, which any player of HLS shows and the Community's player draws as the film does, on until it is
- * turned off (River, 2026-12-06: make them soft subtitles).
+ * Only the render's picture and sound: what it shows is what plays, its captions with it when they are drawn in, never
+ * beside it (River, 2026-12-10: "what a person exports is a video file; it is what was exported, just a plain video
+ * file").
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 
-/** The sizes a film comes in, by height, and the bit rate each is made at (video; sound is 128 kb/s in each). */
+/** The sizes a film comes in, by height, and the most bits each one's picture takes (kb/s; sound is 128 kb/s in each). */
 export const PLAYBACK_LADDER = [
   { height: 1080, kbps: 5000 },
   { height: 720, kbps: 2800 },
   { height: 480, kbps: 1200 },
   { height: 360, kbps: 700 },
 ];
+const MIB = 1024 * 1024;
+/** What a film is played from is at most this, all of it (@openfilm/core COMMUNITY_FILM_PLAYBACK_MAX_BYTES). */
+export const PLAYBACK_MAX_BYTES = 512 * MIB;
+/** The sound in each size, kb/s. */
+const AUDIO_KBPS = 128;
+/** Its card's few seconds, the bar's frames and the playlists, at most: kept out of what the sizes may take. */
+const BESIDE_BYTES = 8 * MIB;
+/** What the pieces' own boxes add, and a little more: the sizes are made to this share of what is left. */
+const FILL = 0.94;
+/** A size's picture is made at this quality (x264's CRF), never past its most bits: a still page takes few. */
+const QUALITY = 23;
+/** The fewest bits a size's picture is given, kb/s. */
+const LEAST_KBPS = 120;
+/** A render's own bits, a little more, are the most its largest size takes (the ladder scaled with it). */
+const OWN_ROOM = 1.15;
 /** A frame of the bar's picture, and how many across. */
 const FRAME = { width: 160, height: 90, columns: 10 };
 /** At most this many frames in the bar's picture, however long the film. */
 const MAX_FRAMES = 120;
 /** Where in a project it is kept: Studio's own folder, by the render's SHA-256. */
 export const PLAYBACK_DIR = '.openfilm/community/playback';
-/** Where its captions are put for a share: beside it, by the render's SHA-256, written again each share. */
-export const PLAYBACK_CAPTIONS_DIR = '.openfilm/community/captions';
-/** The master playlist that names the captions as well, and the folder they are in. */
-const CAPTIONED_MASTER = 'captioned.m3u8';
-const SUBS = 'subs';
 
 /** @typedef {{ path: string, abs: string, bytes: number }} PlaybackFile */
 /** @typedef {{ dir: string, files: PlaybackFile[], master: string, preview: string, frames: { path: string, step: number, width: number, height: number, columns: number, count: number } }} Playback */
@@ -73,9 +83,13 @@ export async function probe(file) {
   if (!video) throw new Error('The render has no picture.');
   const [n, d] = String(video.avg_frame_rate || video.r_frame_rate || '30/1').split('/').map(Number);
   const fps = n && d ? n / d : 30;
+  const audio = info.streams?.find((s) => s.codec_type === 'audio');
+  /* the picture's bits: its own when the file says them, else the file's less its sound's (0: not known) */
+  const whole = Number(/** @type {Record<string, any>} */ (info.format ?? {}).bit_rate) || 0;
+  const kbps = (Number(video.bit_rate) || Math.max(0, whole - (Number(audio?.bit_rate) || 0))) / 1000;
   return {
     width: Number(video.width) || 1920, height: Number(video.height) || 1080, fps: Number.isFinite(fps) && fps > 0 ? fps : 30,
-    seconds: Number(info.format?.duration) || 0, sound: Boolean(info.streams?.some((s) => s.codec_type === 'audio')),
+    seconds: Number(info.format?.duration) || 0, sound: Boolean(audio), kbps: Number.isFinite(kbps) ? kbps : 0,
   };
 }
 
@@ -83,6 +97,39 @@ export async function probe(file) {
 export function ladderFor(height) {
   const fit = PLAYBACK_LADDER.filter((rung) => rung.height <= height);
   return fit.length ? fit : [{ height: Math.max(2, Math.floor(height / 2) * 2), kbps: 700 }];
+}
+
+/**
+ * The sizes a render is made in and the most bits each one's picture may take (kb/s). The ladder up to its height
+ * (ladderFor), scaled down with the render's own picture where it holds fewer bits than the largest size would take: a
+ * film of a still page exported at 0.9 Mb/s was cut at 3 Mb/s in 1080p, 1353 MiB in all from a 222 MB render, and refused
+ * by the Community after the whole cut (River, 2026-12-11). Then all of them, their sound with them, made to fit what the
+ * Community takes (PLAYBACK_MAX_BYTES) for the film's length: lowered together, the largest sizes left out where they
+ * would go under a quarter (a long film plays in fewer, smaller sizes, but plays on a slow connection). A film too long
+ * to fit even in one size is said before anything is made.
+ * @param {{ height: number, seconds: number, kbps?: number, sound?: boolean }} render
+ * @returns {{ height: number, kbps: number }[]}
+ */
+export function playbackRates({ height, seconds, kbps = 0, sound = true }) {
+  let rungs = ladderFor(height);
+  const own = kbps > 0 ? Math.min(1, (kbps * OWN_ROOM) / rungs[0].kbps) : 1;
+  rungs = rungs.map((rung) => ({ height: rung.height, kbps: Math.max(LEAST_KBPS, Math.round(rung.kbps * own)) }));
+  /* what all the sizes may take together, kb/s */
+  const room = (((PLAYBACK_MAX_BYTES - BESIDE_BYTES) * 8) / 1000 / Math.max(1, seconds)) * FILL;
+  for (;;) {
+    const heard = sound ? AUDIO_KBPS * rungs.length : 0;
+    const seen = rungs.reduce((sum, rung) => sum + rung.kbps, 0);
+    const f = Math.min(1, (room - heard) / seen);
+    const fitted = rungs.map((rung) => ({ height: rung.height, kbps: Math.floor(rung.kbps * f) }));
+    const enough = fitted.every((rung) => rung.kbps >= LEAST_KBPS);
+    if (enough && (f >= 0.25 || rungs.length === 1)) return fitted;
+    if (rungs.length === 1) {
+      const most = Math.floor(((PLAYBACK_MAX_BYTES - BESIDE_BYTES) * 8 * FILL) / 1000 / (LEAST_KBPS + (sound ? AUDIO_KBPS : 0)) / 3600 * 10) / 10;
+      throw new Error(`This film is too long to be played in the Community: what it is played from is at most ${PLAYBACK_MAX_BYTES / MIB} MiB, about ${most} hours of it.`);
+    }
+    /* the largest left out: the others, each its share of more, still play where a connection is slow */
+    rungs = rungs.slice(1);
+  }
 }
 
 /** Every file below `dir`, by its path in it. @param {string} dir @returns {Promise<PlaybackFile[]>} */
@@ -164,6 +211,8 @@ async function keptPlayback(dir) {
   const before = await readFile(join(dir, 'made.json'), 'utf8').then((t) => /** @type {Omit<Playback, 'dir' | 'files'>} */ (JSON.parse(t)), () => null);
   if (!before) return null;
   const files = await filesIn(dir).catch(() => []);
+  /* one larger than the Community takes (cut by an older OpenFilm at the ladder's whole bit rates) is cut again */
+  if (files.reduce((sum, f) => sum + f.bytes, 0) > PLAYBACK_MAX_BYTES) return null;
   return files.some((f) => f.path === before.master) && files.some((f) => f.path === before.preview) && await playbackWhole(dir, before.master) ? { ...before, dir, files } : null;
 }
 
@@ -187,17 +236,19 @@ async function makePlayback(dir, render, onProgress) {
   const info = await probe(render);
   const seconds = info.seconds || 1;
   const fps = Math.min(60, Math.round(info.fps * 1000) / 1000);
-  const rungs = ladderFor(info.height);
+  const rungs = playbackRates({ height: info.height, seconds, kbps: info.kbps, sound: info.sound });
   /* every size from the one picture: scaled, its frame rate at most 60 (30 for the small ones), key frames every 2 s */
   const filters = [`[0:v]split=${rungs.length}${rungs.map((_, i) => `[s${i}]`).join('')}`,
     ...rungs.map((rung, i) => `[s${i}]scale=-2:${rung.height}:flags=bicubic,fps=${rung.height <= 480 ? Math.min(30, fps) : fps},format=yuv420p[o${i}]`)];
   const args = ['-v', 'error', '-y', '-nostats', '-progress', 'pipe:1', '-i', render, '-filter_complex', filters.join(';')];
+  /* each size at one quality, its bits never past its most (capped CRF): what is still takes few, what moves no more than
+     its share (at a set bit rate, every second took its bits, a still page as much as a chase) */
   rungs.forEach((rung, i) => {
     args.push('-map', `[o${i}]`);
-    args.push(`-c:v:${i}`, 'libx264', `-b:v:${i}`, `${rung.kbps}k`, `-maxrate:v:${i}`, `${Math.round(rung.kbps * 1.07)}k`, `-bufsize:v:${i}`, `${Math.round(rung.kbps * 1.5)}k`);
+    args.push(`-c:v:${i}`, 'libx264', `-maxrate:v:${i}`, `${rung.kbps}k`, `-bufsize:v:${i}`, `${rung.kbps * 2}k`);
   });
   if (info.sound) rungs.forEach(() => args.push('-map', '0:a:0'));
-  args.push('-preset', 'veryfast', '-profile:v', 'high', '-force_key_frames', 'expr:gte(t,n_forced*2)', '-sc_threshold', '0');
+  args.push('-crf', String(QUALITY), '-preset', 'veryfast', '-profile:v', 'high', '-force_key_frames', 'expr:gte(t,n_forced*2)', '-sc_threshold', '0');
   if (info.sound) args.push('-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000');
   /*
    * Written from inside the folder, by names with `/` alone: ffmpeg puts each size's init piece beside its playlist by
@@ -229,43 +280,9 @@ async function makePlayback(dir, render, onProgress) {
   const made = { master: 'master.m3u8', preview: 'preview.mp4', frames: { path: 'frames.jpg', step, ...FRAME, count } };
   const files = await filesIn(dir);
   if (!files.some((f) => f.path === 'master.m3u8') || !(await playbackWhole(dir))) throw new Error('The film could not be cut for streaming.');
+  const bytes = files.reduce((sum, f) => sum + f.bytes, 0);
+  if (bytes > PLAYBACK_MAX_BYTES) throw new Error(`What the film is played from came to ${Math.round(bytes / MIB)} MiB; the Community takes at most ${PLAYBACK_MAX_BYTES / MIB} MiB.`);
   await writeFile(madeFile, `${JSON.stringify(made, null, 2)}\n`);
   onProgress(1);
   return { ...made, dir, files };
-}
-
-/** A value of a playlist's attribute: one line, no quotes. @param {string} text */
-const attr = (text) => text.replace(/[\u0000-\u001f"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-/** A language as HLS takes it (BCP 47), or null. @param {unknown} lang */
-const hlsLanguage = (lang) => (typeof lang === 'string' && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/.test(lang) ? lang : null);
-
-/**
- * A film's caption tracks beside its playback, for a player to draw over the picture (a render made without them): in
- * `dir` (emptied first), each track's file as it is (`subs/<n>.vtt`), a playlist of it alone (`subs/<n>.m3u8`, the
- * whole film long), and a master playlist that is the playback's own with them named as HLS subtitles, the first on
- * by default (`captioned.m3u8`): its paths those the playback's files are shared under. The tracks in the film's order
- * (its first track is drawn on top). Answers that master and the files written (with the playback's, what is shared).
- * @param {string} dir @param {Playback} playback @param {{ abs: string, srclang?: string, label?: string }[]} tracks @param {number} seconds the film's length
- * @returns {Promise<{ master: string, files: PlaybackFile[] }>}
- */
-export async function playbackCaptions(dir, playback, tracks, seconds) {
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(join(dir, SUBS), { recursive: true });
-  const long = Math.max(1, seconds);
-  const named = [];
-  for (const [i, track] of tracks.entries()) {
-    await writeFile(join(dir, SUBS, `${i}.vtt`), await readFile(track.abs));
-    await writeFile(join(dir, SUBS, `${i}.m3u8`), ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${Math.ceil(long)}`, '#EXT-X-MEDIA-SEQUENCE:0',
-      '#EXT-X-PLAYLIST-TYPE:VOD', `#EXTINF:${long.toFixed(3)},`, `${i}.vtt`, '#EXT-X-ENDLIST', ''].join('\n'));
-    const lang = hlsLanguage(track.srclang);
-    const name = attr(track.label || lang || `Captions ${i + 1}`) || `Captions ${i + 1}`;
-    named.push(`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="cc",NAME="${name}",${lang ? `LANGUAGE="${lang}",` : ''}DEFAULT=${i === 0 ? 'YES' : 'NO'},AUTOSELECT=YES,URI="${SUBS}/${i}.m3u8"`);
-  }
-  /* the playback's master with them: named before its first size, each size told where they are */
-  const lines = (await readFile(join(playback.dir, playback.master), 'utf8')).split(/\r?\n/);
-  const first = lines.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:'));
-  if (first < 0) throw new Error('The film could not be cut for streaming.');
-  const sized = lines.map((line) => (line.startsWith('#EXT-X-STREAM-INF:') && !/(?:^|,)SUBTITLES=/.test(line.slice(18)) ? `${line},SUBTITLES="cc"` : line));
-  await writeFile(join(dir, CAPTIONED_MASTER), [...sized.slice(0, first), ...named, ...sized.slice(first)].join('\n'));
-  return { master: CAPTIONED_MASTER, files: await filesIn(dir) };
 }

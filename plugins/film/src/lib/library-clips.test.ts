@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LibraryItem } from 'openfilm/studio';
-import { cutTrack, cutsOf, isFilterLayer, isLibraryEffect, isTextClip, lookOf, onCut, placedGroup, withLook, withRootVars } from './library-clips.ts';
+import { cutTrack, cutsOf, isFilterLayer, isLibraryEffect, isLibrarySticker, isTextClip, lookOf, onCut, placedGroup, withLook, withRootVars } from './library-clips.ts';
 import { gradeFilter } from './grade.ts';
 
 const look: LibraryItem = { id: 'filters/bw', cat: 'filter', group: 'mono', name: { en: 'Black and white' }, kind: 'look', filter: 'grayscale(1)' };
@@ -62,4 +62,12 @@ test('a filter on a track of its own is its layer page under the filter\'s name;
   assert.equal(isFilterLayer('saved/openfilm/filters-warm-film/other.html'), false);
   assert.equal(isFilterLayer('saved/openfilm/effects-grain/grain.html'), false);
   assert.equal(isLibraryEffect('saved/openfilm/effects-grain/grain.html#t=0,4'), true);
+});
+
+test('a sticker of the Community\'s is a sticker, as OpenFilm\'s own were; a text template or an effect is not', () => {
+  assert.equal(isLibrarySticker('saved/openfilm/community-v1-sticker-emoji-red-heart-v1-15d862f2/emoji.html#t=1.5,2.5'), true);
+  assert.equal(isLibrarySticker('saved/openfilm/stickers-arrow/arrow.html'), true);
+  assert.equal(isLibrarySticker('saved/openfilm/community-v1-text-lower-block-v1-c5a7665d/lower-block.html'), false);
+  assert.equal(isLibrarySticker('saved/openfilm/community-v1-effect-confetti-v1-0a1b/confetti.html'), false);
+  assert.equal(isLibrarySticker('stickers/heart.png'), false);
 });

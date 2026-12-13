@@ -6,18 +6,19 @@
  * it shows, the canvas's), its other media. Moved out of community-share.mjs as it was; the film library's routes
  * answer it (plugins/film/server.mjs).
  */
-import { constants, createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
+import { constants, createReadStream, existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
-import { PLAYBACK_CAPTIONS_DIR, filmPlayback, playbackCaptions, playbackMade, playbackMaking, probe } from './community-playback.mjs';
+import { filmPlayback, playbackMade, playbackMaking, probe } from './community-playback.mjs';
 import { filmClosure, folderView } from './closure.mjs';
 import { kindOf, readFilmFile } from '../lib/film-doc.mjs';
+import { cuePlain, readVtt } from '../lib/captions.mjs';
 import { MARKERS_FILE, parseMarkers } from '../markers.mjs';
 import { projectFiles } from './exports.mjs';
 import { sharedParts, sharesOf } from 'openfilm/kernel/project-folder';
 import { HttpError } from 'openfilm/kernel/server/http';
+import { inside } from 'openfilm/kernel/server/files';
 import { forgetIndex } from 'openfilm/kernel/server/examples';
 import {
   LANGUAGES, MIB, README, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, isCancelled, jobDone, newJob, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, unlessCancelled, wrong,
@@ -25,13 +26,106 @@ import {
 
 /** @typedef {import('openfilm/kernel/server/community-share').Submission} Submission @typedef {import('openfilm/kernel/server/community-share').ShareJob} ShareJob @typedef {import('openfilm/kernel/server/community-share').Options} Options */
 
-/** Where a project keeps the name it was shared under (in Studio's own folder of it, never shared itself). */
-const FILM_SHARED_AS = '.openfilm/community.json';
 /**
- * Where Studio notes that the film's render was made with its caption tracks out of its picture (Publish's: an export
- * with `captions: false`), so its playback carries them for a player to draw (community-playback.mjs playbackCaptions).
+ * Which film of the Community a project is (in Studio's own folder of it, never shared itself): the name it went out
+ * under, whose it is, when, and the project's id then (sharedFilmOf).
  */
-const RENDER_NOTE = '.openfilm/community/render.json';
+const FILM_SHARED_AS = '.openfilm/community.json';
+/** Where a project keeps its id (projects.mjs): a copy of it gets its own. */
+const PROJECT_ID = '.openfilm/id';
+/** A name in the Community, as its owner's (@openfilm/core COMMUNITY_OWNER). */
+const OWNER = /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/;
+
+/**
+ * The film of the Community a project is, as kept in it (FILM_SHARED_AS): its name, whose it is and when it went out,
+ * for this project alone: kept with the project's id, a copy of it (which has an id of its own: projects.mjs) is not
+ * that film too, and sharing it shares a film of its own rather than writing over this one (River, 2026-12-10: "should
+ * a film be bound to its local project... all of these mechanisms have to be thought through"). One kept before the
+ * owner and the id were (only its name) is taken as this project's. null: it is none.
+ * @param {string} root @returns {Promise<{ name: string, owner?: string, at?: string } | null>}
+ */
+export async function sharedFilmOf(root) {
+  const kept = await readFile(join(root, FILM_SHARED_AS), 'utf8').then((text) => /** @type {unknown} */ (JSON.parse(text)), () => null);
+  const record = /** @type {Record<string, unknown>} */ (kept && typeof kept === 'object' ? kept : {});
+  const name = record.name;
+  if (typeof name !== 'string' || !SLUG.test(name) || name.length > 40) return null;
+  if (typeof record.project === 'string') {
+    const id = (await readFile(join(root, PROJECT_ID), 'utf8').catch(() => '')).trim();
+    if (id && record.project !== id) return null;
+  }
+  const at = typeof record.at === 'string' && Number.isFinite(Date.parse(record.at)) ? new Date(record.at).toISOString()
+    : (await stat(join(root, FILM_SHARED_AS)).catch(() => null))?.mtime.toISOString();
+  return { name, ...(typeof record.owner === 'string' && OWNER.test(record.owner) ? { owner: record.owner } : {}), ...(at ? { at } : {}) };
+}
+
+/* whether any of these files was changed after `at` (ms): what the film is, changed since it went out */
+async function changedAfter(/** @type {FilmFile[]} */ files, /** @type {number} */ at) {
+  for (const file of files) if (((await stat(file.file).catch(() => null))?.mtimeMs ?? 0) > at + 2000) return true;
+  return false;
+}
+
+/** One SHA-256 of a film's files, each by its path and its own SHA-256, whatever order they are given in. @param {{ path: string, sha256: string }[]} files */
+const filesDigest = (files) => sha256Of(Buffer.from(files.map((f) => `${f.path}\0${f.sha256}\n`).sort().join('')));
+
+/**
+ * What a film shared with the parts `asked` holds now, as its share would send it (startFilmShare): the parts that hold
+ * something, in their own order, and filesDigest of their files, its render aside, to be compared with its listing
+ * (listedContents). Each file read once a run while it is as it was (sha256OfFile); `read` told how many are read.
+ * @param {string} root @param {Record<string, FilmFile[]>} byPart filmParts' parts @param {string[]} asked
+ * @param {(read: number, files: number) => void} [read]
+ */
+async function contentsOf(root, byPart, asked, read) {
+  const order = Object.keys(byPart).filter((part) => asked.includes(part));
+  const parts = order.filter((part) => part === 'edit' || byPart[part]?.length);
+  const chosen = order.flatMap((part) => byPart[part] ?? []).filter((file) => !isRenderOf(root, file.name));
+  const files = [];
+  for (const file of chosen) {
+    files.push({ path: file.name, sha256: await sha256OfFile(file.file) });
+    read?.(files.length, chosen.length);
+  }
+  return { parts, files: filesDigest(files) };
+}
+
+/**
+ * What the Community lists of a film now (`GET films/:owner/:name`, anyone's to ask): the parts it holds, and
+ * filesDigest of its files, its render aside; null when it lists none by that name (in review, declined, withdrawn) or
+ * cannot be asked. @param {string} owner @param {string} name @param {typeof fetch} send @param {number} [timeoutMs]
+ * @returns {Promise<{ parts: string[], files: string } | null>}
+ */
+async function listedContents(owner, name, send, timeoutMs = 30_000) {
+  const answer = await ask('GET', `/v1/community/films/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, { fetch: send, timeoutMs }).catch(() => null);
+  const film = /** @type {{ parts?: unknown, files?: unknown, render?: unknown } | undefined} */ (answer?.film);
+  const files = /** @type {unknown[]} */ (Array.isArray(film?.files) ? film.files : []);
+  const parts = /** @type {unknown[]} */ (Array.isArray(film?.parts) ? film.parts : []);
+  const well = files.length > 0 && files.every((f) => f && typeof f === 'object' && typeof (/** @type {{ path?: unknown }} */ (f)).path === 'string' && /^[a-f0-9]{64}$/.test(String((/** @type {{ sha256?: unknown }} */ (f)).sha256)))
+    && parts.every((part) => typeof part === 'string');
+  if (!well) return null;
+  const listed = /** @type {{ path: string, sha256: string }[]} */ (files);
+  return { parts: /** @type {string[]} */ (parts), files: filesDigest(listed.filter((f) => f.path !== film?.render).map((f) => ({ path: f.path, sha256: f.sha256 }))) };
+}
+
+/** Whether two lists of parts are the same parts, whatever their order. @param {string[]} a @param {string[]} b */
+const sameParts = (a, b) => a.length === b.length && a.every((part) => b.includes(part));
+
+/**
+ * Whether the film a project went out as (`film`, sharedFilmOf) is listed in the Community with the parts `asked` and
+ * every file of them as it is here, byte for byte, its render aside: shared again so, what is written of it alone goes
+ * (startFilmShare), and Publish says so (GET community/same). Its listing, not what this computer sent last, is what it
+ * is compared with: an edit keeps what is listed, and a version still in review is not. false: it lists none by that
+ * name, or not as it is here, or could not be asked.
+ * @param {string} root @param {{ owner?: string, name: string }} film @param {string[]} asked
+ * @param {{ fetch?: typeof fetch, timeoutMs?: number, read?: (read: number, files: number) => void }} [o]
+ */
+export async function sameAsListed(root, film, asked, { fetch: send = fetch, timeoutMs, read } = {}) {
+  if (!film.owner) return false;
+  const listed = await listedContents(film.owner, film.name, send, timeoutMs);
+  if (!listed) return false;
+  const now = await contentsOf(root, (await filmParts(root)).parts, asked, read);
+  return now.files === listed.files && sameParts(now.parts, listed.parts);
+}
+
+/** The film a project went out as, written in it (FILM_SHARED_AS). @param {string} root @param {Record<string, unknown>} record */
+const keepShared = (root, record) => mkdir(join(root, '.openfilm'), { recursive: true }).then(() => writeFile(join(root, FILM_SHARED_AS), `${JSON.stringify(record, null, 2)}\n`)).catch(() => {});
 
 /** The film library's name (its manifest's): what it shares of Studio's folder goes with the edit. */
 const OWN = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8')).name;
@@ -67,49 +161,6 @@ export async function renderLength(file) {
   return lengths.get(key);
 }
 
-/**
- * Notes that `file`, the film's render just made, has its caption tracks out of its picture: by its name, size, change
- * time and SHA-256, so a render put in its place after (an export, a video of one's own, `openfilm film render`, each
- * with them drawn in) is never taken for it. @param {string} root @param {string} file
- */
-export async function noteCaptionsApart(root, file) {
-  const info = await stat(file);
-  const sha256 = await sha256OfFile(file);
-  await mkdir(join(root, '.openfilm', 'community'), { recursive: true });
-  await writeFile(join(root, ...RENDER_NOTE.split('/')), `${JSON.stringify({ render: basename(file), bytes: info.size, mtimeMs: info.mtimeMs, sha256, captions: 'apart' }, null, 2)}\n`);
-}
-
-/**
- * Whether the render `file` is the one noted with its caption tracks apart: by its SHA-256 when it is known (a share),
- * else by its size and change time (what Publish shows). @param {string} root @param {string} file @param {string | null} [sha256]
- */
-async function captionsApartIn(root, file, sha256 = null) {
-  const note = await readFile(join(root, ...RENDER_NOTE.split('/')), 'utf8').then((t) => JSON.parse(t), () => null);
-  if (!note || note.captions !== 'apart' || note.render !== basename(file)) return false;
-  if (sha256) return note.sha256 === sha256;
-  const info = await stat(file).catch(() => null);
-  return Boolean(info && info.size === note.bytes && Math.abs(info.mtimeMs - note.mtimeMs) < 1);
-}
-
-/**
- * The caption tracks the film shows (film.html's, not hidden), in its order, as a player draws them over a render made
- * without them: each one's file in the project (`src`), its language and name when it says them. Those whose file is
- * not there are left out. @param {string} root
- * @returns {Promise<{ src: string, srclang?: string, label?: string }[]>}
- */
-export async function shownCaptions(root) {
-  const { doc } = readFilmFile(await readFile(join(root, 'film.html'), 'utf8').catch(() => ''));
-  const out = [];
-  for (const track of doc?.tracks ?? []) {
-    const c = /** @type {{ src?: unknown, srclang?: unknown, label?: unknown } | undefined} */ (track.captions);
-    if (!c || track.hidden || typeof c.src !== 'string') continue;
-    const src = c.src.split(/[?#]/, 1)[0] ?? '';
-    if (!src || src.split('/').includes('..') || !existsSync(join(root, ...src.split('/')))) continue;
-    out.push({ src, ...(typeof c.srclang === 'string' && c.srclang ? { srclang: c.srclang } : {}), ...(typeof c.label === 'string' && c.label ? { label: c.label } : {}) });
-  }
-  return out;
-}
-
 /** A project's render as it is now: its file, and whether the film changed since it was made. @param {string} root */
 export async function currentRender(root) {
   const { render, file } = await renderOf(root);
@@ -137,48 +188,35 @@ async function newestOf(files) {
 }
 
 /**
- * A video made elsewhere put in as the film's render (`<folder>.<ext>` beside film.html), the render it had moved to the
- * trash first (`trash`): an export of it the person made before (`from.file`, made from the film as it was at
- * `from.madeAt`, which its render is then dated, so a film changed since is said so), or a video of their own sent
- * (`from.body`, named `from.name`). The Community plays it, so it must be a video ffprobe reads, of at most a render's
- * size (FILM_LIMITS.renderBytes). River, 2026-12-04, forwarding a person who had exported
- * their film, found no way to upload the video, and had to export it again.
+ * An export of the film put in as its render (`<folder>.<ext>` beside film.html), the render it had moved to the trash
+ * first (`trash`): one the person made before (`from.file`, made from the film as it was at `from.madeAt`, which its
+ * render is then dated, so a film changed since is said so). The Community plays it, so it must be a video ffprobe
+ * reads, of at most a render's size (FILM_LIMITS.renderBytes). River, 2026-12-04, forwarding a person who had exported
+ * their film and had to export it again. Only what OpenFilm exported of the project goes, never a video picked or sent
+ * (River, 2026-12-10: "what is uploaded is always the project's export, never a video uploaded by hand, so that it
+ * is right").
  * @param {string} root
- * @param {{ file: string, madeAt?: number } | { body: NodeJS.ReadableStream, name: string }} from
+ * @param {{ file: string, madeAt?: number }} from
  * @param {(root: string, name: string) => Promise<unknown>} trash
  * @returns {Promise<{ name: string, bytes: number }>}
  */
 export async function putRender(root, from, trash) {
-  const asked = 'file' in from ? from.file : from.name;
-  const ext = extname(String(asked)).slice(1).toLowerCase();
+  const ext = extname(String(from.file)).slice(1).toLowerCase();
   if (!RENDER_KINDS.includes(ext)) throw new HttpError(415, 'A film plays from an MP4, MOV, WebM or M4V video.', { code: 'not-video' });
   const name = `${basename(root)}.${ext}`;
   const into = join(root, `.${name}.${process.pid}.${Date.now()}.putting`);
   try {
-    if ('file' in from) {
-      const info = await stat(from.file).catch(() => null);
-      if (!info?.isFile()) throw new HttpError(404, 'That video is not there any more.', { code: 'gone' });
-      if (info.size > FILM_LIMITS.renderBytes) throw new HttpError(413, 'The video is more than a film\'s render may be.', { code: 'too-big' });
-      /* cloned where the disk can (at once, no more room taken), else copied */
-      await copyFile(from.file, into, constants.COPYFILE_FICLONE);
-    } else {
-      let bytes = 0;
-      const out = createWriteStream(into, { flags: 'wx' });
-      await pipeline(from.body, async function* count(chunks) {
-        for await (const chunk of chunks) {
-          bytes += chunk.length;
-          if (bytes > FILM_LIMITS.renderBytes) throw new HttpError(413, 'The video is more than a film\'s render may be.', { code: 'too-big' });
-          yield chunk;
-        }
-      }, out);
-      if (!bytes) throw new HttpError(400, 'The video is empty.', { code: 'not-video' });
-    }
+    const info = await stat(from.file).catch(() => null);
+    if (!info?.isFile()) throw new HttpError(404, 'That video is not there any more.', { code: 'gone' });
+    if (info.size > FILM_LIMITS.renderBytes) throw new HttpError(413, 'The video is more than a film\'s render may be.', { code: 'too-big' });
+    /* cloned where the disk can (at once, no more room taken), else copied */
+    await copyFile(from.file, into, constants.COPYFILE_FICLONE);
     const seconds = await probe(into).then((p) => p.seconds, () => 0);
     if (!(seconds > 0)) throw new HttpError(415, 'That file is no video a film plays from.', { code: 'not-video' });
     for (const kind of RENDER_KINDS) if (existsSync(join(root, `${basename(root)}.${kind}`))) await trash(root, `${basename(root)}.${kind}`);
     await rename(into, join(root, name));
     /* an export is the film as it was when it began: dated so, a film changed after it says so */
-    if ('file' in from && from.madeAt) await utimes(join(root, name), new Date(), new Date(from.madeAt)).catch(() => {});
+    if (from.madeAt) await utimes(join(root, name), new Date(), new Date(from.madeAt)).catch(() => {});
     const made = await stat(join(root, name));
     return { name, bytes: made.size };
   } finally {
@@ -327,6 +365,12 @@ export async function filmParts(root) {
 
 /** What is spoken in a film: a language (`en`, `zh-CN`, `fr`…), or `none`, no words (@openfilm/core COMMUNITY_FILM_SPOKEN). */
 const SPOKEN = /^(?:none|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)$/;
+/**
+ * The models a film was made with, as its author named them (@openfilm/core communityFilmModelsSchema): at most 8, each a
+ * line of at most 40 characters, the same name once whatever its case.
+ */
+const MODELS_MOST = 8;
+const MODEL = /^[^\p{Cc}\p{Cf}]{1,40}$/u;
 /** A name as a person reads it: an id or a file's name of words joined by dashes (`final-chorus`) said as words. */
 const asWords = (/** @type {string} */ name) => (/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(name) ? name.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : name);
 
@@ -370,6 +414,46 @@ export async function filmChapters(root, seconds) {
   return kept.length < 2 ? [] : kept.map((c, i) => ({ title: c.title, from: c.from, to: kept[i + 1]?.from ?? end }));
 }
 
+/** How much of what its subtitles say Publish is given, to tell their language by. */
+const SUBTITLES_MOST = 4000;
+/** A subtitle file: WebVTT or SRT. */
+const SUBTITLE_FILE = /\.(?:vtt|srt)$/i;
+/** A transcript's translation beside it (`1.zh.vtt`, transcripts.mjs): read after what was said in its own words. */
+const TRANSLATED = /\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.(?:vtt|srt)$/;
+/** A subtitle file's words, a cue to a line, without its times, voices or tags. @param {string} text */
+const subtitleWords = (text) => {
+  const body = text.replace(/^\uFEFF/, '');
+  return readVtt(body.startsWith('WEBVTT') ? body : `WEBVTT\n\n${body}`).cues.map((c) => cuePlain(c.text).replace(/\{\\[^}]*\}/g, '').trim()).filter(Boolean).join('\n');
+};
+
+/**
+ * What a film's subtitles say, the first few thousand characters, for Publish to tell the language its words are in
+ * (River, 2026-12-11: "the language when publishing had better be told from the subtitles; English when none, or when
+ * it cannot be told"): its first caption track that says anything (film.html's `<track>`, captions/….vtt), those shown
+ * before those hidden; else the WebVTT and SRT files the project holds (a transcript beside its media, one imported),
+ * the edit's first, each before its translations. '' when it has none.
+ * @param {string} root @param {FilmFile[]} files the project's, in the order of its parts
+ */
+export async function filmSubtitles(root, files) {
+  const read = (/** @type {string} */ file) => stat(file).then((s) => (s.size <= 4 * MIB ? readFile(file, 'utf8') : ''), () => '').then(subtitleWords, () => '');
+  const film = /** @type {{ tracks?: Array<{ hidden?: boolean, captions?: { src?: unknown } }> }} */ (readFilmFile(await readFile(join(root, 'film.html'), 'utf8').catch(() => '')).value ?? {});
+  const tracks = (film.tracks ?? []).filter((t) => typeof t.captions?.src === 'string');
+  for (const track of [...tracks.filter((t) => !t.hidden), ...tracks.filter((t) => t.hidden)]) {
+    let file;
+    try { file = inside(root, String(track.captions?.src)); } catch { continue; }
+    const words = await read(file);
+    if (words) return words.slice(0, SUBTITLES_MOST);
+  }
+  const subtitles = files.filter((f) => SUBTITLE_FILE.test(f.name) && !f.name.startsWith('.openfilm/'));
+  let said = '';
+  for (const f of [...subtitles.filter((x) => !TRANSLATED.test(x.name)), ...subtitles.filter((x) => TRANSLATED.test(x.name))].slice(0, 12)) {
+    const words = await read(f.file);
+    if (words) said += `${said ? '\n' : ''}${words}`;
+    if (said.length >= SUBTITLES_MOST) break;
+  }
+  return said.slice(0, SUBTITLES_MOST);
+}
+
 /** Chapters as the editor sent them: each a stretch of the film, in order. @param {unknown} raw */
 function chaptersOf(raw) {
   if (!Array.isArray(raw) || raw.length > 200) throw wrong('chapters: at most 200, each a title and where it starts and ends');
@@ -408,22 +492,23 @@ export async function filmShareable(root, /** @type {number | null | undefined} 
   const edit = sum(parts.edit);
   /* its render (`<folder>.mp4` beside film.html, as `openfilm film render` and Publish write it), the film its page plays:
      when it was made, and whether the film changed since (what it plays, made after it) */
-  const { render: rendered, file: renderFile } = await renderOf(root, parts.edit);
-  /* made in Publish with its caption tracks apart: they are drawn over it, as the Community's player will */
-  const captions = rendered && renderFile && await captionsApartIn(root, renderFile) ? await shownCaptions(root) : [];
-  const render = rendered && captions.length ? { ...rendered, captions } : rendered;
+  const { render, file: renderFile } = await renderOf(root, parts.edit);
   const made = renderFile ? parts.edit.find((f) => f.file === renderFile) : undefined;
   /* how long it is: as Studio learnt it drawing the film, else as its render, the film as it is now, plays */
   const length = seconds ?? (render && !render.stale && renderFile ? await renderLength(renderFile) : null);
-  /* the name it was shared under before, kept in the project (FILM_SHARED_AS): shared again, its next version */
-  const before = await readFile(join(root, FILM_SHARED_AS), 'utf8').then((text) => JSON.parse(text)?.name, () => null);
-  const shared = typeof before === 'string' && SLUG.test(before) && before.length <= 40 ? { name: before } : null;
+  /* the film it was shared as before, kept in the project (sharedFilmOf): shared again, that film's next version;
+     `changed`, whether what it plays changed after it went out (film.html, what it plays and shows; not its render,
+     nor Studio's folder) */
+  const was = await sharedFilmOf(root);
+  const shared = was ? { ...was, changed: was.at ? await changedAfter(parts.edit.filter((f) => f.file !== renderFile && !f.name.startsWith('.openfilm/')), Date.parse(was.at)) : false } : null;
   /* each part that holds something, in its order (the edit always), with how much it holds */
   const held = Object.entries(byPart).flatMap(([id, files]) => (id === 'edit' ? [{ id, ...sum(files), always: true }] : files.length ? [{ id, ...sum(files) }] : []));
   /* the chapters its timeline gives (filmChapters), for Publish to show and change; none while its length is not known */
   const chapters = length ? await filmChapters(root, length).catch(() => []) : [];
-  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean, captions?: { src: string, srclang?: string, label?: string }[] } | null, shared: { name: string } | null, chapters: { title: string, from: number, to: number }[], duration?: number, problem?: string, file?: string }} */
-  const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters, ...(length ? { duration: length } : {}) };
+  /* what its subtitles say (filmSubtitles), for Publish to tell the language its words are in */
+  const subtitles = await filmSubtitles(root, Object.values(byPart).flat()).catch(() => '');
+  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string, owner?: string, at?: string, changed: boolean } | null, chapters: { title: string, from: number, to: number }[], subtitles?: string, duration?: number, problem?: string, file?: string }} */
+  const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters, ...(subtitles ? { subtitles } : {}), ...(length ? { duration: length } : {}) };
   /* a film.html alone plays nothing: what it plays is what is shared */
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.openfilm/')).length < 2) return { ...out, problem: 'no-film' };
   /* a file the film plays that cannot go (empty, a name the Community does not take, too large): shared without it,
@@ -455,10 +540,78 @@ function readFilmRequest(/** @type {unknown} */ raw) {
   if (r.tags !== undefined && (!Array.isArray(r.tags) || r.tags.length > 8 || !r.tags.every((tag) => typeof tag === 'string' && tag.trim() && tag.trim().length <= 24))) throw wrong('tags: at most 8 words of at most 24 characters');
   const tags = Array.isArray(r.tags) ? [...new Set(r.tags.map((tag) => String(tag).trim()))] : [];
   if (r.spoken !== undefined && (typeof r.spoken !== 'string' || !SPOKEN.test(r.spoken))) throw wrong('spoken: the language spoken in it (en, zh-CN…), or none');
+  const named = Array.isArray(r.models) ? r.models.map((/** @type {unknown} */ m) => (typeof m === 'string' ? m.trim() : '')) : null;
+  if (r.models !== undefined && (!named || named.length > MODELS_MOST || !named.every((m) => MODEL.test(m)))) throw wrong('models: at most 8 models it was made with, each a line of at most 40 characters');
+  const models = (named ?? []).map((m) => m.replace(/\s+/g, ' ')).filter((m, i, all) => all.findIndex((o) => o.toLowerCase() === m.toLowerCase()) === i);
   return {
     language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: /** @type {string[]} */ (parts), ...(notes ? { notes } : {}),
     ...(chapters ? { chapters } : {}), ...(tags.length ? { tags } : {}), ...(r.spoken ? { spoken: /** @type {string} */ (r.spoken) } : {}),
+    ...(models.length ? { models } : {}),
   };
+}
+
+/**
+ * What is written of a film changed with no project (startFilmEdit): its words as a share's (readFilmRequest), and its
+ * poster when a new one is given, a JPEG's bytes (base64) no larger than a poster may be (null: kept as it is).
+ */
+function readFilmWords(/** @type {unknown} */ raw) {
+  const r = /** @type {Record<string, any>} */ (raw && typeof raw === 'object' ? raw : {});
+  const { parts: _parts, ...words } = readFilmRequest({ ...r, parts: ['edit'] });
+  if (r.poster === undefined || r.poster === null) return { ...words, poster: null };
+  const poster = typeof r.poster === 'string' ? Buffer.from(r.poster, 'base64') : null;
+  if (!poster?.length || poster[0] !== 0xff || poster[1] !== 0xd8 || poster[2] !== 0xff) throw wrong('poster: a JPEG, as base64');
+  if (poster.length > PICTURE_MAX_BYTES) throw new HttpError(422, 'The film\'s poster is too large.', { code: 'poster' });
+  return { ...words, poster };
+}
+
+/**
+ * A film the Community lists changed in what is written of it alone (its title, description, chapters, tags, models,
+ * languages) with no project to send it from: its files, render and what it is played from stay as they are listed,
+ * and its poster too unless a new one is given (`poster`). Its video is changed only by sending it again from a project
+ * (startFilmShare; River, 2026-12-11: "editing a film picks a local project on the right to replace it; changing its
+ * video means picking a local project and importing it again"). In the background as any share is: `shareJob(id)`.
+ * @param {unknown} raw what the editor asked (readFilmWords) @param {Options} [o] @returns {Promise<{ job: string }>}
+ */
+export async function startFilmEdit(raw, { fetch: get = fetch } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const { poster: picture, name, ...words } = readFilmWords(raw);
+  const { id, job, signal, get: send } = newJob('film', words.title, () => startFilmEdit(raw, { fetch: get }), get);
+  sendWords(job, { key, name, words, picture, send, signal }).catch((e) => {
+    /* a service from before a film could be changed this way */
+    if (e instanceof HttpError && /** @type {{ code?: string }} */ (e.extra ?? {}).code === 'unavailable') e = new HttpError(503, 'OpenFilm\'s service cannot change a film without its project yet. Pick its project on this computer and send it from there.', { code: 'edit-unavailable' });
+    failed(job, e);
+  });
+  return { job: id };
+}
+
+/**
+ * What is written of a listed film sent as its next version, its files, render and what it is played from kept as
+ * listed (`POST films/:name/edit`), with its poster when one is given (sent if the service has it not): the work of a
+ * job (startFilmEdit, or startFilmShare of a film nothing of which changed), done when the submission is handed over.
+ * @param {ShareJob} job
+ * @param {{ key: string, name: string, words: Record<string, unknown>, picture: Buffer | null, send: typeof fetch, signal: AbortSignal }} o
+ */
+async function sendWords(job, { key, name, words, picture, send, signal }) {
+  const poster = picture ? { bytes: picture.length, sha256: sha256Of(picture) } : null;
+  job.doing = 'asking';
+  const made = await ask('POST', `/v1/community/films/${encodeURIComponent(name)}/edit`, { key, body: { ...words, agreed: true, ...(poster ? { poster } : {}) }, fetch: send, timeoutMs: 120_000 });
+  job.submission = made.submission;
+  /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
+  const uploads = Array.isArray(made.uploads) ? made.uploads : [];
+  job.state = 'uploading';
+  delete job.doing;
+  job.total = uploads.length && picture ? picture.length : 0;
+  for (const to of uploads) {
+    goOn(signal);
+    if (!picture || !poster || to.sha256 !== poster.sha256) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+    await put(to, { bytes: picture }, send, (n) => { job.sent += n; });
+  }
+  goOn(signal);
+  job.state = 'handing';
+  job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: send, timeoutMs: 180_000 })).submission;
+  jobDone(job);
+  forgetIndex();
 }
 
 /**
@@ -523,7 +676,47 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
   if (!key) throw signInFirst();
   const asked = readFilmRequest(raw);
   const { id, job, signal, get: send } = newJob('film', asked.title, () => startFilmShare(root, raw, { fetch: get, poster, duration, ...(render ? { render } : {}) }), get);
+  /* its poster as a JPEG small enough to be one: a cover the person chose may be any picture */
+  const posterJpeg = async () => {
+    const picture = await unlessCancelled(poster(), signal);
+    if (!picture) throw new HttpError(422, 'The film\'s poster could not be drawn. Open the film, then share it again.', { code: 'poster' });
+    const jpeg = 'file' in picture ? await pictureOf(picture.file, 'image', 0) : Buffer.from(picture.bytes);
+    if (jpeg.length > PICTURE_MAX_BYTES) throw new HttpError(422, 'The film\'s poster is too large.', { code: 'poster' });
+    return jpeg;
+  };
   void (async () => {
+    /* shared before as this film, and the Community lists it with the parts chosen and every file of them as they are
+       here, byte for byte (its render aside, which is the film they play): what is written of it alone goes, with its
+       poster, its video, files and what it is played from kept as listed; nothing is rendered, cut or uploaded again
+       (River, 2026-12-11: "editing a film's details without touching its video must not upload the video again"). Its
+       listing, not what this computer sent last, is what it is compared with: an edit keeps what is listed, and a
+       version still in review is not. One it lists not as it is here, lists not at all, whose files it keeps no more,
+       or a service from before it could be changed so: sent whole, as before */
+    const was = await sharedFilmOf(root);
+    if (was?.owner && was.name === asked.name) {
+      Object.assign(job, { doing: 'reading', read: 0, files: 0 });
+      const same = await sameAsListed(root, was, asked.parts, { fetch: send, read: (read, files) => Object.assign(job, { read, files }) });
+      goOn(signal);
+      if (same) {
+        const jpeg = await posterJpeg();
+        const { name, parts: _parts, ...words } = asked;
+        const chapters = words.chapters ?? (await filmChapters(root, ((await duration()) ?? 0) / 1000).catch(() => []));
+        const edited = await sendWords(job, { key, name, words: { ...words, ...(chapters.length ? { chapters } : {}) }, picture: jpeg, send, signal }).then(() => true, (e) => {
+          const code = e instanceof HttpError ? /** @type {{ code?: string }} */ (e.extra ?? {}).code : undefined;
+          if (e instanceof HttpError && (e.status === 404 || code === 'files_gone' || code === 'unavailable')) return false;
+          throw e;
+        });
+        if (edited) {
+          const kept = await readFile(join(root, FILM_SHARED_AS), 'utf8').then((text) => JSON.parse(text), () => ({}));
+          await keepShared(root, { ...kept, at: new Date().toISOString() });
+          return;
+        }
+        job.state = 'preparing';
+      }
+      delete job.doing;
+      delete job.read;
+      delete job.files;
+    }
     /* its render, made first when it has none that is current (shared again after a failure: made already) */
     if (render && !(await currentRender(root))) {
       Object.assign(job, { doing: 'rendering', rendering: 0 });
@@ -566,26 +759,18 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
         Object.assign(job, { doing: 'encoding', encoding: 0 });
         /* its cut goes on when the share is cancelled (it is kept for the next share): only the waiting stops */
         const made = await unlessCancelled(filmPlayback(root, rendered.file, renderSha, { onProgress: (p) => { if (job.state === 'preparing') Object.assign(job, { encoding: p }); } }), signal);
-        /* its caption tracks beside it, when it was made without them (Publish's render): a player draws them */
-        const shown = await captionsApartIn(root, rendered.file, renderSha) ? await shownCaptions(root) : [];
-        const captioned = shown.length
-          ? await playbackCaptions(join(root, ...PLAYBACK_CAPTIONS_DIR.split('/'), renderSha.slice(0, 32)), made, shown.map((c) => ({ ...c, abs: join(root, ...c.src.split('/')) })), durationMs / 1000)
-          : null;
+        /* the render as it is, its picture and its sound: whatever it shows (its captions drawn in or not) is what plays */
         const played = [];
-        for (const file of [...made.files, ...(captioned?.files ?? [])]) {
+        for (const file of made.files) {
           const sha256 = await sha256OfFile(file.abs);
           local.set(sha256, { abs: file.abs, bytes: file.bytes });
           played.push({ path: file.path, bytes: file.bytes, sha256 });
         }
-        playback = { files: played, master: captioned?.master ?? made.master, preview: made.preview, frames: made.frames };
+        playback = { files: played, master: made.master, preview: made.preview, frames: made.frames };
         Object.assign(job, { encoding: undefined });
       }
     }
-    const picture = await unlessCancelled(poster(), signal);
-    if (!picture) throw new HttpError(422, 'The film\'s poster could not be drawn. Open the film, then share it again.', { code: 'poster' });
-    /* a cover the person chose may be any picture: sent as a JPEG small enough to be a poster */
-    const jpeg = 'file' in picture ? await pictureOf(picture.file, 'image', 0) : Buffer.from(picture.bytes);
-    if (jpeg.length > PICTURE_MAX_BYTES) throw new HttpError(422, 'The film\'s poster is too large.', { code: 'poster' });
+    const jpeg = await posterJpeg();
     const posterFile = { bytes: jpeg.length, sha256: sha256Of(jpeg) };
     local.set(posterFile.sha256, { bytes: jpeg.length, data: jpeg });
     /* a part with nothing chosen from it is not said: a film that holds no board says no canvas */
@@ -630,8 +815,11 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     goOn(signal);
     job.state = 'handing';
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: send, timeoutMs: 180_000 })).submission;
-    /* the name it went out under, kept in the project (its next share, from any computer, is its next version) */
-    await mkdir(join(root, '.openfilm'), { recursive: true }).then(() => writeFile(join(root, FILM_SHARED_AS), `${JSON.stringify({ name: asked.name }, null, 2)}\n`)).catch(() => {});
+    /* the film it went out as, kept in the project with its id (sharedFilmOf): its next share, from any computer, is
+       that film's next version; a copy of the project is not that film */
+    const owner = /^films\/([^/]+)\//.exec(String(job.submission?.film?.id ?? ''))?.[1];
+    const project = (await readFile(join(root, PROJECT_ID), 'utf8').catch(() => '')).trim();
+    await keepShared(root, { name: asked.name, ...(owner && OWNER.test(owner) ? { owner } : {}), ...(project ? { project } : {}), at: new Date().toISOString() });
     jobDone(job);
     /* the Community's index read anew: what went out shows in the next list once it is listed (examples.mjs) */
     forgetIndex();

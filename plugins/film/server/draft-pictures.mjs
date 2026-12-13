@@ -27,7 +27,7 @@
  * (jianying.mjs keyTime, measured in 剪映 11.9.3): keyframes here count the clip's frames on the timeline, and the
  * draft writer puts them there, so footage moved at another speed is its file too.
  *
- * A look the editor's clip can't hold leaves it a picture the browser draws: a filter, a mask, round corners, a border,
+ * A look the editor's clip can't hold leaves it a picture the browser draws: a color filter, a soft mask, round corners, a border,
  * a shadow, a blend, a skew, a turn in 3D, a picture stretched or flipped, an effect that changes as it plays; and a
  * still its box cuts where the cut shows.
  */
@@ -45,6 +45,7 @@ import { keyframesOf } from './draft-texts.mjs';
  *   LUT), the vision effects' properties as computed, where the box it is laid out in is (`parent`: from that box's
  *   px to the picture's), and a frame per time asked
  * @typedef {{ x: number, y: number, w: number, h: number }} Rect
+ * @typedef {{ filter: string, clipPath: string }} PictureLook
  * @typedef {{ affines: number[][], alphas: number[], source: Rect, cut: boolean, nw: number, nh: number }} PictureMotion
  *   How the file's pixels land on the picture each frame (`affines`: a, b, c, d, e, f from the file's px to the
  *   picture's) and how much of it shows then (`alphas`, the clip's fades in them); `source` the part of the file that
@@ -53,14 +54,55 @@ import { keyframesOf } from './draft-texts.mjs';
  */
 
 /**
+ * Read a clip's filter before seeking it. The host suppresses filters on off-screen clips (host.mjs filmStart).
+ * Use its visible style for one synchronous style read, restoring it before paint. A transition might outlive the
+ * read, so leave those clips to the ordinary frame checks. The sampled frames must still match this look.
+ * @param {string} id
+ */
+function pictureLookPage(id) {
+  const c = /** @type {any} */ (window).__filmEditor.stage.clips().find((/** @type {any} */ x) => x.id === id);
+  const el = /** @type {HTMLElement | undefined} */ (c?.el);
+  if (!el) return null;
+  const css = getComputedStyle(el);
+  const read = () => ({ filter: css.filter, clipPath: css.clipPath, maskImage: css.maskImage });
+  if (el.style.visibility === 'visible') return read();
+  if ([css.transitionDuration, css.transitionDelay].some((times) => times.split(',').some((v) => parseFloat(v) !== 0))) return null;
+  const style = el.getAttribute('style');
+  try {
+    el.style.visibility = 'visible';
+    return read();
+  } finally {
+    if (style === null) el.removeAttribute('style'); else el.setAttribute('style', style);
+  }
+}
+
+/* Only identity operations and opacity have an exact equivalent in the draft's alpha control. Match the browser's
+   computed values. A single non-neutral operation keeps the entire filter chain in the browser. */
+const neutral = /^(?:(?:brightness|contrast|saturate)\((?:1|100%)\)|(?:grayscale|invert|sepia)\(0%?\)|blur\(0px\)|hue-rotate\(0deg\))$/;
+/** @param {string} filter */
+function filterOpacity(filter) {
+  if (filter === 'none') return 1;
+  let opacity = 1;
+  for (const fn of filter.split(/\s+/)) {
+    if (neutral.test(fn)) continue;
+    const match = /^opacity\((\d+(?:\.\d+)?)(%?)\)$/.exec(fn);
+    if (!match) return null;
+    const value = Number(match[1]) / (match[2] ? 100 : 1);
+    if (!(value >= 0 && value <= 1)) return null;
+    opacity *= value;
+  }
+  return opacity;
+}
+
+/**
  * Run in the film's page (the export's probe, seeked to a moment the clip shows): footage or still clip `id`, at each of
  * `times` (seconds into the clip). Its own animations are held at those times here, as the host holds them for a frame;
  * the clip's fades are the export's to say (see pictureMotion), so the host's fade is taken off its element. `vision`:
  * the vision effects' properties, read as computed. `{ reason }`: what the editor's clip can't hold.
- * @param {{ id: string, times: number[], vision: string[] }} ask
+ * @param {{ id: string, times: number[], vision: string[], look?: PictureLook, opacity?: number }} ask
  * @returns {PictureSample | { reason: string }}
  */
-export function samplePicturePage({ id, times, vision }) {
+export function samplePicturePage({ id, times, vision, look = { filter: 'none', clipPath: 'none' }, opacity = 1 }) {
   const c = /** @type {any} */ (window).__filmEditor.stage.clips().find((/** @type {any} */ x) => x.id === id);
   if (!c?.el) return { reason: 'it did not load' };
   /** @type {HTMLElement} */
@@ -122,8 +164,8 @@ export function samplePicturePage({ id, times, vision }) {
   const zero = (/** @type {string} */ v) => v.replace('/', ' ').split(/\s+/).filter(Boolean).every((p) => parseFloat(p) === 0);
   const clear = (/** @type {string} */ color) => /rgba\(.*,\s*0\)$/.test(color) || color === 'transparent';
   /* what the editor's clip can't draw: on the element, at each moment (an animation may bring it) */
-  const lookOf = (/** @type {CSSStyleDeclaration} */ cs) => (!none(cs.filter) ? 'a filter' : !none(cs.backdropFilter) ? 'a backdrop filter'
-    : !none(cs.clipPath) ? 'a clip path' : !none(cs.maskImage) ? 'a mask' : cs.mixBlendMode !== 'normal' ? 'a blend'
+  const lookOf = (/** @type {CSSStyleDeclaration} */ cs) => (cs.filter !== look.filter ? 'a filter' : !none(cs.backdropFilter) ? 'a backdrop filter'
+    : cs.clipPath !== look.clipPath ? 'a clip path' : !none(cs.maskImage) ? 'a mask' : cs.mixBlendMode !== 'normal' ? 'a blend'
     : !zero(cs.borderRadius) ? 'round corners' : !zero(cs.borderWidth) || !zero(cs.padding) ? 'a border'
     : cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 ? 'an outline' : !none(cs.boxShadow) ? 'a shadow'
     : !clear(cs.backgroundColor) || !none(cs.backgroundImage) ? 'a background' : !seen(cs) ? 'hidden' : null);
@@ -169,8 +211,8 @@ export function samplePicturePage({ id, times, vision }) {
     for (const t of times) {
       for (const a of held) { a.pause(); a.currentTime = t * 1000; }
       const cs = style(el);
-      const look = lookOf(cs);
-      if (look) return { reason: look };
+      const reason = lookOf(cs);
+      if (reason) return { reason };
       const m = toDocument(el);
       if (!m) return { reason: 'a turn in 3D' };
       const w = el.offsetWidth, h = el.offsetHeight;
@@ -180,7 +222,7 @@ export function samplePicturePage({ id, times, vision }) {
       const xs = corners.map((p) => p.x), ys = corners.map((p) => p.y);
       if (Math.abs(Math.min(...xs) - r.left) > 0.5 || Math.abs(Math.max(...xs) - r.right) > 0.5
         || Math.abs(Math.min(...ys) - r.top) > 0.5 || Math.abs(Math.max(...ys) - r.bottom) > 0.5) return { reason: 'not where its transform says' };
-      frames.push({ m: [m.a, m.b, m.c, m.d, m.e, m.f].map(r6), o: r6(shown(el)), w, h, fit: cs.objectFit, position: cs.objectPosition,
+      frames.push({ m: [m.a, m.b, m.c, m.d, m.e, m.f].map(r6), o: r6(shown(el) * opacity), w, h, fit: cs.objectFit, position: cs.objectPosition,
         view: cs.getPropertyValue('object-view-box').trim() || 'none' });
     }
     const holder = /** @type {HTMLElement | null} */ (el.offsetParent);
@@ -325,6 +367,32 @@ export function pictureMotion(sample, stage, { seconds, length, fade }) {
    of a level of 255 in its opacity */
 const NEAR = { px: 0.35, alpha: 0.004 };
 const r6 = (/** @type {number} */ n) => { const r = Math.round(n * 1e6) / 1e6; return Object.is(r, -0) ? 0 : r; };
+
+/**
+ * A square, hard inset, in the same picture fractions as jianyingClipLook's intersecting bands. Restrict the
+ * stops to percentages that fit the draft's six decimal places. A CSS box and the draft's picture must coincide.
+ * @param {string} clipPath
+ * @returns {import('./nle.mjs').DraftMotion['rectangle']}
+ */
+function insetRectangle(clipPath) {
+  const parts = /^inset\(([^)]+)\)$/.exec(clipPath)?.[1].split(/\s+/);
+  if (!parts || parts.length > 4 || !parts.every((p) => /^(?:\d+(?:\.\d{1,4})?%|0px)$/.test(p))) return;
+  const [t, r = t, b = t, l = r] = parts.map((p) => parseFloat(p) / 100);
+  const left = r6(l), top = r6(t), right = r6(1 - r), bottom = r6(1 - b);
+  if (left < right && top < bottom) return { left, top, right, bottom };
+}
+
+/** A stationary, upright file filling its box exactly, with no offset, stretch, letterbox or view-box crop.
+ * @param {PictureSample} sample @param {PictureMotion} motion */
+function maskFits(sample, motion) {
+  const first = sample.frames[0];
+  return sample.frames.every((f, i) => {
+    const [a, b, c, d, x, y] = motion.affines[i];
+    return f.view === 'none' && f.w === first.w && f.h === first.h && f.w * sample.nh === f.h * sample.nw
+      && f.m.every((value, j) => value === first.m[j]) && a > 0 && a === d && b === 0 && c === 0
+      && x === f.m[4] && y === f.m[5] && Math.abs(a * sample.nw - f.m[0] * f.w) < 1e-6;
+  });
+}
 
 /**
  * A clip's motion as the editor's: `layer` the part of the file the editor's clip is (`rect`, in the file's px: all of
@@ -566,24 +634,33 @@ const warm = new WeakSet();
  * it can be one (nle.mjs sharedLayers).
  * @typedef {{ seek: (t: number) => Promise<unknown>, capture: () => Promise<Buffer>, page: import('playwright-core').Page }} ProbeFilm
  * @typedef {{ id: string, kind: 'video' | 'still', at: number, length: number, seconds: number[], fade: [number, number] | null,
- *   stage: { w: number, h: number }, file: { w: number, h: number }, drawnBy?: string }} MotionAsk
+ *   stage: { w: number, h: number }, file: { w: number, h: number }, drawnBy?: string, allowRectangle?: boolean }} MotionAsk
  * @param {ProbeFilm} film @param {MotionAsk} clip
  * @returns {Promise<import('./nle.mjs').DraftMotion | { reason: string }>}
  */
 export async function draftPictureMotion(film, clip) {
+  /* Skip decoding, seeking and sampling a clip whose look already requires rendering. */
+  const look = await film.page.evaluate(pictureLookPage, clip.id) ?? { filter: 'none', clipPath: 'none', maskImage: 'none' };
+  const opacity = filterOpacity(look.filter);
+  if (opacity === null) return { reason: 'a filter' };
+  if (look.maskImage !== 'none') return { reason: 'a mask' };
+  const rectangle = clip.allowRectangle && clip.kind === 'video' ? insetRectangle(look.clipPath) : undefined;
+  if (look.clipPath !== 'none' && !rectangle) return { reason: 'a clip path' };
   /* the clip alone while it is read and compared: what is under or over it is no part of it */
   await film.page.evaluate(isolatePage, { shown: clip.id, settle: false });
   try {
-    return await motionOf(film, clip);
+    return await motionOf(film, clip, { look, opacity, rectangle });
   } finally {
     await film.page.evaluate(isolatePage, { shown: null, restore: true, settle: false });
   }
 }
 
-/** draftPictureMotion, every other clip hidden. @param {ProbeFilm} film @param {MotionAsk} clip @returns {Promise<import('./nle.mjs').DraftMotion | { reason: string }>} */
-async function motionOf(film, { id, kind, at, length, seconds, fade, stage, file, drawnBy }) {
+/** draftPictureMotion, every other clip hidden. @param {ProbeFilm} film @param {MotionAsk} clip
+ * @param {{ look: PictureLook, opacity: number, rectangle?: import('./nle.mjs').DraftMotion['rectangle'] }} style
+ * @returns {Promise<import('./nle.mjs').DraftMotion | { reason: string }>} */
+async function motionOf(film, { id, kind, at, length, seconds, fade, stage, file, drawnBy }, { look, opacity, rectangle }) {
   await film.seek(at + length / 2);
-  const sample = await film.page.evaluate(samplePicturePage, { id, times: seconds, vision: Object.values(VISION_PROPERTIES) });
+  const sample = await film.page.evaluate(samplePicturePage, { id, times: seconds, vision: Object.values(VISION_PROPERTIES), look, opacity });
   if ('reason' in sample) return sample;
   const motion = pictureMotion(sample, stage, { seconds, length, fade });
   if ('reason' in motion) return motion;
@@ -606,7 +683,13 @@ async function motionOf(film, { id, kind, at, length, seconds, fade, stage, file
     if (kind !== 'video') return { reason: 'its file is not the shape the browser shows' };
     ({ layer, scale } = layerOf());
   }
+  /* A rendered layer already carries CSS filters and clipping. Never apply them again in the editor. */
+  if (layer && look.filter !== 'none') return { reason: 'a filter' };
+  if (rectangle && (layer || file.w * sample.nh !== file.h * sample.nw || !maskFits(sample, motion))) return { reason: 'a clip path' };
   const editor = editorMotion(motion, stage, { rect: motion.source, scale });
+  /* Compare the masked original file with the browser's frame over the entire picture, including the clear margins. */
+  const source = rectangle ? { x: rectangle.left * sample.nw, y: rectangle.top * sample.nh,
+    w: (rectangle.right - rectangle.left) * sample.nw, h: (rectangle.bottom - rectangle.top) * sample.nh } : motion.source;
   if (!warm.has(film)) { await film.capture(); warm.add(film); }
   /* where the probe is: a frame there is not sought again (a video sought where it is presents no new frame, and the
      host waits a second for one) */
@@ -615,7 +698,7 @@ async function motionOf(film, { id, kind, at, length, seconds, fade, stage, file
     if (Math.abs(at + seconds[i] - here) > 1e-6) await film.seek(here = at + seconds[i]);
     await film.page.evaluate(isolatePage, { shown: id });
     const shot = await film.capture();
-    const placed = await film.page.evaluate(placeMotionPage, { id, source: motion.source, transform: within(sample.parent, motion.affines[i]), alpha: motion.alphas[i] });
+    const placed = await film.page.evaluate(placeMotionPage, { id, source, transform: within(sample.parent, motion.affines[i]), alpha: motion.alphas[i] });
     const model = placed ? await film.capture() : null;
     await film.page.evaluate(placeMotionPage, { id, restore: true });
     const [a, b, c, d, e, f] = motion.affines[i], { x, y, w, h } = motion.source;
@@ -625,5 +708,5 @@ async function motionOf(film, { id, kind, at, length, seconds, fade, stage, file
     const far = model ? await film.page.evaluate(picturesApartPage, { shot: shot.toString('base64'), model: model.toString('base64'), region, stage }) : null;
     if (!alikePicture(far)) return { reason: `not the browser's picture (${far ? `${far.mean.toFixed(2)} apart, a block ${far.most.toFixed(1)}` : 'could not compare'})` };
   }
-  return layer ? { ...editor, layer } : editor;
+  return layer ? { ...editor, layer } : rectangle ? { ...editor, rectangle } : editor;
 }

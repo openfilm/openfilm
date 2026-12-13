@@ -20,6 +20,8 @@ import { trimEnds } from '../lib/text-scan.mjs';
 import { recycle } from 'openfilm/kernel/server/recycle-bin';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { changeProjectFilm } from './film.mjs';
+import { forget as forgetPersonEdits } from './person-edits.mjs';
+import { imageSize } from 'openfilm/service';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
 /** @typedef {import('./ops.mjs').Clip} Clip */
@@ -126,6 +128,16 @@ export function setMainCover(root, folder) {
 }
 
 /**
+ * None of the designed covers is the one the film is shown by any more: a picture was made the project's cover in its
+ * place (Studio's cover.mjs), which replaces what was shown (River, 2026-12-10: "by default it is the cover from the
+ * edit; when the person uploads one, that replaces it"). The designs stay, to be chosen again.
+ * @param {string} root
+ */
+export function clearMainCover(root) {
+  return changeSelection(root, () => rm(mainNote(root), { force: true }));
+}
+
+/**
  * A picture of the project (`assets/…`, as the project names it) as a cover's picture: filling the cover, cropped at its
  * edges where the shapes differ.
  * @param {string} root @param {unknown} src
@@ -167,6 +179,46 @@ export async function restoreCover(root, folder, text) {
   await changeProjectFilm(abs, () => ({ value }));
 }
 
+/**
+ * A cover whose moments of the film lost their pictures (`frame-<ms>.jpg`, `frame-<ms>-q.jpg` named in its film.html,
+ * not in its folder) has them drawn again from the film, at the cover's size, as the person's edit: what the design
+ * does as it opens one, so a cover left pointing at a picture that is gone shows the film again instead of black (one
+ * made before 2026-12-09, when the person's edits of an old cover could be merged over a new one in the same folder,
+ * see makeCover). Returns whether anything was drawn.
+ * @param {string} root @param {unknown} folder
+ */
+export async function healCover(root, folder) {
+  const { abs } = coverFolder(root, folder);
+  const { value } = readFilmFile(await readFile(join(abs, FILM_FILE), 'utf8').catch(() => ''));
+  if (!value) return false;
+  const film = /** @type {FilmValue} */ (value);
+  const stage = film.stage ?? { w: 1920, h: 1080 };
+  /** @type {Map<string, Clip>} each lost picture's name, and the clip drawn for its moment */
+  const drawn = new Map();
+  for (const track of film.tracks) {
+    for (const clip of track.clips) {
+      const src = clip.src.split('#')[0] ?? '';
+      const ms = /^frame-(\d+)(?:-q)?\.jpg$/.exec(src)?.[1];
+      if (ms == null || drawn.has(src) || existsSync(join(abs, src))) continue;
+      drawn.set(src, await frameClip(root, abs, Number(ms) / 1000, stage)); // eslint-disable-line no-await-in-loop
+    }
+  }
+  if (!drawn.size) return false;
+  await changeProjectFilm(abs, (now) => {
+    let any = false;
+    for (const track of now.tracks) {
+      for (const [i, clip] of track.clips.entries()) {
+        const fresh = drawn.get(clip.src.split('#')[0] ?? '');
+        if (!fresh) continue;
+        track.clips[i] = drawnOver(clip, fresh);
+        any = true;
+      }
+    }
+    return any ? { value: now } : null;
+  });
+  return true;
+}
+
 /** A cover made in a design that was cancelled: to the recycle bin, whole. @param {string} root @param {unknown} folder */
 export function discardCover(root, folder) {
   return changeSelection(root, async () => {
@@ -180,6 +232,8 @@ export function discardCover(root, folder) {
       if (selected && existsSync(join(abs, FILM_FILE))) await writeAtomic(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
       throw error;
     }
+    /* its film gone with it: what Studio kept of the person's edits to it is no cover's now (makeCover) */
+    forgetPersonEdits(abs);
   });
 }
 
@@ -413,6 +467,11 @@ export async function makeCover(root, ask) {
   const rel = freeFolder(root, String(ask.name ?? 'cover'));
   const abs = join(root, rel);
   await mkdir(abs, { recursive: true });
+  /* A new film in this folder, not the person's edits to one that was here before (a cover taken away under the same
+     name): what Studio remembers of those (person-edits.mjs, in memory) would be merged over this film as it is
+     written, putting back the old cover's picture, whose file went with it (2026-12-09, a cover all black, its
+     templates' cards broken). */
+  forgetPersonEdits(abs);
   try {
     /** @type {FilmValue} */
     let film;
@@ -429,7 +488,8 @@ export async function makeCover(root, ask) {
           const ms = /^frame-(\d+)(?:-q)?\.jpg$/.exec(clip.src)?.[1];
           if (ms == null) continue;
           const fresh = await frameClip(root, abs, Number(ms) / 1000, stage);
-          track.clips[i] = { ...clip, src: fresh.src };
+          /* a quick one was only what the cover showed: the whole frame, placed as a moment's picture is */
+          track.clips[i] = QUICK_FRAME.test(clip.src) ? drawnOver(clip, fresh) : { ...clip, src: fresh.src };
         }
       }
     } else {
@@ -456,39 +516,119 @@ export async function makeCover(root, ask) {
  * A moment of the film drawn for a cover already made, beside its other files, as the clip its picture becomes: the
  * editor puts it in place of the picture it had (an edit, so it is undone as one).
  * @param {string} root @param {unknown} folder @param {unknown} at @param {unknown} [still] the editor's own picture of
- * that moment (stillClip), when it sent one
+ * that moment (stillClip), when it sent one @param {unknown} [place] where on the cover's stage it was taken from (stillClip)
  */
-export async function coverFrame(root, folder, at, still) {
+export async function coverFrame(root, folder, at, still, place) {
   const { abs } = coverFolder(root, folder);
   const { doc } = readFilmFile(await readFile(join(abs, FILM_FILE), 'utf8'));
   const t = Number(at);
   if (!doc) throw new CoverFilmError('the cover cannot be read', 422);
   if (!Number.isFinite(t) || t < 0) throw new CoverFilmError('a moment of the film, in seconds');
   const stage = doc.stage ?? { w: 1920, h: 1080 };
-  return still != null ? stillClip(abs, t, stage, still) : frameClip(root, abs, t, stage);
+  return still != null ? stillClip(abs, t, stage, still, place) : frameClip(root, abs, t, stage);
 }
 
 /** A moment's picture as the editor took it from its own player (`frame-<ms>-q.jpg`): drawn again sharp by sharpenCovers. */
 export const QUICK_FRAME = /^frame-(\d+)-q\.jpg$/;
+
+/** How a quick picture is stretched over its cover (stillClip): the size it was taken at, whatever the cover's. */
+const QUICK_FIT = 'object-fit: fill';
+
+/**
+ * A moment's picture in place of a quick one (frameClip's `fresh`): the whole frame, in its own shape and where frameClip
+ * puts it, without the stretch the quick one had; the rest of the clip (its look, its id) kept.
+ * @param {Clip} clip @param {Clip} fresh @returns {Clip}
+ */
+function drawnOver(clip, fresh) {
+  const style = String(clip.style ?? '').replace(/\s*object-fit:\s*fill\s*;?/g, '').trim();
+  const { style: _had, ...rest } = clip;
+  return /** @type {Clip} */ ({ ...rest, src: fresh.src, box: fresh.box, ...(style ? { style } : {}) });
+}
 
 /**
  * A moment of the film as the editor's own player showed it, cut to the cover's shape (a data URL of a JPEG or a PNG,
  * as the app took it from the screen), into a cover's folder as the clip its picture becomes: there at once, with no
  * film opened here. Its name says so (QUICK_FRAME): once the design is set, sharpenCovers draws that moment again at the
  * cover's own size.
- * @param {string} abs @param {number} at @param {{ w: number, h: number }} stage @param {unknown} still @returns {Promise<Clip>}
+ *
+ * Kept at the size it was taken (the screen's pixels), stretched over the cover (QUICK_FIT), never scaled here: the
+ * design draws it pixel for pixel as the player showed it. Scaled to the cover's size and saved again, it was drawn
+ * back at the screen's size, and a design's fine words went soft the moment it was let go (River, 2026-12-11: "after
+ * dragging and letting go, the cover changes from before; it feels blurrier"). `place`: where on the cover's stage the
+ * part of the screen taken is (stillPlace), so it is drawn where it was taken from, not moved by the part of a pixel the
+ * screen's whole pixels put it off the cover's box (River, 2026-12-11: "the picture quality no longer changes, but on
+ * letting go the picture's position moves").
+ * @param {string} abs @param {number} at @param {{ w: number, h: number }} stage @param {unknown} still
+ * @param {unknown} [place] @returns {Promise<Clip>}
  */
-async function stillClip(abs, at, stage, still) {
+async function stillClip(abs, at, stage, still, place) {
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)(?:#.*)?$/.exec(String(still));
   if (!m) throw new CoverFilmError('a picture of the film, as a data URL');
   const data = Buffer.from(m[2], 'base64');
   if (data.length > 24 * 1024 * 1024) throw new CoverFilmError('the picture is too large', 413);
   const name = `frame-${Math.round(at * 1000)}-q.jpg`;
   const part = join(abs, `.${name}.part`);
+  const { box, pad } = stillPlace(place, stage, imageSize(data));
+  const { left, right, top, bottom } = pad;
+  /* in full color first, so an edge of any width is where it was asked (a 4:2:0 picture pads by twos) */
+  const vf = ['format=yuvj444p', ...(left || right || top || bottom
+    ? [`pad=iw+${left + right}:ih+${top + bottom}:${left}:${top}`, `fillborders=left=${left}:right=${right}:top=${top}:bottom=${bottom}:mode=smear`] : [])];
   await ffmpeg(['-f', m[1] === 'png' ? 'png_pipe' : m[1] === 'webp' ? 'webp_pipe' : 'jpeg_pipe', '-i', '-',
-    '-vf', `scale=${stage.w}:${stage.h}:flags=lanczos`, '-frames:v', '1', '-q:v', '2', '-f', 'mjpeg', part], data);
+    '-vf', vf.join(','), '-frames:v', '1', '-q:v', '1', '-f', 'mjpeg', part], data);
   await rename(part, join(abs, name));
-  return /** @type {Clip} */ ({ id: FRAME_ID, src: name, time: ONE, box: { x: 0, y: 0, w: stage.w, h: stage.h } });
+  return /** @type {Clip} */ ({ id: FRAME_ID, src: name, time: ONE, box, style: QUICK_FIT });
+}
+
+/**
+ * Where a picture taken from the screen (`size`, its pixels) goes on a cover's stage, and how many of its pixels its edges
+ * are carried out by on each side (`pad`) so it covers the whole stage: `place` says where on the stage the part of the
+ * screen taken is (in the stage's px; the design draws the stage a little past the box it shows, and the screen's whole
+ * pixels can fall a part of one off it), and the picture, carried out, is drawn there pixel for pixel. A place that is
+ * not one (not numbers, or more than a twentieth of the stage off it) is the stage: the picture stretched over it.
+ * @param {unknown} place @param {{ w: number, h: number }} stage @param {{ w: number, h: number } | null} size
+ * @returns {{ box: { x: number, y: number, w: number, h: number }, pad: { left: number, right: number, top: number, bottom: number } }}
+ */
+export function stillPlace(place, stage, size) {
+  const p = /** @type {{ x?: unknown, y?: unknown, w?: unknown, h?: unknown }} */ (place && typeof place === 'object' ? place : {});
+  const x = Number(p.x), y = Number(p.y), w = Number(p.w), h = Number(p.h);
+  const near = (/** @type {number} */ v, /** @type {number} */ to, /** @type {number} */ of) => Math.abs(v - to) <= of / 20;
+  const none = { left: 0, right: 0, top: 0, bottom: 0 };
+  if (!size || !(size.w > 0 && size.h > 0) || ![x, y, w, h].every(Number.isFinite) || !(w > 0 && h > 0)
+    || !near(x, 0, stage.w) || !near(y, 0, stage.h) || !near(x + w, stage.w, stage.w) || !near(y + h, stage.h, stage.h)) {
+    return { box: { x: 0, y: 0, w: stage.w, h: stage.h }, pad: none };
+  }
+  /* the picture's pixels in one of the stage's px; as many more as cover the stage past it (a hair's error is none) */
+  const ux = size.w / w, uy = size.h / h;
+  const out = (/** @type {number} */ v, /** @type {number} */ u) => Math.max(0, Math.ceil(v * u - 1e-6));
+  const pad = { left: out(x, ux), right: out(stage.w - x - w, ux), top: out(y, uy), bottom: out(stage.h - y - h, uy) };
+  const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
+  return {
+    box: { x: r3(x - pad.left / ux), y: r3(y - pad.top / uy), w: r3(w + (pad.left + pad.right) / ux), h: r3(h + (pad.top + pad.bottom) / uy) },
+    pad,
+  };
+}
+
+/**
+ * A cover's film with its quick pictures (QUICK_FRAME) drawn again from the film at the cover's own size, filling it as
+ * a moment's picture does (frameClip; the new pictures put in its folder); null when it has none.
+ * @param {string} root @param {string} abs @returns {Promise<FilmValue | null>}
+ */
+async function sharpened(root, abs) {
+  const { value } = readFilmFile(await readFile(join(abs, FILM_FILE), 'utf8').catch(() => ''));
+  if (!value) return null;
+  const film = /** @type {FilmValue} */ (value);
+  let any = false;
+  for (const track of film.tracks) {
+    for (const [i, clip] of track.clips.entries()) {
+      const ms = QUICK_FRAME.exec(clip.src)?.[1];
+      if (ms == null) continue;
+      // eslint-disable-next-line no-await-in-loop
+      const fresh = await frameClip(root, abs, Number(ms) / 1000, film.stage ?? { w: 1920, h: 1080 });
+      track.clips[i] = drawnOver(clip, fresh);
+      any = true;
+    }
+  }
+  return any ? film : null;
 }
 
 /**
@@ -504,21 +644,8 @@ export async function sharpenCovers(root, folders) {
     const { rel, abs } = coverFolder(root, folder);
     const file = join(abs, FILM_FILE);
     // eslint-disable-next-line no-await-in-loop
-    const { value } = readFilmFile(await readFile(file, 'utf8').catch(() => ''));
-    if (!value) continue;
-    const film = /** @type {FilmValue} */ (value);
-    let any = false;
-    for (const track of film.tracks) {
-      for (const [i, clip] of track.clips.entries()) {
-        const ms = QUICK_FRAME.exec(clip.src)?.[1];
-        if (ms == null) continue;
-        // eslint-disable-next-line no-await-in-loop
-        const fresh = await frameClip(root, abs, Number(ms) / 1000, film.stage ?? { w: 1920, h: 1080 });
-        track.clips[i] = { ...clip, src: fresh.src, box: fresh.box };
-        any = true;
-      }
-    }
-    if (!any) continue;
+    const film = await sharpened(root, abs);
+    if (!film) continue;
     /* written whole, then put in its place: the cover never reads half-written */
     const part = join(abs, `.${FILM_FILE}.part`);
     // eslint-disable-next-line no-await-in-loop
@@ -545,8 +672,28 @@ export async function coverLook(root, folder, look) {
 }
 
 /**
+ * A cover drawn as a PNG at its own size, as its export is: a quick picture of a moment (QUICK_FRAME, a cover still
+ * being designed) drawn sharp as Set as cover would (its film's text given to the page as it would be), the cover
+ * itself left as it is. `asDesigned`: its film.html drawn as it is, every picture in it the one the person saw, nothing
+ * drawn again from the film.
+ * @param {string} root @param {unknown} folder @param {{ asDesigned?: boolean }} [how] @returns {Promise<Buffer>}
+ */
+export async function drawCover(root, folder, { asDesigned = false } = {}) {
+  const { abs } = coverFolder(root, folder);
+  const sharp = asDesigned ? null : await sharpened(root, abs);
+  const probe = sharp ? await open(abs, { playable: true, timeline: filmHtml(sharp) }) : await open(join(abs, FILM_FILE), { root, playable: true });
+  try {
+    await probe.film.seek(0);
+    return Buffer.from(await probe.film.capture({ format: 'png' }));
+  } finally {
+    await probe.close();
+  }
+}
+
+/**
  * Covers drawn as pictures at their own size into `dir`, each named after the project and the cover
- * (`<project> cover <name>.jpg`), never over a file there. Returns the files written.
+ * (`<project> cover <name>.jpg`), never over a file there (each drawn as drawCover draws it). Returns the files
+ * written.
  * @param {string} root @param {unknown[]} folders @param {string} dir @param {'jpg' | 'png'} format
  */
 export async function drawCovers(root, folders, dir, format) {
@@ -554,15 +701,8 @@ export async function drawCovers(root, folders, dir, format) {
   /** @type {string[]} */
   const out = [];
   for (const folder of folders) {
-    const { rel, abs } = coverFolder(root, folder);
-    const probe = await open(join(abs, FILM_FILE), { root, playable: true });
-    let png;
-    try {
-      await probe.film.seek(0);
-      png = await probe.film.capture({ format: 'png' });
-    } finally {
-      await probe.close();
-    }
+    const { rel } = coverFolder(root, folder);
+    const png = await drawCover(root, folder);
     const stem = `${basename(root)} cover ${basename(rel)}`;
     let file = join(dir, `${stem}.${format}`);
     for (let n = 2; existsSync(file); n++) file = join(dir, `${stem} ${n}.${format}`);
@@ -570,6 +710,30 @@ export async function drawCovers(root, folders, dir, format) {
     out.push(file);
   }
   return out;
+}
+
+/**
+ * The cover the film is shown by (mainCover), drawn at its own size as the person designed it (drawCover asDesigned), a
+ * JPEG in the project's cache (`.openfilm/cache/main-cover.jpg`, drawn anew each time); null when none is chosen. What a
+ * film shared to the Community is shown by, as its card and its publish page show it: the share sent a frame of the
+ * film in its place (River, 2026-12-10: "I published with a cover, but the film I see in the Community has no cover, a
+ * frame of the video instead"). Nothing in it is taken from the film again: a moment taken from the editor's player
+ * stays the picture the person saw. Drawn again from the film at the cover's size, it came with the film's subtitles
+ * over it, which the design never showed (River, 2026-12-11: "why take the cover from the film? What it is when I
+ * publish is what it is: the one I made in Cut's cover design, or one the person uploads. Publishing is about the
+ * video; the cover is the person's to give").
+ * @param {string} root @returns {Promise<string | null>}
+ */
+export async function mainCoverPicture(root) {
+  const main = await mainCover(root, await listCovers(root));
+  if (!main) return null;
+  const png = await drawCover(root, main, { asDesigned: true });
+  const dir = join(root, '.openfilm', 'cache');
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, 'main-cover.jpg');
+  await ffmpeg(['-f', 'png_pipe', '-i', '-', '-frames:v', '1', '-q:v', '2', '-f', 'mjpeg', `${file}.part`], png);
+  await rename(`${file}.part`, file);
+  return file;
 }
 
 /**

@@ -16,6 +16,7 @@ import { usePublicMaker } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { openExample } from '@/lib/plugins-window';
 import { filmEntry, lengthOf, useFilmKind, type FilmExample } from '@/lib/film-pages';
+import { lastSpeed, rememberSpeed, waitedPicture } from '@/lib/film-stream';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
 import { makerShown } from './FilmCard';
@@ -114,14 +115,24 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
     void import('hls.js').then(({ default: Hls }) => {
       if (gone) return;
       if (!Hls.isSupported()) { fail(stream); return; }
-      const h = new Hls({ capLevelToPlayerSize: true, startPosition: from, maxBufferLength: SHOW_S, maxMaxBufferLength: SHOW_S + 6 });
+      const carried = lastSpeed();
+      const h = new Hls({ capLevelToPlayerSize: true, startPosition: from, maxBufferLength: SHOW_S, maxMaxBufferLength: SHOW_S + 6, ...(carried ? { abrEwmaDefaultEstimate: carried } : {}) });
       hls = h;
       h.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         const need = (box.current?.clientWidth ?? 1280) * (window.devicePixelRatio || 1);
-        const sizes = data.levels.map((level, i) => ({ i, w: level.width })).sort((a, b) => a.w - b.w);
-        const size = sizes.find((l) => l.w >= need) ?? sizes[sizes.length - 1];
+        /* the size that covers it, no larger than the connection carried last (lib/film-stream): a slow one starts
+           smaller and plays, rather than waiting on 1080p pieces */
+        const sizes = data.levels.map((level, i) => ({ i, w: level.width, bits: level.bitrate })).sort((a, b) => a.w - b.w);
+        const carriedSizes = carried ? sizes.filter((l) => l.bits <= carried) : sizes;
+        const among = carriedSizes.length ? carriedSizes : sizes.slice(0, 1);
+        const size = among.find((l) => l.w >= need) ?? among[among.length - 1];
         if (size) h.startLevel = size.i;
         if (liveRef.current) void v.play().catch(() => {});
+      });
+      /* how fast its pieces came, kept for the films opened from here (their first size) */
+      h.on(Hls.Events.FRAG_LOADED, (_e, data) => {
+        if (data.frag.sn === 'initSegment') return;
+        rememberSpeed(data.frag.stats.loaded, data.frag.stats.loading.end - data.frag.stats.loading.start);
       });
       h.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) fail(stream); });
       h.loadSource(stream);
@@ -149,7 +160,7 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
       {layers.map((id) => films.find((f) => f.id === id)).map((f) => (f ? (
         <button key={f.id} type="button" className={styles.picture} data-now={f.id === film.id || undefined} onClick={() => openExample(f.id)}
           aria-label={wordIn(f.words, 'title', language, f.title)} tabIndex={-1} data-film-billboard-picture="">
-          {(f.picture ?? f.poster) ? <CardPicture src={(f.picture ?? f.poster)!} look={f.look} lazy={false} /> : null}
+          {(f.picture ?? f.poster) ? <CardPicture src={(f.picture ?? f.poster)!} direct={f.pictureAt} look={f.look} lazy={false} /> : null}
           {f.id === film.id && (stream || clip) ? (
             <video ref={setVideo} src={clip ?? undefined} muted playsInline autoPlay={live && Boolean(clip)} data-on={playing || undefined}
               onPlaying={() => setPlaying(true)}
@@ -185,7 +196,8 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
           {films.map((f, i) => (
             <button key={f.id} type="button" role="tab" aria-selected={i === at} className={styles.thumb} onClick={() => setAt(i)}
               title={wordIn(f.words, 'title', language, f.title)} data-film-billboard-pick={f.id}>
-              {(f.picture ?? f.poster) ? <img src={(f.picture ?? f.poster)!} alt="" draggable={false} /> : null}
+              {(f.picture ?? f.poster) ? <img src={(f.picture ?? f.poster)!} alt="" draggable={false}
+                onError={(e) => { const waited = waitedPicture(e.currentTarget.getAttribute('src') ?? ''); if (waited) e.currentTarget.src = waited; }} /> : null}
               {i === at && (stream || clip) ? <i style={{ width: `${progress * 100}%` }} aria-hidden /> : null}
             </button>
           ))}

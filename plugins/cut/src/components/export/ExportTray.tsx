@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, History, FolderOpen, Loader2, Play, X } from 'lucide-react';
+import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, X } from 'lucide-react';
 import React from 'react';
 
 import { Popover } from 'openfilm/studio/ui';
@@ -9,9 +9,12 @@ import {
   basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,
 } from '@openfilm/film/page';
+import { capCutDraftHints } from '../../lib/nle-settings';
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
-   Dismissed jobs leave the active badge and stay available in the tray's recent history.
+   Closed, the tray is gone until the next export, under whose card the earlier ones are listed (kept by the film
+   library, server/export-history.mjs); a project with only earlier exports shows none. It stayed as "Export history"
+   (River, 2026-12-12: "I closed the export history, how is it still there", then "closing makes it go").
    Session storage remembers which current cards were dismissed when the project tab is reopened. */
 const closedByProject = new Map<string, Set<string>>();
 const CLOSED_KEY = 'openfilm.exportTray.closed';
@@ -151,27 +154,26 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     });
   }, [projectId, t]);
 
-  if (!jobs.length) return null;
   const visible = jobs.filter((job) => !job.previousSession && !dismissed.has(job.id));
+  if (!visible.length) return null;
   const historical = jobs.filter((job) => job.previousSession || dismissed.has(job.id));
-  const historyOnly = visible.length === 0;
   const active = visible.filter(jobIsActive);
   const stopping = active.filter(cancelling).length;
-  const ended = active.length || historyOnly ? null : endedHeadline(visible, t);
+  const ended = active.length ? null : endedHeadline(visible, t);
 
   const waiting = active.filter((job) => job.status === 'waiting' && !cancelling(job)).length;
   const executing = active.length - waiting - stopping;
   const depthWarning = visible.some(j => j.status === 'done' && j.hevcMasterDepth !== undefined && (j.hevcMasterDepth === null || j.hevcMasterDepth < 10));
-  const headline = historyOnly ? t('plugin.cut.exportTray.history') : ended ? [ended.text, depthWarning && t('plugin.cut.exportTray.masterDepthCheck')].filter(Boolean).join(' · ') : [
+  const headline = ended ? [ended.text, depthWarning && t('plugin.cut.exportTray.masterDepthCheck')].filter(Boolean).join(' · ') : [
     executing > 0 && t('plugin.cut.exportTray.running').replace('{n}', String(executing)),
     waiting > 0 && t('plugin.cut.exportTray.waitingCount').replace('{n}', String(waiting)),
     stopping > 0 && t('plugin.cut.exportTray.cancelling'),
   ].filter(Boolean).join(' · ');
-  const badge = historyOnly ? t('plugin.cut.exportTray.history') : ended?.tone === 'ok' && depthWarning ? t('plugin.cut.exportTray.masterDepthCheck')
+  const badge = ended?.tone === 'ok' && depthWarning ? t('plugin.cut.exportTray.masterDepthCheck')
     : pct != null ? `${pct}%` : exportStage || visible.length;
   const detail = currentPhase || exportStage;
   const statusLabel = [headline, detail === headline ? '' : detail, pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
-  const icon = historyOnly ? <History size={14} className="shrink-0 text-[var(--text-muted)]" /> : !ended ? <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" />
+  const icon = !ended ? <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" />
     : ended.tone === 'err' ? <CircleAlert size={14} className="shrink-0 text-[var(--err)]" />
       : depthWarning ? <CircleAlert size={14} className="shrink-0 text-[var(--warn)]" />
       : ended.tone === 'muted' ? <Ban size={14} className="shrink-0 text-[var(--text-faint)]" />
@@ -259,16 +261,20 @@ function preparationOf(job: ExportJob) {
 }
 
 function phaseLabel(job: ExportJob, t: (key: string) => string) {
+  if (job.kind === 'nle' && job.phase === 'encoding') {
+    return t(job.phaseProgress != null ? 'plugin.cut.exportTray.processingLayers' : 'plugin.cut.exportTray.processingMedia');
+  }
   const k = preparationOf(job);
   if (k == null) return t(`plugin.cut.exportTray.phase.${job.phase ?? 'preparing'}`);
   const step = k < 0.2 ? 'reading' : k < 0.5 ? 'planning' : k < 0.8 ? 'media' : 'starting';
   return t(`plugin.cut.exportTray.preparation.${step}`);
 }
 
-/** Keep tenths during preparation, which accounts for just the first 3% of a video export. */
+/** Keep tenths during preparation and when many layers share a small part of the bar. */
 function overallPercent(job: ExportJob) {
   const value = Number.isFinite(job.progress) ? Math.max(0, job.progress) : 0;
   if (job.phase === 'preparing' || job.phase == null) return Math.min(99, Math.floor(value * 1000) / 10) || null;
+  if (job.kind === 'nle') return Math.min(99.9, Math.floor(value * 1000) / 10);
   return Math.min(99, Math.floor(value * 100));
 }
 
@@ -307,7 +313,7 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
     : job.packageFile && job.kind === 'project' && job.phase === 'packaging'
     ? t(stalled ? 'plugin.cut.exportTray.waitingForSource' : 'plugin.cut.exportTray.packingSource').replace('{file}', job.packageFile)
     : stalled ? t('plugin.cut.exportTray.stalled').replace('{stage}', phaseLabel(job, t))
-    : preparing ? phaseLabel(job, t)
+    : preparing || job.kind === 'nle' ? phaseLabel(job, t)
       : finishing ? t('plugin.cut.exportTray.almostDone')
         : t('plugin.cut.exportTray.exporting');
   const left = prepared != null && prepared > 0 ? t('plugin.cut.exportTray.preparation.progress').replace('{n}', String(Math.floor(prepared * 100)))
@@ -351,6 +357,8 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
     const took = job.startedAt && job.finishedAt ? formatDuration(job.finishedAt - job.startedAt) : '';
     /* a transparent export with nothing see-through: the file is fine, the element paints its own background */
     const opaque = job.alpha != null && !job.alpha.any;
+    const refused = job.draftsRefused;
+    const hints = refused && job.kind === 'nle' ? capCutDraftHints(job.ask?.format, studioHost != null) : null;
     const depth = job.hevcMasterDepth;
     const depthNotice = depth === null ? t('plugin.cut.exportTray.masterDepthUnknown')
       : depth !== undefined && depth < 10 ? t('plugin.cut.exportTray.masterDepthReduced').replace('{n}', String(depth)) : null;
@@ -358,7 +366,12 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
       <>
         {depthNotice && <p data-export-master-depth={depth ?? 'unknown'} className="mt-0.5 text-[11.5px] leading-snug text-[var(--warn)]">{depthNotice}</p>}
         {opaque && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.notTransparent')}</p>}
-        {job.draftsRefused ? <p className="mt-0.5 break-words text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.draftsRefused').replace('{folder}', job.draftsRefused)}</p> : null}
+        {refused ? (
+          <p className="mt-0.5 break-words text-[11.5px] leading-snug text-[var(--warn)]">
+            {hints ? t(hints.refused).replace('{folder}', () => refused)
+              : t('plugin.cut.exportTray.draftsRefused').replace('{folder}', refused)}
+          </p>
+        ) : null}
         <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-faint)]" title={job.outputs.join('\n')}>
           {[job.outputs.length === 1 ? basenameOf(job.outputs[0]!) : t('plugin.cut.exportTray.files').replace('{n}', String(job.outputs.length)),
             depth != null && depth >= 10 ? t('plugin.cut.exportTray.masterDepth').replace('{n}', String(depth)) : '',

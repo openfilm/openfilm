@@ -105,6 +105,46 @@ test('a clip whose merge would not read: only the writer\'s fields that make it 
 
 const versionsOf = (...films) => { let k = null; return films.map((f) => (k = keepFilm(f, k))); };
 
+test('keyframes, one by name: the one the person dragged stands over an older copy\'s, named; the writer\'s own are its; a clip\'s go with it, not named apart (a user, 2026-12-12)', () => {
+  const kf = (end) => `0% { opacity: 0 } 100% { opacity: ${end} }`;
+  const rise = 'from { translate: 0 20px } to { translate: 0 0 }';
+  const base = { ...film([page('title', { style: 'animation: title--opacity 1s linear both' }), page('card', { style: 'animation: card--opacity 1s linear both' })]), keyframes: { 'title--opacity': kf(1), 'card--opacity': kf(1) } };
+  const dragged = mod(base, (f) => { f.keyframes['title--opacity'] = kf(0.5); });
+  /* the writer, from its copy before the drag, changes card's and adds its own */
+  const own = merge3(base, dragged, mod(base, (f) => { f.keyframes['card--opacity'] = kf(0.8); f.keyframes.rise = rise; }));
+  assert.deepEqual(own.value.keyframes, { 'title--opacity': kf(0.5), 'card--opacity': kf(0.8), rise });
+  assert.deepEqual(own.kept, ['keyframes\0title--opacity']);
+  /* it changed title's too: the person's stands, named */
+  const both = merge3(base, dragged, mod(base, (f) => { f.keyframes['title--opacity'] = kf(0.2); }));
+  assert.equal(both.value.keyframes['title--opacity'], kf(0.5));
+  assert.deepEqual(both.kept, ['keyframes\0title--opacity']);
+  /* the writer took card's motion away: gone; the person's dragged title's it lacks: kept, named */
+  const gone = merge3(base, dragged, mod(base, (f) => { delete f.keyframes['card--opacity']; delete f.keyframes['title--opacity']; }));
+  assert.deepEqual(gone.value.keyframes, { 'title--opacity': kf(0.5) });
+  assert.deepEqual(gone.kept, ['keyframes\0title--opacity']);
+  /* the person removed title, its keyframes with it: an older copy with both, its box moved, has neither; the clip is named */
+  const removed = mod(base, (f) => { f.tracks[0].clips = f.tracks[0].clips.filter((c) => c.id !== 'title'); delete f.keyframes['title--opacity']; });
+  const out = merge3(base, removed, mod(base, (f) => { clip(f, 'title').box.x = 50; }));
+  assert.deepEqual(ids(out.value), [['card']]);
+  assert.deepEqual(out.value.keyframes, { 'card--opacity': kf(1) });
+  assert.deepEqual(out.kept, ['clip\0title']);
+  /* the writer removed title, from its copy before the drag: the person's drag keeps it, as an edit of a field would,
+     with its keyframes, the clip named; one removed the person left alone goes, its keyframes with it */
+  const kept = merge3(base, dragged, mod(base, (f) => { f.tracks[0].clips = f.tracks[0].clips.filter((c) => c.id !== 'title'); delete f.keyframes['title--opacity']; }));
+  assert.deepEqual(ids(kept.value).flat().sort(), ['card', 'title']);
+  assert.equal(kept.value.keyframes['title--opacity'], kf(0.5));
+  assert.deepEqual(kept.kept, ['clip\0title']);
+  const left = merge3(base, dragged, mod(base, (f) => { f.tracks[0].clips = f.tracks[0].clips.filter((c) => c.id !== 'card'); delete f.keyframes['card--opacity']; }));
+  assert.deepEqual(ids(left.value), [['title']]);
+  assert.deepEqual(left.value.keyframes, { 'title--opacity': kf(0.5) });
+  /* the person gave a clip motion the writer's copy lacks: it stays */
+  const added = mod(base, (f) => { f.keyframes['card--scale'] = 'from { scale: 1 } to { scale: 1.2 }'; });
+  assert.equal(merge3(base, added, base).value.keyframes['card--scale'], 'from { scale: 1 } to { scale: 1.2 }');
+  /* a film with none has none said: film.html's stay as they are */
+  assert.equal('keyframes' in merge3(film([page('a')]), film([page('a', { at: 1 })]), film([page('a')])).value, false);
+  assert.ok(readFilm(own.value).doc);
+});
+
 test('the version a write is nearest to: the fewest units apart, the oldest of those as near; a clip one lacks counts once', () => {
   const v0 = film([page('t', { at: 1 }), page('u', { at: 5 })]);
   const v1 = mod(v0, (f) => { clip(f, 't').at = 4; });
@@ -179,8 +219,10 @@ test('the quick comparison of kept versions counts as distance does, and names w
       for (let k = r.int(4); k > 0; k--) {
         const all = f.tracks.flatMap((t) => t.clips);
         const c = r.pick(all);
-        const kind = r.int(7);
-        if (!c) f.tracks.push({ clips: [page(`n${n}${k}`)] });
+        const kind = r.int(9);
+        if (kind === 7) f.keyframes = { ...f.keyframes, [`k${r.int(3)}`]: `0% { opacity: ${r.int(3)} }` };
+        else if (kind === 8) { if (f.keyframes) delete f.keyframes[`k${r.int(3)}`]; }
+        else if (!c) f.tracks.push({ clips: [page(`n${n}${k}`)] });
         else if (kind === 0) c.at = r.int(3);
         else if (kind === 1) c.box = { ...c.box, w: r.int(3) };
         else if (kind === 2) { for (const t of f.tracks) t.clips = t.clips.filter((x) => x !== c); }
@@ -282,7 +324,7 @@ test('the store, V3: an older copy whose value was rounded keeps the person\'s v
   assert.equal(at(await p.write(film([page('t', { at: 1.3 }), page('u', { at: 5, class: 'x' })])), 't'), 4);
 });
 
-test('the store: told of an edit, an agent writing back exactly the older values from the latest copy is taken as meant', async () => {
+test('the store: told of an edit, an agent writing back exactly the older values is still an older copy: the person\'s value stands, and it is told so (a user, 2026-12-12: "我做的内容如果没和openfilm说，就是会被覆盖")', async () => {
   const root = '/tmp/of-pe-told';
   const v0 = film([page('t', { at: 1 }), page('u', { at: 5 })]);
   const p = await project(root, v0);
@@ -290,7 +332,11 @@ test('the store: told of an edit, an agent writing back exactly the older values
   /* untold: the older value is an older copy's */
   assert.equal(at(await p.write(v0), 't'), 4);
   assert.match(tell(root), /clip t at.*a change you make then is yours/);
-  assert.equal(at(await p.write(v0), 't'), 1);
+  /* told: a script that writes the film whole from its own list, run again, writes the same */
+  assert.equal(at(await p.write(v0), 't'), 4);
+  assert.match(tell(root), /stand over what you wrote: clip t at\..*a write that puts one back as it was before is taken for an older copy/);
+  /* a value of its own, none the film had, is its own */
+  assert.equal(at(await p.write(mod(v0, (f) => { clip(f, 't').at = 2; })), 't'), 2);
   assert.equal(tell(root), null);
 });
 
@@ -483,14 +529,15 @@ test('the store: a note passed on lets its agent change what it named, only whil
   await p.write(mod(v0, (f) => { clip(f, 't').at = 2; }));
   assert.equal(at(p.now, 't'), 4);
   assert.match(tell(root, 'pid:1'), /clip t at/);
-  /* told, it sets t back to 1 from the latest: taken */
-  assert.equal(at(await p.write(mod(p.now, (f) => { clip(f, 't').at = 1; })), 't'), 1);
-  /* the same again, with a second agent about since the edit: the older value is an older copy's */
+  /* told, it sets t to 3 from the latest: taken (back to 1, as it was before the person's edit, would be an older
+     copy's) */
+  assert.equal(at(await p.write(mod(p.now, (f) => { clip(f, 't').at = 3; })), 't'), 3);
+  /* the same again, with a second agent about since the edit: a write is not signed, the person's value stands */
   p.edit([{ op: 'set', clip: 't', field: 'at', value: 6 }]);
   await p.write(mod(v0, (f) => { clip(f, 't').at = 2; }));
   personEdits.noteFor(root, 'pid:2');
   assert.match(tell(root, 'pid:1'), /clip t at/);
-  assert.equal(at(await p.write(mod(p.now, (f) => { clip(f, 't').at = 1; })), 't'), 6);
+  assert.equal(at(await p.write(mod(p.now, (f) => { clip(f, 't').at = 7; })), 't'), 6);
   personEdits.forget(root);
 });
 

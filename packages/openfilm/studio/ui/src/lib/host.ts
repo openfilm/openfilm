@@ -151,10 +151,14 @@ export interface StudioHost {
   ask?: (request: { text: string; refs: Reference[] }) => void;
   /**
    * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
-   * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside
-   * meanwhile.
+   * starts from it), a JPEG as a data URL at the screen's pixels, a PNG with `lossless` (a picture kept as a cover's, drawn
+   * again pixel for pixel); null when it cannot be taken. Overlays marked `data-capture-hide` step aside
+   * meanwhile. The window takes whole pixels of its own: `taken` is told the part of the page the picture is of (`rect`,
+   * its edges moved to those; in the page's px), for a picture to be laid back where it was taken from.
    */
-  capture?: (rect: { x: number; y: number; width: number; height: number }) => Promise<string | null>;
+  capture?: (rect: { x: number; y: number; width: number; height: number }, how?: {
+    lossless?: boolean; taken?: (rect: { x: number; y: number; width: number; height: number }) => void;
+  }) => Promise<string | null>;
   /**
    * What Studio answers the app's chat about references, given once as Studio starts: `describe`, the reference each
    * link names (null: none), for the links an agent writes and the pills kept in a conversation; `frame`, where a
@@ -279,7 +283,7 @@ export interface StudioHost {
     usage?: (id: HostAgentId, fresh?: boolean) => Promise<HostAgentUsage | null>;
     setShown: (id: HostAgentId, shown: boolean) => Promise<unknown>;
     saveOpenFilmModels?: (config: { order: string[]; hidden: string[] }) => Promise<{ ok: boolean; error?: string }>;
-    locate?: (id: HostAgentId, words?: { title?: string; button?: string; kind?: 'file' | 'folder' }) => Promise<{ ok: boolean; error?: string; path?: string; version?: string; code?: 'not-a-program' | 'did-not-start' | 'app' | 'not-cursor-agent' | string }>;
+    locate?: (id: HostAgentId, words?: { title?: string; button?: string; kind?: 'file' | 'folder' }) => Promise<{ ok: boolean; error?: string; path?: string; version?: string; code?: 'not-a-program' | 'did-not-start' | 'app' | 'not-cursor-agent' | 'not-doubao-cli' | string }>;
     install?: (id: HostAgentId) => Promise<{ ok: boolean; error?: string }>;
     useAutomatic?: (id: HostAgentId) => Promise<unknown>;
     diagnose?: (id: HostAgentId) => Promise<HostAgentDiagnosis | null>;
@@ -368,15 +372,17 @@ export interface StudioHost {
    * asking for the projects window (a new tab from its menu).
    */
   tabs?: {
-    list: () => Promise<{ self: string | null; tabs: HostTab[] }>;
-    onChange: (listener: (tabs: HostTab[]) => void) => () => void;
+    list: () => Promise<{ self: string | null; tabs: HostTab[]; offSidebar: string[] }>;
+    onChange: (listener: (tabs: HostTab[], offSidebar: string[]) => void) => () => void;
     show: (id: string) => void;
     close: (id?: string) => void;
+    /** Close the project if open and hide it from the sidebar until reopened. It stays in Projects. */
+    removeFromSidebar: (projectId: string) => void;
     /** a project's tab: shown, opened when it is not */
     open: (projectId: string) => void;
     move: (id: string, index: number) => void;
     report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean; toProjects?: boolean }) => void;
-    /** projects this page deleted: their tabs close together, none of them to be opened again */
+    /** projects this page deleted or took off the list: their tabs close together, none of them to be opened again */
     gone?: (projectIds: string[]) => Promise<unknown>;
     /** another tab's title, its project renamed from this page's tabs (its page may be gone, and cannot say it) */
     retitle?: (id: string, title: string) => Promise<unknown>;
@@ -384,7 +390,7 @@ export interface StudioHost {
     onPick: (listener: () => void) => () => void;
     /** another page shown in front of this one (a tab it opened, ready): what it showed meanwhile can go */
     onCovered?: (listener: () => void) => () => void;
-    /** projects deleted, in any page (or their folders gone): this page's Projects list leaves them out at once */
+    /** projects deleted or taken off the list, in any page (or their folders gone): this page's lists leave them out at once */
     onGone?: (listener: (projectIds: string[]) => void) => () => void;
   };
 
@@ -449,7 +455,7 @@ export interface HostUpdateState {
 export type HostUpdate = { status: 'ready' | 'installing'; version: string; waiting?: 'agent-busy' | 'exporting' | 'install-failed' | null };
 
 export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'
-  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'byok';
+  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'byok';
 /**
  * What was searched for an agent (`agents.diagnose`): the report to copy, the program's name, where it was found, and
  * when it was not, why: chosen-missing (the program chosen is gone) · wsl (only inside WSL, which the app cannot use) ·
@@ -577,7 +583,9 @@ export interface StudioRefImage { src?: string; viewer?: boolean; crop?: StageBo
  * a plugin's things are references its plugin makes, the film's by the film library):
  *
  *   · file     a file of the project (the media pane): its path, kind, and length / size when known; when a service
- *              made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model)
+ *              made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model);
+ *              a stretch of it (`start`–`end`, its seconds), when only that is meant (the part marked in Cut's source viewer)
+ *   · folder   a folder in the project, including a linked folder, named by its project path
  *   · example  an example (the Community's), or a part of it (`start`–`end`, a `segment` it names): where it comes
  *              from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app when
  *              the message is sent, if not yet); `files`, the files of it a plugin keeps beside the rest (its board…)
@@ -586,7 +594,8 @@ export interface StudioRefImage { src?: string; viewer?: boolean; crop?: StageBo
  *              runs, `models`: those it may name; none: not connected yet)
  */
 export type StudioRef = (
-  | { kind: 'file'; path: string; fileKind: string; duration?: number; w?: number; h?: number; made?: { prompt?: string; by?: string; model?: string } }
+  | { kind: 'folder'; path: string }
+  | { kind: 'file'; path: string; fileKind: string; duration?: number; w?: number; h?: number; made?: { prompt?: string; by?: string; model?: string }; start?: number; end?: number }
   | { kind: 'example'; id: string; title: string; url: string; folder?: string; start?: number; end?: number; segment?: string; description?: string; files?: Array<{ path: string; plugin: string }> }
   | { kind: 'voice'; provider: string; service: string; id: string; name: string; via: string | null; models: string[]; language?: string | null; description?: string | null }
 ) & { image?: StudioRefImage };
@@ -609,6 +618,7 @@ export type StudioCommand =
   | { type: 'show-workbench'; projectId: string; workbench: string }
   | { type: 'set-editor-hidden'; projectId: string; hidden: boolean }
   | { type: 'show-file'; path: string }
+  | { type: 'show-folder'; path: string }
   /* a link to a thing of the project (lib/links): the workbench that shows its file shown, and showing it */
   | { type: 'open'; link: string }
   | { type: 'show-reference'; reference: Reference }
@@ -690,14 +700,29 @@ export type HostPanel = {
  */
 export const HOME_CHAT = 'openfilm:home-chat';
 
-/**
- * The panel's width as --host-panel-width on the page, set the moment the app tells it: what sits beside the panel
- * reads it from there, so while the panel's seam is dragged the two move in the same frame, before Studio renders.
- */
 export const workspaceOrigin = () => ({ left: 0, top: DESKTOP_TITLEBAR_HEIGHT });
-export const HOST_PANEL_WIDTH = 'var(--host-panel-width, 0px)';
+
+/**
+ * The panel's width as --host-panel-width, set the moment the app tells it: what sits beside the panel reads it, so
+ * while the panel's seam is dragged the two move in the same frame, before Studio renders. It is set on the elements
+ * that read it (`data-host-panel`) and on nothing else, and is not inherited: set on the page's root, as it was, each
+ * step of a drag had the style of every element of the page worked out again (all of them inherit a custom property),
+ * a frame's whole time with the library's tiles in the page (2026-12-11, a library of many pages). An element drawn
+ * since the last change reads the width React drew it with (hostPanelWidth's fallback) until the next.
+ */
+export const HOST_PANEL = 'data-host-panel';
+let panelPx = 0;
+/** The panel's width for a style, of an element that carries `data-host-panel`. */
+export const hostPanelWidth = () => `var(--host-panel-width, ${panelPx}px)`;
+try {
+  /* no initial value (any syntax), so an element it is not set on takes the fallback */
+  if (typeof CSS !== 'undefined' && 'registerProperty' in CSS) CSS.registerProperty({ name: '--host-panel-width', syntax: '*', inherits: false });
+} catch { /* registered already (the module loaded again) */ }
 function keepPanelWidth({ open, width }: { open: boolean; width: number }) {
-  document.documentElement.style.setProperty('--host-panel-width', `${open ? width : 0}px`);
+  const px = open ? width : 0;
+  if (px === panelPx) return;
+  panelPx = px;
+  for (const el of document.querySelectorAll<HTMLElement>(`[${HOST_PANEL}]`)) el.style.setProperty('--host-panel-width', `${px}px`);
 }
 
 export function useHostPanel(): HostPanel | null {

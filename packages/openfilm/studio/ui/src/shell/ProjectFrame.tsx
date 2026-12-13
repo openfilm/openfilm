@@ -14,7 +14,7 @@
  * through the wiring, when the operation runs.
  */
 import * as React from 'react';
-import { api, PREFS_EVENT, projectEvents, type MediaMade, type MissingMedia } from '@/api';
+import { api, PROXY_PREFS_EVENT, projectEvents, type MediaMade, type MissingMedia } from '@/api';
 import { useT } from '@/i18n';
 import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
@@ -22,7 +22,7 @@ import { studioHost, type StudioCommand } from '@/lib/host';
 import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
 import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
-import { mediaFetch } from '@/lib/media-queue';
+import { holdMediaQueue, mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
@@ -46,7 +46,7 @@ import { openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
 import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
-import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
+import { AmongPanes, EditorPending, InPanesPlace, useWorkbenchShown } from './workbenches';
 
 /* the app's commands go to the frame in front (lib/page-front via lib/host-commands) */
 
@@ -128,6 +128,42 @@ export function useProjectFrame(projectId: string, front = true) {
     unplayed.current.add(src);
     askProxies.current?.();
   }, []);
+  /* Only the front project owns the wiring. Keep the last states it saw across tab switches so a copy
+     completed while hidden can repair its picture on return. A cached copy was already available at load. */
+  const shownProxies = React.useRef<Record<string, MediaProxy>>({});
+  React.useEffect(() => {
+    if (!front) return;
+    const before = shownProxies.current;
+    shownProxies.current = proxies;
+    const ready = Object.entries(proxies).filter(([path, s]) => s.state === 'ready' && (
+      (before[path] && before[path].state !== 'ready') ||
+      (s.needed && !before[path]?.needed)
+    ));
+    if (!ready.length) return;
+    const wiring = wiringStore.get();
+    /* A video with playable audio but no picture may never fire a decode error. Recover the current clip too. */
+    const blocked = [...unplayed.current, ...(wiring?.srcsInUse?.(true) ?? [])];
+    if (ready.some(([path, s]) => s.needed && blocked.some((src) => srcHitsAsset(src, path)))) wiring?.reloadPicture?.();
+    else {
+      const sources = wiring?.srcsInUse?.() ?? [];
+      if (ready.some(([path]) => before[path] && before[path].state !== 'ready' && sources.some((src) => srcHitsAsset(src, path)))) wiring?.reloadPicture?.('proxy');
+    }
+  }, [front, proxies]);
+
+  /* The picture can be cueing before its clock runs. Hold the page's thumbnails and the server's optional
+     transcodes through both, renewing the latter so even a window lost mid-play leaves no permanent hold. */
+  const prioritizePlayback = React.useCallback(() => {
+    const release = holdMediaQueue();
+    const viewer = crypto.randomUUID();
+    const tell = (playing: boolean) => {
+      void fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies/playing`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ viewer, playing }),
+      }).catch(() => {});
+    };
+    tell(true);
+    const timer = window.setInterval(() => tell(true), 5000);
+    return () => { window.clearInterval(timer); tell(false); release(); };
+  }, [projectId]);
   const folder = loaded?.folder ?? '';
   const mediaSources = React.useMemo<MediaSources>(() => {
     const media = (what: string, path: string, mtime: number | string) => `/api/projects/${encodeURIComponent(projectId)}/media?what=${what}&path=${encodeURIComponent(path)}&v=${mtime}`;
@@ -143,45 +179,67 @@ export function useProjectFrame(projectId: string, front = true) {
   const [prefsTick, setPrefsTick] = React.useState(0);
   React.useEffect(() => {
     const changed = () => setPrefsTick((n) => n + 1);
-    window.addEventListener(PREFS_EVENT, changed);
-    return () => window.removeEventListener(PREFS_EVENT, changed);
+    window.addEventListener(PROXY_PREFS_EVENT, changed);
+    return () => window.removeEventListener(PROXY_PREFS_EVENT, changed);
   }, []);
   React.useEffect(() => {
     if (!rawListing) return undefined;
     let alive = true;
     let timer = 0;
     let before: Record<string, MediaProxy> | null = null;
-    let undecoded: string[] = [];
+    const undecoded = new Set<string>();
+    const listed = rawListing.files.filter(({ kind }) => kind === 'video');
+    let follow: string | true = true;
+    let busy = false, again = false, rescan = false, failures = 0;
+    const reported = new Set<string>();
+    /* A decode failure may arrive while an earlier batch is being probed. One request at a time keeps the
+       cursor moving in order, with a single immediate follow-up for any newly reported files. */
     const ask = async () => {
-      const answer = await fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded }) })
-        .then((r) => (r.ok ? r.json() : null), () => null) as { states?: Record<string, MediaProxy>; checks?: Record<string, PlayCheck> } | null;
-      if (!alive || !answer) return;
-      const states = answer.states ?? {};
-      setProxies(states);
-      /* made since the last answer, or found made for footage just said not to decode (the server had not heard yet) */
-      const now = Object.entries(states).filter(([path, state]) => state.state === 'ready' && (before
-        ? before[path]?.state !== 'ready' || (state.needed && !before[path]?.needed)
-        : state.needed));
-      const wiring = wiringStore.get();
-      const playing = wiring?.srcsInUse?.() ?? [];
-      if (now.some(([path]) => playing.some((src) => srcHitsAsset(src, path)) || [...unplayed.current].some((src) => srcHitsAsset(src, path)))) wiring?.reloadPicture?.();
-      before = states;
-      const found = (await Promise.all(Object.entries(answer.checks ?? {}).map(async ([path, check]) => ((await decodes(check)) ? [] : [path])))).flat();
-      if (!alive) return;
-      const listed = rawListing.files.filter(({ kind }) => kind === 'video');
+      window.clearTimeout(timer);
+      if (busy) { again = true; return; }
+      busy = true;
+      if (rescan) { follow = true; rescan = false; }
       for (const src of unplayed.current) {
+        if (reported.has(src)) continue;
+        reported.add(src);
         let path = src.split(/[?#]/)[0]!.replace(/^(?:\.\/)+/, '');
         const listedPath = listed.find((file) => srcHitsAsset(path, file.path))?.path;
         if (!listedPath) try { path = decodeURIComponent(path); } catch { /* as written */ }
-        const reported = listedPath ?? path;
-        if (reported && !found.includes(reported)) found.push(reported);
+        if (listedPath || path) undecoded.add(listedPath ?? path);
       }
-      const told = found.every((path) => undecoded.includes(path));
-      undecoded = found;
-      if (!told) void ask();
-      else if (Object.values(states).some((s) => s.state === 'waiting' || s.state === 'making')) timer = window.setTimeout(() => { void ask(); }, 1500);
+      const answer = await fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow }),
+      }).then((r) => r.ok ? r.json() : null).catch(() => null) as {
+        states?: Record<string, MediaProxy>; checks?: Record<string, PlayCheck>; follow?: string; more?: boolean; playing?: boolean;
+      } | null;
+      if (!alive) return;
+      if (!answer) {
+        busy = false;
+        rescan = true;
+        timer = window.setTimeout(ask, Math.min(30_000, 1500 * 2 ** failures++));
+        return;
+      }
+      failures = 0;
+      follow = answer.follow ?? true;
+      undecoded.clear();
+      const states = answer.states ?? {};
+      const entries = Object.entries(states);
+      const changed = !before || entries.length !== Object.keys(before).length || entries.some(([path, s]) => {
+        const old = before?.[path];
+        return !old || s.state !== old.state || s.ratio !== old.ratio || s.needed !== old.needed || s.reason !== old.reason;
+      });
+      if (changed) { setProxies(states); before = states; }
+      await Promise.all(Object.entries(answer.checks ?? {}).map(async ([path, check]) => {
+        if (!states[path]?.needed && !await decodes(check)) undecoded.add(path);
+      }));
+      if (!alive) return;
+      busy = false;
+      if (again || undecoded.size) { again = false; void ask(); }
+      else if (answer.more || entries.some(([, s]) => s.state === 'waiting' || s.state === 'making')) {
+        timer = window.setTimeout(ask, answer.more && !answer.playing ? 200 : 1500);
+      }
     };
-    askProxies.current = () => { window.clearTimeout(timer); void ask(); };
+    askProxies.current = () => { void ask(); };
     void ask();
     /* a file a plugin follows changed (the film): a long video's proxy is of the parts the project plays
        (studio/server/proxies.mjs), asked for again a moment after the changes stop, so the parts it plays now get theirs */
@@ -189,7 +247,7 @@ export function useProjectFrame(projectId: string, front = true) {
     const stopFilm = projectEvents(projectId, (event) => {
       if (event.type !== 'followed' || event.missing) return;
       window.clearTimeout(filmTimer);
-      filmTimer = window.setTimeout(() => { if (alive) askProxies.current?.(); }, 1500);
+      filmTimer = window.setTimeout(() => { rescan = true; void ask(); }, 1500);
     });
     return () => { alive = false; window.clearTimeout(timer); window.clearTimeout(filmTimer); stopFilm(); askProxies.current = null; };
   }, [rawListing, projectId, prefsTick]);
@@ -228,7 +286,7 @@ export function useProjectFrame(projectId: string, front = true) {
     if (!ok) return [];
     return folder ? (typeof answer.path === 'string' ? [answer.path] : []) : Array.isArray(answer.paths) ? answer.paths.map(String) : [];
   }, [postJson]);
-  const onBring = React.useCallback(async (paths: string[], into: string, mode: 'auto' | 'link'): Promise<string[]> => {
+  const onBring = React.useCallback(async (paths: string[], into: string, mode: 'auto' | 'copy' | 'link'): Promise<string[]> => {
     const { ok, answer } = await postJson(`${projectApi}/files/bring`, { paths, into, mode });
     if (!ok) throw new Error(String(answer.error ?? t('assets.uploadFailed')));
     /* big media that could only come in as a second copy was left where it is kept, and linked: said, so it is no surprise */
@@ -464,6 +522,7 @@ export function useProjectFrame(projectId: string, front = true) {
     const link = linkOfCommand(command);
     if (link) { openFromApp(link); return; }
     if (own) return;
+    if (command.type === 'show-folder') { library.showFolder(command.path); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {
       /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
@@ -530,7 +589,7 @@ export function useProjectFrame(projectId: string, front = true) {
   return {
     projectId, windowProjectId, chatAlone, toast, showToast, slots, slotRefs,
     loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
-    filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick, folder, mediaSources, listing,
+    filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
     projectSidebar,
@@ -570,11 +629,25 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
   const read = Boolean(loaded) && !failure;
   const picking = read && state.newWorkbenchTab === 'active' && !state.chatPending;
   const editorDisplay = state.editorHidden ? { display: 'none' } : PLACE;
-  /* until the chat says its conversation, the editor's place is empty (shell/workbenches useChatPending) */
+  /* until the chat says its conversation, no editor is shown: its place says the project is opening (shell/workbenches
+     useChatPending, EditorPending) */
   const pendingDisplay = state.chatPending ? { ...editorDisplay, visibility: 'hidden' as const } : editorDisplay;
   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
   const covered = useSidePageShown();
+  /* and what plays in it stops, as it does going behind or as another workbench is shown: unseen under the Community,
+     Cut's film played on (River, 2026-12-11, its export's Share to Community) */
+  const wasCovered = React.useRef(covered);
+  React.useLayoutEffect(() => {
+    if (front && covered && !wasCovered.current) wiringStore.get()?.pause?.();
+    wasCovered.current = covered;
+  }, [front, covered]);
+  /* the toast in the middle of the editor's room, not the window's: the app's chat column (lib/host `panel`) is drawn
+     over the page, and a pill centered in the window went half under it (2026-12-11, Cut's "captions made" notice).
+     The room is the arrangement shown's, between the column, the docked library and the window's edge. */
+  const dock = (state.keptOpen != null ? state.keptDocks[state.keptOpen] : undefined) ?? state.amongDock;
+  const toastRoom = React.useMemo(() => (state.editorHidden ? undefined : { left: dock.inset.left, right: dock.inset.right, bottom: dock.inset.bottom }),
+    [state.editorHidden, dock.inset.left, dock.inset.right, dock.inset.bottom]);
   return (
     <FrontContext.Provider value={front}>
     {/* in front, the page as it is; behind (lib/page-front), laid out unseen and untouched, its state kept */}
@@ -599,6 +672,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>
+            {state.chatPending && !state.editorHidden ? <EditorPending frame={state} /> : null}
           </div>
         </div>
         {picking && <div style={editorDisplay}><NewWorkbenchPage frame={state} /></div>}
@@ -610,7 +684,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
         <PageAsks frame={state} />
       </div>
       {/* in a layer of its own, as the page is one: the toast stays under the dialogs put on the body */}
-      <div className="fixed"><Toast toast={state.toast.current} /></div>
+      <div className="fixed"><Toast toast={state.toast.current} room={toastRoom} /></div>
     </div>
     </FrontContext.Provider>
   );

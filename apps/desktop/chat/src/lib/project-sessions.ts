@@ -20,6 +20,8 @@ export interface ProjectSessionItem {
   agentPrefs?: Partial<Record<LocalAgentId, Record<string, unknown>>>;
   /** Each agent's own id of this conversation (by agent): its next turn goes on with it, after a restart too. */
   agentSessions?: Record<string, string>;
+  /** Codex retains its initial instructions on resume. This session was opened with support for local attachments. */
+  codexLocalSourcesSession?: string;
   /** The skills whose SKILL.md each agent's session has had in this conversation (lib/skill-pages), by agent. */
   skillsGiven?: SkillsGiven;
   /** The part of the project Studio showed at its last message ('' the project's own; lib/shown-part): another is told. */
@@ -35,4 +37,10 @@ export interface ProjectSessionItem {
   unread?: boolean;
   /** Forked from this conversation (src/conversation-fork.mjs): its first message to an agent tells what was said. */
   forkedFrom?: string;
+}
+
+/** Keep the conversation, but give an older Codex session the new instructions on its first explicit local input. */
+export function renewForLocalSources(session: ProjectSessionItem | undefined, agent: LocalAgentId, localSources: string): boolean {
+  const previous = session?.agentSessions?.codex;
+  return agent === 'codex' && Boolean(localSources && previous && previous !== session?.codexLocalSourcesSession);
 }

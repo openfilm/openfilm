@@ -20,6 +20,14 @@ test('a fork holds what was said so far, as copies of its own, without the first
   assert.equal(again.turns[0].turn.forkOf, 't1', 'a fork of a fork remembers the turn first said');
 });
 
+test('continuing a pending attachment in a fork stays in that fork', () => {
+  const unsent = { id: 't1', sessionId: 'a', files: [{ path: '/tmp/test', folder: true }] };
+  const { turns } = forkConversation({ id: 'a' }, [{ turn: { id: 't1', sessionId: 'a', status: 'cancelled', unsent }, items: [] }],
+    { id: 'b', title: 'copy', now: 'now' });
+  assert.deepEqual(turns[0].turn.unsent, { ...unsent, id: turns[0].turn.id, sessionId: 'b' });
+  assert.equal(unsent.sessionId, 'a');
+});
+
 test('the sidebar is told which conversations are unread', () => {
   const list = navigationSessions([{ id: 'a', title: 'A', unread: true, turns: 1 }, { id: 'b', title: 'B', turns: 1 }], 'b');
   assert.deepEqual(list.sessions.map((s) => [s.id, Boolean(s.unread)]), [['a', true], ['b', false]]);

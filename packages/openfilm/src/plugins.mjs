@@ -84,7 +84,7 @@ const WORKBENCH = NAME;
  *   another workbench is shown, so showing it never loads it again and the panes stay laid out under it (its
  *   arrangement places the box); `web`, Studio in a browser offers it too (without it, only the desktop app does);
  *   `fixedLayout`, its panels stay where it declares them, never rearranged by hand (its layout menu offers them as
- *   declared, the vertical films' shapes and the saved layouts); `history`, the top bar has the
+ *   declared, the vertical films' shapes and the saved layouts; the canvas says so, Cut no longer does); `history`, the top bar has the
  *   project's Version history while it is shown (the editor whose work the versions keep)
  */
 
@@ -561,9 +561,20 @@ export function setWorkbenchOrder(ids, home) {
   setSharedPref('workbenchOrder', orderOf(ids), home);
 }
 
-/** The editor to open when a project has no remembered choice. Null follows the plugin defaults. @param {string} [home] */
+/**
+ * The default startup editor of one who never picked one: the first workbench that comes with OpenFilm, in its
+ * manifests' order, which is Cut (River, 2026-12-10: "make the first default plugin Cut again instead of none"). Read
+ * from the manifests, as the kernel names no workbench (scripts/plugin-boundary.mjs).
+ */
+export const WORKBENCH_START = PLUGINS.find((p) => p.workbench)?.workbench ?? null;
+
+/**
+ * The editor to open when a project has no remembered choice: the one the person picked, null when they picked none
+ * (无, kept as null), Cut when they never picked (no key in prefs.json). @param {string} [home]
+ */
 export function workbenchStart(home) {
   const name = sharedPref('workbenchStart', home);
+  if (name === undefined) return WORKBENCH_START;
   return workbenchId(name) ? name : null;
 }
 

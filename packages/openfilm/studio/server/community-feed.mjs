@@ -8,7 +8,7 @@
  * shows them as it shows those.
  *
  *   readFeed(query)   `{ items, next, total }` of the films or posts `query` asks (kind, sort, within, board, owner,
- *                     category, spoken, cursor, limit, or ids); throws a FeedError (400) for one asked wrongly
+ *                     category, spoken, model, cursor, limit, or ids); throws a FeedError (400) for one asked wrongly
  */
 import { communityService, indexTag } from './community-index.mjs';
 import { readExamples, readTutorials } from './examples.mjs';
@@ -18,6 +18,8 @@ import { serviceFetch } from './service-fetch.mjs';
 const ASKED = {
   kind: /^(?:films|posts)$/, sort: /^(?:new|hot|top)$/, within: /^(?:week|month|year|all)$/, board: /^[a-z][a-z-]{0,29}$/,
   owner: /^[a-z0-9][\w-]{0,38}$/i, category: /^[\w-]{1,30}$/, spoken: /^(?:none|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)$/,
+  /* a model the films were made with, as it is written (one line, at most 40 characters) */
+  model: /^[^\p{Cc}\p{Cf}]{1,40}$/u,
   cursor: /^\d{1,6}$/, limit: /^(?:[1-9]|[1-4]\d|50)$/, ids: /^(?:(?:example|tutorial):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99},?){1,50}$/i,
 };
 
@@ -26,8 +28,7 @@ export class FeedError extends Error {
 }
 
 /**
- * A page of the Community's films or posts, as `query` asks (URLSearchParams of what the editor asked; at most fifty, as
- * a list here reads them: readExamples takes fifty).
+ * A page of the Community's films or posts, as `query` asks (URLSearchParams of what the editor asked; at most fifty per page).
  * @param {URLSearchParams} query
  * @param {{ fetch?: typeof fetch, base?: () => string, tag?: () => string | null }} [o]
  * @returns {Promise<{ items: unknown[], next: string | null, total: number }>}

@@ -74,8 +74,11 @@ test('a page clip edited, or written by an agent, keeps its thumbnails until the
     /* a layer moved in the picture: the clip's pictures are drawn again with the move; the old ones stay meanwhile */
     /* the film the viewer shows now: a frame still loading, or one leaving, may be gone before its box is read */
     const shownFilm = page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
-    await shownFilm.waitFor({ state: 'visible' });
-    const film = await shownFilm.boundingBox();
+    let film;
+    await until(async () => {
+      film = await shownFilm.boundingBox();
+      return film?.width > 0 && film.height > 0;
+    }, 'the current preview has a visible picture to click');
     const scale = film.width / 1080;
     await page.mouse.click(film.x + 200 * scale, film.y + 440 * scale);
     await page.waitForTimeout(400);

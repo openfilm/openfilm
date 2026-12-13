@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {
   SourceError, createSpeedMeter, examplesCollapsed, fetchErrorKey, followFetch, formatBytes, formatSeconds, looksLikeRepoUrl,
   pathCrumbs, secondsLeft, setExamplesCollapsed, seenSkills, sourcesApi, type FetchJob,
-  SKILLS_CHANGED, watchSkills, seenCatalog, type SkillEntry,
+  SKILLS_CHANGED, watchSkills, seenCatalog, type SkillEntry, forgetListReads, LIST_FRESH_MS,
 } from './project-sources.ts';
+import { listsGrew } from './community-live.ts';
 
 test('older skills responses cannot erase a refreshed catalog or overwrite its newer list', async (t) => {
   const pending: Array<(r: Response) => void> = [];
@@ -197,4 +198,46 @@ test('the examples\' fold is kept, and a storage that throws is no fold', () => 
 test('a length past an hour keeps its hours, as the timeline names it', () => {
   assert.equal(formatSeconds(3723), '1:02:03');
   assert.equal(formatSeconds(89), '1:29');
+});
+
+test('the films asked for together, or again a moment later, are read once; anew, or once the index changed, read again', async (t) => {
+  forgetListReads();
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => { asked.push(String(url)); return new Response(JSON.stringify({ examples: [] })); });
+  await Promise.all([sourcesApi.examples(), sourcesApi.examples(), sourcesApi.featured(), sourcesApi.featured()]);
+  await sourcesApi.examples();
+  assert.deepEqual(asked, ['/api/examples', '/api/community/featured']);
+  await sourcesApi.examples({ anew: true });
+  assert.equal(asked.length, 3);
+  listsGrew();
+  await sourcesApi.featured();
+  assert.equal(asked.length, 4);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + LIST_FRESH_MS + 1 });
+  await sourcesApi.examples();
+  assert.equal(asked.length, 5);
+});
+
+test('a list that could not be read answers what was seen and is asked for again the next time', async (t) => {
+  forgetListReads();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls += 1; throw new TypeError('Failed to fetch'); });
+  const [a, b] = await Promise.all([sourcesApi.featured(), sourcesApi.featured()]);
+  assert.equal(calls, 1);
+  assert.equal(a, b);
+  await sourcesApi.featured();
+  assert.equal(calls, 2);
+});
+
+test('a late response cannot put the old featured order back', async (t) => {
+  forgetListReads();
+  const pending: Array<(r: Response) => void> = [];
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>((resolve) => pending.push(resolve)));
+  const old = sourcesApi.featured();
+  listsGrew();
+  const current = sourcesApi.featured();
+  pending[1]!(Response.json({ featured: { shelves: [], makers: ['new'] } }));
+  await current;
+  pending[0]!(Response.json({ featured: { shelves: [], makers: ['old'] } }));
+  assert.deepEqual((await old).makers, ['new']);
+  assert.deepEqual((await sourcesApi.featured()).makers, ['new']);
 });

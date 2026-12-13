@@ -3,7 +3,7 @@
  * alone (River 11-29: not the Community's); each service is still a plugin of its own underneath.
  *
  * First the services as chips (ServicesBar): OpenFilm's account (credits), the connected ones, the recommended ones,
- * this computer's models (LocalModels), and the rest behind "N more". A chip opens its card (a key pasted, changed or
+ * this computer's models (LocalModels) and the person's ComfyUI (ComfyUI), and the rest behind "N more". A chip opens its card (a key pasted, changed or
  * taken away; an account signed in to).
  * Then the defaults, one line per kind (Default models): the model tag every place that makes media shows
  * (components/models/ModelMenu), here setting what the kind is made with (Settings, or a place's "Set as default").
@@ -33,6 +33,7 @@ import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage } from './ui';
 import { CustomServices } from './CustomServices';
 import { LocalModelsChip, LocalModelsDialog } from './LocalModels';
+import { ComfyUIChip, ComfyUIDialog } from './ComfyUI';
 import { useLocalModels } from '@/lib/local-models';
 
 /** One thing a kind of media can be made with: a provider and its model (the library's search line). */
@@ -53,11 +54,12 @@ export function ModelsSection() {
   const usable = (local.models ?? []).filter((m) => m.on).map((m) => m.id).join();
   React.useEffect(() => { if (local.models) void got.reload(); }, [usable]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = hook.state;
-  /* the card open over the page: a provider's id, or 'local' (this computer's models) */
+  /* the card open over the page: a provider's id, 'local' (this computer's models) or 'comfyui' (the person's ComfyUI),
+     the last two cards of their own */
   const [card, setCard] = React.useState<string | null>(null);
   /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
   useConnectAsk((id) => setCard(groupLead(id)));
-  const shown = card === 'local' ? null : state?.providers.find((p) => p.id === card) ?? null;
+  const shown = card === 'local' || card === 'comfyui' ? null : state?.providers.find((p) => p.id === card) ?? null;
   /* a service not connected chosen in a menu: its card, to connect it (a part of one: the whole's card) */
   const connect = (provider: string) => setCard(groupLead(provider));
 
@@ -65,7 +67,12 @@ export function ModelsSection() {
     <SettingsPage note={t('settings.models.desc')}>
       {state ? (
         <>
-          <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
+          <ServicesBar hook={hook} onOpen={setCard} local={(
+            <>
+              <LocalModelsChip hook={local} onOpen={() => setCard('local')} />
+              <ComfyUIChip provider={state.providers.find((p) => p.id === 'comfyui')} onOpen={() => setCard('comfyui')} />
+            </>
+          )} />
           <SettingsGroup title={t('settings.models.defaults')}>
             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
@@ -76,6 +83,7 @@ export function ModelsSection() {
       <CustomServices hook={hook} adding={0} />
       {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
       {card === 'local' ? <LocalModelsDialog hook={local} onClose={() => setCard(null)} /> : null}
+      {card === 'comfyui' ? <ComfyUIDialog onChanged={() => void got.reload()} onClose={() => setCard(null)} /> : null}
     </SettingsPage>
   );
 }

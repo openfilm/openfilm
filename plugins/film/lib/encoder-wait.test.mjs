@@ -59,6 +59,77 @@ test('only two consecutive stalls of the same VideoToolbox graph reach the encod
   assert.equal(exhausted.cause, second);
 });
 
+test('Windows graph fallback distinguishes NVENC exhaustion, repeated hardware stalls and decoder failure', async () => {
+  const { graphFailure, RepeatedEncoderStall } = await import('./encoder-wait.mjs');
+  const stall = () => Object.assign(new Error('ffmpeg: encoder stopped responding'), { code: 'ENCODER_STALLED' });
+  const busy = new Error('ffmpeg: OpenEncodeSessionEx failed: out of memory (10)');
+  const bad = new Error('ffmpeg: decoder unavailable');
+  for (const encoder of ['h264_nvenc', 'hevc_qsv', 'h264_amf']) {
+    const video = ['-c:v', encoder];
+    assert.equal(graphFailure(stall(), bad, video, 'win32'), bad);
+    assert.ok(graphFailure(stall(), stall(), video, 'win32') instanceof RepeatedEncoderStall);
+    if (encoder.endsWith('_nvenc')) assert.throws(() => graphFailure(null, busy, video, 'win32'), e => e === busy);
+    else assert.equal(graphFailure(null, busy, video, 'win32'), busy);
+  }
+  const next = stall();
+  assert.equal(graphFailure(stall(), next, ['-c:v', 'libx264'], 'win32'), next);
+  assert.equal(graphFailure(stall(), next, ['-c:v', 'h264_nvenc'], 'linux'), next);
+});
+
+test('Windows stops a graph on a lost packet and allows only the hardware read to be retried',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { default: child } = await import('node:child_process');
+    const { syncBuiltinESMExports } = await import('node:module');
+    const { EventEmitter } = await import('node:events');
+    const { encodeGraph, FootageDecodeError } = await import('./encoder-wait.mjs');
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    t.mock.method(child, 'spawn', (command, args) => {
+      assert.equal(command, 'ffmpeg');
+      assert.ok(args.includes('-xerror'));
+      const proc = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+      queueMicrotask(() => {
+        proc.stderr.emit('data', args.includes('full.mp4') ? 'No space left on device' : 'Error submitting packet to decoder: Invalid data');
+        proc.emit('close', 1);
+      });
+      return proc;
+    });
+    syncBuiltinESMExports();
+    for (const device of ['cuda', 'd3d11va']) {
+      await assert.rejects(encodeGraph(['-hwaccel', device, '-i', 'bad.mp4', 'out.mp4'], {}), e =>
+        !(e instanceof FootageDecodeError) && e.message.includes('Error submitting packet'));
+    }
+    await assert.rejects(encodeGraph(['-i', 'bad.mp4', 'out.mp4'], {}), e =>
+      e instanceof FootageDecodeError && e.code === 'FOOTAGE_DECODE');
+    await assert.rejects(encodeGraph(['-i', 'full.mp4', 'out.mp4'], {}), e =>
+      !(e instanceof FootageDecodeError) && e.message.includes('No space left'));
+  });
+
+test('Windows initializes CUDA once for NVENC graphs decoded on D3D11, and only for those graphs',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { default: child } = await import('node:child_process');
+    const { syncBuiltinESMExports } = await import('node:module');
+    const { EventEmitter } = await import('node:events');
+    const { encodeGraph } = await import('./encoder-wait.mjs');
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    let command;
+    t.mock.method(child, 'spawn', (_file, args) => {
+      command = args;
+      const proc = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+      queueMicrotask(() => proc.emit('close', 0));
+      return proc;
+    });
+    syncBuiltinESMExports();
+    for (const decoder of ['d3d11va', 'cuda', null]) {
+      const hw = decoder ? ['-hwaccel', decoder] : [];
+      for (const encoder of ['h264_nvenc', 'hevc_nvenc', 'h264_amf', 'libx264']) {
+        const args = ['-threads:v', '1', ...hw, '-i', 'a.mp4', ...hw, '-i', 'b.mp4', '-c:v', encoder, 'out.mp4'];
+        await encodeGraph(args, {});
+        const device = decoder === 'd3d11va' && encoder.endsWith('_nvenc') ? ['-init_hw_device', 'cuda=dedicated'] : [];
+        assert.deepEqual(command.slice(command.indexOf('-xerror') + 1), [...device, ...args]);
+      }
+    }
+  });
+
 test('a damaged video sample is terminal only when the Mac software decoder also rejects it', { skip: process.platform !== 'darwin' }, async t => {
   const { mkdtemp, writeFile, chmod, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');

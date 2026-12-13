@@ -22,9 +22,8 @@
  *   · A line of words of the library (its text component) is the app's own text on a text track, layered among the
  *     pictures as in the film, typed into there: its look and its motion as draft-texts.mjs reads them, the motion as
  *     keyframes of its place, size, turn and opacity.
- *   · Subtitles are the app's own subtitles, not text clips beside them: a subtitle track (`flag` 1), each line a
- *     `subtitle` material of one subtitle task (`config.subtitle_taskinfo`), as its recognized subtitles are, so the
- *     app lists, restyles and edits them together. White with a dark edge, low in the picture.
+ *   · Each visible caption track becomes native subtitles (`flag` 1). The app lists, restyles and edits the
+ *     lines of each subtitle task (`config.subtitle_taskinfo`) together. Overlapping lines use separate lanes.
  *   · Each file is in the draft's media library (draft_meta_info.json `draft_materials`, group 0, what the app lists
  *     under its media panel), and each material names its entry there (`local_material_id`): without it the app
  *     lists none of them and finds a video by nothing but its path.
@@ -38,14 +37,15 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
-import { captionPosition, jianyingCaptionStyle } from './jianying-captions.mjs';
+import { draftCaptionTracks } from './draft-captions.mjs';
+import { jianyingCaptionStyle } from './jianying-captions.mjs';
 
 /**
  * @typedef {import('./nle.mjs').NleTimeline} NleTimeline
  * @typedef {import('./nle.mjs').NleClip} NleClip
  * @typedef {import('./nle.mjs').NleFile} NleFile
  * @typedef {import('./nle.mjs').DraftClipLook} DraftClipLook
- * @typedef {{ text: string, startMs: number, durMs: number, draftLook?: import('./jianying-captions.mjs').CaptionLook }} JianyingCue
+ * @typedef {import('./draft-captions.mjs').DraftCue} JianyingCue
  * @typedef {{ track: number, start: number, end: number, visible: boolean, words: string,
  *   look: { css: Record<string, string> }, font?: import('./jianying-captions.mjs').DraftFont,
  *   shadow: ReturnType<typeof import('./jianying-captions.mjs').jianyingShadow>,
@@ -191,7 +191,7 @@ const round6 = (/** @type {number} */ n) => { const r = Math.round(n * 1e6) / 1e
  * every file), and `id`, the timeline's.
  * @param {NleTimeline} timeline
  * @param {{ app?: DraftApp, name: string, folder: string, root: string, cues?: readonly JianyingCue[], language?: string | null,
- *   fonts?: ReadonlyMap<string, import('./jianying-captions.mjs').DraftFont>, captionBackup?: boolean, now?: number,
+ *   fonts?: ReadonlyMap<string, import('./jianying-captions.mjs').DraftFont>, now?: number,
  *   texts?: readonly JianyingText[], library?: DraftLibrary, id?: string }} opts
  */
 export function jianyingDraft(timeline, opts) {
@@ -199,6 +199,8 @@ export function jianyingDraft(timeline, opts) {
   const fps = timeline.rate.fps;
   /** frame → microseconds, on the plan's rate */
   const us = (/** @type {number} */ frame) => Math.round((frame * 1e6) / fps);
+  // The library and the segment's material must expose all of a linked recording, including subframe handles.
+  const mediaUs = (/** @type {NleFile} */ file) => file.sourceDuration ? Math.round(file.sourceDuration * 1e6) : us(file.durationFrames);
   const span = (/** @type {number} */ from, /** @type {number} */ to) => ({ start: us(from), duration: us(to) - us(from) });
   const sourceRange = (/** @type {NleClip} */ clip) => clip.draftSourceRange ?? span(clip.in, clip.out);
   const files = new Map(timeline.files.map((f) => [f.id, f]));
@@ -225,7 +227,7 @@ export function jianyingDraft(timeline, opts) {
     const id = randomUUID().toUpperCase();
     const inside = draftMediaPath(file);
     library.push({
-      ai_group_type: '', create_time: -1, duration: kind === 'photo' ? 5_000_000 : us(file.durationFrames), enter_from: 0,
+      ai_group_type: '', create_time: -1, duration: kind === 'photo' ? 5_000_000 : mediaUs(file), enter_from: 0,
       extra_info: name, file_Path: inside ? `./${inside}` : file.path, height: file.video?.h ?? 0, id, import_time: -1, import_time_ms: -1, item_source: 1,
       material_color_tag: '', md5: '', metetype: kind, roughcut_time_range: { duration: -1, start: -1 },
       sub_time_range: { duration: -1, start: -1 }, type: 0, width: file.video?.w ?? 0,
@@ -250,7 +252,7 @@ export function jianyingDraft(timeline, opts) {
       materials.videos.push({
         audio_fade: null, category_id: '', category_name: 'local', check_flag: 63487,
         crop: { upper_left_x: 0, upper_left_y: 0, upper_right_x: 1, upper_right_y: 0, lower_left_x: 0, lower_left_y: 1, lower_right_x: 1, lower_right_y: 1 },
-        crop_ratio: 'free', crop_scale: 1, duration: still ? PHOTO_US : us(file.durationFrames),
+        crop_ratio: 'free', crop_scale: 1, duration: still ? PHOTO_US : mediaUs(file),
         height: file.video?.h ?? timeline.height, width: file.video?.w ?? timeline.width,
         id, local_material_id: register(file, still ? 'photo' : 'video', name), material_id: linkedVideo ? '' : id, material_name: name, media_path: '',
         path, type: still ? 'photo' : 'video',
@@ -258,7 +260,7 @@ export function jianyingDraft(timeline, opts) {
     } else {
       materials.audios.push({
         app_id: 0, category_id: '', category_name: 'local', check_flag: 3, copyright_limit_type: 'none',
-        duration: us(file.durationFrames), effect_id: '', formula_id: '', id, local_material_id: register(file, 'music', name), music_id: id,
+        duration: mediaUs(file), effect_id: '', formula_id: '', id, local_material_id: register(file, 'music', name), music_id: id,
         name, path,
         source_platform: 0, type: 'extract_music', wave_points: [],
       });
@@ -387,7 +389,8 @@ export function jianyingDraft(timeline, opts) {
   /* pictures and lines of words, layered as in the film: the plan's first track is the bottom one, as 剪映's first
      video track (its main track) is; a film track's words over its pictures */
   /** @type {{ order: number, write: (index: number) => Record<string, any> }[]} */
-  const layers = timeline.video.map((t, i) => ({ order: t.sourceTrack ?? timeline.video.length - i, write: (/** @type {number} */ index) => ({
+  // Never make the disabled backups the magnetic main track.
+  const layers = timeline.video.map((t, i) => ({ order: t.backup ? -1 : t.sourceTrack ?? timeline.video.length - i, write: (/** @type {number} */ index) => ({
       attribute: 0, flag: 0, id: hex(), is_default_name: false, name: t.name, type: 'video',
       segments: t.clips.map((c) => {
         const file = /** @type {NleFile} */ (files.get(c.fileId));
@@ -402,9 +405,10 @@ export function jianyingDraft(timeline, opts) {
         const level = sound?.level ?? 0;
         const refs = [speed(c.speed)];
         if (sound) audioFades(sound.clip, refs);
-        if (c.draftLook?.rectangle) refs.push(mask(c.draftLook.rectangle));
         /* a clip moved as the film moves it: its settings, and keyframes for what changes (draft-pictures.mjs) */
         const moved = c.draftMotion;
+        const rectangle = moved?.rectangle ?? c.draftLook?.rectangle;
+        if (rectangle) refs.push(mask(rectangle));
         const keys = [...(moved ? motionKeyframes(moved.keys, (frame) => keyTime(c, frame, Boolean(file.video?.still))) : []),
           ...(level > 0 ? volumeKeyframes(sound?.clip) : [])];
         return segment({
@@ -461,6 +465,42 @@ export function jianyingDraft(timeline, opts) {
       }) });
     }
   }
+  // Keep each visible VTT track as native subtitles. Unrepresentable CSS
+  // can affect the look, never the editability or visibility of the words.
+  /** @type {Record<string, unknown>[]} */
+  const subtitleTasks = [];
+  const groupTime = opts.now ?? Date.now();
+  for (const { source, items, lane } of draftCaptionTracks(opts.cues ?? [], timeline)) {
+    const language = appLanguage(source?.language || opts.language || filmSubtitleLanguageOf(items.map(({ cue }) => cue.text).join(' ')));
+    const task = `${hex().slice(0, 24)}_0_0`;
+    const group = `${language}_${groupTime + subtitleTasks.length}`;
+    subtitleTasks.push({ id: task, type: 10, language, content: '', remove_invalid_task_id: '', ai_accurate_recognize_enable: false, supplies_commit_id: '', is_local_asr: false });
+    const label = source?.label?.trim() || 'Subtitles';
+    layers.push({ order: source?.index ?? -1, write: (index) => ({
+      attribute: 0, flag: 1, id: hex(), is_default_name: false,
+      name: lane ? `${label} (${lane + 1})` : label, type: 'text',
+      segments: items.map(({ cue, start: from, end: to, position }) => {
+        const id = hex();
+        const text = cue.text.trim();
+        const { glyph, material: style } = jianyingCaptionStyle(cue.draftLook, timeline, opts.fonts, text);
+        materials.texts.push({
+          id, type: 'subtitle', add_type: 1, recognize_task_id: task, recognize_text: text, language, group_id: group,
+          words: { start_time: [], end_time: [], text: [] }, current_words: { start_time: [], end_time: [], text: [] },
+          subtitle_keywords: { range: [] }, typesetting: 0, line_spacing: 0.02, line_feed: 1,
+          line_max_width: 0.82, force_apply_line_max_width: false, global_alpha: 1, ...style,
+          content: JSON.stringify({
+            styles: [{ range: [0, [...text].length], ...glyph }],
+            text,
+          }),
+        });
+        return segment({
+          material_id: id, target_timerange: span(from, to), source_timerange: null, extra_material_refs: [],
+          clip: clipSettings(1, position.x, position.y), visible: true,
+          uniform_scale: { on: true, value: 1 }, render_index: index,
+        });
+      }),
+    }) });
+  }
   layers.sort((a, b) => b.order - a.order);
   for (const layer of layers) tracks.push(layer.write(renderIndex++));
 
@@ -482,45 +522,6 @@ export function jianyingDraft(timeline, opts) {
           volume: c.enabled ? round6(level) : 0, last_nonzero_volume: round6(level) || 1,
           ...(c.enabled && c.volumeKeys?.length ? { common_keyframes: volumeKeyframes(c) } : {}),
           extra_material_refs: refs, clip: null, hdr_settings: null, render_index: index,
-        });
-      }),
-    });
-  }
-
-  /* subtitles: the app's own, a subtitle track over everything, in the cues' language (as the app names it) */
-  const cues = (opts.cues ?? []).filter((c) => c.text.trim() && c.durMs > 0);
-  /** @type {Record<string, unknown>[]} */
-  const subtitleTasks = [];
-  if (cues.length) {
-    const language = appLanguage(opts.language || filmSubtitleLanguageOf(cues.map((c) => c.text).join(' ')));
-    const task = `${hex().slice(0, 24)}_0_0`;
-    const group = `${language}_${opts.now ?? Date.now()}`;
-    subtitleTasks.push({ id: task, type: 10, language, content: '', remove_invalid_task_id: '', ai_accurate_recognize_enable: false, supplies_commit_id: '', is_local_asr: false });
-    const index = renderIndex++;
-    const frame = (/** @type {number} */ ms) => Math.round((ms / 1000) * fps);
-    tracks.push({
-      attribute: opts.captionBackup ? 1 : 0, flag: 1, id: hex(), is_default_name: false,
-      name: opts.captionBackup ? 'Subtitles (editable backup)' : 'Subtitles', type: 'text',
-      segments: cues.map((cue) => {
-        const id = hex();
-        const text = cue.text.trim();
-        const { glyph, material: style } = jianyingCaptionStyle(cue.draftLook, timeline, opts.fonts);
-        materials.texts.push({
-          id, type: 'subtitle', add_type: 1, recognize_task_id: task, recognize_text: text, language, group_id: group,
-          words: { start_time: [], end_time: [], text: [] }, current_words: { start_time: [], end_time: [], text: [] },
-          subtitle_keywords: { range: [] }, typesetting: 0, line_spacing: 0.02, line_feed: 1,
-          line_max_width: 0.82, force_apply_line_max_width: false, global_alpha: 1, ...style,
-          content: JSON.stringify({
-            styles: [{ range: [0, [...text].length], ...glyph }],
-            text,
-          }),
-        });
-        const from = frame(cue.startMs), to = Math.max(from + 1, frame(cue.startMs + cue.durMs));
-        const position = captionPosition(cue.draftLook, timeline);
-        return segment({
-          material_id: id, target_timerange: span(from, to), source_timerange: null, extra_material_refs: [],
-          clip: clipSettings(1, position.x, position.y), visible: !opts.captionBackup,
-          uniform_scale: { on: true, value: 1 }, render_index: index,
         });
       }),
     });

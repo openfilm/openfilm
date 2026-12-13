@@ -119,12 +119,12 @@ test('OpenFilm follows Claude under Your agents, shares account actions and neve
       };
       await dragLive('Claude Opus 5.5', 2);
       await dialog.getByRole('switch', { name: zh ? '在对话中显示 GPT-6 Luna' : 'Show GPT-6 Luna in chat', exact: true }).click();
-      await dragLive('GPT-6.2 Astra', 1);
+      await dragLive('GPT-6.3 Astra', 1);
       await rows.evaluateAll((items) => Promise.all(items.flatMap((item) => item.getAnimations()).map((animation) => animation.finished.catch(() => {}))));
       await page.screenshot({ path: `/tmp/openfilm-models-${locale}.png`, fullPage: true });
       const expectedOrder = await rows.evaluateAll((items) => items.map((item) => item.dataset.modelId));
       assert.equal(expectedOrder[0], 'anthropic/claude-fable-5.2');
-      assert.equal(expectedOrder[1], 'openai/gpt-6.2-astra');
+      assert.equal(expectedOrder[1], 'openai/gpt-6.3-astra');
       await dialog.getByRole('button', { name: zh ? '保存' : 'Save', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' });
       assert.deepEqual(await page.evaluate(() => window.openfilmAgentFixture.saved.at(-1)), { order: expectedOrder, hidden: ['openai/gpt-6-luna'] });

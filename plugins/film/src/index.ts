@@ -14,7 +14,7 @@
  */
 import React from 'react';
 import { pluginApi, projectCalls } from 'openfilm/studio/base';
-import { addPluginWords, appHost, lookup, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'openfilm/studio';
+import { addPluginWords, lookup, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'openfilm/studio';
 import type { Film as FilmOfApi, MotionBlur as FilmMotionBlur, Op as FilmOp, ProjectFilm, ProjectSettings as FilmProjectSettings } from './lib/records.ts';
 import { VersionPreview } from './history/VersionPreview.tsx';
 import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './library/CaptionsPane.tsx';
@@ -171,6 +171,7 @@ export function filmOf(projectId: string): {
  */
 const communityFilm: Parts['community.film'] = {
   read: (projectId) => film().get(`${p(projectId)}/community`),
+  bound: (owner, name, all) => film().get<{ project: { id: string; name: string } | null }>(`community/bound?owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}${all ? '&all=1' : ''}`).then((r) => r.project),
   render: async (projectId, onProgress, signal) => {
     const made = await film().post<{ export?: { id: string } }>(`${p(projectId)}/community/render`);
     const id = made.export?.id;
@@ -196,28 +197,13 @@ const communityFilm: Parts['community.film'] = {
       }
     } finally { signal?.removeEventListener('abort', stop); }
   },
-  /* a video made before as its render: an export of it, or a file picked (in the app by its path, copied on this
-     computer; in a browser its bytes sent, how far said as they go) */
-  use: async (projectId, from, onProgress) => {
-    if ('export' in from) { await film().post(`${p(projectId)}/community/render/use`, { export: from.export }); return; }
-    const path = appHost?.folders?.pathOf(from.file) ?? '';
-    if (path) { await film().post(`${p(projectId)}/community/render/use`, { path }); return; }
-    await new Promise<void>((done, fail) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', `/api/plugins/film/${p(projectId)}/community/render?name=${encodeURIComponent(from.file.name)}`);
-      xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress?.(Math.min(0.99, e.loaded / e.total)); };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) { done(); return; }
-        let body: { error?: string; code?: string } = {};
-        try { body = JSON.parse(xhr.responseText) as typeof body; } catch { /* no answer to read */ }
-        fail(Object.assign(new Error(body.error ?? `Studio answered ${xhr.status}`), { code: body.code }));
-      };
-      xhr.onerror = () => fail(new Error('Studio could not be reached.'));
-      xhr.send(from.file);
-    });
-  },
+  /* an export of it made before as its render (never a video picked: River, 2026-12-10, a film's render is what
+     OpenFilm exported of the project) */
+  use: async (projectId, from) => { await film().post(`${p(projectId)}/community/render/use`, { export: from.export }); },
   prepare: (projectId) => film().post(`${p(projectId)}/community/playback`),
+  same: (projectId, parts) => film().get<{ same: boolean }>(`${p(projectId)}/community/same?parts=${encodeURIComponent(parts.join(','))}`).then((r) => r.same),
   share: (projectId, request) => film().post(`${p(projectId)}/community/share`, request),
+  edit: (request) => film().post('community/edit', request),
   /* its own parts: the edit, and the rest of the media (another's is called by its plugin's name) */
   label: (part) => (part === 'edit' || part === 'media'
     ? { title: lookup(`plugin.film.assetDrawer.shareFilmParts.${part}.title`), note: lookup(`plugin.film.assetDrawer.shareFilmParts.${part}.note`) }

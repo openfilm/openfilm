@@ -2,17 +2,17 @@
 /**
  * A headless browser held to a share of the machine's memory. Chromium sets no bound of its own on what drawing a page
  * takes (host.mjs launch names a case that took gigabytes a frame: on a Mac the GPU's memory is the machine's). So
- * every browser the host starts is watched: each of its processes' footprint (what it holds of the machine's memory,
- * the GPU's included; `ps` shows far less) is read every WATCH_MS, and past MEMORY_MAX_MB the browser is ended at
- * once. A page that grows that fast (gigabytes a second) is past the bound before it is read; one that grows frame by
- * frame is stopped at it. What the browser was drawing fails, and `memoryExceeded` says why, so a caller does not
- * draw the same page again.
+ * every browser the host starts is watched: each process's footprint is read every WATCH_MS, and past MEMORY_MAX_MB
+ * the browser is stopped. A page growing gigabytes a second may pass the bound before the next read. What the
+ * browser was drawing fails, and `memoryExceeded` says why, so a caller does not draw the same page again.
  *
- * Read on macOS (`footprint`) and Linux (/proc); elsewhere a browser is not watched.
+ * Read on macOS (`footprint`), Linux (/proc) and Windows (process working sets, excluding dedicated VRAM).
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -43,8 +43,130 @@ export function memoryError(browser) {
   return mb == null ? null : new BrowserMemoryError(mb);
 }
 
+/** Chromium knows which processes belong to each browser, including renderers started after launch.
+ * @type {Map<string, () => Promise<number[]>>} */
+const windowsBrowsers = new Map();
+
+/** A detached CDP session need not mean a disconnected browser. Discard a failed or stalled
+ * session and ask for fresh pids on the next tick. Never act on a late answer or stale pids.
+ * @param {import('playwright-core').Browser} browser */
+function windowsProcessReader(browser) {
+  /** @type {Promise<import('playwright-core').CDPSession> | undefined} */
+  let session;
+  /** @type {Promise<number[]> | undefined} */
+  let pending;
+  const read = async () => {
+    const current = session ??= browser.newBrowserCDPSession();
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    /** @type {Promise<never>} */
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('browser process list timed out')), 5000);
+      timer.unref?.();
+    });
+    try {
+      const request = current.then((cdp) => cdp.send('SystemInfo.getProcessInfo'));
+      const { processInfo } = await Promise.race([request, late]);
+      return processInfo.map((p) => p.id);
+    } catch {
+      session = undefined;
+      current.then((cdp) => cdp.detach()).catch(() => {});
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return () => pending ??= read().finally(() => { pending = undefined; });
+}
+
+// One hidden reader shared by all the browsers in this host. On Windows PowerShell reading WorkingSet64
+// via GetProcessById repeats the process snapshot for every pid. Take one snapshot for the whole request
+// and return only the requested pids and sizes. Closing stdin on host exit ends the loop.
+const WINDOWS_READER = `
+$ErrorActionPreference = 'Stop'
+while ($null -ne ($line = [Console]::ReadLine())) {
+  $ids = [int[]]$line.Split(' ')
+  $rows = foreach ($p in [Diagnostics.Process]::GetProcesses()) {
+    try {
+      if ($ids -contains $p.Id) { "$($p.Id)=$($p.WorkingSet64)" }
+    } finally { $p.Dispose() }
+  }
+  [Console]::WriteLine([string]($rows -join ' '))
+}`;
+
+/** @type {ReturnType<typeof startWindowsReader> | undefined} */
+let windowsReader;
+let retryAfter = 0;
+
+function startWindowsReader() {
+  const exe = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const child = spawn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_READER], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  /** @type {Array<(sizes: Map<number, number>) => void>} */
+  const pending = [];
+  /** @type {Array<{ids: number[], resolve: (sizes: Map<number, number>) => void}>} */
+  const gathering = [];
+  /** @type {NodeJS.Timeout | undefined} */
+  let batchTimer;
+  const stop = (failed = false) => {
+    if (windowsReader !== reader) return;
+    windowsReader = undefined;
+    clearTimeout(batchTimer);
+    child.kill();
+    // A blocked or unavailable PowerShell must not cause a launch storm.
+    if (failed) retryAfter = Date.now() + 30_000;
+    for (const { resolve } of gathering.splice(0)) resolve(new Map());
+    for (const done of pending.splice(0)) done(new Map());
+  };
+  const fail = () => stop(true);
+  // CDP replies from sibling browsers arrive a few milliseconds apart. Combine
+  // those requests before the OS snapshot, never reuse a previous snapshot.
+  const flush = () => {
+    const batch = gathering.splice(0);
+    if (!batch.length) return;
+    const pids = new Set(batch.flatMap(r => r.ids));
+    const deadline = setTimeout(fail, 5000);
+    pending.push((sizes) => {
+      clearTimeout(deadline);
+      for (const { ids, resolve } of batch) {
+        const own = new Map();
+        for (const id of ids) {
+          const size = sizes.get(id);
+          if (size !== undefined) own.set(id, size);
+        }
+        resolve(own);
+      }
+    });
+    child.stdin.write([...pids].join(' ') + '\n');
+  };
+  const reader = {
+    stop,
+    /** @param {number[]} ids @returns {Promise<Map<number, number>>} */
+    read(ids) {
+      return new Promise((resolve) => {
+        gathering.push({ ids, resolve });
+        if (gathering.length > 1) return;
+        if (windowsBrowsers.size > 1) batchTimer = setTimeout(flush, 10);
+        else queueMicrotask(flush);
+      });
+    },
+  };
+  child.once('error', fail);
+  child.once('close', fail);
+  child.stdin.on('error', fail);
+  createInterface({ input: child.stdout }).on('error', fail).on('line', (line) => {
+    const sizes = new Map();
+    for (const m of line.matchAll(/(\d+)=(\d+)/g)) sizes.set(Number(m[1]), Number(m[2]) / 1048576);
+    pending.shift()?.(sizes);
+    if (!pending.length && !gathering.length && !windowsBrowsers.size) stop();
+  });
+  return reader;
+}
+
 /** The pids of the process whose command line holds `marker` and of every process under it. */
 export async function processesOf(/** @type {string} */ marker) {
+  if (process.platform === 'win32') return windowsBrowsers.get(marker)?.() ?? [];
   const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,command='], { maxBuffer: 16 * 1024 * 1024 });
   const rows = stdout.split('\n').map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m) => m !== null)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] }));
@@ -64,6 +186,11 @@ export async function footprints(pids, minimumMB = 0) {
   /** @type {Map<number, number>} */
   const out = new Map();
   if (!pids.length) return out;
+  if (process.platform === 'win32') {
+    const ids = pids.filter((p) => Number.isInteger(p) && p > 0 && p <= 0x7fffffff);
+    if (!ids.length || Date.now() < retryAfter) return out;
+    return (windowsReader ??= startWindowsReader()).read(ids);
+  }
   if (process.platform === 'darwin') {
     const targets = pids.flatMap((p) => ['-p', String(p)]);
     const options = { maxBuffer: 16 * 1024 * 1024 };
@@ -89,9 +216,13 @@ export async function footprints(pids, minimumMB = 0) {
 }
 
 /** Whether this system's footprints are read. */
-const READABLE = process.platform === 'darwin' || process.platform === 'linux';
+const READABLE = process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32';
 /** The footprints relevant to this browser's guard limit. @param {string} marker @param {number} minimumMB */
-const readMemory = async (marker, minimumMB) => [...(await footprints(await processesOf(marker), minimumMB)).values()];
+const readMemory = async (marker, minimumMB) => {
+  const pids = await processesOf(marker);
+  if (process.platform === 'win32' && !windowsBrowsers.has(marker)) return [];
+  return [...(await footprints(pids, minimumMB)).values()];
+};
 
 /**
  * Watch `browser` (started with `marker` among its arguments) until it disconnects: past `max` MB in one of its
@@ -100,12 +231,19 @@ const readMemory = async (marker, minimumMB) => [...(await footprints(await proc
  * @param {import('playwright-core').Browser} browser @param {string} marker
  * @param {{ max?: number, every?: number, read?: (marker: string) => Promise<number[]> }} [opts]
  */
-export function guard(browser, marker, { max = MEMORY_MAX_MB, every = WATCH_MS, read = READABLE ? (name) => readMemory(name, max) : undefined } = {}) {
+export function guard(browser, marker, { max = MEMORY_MAX_MB, every = WATCH_MS, read } = {}) {
+  const windows = !read && process.platform === 'win32';
+  if (READABLE) read ??= (name) => readMemory(name, max);
   if (!read) return;
+  if (windows) windowsBrowsers.set(marker, windowsProcessReader(browser));
   let stopped = false;
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
-  const stop = () => { stopped = true; clearTimeout(timer); };
+  const stop = () => {
+    stopped = true;
+    clearTimeout(timer);
+    if (windows && windowsBrowsers.delete(marker) && !windowsBrowsers.size) windowsReader?.stop();
+  };
   browser.on('disconnected', stop);
   const tick = async () => {
     if (stopped) return;
@@ -115,14 +253,17 @@ export function guard(browser, marker, { max = MEMORY_MAX_MB, every = WATCH_MS, 
       if (!stopped && most > max) {
         exceeded.set(browser, Math.round(most));
         stop();
-        /* ended, not closed: a browser this deep in memory may not answer a close for a long while */
-        for (const pid of await processesOf(marker).catch(() => [])) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+        // On Windows leave termination to the owning Playwright instance. A sampled pid can be reused.
+        if (process.platform !== 'win32') {
+          for (const pid of await processesOf(marker).catch(() => [])) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+        }
         await browser.close().catch(() => {});
         return;
       }
     } catch { /* not read this time */ }
     if (!stopped) { timer = setTimeout(tick, every); timer.unref?.(); }
   };
-  timer = setTimeout(tick, every);
+  // Avoid starting PowerShell for transient feature checks and thumbnails.
+  timer = setTimeout(tick, windows && !windowsReader ? 2 * every : every);
   timer.unref?.();
 }

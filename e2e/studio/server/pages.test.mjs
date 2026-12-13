@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startPages } from '../../../packages/openfilm/studio/server/pages.mjs';
-import { ensureProxies, partsProxy } from '../../../packages/openfilm/studio/server/proxies.mjs';
+import { ensureProxies, partsProxy, readyProxy } from '../../../packages/openfilm/studio/server/proxies.mjs';
 
 test('the projects\' origin serves each project at its address from a thread of its own, one from before a restart too', async () => {
   const a = mkdtempSync(join(tmpdir(), 'openfilm-pages-a-'));
@@ -60,6 +60,55 @@ test('the projects\' origin serves a reversed copy of the selected sound interva
   }
 });
 
+test('a Studio video keeps its byte ranges on the original until a new load picks up the proxy', { skip: spawnSync('ffmpeg', ['-version']).status !== 0, timeout: 60_000 }, async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'openfilm-video-ranges-'));
+  const home = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = scratch;
+  t.after(() => {
+    if (home === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = home;
+    rmSync(scratch, { recursive: true, force: true });
+  });
+  writeFileSync(join(scratch, 'prefs.json'), JSON.stringify({ proxies: { on: true, height: 540 } }));
+  const project = { id: 'a', path: join(scratch, 'a') }, other = { id: 'b', path: join(scratch, 'b') };
+  mkdirSync(project.path);
+  mkdirSync(other.path);
+  const file = join(project.path, 'clip.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=2048x1152:rate=12:duration=1', '-c:v', 'libx264', '-preset', 'ultrafast', file]);
+  copyFileSync(file, join(project.path, 'other.mp4'));
+  copyFileSync(file, join(other.path, 'clip.mp4'));
+  const pages = await startPages({ port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project, other],
+    sources: async () => [new URL('../../../plugins/film/server/film-pages.mjs', import.meta.url).href] });
+  try {
+    const first = 'clip.mp4?of-load=first', next = 'clip.mp4?of-load=next';
+    /** @param {string} url @param {number} start @param {Buffer} expected */
+    const range = async (url, start, expected) => {
+      const res = await fetch(url, { headers: { range: `bytes=${start}-${start + 63}` } });
+      assert.equal(res.status, 206);
+      assert.equal(res.headers.get('content-range'), `bytes ${start}-${start + 63}/${expected.length}`);
+      assert.deepEqual(Buffer.from(await res.arrayBuffer()), expected.subarray(start, start + 64));
+    };
+    const at = pages.folderUrl(project);
+    const original = readFileSync(file);
+    await range(at + first, 0, original);
+    for (const end = Date.now() + 30_000; (await ensureProxies(project.path, ['clip.mp4'], 540))['clip.mp4']?.state !== 'ready' && Date.now() < end;) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const ready = readyProxy(project.path, 'clip.mp4', 540);
+    assert.ok(ready);
+    const proxy = readFileSync(ready);
+    assert.ok(original.length > proxy.length + 64);
+    await range(at + first, original.length - 64, original);
+    await range(at + next, 128, proxy);
+    await range(at + 'clip.mp4', 128, proxy);
+    await range(at + next + '&of-original=1', 128, original);
+    await range(at + next + '&film-facts=1', 128, original);
+    await range(at + 'other.mp4?of-load=next', 128, original);
+    await range(pages.folderUrl(other) + next, 128, original);
+  } finally {
+    await pages.close();
+  }
+});
+
 test('the film\'s page source plays a clip of a long video from the proxy of the film\'s parts when its part is in it, else from its file', { skip: spawnSync('ffmpeg', ['-version']).status !== 0, timeout: 240_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'openfilm-pages-parts-'));
   const home = mkdtempSync(join(tmpdir(), 'openfilm-pages-home-'));
@@ -90,6 +139,8 @@ test('the film\'s page source plays a clip of a long video from the proxy of the
         return Number(res.headers.get('content-range')?.split('/')[1]);
       };
       assert.equal(await served('?of-time=100.5,101.5'), statSync(proxy).size, 'a part the proxy holds');
+      assert.equal(await served('?of-load=same&of-time=100.5,101.5'), statSync(proxy).size);
+      assert.equal(await served('?of-load=same&of-time=200,201'), statSync(footage).size, 'a different part never reuses another part’s proxy');
       assert.equal(await served('?of-time=200,201'), statSync(footage).size, 'one it does not: the file');
       assert.equal(await served('?of-time=101,104'), statSync(footage).size, 'one that runs past it: the file');
       assert.equal(await served(''), statSync(footage).size, 'no part said: the file (no proxy of all of it)');

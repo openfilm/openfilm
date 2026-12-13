@@ -122,6 +122,16 @@ async function unchangedSince(/** @type {string} */ root, /** @type {string[]} *
 /** The whole film, as the timeline page plays it (served on the projects' origin beside the project's files). */
 export const FILM_PAGE = FILM_FILE;
 
+/** A manual retry after restoring a file: forget the film's short-lived failures for both the
+ * large picture and the strip. Keep successful frames and the memory limit for heavy pages.
+ * @param {string} root @param {string} base */
+export function retryFilmFrames(root, base) {
+  const prefix = `${root}\0${FILM_PAGE}\0`;
+  for (const id of failures.keys()) if (id.startsWith(prefix)) failures.delete(id);
+  const film = pageUrl(base, FILM_PAGE) + '@';
+  for (const key of unopened.keys()) if (key.startsWith(film) && key.includes('#picture:')) unopened.delete(key);
+}
+
 /**
  * The page `rel` of the folder served at `base` (its film-origin URL), drawn at `ms`, `width` px wide, as JPEG (with
  * `clear`, as a WebP whose unpainted parts are transparent; never the whole film's, which a card shows as it plays).
@@ -157,7 +167,7 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
     if (cached) return cached;
   }
   /* two projects can hold the same file at the same version (a copied folder): what failed in one is not the other's */
-  const id = `${root}\0${key}\0${version}`;
+  const id = `${root}\0${rel}\0${key}\0${version}`;
   /* a page that failed is not tried again for a while (the same files, the same frame): one broken page must not
      hold every thumbnail behind it again on each request */
   const failed = failures.get(id);
@@ -223,7 +233,7 @@ async function stampOf(/** @type {string} */ root, /** @type {string[]} */ files
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 24);
 }
 
-/** @type {Map<string, string>} the version of each project's film.html whose footage got its copies */
+/** @type {Map<string, {version:string, ready:Promise<void>}>} share preparation across the stage and strip. */
 const copied = new Map();
 /**
  * The copies the film's footage needs to be drawn by this browser (seekable.mjs), made once for each version of
@@ -232,11 +242,20 @@ const copied = new Map();
  */
 async function filmCopies(root, base, info) {
   const version = `${info.mtimeMs}:${info.size}`;
-  if (copied.get(root) === version) return;
+  const known = copied.get(root);
+  if (known?.version === version) return known.ready;
   const b = await started().catch(() => null);
   if (!b) return;
-  await browserCopies(b, base, root, filmVideos(root, FILM_FILE));
-  copied.set(root, version);
+  // The first requests may all have been waiting on the same browser launch.
+  const pending = copied.get(root);
+  if (pending?.version === version) return pending.ready;
+  const ready = browserCopies(b, base, root, filmVideos(root, FILM_FILE)).then(() => {});
+  copied.set(root, { version, ready });
+  try { await ready; }
+  catch (error) {
+    if (copied.get(root)?.ready === ready) copied.delete(root);
+    throw error;
+  }
 }
 
 /** The film's last poster, in `.openfilm/cache/`: what its card shows at once while the poster of a changed film is drawn. */
@@ -254,9 +273,13 @@ const WARM_MS = 10_000;
 /** @type {Map<string, NodeJS.Timeout>} projects whose first poster is about to be drawn */
 const warming = new Map();
 
-/** A designed cover at card size, or null while the first draw is pending. @param {string} root @param {string} base @param {string} path */
-export function designedCoverFrame(root, base, path) {
-  return within(pageFrame(root, base, path, 0, POSTER_W), FIRST_WAIT_MS);
+/**
+ * A designed cover at card size, or at `width` (the cover opened large, as the publish page does), or null while the
+ * first draw is pending.
+ * @param {string} root @param {string} base @param {string} path @param {number} [width]
+ */
+export function designedCoverFrame(root, base, path, width = POSTER_W) {
+  return within(pageFrame(root, base, path, 0, width), FIRST_WAIT_MS);
 }
 
 /**
@@ -284,10 +307,12 @@ export async function filmPoster(root, base) {
  * The film's first frame with something in it (a fade in from black passed), for the project's card when the person
  * chose no cover (River, 2026-12-02: the first frame by default, until the person picks a cover).
  * Given as filmPoster gives the poster: the current one when drawn, else the last at once while it is drawn, else a
- * moment's wait, then null (ask again).
- * @param {string} root @param {string} base @returns {Promise<Buffer | null>}
+ * moment's wait, then null (ask again). At a `width` of its own (the cover opened large) it is that one, or null while
+ * it is drawn: the last one kept is the card's.
+ * @param {string} root @param {string} base @param {number} [width] @returns {Promise<Buffer | null>}
  */
-export async function filmFirstFrame(root, base) {
+export async function filmFirstFrame(root, base, width) {
+  if (width) return within(pageFrame(root, base, FILM_PAGE, FIRST_FRAME, width), FIRST_WAIT_MS);
   const fresh = pageFrame(root, base, FILM_PAGE, FIRST_FRAME, POSTER_W);
   fresh.catch(() => {});
   const soon = await within(fresh.catch(() => null), STALE_AFTER_MS);
@@ -564,6 +589,9 @@ const lengthOf = (/** @type {FilmPage} */ page) => {
  * @returns {Promise<T>}
  */
 function withPage(url, w, version, size, use, line = 'pictures', had, anew = false) {
+  // A still of a timeline needs no mix. Keep its page separate from probes that read the sounds.
+  const pictureOnly = line === 'pictures' && new URL(url).pathname.endsWith('/' + FILM_PAGE);
+  if (pictureOnly) version = 'picture:' + version;
   const key = keyOf(url, w, version, size);
   const once = async () => {
     const already = await had?.().catch(() => undefined);
@@ -580,7 +608,7 @@ function withPage(url, w, version, size, use, line = 'pictures', had, anew = fal
       }, JOB_MS);
     });
     const using = started();
-    const work = pageFor(url, w, version, size).then((page) => use(page, openedAt.get(page) ?? Date.now()));
+    const work = pageFor(url, w, version, size, pictureOnly).then((page) => use(page, openedAt.get(page) ?? Date.now()));
     /* given up on, it fails later (its browser closed): heard, so it cannot end the process */
     work.catch(() => {});
     try {
@@ -661,14 +689,15 @@ function forget(/** @type {string} */ url, /** @type {number} */ w, /** @type {s
   const key = keyOf(url, w, version, size);
   const page = open.get(key);
   open.delete(key);
-  void page?.then((p) => p.close(), () => {});
+  // The browser may already have closed this context while a frame was timing out.
+  void page?.then((p) => p.close()).catch(() => {});
 }
 
 /**
  * An open page for `url` at about `w` px wide (laid out at `size` when it has no size of its own): kept open while its
  * file is the same `version`, the least recently used one closed past KEEP_PAGES.
  */
-async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @type {string} */ version, /** @type {{ w: number, h: number } | null} */ size) {
+async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @type {string} */ version, /** @type {{ w: number, h: number } | null} */ size, /** @type {boolean} */ pictureOnly) {
   const key = keyOf(url, w, version, size);
   const known = open.get(key);
   if (known) {
@@ -684,7 +713,16 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
      without a resize */
   /* on black, as the film shows a page with nothing below it (white, the browser's default, hid a white title) */
   const since = Date.now();
-  const opening = (async () => FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, waitMs: 15_000, readyMs: FRAME_MS }))();
+  const opening = (async () => {
+    const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: 15_000, readyMs: FRAME_MS });
+    if (process.platform === 'win32' && url.endsWith(`/${FILM_PAGE}`)) {
+      await page.page.evaluate(() => {
+        const host = Reflect.get(window, 'filmHost');
+        if (host) host.stillFrames = true;
+      });
+    }
+    return page;
+  })();
   open.set(key, opening);
   opening.then((page) => openedAt.set(page, since), () => {});
   opening.catch((e) => {
@@ -698,7 +736,7 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
     if (!oldest) break;
     const page = open.get(oldest);
     open.delete(oldest);
-    void page?.then((p) => p.close(), () => {});
+    void page?.then((p) => p.close()).catch(() => {});
   }
   return opening;
 }

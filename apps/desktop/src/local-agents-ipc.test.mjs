@@ -275,6 +275,71 @@ for await (const line of createInterface({ input: process.stdin })) {
   assert.equal(messages.at(-1), handoff, 'the receiving agent gets the handoff as a prompt in its own session');
 });
 
+test("a turn the agent refused before saying or doing anything: its process goes once the turn is over, and the next message starts it afresh, its conversation taken up again; one that failed partway, or is spoken to again at once, keeps it", { timeout: 20_000 }, async (t) => {
+  /* DeepSeek Harness as a fake over ACP: a message with "Refuse" is refused at once, as an agent refuses one for the
+     account's quota (Google Antigravity's words); one with "Partway" after it has said something */
+  const { setChosenPaths } = await import('./agents.mjs');
+  const cwd = mkdtempSync(join(tmpdir(), 'of-acp-refused-'));
+  const program = join(cwd, 'dsh.mjs');
+  writeFileSync(program, `
+import { createInterface } from 'node:readline';
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } }, authMethods: [] } });
+  if (method === 'session/new') send({ id, result: { sessionId: 'conversation-' + process.pid } });
+  if (method === 'session/resume') send({ id, result: {} });
+  if (method === 'session/prompt') {
+    const text = params.prompt.map((block) => block.text ?? '').join('\\n');
+    const say = (words) => send({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } } } });
+    if (text.includes('Refuse')) send({ id, error: { code: -32603, message: 'Internal error', data: 'Resource has been exhausted (e.g. check quota).' } });
+    else if (text.includes('Partway')) {
+      say('Working on it');
+      send({ id, error: { code: -32603, message: 'Internal error', data: 'Resource has been exhausted (e.g. check quota).' } });
+    } else {
+      say('Hello');
+      send({ id, result: { stopReason: 'end_turn' } });
+    }
+  }
+}
+`);
+  setChosenPaths({ deepseek: program });
+  const handlers = new Map();
+  const api = registerLocalAgentIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, { trusted: () => true });
+  t.after(() => { api.closeAll(); setChosenPaths({}); });
+  const exited = new Set();
+  const event = { sender: { once() {}, isDestroyed: () => false, send(_channel, data) { if (data.kind === 'exit') exited.add(data.key); } } };
+  const request = (method, opts) => handlers.get(`desktop:local-agents:${method}`)(event, opts);
+
+  const refused = await request('start', { agent: 'deepseek', cwd });
+  const partway = await request('start', { agent: 'deepseek', cwd });
+  const retried = await request('start', { agent: 'deepseek', cwd });
+  assert.ok(refused.ok && partway.ok && retried.ok, refused.error ?? partway.error ?? retried.error);
+
+  const first = await request('prompt', { key: refused.key, meta: { turnId: 'local:refused' }, text: 'Refuse' });
+  assert.equal(first.ok, false);
+  assert.match(first.error, /exhausted/, 'the agent\'s own words');
+  assert.equal((await request('prompt', { key: partway.key, meta: { turnId: 'local:partway' }, text: 'Partway' })).ok, false);
+  assert.equal((await request('prompt', { key: retried.key, meta: { turnId: 'local:retried' }, text: 'Refuse' })).ok, false);
+  /* the person tries again at once: the same process answers, and it stays */
+  assert.equal((await request('prompt', { key: retried.key, meta: { turnId: 'local:again' }, text: 'Hello again' })).ok, true);
+
+  await new Promise((done) => setTimeout(done, 3600));
+  assert.ok(exited.has(refused.key), 'the page is told its process ended');
+  assert.match((await request('prompt', { key: refused.key, text: 'Hello' })).error, /ended/);
+  assert.equal(exited.has(partway.key), false, 'a turn that failed partway keeps its process');
+  assert.equal((await request('prompt', { key: partway.key, text: 'Hello' })).ok, true);
+  assert.equal(exited.has(retried.key), false, 'spoken to again before it closed: kept');
+  assert.equal((await request('prompt', { key: retried.key, text: 'Hello' })).ok, true);
+
+  /* the next message: a new process, signed in as it is now, with the conversation taken up again */
+  const reopened = await request('start', { agent: 'deepseek', cwd, resume: refused.info.sessionId });
+  assert.equal(reopened.ok, true, reopened.error);
+  assert.equal(reopened.info.resumed, true);
+  assert.equal(reopened.info.sessionId, refused.info.sessionId);
+  assert.equal((await request('prompt', { key: reopened.key, meta: { turnId: 'local:after' }, text: 'Hello' })).ok, true);
+});
+
 test("a project folder about to be renamed: the chat's sessions between turns in it close and their processes end, others stay", async () => {
   /* DeepSeek Harness as a fake over ACP that only opens a session */
   const { setChosenPaths } = await import('./agents.mjs');

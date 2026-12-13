@@ -17,7 +17,7 @@ test('presets stay in their own mode and place the workbench\'s blocks only; the
   assert.equal(DEFAULT_WORKSPACE.libraryDock,'chat');
   assert.equal(DEFAULT_WORKSPACE.assets,false);
   assert.equal(DEFAULT_CANVAS_WORKSPACE.assets,false);
-  assert.deepEqual(workspacePresets(EDIT).map(p=>p.id),['standard','detail']);
+  assert.deepEqual(workspacePresets(EDIT).map(p=>p.id),['standard','without','vertical']);
   assert.deepEqual(workspacePresets(CANVAS).map(p=>p.id),['standard']);
   assert.deepEqual(edit,['viewer','layers','inspector','timeline'],'the main block, then the others as declared');
   assert.deepEqual(dockPanels(CANVAS),['canvas']);

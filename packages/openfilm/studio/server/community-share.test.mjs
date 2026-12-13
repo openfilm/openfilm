@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -218,6 +218,12 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   /* how many times it was played or seen, told with them, kept with them */
   socialChanged({ [id]: { likes: 2, comments: 1, views: 9 } });
   assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 3500 }))[id], { likes: 2, comments: 1, views: 9 });
+  /* kept past half a minute: answered at once with what was kept, read again behind */
+  const before = cloud.calls.length;
+  assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 3000 + 31_000 }))[id], { likes: 2, comments: 1, views: 9 });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(cloud.calls.length, before + 1);
+  assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 3000 + 32_000 }))[id], { likes: 2, comments: 1 }, 'what was read behind, the next time');
   assert.deepEqual(await setSave(id, true, { fetch: cloud.get }), { saved: true });
   assert.deepEqual(await entryComments(id, { fetch: cloud.get }), { comments: [comment], count: 1 });
   assert.deepEqual(await addComment({ id, body: 'Lovely.', extra: 1 }, { fetch: cloud.get }), { comment });
@@ -604,4 +610,21 @@ test('views of films and posts are sent on with the entries alone, no key; anyth
   process.env.OPENFILM_NO_STATS = '1';
   try { await sendViews({ ids: ['tutorial:mika/hello'] }, { fetch: cloud.get }); } finally { delete process.env.OPENFILM_NO_STATS; }
   assert.equal(cloud.calls.length, 1);
+});
+
+test('several people\'s pages are read in one ask from the page, each once however often it is asked for meanwhile', async (t) => {
+  fixture(t);
+  const lin = { name: 'lin', displayName: 'Lin', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z' };
+  const wen = { name: 'wen', displayName: 'Wen', bio: '', avatar: null, since: '2026-11-02T00:00:00.000Z' };
+  const cloud = service({ 'GET /v1/community/profiles/lin': { profile: lin }, 'GET /v1/community/profiles/wen': { profile: wen } });
+  const [both, again] = await Promise.all([
+    readPublicProfiles(['lin', '@Wen', 'nobody-here', 'Not A Name', 'lin'], { fetch: cloud.get, now: Date.now() + 1_800_000 }),
+    readPublicProfile('wen', { fetch: cloud.get, now: Date.now() + 1_800_000 }),
+  ]);
+  assert.deepEqual(both, { profiles: { lin, wen, 'nobody-here': null }, unreached: [] });
+  assert.deepEqual(again, { profile: wen, reached: true });
+  assert.deepEqual(cloud.calls.map((c) => c.what).sort(), ['GET /v1/community/profiles/lin', 'GET /v1/community/profiles/nobody-here', 'GET /v1/community/profiles/wen']);
+  /* one the service does not answer now: said so, with what was read before */
+  const off = await readPublicProfiles(['lin', 'tao'], { fetch: /** @type {any} */ (() => Promise.reject(new Error('offline'))), now: Date.now() + 3_600_000 });
+  assert.deepEqual(off, { profiles: { lin, tao: null }, unreached: ['lin', 'tao'] });
 });

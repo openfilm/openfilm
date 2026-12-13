@@ -9,6 +9,12 @@ import {
 
 const D = FILM_SUBTITLE_DEFAULT;
 
+test('a missing subtitle style leaves original cues intact, including empty timelines', () => {
+  const cue = { startMs: 100, durMs: 400, text: '原文', alt: { en: 'Translation' } };
+  assert.deepEqual(filmSubtitleShown([], null), []);
+  assert.deepEqual(filmSubtitleShown([cue], null), [cue]);
+});
+
 test('a stored style is read field by field; the earlier { look, size } shape still reads', () => {
   assert.deepEqual(parseFilmSubtitleStyle(null), D);
   const old = parseFilmSubtitleStyle({ on: false, look: 'bar', size: 'lg' });

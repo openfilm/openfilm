@@ -12,7 +12,7 @@ const KEPT = ['agent', 'agentPrefs', 'workbench'];
 
 /**
  * @template {{ id: string; title?: string }} S
- * @template {{ turn: { id: string; sessionId?: string; status?: unknown; forkOf?: string }; items: unknown[] }} T
+ * @template {{ turn: { id: string; sessionId?: string; status?: unknown; forkOf?: string; unsent?: object }; items: unknown[] }} T
  * @param {S} session the conversation forked
  * @param {readonly T[]} turns its project's turns (those of other conversations are left)
  * @param {{ id: string; title: string; now: string }} fork the new conversation's id and title, and the time
@@ -22,8 +22,14 @@ export function forkConversation(session, turns, { id, title, now }) {
   const mark = id.slice(-8);
   const copied = turns
     .filter((entry) => entry?.turn?.sessionId === session.id && !ACTIVE.has(String(entry.turn.status)))
-    .map((entry) => /** @type {T} */ ({ ...entry,
-      turn: { ...entry.turn, id: `${String(entry.turn.id).slice(0, 100)}-f${mark}`, sessionId: id, forkOf: entry.turn.forkOf ?? entry.turn.id } }));
+    .map((entry) => {
+      const identity = { id: `${String(entry.turn.id).slice(0, 100)}-f${mark}`, sessionId: id };
+      const { turn } = entry;
+      return /** @type {T} */ ({ ...entry, turn: {
+        ...turn, ...identity, forkOf: turn.forkOf ?? turn.id,
+        ...(turn.unsent ? { unsent: { ...turn.unsent, ...identity } } : {}),
+      } });
+    });
   /** @type {Record<string, unknown>} */
   const from = /** @type {never} */ (session);
   const item = /** @type {Partial<S> & { id: string; title: string; createdAt: string; updatedAt: string; turns: number; forkedFrom: string }} */ ({

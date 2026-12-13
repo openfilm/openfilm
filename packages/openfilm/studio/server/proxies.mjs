@@ -35,7 +35,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 import { colorTagsOf, cudaScale, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from '../../src/encoders.mjs';
 import { developRaw } from '../../src/macos-camera.mjs';
-import { cameraCarryFilter, cameraProxyClock, decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
+import { cameraCarryFilter, cameraProxyClock, decodedAnywhere, partsOf, prepareParts } from '../../src/seekable.mjs';
 import { keyGap, probe, probedBefore } from './derived.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -228,10 +228,58 @@ const undecoded = new Set();
 /** Whether the proxies that only lighten footage are made: proxies are on. */
 let lighten = true;
 
+/* The encoder is shared by every open editor. A window renews its hold while cueing or playing. A crashed
+   window must not stall the line. Let the single job already writing finish so a play/pause never loses its work. */
+/** @type {Map<string, NodeJS.Timeout>} */
+const viewers = new Map();
+export function previewPlaying(/** @type {string} */ id, /** @type {boolean} */ playing) {
+  clearTimeout(viewers.get(id));
+  if (playing) viewers.set(id, setTimeout(() => previewPlaying(id, false), 15_000).unref());
+  else if (viewers.delete(id) && !viewers.size) void drain();
+}
+
+// An export and a scrub proxy can decode the same long recording at once.
+// Defer optional work at file and segment boundaries, keeping finished parts.
+// Compatibility copies required for playback still take priority.
+let exportsActive = 0;
+/** @type {Set<() => void>} */
+const resumeParts = new Set();
+export function deferOptionalProxies() {
+  exportsActive++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--exportsActive) return;
+    queueMicrotask(() => {
+      if (exportsActive) return;
+      for (const resume of resumeParts) resume();
+      void drain();
+    });
+  };
+}
+
+/** @param {AbortSignal} signal */
+async function beforeProxyPart(signal) {
+  while (exportsActive) {
+    signal.throwIfAborted();
+    await new Promise(resolve => {
+      const wake = () => {
+        resumeParts.delete(wake);
+        signal.removeEventListener('abort', wake);
+        resolve(undefined);
+      };
+      resumeParts.add(wake);
+      signal.addEventListener('abort', wake, { once: true });
+    });
+  }
+  signal.throwIfAborted();
+}
+
 /** The proxy to make next: one needed first, then (proxies on) any. */
 function nextJob() {
   const waiting = [...jobs.entries()].filter(([, job]) => job.state === 'waiting');
-  return waiting.find(([, job]) => job.needed) ?? (lighten ? waiting[0] : undefined);
+  return waiting.find(([, job]) => job.needed) ?? (lighten && !viewers.size && !exportsActive ? waiting[0] : undefined);
 }
 
 /** Why a proxy failed, in a line: ffmpeg's last words but its closing "Conversion failed!". */
@@ -297,23 +345,68 @@ export function undecodable(/** @type {string} */ root, /** @type {string} */ re
   try { return undecoded.has(readable(root, rel)); } catch { return false; }
 }
 
-/**
- * What the editor asks its browser of the project's videos `rels` that not every browser decodes (playType): each
- * one's type, picture size and frame rate.
+/** @typedef {Record<string, { type: string, width: number, height: number, fps: number }>} PlayChecks */
+/** @param {PlayChecks} checks @param {string} rel @param {Awaited<ReturnType<typeof probe>>} facts */
+function addCheck(checks, rel, facts) {
+  const type = playType(facts);
+  if (type != null) checks[rel] = { type, width: Number(facts.width) || 0, height: Number(facts.height) || 0, fps: Number(facts.fps) > 0 ? Number(facts.fps) : 30 };
+}
+
+/** Ask the editor which of these videos it can decode, without scheduling any work on the encoder.
  * @param {string} root @param {string[]} rels
- * @returns {Promise<Record<string, { type: string, width: number, height: number, fps: number }>>}
  */
 export async function playChecks(root, rels) {
-  /** @type {Record<string, { type: string, width: number, height: number, fps: number }>} */
+  /** @type {PlayChecks} */
   const checks = {};
   for (const rel of rels) {
     if (clipKind(rel) !== 'video') continue;
-    let facts;
-    try { facts = await probe(root, rel); } catch { continue; }
-    const type = playType(facts);
-    if (type != null) checks[rel] = { type, width: Number(facts.width) || 0, height: Number(facts.height) || 0, fps: Number(facts.fps) > 0 ? Number(facts.fps) : 30 };
+    try { addCheck(checks, rel, await probe(root, rel)); } catch { continue; }
   }
   return checks;
+}
+
+/** Snapshot just the public fields. A scan keeps references to the actual jobs, even after they leave the queue. */
+function snapshot(/** @type {Record<string, ProxyState>} */ jobs) {
+  /** @type {Record<string, ProxyState>} */
+  const states = Object.create(null);
+  for (const [rel, job] of Object.entries(jobs)) {
+    states[rel] = { state: job.state, ...(job.needed ? { needed: true } : {}),
+      ...(job.state === 'making' ? { ratio: job.ratio ?? 0 } : {}), ...(job.reason ? { reason: job.reason } : {}) };
+  }
+  return states;
+}
+
+/**
+ * Follow one version of a project's footage. Start the first proxies before probing a large bin, and answer
+ * progress polls from memory. A decoder failure can jump straight to its file, even during playback.
+ * @param {string} root @param {string[]} videos @param {{ height: number, on: boolean }} prefs
+ * @param {Map<string, [number, number][] | null>} played
+ */
+export function proxyScan(root, videos, { height, on }, played) {
+  const allowed = new Set(videos);
+  const reported = new Set();
+  /** @type {Record<string, ProxyState>} */
+  const watching = Object.create(null);
+  let index = 0;
+  return async (/** @type {string[]} */ undecoded, incremental = true) => {
+    /** @type {PlayChecks} */
+    const checks = Object.create(null);
+    const urgent = undecoded.filter((path) => allowed.has(path) && !reported.has(path));
+    for (const path of urgent) reported.add(path);
+    const batch = new Set(urgent);
+    /* The timeline comes first. During playback keep checking its compatibility, but leave unused files alone. */
+    while (index < videos.length && (!incremental || batch.size < 12)) {
+      const path = videos[index];
+      if (incremental && viewers.size && !played.has(path)) break;
+      index++;
+      if (!reported.has(path)) batch.add(path);
+    }
+    if (batch.size || lighten !== on) {
+      lighten = on;
+      Object.assign(watching, await queueProxies(root, [...batch], height, on, urgent, played, checks));
+    }
+    return { states: snapshot(watching), checks, more: index < videos.length, playing: viewers.size > 0 };
+  };
 }
 
 /**
@@ -328,23 +421,24 @@ export async function playChecks(root, rels) {
  */
 export async function ensureProxies(root, rels, height, { on = true, undecoded: told = [], played } = {}) {
   lighten = on;
-  return queueProxies(root, rels, height, on, told, played);
+  return snapshot(await queueProxies(root, rels, height, on, told, played));
 }
 
 /** A direct player's compatibility copy, independent of the timeline's performance setting. */
 export async function ensurePlayback(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ height) {
-  const states = await queueProxies(root, [rel], height, false, [rel]);
+  const states = snapshot(await queueProxies(root, [rel], height, false, [rel]));
   return states[rel] ?? { state: 'failed', needed: true };
 }
 
-/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] */
-async function queueProxies(root, rels, height, on, told, played) {
+/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] @param {PlayChecks} [checks] */
+async function queueProxies(root, rels, height, on, told, played, checks) {
   /** @type {Record<string, ProxyState>} */
   const states = Object.create(null);
   for (const rel of rels) {
     if (clipKind(rel) !== 'video') continue;
     let facts;
     try { facts = await probe(root, rel); } catch { continue; }
+    if (checks) addCheck(checks, rel, facts);
     if (!(Number(facts.width) > 0 && Number(facts.height) > 0)) continue;
     let file;
     try { file = proxyFile(root, rel, height, facts.codec); } catch { continue; }
@@ -386,7 +480,7 @@ async function queueProxies(root, rels, height, on, told, played) {
       job = fresh;
     }
     if (needed) job.needed = true;
-    states[rel] = { state: job.state, ...mark, ...(job.state === 'making' ? { ratio: job.ratio ?? 0 } : {}), ...(job.reason ? { reason: job.reason } : {}) };
+    states[rel] = job;
   }
   stopLightening();
   void drain();
@@ -449,7 +543,8 @@ async function proxy(abs, out, size, fps, seconds, codec, alpha, progress, signa
  */
 async function partsProxyOf(abs, out, size, fps, seconds, codec, parts, progress, signal) {
   const chip = await hardwareEncoder('h264', await encoders());
-  const run = (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding, low = false) => makeParts(abs, out, size, fps, seconds, parts, progress, encoder, decoding, signal, low);
+  const write = await prepareParts(abs, parts, seconds, signal);
+  const run = (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding, low = false) => makeParts(abs, out, size, fps, write, progress, encoder, decoding, signal, low);
   if (chip && processorDecodes(codec)) {
     try { return await run(chip, [], true); } catch (e) { if (signal.aborted) throw e; }
   }
@@ -482,11 +577,11 @@ function isRotated(abs, signal) {
  * Make one proxy of parts of a video: each part through ffmpeg (writeParts), the whole through a hidden name, renamed
  * once whole. As make does: `encoder` the chip's or null for x264, `decoding` the chip's input options, `low` at low
  * priority.
- * @param {string} abs @param {string} out @param {{ w: number, h: number }} size @param {number} fps @param {number} seconds
- * @param {[number, number][]} parts @param {(ratio: number) => void} progress @param {string | null} encoder @param {string[]} decoding
+ * @param {string} abs @param {string} out @param {{ w: number, h: number }} size @param {number} fps
+ * @param {Awaited<ReturnType<typeof prepareParts>>} write @param {(ratio: number) => void} progress @param {string | null} encoder @param {string[]} decoding
  * @param {AbortSignal} signal @param {boolean} low
  */
-async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder, decoding, signal, low) {
+async function makeParts(abs, out, size, fps, write, progress, encoder, decoding, signal, low) {
   mkdirSync(join(out, '..'), { recursive: true });
   const part = `${out}.part.mp4`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
@@ -500,11 +595,11 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
   const coding = ['-vf', filter, ...(encoder
     ? [...(zeroCopy ? [] : ['-pix_fmt', 'nv12']), ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(conversion?.tags ?? tags)]
     : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p', ...(conversion ? h264ColorTags(conversion.tags) : [])])];
-  /** @param {string[]} input @param {string[]} how @param {string} target */
-  const run = (input, how, target) => withNvencSlot(how, () => new Promise((done, fail) => {
+  /** @param {string[]} input @param {string[]} how @param {string} target @param {string} [cwd] */
+  const run = (input, how, target, cwd) => withNvencSlot(how, () => new Promise((done, fail) => {
     const copied = how[0] === '-c' && how[1] === 'copy';
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...input, '-map', '0:V:0', '-an', '-sn', '-dn',
-      ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...how, target], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, signal });
+      ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...how, target], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, signal, cwd });
     if (low) try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* left as it is */ }
     let err = '';
     proc.stderr.on('data', (d) => { err += d; });
@@ -513,7 +608,12 @@ async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder,
     proc.on('close', (code) => (!stopped && code === 0 ? done(undefined) : fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`))));
   }), signal);
   try {
-    await writeParts(abs, part, { parts, seconds, coding, decoding: inputDecoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
+    await write(part, { coding, decoding: inputDecoding, together: 2, onPart: (share) => progress(Math.min(0.99, share)),
+      encode: async (input, how, target, cwd) => {
+        // Never hold an NVENC slot while waiting. Let the final stream copy finish.
+        if (!cwd && exportsActive) await beforeProxyPart(signal);
+        return run(input, how, target, cwd);
+      } });
     await renameWithRetry(part, out, signal);
   } catch (e) {
     try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the next run writes over it */ }

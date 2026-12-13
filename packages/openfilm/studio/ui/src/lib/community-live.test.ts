@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { heardFromStudio, onCommunityChange, SPREAD_MS, type CommunityChange } from './community-live.ts';
+import { heardFromStudio, refreshCommunity, onCommunityChange, SPREAD_MS, type CommunityChange } from './community-live.ts';
 
 test('counts said with a change are told at once; what is read again for one is told within a moment, kinds put together', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -18,4 +18,28 @@ test('counts said with a change are told at once; what is read again for one is 
   assert.equal(heard.length, 1);
   t.mock.timers.tick(SPREAD_MS);
   assert.deepEqual(heard.slice(1), [{ change: 'index' }, { change: 'social', ids: ['*'] }]);
+});
+
+test('visits publish a changed revision once, only when the background read finishes', async (t) => {
+  let changes = 0;
+  t.after(onCommunityChange((event) => { if (event.change === 'index') changes++; }));
+  const pending: Array<(r: Response) => void> = [];
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>((resolve) => pending.push(resolve)));
+  const first = refreshCommunity();
+  assert.equal(first, refreshCommunity());
+  assert.equal(changes, 0);
+  pending.shift()!(Response.json({ revision: 'first' }));
+  await first;
+  assert.equal(changes, 1);
+  const same = refreshCommunity();
+  pending.shift()!(Response.json({ revision: 'first' }));
+  await same;
+  const retry = refreshCommunity();
+  pending.shift()!(Response.json({ retryAfterMs: 8300 }));
+  assert.equal(await retry, 8300);
+  assert.equal(changes, 1);
+  const reordered = refreshCommunity();
+  pending.shift()!(Response.json({ revision: 'reordered' }));
+  await reordered;
+  assert.equal(changes, 2);
 });

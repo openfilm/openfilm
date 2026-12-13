@@ -48,8 +48,8 @@ export interface BoardRow {
   extra?: number | null;
   /** Arena's boards: dollars a million input tokens, and a million output tokens */
   io?: readonly [number | null, number | null];
-  /** Arena's AutoEval: a new model's automated day-one score, before enough people have voted. Drawn where its score
-   * puts it, as Arena draws it, but given no place and never picked. */
+  /** Arena's AutoEval: a new model's automated day-one score, before enough people have voted. Ranked and picked as the
+   * voted are (River, 2026-12-12), and marked as an estimate wherever it is drawn. */
   estimate?: boolean;
 }
 
@@ -243,8 +243,11 @@ const WEBDEV: readonly WebRow[] = [
   ["Devstral Medium", "2507", "Mistral", 1072, 31, null, 0.4, 2, 0, 166, 166],
 ];
 
-/* WebDev's AutoEval rows, as WEBDEV (the page gives no prices a million tokens or places for them) */
+/* WebDev's AutoEval rows, as WEBDEV (the page gives no prices a million tokens or places for them: withEstimates counts
+   their places). GPT-6.3 Astra (released
+   2026-12-11) as Arena's page showed it on 2026-12-12, its ± read off the page's bar; the rest as of the board's date */
 const WEBDEV_ESTIMATES: readonly WebRow[] = [
+  ["GPT-6.3 Astra", "Max", "OpenAI", 1829, 17, 8.98, null, null, 0, 0, 0],
   ["MiniMax-M4", "", "MiniMax", 1731, 17, 1.05, null, null, 0, 0, 0],
   ["MAI-Code-2.1", "", "Microsoft", 1726, 17, null, null, null, 0, 0, 0],
 ];
@@ -1645,6 +1648,22 @@ const web = (rows: readonly WebRow[]) => keyed(rows.map(([name, variant, maker, 
   extra: input != null && output != null ? (input + 3 * output) / 4 : null, ...(input != null || output != null ? { io: [input, output] as const } : {}),
 })));
 const estimated = (rows: readonly WebRow[]) => web(rows).map(row => ({ ...row, estimate: true }));
+
+/** A board's voted rows and its estimates together, the places each could hold (`ranks`) counted again among them all,
+ * as Arena counts them: from one past those surely above it (the low end of their interval above the high end of its
+ * own) to the number that could be (their high end at or above its low end, itself among them). The voted keep Arena's
+ * own, moved down by the estimates counted in; an estimate, which Arena gives none, has its counted. */
+function withEstimates(voted: readonly BoardRow[], estimates: readonly BoardRow[]): BoardRow[] {
+  const low = (row: BoardRow) => row.score - (row.ci ?? 0);
+  const high = (row: BoardRow) => row.score + (row.ci ?? 0);
+  const above = (row: BoardRow, among: readonly BoardRow[]) => among.filter(other => other !== row && low(other) > high(row)).length;
+  const reach = (row: BoardRow, among: readonly BoardRow[]) => among.filter(other => other !== row && high(other) >= low(row)).length;
+  const all = [...voted, ...estimates];
+  return keyed([
+    ...voted.map(row => (row.ranks ? { ...row, ranks: [row.ranks[0] + above(row, estimates), row.ranks[1] + reach(row, estimates)] as const } : { ...row })),
+    ...estimates.map(row => ({ ...row, ranks: [1 + above(row, all), 1 + reach(row, all)] as const })),
+  ]);
+}
 const agents = (rows: readonly AgentRow[]) => keyed(rows.map(([agent, agentMaker, name, variant, maker, index, cost, minutes]) => ({
   key: '', name, variant, maker, agent: { name: agent, maker: agentMaker, id: OPENFILM_AGENTS[agent] ?? null }, score: index, price: cost, extra: minutes,
 })));
@@ -1659,7 +1678,7 @@ const AA = 'Artificial Analysis' as const;
 const READ = '2026-11-29';
 
 export const BOARDS: readonly Board[] = [
-  { key: 'webdev', metric: 'elo', unit: 'task', unpriced: 'noData', extra: 'tokenPrice', source: { name: 'Arena', url: 'https://arena.ai/leaderboard/code/webdev', date: '2026-12-03', votes: 1_079_621 }, views: [{ key: 'all', rows: keyed([...web(WEBDEV), ...estimated(WEBDEV_ESTIMATES)]) }] },
+  { key: 'webdev', metric: 'elo', unit: 'task', unpriced: 'noData', extra: 'tokenPrice', source: { name: 'Arena', url: 'https://arena.ai/leaderboard/code/webdev', date: '2026-12-03', votes: 1_079_621 }, views: [{ key: 'all', rows: withEstimates(web(WEBDEV), estimated(WEBDEV_ESTIMATES)) }] },
   { key: 'writing', metric: 'elo', unit: 'task', unpriced: 'noData', extra: 'tokenPrice', source: { name: 'Arena', url: 'https://arena.ai/leaderboard/chat/text', date: '2026-11-22', votes: 9_241_799 }, views: [
     { key: 'overall', rows: web(WRITING) },
     { key: 'creative', rows: web(WRITING_CREATIVE) },
@@ -1680,11 +1699,9 @@ export const boardOf = (key: string | null | undefined): Board | undefined => BO
 /** Which of two comes first on a board. */
 export const order = (metric: Metric) => (a: BoardRow, b: BoardRow): number => (metric === 'wer' ? a.score - b.score : b.score - a.score);
 
-/** A board's rows in its own order (first the best), each with its place; an estimate takes none (its rank is half a
- * place past the one before it, so ordering by place keeps it where its score puts it). */
+/** A board's rows in its own order (first the best), each with its place, an estimate's as any other's. */
 export function ranked(metric: Metric, rows: readonly BoardRow[]): readonly (BoardRow & { rank: number })[] {
-  let place = 0;
-  return [...rows].sort(order(metric)).map(row => ({ ...row, rank: row.estimate ? place + 0.5 : (place += 1) }));
+  return [...rows].sort(order(metric)).map((row, i) => ({ ...row, rank: i + 1 }));
 }
 
 /** Whether a score is close to the strongest's, in its board's own terms (see the head of this file). */
@@ -1706,7 +1723,7 @@ export interface Picks {
 }
 
 export function picksOf(metric: Metric, rows: readonly BoardRow[]): Picks {
-  const byScore = rows.filter(row => !row.estimate).sort(order(metric));
+  const byScore = [...rows].sort(order(metric));
   const priced = byScore.filter((row): row is BoardRow & { price: number } => row.price != null);
   const best = priced[0] ?? null;
   if (!best) return { first: byScore[0], best: null, value: null, budget: null };

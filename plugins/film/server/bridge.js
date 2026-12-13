@@ -16,8 +16,9 @@
  *            { type: 'pick', x, y, seq }          what is under this stage point
  *            { type: 'shown' }            this load is shown now, over the one it replaces: say when it is on screen
  *   film   → { source: 'openfilm-film', type: 'ready', duration, width, height, sounds, spans, origin }
- *            { type: 'seeked', t, seq, seekSeq, drawn, terminal }  the seek's result, or progress while it is still pending
- *            { type: 'seek-ready', t, seq, seekSeq }    the same frame finished drawing after that limit
+ *            { type: 'seeked', t, seq, seekSeq, drawn, terminal, drew }  the seek's result, or progress while it is
+ *                                         still pending (`drew`: the seq of the last update the frame drew, 0 none)
+ *            { type: 'seek-ready', t, seq, seekSeq, drew }    the same frame finished drawing after that limit
  *            { type: 'clock', ping, now }         this page's clock (performance.now) when the ping came
  *            { type: 'played', frames, drawn, late, rendered, ms, spans }   while playing, about once a second over
  *                                         `ms`: the screen's refreshes, the film's frames drawn, the refreshes that got
@@ -169,8 +170,11 @@
   let refreshStill = false;
   /* the moment last asked for (drawn, being drawn or waiting): what an edit changed in place is drawn at */
   let asked = 0;
+  /* the seq of the last update changed in place: a frame begun after it draws the film as that update left it (a seek
+     is drawn at once, an update once its change is made, so a seek sent after one can be drawn before it) */
+  let applied = 0;
   const isCurrent = (seek) => currentSeek === seek && !line;
-  const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, ...extra });
+  const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, drew: seek.drew ?? 0, ...extra });
   const tryCachedSeek = (seek) => {
     if (!isCurrent(seek) || seek.behind || seek.liveDrawn) return null;
     if (seek.cache === undefined) {
@@ -203,6 +207,7 @@
     try {
       const f = await loaded;
       if (!f) { drawing = false; return; }
+      if (seek) seek.drew = applied;
       /* a person is watching: the timeline draws for them (a scrub does not wait for its videos to be composited); a
          page on its own draws its frame. A load behind the picture draws its first frame whole, as an exact frame is
          (its videos on screen, its pages drawn): drawn for a watcher, it was swapped in white, then without its pages,
@@ -250,7 +255,7 @@
               if (!isCurrent(seek)) return;
               if (ready === false) { failSeek(seek); return; }
               if (ready !== 'partial') seek.liveDrawn = true;
-              if (!seek.cached) post({ type: 'seek-ready', t, seq: seek.seq, seekSeq: seek.seekSeq });
+              if (!seek.cached) post({ type: 'seek-ready', t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
             }, () => failSeek(seek));
           }
         } else if (completed === false) failSeek(seek);
@@ -410,6 +415,7 @@
     if (m.type === 'update') {
       let inPlace = false;
       try { inPlace = Boolean(await editor()?.update(m.film, m.head)); } catch { inPlace = false; }
+      if (inPlace) applied = Math.max(applied, Number(m.seq) || 0);
       post({ type: 'updated', seq: m.seq, inPlace, ...(inPlace ? facts(f) : {}) });
       /* the moment asked for, drawn again as the film is now; not the last one drawn, which is older while a draw
          is still going (the first one, as the film comes up): the picture went back there, the playhead stayed.

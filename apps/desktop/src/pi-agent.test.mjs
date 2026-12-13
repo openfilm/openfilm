@@ -149,7 +149,7 @@ test('a paused Pi turn resumes with the selected model and retries disconnects w
       assert.deepEqual(messages.filter((message) => message.role === 'user').flatMap((message) => message.content).map((part) => part.text ?? part), ['Original edit request']);
       assert.equal(messages.filter((message) => message.role === 'tool').length, 1);
     }
-    assert.equal(updates.filter((update) => update._meta?.openfilm?.noticeKey === 'composer.modelConnectionRetry').length, 2);
+    assert.equal(updates.filter((update) => update.sessionUpdate === 'notice').length, 0, 'the two retries go unsaid');
     assert.equal(updates.filter((update) => update.sessionUpdate === 'tool_call').length, 1);
     assert.equal(progress(), 'first\n', 'the first command ran exactly once and the interrupted command never ran');
     await assert.rejects(agent.prompt([], { turnId: 'original', recover: true }), /already finished/);
@@ -441,7 +441,7 @@ test('a conversation too long for the model says so, and where its context is se
   }
 });
 
-test('a service that fails and is tried again says so in the chat as a notice, and the turn goes on', { timeout: 60_000 }, async () => {
+test('a service that fails and is tried again says nothing in the chat, and the turn goes on', { timeout: 60_000 }, async () => {
   const svc = await service({ busyOnce: true });
   const updates = [];
   const session = new AgentSession({
@@ -454,18 +454,14 @@ test('a service that fails and is tried again says so in the chat as a notice, a
     await session.start();
     assert.equal(await session.prompt([{ type: 'text', text: 'hi' }]), 'end_turn');
     assert.equal(svc.asked.length, 2, 'asked twice');
-    const notices = updates.filter((u) => u.sessionUpdate === 'notice');
-    assert.equal(notices.length, 1, 'one notice, and none once it answers');
-    assert.equal(notices[0].severity, 'warning');
-    assert.equal(notices[0].title, 'The model service failed; trying again (1 of 1).');
-    assert.match(notices[0].description, /The service is busy/);
+    assert.equal(updates.filter((u) => u.sessionUpdate === 'notice').length, 0, 'no notice: the retry is the app\'s own business');
   } finally {
     session.close();
     svc.close();
   }
 });
 
-test('a Cloudflare 524 retries once and forwards a localizable notice without proxy JSON', { timeout: 60_000 }, async () => {
+test('a Cloudflare 524 retries once without a notice', { timeout: 60_000 }, async () => {
   const svc = await service({ busyOnce: 524 });
   const updates = [];
   const session = new AgentSession({
@@ -478,10 +474,7 @@ test('a Cloudflare 524 retries once and forwards a localizable notice without pr
     await session.start();
     assert.equal(await session.prompt([{ type: 'text', text: 'hi' }]), 'end_turn');
     assert.equal(svc.asked.length, 2);
-    const notices = updates.filter((update) => update.sessionUpdate === 'notice');
-    assert.equal(notices.length, 1);
-    assert.equal(notices[0]._meta?.openfilm?.noticeKey, 'composer.modelTimeoutRetry');
-    assert.equal(notices[0].description, undefined);
+    assert.equal(updates.filter((update) => update.sessionUpdate === 'notice').length, 0);
   } finally {
     session.close();
     svc.close();

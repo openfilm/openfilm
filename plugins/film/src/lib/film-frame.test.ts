@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FILM_FRAME_IDS, customFilmFrame, filmFrameBox, frameRatioOf, parseFilmFrame } from './film-frame.ts';
+import { FILM_FRAME_IDS, customFilmFrame, filmFrameBox, frameRatioOf, parseFilmFrame, stageRatioName } from './film-frame.ts';
 
 test('every preset is a ratio W:H, cinema ones included', () => {
   for (const id of FILM_FRAME_IDS) if (id !== 'native') assert.ok(frameRatioOf(id), id);
@@ -23,3 +23,11 @@ test('a 16:9 film framed 2.39:1 keeps its height, the frame wider for bars at it
   assert.equal(box.w, 2582);
 });
 
+test('a stage is said by its own ratio: 1440 × 1080 is 4:3, not the nearest cover shape', () => {
+  assert.equal(stageRatioName({ w: 1440, h: 1080 }), '4:3');
+  assert.equal(stageRatioName({ w: 1920, h: 1080 }), '16:9');
+  assert.equal(stageRatioName({ w: 1080, h: 1920 }), '9:16');
+  assert.equal(stageRatioName({ w: 1080, h: 1440 }), '3:4');
+  assert.equal(stageRatioName({ w: 1280, h: 1024 }), '5:4');
+  assert.equal(stageRatioName({ w: 1997, h: 919 }), '2.17:1');
+});

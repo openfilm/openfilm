@@ -279,18 +279,26 @@ export function keepWorkspace(rows: readonly SavedWorkspace[], entry: SavedWorks
   const next = { ...entry, name, layout };
   return rows.some(row => row.id === entry.id) ? rows.map(row => row.id === entry.id ? next : row) : [...rows, next];
 }
+/** The presets an arrangement may have (workspacePresets). */
+export type PresetId = 'standard' | 'without' | 'vertical';
 /**
  * The arrangements to pick from, of the workbench's own blocks (the chat and the library are the app's, placed from the
- * chat's … menu): always its own as declared; with a block it declares hidden at first (the edit's layers), every
- * block shown too, for fine work (Detail).
+ * chat's … menu), three at most (River, 2026-12-12: Cut's are "with the inspector, without it, and vertical"): its own
+ * as declared; with blocks beside its main one shown as declared (besideBlocks, the edit's inspector), the same without
+ * them (`without`); and with more than one block, the main block a full-height column on the right and the rest beside
+ * it, for vertical films (`vertical`, LAYOUT_SHAPES' portrait-right, 剪映's 竖屏创作). Each is a start: rearranged by
+ * hand from there (Edit layout) and saved.
  */
-export function workspacePresets(spec: ArrangementSpec): Array<{ id: string; layout: WorkspaceLayout }> {
+export function workspacePresets(spec: ArrangementSpec): Array<{ id: PresetId; layout: WorkspaceLayout }> {
   const standard = defaultWorkspace(spec);
-  const places = Object.entries(standard.blocks);
-  const detail = places.some(([, place]) => !place.open)
-    ? [{ id: 'detail', layout: { ...standard, blocks: Object.fromEntries(places.map(([key, place]) => [key, place.open ? place : { ...place, open: true }])) } }] : [];
-  return [{ id: 'standard', layout: standard }, ...detail];
+  const beside = besideBlocks(spec);
+  const without = beside.length
+    ? [{ id: 'without' as const, layout: { ...standard, blocks: { ...standard.blocks, ...Object.fromEntries(beside.map((b) => [b.key, { ...standard.blocks[b.key]!, open: false }])) } } }] : [];
+  const vertical = spec.blocks.length > 1 ? [{ id: 'vertical' as const, layout: { ...standard, tree: shapeTree(spec, 'portrait-right') } }] : [];
+  return [{ id: 'standard', layout: standard }, ...without, ...vertical];
 }
+/** The blocks beside the main one that first open (the edit's inspector): what `without` hides, and what names the presets. */
+export const besideBlocks = (spec: ArrangementSpec): BlockSpec[] => spec.blocks.filter((b) => (b.edge === 'left' || b.edge === 'right') && b.open);
 /** The arrangements in use, by name, as kept (one not kept yet is its default, made once its blocks are known). */
 export type WorkspaceProfiles = Readonly<Record<string, WorkspaceLayout>>;
 export function readWorkspaceProfiles(storage: Pick<Storage, 'getItem'>): WorkspaceProfiles {

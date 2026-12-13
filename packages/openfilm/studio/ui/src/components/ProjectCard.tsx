@@ -22,21 +22,30 @@ import menu from './WorkspaceMenu.module.css';
 /* the tabs as this page last heard them: what shows them drawn again (the top bar, the sidebar: the page in front's alone,
    drawn again as another of the project's timelines comes to the front) starts from them, never from none, so the
    projects are never put in another order for a moment */
-let heard: { tabs: HostTab[]; self: string | null } = { tabs: [], self: null };
+let heard: { tabs: HostTab[]; self: string | null; offSidebar: string[] } = { tabs: [], self: null, offSidebar: [] };
 
 /** The app's open projects, live, and which is this page's. */
 export function useHostTabs() {
-  const [tabs, setTabs] = React.useState<HostTab[]>(() => heard.tabs);
-  const [self, setSelf] = React.useState<string | null>(() => heard.self);
+  const [state, setState] = React.useState(() => heard);
   React.useEffect(() => {
     const host = studioHost?.tabs;
     if (!host) return undefined;
     let alive = true;
-    void host.list().then((r) => { heard = { tabs: r.tabs, self: r.self }; if (alive) { setTabs(r.tabs); setSelf(r.self); } });
-    const stop = host.onChange((next) => { heard = { ...heard, tabs: next }; setTabs(next); });
+    let changed = false;
+    void host.list().then(snapshot => {
+      if (!alive) return;
+      /* A close may already have arrived while we were waiting for the initial list. */
+      heard = changed ? { ...heard, self: snapshot.self } : snapshot;
+      setState(heard);
+    });
+    const stop = host.onChange((tabs, offSidebar) => {
+      changed = true;
+      heard = { ...heard, tabs, offSidebar };
+      setState(heard);
+    });
     return () => { alive = false; stop(); };
   }, []);
-  return { tabs, self };
+  return state;
 }
 
 /** An open project's light: what it is doing, or nothing. */

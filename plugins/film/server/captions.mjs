@@ -31,7 +31,7 @@ import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { inProject } from 'openfilm/kernel/server/files';
 import { alignTranslation, segmentLine, subtitleEnd, umIsWord } from 'openfilm/kernel/server/subtitle-segments';
 import { readTranscript, setLine, transcriptIsCurrent, translationsOf, writeTranscript } from 'openfilm/kernel/server/transcripts';
-import { cssRules, cuePlain, cueSettings, readVtt } from '../lib/captions.mjs';
+import { cssRules, cuePlain, cueSettings, readVtt, regionBox } from '../lib/captions.mjs';
 
 export { spokenLines, stripAudioTags } from 'openfilm/kernel/server/transcripts';
 export { SUBTITLE_SEGMENT_RULES } from 'openfilm/kernel/server/subtitle-segments';
@@ -584,9 +584,12 @@ export async function subtitlesForExport(root, { timelineOnly = false, timeline 
 async function captionTrackCues(root, timelineOnly, timeline) {
   const film = timeline === undefined ? await readProjectFilm(root) : readFilmFile(timeline);
   const tracks = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ (film.doc)?.tracks ?? [];
-  const visible = tracks.flatMap((t, i) => (t.captions && !t.hidden ? [{ src: t.captions.src, track: i + 1 }] : []));
+  const visible = tracks.flatMap((t, index) => t.captions && !t.hidden ? [{ ...t.captions, index }] : []);
   if (timelineOnly) {
-    return (await Promise.all(visible.map(({ src, track }) => captionFileCues(root, src, track)))).flatMap((cues) => cues ?? [])
+    return (await Promise.all(visible.map(async ({ src, index, label, srclang }) => {
+      const captionTrack = { index, label, language: srclang };
+      return (await captionFileCues(root, src, index + 1) ?? []).map(cue => ({ ...cue, captionTrack }));
+    }))).flat()
       .sort((a, b) => a.startMs - b.startMs);
   }
   return visible[0] ? captionFileCues(root, visible[0].src) : null;
@@ -609,21 +612,23 @@ async function captionFileCues(root, src, track) {
   const withLook = track !== undefined;
   const vtt = readVtt(text);
   const base = new Map();
-  let render = vtt.regions.length > 0;
+  const regions = new Map(vtt.regions.map(regionBox).map(box => [box.id, box]));
   /** @type {Map<string, Map<string, string>>} */
   const overrides = new Map();
   if (withLook) for (const { prelude, block } of cssRules(vtt.styles.join('\n'))) {
     const selector = prelude.trim();
     const id = /^::cue\(\s*#((?:\\.|[^\\\s)])+)\s*\)$/.exec(selector)?.[1]?.replace(/\\(.)/g, '$1');
-    if (selector !== '::cue' && !id) { render = true; continue; }
+    if (selector !== '::cue' && !id) continue;
     const rule = id ? overrides.get(id) ?? new Map() : base;
     for (const [key, value] of declarations(block)) rule.set(key, value);
     if (id) overrides.set(id, rule);
   }
   return vtt.cues.map((c) => {
     const own = overrides.get(c.id);
+    const settings = cueSettings(c.settings);
+    const region = regions.get(settings.region);
     return { startMs: Math.round(c.start * 1000), durMs: Math.round((c.end - c.start) * 1000), text: cuePlain(c.text).trim(),
-      ...(withLook ? { draftLook: { css: Object.fromEntries([...base, ...(own ?? [])]), align: cueSettings(c.settings).align,
-        settings: c.settings, ...(render || /<(?!\/)/.test(c.text) ? { render: true } : {}) } } : {}) };
+      ...(withLook ? { draftLook: { css: Object.fromEntries([...base, ...(own ?? [])]), align: settings.align,
+        settings: c.settings, ...(region ? { region } : {}) } } : {}) };
   });
 }

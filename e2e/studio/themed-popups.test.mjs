@@ -35,6 +35,16 @@ async function menuAppearance(page, theme) {
   return view;
 }
 
+/* The system's own lists and pickers (a <select>'s list, <input type="color">, a <datalist>) are drawn by Windows as
+   it likes: light in a dark Studio, in the field's light words, unreadable (River, 2026-12-09, the new tab's startup
+   editor). Every one is Studio's own (MenuSelect, ColorSwatch, a menu), so none is left in what ships. */
+test('no popup in what ships is drawn by the system', () => {
+  const where = ['packages/openfilm/studio/ui/src', 'apps/desktop/chat/src', 'apps/desktop/shell', 'plugins'];
+  const found = spawnSync('git', ['grep', '-nE', String.raw`<(select|datalist)([[:space:]>/]|$)|type=["']color["']|createElement\(["'](select|datalist)["']\)`, '--', ...where,
+    ':!*.test.*', ':!**/test/**', ':!**/vendor/**', ':!**/dist/**', ':!*.md'], { cwd: new URL('../..', import.meta.url), encoding: 'utf8' });
+  assert.equal(found.stdout.trim(), '', 'use MenuSelect, ColorSwatch or a menu of .of-menu lines instead');
+});
+
 test('Studio popups use the same themed controls on Windows and Mac browser profiles', { timeout: 120_000 }, async t => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-themed-popups-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];

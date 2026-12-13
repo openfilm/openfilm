@@ -403,17 +403,23 @@ export function useBlockDrag(opts: {
       if (mode !== 'move') {
         /* a trim: the clips stay on their rows; the plan says where every edge lands. Rippling (the main track with the
            magnet), the neighbor is no fence: it moves along */
-        const out = applyDrag(geom, edgeMode, deltaMs, targets, pxPerMs, block.room, undefined, ripple ? undefined : fence);
         const edge = mode === 'trim-end' ? 'end' : 'start';
-        const want = edge === 'end' ? out.endMs - geom.endMs : out.startMs - geom.startMs;
+        /* Pulling out a magnetic head keeps its start fixed, even at zero. Measure the growing tail for
+           frame rounding and snapping, but take the extra footage from the head. Skip the old cut. */
+        const extendHead = ripple && edge === 'start' && deltaMs < 0;
+        const out = extendHead
+          ? applyDrag(geom, 'trim-end', -deltaMs, targets.filter((t) => t.ms - geom.endMs >= 1), pxPerMs, { tailMs: block.room?.headMs })
+          : applyDrag(geom, edgeMode, deltaMs, targets, pxPerMs, block.room, undefined, ripple ? undefined : fence);
+        const want = extendHead ? Math.min(0, geom.endMs - out.endMs)
+          : edge === 'end' ? out.endMs - geom.endMs : out.startMs - geom.startMs;
         const plan = ripple
           ? planRippleTrim(m, ids, edge, want, switchesOf(p))
           : planEdges(m, ids.map((id) => ({ id, kind: edge })), want, switchesOf(p));
         const snappedTo = plan.deltaMs === want ? out.snappedTo : null;
         const own = plan.placed.get(block.clipId!);
-        /* While a magnetic head trim is held, show the head moving under the hand and leave following clips in
-           place. On release the ripple plan closes the gap and shifts what follows. */
-        const deferHeadRipple = ripple && edge === 'start';
+        /* When shortening, keep the head under the hand until release closes the gap. When extending,
+           preview the ripple immediately so the extra footage and following clips stay visible. */
+        const deferHeadRipple = ripple && edge === 'start' && plan.deltaMs > 0;
         const startMs = deferHeadRipple ? geom.startMs + plan.deltaMs : own?.startMs ?? geom.startMs;
         const endMs = deferHeadRipple ? geom.endMs : own?.endMs ?? geom.endMs;
         /* how much source is left past that edge once it moved (pulled out, the edge moves away from the clip) */

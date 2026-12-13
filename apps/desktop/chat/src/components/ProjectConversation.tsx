@@ -3,7 +3,7 @@
 import React from 'react';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@openfilm/shared';
-import { BellRing, Check, ChevronRight, Copy, KeyRound, Undo2 } from 'lucide-react';
+import { BellRing, Check, ChevronRight, Copy, FolderOpen, KeyRound, Undo2 } from 'lucide-react';
 import { AgentActivityList, formatWorkDuration, StatusLine, type AgentActivityItem } from './AgentActivityRow';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
@@ -31,7 +31,7 @@ import { ChatProjectContext, useDeveloperMode, useShowChanges } from '@/lib/deve
 import { isVideoAttachment } from '@/lib/composer-attachments';
 import { desktopBridge } from '@/lib/desktop-bridge';
 import { attachmentPlace } from '@/lib/attachment-place';
-import { attachmentPillPictures } from '@/lib/attachment-pills';
+import { displayWithAttachments, storedFolderPath, withoutAttachmentTargets } from '@/lib/attachment-pills';
 import { ATTACHMENT_CARD, ATTACHMENT_THUMB, AttachmentCardBody, PlayMark } from './AttachmentCard';
 
 /** What past turns get as "no live process". One constant: a new array each time would defeat the memo. */
@@ -84,7 +84,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
    * and the text grows on its own, with no need to narrate it below (see useLiveActivity).
    */
   liveActivity: string | null;
-  /** Measures the last turn's height, which sizes the space below it (see useTailSpacer). */
+  /** Measures the last turn's height, which a running reply holds so it never shrinks (see useLiveTurnHold). */
   lastTurnRef?: (node: HTMLDivElement | null) => void;
 }) {
   const store = useLiveTranscriptStore(liveTranscript);
@@ -290,11 +290,10 @@ const ConversationTurn = React.memo(function ConversationTurn({
      defeats the memo of the whole list below (see toTraceLogItems). */
   const rows = React.useMemo(() => (items.length ? toTraceLogItems(items) : null), [items]);
   /* Two users need this node: one measures its distance from the viewport (whether to fetch the process), the
-     other the last turn's height (the space below). One callback rather than a wrapper div, which would change
+     other the last turn's height (held while it runs). One callback rather than a wrapper div, which would change
      the flex gaps. */
-  /* the thumbnails of the files brought in, by their pills (null for a message from before they were pills) */
-  const pillPictures = React.useMemo(
-    () => attachmentPillPictures(entry.promptDisplay, entry.attachments),
+  const attachedDisplay = React.useMemo(
+    () => displayWithAttachments(entry.promptDisplay, entry.attachments),
     [entry.promptDisplay, entry.attachments],
   );
   const attach = React.useCallback((node: HTMLDivElement | null) => {
@@ -345,7 +344,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
         <div className="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--chat-message-bg)] px-3 py-2">
           {/* files brought in are pills in the sentence, with their thumbnails; a message from before that shows
               them in a row of their own */}
-          {entry.attachments.length > 0 && !pillPictures && <TurnAttachments items={entry.attachments} />}
+          {entry.attachments.length > 0 && !attachedDisplay && <TurnAttachments items={entry.attachments} />}
           {/* The sent message must look like it did in the composer: an asset picked there is a pill, and turning
               it into a bare workspace path after Enter would disown what the user saw. With the original text,
               render the pills; otherwise the expanded prompt, which is the same for plain text and is all that
@@ -353,7 +352,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
           {entry.promptDisplay || entry.prompt.trim() ? (
             <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.65] text-[var(--text)]">
               {entry.promptDisplay
-                ? <PromptWithPills display={entry.promptDisplay} {...(pillPictures ? { pictures: pillPictures } : {})} />
+                ? <PromptWithPills display={attachedDisplay ?? withoutAttachmentTargets(entry.promptDisplay)} />
                 : entry.prompt}
             </p>
           ) : null}
@@ -466,6 +465,7 @@ function TurnAttachments({ items }: { items: TurnAttachment[] }) {
           : (item.thumb
             ? { name: item.name, kind: item.kind, url: item.thumb, thumbOnly: true }
             : null);
+        const folderPath = storedFolderPath(item);
         /* as each was in the composer: a square for a picture, a card for anything else */
         const shell = `${item.thumb ? ATTACHMENT_THUMB : ATTACHMENT_CARD} border-[var(--border)]`;
         /* a video's thumbnail is a frame of it: a play mark says it is not a picture */
@@ -477,14 +477,13 @@ function TurnAttachments({ items }: { items: TurnAttachment[] }) {
           </>
         ) : (
           <AttachmentCardBody
-            icon={<AttachmentTypeIcon file={item} size={14} />}
-            name={item.name.replace(/\/$/, '')}
-            detail={item.path ? attachmentPlace(item.path) : null}
+            icon={folderPath ? <FolderOpen size={14} /> : <AttachmentTypeIcon file={item} size={14} />}
+            name={item.name.replace(/\/$/, '') || item.name}
+            detail={folderPath ? attachmentPlace(folderPath) : null}
           />
         );
 
         /* a folder stays where it was on the disk: clicked, it is shown there */
-        const folderPath = item.path;
         return preview || folderPath ? (
           <button
             key={`${item.name}-${index}`}

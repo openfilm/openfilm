@@ -74,22 +74,36 @@ export interface FilmShareable {
    * since; `captions`, the caption tracks the film shows, when it was made here without them (they go beside it, and
    * its page draws them)
    */
-  render: { name: string; bytes: number; at: string; stale: boolean; captions?: { src: string; srclang?: string; label?: string }[] } | null;
+  render: { name: string; bytes: number; at: string; stale: boolean } | null;
   /** videos of it exported before that can be its render, newest first: each with whether the film changed after it began */
   exported?: { id: string; name: string; bytes: number; at: string; stale: boolean }[];
-  /** the name it was shared under before (kept in the project): shared again under it, its next version */
-  shared: { name: string } | null;
+  /**
+   * the film of the Community it was shared as (kept in the project, for it alone: a copy of it is not that film), whose
+   * and when; `changed`, whether what the film plays changed after that. Shared again, that film's next version
+   */
+  shared: { name: string; owner?: string; at?: string; changed: boolean } | null;
   /** its chapters as its timeline gives them (its named markers, or its picture track's clips), known once its length is */
   chapters?: { title: string; from: number; to: number }[];
+  /** what its subtitles say, the first few thousand characters (none: it has none), for Publish to tell their language */
+  subtitles?: string;
   problem?: FilmProblem; file?: string;
 }
 export interface FilmRequest {
   language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
   /** its chapters as the person left them (none: an empty list); what to find it by; what is spoken in it (`none`: no words) */
   chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
+  /** the models it was made with (lib/film-models): at most 8, each a line of at most 40 characters */
+  models?: string[];
   /** its render made first, within the share, when it has none that is current (the person need not wait for it) */
   makeRender?: boolean;
+  /** a picture put in place of its poster as it was edited: a JPEG, base64 (none: the project's cover) */
+  poster?: string;
 }
+/**
+ * A listed film changed in what is written of it alone, with no project (the film library's `community/edit`): its
+ * files, its render and what it is played from stay as listed, its poster too unless `poster` gives a new one.
+ */
+export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender'>;
 /**
  * How far a share is (Studio's community-share.mjs ShareJob): preparing (`doing`: making a film's render, `rendering`
  * 0 to 1; reading its files, `read` of `files`; cutting a film's render for streaming, `encoding` 0 to 1; asking the
@@ -123,6 +137,10 @@ export const shareApi = {
   /** Who follows someone (`followers`) or whom they follow (`following`), 50 at a time from `before`; signed in, whether the person follows each. */
   people: (name: string, which: 'followers' | 'following', before?: string | null) =>
     call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean; unnamed?: number }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  /** Several people's pages at once (`names`: at most 100), by name lowercased: null for one with no account, or not
+   *  reached now; none when Studio could not be asked */
+  authors: (names: string[]) => call<{ profiles: Record<string, CommunityProfile | null>; unreached?: string[] }>(`community/profiles?names=${names.map(encodeURIComponent).join(',')}`)
+    .then((r) => r.profiles, (): Record<string, CommunityProfile | null> => ({})),
   /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
   author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
   /** anyone's page, and whether OpenFilm's service was reached (`unreached`: not known now, which is not a name with no account) */
@@ -209,6 +227,21 @@ export function askShareFilm(projectId: string) {
   openPlugins({ line: `film-publish:${projectId}` });
 }
 
+/**
+ * Edit one of the person's films (作品管理's 编辑): the same page, its words as the Community has them now and its video
+ * kept as listed until a project here is picked to replace it (`film-publish:@<owner>/<name>`; a project's id never
+ * begins with @).
+ */
+export function askEditFilm(owner: string, name: string) {
+  if (!requireAccount('publish', () => askEditFilm(owner, name))) return;
+  openPlugins({ line: `film-publish:@${owner}/${name}` });
+}
+/** The film a publish place edits (`film-publish:@<owner>/<name>`), or null when it shares a project (`film-publish:<id>`). */
+export function editedFilm(line: string): { owner: string; name: string } | null {
+  const m = /^film-publish:@([^/]+)\/([^/]+)$/.exec(line);
+  return m ? { owner: m[1]!, name: m[2]! } : null;
+}
+
 /** Write a film's notes (from a draft: ones listed, their next version): opens the Community window's Publish page on them. */
 export function askShareTutorial(start: import('./community-tutorials').TutorialDraft | null = null) {
   if (!requireAccount('publish', () => askShareTutorial(start))) return;
@@ -234,22 +267,6 @@ export async function shareTutorialAgain(owner: string, name: string) {
   askShareTutorial(await tutorialAgain(owner, name));
 }
 
-/** The project a film was shared from on this computer, by the name it was shared under; null when none here. */
-export function filmProject(name: string): string | null {
-  try {
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (key?.startsWith('openfilm.share.film.') && localStorage.getItem(key) === name) return key.slice('openfilm.share.film.'.length);
-    }
-  } catch { /* storage off */ }
-  return null;
-}
-
-/** The name a project was shared under last, kept on this computer so that sharing it again is its next version. */
-const filmNameKey = (projectId: string) => `openfilm.share.film.${projectId}`;
-export function sharedFilmName(projectId: string): string | null { try { return localStorage.getItem(filmNameKey(projectId)); } catch { return null; } }
-export function keepFilmName(projectId: string, name: string) { try { localStorage.setItem(filmNameKey(projectId), name); } catch { /* not kept */ } }
-
 /** What was asked to be shared, and the way to let go of it (shared, or given up). */
 export function useAskedShare(): [AskedShare | null, () => void] {
   const paths = React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => asked, () => asked);
@@ -262,11 +279,12 @@ export const nameTyped = (typed: string): string => typed.toLowerCase().replace(
 /**
  * One of the person's works, as studio/server/community-share.mjs myWorks groups their submissions: the thing it is
  * (`key`), its id in the Community once listed (`entry`), how it stands (`changes`: declined or failed, to change and
- * share again), a newer version's state while one is listed (`pending`), why it needs changes, its versions.
+ * share again; `interrupted`: its upload stopped, and nothing sends it any more), a newer version's state while one is
+ * listed (`pending`), why it needs changes, its versions.
  */
 export interface Work {
   key: string; entry: string | null; kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector';
-  title: string; state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading'; pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | null;
+  title: string; state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading' | 'interrupted'; pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | 'interrupted' | null;
   note: string | null; version: number; at: string; likes: number; comments: number; items: number; latest: string;
   versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;
 }

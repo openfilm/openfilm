@@ -17,6 +17,7 @@
 import React from 'react';
 import { flushSync } from 'react-dom';
 import resourceStyles from './ProjectsView.module.css';
+import { mediaImportError, mediaImportMenu, mediaPickerTitle, type ImportMode } from './media-import-menu';
 import { ResourceDestinationDialog } from './ResourceDestinationDialog';
 import { setResourceClipboard, useResourceClipboard } from '@/lib/resource-clipboard';
 import {
@@ -63,7 +64,8 @@ import { useT } from '@/i18n';
 import { saveToEntry, type OwnFolder } from '@/lib/library-places';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
-import { clearResourceDrag, dragPicture, setResourceDragData } from '@/lib/resource-drag';
+import { clearResourceDrag, dragLocalMedia, dragPicture, isDragSource, setResourceDragData } from '@/lib/resource-drag';
+import { carryLocalMedia } from '@/lib/local-media';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
 import { referenceOf } from '@/lib/own-references';
 import {
@@ -92,7 +94,7 @@ import { Tooltip } from './Tooltip';
 import { recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
 import { retryImage } from '@/lib/retry-image';
 import { boxBetween, boxHits, boxPick, moveTargets, pickItem, type Box } from '@/lib/media-selection';
-import { barLayout, type BarWords } from '@/lib/media-bar';
+import { barLayout, type BarLayout, type BarWords } from '@/lib/media-bar';
 import { byName, folderFaces } from '@/lib/media-folders';
 import { isMediaFileDrop, mediaDropFiles } from '@/lib/media-drop';
 
@@ -194,7 +196,7 @@ export interface MediaPoolProps {
    */
   onPick?: (title: string, folder: boolean) => Promise<string[] | 'no-dialog'>;
   /* `auto`: as it takes least room (a clone or a second name for the file; big media on another disk stays there, linked) */
-  onBring?: (paths: string[], folder: string, mode: 'auto' | 'link') => Promise<string[]>;
+  onBring?: (paths: string[], folder: string, mode: ImportMode | 'auto') => Promise<string[]>;
   /** A link pointed at where its media is now (the person picks it), or copied into the project in its place. */
   onRelink?: (path: string, folder: boolean) => Promise<MediaResult>;
   onCollect?: (path: string) => Promise<MediaResult>;
@@ -221,7 +223,7 @@ export interface MediaPoolProps {
    * as one tile, the newest, counted; the one picked or pointed at shows in its place (the inspector lists them all).
    */
   versionsOf?: (file: WorkspaceResource) => readonly string[] | undefined;
-  /** Upload may also link media kept elsewhere (a project's); without it, files are copied in only (Saved). */
+  /** Allow this location to link media kept elsewhere. */
   links?: boolean;
   /**
    * The app around Studio has a chat (lib/host.ts `refer`): a file as a reference in it. With it the file menu has
@@ -230,12 +232,12 @@ export interface MediaPoolProps {
   fileRef?: (file: WorkspaceResource) => StudioRef;
   onRefer?: (ref: StudioRef) => void;
   /**
-   * In Saved: a file as a reference in the app's chat, which the host brings into the project first (the
-   * file menu's "Reference in chat"; a drag carries no reference there, as bringing it in takes a moment).
+   * The Saved file menu can make a project copy with its metadata and reference that copy.
+   * Dragging to chat directly references the original at its location.
    */
   onReferFile?: (file: WorkspaceResource) => void;
   /** Open this file's folder, scroll to its tile and optionally highlight it once. */
-  reveal?: { path: string; seq: number; highlight?: boolean; done?: boolean } | null;
+  reveal?: { path: string; seq: number; highlight?: boolean; folder?: boolean; done?: boolean } | null;
   onRevealed?: (seq: number) => void;
   shown?: boolean;
   /** The file a pill hovered in the app's chat points at: its tile lit while it is. */
@@ -414,6 +416,7 @@ export function MediaPool({
   const othersCount = inSaved ? 0 : media?.others?.length ?? 0;
   const othersOn = showOthers && othersCount > 0;
   const projectBase = root === 'assets' ? '' : root.replace(/\/?assets$/, '');
+  const projectPath = (key: string) => projectBase && key.startsWith(`${projectBase}/`) ? key.slice(projectBase.length + 1) : key;
   const otherRel = React.useMemo(() => new Map((othersOn ? media?.others ?? [] : []).map((f) => [f.path, `:${f.dir ? `${f.dir}/` : ''}${f.name}`])), [othersOn, media]);
   const otherFolderRel = React.useMemo(() => new Map((othersOn ? media?.otherDirs ?? [] : []).map((d) => [projectBase ? `${projectBase}/${d}` : d, `:${d}`])), [othersOn, media, projectBase]);
   /** Where a file or folder is in the pane (a page: null, it is at the top). */
@@ -509,7 +512,18 @@ export function MediaPool({
     observer.observe(moreRef.current);
     return () => observer.disconnect();
   }, [renderCount, items?.length]);
-  const revealFile = reveal && !reveal.done ? allFiles?.find((f) => f.path === reveal.path) : undefined;
+  /* A folder pill opens the folder itself, including an empty or linked one. */
+  React.useEffect(() => {
+    if (!reveal?.folder || reveal.done || !shown || inSaved) return;
+    const mediaFolder = reveal.path.startsWith('assets/');
+    if (!mediaFolder) keepOthers(true);
+    setQuery('');
+    setView(v => v.filter === 'all' ? v : { ...v, filter: 'all' });
+    setPicked([]);
+    setAt(mediaFolder ? reveal.path.slice('assets/'.length) : `:${reveal.path}`);
+    onRevealed?.(reveal.seq);
+  }, [reveal, shown, inSaved, keepOthers, setAt, onRevealed]);
+  const revealFile = reveal && !reveal.folder && !reveal.done ? allFiles?.find((f) => f.path === reveal.path) : undefined;
   const revealFilter = revealFile ? filterOf(revealFile) : null;
   const revealFolder = revealFile ? relDir(relOf(revealFile.path) ?? '') : '';
   /* one of the project's files asked to be shown (a link to it in the chat): they are shown */
@@ -590,12 +604,14 @@ export function MediaPool({
    * Media on this computer, picked in the system's dialog, copied in or linked where it is kept (a NAS): a card each
    * while it comes. Where there is no dialog, an import is the browser's pick.
    */
-  const bringFrom = async (mode: 'auto' | 'link', folder: boolean, intoRel = at) => {
+  const bringFrom = async (mode: ImportMode, folder: boolean, intoRel = at) => {
     if (browser?.protectedPath?.(folderPath(intoRel))) { setNotice(t('assetLibrary.externalReadOnly')); return; }
     if (!onPick || !onBring) { inputRef.current?.click(); return; }
     setNotice(null);
-    const paths = await onPick(t(mode === 'auto' ? 'media.pickImport' : folder ? 'media.pickLinkFolder' : 'media.pickLink'), folder);
-    if (paths === 'no-dialog') { if (mode === 'auto' && !folder) inputRef.current?.click(); else setNotice(t('media.noDialog')); return; }
+    let paths: string[] | 'no-dialog';
+    try { paths = await onPick(t(mediaPickerTitle(mode, folder)), folder); }
+    catch (error) { setNotice(mediaImportError(t, error)); return; }
+    if (paths === 'no-dialog') { if (mode === 'copy' && !folder) inputRef.current?.click(); else setNotice(t('media.noDialog')); return; }
     const batch: Upload[] = paths.map((path) => {
       const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
       return { id: `upload-${++uploadSeq}`, name, into: intoRel, kind: folder ? 'other' : resourceKindOf(name), ratio: -1 };
@@ -608,7 +624,7 @@ export function MediaPool({
         const [landed] = await onBring([path], folderPath(intoRel), mode);
         setUploads((all) => all.map((u) => (u.id === id ? { ...u, ratio: 1, ...(landed ? { landed } : {}) } : u)));
       } catch (e) {
-        setNotice(e instanceof Error && e.message ? e.message : t('assets.uploadFailed'));
+        setNotice(mediaImportError(t, e));
         dropUploads((u) => u.id === id);
       }
     }
@@ -843,12 +859,12 @@ export function MediaPool({
   const fileMenu = (file: WorkspaceResource): ContextMenuEntry[] => [
     ...copyEntries([file.path]),
     ...(browser?.menu?.([file]) ?? []),
-    ...(fileRef && onRefer ? [
+    ...(file.link?.missing ? [] : fileRef && onRefer ? [
       { id: 'refer', label: t('host.refer'), icon: <MessageSquarePlus size={14} />, onSelect: () => onRefer(fileRef(file)) },
       { id: 'refer-sep', separator: true } as const,
     ] : onReferFile && !file.bundle ? [
       /* a file of Saved (a clip or a group kept there is no file to point at) */
-      { id: 'refer', label: t('host.refer'), icon: <MessageSquarePlus size={14} />, onSelect: () => onReferFile(file) },
+      { id: 'refer', label: t('media.copyAndRefer'), icon: <MessageSquarePlus size={14} />, onSelect: () => onReferFile(file) },
       { id: 'refer-sep', separator: true } as const,
     ] : []),
     ...commonEntries(file.path),
@@ -871,6 +887,10 @@ export function MediaPool({
   const folderMenu = (rel: string): ContextMenuEntry[] => [
     ...copyEntries([folderPath(rel)]),
     ...(browser?.folderMenu?.(rel) ?? []),
+    ...(onRefer && !linkOf(folderPath(rel))?.missing ? [{
+      id: 'refer', label: t('host.refer'), icon: <MessageSquarePlus size={14} />,
+      onSelect: () => onRefer({ kind: 'folder', path: projectPath(folderPath(rel)) }),
+    }] : []),
     ...commonEntries(folderPath(rel)),
     { id: 'sep', separator: true },
     ...linkEntries(folderPath(rel), true),
@@ -898,25 +918,18 @@ export function MediaPool({
       { id: 'delete', label: t('media.deleteMany').replace('{n}', String(keys.length)), icon: <Trash2 size={14} />, danger: true, onSelect: () => askDelete(keys) },
     ]),
   ];
-  /* what Upload offers: a copy in the project, or a link to where the media is kept (a NAS, another disk); where
-     nothing is linked (Saved), Upload picks the files to copy in at once */
-  const importMenu: ContextMenuEntry[] = [
-    ...(browser?.transfer ? [{ id: 'copy-folder', label: t('resourceCenter.copyFolderHere'), icon: <FolderPlus size={14} />, onSelect: () => { void bringFrom('auto', true); } }] : []),
-    { id: 'import', label: t(browser?.transfer ? 'resourceCenter.copyFilesHere' : 'media.importFiles'), note: t(browser?.transfer ? 'resourceCenter.copyHint' : inSaved ? 'media.importFilesNoteMine' : 'media.importFilesNote'), icon: <Upload size={14} />, onSelect: () => { void bringFrom('auto', false); } },
-    { id: 'link', label: t(browser?.transfer ? 'resourceCenter.linkFilesHere' : 'media.linkFiles'), note: t(browser?.transfer ? 'resourceCenter.linkHint' : 'media.linkFilesNote'), icon: <Link2 size={14} />, onSelect: () => { void bringFrom('link', false); } },
-    { id: 'link-folder', label: t('media.linkFolder'), icon: <FolderSymlink size={14} />, onSelect: () => { void bringFrom('link', true); } },
-  ];
+  /* The browser's file picker cannot create local links. */
+  const canChooseStorage = Boolean(onPick && onBring && links);
+  const importMenu = mediaImportMenu(t, browser?.transfer ? 'here' : inSaved ? 'library' : 'project', bringFrom);
+  const pickFiles = () => { if (onPick && onBring) void bringFrom('copy', false); else inputRef.current?.click(); };
   const blankMenu: ContextMenuEntry[] = readOnly ? [...(browser?.folderMenu?.(at) ?? []), ...commonEntries(folderPath(at))] : [
     ...pasteEntries(),
     ...(browser?.explorer?.onNewFolder ? [{ id: 'new-local-folder', label: t('assets.newFolder'), icon: <FolderPlus size={14} />, onSelect: browser.explorer.onNewFolder }] : []),
     ...(browser?.explorer?.onConnect ? [{ id: 'connect-folder', label: t('assetLibrary.connectFolder'), icon: <Link2 size={14} />, onSelect: browser.explorer.onConnect }] : []),
     ...(browser?.folderMenu?.(at) ?? []),
     ...(!browser?.flat ? [{ id: 'new-folder', label: t('assets.newFolder'), icon: <FolderPlus size={14} />, onSelect: () => setCreating(true) }] : []),
-    { id: 'import', label: t('media.import'), icon: <Plus size={14} />, onSelect: () => (onPick && onBring ? void bringFrom('auto', false) : inputRef.current?.click()) },
-    ...(onPick && onBring && links ? [
-      { id: 'link', label: t('media.linkFiles'), icon: <Link2 size={14} />, onSelect: () => { void bringFrom('link', false); } },
-      { id: 'link-folder', label: t('media.linkFolder'), icon: <FolderSymlink size={14} />, onSelect: () => { void bringFrom('link', true); } },
-    ] : []),
+    ...(canChooseStorage ? [{ id: 'import-sep', separator: true } as const, ...importMenu]
+      : [{ id: 'import', label: t('media.import'), icon: <Plus size={14} />, onSelect: pickFiles }]),
   ];
   /** The bar button a menu hangs from: a press on it is not outside the menu, and a click on it closes the menu. */
   const menuFrom = React.useRef<HTMLElement | null>(null);
@@ -946,6 +959,32 @@ export function MediaPool({
   };
   /** What a drag of this item moves: every one picked when it is one of them. */
   const dragKeys = (key: string) => (chosen.length > 1 && chosen.includes(key) ? chosen : [key]);
+  /* Chat belongs to the whole project. The same shared folder is assets/shots in the main edit and
+     ../../assets/shots on another timeline. Use the project's spelling for the pill and agent alike.
+     A project folder is one reference even if it contains thousands of files. */
+  const carryReferences = (data: DataTransfer, keys: readonly string[]) => {
+    // The chat handles an unavailable source before the editor can insert the drag's plain text.
+    // Keep the media pane's move and relink actions intact.
+    if (keys.some(key => linkOf(key)?.missing)) {
+      dragLocalMedia(data, async () => []);
+      return;
+    }
+    const other = browser?.fromProject;
+    if (inSaved || other) {
+      carryLocalMedia(data, keys, other);
+      return;
+    }
+    if (!fileRef) return;
+    const references = keys.flatMap(key => {
+      const item = itemByKey.get(key);
+      if (!item) return [];
+      const path = projectPath(key);
+      if (item.type === 'folder') return [referenceOf({ kind: 'folder', path })];
+      const ref = fileRef(item.file);
+      return [referenceOf(ref.kind === 'file' ? { ...ref, path } : ref)];
+    });
+    if (references.length) data.setData(STUDIO_REF_TYPE, JSON.stringify(references));
+  };
 
   /* a box dragged over empty space picks what it touches (lib/media-selection); held near the top or bottom, the pane
      scrolls on under it */
@@ -1014,7 +1053,7 @@ export function MediaPool({
   if (browser?.commands) browser.commands.current = {
     rename: (path) => setRenaming(path),
     import: (from) => {
-      if (!onPick || !onBring) { inputRef.current?.click(); return; }
+      if (!canChooseStorage) { pickFiles(); return; }
       const r = from.getBoundingClientRect();
       menuFrom.current = from;
       setMenu({ x: r.left, y: r.bottom + 6, flipTo: r.top - 4, items: importMenu, dense: true });
@@ -1029,28 +1068,16 @@ export function MediaPool({
     setMenu({ x: r.left, y: r.bottom + 4, flipTo: r.top - 4, items, dense: true });
   };
 
+  const openImport = (e: React.MouseEvent<HTMLElement>) => canChooseStorage ? barMenu(e, importMenu) : pickFiles();
+
   /* the bar at the pane's width (the whole pane is measured: the bar's own padding changes with it) */
   /* a callback ref: watched from when the element is there, however late it comes */
   const [rootEl, setRootEl] = React.useState<HTMLDivElement | null>(null);
-  const [paneWidth, setPaneWidth] = React.useState(0);
-  /* measured before the first frame is painted, and again before each frame its width changes in (a ResizeObserver
-     runs then; flushSync draws its answer in that frame): drawn once at the wrong width, the bar would flash its
-     fuller form. Put away (the drawer hidden while the chat shows) it measures 0: what it was stays, so the pane opened
-     again is drawn as it was. */
-  React.useLayoutEffect(() => {
-    if (!rootEl) return undefined;
-    const take = (width: number) => { if (width > 0) setPaneWidth(Math.round(width)); };
-    take(rootEl.getBoundingClientRect().width);
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([entry]) => flushSync(() => take(entry?.contentRect.width ?? 0)));
-    ro.observe(rootEl);
-    return () => ro.disconnect();
-  }, [rootEl]);
   /* what the bar's words measure in this language and font (again once the fonts have loaded) */
   const [fontsTick, setFontsTick] = React.useState(0);
   React.useEffect(() => { void document.fonts?.ready.then(() => setFontsTick((n) => n + 1)); }, []);
   const hint = t('media.searchShort');
-  const uploadWord = t(browser ? 'media.import' : 'media.upload');
+  const uploadWord = t('media.importShort');
   const words = React.useMemo((): BarWords | null => {
     const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
     if (!rootEl || !ctx) return null;
@@ -1058,10 +1085,31 @@ export function MediaPool({
     const measure = (text: string, weight: number) => { ctx.font = `${weight} 12.5px ${family}`; return ctx.measureText(text).width; };
     return { hint: measure(hint, 400), upload: measure(uploadWord, 500) };
   }, [hint, uploadWord, fontsTick, rootEl]);
+  const typed = Boolean(query);
   /* the fullest bar that fits (lib/media-bar); before the pane is measured, the full one */
-  const bar = paneWidth > 0 && words
-    ? barLayout(paneWidth, words, 5, Boolean(query))
-    : { field: true, uploadWord: true, tight: false, cramped: false };
+  const [bar, setBar] = React.useState<BarLayout>(FULL_BAR);
+  const barNow = React.useRef(bar);
+  barNow.current = bar;
+  /* measured before the first frame is painted, and again before each frame its width changes in (a ResizeObserver
+     runs then; flushSync draws its answer in that frame): drawn once at the wrong width, the bar would flash its
+     fuller form. Only a change of the bar's form is drawn: the pane drawn again for each step of a width dragged (the
+     chat's column, the library's seam) took a frame's time with many files in it (2026-12-11). Put away (the drawer
+     hidden while the chat shows) it measures 0: what it was stays, so the pane opened again is drawn as it was. */
+  React.useLayoutEffect(() => {
+    if (!rootEl) return undefined;
+    const formOf = (width: number) => (words ? barLayout(Math.round(width), words, 5, typed) : FULL_BAR);
+    const same = (a: BarLayout, b: BarLayout) => a.field === b.field && a.uploadWord === b.uploadWord && a.tight === b.tight && a.cramped === b.cramped;
+    const take = (width: number, now: (put: () => void) => void) => {
+      if (!(width > 0)) return;
+      const next = formOf(width);
+      if (!same(next, barNow.current)) now(() => setBar(next));
+    };
+    take(rootEl.getBoundingClientRect().width, (put) => put());
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([entry]) => take(entry?.contentRect.width ?? 0, flushSync));
+    ro.observe(rootEl);
+    return () => ro.disconnect();
+  }, [rootEl, words, typed]);
   const tight = bar.tight;
   const [searchOpen, setSearchOpen] = React.useState(false);
   /* a search opened (from the button, or a field too short to type in) is over the bar; one typed stays open */
@@ -1091,7 +1139,11 @@ export function MediaPool({
       const inside = e.dataTransfer.types.includes(FOLDER_DRAG);
       if (!inside && !fromComputer(e.dataTransfer)) return;
       e.preventDefault(); e.stopPropagation();
-      if (browser?.protectedPath?.(folderPath(intoRel))) { e.dataTransfer.dropEffect = 'none'; return; }
+      if (isDragSource(e.currentTarget) || browser?.protectedPath?.(folderPath(intoRel))) {
+        e.dataTransfer.dropEffect = 'none';
+        setDropTarget(null);
+        return;
+      }
       e.dataTransfer.dropEffect = inside && browser?.transfer ? e.altKey ? 'link' : e.ctrlKey || e.metaKey || e.dataTransfer.types.includes(COPY_DRAG) ? 'copy' : 'move' : inside ? 'move' : 'copy';
       setDropTarget(intoRel);
     },
@@ -1209,6 +1261,7 @@ export function MediaPool({
       onDragEnter={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); if (!browser?.gathered) setOsDrag(true); } }}
       onDragOver={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = browser?.gathered ? 'none' : 'copy'; if (!browser?.gathered) setOsDrag(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOsDrag(false); setDropTarget(null); } }}
+      onDragEnd={() => { clearResourceDrag(); setDropTarget(null); }}
       onDrop={(e) => {
         if (!fromComputer(e.dataTransfer)) return;
         const files = mediaDropFiles(e.dataTransfer);
@@ -1232,7 +1285,7 @@ export function MediaPool({
         <span className={resourceStyles.toolGap} aria-hidden />
         {!browser.flat || browser.explorer.onNewFolder ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="new-folder" aria-label={t('assets.newFolder')} title={t('assets.newFolder')} disabled={readOnly} onClick={() => { if (browser.explorer?.onNewFolder) { browser.explorer.onNewFolder(); return; } setQuery(''); setView(v => ({ ...v, filter: 'all' })); setCreating(true); }}><FolderPlus size={15} /></button> : null}
         {/* a view of no one folder (the resource center's home) has nowhere to bring files into */}
-        {!browser.flat ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="import" aria-label={t('media.import')} title={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} disabled={readOnly} onClick={e => onPick && onBring ? barMenu(e, importMenu) : inputRef.current?.click()}><Upload size={15} /></button> : null}
+        {!browser.flat ? <button type="button" className={resourceStyles.iconButton} data-explorer-command="import" aria-label={t('media.import')} title={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} disabled={readOnly} aria-haspopup={canChooseStorage ? 'menu' : undefined} onClick={openImport}><Upload size={15} /></button> : null}
         {browser.explorer.onConnect ? <button type="button" className={resourceStyles.iconButton} aria-label={t('assetLibrary.connectFolder')} title={t('resourceCenter.networkHint')} onClick={browser.explorer.onConnect}><Link2 size={15} /></button> : null}
         {/* seeing: which, in what order, how; the rest in More */}
         <span className={resourceStyles.toolGap} aria-hidden />
@@ -1274,8 +1327,8 @@ export function MediaPool({
         )}
         {/* bringing media in is what this pane is for: the one labeled button, right after the search */}
         <Tooltip label={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} side="bottom">
-          <button type="button" aria-label={t('media.import')} disabled={readOnly} aria-haspopup={onPick && onBring ? 'menu' : undefined}
-            onClick={(e) => (onPick && onBring ? (links ? barMenu(e, importMenu) : void bringFrom('auto', false)) : inputRef.current?.click())}
+          <button type="button" aria-label={t('media.import')} disabled={readOnly} aria-haspopup={canChooseStorage ? 'menu' : undefined}
+            onClick={openImport}
             className={`flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md disabled:opacity-40 bg-[var(--bg-pressed)] text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-strong)] ${bar.uploadWord ? 'px-2.5' : 'w-7'}`}>
             <Upload size={13} strokeWidth={2.2} />
             {bar.uploadWord ? uploadWord : null}
@@ -1380,7 +1433,7 @@ export function MediaPool({
               <Clapperboard size={22} className="text-[var(--text-faint)]" />
               <div className="text-[13px] font-medium text-[var(--text)]">{browser?.empty?.title ?? t(at ? 'media.emptyFolder' : inSaved ? 'saved.emptyTitle' : 'media.emptyTitle')}</div>
               {at ? null : <p className="max-w-[30ch] text-[12px] leading-relaxed text-[var(--text-muted)]">{browser?.empty ? browser.empty.body : t(inSaved ? 'saved.emptyBody' : 'media.emptyBody')}</p>}
-              {browser?.empty?.canImport !== false && !readOnly ? <button type="button" onClick={() => (onPick && onBring ? void bringFrom('auto', false) : inputRef.current?.click())}
+              {browser?.empty?.canImport !== false && !readOnly ? <button type="button" aria-haspopup={canChooseStorage ? 'menu' : undefined} onClick={openImport}
                 className="mt-1 inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 text-[12.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)]">
                 <Plus size={13} />{t('media.import')}
               </button> : null}
@@ -1419,7 +1472,14 @@ export function MediaPool({
                 target={dropTarget === item.rel}
                 renaming={renaming === folderPath(item.rel)}
                 drop={dropProps(item.rel)}
-                onDragStart={(e) => { const keys = dragKeys(folderPath(item.rel)); e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n')); if (browser?.transfer && keys.some(entryProtected)) e.dataTransfer.setData(COPY_DRAG, '1'); e.dataTransfer.effectAllowed = browser?.transfer ? 'all' : 'move'; }}
+                onDragStart={(e) => {
+                  const keys = dragKeys(folderPath(item.rel));
+                  e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n'));
+                  if (browser?.transfer && keys.some(entryProtected)) e.dataTransfer.setData(COPY_DRAG, '1');
+                  carryReferences(e.dataTransfer, keys);
+                  e.dataTransfer.effectAllowed = browser?.transfer ? 'all' : fileRef || inSaved || browser?.fromProject ? 'copyMove' : 'move';
+                  dragPicture(e);
+                }}
                 onPress={(e) => press(item, e)}
                 onOpen={() => openFolder(item.rel)}
                 onMenu={(e) => menuFor(item, e)}
@@ -1442,7 +1502,7 @@ export function MediaPool({
                 {...(addedPaths.has(item.file.path) ? { addedLabel: t('media.addedToTimeline') } : {})}
                 {...(item.file.proxy && item.file.proxy.state !== 'ready' ? { proxyLabel: proxyText(item.file.proxy, t) } : {})}
                 renaming={renaming === item.file.path}
-                {...(fileRef ? { studioRef: () => fileRef(item.file) } : {})}
+                carryReferences={carryReferences}
                 cut={browser?.transfer && clipboard?.action === 'cut' && clipboard.paths.includes(item.file.path)}
                 deferPreview={browser?.deferPreview}
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
@@ -1469,7 +1529,10 @@ export function MediaPool({
       {/* over a folder, the folder shows where they go */}
       {osDrag && dropTarget == null ? (
         <div data-media-drop-overlay="" className="pointer-events-none absolute inset-1 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--accent)] bg-[var(--bg-raised)]/80 text-[13px] text-[var(--text)]">
-          {t('media.dropHint')}
+          <div className="px-4 text-center">
+            {t(inSaved ? 'media.dropLibrary' : 'media.dropHint')}
+            {canChooseStorage ? <div className="mt-1 text-xs text-[var(--text-muted)]">{t('media.dropStorage')}</div> : null}
+          </div>
         </div>
       ) : null}
       {transferTarget ? <ResourceDestinationDialog mode={transferTarget.mode} onBrowse={browser?.browseFolders} folders={folders.filter(rel => !browser?.protectedPath?.(folderPath(rel)) && !transferTarget.paths.some(path => folderPath(rel) === path || folderPath(rel).startsWith(`${path}/`)))} onClose={() => setTransferTarget(null)} onChoose={path => { void transferAll(transferTarget.paths, path, transferTarget.mode); setTransferTarget(null); }} /> : null}
@@ -1535,6 +1598,8 @@ function NameInput({ value, onDone, onCancel }: { value: string; onDone: (name: 
 
 const TILE_BOX = 'relative aspect-video overflow-hidden rounded-md ring-2 transition';
 /** A row of the list view, and its small picture. */
+/** The media bar in full: before the pane is measured. */
+const FULL_BAR: BarLayout = { field: true, uploadWord: true, tight: false, cramped: false };
 const ROW = 'group flex h-9 min-w-0 cursor-default select-none items-center gap-3 rounded-md px-2';
 const ROW_THUMB = 'relative h-[26px] w-[40px] shrink-0 overflow-hidden rounded-[4px] bg-[var(--bg-hover)]';
 /** a row's icon (a folder, a file with no picture): in the pictures' column, unboxed */
@@ -1651,8 +1716,8 @@ function FileTile(p: {
   /** What a pill hovered in the app's chat points at. */
   lit?: boolean;
   revealed?: boolean;
-  /** The file as a reference in the app's chat, carried by a drag beside the file itself. */
-  studioRef?: () => StudioRef;
+  /** A drop in chat references the selection, keeping the primary file's timeline drag unchanged. */
+  carryReferences: (data: DataTransfer, keys: readonly string[]) => void;
   /** What a drag of it moves into a folder: it, or every one picked with it. */
   moving: () => readonly string[];
   onOpen?: (() => void) | undefined;
@@ -1703,10 +1768,11 @@ function FileTile(p: {
       onDragStart={(e) => {
         setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file);
         dragPicture(e);
-        if (p.studioRef) e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([referenceOf(p.studioRef())]));
+        const keys = p.moving();
+        p.carryReferences(e.dataTransfer, keys);
         /* any file can go into a folder of this pane: a page's links are written again as it moves (Studio); one of
            another project's goes nowhere in it */
-        if (!p.fromProject) e.dataTransfer.setData(FOLDER_DRAG, p.moving().join('\n'));
+        if (!p.fromProject) e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n'));
         if (p.copyDrag) e.dataTransfer.setData(COPY_DRAG, '1');
         e.dataTransfer.effectAllowed = p.library ? 'all' : 'copyMove';
       }}

@@ -97,8 +97,8 @@ if (process.argv.includes('--pool')) {
                 if (segment?.route === 'browser' && segment.state === 'completed') anotherChunkFinished = true;
                 process.send?.({ type: 'chunkRoute', segment });
               },
-              onWorkerLimit: (/** @type {number} */ limit) => process.send?.({ type: 'workerLimit', limit }),
             } : {}),
+            onWorkerLimit: (/** @type {number} */ limit) => process.send?.({ type: 'workerLimit', limit }),
             onProgress: (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', done, total }); },
             onPrepare: (/** @type {number} */ k) => { process.send?.({ type: 'prepare', k }); },
             onSoftware: () => { process.send?.({ type: 'software' }); },

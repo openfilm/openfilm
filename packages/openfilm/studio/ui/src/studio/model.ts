@@ -17,7 +17,7 @@ export {
   actionOf, comboOf, conflictOf, customKeymap, hintOf, isCombo, keyTableOf, parseCombo, platformCombo, schemeKeymap,
   type ActionId, type Binding, type DeclaredKeys, type FixedKey, type KeyAction, type Keymap, type KeyTab, type KeyTable,
 } from '../lib/keymap.ts';
-export { fileRef, stillUrl } from '../lib/file-refs.ts';
+export { fileRef, frameUrl, stillUrl } from '../lib/file-refs.ts';
 export { formatDuration } from '../lib/duration.ts';
 export { isClipMotion, libraryBox, BUILT_IN, TEXT_COMPONENT } from '../lib/library.ts';
 import { boxOf, parseLink, timeOf } from '../lib/links.ts';

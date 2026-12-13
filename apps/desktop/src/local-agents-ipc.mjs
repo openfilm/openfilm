@@ -37,6 +37,8 @@
  * reload in the middle of a turn loses nothing: the running turn (the page's meta and every event since) is kept
  * here until the reloaded page takes it, and the reloaded page takes the session up again by its id. One left idle
  * for IDLE_MS closes (its process goes); the conversation is resumed from the agent's own record on its next turn.
+ * So does one whose turn the person's own agent refused before saying or doing anything, once that turn is over: its
+ * next message starts the agent afresh, signed in as it is then.
  *
  * Every turn is also written down as it happens, in the project's `.openfilm/logs/<turn>.jsonl` (chat-store.mjs):
  * the prompt and the session it ran in (what the agent was started and opened with, `opened`), each message exactly
@@ -474,6 +476,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       if (model) result = { ...result, model };
     }
     entry.lastUsed = Date.now();
+    /* A turn one of the person's own agents refused before it said or did anything (`spoke`: its sign-in, its plan or
+       quota, its service): its process goes once the turn is over, and the next message starts the agent afresh, the
+       conversation taken up again from its own record. A process reads its sign-in as it starts and keeps it, so what
+       the person put right outside the app meanwhile was never seen: Google Antigravity's account, switched in its
+       desktop app, which has the same sign-in as its agy.
+       One that failed partway keeps its process, and whatever the agent still has running there */
+    const refused = !result.ok && isAgentId(entry.agent) && entry.session?.spoke === false;
     if (turn) {
       /* a turn that failed: the error as the agent sent it, the step it stopped at, its program and what its process
          last wrote to stderr say why */
@@ -489,6 +498,14 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       /* done or stopped by an error, for a notification while the window is not in front; not one the person stopped */
       const outcome = turnOutcome(result);
       if (outcome && !entry.closing) onTurn({ kind: outcome, agent: entry.agent, cwd: entry.cwd, meta, ...(result.ok ? {} : { error: result.error }) });
+    }
+    /* refused at once: closed once the page has settled the turn, unless it is spoken to again meanwhile, waits on an
+       answer, or has taken up work of its own */
+    if (refused && !entry.stale) {
+      const at = entry.lastUsed;
+      setTimeout(() => {
+        if (sessions.get(key) === entry && entry.lastUsed === at && !(entry.running > 0) && entry.pending.size === 0 && !entry.adopted) close(key);
+      }, STALE_CLOSE_MS);
     }
     return result;
   });

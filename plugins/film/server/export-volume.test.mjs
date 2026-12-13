@@ -70,15 +70,19 @@ test('a local folder link keeps its selected mount and subdirectory before openi
   const table = '/dev/disk123s1 on ' + mount + ' (apfs, local)\n';
   const link = join(local, 'chosen');
   const path = join(link, 'exports');
-  await symlink('./middle', link);
-  await symlink('./unreadable mount/nested', join(local, 'middle'));
+  // A directory junction exercises readlink on Windows without requiring the
+  // machine's developer mode or permission to create symbolic links.
+  const folderLink = (target, name) => process.platform === 'win32'
+    ? symlink(join(local, target), name, 'junction') : symlink(target, name);
+  await folderLink('./middle', link);
+  await folderLink('./unreadable mount/nested', join(local, 'middle'));
   // The target mount is deliberately absent. Mount identity needs no read inside of it.
   assert.deepEqual(await selectedMount(path, table), {
     mount, source: '/dev/disk123s1', alias: path, resolved: join(mount, 'nested', 'exports')
   });
   assert.equal(await selectedMount(path, ''), null);
   await rm(link);
-  await symlink('./chosen', link);
+  await folderLink('./chosen', link);
   await assert.rejects(selectedMount(path, table), { code: 'ELOOP' });
 });
 

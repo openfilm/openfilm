@@ -44,7 +44,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { open, rename, rm, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, relative, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { eachLimited } from '../studio/server/clone.mjs';
 import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
@@ -87,6 +88,8 @@ const MAX_SECONDS = 10 * 60;
 const PART_MARGIN_S = 1;
 /** Parts closer than this are copied as one: each part decodes the file from the key frame before it. */
 const PART_JOIN_S = 2;
+/** Maximum simultaneous seeks into one file while planning a partial copy. */
+const PART_PROBES = 4;
 /** Bigger than this is not copied at its size (H.264 stops at 4096 on a side in most decoders): left as it is when it
     plays, else copied scaled down to fit. */
 const MAX_SIDE = 4096;
@@ -271,7 +274,7 @@ async function hasSparseAnchors(file, parts, seconds, signal) {
  * (partsOf) when they come to no more than a whole copy would be: an hour's interview of which a film plays a few
  * minutes. A Mac render can use this path for a few brief excerpts from a shorter recording too, when
  * the source clock and packets at the cuts allow the same frames to be preserved.
- * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null, signal?: AbortSignal }} [options]
+ * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', played?: [number, number][] | null, signal?: AbortSignal }} [options]
  * @returns {Promise<{ why: 'unplayable' | 'slow' | 'aperture', fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, parts?: [number, number][], seconds?: number } | null>}
  */
 export async function copyNeed(file, { plays, slow = true, played = null, signal } = {}) {
@@ -319,6 +322,10 @@ export async function copyNeed(file, { plays, slow = true, played = null, signal
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
   }
   if (w > MAX_SIDE || h > MAX_SIDE) return null;
+  // A short draft effect can seek to a different frame of a long GOP dozens of
+  // times. Only make an extra whole-source copy for short HD/UHD recordings.
+  // The export keeps the original path and trim range for editing.
+  if (slow === 'draft' && (w * h < 1920 * 1080 || !(Number(info.format?.duration) <= 30))) return null;
   const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length), signal }) : null;
   if (!slowly) return null;
   const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
@@ -472,7 +479,7 @@ export const firstFrame = (url) => new Promise((done) => {
  * ones too. A video that cannot be copied stays as it is and is told to `failed`. An exact render asks for
  * `requirePlayable` to stop when insufficient disk space prevents a copy its browser needs to draw any picture. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
 export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   if (!files.length) return new Map();
@@ -513,7 +520,7 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
  * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
 export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   const copies = new Map();
@@ -532,6 +539,9 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       }
       let stat;
       try { stat = playbackSource(file, root); } catch { continue; }
+      // This short AVC is already playable. Serving a slow-seek transcode made from the
+      // partially tagged original would disagree with both preview and composition checks.
+      if (process.platform === 'win32' && plays && readyPreviewMatrix(file, root)) continue;
       const { revision } = stat;
       const sensor = await rawPlayback(file, root, signal);
       if (sensor) {
@@ -586,10 +596,11 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       };
       let waiting = making.has(out);
       const finish = startMediaCopy(need.why === 'slow' ? 'seekable' : 'compatibility', !!need.parts);
-      let result = await shared();
+      const wait = () => waiting && signal && process.platform === 'win32' ? waitSharedCopy(shared(), signal) : shared();
+      let result = await wait();
       if (result === 'cancelled' && !signal?.aborted) {
         waiting = making.has(out);
-        result = await shared();
+        result = await wait();
       }
       finish?.(result === 'made' && waiting ? 'shared' : result, result === 'made' ? out : null);
       if (result === 'made') known(out, true);
@@ -617,6 +628,37 @@ export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?(?:-srgb)?\.mp4$/.t
 /** @type {Map<string, Promise<'made' | 'failed' | 'cancelled' | 'disk-full'>>} the copies being made in this process, by their path */
 const making = new Map();
 
+/** Leave another render's copy running when only this waiter was cancelled.
+ * The owner still waits for complete shutdown before it drops its part file.
+ * @template T @param {Promise<T>} job @param {AbortSignal} signal
+ * @returns {Promise<T|'cancelled'>} */
+export async function waitSharedCopy(job, signal) {
+  /** @type {() => void} */
+  let cancel = () => {};
+  /** @type {Promise<'cancelled'>} */
+  const stopped = new Promise(resolve => {
+    cancel = () => resolve('cancelled');
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel, { once: true });
+  });
+  // Install a rejection handler even if the waiter has already gone away.
+  try { return await Promise.race([stopped, job]); }
+  finally { signal.removeEventListener('abort', cancel); }
+}
+
+/** Bound the pre-encode colour read on disconnected Windows shares. A failed
+ * lookup uses the normal empty-tag fallback, but cancellation stops the copy.
+ * @param {string} file @param {AbortSignal} [signal] */
+export async function playbackColorTags(file, signal) {
+  if (process.platform !== 'win32') return colorTagsOf(file, legacyMpegTarget(file));
+  try {
+    const text = await probe(file, ['-select_streams', 'v:0', '-show_entries',
+      'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
+    signal?.throwIfAborted();
+    return JSON.parse(text).streams?.[0] ?? {};
+  } catch { signal?.throwIfAborted(); return {}; }
+}
+
 /**
  * `file`'s copy written to `out`, under a name of its own until it is whole: another process making the same copy
  * never writes the same file, and the one renamed last is kept (the same picture). One that cannot replace a copy
@@ -636,6 +678,8 @@ async function makeCopy(file, out, need, signal, fine = false) {
   const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
+  /** @type {Awaited<ReturnType<typeof prepareParts>> | undefined} */
+  let write;
   /**
    * One ffmpeg: the picture of `input` (its options and `-i`) encoded with `coding` into `target`, the same frames at
    * the same times (passthrough: no frame is added or dropped; and the frames' times as the file says them, not put
@@ -684,7 +728,7 @@ async function makeCopy(file, out, need, signal, fine = false) {
     const pictureFilter = graded ?? (need.aperture ? `scale=w='min(iw,${MAX_SIDE})':h='min(ih,${MAX_SIDE})':force_original_aspect_ratio=decrease:force_divisible_by=2`
       : need.scaled ? `scale=${need.w}:${need.h}` : null);
     const carry = cameraCarryFilter(need.before);
-    const tags = !need.alpha && !graded && (encoder || legacyMpegTarget(file)) ? await colorTagsOf(file, legacyMpegTarget(file)) : {};
+    const tags = !need.alpha && !graded && (encoder || legacyMpegTarget(file)) ? await playbackColorTags(file, signal) : {};
     const conversion = !graded && !need.alpha ? legacyMpegColor(file, tags) : null;
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     const filter = [carry, conversion?.filter, pictureFilter].filter(Boolean).join(',');
@@ -696,20 +740,18 @@ async function makeCopy(file, out, need, signal, fine = false) {
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
             ...(graded || conversion ? h264ColorTags(outputTags) : [])]),
     ];
-    if (need.parts) return encodeParts(coding, decoding, chip);
+    if (write) return write(part, { coding, decoding, together: chip ? 3 : 2,
+      encode: (input, how, out, cwd) => encode(input, how, out, chip && !(how[0] === '-c' && how[1] === 'copy'), cwd ? { cwd } : {}) });
     /* a part of the file (need.range): from its first second, its picture starting at 0 */
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
     await encode([...decoding, ...(need.aperture ? ['-copyts'] : []), ...(need.cameraOrigin !== undefined ? ['-copyts', '-itsoffset', String(-need.cameraOrigin)] : []), ...trim, '-i', file],
       need.cameraOrigin !== undefined ? [...coding, '-movie_timescale', '90000'] : coding, part, chip, graded ? { cwd: dirname(out) } : {});
   };
-  /* the parts of a long file (need.parts): each encoded with its own frames' times (writeParts); the join copied */
-  const encodeParts = (/** @type {string[]} */ coding, /** @type {string[]} */ decoding, /** @type {boolean} */ chip) =>
-    writeParts(file, part, { parts: need.parts ?? [], seconds: need.seconds, coding, decoding, together: chip ? 3 : 2,
-      encode: (input, how, out) => encode(input, how, out, chip && !(how[0] === '-c' && how[1] === 'copy')) });
   /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder: it never fails
      the render that asked for the copy */
   const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
   try {
+    if (need.parts) write = await prepareParts(file, need.parts, need.seconds, signal);
     /* one with an alpha all on the processor: VideoToolbox drops an HEVC's alpha layer. For a clean aperture, apply FFmpeg's
        software decoder geometry before any resize */
     if (need.alpha || need.aperture || fine) await make(null, []);
@@ -768,6 +810,11 @@ async function cameraKeyStart(file, from, origin, signal) {
 }
 
 /**
+ * @typedef {{ coding: string[], decoding?: string[], together?: number,
+ *   encode: (input: string[], coding: string[], out: string, cwd?: string) => Promise<unknown>, onPart?: (share: number) => void }} PartEncoding
+ */
+
+/**
  * `parts` of `file` (source seconds, as partsOf gives them) written to `target`, an MP4 whose every frame is where it is
  * in the file: each part encoded on its own with its frames' times (`-copyts`), from the frame at or after its start
  * (read from the packets there, not decoded), then the parts put one after another, each said to last until the next
@@ -778,45 +825,63 @@ async function cameraKeyStart(file, from, origin, signal) {
  * `coding` its output options (the picture's encoding, then the part's own), into `out`; `together` parts at once;
  * `onPart` told the share of parts written.
  * @param {string} file @param {string} target
- * @param {{ parts: [number, number][], seconds?: number, coding: string[], decoding?: string[], together?: number,
- *   encode: (input: string[], coding: string[], out: string) => Promise<unknown>, onPart?: (share: number) => void }} how
+ * @param {PartEncoding & { parts: [number, number][], seconds?: number, signal?: AbortSignal }} how
  */
-export async function writeParts(file, target, { parts, seconds = Infinity, coding, decoding = [], together = 2, encode, onPart }) {
+export async function writeParts(file, target, { parts, seconds, signal, ...how }) {
+  const write = await prepareParts(file, parts, seconds, signal);
+  await write(target, how);
+}
+
+/**
+ * Read each cut's clock once for this copy. A fallback uses
+ * the same cuts. A later edit or another file always gets a fresh plan.
+ * @param {string} file @param {[number, number][]} parts @param {number} [seconds] @param {AbortSignal} [signal]
+ */
+export async function prepareParts(file, parts, seconds = Infinity, signal) {
   const spans = copySpans(parts, seconds);
-  const firsts = await Promise.all(spans.map(async ([a]) => {
-    const at = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%${a + 3}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']))
+  /** @type {(number | null)[]} */
+  const firsts = [];
+  await eachLimited(spans, PART_PROBES, async ([a], i) => {
+    const at = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%${a + 3}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0'], signal))
       .trim().split('\n').map(Number).filter((t) => Number.isFinite(t) && t >= a - 1e-6);
-    return at.length ? Math.min(...at) : null;
-  }));
+    firsts[i] = at.length ? Math.min(...at) : null;
+  });
   /* at least a frame each: a part shorter than its first frame's length would write nothing */
   const kept = spans.flatMap(([, b], i) => (firsts[i] == null ? [] : [{ from: /** @type {number} */ (firsts[i]), to: Math.max(b, /** @type {number} */ (firsts[i]) + 0.05) }]));
   if (!kept.length) throw new Error('no frames in the parts');
+  return (/** @type {string} */ target, /** @type {PartEncoding} */ how) => writeSegments(file, target, kept, how, signal);
+}
+
+/** @param {string} file @param {string} target @param {{from: number, to: number}[]} kept
+ * @param {PartEncoding} how @param {AbortSignal} [signal] */
+async function writeSegments(file, target, kept, { coding, decoding = [], together = 2, encode, onPart }, signal) {
+  signal?.throwIfAborted();
   const work = mkdtempSync(join(tmpdir(), 'openfilm-parts-'));
   try {
-    const queue = kept.map((_, i) => i);
     let written = 0;
-    const one = async () => {
-      for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
-        const { from, to } = kept[i];
-        const segment = join(work, `${i}.ts`);
-        await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], segment);
-        if (process.platform === 'darwin') {
-          // The concat demuxer probes each part anew. Under 2 KiB, even a valid TS of a static
-          // first frame can be mistaken for a program stream. Null packets carry no media or timestamps.
-          const size = statSync(segment).size;
-          if (size > 0 && size < 2048 && size % 188 === 0) {
-            const packet = Buffer.alloc(188, 0xff);
-            packet.set([0x47, 0x1f, 0xff, 0x10]);
-            appendFileSync(segment, Buffer.alloc(Math.ceil((2048 - size) / 188) * 188, packet));
-          }
+    // Stop dispatching on the first failure and let active writers close their files
+    // before cleanup or another encoder can retry the same copy.
+    await eachLimited(kept, together, async ({ from, to }, i) => {
+      signal?.throwIfAborted();
+      const segment = join(work, `${i}.ts`);
+      await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], segment);
+      if (process.platform === 'darwin') {
+        // The concat demuxer probes each part anew. Under 2 KiB, even a valid TS of a static
+        // first frame can be mistaken for a program stream. Null packets carry no media or timestamps.
+        const size = statSync(segment).size;
+        if (size > 0 && size < 2048 && size % 188 === 0) {
+          const packet = Buffer.alloc(188, 0xff);
+          packet.set([0x47, 0x1f, 0xff, 0x10]);
+          appendFileSync(segment, Buffer.alloc(Math.ceil((2048 - size) / 188) * 188, packet));
         }
-        onPart?.(++written / kept.length);
       }
-    };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(kept.length, together)) }, one));
+      onPart?.(++written / kept.length);
+    });
+    signal?.throwIfAborted();
     const us = kept.map((k) => Math.round(k.from * 1e6));
     writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...kept.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < kept.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
-    await encode(['-f', 'concat', '-safe', '0', '-i', join(work, 'parts.ffconcat')], ['-c', 'copy'], target);
+    // Concat resolves the list as a URL. Keep any # or ? in the temp folder out of that URL.
+    await encode(['-f', 'concat', '-safe', '0', '-i', 'parts.ffconcat'], ['-c', 'copy'], resolve(target), work);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -1276,7 +1341,7 @@ const PREVIEW_TAG_BYTES = 16 * 1024 * 1024;
 
 /** @param {string} file @param {string} root */
 function previewTagTarget(file, root) {
-  if (process.platform !== 'darwin' || extname(file).toLowerCase() !== '.mp4') return null;
+  if ((process.platform !== 'darwin' && process.platform !== 'win32') || extname(file).toLowerCase() !== '.mp4') return null;
   try {
     const stat = statSync(file);
     if (!stat.isFile() || stat.size > PREVIEW_TAG_BYTES) return null;
@@ -1289,24 +1354,32 @@ function previewTagTarget(file, root) {
 /** @param {string} file @param {string} root */
 export function readyPreviewMatrix(file, root) {
   const target = previewTagTarget(file, root);
-  if (!target || !existsSync(target.path)) return null;
+  if (!target || matrixMisses.has(target.path) || !existsSync(target.path)) return null;
   markUsed(target.path, sourceNote(file, target.stat));
   return target.path;
 }
 
 /** @type {Map<string, Promise<void>>} Concurrent ranges of the same source await a single copy. */
 const previewTagJobs = new Map();
+// After a failed remux, repeated Windows byte-range requests must keep reading the
+// original. The path includes the source revision and the project's cache directory.
+/** @type {Set<string>} */
+const matrixMisses = new Set();
 
 /** @param {string} file @param {string} root */
 export function preparePreviewMatrix(file, root) {
   const target = previewTagTarget(file, root);
-  if (!target || existsSync(target.path)) return;
+  if (!target || matrixMisses.has(target.path) || existsSync(target.path)) return;
   const active = previewTagJobs.get(target.path);
   if (active) return active;
   const make = async () => {
     // An unreadable movie must still be offered to the editor if probing it stalls.
     const stream = await streamOf(file, AbortSignal.timeout(1500));
-    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive' || !(stream.height > 0 && stream.height < 360)
+    // Windows Chromium can infer SD colors even with a BT.709 matrix when the other two
+    // fields are absent. Keep this lossless remux limited to small, zero-origin SDR MP4s.
+    const windows = process.platform === 'win32';
+    if (!matrixOnly709(stream) || alphaOrLayers(stream) || stream?.field_order !== 'progressive'
+        || !(stream.height > 0 && stream.height < (windows ? 720 : 360)) || (windows && stream.color_range !== 'tv')
         || !(stream.seconds > 0 && stream.seconds <= 60) || !Number.isFinite(stream.containerStart) || Math.abs(stream.containerStart) > .001
         || !Number.isFinite(Number(stream.start_time)) || Math.abs(Number(stream.start_time)) > .001) return;
     const free = freeSpace(dirname(target.path));
@@ -1327,7 +1400,13 @@ export function preparePreviewMatrix(file, root) {
     }
   };
   // A read-only or full project, or a stream that cannot be remuxed into MP4, still plays its original.
-  const job = make().catch(() => {}).finally(() => previewTagJobs.delete(target.path));
+  const job = make().catch(() => {}).finally(() => {
+    previewTagJobs.delete(target.path);
+    if (process.platform === 'win32' && !existsSync(target.path)) {
+      matrixMisses.add(target.path);
+      if (matrixMisses.size > 256) matrixMisses.delete(/** @type {string} */ (matrixMisses.values().next().value));
+    }
+  });
   previewTagJobs.set(target.path, job);
   return job;
 }
@@ -1345,7 +1424,7 @@ const streamFacts = new Map();
 function streamOf(file, signal) {
   let key;
   try {
-    if (process.platform === 'darwin' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
+    if (process.platform === 'darwin' || process.platform === 'win32' || cameraTransport(file)) key = `${file}\0${mediaRevision(file)}`;
     else {
       const stat = statSync(file);
       key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
@@ -1356,7 +1435,7 @@ function streamOf(file, signal) {
   if (cached && (cached.ready || !signal)) return cached.promise;
   const camera = cameraTransport(file);
   const facts = { ready: false, promise: probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries',
-    `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES}:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
+    `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,duration,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES}:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
     .then((out) => {
       try {
         const info = JSON.parse(out);
@@ -1435,10 +1514,34 @@ export async function cameraCompositionCopies(files, root, signal) {
   return new Map([...copies, ...raw]);
 }
 
-/** A short, natively playable recording. Its optional fast-seek copy can be prepared while earlier
+/** A natively playable recording. Its optional fast-seek copy can be prepared while earlier
  * clips render. Leave special geometry, timing, HDR and required compatibility copies on preflight.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function canPrepareAhead(file, signal) {
+  if (process.platform === 'win32') {
+    if (!/\.mp4$/i.test(file)) return false;
+    signal?.throwIfAborted();
+    // This is an optional scheduling hint. Slow metadata stays on the normal
+    // preflight path. Cancellation of the export itself still propagates.
+    const deadline = AbortSignal.timeout(1500);
+    const s = await streamOf(file, signal ? AbortSignal.any([signal, deadline]) : deadline)
+      .catch(() => { signal?.throwIfAborted(); return null; });
+    signal?.throwIfAborted();
+    // Long recordings use a range copy. Keep the original timestamps, including
+    // VFR, by using exactly the same copyNeed and prepareParts as preflight.
+    return s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && s.is_avc === 'true'
+      && ['Constrained Baseline', 'Baseline', 'Main', 'High'].includes(s.profile)
+      && decodedAnywhere(s) && !alphaOrLayers(s) && !s.side_data_list?.length && !streamTag(s, 'rotate')
+      && s.field_order === 'progressive' && s.has_b_frames === 0 && Number(s.nb_frames) > 0
+      && Number(s.start_time) === 0 && s.containerStart === 0 && s.seconds > MAX_SECONDS
+      && Math.abs(Number(s.duration) - s.seconds) <= 0.001
+      && (s.sample_aspect_ratio == null || s.sample_aspect_ratio === '1:1')
+      && s.width > 0 && s.height > 0 && Math.max(s.width, s.height) <= MAX_SIDE
+      && s.width % 2 === 0 && s.height % 2 === 0
+      && s.color_transfer === 'bt709' && s.color_primaries === 'bt709'
+      && ['bt709', 'bt470bg', 'smpte170m'].includes(s.color_space)
+      && (s.color_range === 'tv' && s.pix_fmt === 'yuv420p' || s.color_range === 'pc' && s.pix_fmt === 'yuvj420p');
+  }
   if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
   const s = await streamOf(file, signal);
   return s?.codec_name === 'h264' && decodedAnywhere(s) && !needsApertureCopy(s) && !hdrKind(s.color_transfer)
@@ -1451,8 +1554,10 @@ export async function canPrepareAhead(file, signal) {
  * The native reader also checks the actual track, aperture and sample clock.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function metalSource(file, signal) {
-  if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
+  const windows = process.platform === 'win32';
+  if (windows ? !/\.mp4$/i.test(file) : process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
   const s = await streamOf(file, signal);
+  if (windows && (s?.codec_name !== 'h264' || Math.max(s.width, s.height) > 4096)) return false;
   return !!s && (s.codec_name === 'h264' || (s.codec_name === 'hevc' && s.codec_tag_string === 'hvc1' && s.profile === 'Main'))
     && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && !needsApertureCopy(s) && !alphaOrLayers(s)
     && ['bt709', 'smpte170m'].includes(s.color_space) && s.color_space === s.color_primaries
@@ -1484,6 +1589,7 @@ async function keepsApertureStart(file, copy) {
 /** The primaries and matrix a render's browser is given `file` in, as a copy it shows as it is that says them with
     sRGB's transfer (shownAsIs, asIsColors), or null when it is given the file as it is. @param {string} file */
 export async function playedAsIs(file) {
+  if (process.platform !== 'darwin') return null;
   const stream = await streamOf(file);
   return shownAsIs(stream) ? asIsColors(stream) : null;
 }
@@ -1573,12 +1679,14 @@ const sized = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${M
  * given to those other pages alone: it gets no copy of its own. A copy that would leave less than AS_IS_ROOM free on
  * its disk (`room`: the free space on the cache's, locations.mjs freeSpace) is not made.
  * When filmOnly is true, no embedded page needs the original alongside a partial seek copy.
+ * A host that can prepare a file at request time can collect the separate originals in
+ * pageOriginals instead. Never defer the copy that the timeline itself will play.
  * @param {string[]} files @param {string} root
  * @param {{ copies?: Map<string, string>, signal?: AbortSignal, failed?: (file: string, why?: string) => void,
  *   played?: Map<string, [number, number][] | null>, room?: (dir: string) => number | null,
- *   filmOnly?: boolean, fullRangeDisplays?: Set<string> }} [options] The source files using the full-range UHD display fix, for render checkpoints.
+ *   filmOnly?: boolean, pageOriginals?: Set<string>, fullRangeDisplays?: Set<string> }} [options] The source files using the full-range UHD display fix, for render checkpoints.
  */
-export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace, filmOnly = false, fullRangeDisplays } = {}) {
+export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace, filmOnly = false, pageOriginals, fullRangeDisplays } = {}) {
   /** @type {Map<string, string>} */
   const made = new Map();
   if (process.platform !== 'darwin' || !files.length) return made;
@@ -1600,7 +1708,10 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
     /* the file itself: the film plays it when it has no copy; when its copy holds some parts, the film's other pages
        alone may, any part of it: copied whole for them when that is cheap, else given to them as it is */
     if (!copy) served.set(file, { file, parts });
-    else if (!filmOnly && partialCopy(copy) && !big(file, stream)) served.set(file, { file, parts: null });
+    else if (!filmOnly && partialCopy(copy) && !big(file, stream)) {
+      if (pageOriginals && !fullRange422Display(stream)) pageOriginals.add(file);
+      else served.set(file, { file, parts: null });
+    }
   }
   if (!served.size) return made;
   outDir(root, 'seek');
@@ -1827,12 +1938,14 @@ async function retagParts(file, out, parts, seconds, codec, colors, origin, fiel
       spans = joinSpans(decodable);
     }
     /* the key frame each one's packets begin at: its time and its place in their order */
-    const keys = await Promise.all(spans.map(async ([a]) => {
-      const [pts, dts] = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a + origin}%+#1`, '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0']))
+    /** @type {{ pts: number, dts: number }[]} */
+    const keys = [];
+    await eachLimited(spans, PART_PROBES, async ([a], i) => {
+      const [pts, dts] = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a + origin}%+#1`, '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0'], signal))
         .trim().split('\n')[0].split(',').map(Number);
       if (!Number.isFinite(pts)) throw new Error(`no key frame at ${a} s`);
-      return { pts: pts - origin, dts: (Number.isFinite(dts) ? dts : pts) - origin };
-    }));
+      keys[i] = { pts: pts - origin, dts: (Number.isFinite(dts) ? dts : pts) - origin };
+    });
     /** @type {{ from: number, to: number }[]} */
     const kept = [];
     for (const [i, [a, b]] of spans.entries()) {
@@ -1852,8 +1965,8 @@ async function retagParts(file, out, parts, seconds, codec, colors, origin, fiel
       ...(i + 1 < kept.length ? [`outpoint ${us(to + origin + AS_IS_TAIL_S)}`, `duration ${Math.round(kept[i + 1].from * 1e6) - Math.round(from * 1e6)}us`] : []),
     ])];
     writeFileSync(join(work, 'parts.ffconcat'), `${list.join('\n')}\n`);
-    await ffmpeg(['-copyts', '-f', 'concat', '-i', join(work, 'parts.ffconcat'), '-map', '0:v:0',
-      ...cameraCoding(fields), ...retagged(codec, colors), ...cameraTimescale(file), '-f', 'mp4', part], { signal }).done;
+    await ffmpeg(['-copyts', '-f', 'concat', '-i', 'parts.ffconcat', '-map', '0:v:0',
+      ...cameraCoding(fields), ...retagged(codec, colors), ...cameraTimescale(file), '-f', 'mp4', resolve(part)], { signal, cwd: work }).done;
     asBigAs(part, statSync(file).size);
   } catch {
     try { rmSync(part, { force: true }); } catch { /* swept */ }

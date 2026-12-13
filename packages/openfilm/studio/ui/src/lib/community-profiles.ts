@@ -218,6 +218,31 @@ export function useOwnProfileSeen(): OwnProfileSeen | null {
 }
 
 const publicReads = new Map<string, { at: number; read: Promise<CommunityProfile | null> }>();
+/*
+ * Makers' pages asked for in one moment (a list's cards, each its byline and picture) read in one request, at most
+ * MAKERS_AT_ONCE names in each: one request each kept every connection the page opens to Studio while the service was
+ * reached, and the Community's other reads waited behind them (2026-12-11: sixteen makers, 1.5 s).
+ */
+const MAKERS_AT_ONCE = 50;
+let makersAsked: Map<string, Array<(profile: CommunityProfile | null) => void>> | null = null;
+function readMaker(key: string): Promise<CommunityProfile | null> {
+  return new Promise((resolve) => {
+    if (!makersAsked) {
+      const asked = (makersAsked = new Map());
+      setTimeout(() => {
+        if (makersAsked === asked) makersAsked = null;
+        const names = [...asked.keys()];
+        for (let i = 0; i < names.length; i += MAKERS_AT_ONCE) {
+          const some = names.slice(i, i + MAKERS_AT_ONCE);
+          void shareApi.authors(some).then((profiles) => { for (const name of some) for (const told of asked.get(name) ?? []) told(profiles[name] ?? null); });
+        }
+      }, 0);
+    }
+    const waiting = makersAsked.get(key);
+    if (waiting) waiting.push(resolve);
+    else makersAsked.set(key, [resolve]);
+  });
+}
 /* makers' public pages as read last (bylines, avatars on cards), kept on this computer so they show at once next time */
 const MAKERS_KEY = 'openfilm.community.makers';
 const MAKERS_KEPT = 150;
@@ -246,7 +271,7 @@ export function usePublicMaker(name: string): CommunityProfile | null {
     if (!key || ownProfile?.name === key) return;
     const kept = publicReads.get(key);
     const fresh = kept && Date.now() - kept.at < 60_000;
-    const read = fresh ? kept.read : shareApi.author(key);
+    const read = fresh ? kept.read : readMaker(key);
     if (!fresh) {
       publicReads.set(key, { at: Date.now(), read });
       /* kept for the next time; not reached (or no one has that name), what was kept stays */

@@ -260,7 +260,14 @@ test('short Mac edits over a minutes-long long-GOP recording reuse only the sour
     const copies = new Map([[file, thin]]);
     const filmOnly = await asIsCopies([file], dir, { copies, ...options, filmOnly: true });
     assert.deepEqual([...filmOnly.keys()], [thin]);
+    const pageOriginals = new Set();
+    const deferred = await asIsCopies([file], dir, { copies, ...options, pageOriginals });
+    assert.deepEqual([...pageOriginals], [file]);
+    assert.deepEqual(deferred, filmOnly);
+    const page = await asIsCopies([file], dir);
     const withPage = await asIsCopies([file], dir, { copies, ...options });
+    assert.ok(page.has(file));
+    assert.equal(page.get(file), withPage.get(file), 'a child gets the full original with the same transfer');
     assert.ok(withPage.has(file) && withPage.get(thin) === filmOnly.get(thin));
     const playedTimes = (/** @type {string} */ path) => times(path).filter(t => sparse.some(([a, b]) => t >= a && t < b));
     assert.deepEqual(playedTimes(thin), playedTimes(file), 'no source clock changes at a cut or at the end');
@@ -306,7 +313,9 @@ test('a short Mac 1080p recording gets a partial copy only when the edit and req
 test('Mac sparse proxies preserve the clock when a flat opening produces a tiny TS segment', {
   ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg,
 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-flat-'));
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-flat #1-'));
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = dir;
   try {
     const file = join(dir, 'input.mov'), out = join(dir, 'proxy.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=256x144:r=24:d=12',
@@ -315,9 +324,9 @@ test('Mac sparse proxies preserve the clock when a flat opening produces a tiny 
     await writeParts(file, out, {
       parts: [[4, 7]], seconds: 12, together: 1,
       coding: ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-g', '6', '-pix_fmt', 'yuv420p'],
-      async encode(input, coding, target) {
+      async encode(input, coding, target, cwd) {
         execFileSync('ffmpeg', ['-v', 'error', ...input, '-map', '0:v:0',
-          ...(coding[0] === '-c' ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...coding, target]);
+          ...(coding[0] === '-c' ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...coding, target], { cwd });
         if (target.endsWith('.ts') && statSync(target).size < 2048) tiny = true;
       },
     });
@@ -325,7 +334,11 @@ test('Mac sparse proxies preserve the clock when a flat opening produces a tiny 
     const times = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', out])
       .toString().trim().split('\n').map((s) => Math.round(Number(s) * 24));
     assert.deepEqual(times, [0, 1, 2, ...Array.from({ length: 72 }, (_, i) => i + 96), 281, 282, 283, 284, 285, 286, 287]);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a long video that seeks slowly gets a copy of the parts the film plays, its frames at their times, which the preview never plays', { ...ffmpeg, timeout: 240_000 }, async () => {

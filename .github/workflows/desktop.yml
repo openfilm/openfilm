@@ -1,6 +1,7 @@
 name: desktop
 # The official desktop app (CONTRIBUTING.md, Releases): push the tag v<version> (the version every package has), or run
-# it by hand for an existing tag. Each target is built (the Macs signed and notarized), and the release goes whole into
+# it by hand for an existing tag. Each target is built (the Macs signed and notarized; Windows on a Mac too, Linux on
+# Ubuntu, neither signed), and the release goes whole into
 # OpenFilm's downloads bucket (apps/desktop/scripts/upload-release.mjs: desktop/<version>/, each file checked against
 # its feed, never overwritten with other bytes). Nobody is offered it yet: a maintainer publishes it to a channel (beta,
 # or stable with a rollout), and openfilm.dev/download/ serves what each channel names.
@@ -65,7 +66,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.signing == 'true'
     name: build (${{ matrix.target }})
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     environment: desktop-release
     env:
       # Studio's editor is built in pnpm install's prepare and again by release.mjs, and needs about 2.5 GB of heap;
@@ -75,10 +76,12 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { target: mac-arm64, args: --arch=arm64, out: arm64, sign: true }
-          - { target: mac-x64, args: --arch=x64, out: x64, sign: true }
+          - { target: mac-arm64, runner: macos-15, args: --arch=arm64, out: arm64, sign: true }
+          - { target: mac-x64, runner: macos-15, args: --arch=x64, out: x64, sign: true }
           # NSIS, built on macOS as scripts/release.mjs expects; not code-signed yet
-          - { target: win-x64, args: --platform=win --arch=x64, out: win-x64, sign: false }
+          - { target: win-x64, runner: macos-15, args: --platform=win --arch=x64, out: win-x64, sign: false }
+          # .deb and AppImage (the AppImage is what the app updates itself from), built on Linux; not signed
+          - { target: linux-x64, runner: ubuntu-latest, args: --platform=linux --arch=x64, out: linux-x64, sign: false }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,6 +157,8 @@ jobs:
             apps/desktop/.release/${{ matrix.out }}/out/*.dmg
             apps/desktop/.release/${{ matrix.out }}/out/*.zip
             apps/desktop/.release/${{ matrix.out }}/out/*.exe
+            apps/desktop/.release/${{ matrix.out }}/out/*.deb
+            apps/desktop/.release/${{ matrix.out }}/out/*.AppImage
             apps/desktop/.release/${{ matrix.out }}/out/*.blockmap
             apps/desktop/.release/${{ matrix.out }}/out/latest*.yml
 
@@ -179,9 +184,10 @@ jobs:
             target="${dir#artifacts/desktop-}"
             for f in "$dir"/*; do
               case "$f" in
-                # each target has its own feed: latest-mac.yml becomes latest-mac-arm64.yml, latest.yml latest-win-x64.yml
+                # each target has its own feed: latest-mac.yml becomes latest-mac-arm64.yml, latest.yml latest-win-x64.yml,
+                # latest-linux.yml latest-linux-x64.yml
                 */latest-mac.yml) cp "$f" "release/latest-mac-${target#mac-}.yml" ;;
-                */latest.yml) cp "$f" "release/latest-${target}.yml" ;;
+                */latest.yml | */latest-linux.yml) cp "$f" "release/latest-${target}.yml" ;;
                 *) cp "$f" release/ ;;
               esac
             done

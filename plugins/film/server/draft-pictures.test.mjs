@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkFrames, editorMotion, lengthOf, pictureMotion, viewBoxOf } from './draft-pictures.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { filmHtml } from '../lib/film-doc.mjs';
+import { open } from '../lib/shared.mjs';
+import { checkFrames, draftPictureMotion, editorMotion, lengthOf, pictureMotion, viewBoxOf } from './draft-pictures.mjs';
 import { planNleTimeline } from './nle.mjs';
 import { jianyingDraft } from './jianying.mjs';
 
@@ -27,6 +33,67 @@ test('the part of the file a view box keeps', () => {
   assert.deepEqual(viewBoxOf('xywh(10px 20px 100px 50%)', 400, 200), { x: 10, y: 20, w: 100, h: 100 });
   assert.deepEqual(viewBoxOf('rect(0px 200px 100px 0px)', 400, 200), { x: 0, y: 0, w: 200, h: 100 });
   assert.equal(viewBoxOf('inset(10px round 4px)', 400, 200), null);
+});
+
+test('draft filters and inset masks match the browser or leave the complete look to the renderer', async (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('no ffmpeg');
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-inset-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = { w: 200, h: 100 };
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=200x100:rate=10:duration=2',
+    '-c:v', 'libx264', '-preset', 'ultrafast', join(dir, 'shot.mp4')]);
+  const clips = [
+    { id: 'bar', class: 'bar' },
+    { id: 'graded', class: 'bar cool' },
+    { id: 'round', style: 'clip-path: circle(35%)' },
+    { id: 'soft', style: 'clip-path: inset(15% round 4px)' },
+    { id: 'mixed', style: 'filter: opacity(.25) blur(1px)' },
+    { id: 'mask', style: 'mask-image: linear-gradient(black, transparent)' },
+    { id: 'partial', style: 'clip-path: inset(32.5% 20% 7.5% 45%); opacity: .8; filter: brightness(100%) saturate(1) opacity(50%)' },
+    { id: 'moving', style: 'animation: wipe 1s linear both' },
+    { id: 'letterbox', class: 'bar', box: { x: 0, y: 0, w: 100, h: 100 } },
+    { id: 'cut', style: 'filter: opacity(.5); object-fit: cover', box: { x: 0, y: 0, w: 100, h: 100 } },
+  ].map((c, at) => ({ ...c, src: 'shot.mp4', at, time: [0.5, 1.5] }));
+  const html = filmHtml({ stage: file, tracks: [{ clips }] }).replace('</head>', `<style>
+    .bar { clip-path: inset(38% 14% 38% 14%) }
+    .cool { filter: contrast(1.14) brightness(0.93) saturate(1.22) hue-rotate(-8deg) }
+    @keyframes wipe { from { clip-path: inset(0% 10%) } to { clip-path: inset(0% 20%) } }
+  </style></head>`);
+  writeFileSync(join(dir, 'film.html'), html);
+  const session = await open(dir);
+  try {
+    const { film } = session;
+    const ask = (id) => ({ id, kind: 'video', at: clips.findIndex(c => c.id === id), seconds: [0, 0.5, 0.9],
+      length: 1, fade: null, stage: file, file, allowRectangle: true });
+    const forbidden = () => assert.fail('unsupported effects require no video seek or screenshot');
+    const probe = { page: film.page, seek: forbidden, capture: forbidden };
+    const body = () => film.page.evaluate(() => document.body.outerHTML);
+    const before = await body();
+    for (const [id, reason] of [['graded', 'a filter'], ['round', 'a clip path'], ['soft', 'a clip path'], ['mixed', 'a filter'], ['mask', 'a mask']]) {
+      assert.deepEqual(await draftPictureMotion(probe, ask(id)), { reason });
+    }
+    assert.deepEqual(await draftPictureMotion(probe, { ...ask('bar'), allowRectangle: false }), { reason: 'a clip path' });
+    assert.equal(await body(), before, 'off-screen filter checks restore the host styles');
+    const bar = await draftPictureMotion(film, ask('bar'));
+    assert.deepEqual(bar.rectangle, { left: 0.14, top: 0.38, right: 0.86, bottom: 0.62 });
+    const partial = await draftPictureMotion(film, ask('partial'));
+    assert.deepEqual(partial, { place: { x: 0, y: 0, scale: 1, rotation: 0, alpha: 0.4 }, keys: [],
+      rectangle: { left: 0.45, top: 0.325, right: 0.8, bottom: 0.925 } });
+    for (const id of ['moving', 'letterbox', 'cut']) assert.ok('reason' in await draftPictureMotion(film, ask(id)), id);
+    const pictures = [bar, partial].map((draftMotion, at) => ({ id: String(at), kind: 'video', src: 'shot.mp4', path: '/p/shot.mp4',
+      at, end: at + 1, from: 0.5, speed: 1, track: 0, hidden: false, styled: true, draftMotion, facts: { ...file, duration: 2, hasVideo: true } }));
+    const plan = planNleTimeline({ stage: file, duration: 2, pictures, sounds: [] },
+      { title: 'Masks', fps: 30, audio: 'clips', media: 'link', mediaDir: '/d/Masks/media', editable: true });
+    const { info } = jianyingDraft(plan, { name: 'Masks', folder: '/d/Masks', root: '/d' });
+    assert.deepEqual(info.materials.videos.map(v => v.path), ['/p/shot.mp4']);
+    assert.deepEqual(info.materials.common_mask.map(({ config: m }) => [m.centerX, m.centerY, m.width, m.height]),
+      [[0, 0, 0.72, 0.24], [0.25, -0.25, 0.35, 0.6]]);
+    for (const [i, s] of info.tracks[0].segments.entries()) {
+      assert.ok(s.extra_material_refs.includes(info.materials.common_mask[i].id));
+      assert.deepEqual(s.source_timerange, { start: 500000, duration: 1000000 });
+      assert.equal(s.clip.alpha, i === 0 ? 1 : 0.4);
+    }
+  } finally { await session.close(); }
 });
 
 test('a picture fitted whole in a box lands where its box is, at the fit\'s size: no cut', () => {

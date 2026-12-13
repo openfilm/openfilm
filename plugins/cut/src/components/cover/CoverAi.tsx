@@ -46,6 +46,8 @@ const readLook = (page: string): Promise<string | null> => {
 export function readLooksAhead(pages: readonly string[]) {
   for (const page of pages) void readLook(page);
 }
+/** A page read (a look's, or a text template's in a cover), once: its text, null when it could not be. */
+export const readLookPage = (page: string): Promise<string | null> => readLook(page);
 /** A look's page as read (null: not yet). */
 export const lookText = (page: string): string | null => LOOK_PAGES.get(page) ?? null;
 
@@ -81,6 +83,20 @@ export function lookDefault(doc: string | null, name: string): string | null {
   /* the slot's name as it is written, whatever it holds (a template's own names) */
   const m = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}\\s*:\\s*([^;}]+)`).exec(doc);
   return m ? m[1]!.trim() : null;
+}
+
+/**
+ * A template's own words in one of its slots, as its page writes them (the element its text prop is at, the `n`th from
+ * 1 or the first): what the slot's field shows until the person writes their own.
+ */
+export function lookWordDefault(doc: string | null, at: string | undefined, n?: number): string | null {
+  if (!doc || !at || typeof DOMParser === 'undefined') return null;
+  try {
+    const el = new DOMParser().parseFromString(doc, 'text/html').querySelectorAll(at)[n ? n - 1 : 0];
+    return el?.textContent?.replace(/\s+/g, ' ').trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 /** A cover's picture as drawn under a look: a page (a color) or a picture, where it is and how it fills the cover. */

@@ -17,7 +17,7 @@ import { ReplyIcon } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName, useLibraryIndex } from '@/lib/library';
 import { commentsApi, exampleEntry, packEntry, setLiked, setSaved, skillEntry, useSocial } from '@/lib/community-social';
-import { makerOf, seenExamples, seenSkills } from '@/lib/project-sources';
+import { authorOf, seenExamples, seenSkills } from '@/lib/project-sources';
 import { useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { ReportDialog } from './ReportDialog';
@@ -779,7 +779,7 @@ function WhoToFollow({ list, followed, say }: { list: readonly CommunityTutorial
       if (!film.owner || !(film.shared || byOpenFilm(film.owner))) continue;
       add(film.owner, taken(exampleEntry({ id: film.id, owner: film.owner, ...(film.shared ? { shared: true as const } : {}) })));
     }
-    for (const skill of seenSkills('') ?? []) if (skill.source === 'official') add(makerOf(skill), taken(skillEntry(skill.uid)));
+    for (const skill of seenSkills('') ?? []) if (skill.source === 'official') add(authorOf(skill), taken(skillEntry(skill.uid)));
     for (const pack of library?.packs ?? []) if (!pack.lone && !pack.retired) add(pack.by ?? 'openfilm', taken(packEntry(pack)));
     return [...by.values()].filter((p) => p.key !== me && !followed?.has(p.key))
       .sort((a, b) => b.points - a.points || b.works - a.works);

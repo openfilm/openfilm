@@ -193,7 +193,7 @@
       "const": true
     },
     "fixedLayout": {
-      "description": "Uses the workbench's declared panel positions: its panels are never rearranged by hand. Its layout menu offers them as declared, laid out for vertical films, and the saved layouts; panels can still be shown, hidden and resized.",
+      "description": "Uses the workbench's declared panel positions: its panels are never rearranged by hand. Its layout menu offers them as declared, laid out for vertical films, and the saved layouts; panels can still be shown, hidden and resized. OpenFilm's Canvas says so.",
       "const": true
     },
     "history": {

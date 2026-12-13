@@ -19,6 +19,7 @@ import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved
 import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { Popover } from '../Popover';
 
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 const lengthOf = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -45,27 +46,67 @@ export function Stars({ value, onChange, label }: { value: number; onChange: (st
   );
 }
 
-/** Tags as chips (each taken off by its ×) and a field to add one (the library's tags offered as it is typed). */
+/**
+ * Tags as chips (each taken off by its ×) and a field to add one: the library's tags offered as it is typed, in a menu
+ * drawn as Studio's menus are (the browser's own list was drawn by the system, as Windows likes it), ↑ ↓ to move
+ * through them, Enter to take one.
+ */
 export function TagEditor({ tags, known, onAdd, onRemove, inputRef }: {
   tags: readonly string[]; known: readonly string[]; onAdd: (tag: string) => void; onRemove: (tag: string) => void; inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const t = useT();
-  const id = React.useId();
+  const listId = React.useId();
+  const field = React.useRef<HTMLInputElement | null>(null);
   const [draft, setDraft] = React.useState('');
-  const add = () => { const tag = draft.trim(); if (tag) onAdd(tag); setDraft(''); };
+  const [open, setOpen] = React.useState(false);
+  const [active, setActive] = React.useState(-1);
+  const needle = draft.trim().toLowerCase();
+  const offered = React.useMemo(() => known.filter((tag) => !tags.includes(tag) && tag.toLowerCase() !== needle
+    && (!needle || tag.toLowerCase().includes(needle))).slice(0, 40), [known, tags, needle]);
+  const shown = open && offered.length > 0;
+  const add = (tag = draft.trim()) => { if (tag) onAdd(tag); setDraft(''); setActive(-1); };
+  const setRef = (el: HTMLInputElement | null) => {
+    field.current = el;
+    if (typeof inputRef === 'function') inputRef(el);
+    else if (inputRef) (inputRef as React.MutableRefObject<HTMLInputElement | null>).current = el;
+  };
   return (
     <div className="library-tags">
       {tags.map((tag) => (
         <span key={tag} className="library-tag">{tag}<button type="button" aria-label={`${t('desktopNavigation.libDelete')} ${tag}`} onClick={() => onRemove(tag)}><X size={11} strokeWidth={2.4} /></button></span>
       ))}
-      <input ref={inputRef} list={id} value={draft} placeholder={t('desktopNavigation.libTagPlaceholder')} aria-label={t('desktopNavigation.libTagsLabel')} maxLength={40}
-        onChange={(e) => setDraft(e.target.value)} onBlur={add}
+      <input ref={setRef} value={draft} placeholder={t('desktopNavigation.libTagPlaceholder')} aria-label={t('desktopNavigation.libTagsLabel')} maxLength={40}
+        role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={shown ? listId : undefined}
+        aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
+        onChange={(e) => { setDraft(e.target.value); setActive(-1); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => { setOpen(false); add(); }}
         onKeyDown={(e) => {
           e.stopPropagation();
-          if ((e.key === 'Enter' || e.key === ',') && !e.nativeEvent.isComposing) { e.preventDefault(); add(); }
+          if (e.nativeEvent.isComposing) return;
+          if (shown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            setActive((at) => (at < 0 ? (step > 0 ? 0 : offered.length - 1) : (at + step + offered.length) % offered.length));
+            return;
+          }
+          if (e.key === 'ArrowDown' && !shown) { setOpen(true); return; }
+          if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(shown && active >= 0 ? offered[active] : undefined); return; }
           if (e.key === 'Backspace' && !draft && tags.length) onRemove(tags[tags.length - 1]!);
         }} />
-      <datalist id={id}>{known.filter((tag) => !tags.includes(tag)).slice(0, 40).map((tag) => <option key={tag} value={tag} />)}</datalist>
+      <Popover open={shown} onOpenChange={setOpen} anchorRef={field} placement="auto" clampToViewport trigger={null}
+        onEscapeKeyDown={() => setOpen(false)}>
+        <div id={listId} role="listbox" aria-label={t('desktopNavigation.libTagsLabel')} className="of-menu overflow-y-auto"
+          style={{ minWidth: Math.max(160, field.current?.offsetWidth ?? 0), maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(240px, var(--popover-max-h, 240px))' }}>
+          {offered.map((tag, i) => (
+            <button key={tag} id={`${listId}-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1}
+              className="of-menu-item" data-active={i === active ? '' : undefined}
+              onMouseEnter={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => add(tag)}>
+              <span className="min-w-0 flex-1 truncate">{tag}</span>
+            </button>
+          ))}
+        </div>
+      </Popover>
     </div>
   );
 }

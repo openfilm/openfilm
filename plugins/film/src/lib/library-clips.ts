@@ -93,8 +93,12 @@ const TEXT_IN_PROJECT = `saved/${BUILT_IN}/${TEXT_COMPONENT.replace('/', '-')}/`
  * under `saved/openfilm/`): one thing on the picture, picked and moved whole, never by the parts its page is made of.
  */
 export const isLibraryClip = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/`));
-/** Whether a clip is one of the library's stickers: drawn on the timeline by its picture. */
-export const isLibrarySticker = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/stickers-`));
+/**
+ * Whether a clip is one of the library's stickers: drawn on the timeline by its picture. One of the Community's
+ * (`saved/openfilm/community-v1-sticker-…`, every sticker since 0.5.0) as well as OpenFilm's own of before
+ * (`saved/openfilm/stickers-…`): only those were, and a sticker on a cover was a "Layer".
+ */
+export const isLibrarySticker = (src: string | undefined): boolean => /^saved\/openfilm\/(?:stickers-|community-v\d+-sticker-)/.test(src?.split('#')[0] ?? '');
 
 /**
  * A filter of the library on a track of its own: its see-through page, taken into the project under the filter's name

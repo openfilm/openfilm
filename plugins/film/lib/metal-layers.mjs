@@ -171,7 +171,9 @@ function readLayers({ first, last, fps, end, scan }) {
         for (const animation of animations) animation.currentTime = local * 1000;
         const scale = css.scale === 'none' ? 1 : Number(css.scale);
         if (!(scale > 0 && Number.isFinite(scale))) return null;
-        const time = Math.floor((span.from + local * span.speed + nudge) * 1e6 + 1e-3);
+        // Match sourceAt() for forward video. Hold the last picture without moving the cut or pausing animations.
+        const source = Math.min(span.from + local * span.speed, span.lastSeek ?? Infinity);
+        const time = Math.floor((source + nudge) * 1e6 + 1e-3);
         if (!Number.isSafeInteger(time) || time < 0) return null;
         if (result[f - first].length >= 3) return null;
         result[f - first].push({ id: c.id, src: row.src, time, box: [x, y, w, h], position: [u, v],

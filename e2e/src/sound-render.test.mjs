@@ -305,11 +305,25 @@ test('WAV cut optimization preserves interleaved summation and final 16-bit roun
       { limit: false, clips: unit, name: 'unit gain' },
     ]) {
       const renders = [];
+      const floats = [];
+      // On arm64, FFmpeg 9.1 can quantize the very same mix differently at
+      // packet boundaries with a second, fractional-gain input. Compare its
+      // native float mix too, and use one scalar conversion for the s16 check.
+      const compareGain = name === 'other input with gain' && process.platform === 'darwin' && process.arch === 'arm64';
+      const pcmCodec = compareGain ? ['-cpuflags', '0', '-c:a', 'pcm_s16le'] : ['-c:a', 'pcm_s16le'];
       // A regular file as the temporary directory forces the general decoder.
       for (const tmp of [files[0], dir]) {
         process.env.TMPDIR = tmp;
-        await mix(clips, 0.2, out, ['-c:a', 'pcm_s16le'], { limit });
+        if (compareGain) {
+          await mix(clips, 0.2, out, F32, { limit });
+          floats.push(execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'f32le', '-']));
+        }
+        await mix(clips, 0.2, out, pcmCodec, { limit });
         renders.push(execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 's16le', '-']));
+      }
+      if (compareGain) {
+        assert.equal(floats[0].length, 9600 * 8);
+        assert.ok(floats[0].equals(floats[1]), 'other input with gain before quantization');
       }
       assert.equal(renders[0].length, 9600 * 4);
       if (name === 'gain at half steps') {
@@ -341,5 +355,93 @@ test('WAV cut optimization preserves interleaved summation and final 16-bit roun
     if (previous === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = previous;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Mac repeated AAC keeps the exact decoded samples across loop boundaries and a one-sample gap', {
+  ...skip, skip: process.platform !== 'darwin' || !hasFfmpeg,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-loop-'));
+  try {
+    for (const channels of [1, 2]) {
+      const file = join(dir, `sound-${channels}.m4a`);
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+        'aevalsrc=0.3*sin(2*PI*379*t)|0.7*sin(2*PI*457*t):s=48000:d=0.6', '-ac', String(channels), '-c:a', 'aac', file]);
+      const step = 0.375;
+      const clips = Array.from({ length: 12 }, (_, i) => ({ file, channels, volume: 0.8, at: step * i, from: 0, to: step }));
+      const render = async (rows, name) => {
+        const path = join(dir, name + '.wav');
+        await mix(rows, step * clips.length, path, F32, { limit: true });
+        return samples(path);
+      };
+      // Reordering disjoint inputs rules out the repetition optimization without changing the timeline.
+      const expected = await render([...clips].reverse(), 'reference');
+      const actual = await render(clips, 'repeated');
+      assert.equal(actual[0].length, 12 * step * RATE);
+      assert.deepEqual(actual, expected);
+      for (const change of [{ at: step * 3 + 1 / RATE }, { volume: 0.2 }, { to: step - 1 / RATE }]) {
+        const edited = clips.map((c, i) => i === 3 ? { ...c, ...change } : c);
+        const alternate = await render(edited, 'edit');
+        assert.deepEqual(alternate, await render([...edited].reverse(), 'control'));
+        assert.ok(alternate[0].some((value, i) => value !== expected[0][i]));
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Mac WAV edits skip padded metadata without moving a cut or copying tags into the mix', {
+  ...skip, skip: process.platform !== 'darwin' || !hasFfmpeg,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wave-headers-'));
+  try {
+    const chunk = (name, data) => {
+      const head = Buffer.alloc(8);
+      head.write(name);
+      head.writeUInt32LE(data.length, 4);
+      return Buffer.concat([head, data, Buffer.alloc(data.length & 1)]);
+    };
+    const fmt = chunk('fmt ', Buffer.from('0100020080bb000000ee020004001000', 'hex'));
+    const info = chunk('LIST', Buffer.concat([Buffer.from('INFO'), chunk('INAM', Buffer.from('location\0'))]));
+    const input = Buffer.alloc(4 * RATE);
+    for (let i = 0; i < RATE * 2; i++) input.writeInt16LE((i * 117) % 30001 - 15000, i * 2);
+    const reference = [new Float32Array(RATE / 2), new Float32Array(RATE / 2)];
+    for (let j = 0; j < 8; j++) {
+      for (let k = 0; k < 3000; k++) for (const ch of [0, 1]) {
+        reference[ch][j * 3000 + k] = input.readInt16LE((371 + j * 5011 + k) * 4 + 2 * ch) / 32768;
+      }
+    }
+    for (const [index, chunks] of [[], [info], [chunk('JUNK', Buffer.alloc(7)), info], [chunk('JUNK', Buffer.alloc(65537))]].entries()) {
+      const file = join(dir, index + '.wav');
+      writeFileSync(file, chunk('RIFF', Buffer.concat([Buffer.from('WAVE'), fmt, ...chunks, chunk('data', input)])));
+      const clips = Array.from({ length: 8 }, (_, i) => ({
+        file, at: i / 16, from: (371 + i * 5011) / RATE, to: (3371 + i * 5011) / RATE, channels: 2, volume: 1,
+      }));
+      const out = join(dir, 'mix-' + index + '.wav');
+      await mix(clips, 0.5, out, F32);
+      assert.deepEqual(samples(out), reference);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Mac PCM16 stems and the bus round fractional samples identically at both polarities', {
+  ...skip, skip: process.platform !== 'darwin' || process.arch !== 'arm64' || !hasFfmpeg,
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pcm16-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = wav(join(dir, 'ties.wav'), '(mod(n,16)-8+0.5)/32768|(mod(n,16)-8+0.75)/32768', 0.25);
+  const out = join(dir, 'delivery.wav');
+  for (const limit of [true, false]) {
+    await mix([{ file, channels: 2, from: 0, to: 0.25, at: 0, volume: 1 }], 0.25, out, ['-c:a', 'pcm_s16le'], { limit });
+    const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 's16le', '-']);
+    assert.equal(pcm.length, 12000 * 4);
+    for (let n = 0; n < 12000; n++) {
+      const x = n % 16 - 8;
+      assert.equal(pcm.readInt16LE(n * 4), x + (n & 1));
+      assert.equal(pcm.readInt16LE(n * 4 + 2), x + 1);
+    }
   }
 });

@@ -146,3 +146,11 @@ test('Mac drafts keep coded geometry for GIFs and invalid MOV pixel aspect ratio
     assert.equal((await probeSource(mov, true)).w, 96);
   }
 });
+
+test('Mac HEIC uses the upright PNG for motion and delivery, including mirrored portrait images', { skip: process.platform !== 'darwin' }, () => {
+  const coded = { w: 160, h: 96 }, upright = { w: 96, h: 160 };
+  assert.deepEqual(ownSize(coded, upright, stage, 'assets/photo.HEIC'), upright);
+  assert.deepEqual(ownSize(coded, upright, upright, 'photo.heif'), upright);
+  assert.deepEqual(ownSize(coded, null, stage, 'photo.heic'), coded);
+  assert.deepEqual(ownSize(coded, upright, stage, 'photo.jpg'), coded);
+});

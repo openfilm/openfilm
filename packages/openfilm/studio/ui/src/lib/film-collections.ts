@@ -11,7 +11,7 @@
 import * as React from 'react';
 import { listsGrew, useCommunityIndexEra } from './community-live';
 import { openExample } from './plugins-window';
-import { SourceError } from './project-sources';
+import { LIST_FRESH_MS, SourceError } from './project-sources';
 import type { FilmExample } from './film-pages';
 
 /** A collection: its maker, its words, its films by entry (`example:<owner>/<name>`, in their order), when made and last changed (ISO). */
@@ -40,6 +40,20 @@ async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T>
 
 /* everyone's, as read last: shown at once the next time */
 let seen: readonly FilmCollection[] = [];
+/* the read made last, and in what era of the Community's index: the pages that show collections, open together,
+   share one read, and one opened a moment later takes its answer (as the films do: project-sources sharedList) */
+let reading: { era: number; done: number | null; read: Promise<readonly FilmCollection[] | null> } | null = null;
+function readCollections(era: number): Promise<readonly FilmCollection[] | null> {
+  if (reading && reading.era === era && (reading.done === null || Date.now() - reading.done < LIST_FRESH_MS)) return reading.read;
+  const entry: NonNullable<typeof reading> = { era, done: null, read: Promise.resolve(null) };
+  entry.read = call<{ collections: FilmCollection[] }>('collections').then(({ collections }) => {
+    entry.done = Date.now();
+    seen = Array.isArray(collections) ? collections : [];
+    return seen;
+  }, () => { if (reading === entry) reading = null; return null; });
+  reading = entry;
+  return entry.read;
+}
 
 /** Everyone's collections the Community lists, the one changed last first (none until read). */
 export function useCollections(): readonly FilmCollection[] {
@@ -47,10 +61,7 @@ export function useCollections(): readonly FilmCollection[] {
   const era = useCommunityIndexEra();
   React.useEffect(() => {
     let live = true;
-    void call<{ collections: FilmCollection[] }>('collections').then(({ collections }) => {
-      seen = Array.isArray(collections) ? collections : [];
-      if (live) setList(seen);
-    }, () => {});
+    void readCollections(era).then((read) => { if (live && read) setList(read); });
     return () => { live = false; };
   }, [era]);
   return list;

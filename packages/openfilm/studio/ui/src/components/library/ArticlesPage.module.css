@@ -1,11 +1,12 @@
-/* The Community's posts (library/ArticlesPage), set out as X's timeline is: one column 600 to 640 wide with a line each
-   side (its tabs held at its top as it scrolls, the box to write in, the posts with a line between them), and beside it
+/* The Community's posts (library/ArticlesPage), set out as X's timeline is: one column 680 wide, as a post's page is
+   (ArticlePage.module.css .xFrame), so going into one keeps its width, with a line each side (its tabs held at its top
+   as it scrolls, the box to write in, the posts with a line between them), and beside it
    the search, the highlights, people to follow, the rules and where to chat, on quiet panels with no line round them;
    the picks' page in the same frame. Also the card the first page shows a post by, and a maker's page's row. In the
    window's own shades; a pick its gold, the covers theirs; no board's colour anywhere. */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
-.frame { display: grid; grid-template-columns: minmax(0, 640px) 320px; justify-content: center; gap: 0 32px; width: 100%; min-height: 100%; margin: 0 auto; padding: 0 24px; }
+.frame { display: grid; grid-template-columns: minmax(0, 680px) 320px; justify-content: center; gap: 0 32px; width: 100%; min-height: 100%; margin: 0 auto; padding: 0 24px; }
 
 /* ---- the column: a line each side, as X's */
 .feed { min-width: 0; padding-bottom: 96px; box-shadow: 1px 0 0 var(--border), -1px 0 0 var(--border); }
@@ -170,8 +171,8 @@
 
 /* wide: what is beside the column; narrow: the column alone, the highlights over its posts */
 .narrowOnly { display: none; }
-@container (max-width: 1000px) {
-  .frame { grid-template-columns: minmax(0, 640px); }
+@container (max-width: 1080px) {
+  .frame { grid-template-columns: minmax(0, 680px); }
   .railColumn { display: none; }
   .narrowOnly { display: block; padding: 12px 16px 0; box-shadow: inset 0 -1px 0 var(--border); }
   .narrowOnly .railCard { margin-bottom: 12px; }

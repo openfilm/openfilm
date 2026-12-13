@@ -132,7 +132,7 @@ export function useThumbStrips(projectId: string, wanted: ReadonlyMap<string, nu
       try {
         /* a closer one asked for again goes behind what a person is waiting to see; its address is another each time
            (an answer that says "being made" is not kept, but nothing in between may keep it either) */
-        const res = await mediaFetch(address('strip', again ? `&again=${again}` : ''), undefined, again ? 'background' : 'visible');
+        const res = await mediaFetch(address('strip', again ? `&again=${again}` : ''), undefined, again ? 'background' : 'thumbnail');
         if (!res.ok) throw new Error(String(res.status));
         const index = await res.json() as { cols: number; rows: number; w: number; h: number; times: number[]; part?: string; closer?: boolean };
         if (!(index.cols > 0 && index.rows > 0 && index.w > 0 && index.h > 0) || !Array.isArray(index.times) || !index.times.length) throw new Error('no strip');

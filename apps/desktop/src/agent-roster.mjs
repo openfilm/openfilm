@@ -5,9 +5,10 @@
  *     its model menu and relays requests to OpenRouter; signing out or switching accounts applies to both places.
  *
  *   · codex, claude, copilot, cursor, opencode, codebuddy, qwen, kimi, minimax, deepseek, antigravity, qoder, grok, kiro,
- *     mimo, devin, muse, hermes — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot, Cursor,
- *     OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build,
- *     Kiro, MiMo Code, Devin, Muse Code and Hermes Agent. Each uses the account its own program is signed in
+ *     mimo, devin, muse, hermes, doubao — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot,
+ *     Cursor, OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok
+ *     Build, Kiro, MiMo Code, Devin, Muse Code, Hermes Agent and Doubao (listed only on the computers its maker builds
+ *     it for, offeredOn). Each uses the account its own program is signed in
  *     to: connecting opens Terminal for its own sign-in command only when it is signed out (never Codex's or DeepSeek
  *     Harness's: each is signed in in its own app, so one found is connected), disconnecting only stops OpenFilm
  *     using it, and connecting again uses whichever account is signed in then. `account` says whose it is. One with a
@@ -48,10 +49,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { PI_APIS, contextLength, modelEffort } from './pi-config.mjs';
 import { agentConnectionIssue } from './agent-connection-issue.mjs';
 
-import { AGENT_DEFINITIONS, AGENT_IDS, OWN_AGENT_IDS, isAgentId } from './agent-definitions.mjs';
+import { AGENT_DEFINITIONS, AGENT_IDS, OWN_AGENT_IDS, isAgentId, offeredOn } from './agent-definitions.mjs';
 export { AGENT_IDS, OWN_AGENT_IDS } from './agent-definitions.mjs';
 export const AGENT_NAMES = Object.freeze(Object.fromEntries(AGENT_IDS.map((id) => [id, AGENT_DEFINITIONS[id].name])));
 const isOwn = (id) => OWN_AGENT_IDS.includes(id);
+/** what this computer is, as an agent's `platforms` name it (offeredOn) */
+const THIS_COMPUTER = `${process.platform}-${process.arch}`;
 
 /** The API formats a key can be for, and the address each starts with. */
 export const BYOK_FORMATS = Object.freeze({
@@ -296,7 +299,7 @@ export function createRoster(deps) {
   }
 
   function list() {
-    return AGENT_IDS.map((id) => ({
+    return AGENT_IDS.filter((id) => offeredOn(id, THIS_COMPUTER)).map((id) => ({
       id,
       name: AGENT_DEFINITIONS[id].name,
       shown: choices.shown[id] ?? false,

@@ -254,7 +254,13 @@ def save_project(timeline):
                 setattr(data, key, bpy.path.relpath(str(source), start=str(output)))
 
         restored = False
-        linked_50 = None
+        whole_clock = linked_clock
+        if not whole_clock and bpy.app.version[:2] == (5, 3) and len(set(media)) == 1:
+            # The package may have moved or had its media replaced since export.
+            proof = document["metadata"]["openfilm"].get("complete_30_fps")
+            if not media[0].is_absolute() and known_clock(media[0].resolve(), proof, media_hashes):
+                whole_clock = proof
+        pending_50 = None
         clips = video_sources(document)
         project_fps = document["metadata"]["openfilm"]["fps"]
         for strip in scene.sequence_editor.strips_all:
@@ -263,20 +269,22 @@ def save_project(timeline):
                 if isinstance(metadata, str) and bpy.app.version[:2] == (5, 3):
                     group = json.loads(metadata).get("link_group")
                     clip = clips.get(group)
-                    if linked_clock:
-                        if (clip and linked_clock["frames"] == strip.frame_duration
+                    if whole_clock:
+                        if (clip and whole_clock["frames"] == strip.frame_duration
                                 and clip["source_range"]["start_time"]["value"] == 0):
                             if project_fps in (60, 60000 / 1001):
                                 # For verified short 30p footage, both rates repeat each exposure twice.
                                 restored = restore_double_rate(strip, clip, 60)
                             elif project_fps == 50:
-                                linked_50 = (strip, clip)
+                                pending_50 = (strip, clip)
                             else:
-                                restored = restore_fractional_rate(strip, clip, project_fps, media_hashes, linked_clock)
+                                restored = restore_fractional_rate(strip, clip, project_fps, media_hashes, whole_clock)
                     else:
                         restore_double_rate(strip, clip, project_fps)
                         restore_fractional_rate(strip, clip, project_fps, media_hashes)
-                localize(strip, "filepath", packaged)
+                # Validate the 50p source path before changing it to Blender's project-relative form.
+                if not pending_50 or pending_50[0] != strip:
+                    localize(strip, "filepath", packaged)
             elif strip.type == "IMAGE":
                 localize(strip, "directory", directories)
             elif strip.type == "SOUND" and strip.sound:
@@ -290,8 +298,9 @@ def save_project(timeline):
                         strip.volume = mix["gain"]
 
         # Creating a speed effect changes the strip collection. Wait until the importer iteration is done.
-        if linked_50:
-            restored = restore_linked_50(scene, *linked_50, linked_clock)
+        if pending_50:
+            restored = restore_linked_50(scene, *pending_50, whole_clock)
+            localize(pending_50[0], "filepath", packaged)
         if linked_clock and not restored:
             raise RuntimeError("The linked source or timeline no longer matches the exported clock")
         target = output / (timeline.stem + ".blend")

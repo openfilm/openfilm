@@ -167,6 +167,8 @@ button.metric:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .changes { margin-top: 12px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .changes b { color: var(--text); font-size: 13.5px; font-weight: 650; }
 .changes p { margin: 4px 0 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.55; }
+/* a work whose upload stopped: published on, or taken back */
+.stoppedActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* its facts, a word and its value a line */
 .info { display: flex; flex-direction: column; margin: -4px 0; }
 .info div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 38px; border-top: 1px solid var(--frame-line); }

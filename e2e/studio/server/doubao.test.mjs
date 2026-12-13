@@ -135,6 +135,13 @@ test('MP4 to fake Doubao to word-timed VTT; cache reuse, HTTP failures and uncer
       await assert.rejects(force(), e => e.message.includes(`HTTP ${status}`) && !e.message.includes('fake-test-key'));
       assert.equal(seen.length, count + 1);
     }
+    /* an app without flash recognition (#648): Volcengine's own words and log id, said as what to turn on, not as a wrong key */
+    reply = (_req, res) => res.writeHead(403, { 'X-Api-Status-Code': '45000030', 'X-Api-Message': 'requested resource not granted', 'X-Tt-Logid': '20261212LOG' }).end('fake-test-key');
+    await assert.rejects(force(), (e) => /HTTP 403: code 45000030, requested resource not granted, log id 20261212LOG/.test(e.message)
+      && /turned on in the Volcengine console/.test(e.message) && /OpenFilm's service/.test(e.message) && !e.message.includes('fake-test-key'));
+    /* another failure says what Volcengine answered, its key blanked out */
+    reply = (_req, res) => res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"header":{"message":"busy, fake-test-key"}}');
+    await assert.rejects(force(), (e) => /HTTP 500: \{"header":\{"message":"busy, /.test(e.message) && !e.message.includes('fake-test-key'));
     reply = (_req, res) => res.writeHead(402).end();
     await assert.rejects(force(), /balance/);
     reply = (_req, res) => res.writeHead(302, { location: process.env.OPENFILM_DOUBAO_URL }).end();
@@ -229,7 +236,9 @@ test('ASR 2.0: the recording\'s address submitted as a task, asked after until d
     await doubao.run('asr', { src: 'assets/talk.mp3' }, { ...ctx, resume: kept[0] });
     assert.deepEqual(seen.slice(resumed).map((c) => c.url), ['/api/v3/auc/bigmodel/query'], 'a task taken before is asked after, not submitted again');
 
-    await assert.rejects(doubao.run('asr', { src: 'assets/talk.mp3' }, { ...ctx, link: undefined }), /web address.*volc\.bigasr\.auc_turbo/s);
+    /* with the person's own key there is no web address to give it (#648): said, with the ways that work */
+    await assert.rejects(doubao.run('asr', { src: 'assets/talk.mp3' }, { ...ctx, link: undefined }),
+      /web address, so with your own Volcengine key it cannot reach a file on this computer.*--model volc\.bigasr\.auc_turbo.*OpenFilm's service/s);
   } finally {
     reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json', 'X-Api-Status-Code': '20000000' }).end(JSON.stringify(fixture()));
     if (previous === undefined) delete process.env.OPENFILM_DOUBAO_ASR_URL; else process.env.OPENFILM_DOUBAO_ASR_URL = previous;
@@ -334,7 +343,7 @@ test('a dialogue of two voices: the podcast model speaks the script turn by turn
   }
 });
 
-test('a Doubao TTS internal speech error keeps the provider code and request ID', async (t) => {
+test('a Doubao TTS internal speech error is asked once more before audio, then keeps the provider code and request ID', async (t) => {
   const origin = 'http://127.0.0.1:' + server.address().port;
   const previous = process.env.OPENFILM_DOUBAO_TTS_URL;
   process.env.OPENFILM_DOUBAO_TTS_URL = origin + '/api/v3/tts/unidirectional';
@@ -344,9 +353,35 @@ test('a Doubao TTS internal speech error keeps the provider code and request ID'
     if (previous === undefined) delete process.env.OPENFILM_DOUBAO_TTS_URL;
     else process.env.OPENFILM_DOUBAO_TTS_URL = previous;
   });
+  const { internalErrorWaits } = await import('../../../plugins/doubao/doubao-tts.mjs');
+  const waits = internalErrorWaits.ms;
+  internalErrorWaits.ms = [1];
+  t.after(() => { internalErrorWaits.ms = waits; });
   reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"code":55000000}\n');
-  const ctx = { key: 'speech-key', model: 'seed-tts-2.0', root: '', signal: AbortSignal.timeout(10_000), say: () => {}, read: async () => new Uint8Array() };
+  const said = [];
+  const ctx = { key: 'speech-key', model: 'seed-tts-2.0', root: '', signal: AbortSignal.timeout(10_000), say: (m) => said.push(m), read: async () => new Uint8Array() };
+  let before = seen.length;
   await assert.rejects(doubao.run('tts', { text: 'Hello', voice: 'a' }, ctx), /55000000.*Request: .*internal speech service error/);
+  assert.equal(seen.length - before, 2, 'asked once more, then told');
+  assert.notEqual(seen.at(-1).headers['x-api-request-id'], seen.at(-2).headers['x-api-request-id'], 'a request of its own');
+  assert.match(said.join('\n'), /55000000\): asking again/);
+  /* failed once, then spoke: the person gets the voice-over */
+  const audio = Buffer.alloc(4800).toString('base64');
+  let n = 0;
+  reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(n++ ? `{"code":0,"data":"${audio}"}\n{"code":20000000}\n` : '{"code":55000000}\n');
+  const made = await doubao.run('tts', { text: 'Hello', voice: 'a', out: 'retried' }, ctx);
+  assert.equal(made.index[0].dur, 0.1);
+  assert.equal(n, 2);
+  /* once audio has come, the failure is told at once: never asked again */
+  reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(`{"code":0,"data":"${audio}"}\n{"code":55000000}\n`);
+  before = seen.length;
+  await assert.rejects(doubao.run('tts', { text: 'Hello', voice: 'a' }, ctx), /55000000/);
+  assert.equal(seen.length - before, 1);
+  /* any other refusal is told at once too */
+  reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"code":45000001}\n');
+  before = seen.length;
+  await assert.rejects(doubao.run('tts', { text: 'Hello', voice: 'a' }, ctx), /45000001/);
+  assert.equal(seen.length - before, 1);
 });
 
 /* the library's catalog (packages/openfilm/library/voices.json), made by the repository's scripts/library-voices.mjs from Doubao's tables */

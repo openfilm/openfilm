@@ -7,7 +7,7 @@ import { PLUGIN_SCHEMA } from './plugin-manifest.mjs';
 const writeManifest = (folder, ours, name = folder.split(/[\\/]/).pop()) => writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ $schema: PLUGIN_SCHEMA, name, extensions: { 'dev.openfilm': ours } }));
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, pluginStates, pluginsDir, profileOf, readPlugins, removePlugin, setPluginOn, setWorkbenchOrder, workbenchOrder, workbenchesOn } from './plugins.mjs';
+import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, pluginStates, pluginsDir, profileOf, readPlugins, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart, workbenchesOn } from './plugins.mjs';
 import { offeredSkills, promptSkills, setSkillOn } from './skills.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 
@@ -241,12 +241,22 @@ test('a plugin declares the blocks its workbench is laid out in, each checked', 
   for (const none of [undefined, [], 'Bad Name', [{ id: '' }], 3]) assert.equal(readBlocks(none), undefined);
 });
 
-test('what the top bar and the layout menu do with a workbench is what its manifest says: Cut has the project\'s history, Cut\'s and the canvas\'s layouts are fixed, Cut was edit', () => {
+test('what the top bar and the layout menu do with a workbench is what its manifest says: Cut has the project\'s history, the canvas\'s layout is fixed and Cut\'s is rearranged by hand, Cut was edit', () => {
   const of = (id) => PLUGINS.find((p) => p.id === id);
   assert.deepEqual(PLUGINS.filter((p) => p.history).map((p) => p.id), ['cut']);
-  assert.deepEqual(PLUGINS.filter((p) => p.fixedLayout).map((p) => p.id).sort(), ['canvas', 'cut']);
+  assert.deepEqual(PLUGINS.filter((p) => p.fixedLayout).map((p) => p.id).sort(), ['canvas']);
   assert.deepEqual(of('cut')?.formerly, ['edit']);
   assert.deepEqual(PLUGINS.filter((p) => p.formerly).map((p) => p.id), ['cut']);
+});
+
+test('the default startup editor is Cut until the person picks one; 无 (none) once picked stays none', () => {
+  const h = home();
+  assert.equal(workbenchStart(h), 'cut', 'never picked: Cut');
+  setWorkbenchStart('canvas', h);
+  assert.equal(workbenchStart(h), 'canvas');
+  setWorkbenchStart(null, h);
+  assert.equal(workbenchStart(h), null, '无 picked: none, not Cut again');
+  assert.throws(() => setWorkbenchStart('../x', h), /editor id or null/);
 });
 
 test('the person puts the workbenches in their own order; what the order leaves out keeps its place after it', () => {

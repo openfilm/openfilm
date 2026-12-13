@@ -7,8 +7,7 @@
  *   notifications  the account's own, and how many are unread now
  *   submissions    one of the account's submissions changed state
  *
- * `live`: whether Studio hears it now. While it does, nothing here asks every few minutes; while it does not (offline,
- * a service from before the stream), the lists and the notifications are asked for as before.
+ * `live`: whether Studio hears it now. A visible Community checks its index less often while the stream is live.
  *
  * Every OpenFilm is told a change at the same moment, so what is read again for it is not read at once by all: within
  * a moment or two on a page shown (spread), when it is next shown on one that is not. The counts come with the change
@@ -37,6 +36,8 @@ const eraHearers = new Set<() => void>();
 
 /** Whether Studio hears the Community's changes as they happen now. */
 export const communityLive = () => live;
+/** How many times what the Community lists changed while this page was open (useCommunityIndexEra, outside React). */
+export const communityIndexEra = () => indexEra;
 
 /** Hears each change; returns how it stops. */
 export function onCommunityChange(fn: (change: CommunityChange) => void): () => void {
@@ -75,6 +76,56 @@ function tell(change: CommunityChange): void {
 export function listsGrew(): void {
   indexEra += 1;
   for (const fn of [...eraHearers]) fn();
+}
+
+let revision: string | undefined;
+let checking: Promise<number> | undefined;
+
+/** The visit already shows the last lists. Notify all readers together once Studio has
+ * finished checking the index, including when only the order of the picks changed. */
+export function refreshCommunity(): Promise<number> {
+  checking ??= fetch('/api/community/refresh', { cache: 'no-store' }).then(async (response) => {
+    if (!response.ok) throw new Error(String(response.status));
+    const result = await response.json() as { revision?: string; retryAfterMs?: number };
+    if (!result.revision) return result.retryAfterMs || 5000;
+    if (revision !== result.revision) {
+      revision = result.revision;
+      tell({ change: 'index' });
+    }
+    return live ? 120_000 : 30_000;
+  }).catch(() => 10_000).finally(() => { checking = undefined; });
+  return checking;
+}
+
+/** Also catches missed pushes on resume. A hidden or closed Community does no polling. */
+export function watchCommunity(): () => void {
+  let stopped = false;
+  let timer: number | undefined;
+  const check = () => {
+    window.clearTimeout(timer);
+    if (document.hidden) return;
+    void refreshCommunity().then((delay) => {
+      if (stopped || document.hidden) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(check, delay);
+    });
+  };
+  // A push may have raced a failed read. Check again after it, even if the stream is live.
+  const stop = onCommunityChange((change) => {
+    if (change.change === 'index' && !checking && !document.hidden) check();
+  });
+  check();
+  window.addEventListener('focus', check);
+  window.addEventListener('online', check);
+  document.addEventListener('visibilitychange', check);
+  return () => {
+    stopped = true;
+    stop();
+    window.clearTimeout(timer);
+    window.removeEventListener('focus', check);
+    window.removeEventListener('online', check);
+    document.removeEventListener('visibilitychange', check);
+  };
 }
 
 /** Over how long the pages shown read again what changed. */

@@ -68,7 +68,8 @@ const WORK = 'assets/.canvas';
 const SAVE_AFTER_MS = 600;
 /** the project's first board, and the one shown last in this browser (a convenience: none kept, the first) */
 const MAIN_BOARD = 'main';
-/* the board shown last, by project and the app chat's conversation (each its own: a new one starts on the first) */
+/* the board shown last, by project and the app chat's conversation (each its own: a new one starts on the first); by
+   the project its boards are kept in, so each of its timelines shows the one shown last in any */
 const boardKey = (project: string, conversation?: string | null) => `openfilm.canvas.board.${project}${conversation ? `:${conversation}` : ''}`;
 const lastBoard = (project: string, conversation?: string | null) => { try { return localStorage.getItem(boardKey(project, conversation)) ?? MAIN_BOARD; } catch { return MAIN_BOARD; } };
 const keepLastBoard = (project: string, board: string, conversation?: string | null) => { try { localStorage.setItem(boardKey(project, conversation), board); } catch { /* not kept */ } };
@@ -116,7 +117,7 @@ type PendingUpload = UploadStatus & Pick<UploadTarget, 'from' | 'version'> & {
   path?: string;
 };
 
-function BoardView({ shown = true, projectId, conversation = null, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange, restored = 0 }: CanvasViewProps) {
+function BoardView({ shown = true, front = true, projectId, conversation = null, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange, restored = 0 }: CanvasViewProps) {
   const t = useT();
   const flow = useReactFlow<BoardNode, Edge>();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -273,13 +274,24 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
     return next;
   };
 
+  /* the project the boards are kept in: this one, or the one this timeline is a part of (the server says, `home`) */
+  const home = React.useRef(projectId);
   /* the project's boards; one gone (deleted elsewhere): the first */
-  const loadBoards = React.useCallback(() => canvasApi.canvasBoards(projectId).then((list) => {
+  const loadBoards = React.useCallback(() => canvasApi.canvasBoards(projectId).then(({ boards: list, home: kept }) => {
     setBoards(list);
+    if (kept) home.current = kept;
     if (!list.some((b) => b.id === boardRef.current)) { setReady(false); setBoardId(MAIN_BOARD); }
     return list;
   }, () => boards), [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
-  React.useEffect(() => { void loadBoards(); }, [loadBoards]);
+  /* in a timeline, the board shown last in the project, in any of its timelines (one a link names stays) */
+  const linked = React.useRef(new URLSearchParams(window.location.search).has('canvas'));
+  const followLast = (list: readonly CanvasBoard[]) => {
+    const want = lastBoard(home.current, conversation);
+    if (linked.current || want === boardRef.current || !list.some((b) => b.id === want)) return false;
+    void showBoard(want);
+    return true;
+  };
+  React.useEffect(() => { void loadBoards().then((list) => { if (home.current !== projectId) followLast(list); }); }, [loadBoards]); // eslint-disable-line react-hooks/exhaustive-deps
   /* another board shown: this one written first if it has a change not yet kept */
   const showBoard = async (id: string) => {
     if (id === boardRef.current || switchingBoards.current) return;
@@ -289,7 +301,7 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
     setReady(false);
     setEditing(null);
     setBoardId(id);
-    keepLastBoard(projectId, id, conversation);
+    keepLastBoard(home.current, id, conversation);
     switchingBoards.current = false;
   };
   const addBoard = async (from?: string) => {
@@ -317,7 +329,7 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
       const shownNow = boardRef.current;
       if (id === shownNow || !list.some((b) => b.id === shownNow)) {
         setReady(false);
-        keepLastBoard(projectId, MAIN_BOARD, conversation);
+        keepLastBoard(home.current, MAIN_BOARD, conversation);
         if (shownNow === MAIN_BOARD) reloadBoard.current(); else setBoardId(MAIN_BOARD);
       }
       onNotice(t('canvas.boards.removed'));
@@ -367,7 +379,7 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
       if (!live) return;
       setFitted(true);
       /* a board that is not there (any more): the first */
-      if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setBoardId(MAIN_BOARD); keepLastBoard(projectId, MAIN_BOARD, conversation); return; }
+      if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setBoardId(MAIN_BOARD); keepLastBoard(home.current, MAIN_BOARD, conversation); return; }
       setReady(true);
       onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
     });
@@ -382,12 +394,15 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
      once, merged with what the person did here since it was last read or written (the person's stands where both
      changed a node), and ⌘Z takes it back as any change; the canvas is shown on it (`onAgentChange`). A change of another board
      (another conversation's) only updates the list. A board put back (a version restored, the folder moved, an agent's
-     turn undone: `restored`) is only read again, as it is, its undo starting there */
+     turn undone: `restored`) is only read again, as it is, its undo starting there. The page of another of the
+     project's timelines coming to the front (`quiet`): what was done on the board from another since, merged in the
+     same way, nothing shown for it */
   const agentChanged = React.useRef(onAgentChange);
   agentChanged.current = onAgentChange;
-  const readAgain = React.useRef((_reset: boolean) => {});
-  readAgain.current = (reset) => {
-    if (!reset) agentChanged.current?.();
+  const readAgain = React.useRef((_how: 'agent' | 'reset' | 'quiet') => {});
+  readAgain.current = (how) => {
+    const reset = how === 'reset';
+    if (how === 'agent') agentChanged.current?.();
     if (reset) {
       history.current = emptyHistory();
       void loadBoards();
@@ -407,21 +422,30 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
       show(doc, selectedIds());
       /* what it added, brought into view */
       const added = doc.nodes.filter((n) => !before.has(n.id) && !n.parent).map((n) => ({ id: n.id }));
-      if (added.length && !reset) requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: added, padding: 0.15, maxZoom: 1, duration: 300 }); }));
+      if (added.length && how === 'agent') requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: added, padding: 0.15, maxZoom: 1, duration: 300 }); }));
     }, () => {});
   };
   React.useEffect(() => canvasApi.events(projectId, (data) => {
     const told = data as { changed?: unknown; board?: unknown } | null;
     if (told?.changed !== true) return;
-    if (typeof told.board !== 'string' || told.board === boardRef.current) readAgain.current(false);
+    if (typeof told.board !== 'string' || told.board === boardRef.current) readAgain.current('agent');
     else void loadBoards();
   }), [projectId, loadBoards]);
   const restoredSeen = React.useRef(restored);
   React.useEffect(() => {
     if (restored === restoredSeen.current) return;
     restoredSeen.current = restored;
-    readAgain.current(true);
+    readAgain.current('reset');
   }, [restored]);
+  /* this timeline's page in front again (the project's boards are every timeline's): the board shown last in any, as
+     it is now (River, 2026-12-10: "the canvas should be the project's, not bound to a timeline") */
+  const wasFront = React.useRef(front);
+  React.useEffect(() => {
+    const came = front && !wasFront.current;
+    wasFront.current = front;
+    if (!came) return;
+    void loadBoards().then((list) => { if (!followLast(list) && ready) readAgain.current('quiet'); });
+  }, [front]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* written a moment after the last change that says something new (a selection says nothing) */
   React.useEffect(() => {
@@ -535,7 +559,29 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
     requestAnimationFrame(() => { void flow.fitView({ nodes: [{ id }], padding: 0.6, maxZoom: 1, duration: 250 }); });
   };
 
-  const byPath = React.useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
+  /* the project's media on the board that Studio's list for this page has not: a timeline's own (a picture its canvas
+     made into its own assets/ before the canvas was the project's) is not listed on another timeline's page, and the
+     board is the same on each; asked of the canvas's server (home.mjs filesOf) */
+  const unlisted = React.useMemo(() => {
+    const listed = new Set(files.map((f) => f.path));
+    const paths = new Set<string>();
+    for (const n of nodes) {
+      if (n.type !== 'file' && n.type !== 'make') continue;
+      const data = n.data as { path?: string; versions?: string[] };
+      for (const path of [data.path, ...(data.versions ?? [])]) if (path && !listed.has(path)) paths.add(path);
+    }
+    return [...paths].sort().join('\n');
+  }, [nodes, files]);
+  const [beyond, setBeyond] = React.useState<ReadonlyMap<string, WorkspaceResource>>(NO_FILES);
+  React.useEffect(() => {
+    if (!unlisted) { setBeyond(NO_FILES); return; }
+    let live = true;
+    canvasApi.canvasFiles(projectId, unlisted.split('\n'))
+      .then((found) => { if (live) setBeyond(new Map(found.map((f) => [f.path, f]))); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [projectId, unlisted]);
+  const byPath = React.useMemo(() => new Map([...beyond, ...files.map((f) => [f.path, f] as const)]), [files, beyond]);
   /** the project's files as they are now (a file just made reaches the list a moment later) */
   const filesNow = React.useRef(byPath);
   filesNow.current = byPath;
@@ -2300,6 +2346,8 @@ function BoardView({ shown = true, projectId, conversation = null, folder, files
 export interface CanvasViewProps {
   /** false: kept under the edit, hidden, as it was left; its keys are the edit's then */
   shown?: boolean;
+  /** false: its page is kept behind another's (another of the project's timelines in front) */
+  front?: boolean;
   projectId: string;
   /** the conversation of the app's chat this canvas is for (each has its own: the board it was left on) */
   conversation?: string | null;
@@ -2349,6 +2397,7 @@ function kindByName(path: string): WorkspaceResource['kind'] {
 }
 
 const NOTHING = new Set<string>();
+const NO_FILES: ReadonlyMap<string, WorkspaceResource> = new Map();
 const NONE = new Map<string, number>();
 
 /**

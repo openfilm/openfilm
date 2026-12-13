@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { filmHtml } from './film-doc.mjs';
+import { clipSpan, filmHtml, sourceAt } from './film-doc.mjs';
 import { metalLayers, metalWindows } from './metal-layers.mjs';
 import { SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { open } from './shared.mjs';
@@ -66,6 +66,32 @@ test('flat video layers use the film clock for placement and the source clock fo
       assert.equal(await metalLayers(page, 8, 8, 1), null);
       assert.equal(await metalWindows(page, 0, 8, 8, 1), null);
     } finally { await session.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Metal holds the last picture through a short overrun without moving the next cut', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-metal-trim-'));
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=160x90:r=30:d=1',
+      '-c:v', 'libx264', '-preset', 'ultrafast', join(dir, 'shot.mp4')]);
+    // In both edits, the tick at one second still belongs to the first clip.
+    for (const { time, speed, cut, heldFrames } of [
+      { time: [0.5, 1.012], speed: 0.5, cut: 1.024, heldFrames: 2 },
+      { time: [0, 1.001], speed: 1, cut: 1.001, heldFrames: 1 },
+    ]) {
+      const clip = { id: 'tail', src: 'shot.mp4', time, speed };
+      const timeline = filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+        { clips: [clip, { id: 'next', src: 'shot.mp4', time: [0, 0.5], at: cut }] },
+      ] });
+      const session = await open(dir, { timeline });
+      try {
+        const { frames } = await metalLayers(session.film.page, heldFrames + 2, 60, session.film.meta.duration, 59);
+        const held = Math.round((sourceAt(clipSpan(clip, 1), 1, clip) + SEEK_NUDGE_SECONDS) * 1e6);
+        assert.deepEqual(frames.map(frame => frame.map(l => l.id)), [...Array(heldFrames + 1).fill(['tail']), ['next']]);
+        assert.ok(frames[0][0].time < held && held < 1e6, `seek ${held} µs at cut ${cut} s`);
+        assert.deepEqual(frames.slice(1, -1).map(([l]) => l.time), Array(heldFrames).fill(held));
+      } finally { await session.close(); }
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

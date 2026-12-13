@@ -15,8 +15,20 @@ const NOT_PICTURE = /\.(md|markdown|txt|log|py|sh|bash|zsh|rb|go|rs|java|c|cc|cp
  */
 export function changesPicture(paths: readonly string[] | undefined, used: ReadonlySet<string | undefined>): boolean {
   if (!paths) return true;
-  return paths.some((path) => !COLOR.test(path) && (path.startsWith('assets/') ? used.has(path) : !NOT_PICTURE.test(path)));
+  return paths.some((path) => !COLOR.test(path) && (path.startsWith('assets/') ? used.has(path)
+    : isCoverPath(path) ? coverUsed(path, used) : !NOT_PICTURE.test(path)));
 }
+
+/** A path of the film's covers: the covers/ folder itself (made with the first one) or anything in it. */
+export const isCoverPath = (path: string): boolean => path === 'covers' || path.startsWith('covers/');
+
+/* The film's covers (covers/<name>/, each a film of its own the cover design writes) are no part of the film unless a
+   clip plays one: drawn as the design opens, they had the film under it loaded again twice, flashing behind it (River,
+   2026-12-09: "opening the cover flashes and refreshes a lot") */
+const coverUsed = (path: string, used: ReadonlySet<string | undefined>): boolean => {
+  const folder = path.split('/').slice(0, 2).join('/') + '/';
+  return [...used].some((src) => src?.startsWith(path === 'covers' ? 'covers/' : folder));
+};
 
 /** color transform files (SPEC.md `--of-lut`): the clips they grade are drawn through them again, the rest as it is */
 const COLOR = /\.(ctf|clf|cube)$/i;

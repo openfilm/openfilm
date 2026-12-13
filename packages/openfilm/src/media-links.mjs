@@ -8,6 +8,7 @@
  * pages in it are code that could read what it reaches. Only reading goes through a link; nothing is written there.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -68,6 +69,54 @@ export function readableLink(root, abs) {
   const back = relative(root, abs);
   if ((back.split(sep)[0] !== 'assets' && resolve(root) !== resolve(savedRoot())) || !back || back.startsWith('..') || isAbsolute(back)) return false;
   try { return linkAllowed(realpathSync.native(abs)); } catch { return false; }
+}
+
+/** @param {unknown} error */
+const unsupported = error => ['ENOSYS', 'ENOTSUP', 'EINVAL'].includes(/** @type {NodeJS.ErrnoException} */ (error)?.code ?? '');
+
+/** @param {string} base @param {string} real */
+const contained = (base, real) => real === base || real.startsWith(base.endsWith(sep) ? base : base + sep);
+
+/** Check both paths in the same namespace. Windows resolves a mapped drive
+ * and its junctions in one system call, without walking every SMB component.
+ * Some providers do not support normalized names. Never retry a denial.
+ * @param {string} root @param {string} file */
+export function readableFile(root, file) {
+  let base, real;
+  if (process.platform === 'win32') {
+    try { base = realpathSync.native(root); real = realpathSync.native(file); }
+    catch (error) {
+      if (!unsupported(error)) throw error;
+    }
+  }
+  if (base == null || real == null) {
+    base = realpathSync(root);
+    real = realpathSync(file);
+  }
+  return contained(base, real) || readableLink(root, file);
+}
+
+/**
+ * Windows' native path lookups can each cost a full network round trip. Issue both for
+ * this request, then verify that the file wasn't replaced while the share answered.
+ * No authorization or canonical path is shared between requests or across a remux.
+ * @param {string} root @param {string} file
+ */
+export async function readableMedia(root, file) {
+  if (process.platform !== 'win32') return readableFile(root, file);
+  const before = statSync(file, { bigint: true });
+  if (!before.ino || !before.isFile()) return readableFile(root, file);
+  const [base, real] = await Promise.allSettled([realpath(root), realpath(file)]);
+  if (base.status === 'rejected' || real.status === 'rejected') {
+    for (const result of [base, real]) {
+      if (result.status === 'rejected' && !unsupported(result.reason)) throw result.reason;
+    }
+    return contained(realpathSync(root), realpathSync(file)) || readableLink(root, file);
+  }
+  const after = statSync(file, { bigint: true });
+  if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs
+    || before.mtimeNs !== after.mtimeNs || before.size !== after.size) return false;
+  return contained(base.value, real.value) || readableLink(root, file);
 }
 
 /* Some Windows shares accept ordinary files but refuse reparse points. Keep those links in the project metadata.
@@ -154,9 +203,6 @@ export function fileOf(/** @type {string} */ root, /** @type {string} */ entry, 
   if (file !== home && !file.startsWith(home + sep)) throw new Error(`${src}: outside the film's folder`);
   const linked = referenceSource(home, file);
   if (linked) return linked;
-  if (existsSync(file)) {
-    const real = realpathSync(file), base = realpathSync(home);
-    if (real !== base && !real.startsWith(base + sep) && !readableLink(home, file)) throw new Error(`${src}: a link out of the film's folder`);
-  }
+  if (existsSync(file) && !readableFile(home, file)) throw new Error(`${src}: a link out of the film's folder`);
   return file;
 }

@@ -168,3 +168,18 @@ test('account-specific duration applies to X and the Shorts category keeps its o
 test('only a preset with a documented per-file web upload size warns about that size', () => {
   assert.deepEqual(exportPresetsFor('zh-CN').filter(p => p.standardWebUploadMaxMB).map(p => [p.id, p.standardWebUploadMaxMB]), [['x', 512]]);
 });
+
+test('Mac high AAC reserves 256 kb/s only at the upper end of the quality estimate', () => {
+  const video = { codec: 'h264', quality: 'high', size: stage, durationMs: 3_600_000, fps: 30, audio: true } as const;
+  for (const h264VideoToolbox of [false, true]) {
+    const spec = { ...video, h264VideoToolbox };
+    const [low, high] = exportEstimateBytes(spec);
+    assert.deepEqual(exportEstimateBytes({ ...spec, macHighAac: true }), [low, high + 28_800_000]);
+  }
+  for (const patch of [{ codec: 'hevc' }, { codec: 'vp9' }, { quality: 'standard' }, { quality: 'master' }, { audio: false }] as const) {
+    const spec = { ...video, ...patch };
+    assert.deepEqual(exportEstimateBytes({ ...spec, macHighAac: true }), exportEstimateBytes(spec));
+  }
+  assert.equal(targetAudioBps('h264'), 192_000);
+  assert.equal(targetEstimateBytes(4_000_000, 1000, targetAudioBps('h264')), 524_000);
+});

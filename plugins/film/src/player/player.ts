@@ -201,6 +201,24 @@ function awayFrom(s: Sound, t: number) {
   return t < s.at ? s.at - t : t < end ? 0 : 1e6 + t - end;
 }
 
+/** Rank each file's sound by its nearest clip in one pass. A fetch left over from an edit comes last.
+ * Equal distances keep their queue order. */
+export function nextSoundFetch(sounds: readonly Sound[], queued: readonly { src: string }[], t: number): number {
+  if (queued.length <= 1) return queued.length - 1;
+  const nearest = new Map<string, number>();
+  for (const sound of sounds) {
+    const key = soundKey(sound);
+    nearest.set(key, Math.min(nearest.get(key) ?? Infinity, awayFrom(sound, t)));
+  }
+  let best = 0;
+  let distance = nearest.get(queued[0].src) ?? Infinity;
+  for (let i = 1; i < queued.length; i++) {
+    const away = nearest.get(queued[i].src) ?? Infinity;
+    if (away < distance) { best = i; distance = away; }
+  }
+  return best;
+}
+
 /**
  * The sounds to start now, by their place in `sounds`: those heard between film seconds `from` and `until` (a sound
  * playing at `from` included), not started already (`started`) and not left out (`heard`: the clips heard, null all).
@@ -435,10 +453,7 @@ export class Player {
   /** The waiting fetch whose sound is nearest to where the film is (playing there or next), started. */
   private next() {
     if (!this.queued.length || this.fetching >= FETCHES) return;
-    const t = this.time();
-    const away = (key: string) => Math.min(...this.sounds.filter((s) => soundKey(s) === key).map((s) => awayFrom(s, t)));
-    let best = 0;
-    for (let i = 1; i < this.queued.length; i++) if (away(this.queued[i].src) < away(this.queued[best].src)) best = i;
+    const best = nextSoundFetch(this.sounds, this.queued, this.time());
     const [pick] = this.queued.splice(best, 1);
     pick.go();
   }
