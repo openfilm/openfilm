@@ -1630,7 +1630,9 @@ function pageLoaded(c) {
  * at t, and let none rest unless far too many are awake (a scrub: the rest is done once it stops, see draw).
  */
 function near(t, { only = false, playing = false, scrub = false } = {}) {
-  nearOf('video', AWAKE_MAX, t, only);
+  // The export queue is already preparing future files. Speculative video requests would occupy every
+  // connection while those copies are made, keeping even the first frame from reading its own bytes.
+  nearOf('video', AWAKE_MAX, t, only || (EXACT_HOST && window.filmHost?.preparingVideo));
   if (scrub) dwell(t);
   else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD);
 }

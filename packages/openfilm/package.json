@@ -55,6 +55,7 @@
     "./kernel/listen-local": "./src/listen-local.mjs",
     "./kernel/locations": "./src/locations.mjs",
     "./kernel/heic-picture": "./src/heic-picture.mjs",
+    "./kernel/macos-metal": "./src/macos-metal.mjs",
     "./kernel/media-kind": "./src/media-kind.mjs",
     "./kernel/media-links": "./src/media-links.mjs",
     "./kernel/media-tools": "./src/media-tools.mjs",

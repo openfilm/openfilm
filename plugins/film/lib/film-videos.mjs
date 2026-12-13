@@ -32,10 +32,10 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
 /**
  * What the film's video clips play of each of their files, as filmVideos finds them (its clips that are on): the
  * source seconds needed by the selection, or null when a required source span has no known end.
- * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
+ * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][], firstUse?: Map<string, number> }} [options]
  * @returns {Map<string, [number, number][] | null>}
  */
-export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
+export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } = {}) {
   /** @type {Map<string, [number, number][] | null>} */
   const played = new Map();
   let doc;
@@ -46,6 +46,7 @@ export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
       if (kindOf(clip) !== 'video' || clip.disabled || clipOutsideRanges(clip, renderRanges)) continue;
       let file;
       try { file = fileOf(root, film, srcHref(clip.src)); } catch { continue; }
+      if (firstUse) firstUse.set(file, Math.min(clip.at ?? 0, firstUse.get(file) ?? Infinity));
       let time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
       const before = played.get(file);
       if (before === null) continue;

@@ -760,6 +760,13 @@
       "saving": "正在保存成品",
       "subtitles": "正在导出字幕"
     },
+    "preparation": {
+      "reading": "正在读取时间线",
+      "planning": "正在规划渲染",
+      "media": "正在准备素材",
+      "starting": "正在启动渲染",
+      "progress": "准备进度 {n}%"
+    },
     "queued": "等待中…",
     "waitingCount": "{n} 项等待中",
     "remaining": "画面预计还需 {time}",

@@ -8,7 +8,7 @@ import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { FilmPage, launch, serve } from '../../plugins/film/lib/host.mjs';
 import { render } from '../../plugins/film/lib/render.mjs';
 import { signature } from '../../plugins/film/lib/render-resume.mjs';
-import { asIsColors, asIsCopies, copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, guessedColors, hasAlpha, lateMatrixCopy, madeCopy, partialCopy, partsOf, playedAsIs, seekableCopies, shownAsIs, slowSeeking, sweepSeek, writeParts } from '../../packages/openfilm/src/seekable.mjs';
+import { asIsColors, asIsCopies, copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, guessedColors, hasAlpha, keyFrameGap, lateMatrixCopy, madeCopy, partialCopy, partsOf, playedAsIs, seekableCopies, shownAsIs, slowSeeking, sweepSeek, writeParts } from '../../packages/openfilm/src/seekable.mjs';
 import { hash } from '../../plugins/film/lib/shared.mjs';
 import { look } from '../../plugins/film/lib/look.mjs';
 
@@ -37,6 +37,18 @@ const kept = (seek) => readdirSync(seek).filter((f) => !f.endsWith('.used') && f
 const asIsCopy = (/** @type {string} */ name) => /-srgb\.mp4$/.test(name);
 /** A video's frame times, as its packets give them. */
 const times = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]).toString().trim().split('\n').map(Number).sort((a, b) => a - b);
+
+test('a cancelled video probe preserves the abort reason while an unreadable file returns no facts', async () => {
+  const file = join(tmpdir(), `of-missing-${process.pid}.mp4`);
+  const signal = AbortSignal.abort(new Error('export cancelled'));
+  for (const ask of [() => copyNeed(file, { signal }), () => slowSeeking(file, { signal }), () => keyFrameGap(file, signal)]) {
+    await assert.rejects(ask(), error => error === signal.reason);
+  }
+  const active = new AbortController().signal;
+  assert.equal(await copyNeed(file, { signal: active }), null);
+  assert.equal(await slowSeeking(file, { signal: active }), null);
+  assert.equal(await keyFrameGap(file, active), null);
+});
 
 test('a video with key frames far apart gets a copy with the same frames at the same times; one that seeks fast does not', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-seekable-'));
@@ -261,6 +273,34 @@ test('short Mac edits over a minutes-long long-GOP recording reuse only the sour
     assert.ok(full && !partialCopy(full));
     assert.equal((await seekableCopies([file], dir, options)).get(file), full, 'a whole copy is reused when present');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a short Mac 1080p recording gets a partial copy only when the edit and required ends stay sparse', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg,
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-short-edit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'camera.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=1920x1080:r=30:d=20',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '150', '-keyint_min', '150', '-sc_threshold', '0', file]);
+  const whole = await copyNeed(file);
+  assert.equal(whole?.why, 'slow');
+  assert.deepEqual(await copyNeed(file, { played: [[3, 17]] }), whole, 'a dense edit keeps the reusable copy');
+  // Eight seconds with margins become eleven when the short gaps to the start and tail are joined.
+  assert.deepEqual(await copyNeed(file, { played: [[2.5, 4.5], [15.5, 17.5]] }), whole);
+  assert.deepEqual((await copyNeed(file, { played: [[16, 17.5]] }))?.parts, [[15, 18.5]],
+    'counting the tail does not change the requested interval');
+  const shorter = join(dir, 'shorter.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-t', '11', '-c', 'copy', shorter]);
+  assert.deepEqual(await copyNeed(shorter, { played: [[5, 6]] }), await copyNeed(shorter),
+    'keeping the ends leaves only 7.6 seconds of HD frames to save');
+
+  const played = /** @type {[number, number][]} */ ([[9.5, 10.5]]);
+  assert.deepEqual((await copyNeed(file, { played }))?.parts, [[8.5, 11.5]]);
+  const copy = (await seekableCopies([file], dir, { played: new Map([[file, played]]) })).get(file);
+  assert.ok(copy && partialCopy(copy));
+  assert.deepEqual(times(copy), times(file).filter(t => t < 0.1 || (t >= 8.5 && t < 11.5) || t >= 19.7),
+    'only the retained ends and the padded cut, at their original frame times');
 });
 
 test('Mac sparse proxies preserve the clock when a flat opening produces a tiny TS segment', {

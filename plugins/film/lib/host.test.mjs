@@ -660,6 +660,22 @@ const flakyCapture = (fails, error) => {
   return page;
 };
 
+test('a revealed video with a seek listener gets a fresh picture without seeking again', async () => {
+  const page = flakyCapture(0, '');
+  page.pageReveals = true;
+  page.unobservedReveals = async () => false;
+  page.cdp.send = async () => ({ data: Buffer.from(++page.asked === 1 ? 'stale' : 'visible').toString('base64') });
+  page.page.evaluate = async (task) => {
+    assert.doesNotMatch(String(task), /__filmRefreshPageReveals/);
+    page.waited++;
+  };
+  assert.equal(String(await page.capture()), 'visible');
+  assert.equal(page.asked, 2);
+  assert.equal(String(await page.capture()), 'visible');
+  assert.equal(page.asked, 3);
+  assert.equal(page.waited, 1);
+});
+
 test('a frame whose picture Chromium could not give is asked for again after two frames', async () => {
   const empty = 'cdpSession.send: Protocol error (Page.captureScreenshot): Unable to capture screenshot';
   const page = flakyCapture(2, empty);

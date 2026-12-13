@@ -20,8 +20,8 @@
  *      resources (runtime/; src/main.mjs puts them to use): ffmpeg and ffprobe with their license (src/ffmpeg-runtime.mjs),
  *      the headless browser Studio and `openfilm` draw pages in (Playwright's, the revision the staged
  *      playwright-core takes), and the Node the app's own Node programs run on (scripts/bundled-node.mjs,
- *      src/node-runtime.mjs). People never download any of them: on a slow or blocked connection the first start used
- *      to fail there;
+ *      src/node-runtime.mjs), plus the camera and Metal helpers on macOS. Bundling these programs avoids a
+ *      download on first start over a slow or blocked connection.
  *   3. electron-builder makes the .dmg (to download) and the .zip (for updates), with Electron's RunAsNode fuse off
  *      (no program on the computer can run code as OpenFilm, so none can use what the person let OpenFilm use: the
  *      microphone, the camera), signed with the Developer ID
@@ -143,7 +143,7 @@ if (offLock.length) {
 /* the build's product file */
 cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
 
-/* 2b. ffmpeg, the headless browser and Node, for the platform and chip built for */
+/* 2b. ffmpeg, the headless browser, Node and macOS helpers for the target platform and chip */
 const runtime = join(work, 'runtime');
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
 const platform = win ? 'win32' : linux ? 'linux' : 'darwin';
@@ -157,11 +157,9 @@ const playwrightPlatform = win
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: playwrightPlatform },
 });
-if (mac) {
-  const target = arch === 'arm64' ? 'arm64' : 'x86_64';
-  run('/usr/bin/xcrun', ['swiftc', '-O', '-parse-as-library', '-target', target + '-apple-macos13.0',
-    join(desktop, '../../packages/openfilm/src/macos-camera.swift'), '-o', join(runtime, 'openfilm-camera')]);
-}
+// Compile the packaged sources so the release also catches any Swift file missing from npm pack.
+const helpers = mac ? (await import(pathToFileURL(join(stage, 'node_modules/openfilm/src/macos-helpers.mjs')).href)).swiftHelpers(arch) : [];
+for (const helper of helpers) run('/usr/bin/xcrun', helper.args(join(runtime, helper.name)));
 const node = await fetchNode(join(runtime, 'node'), { platform, arch });
 if (mac && !nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
 /* what that Node runs, which it reads only outside the archive */
@@ -195,6 +193,12 @@ await builder.build({
       requireListedProgramFiles(context);
     } : mac ? (context) => {
       strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
+      // The standalone Swift helpers need none of Electron's inherited entitlements.
+      for (const { name } of helpers) {
+        const program = join(context.appOutDir, `${NAME}.app`, 'Contents/Resources/runtime', name);
+        run('/usr/bin/codesign', ['--force', '--sign', ...(unsigned ? ['-'] : [`Developer ID Application: ${IDENTITY}`, '--timestamp']),
+          '--options', 'runtime', '--identifier', `${appId}.${name}`, program]);
+      }
       if (!unsigned) signNode(context);
     } : undefined,
     /* unsigned on a Mac: signed ad hoc, whole, before the .dmg and .zip are made. Electron's fuses are written into
@@ -263,7 +267,7 @@ await builder.build({
        starts, and every package they need. The rest (the main process's own code, the updater) stays in the archive */
     asarUnpack: unpackPatterns(unpacked),
     files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...(linux ? ['build/icon.png'] : [])],
-    /* ffmpeg, the headless browser and Node (2b), as files of their own beside the archive: they run as programs */
+    /* The runtime programs (2b) run as files of their own beside the archive. */
     extraResources: [{ from: runtime, to: 'runtime' }],
     directories: { output: out, buildResources: join(desktop, 'build') },
     electronFuses: {
@@ -290,8 +294,8 @@ await builder.build({
       gatekeeperAssess: false,
       entitlements: join(desktop, 'build/entitlements.mac.plist'),
       entitlementsInherit: join(desktop, 'build/entitlements.mac.plist'),
-      /* the app's Node is signed apart, with less (signNode) */
-      signIgnore: ['/Contents/Resources/runtime/node/node$'],
+      /* The runtime programs are signed separately in afterPack. */
+      signIgnore: ['/Contents/Resources/runtime/node/node$', ...helpers.map(({ name }) => `/Contents/Resources/runtime/${name}$`)],
       /* what macOS says when the app first asks for the microphone, the camera, and what it does not use (mac-info.mjs) */
       extendInfo: { ...USAGE },
       ...(unsigned ? { identity: null } : { identity: IDENTITY, notarize: true }),
@@ -315,10 +319,15 @@ if (win) {
     throw new Error(`The installer's 7-Zip plugin (Nsis7z 19.00) cannot unpack these files of ${basename(setup)}:\n${undecodable.map((f) => `  ${f.path} (${f.method})`).join('\n')}`);
   }
 }
-if (mac && !unsigned) {
-  /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
+if (mac) {
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
-  checkedNode(join(app, 'Contents/Resources/runtime/node/node'));
+  for (const { name } of helpers) {
+    const program = join(app, 'Contents/Resources/runtime', name);
+    run('/usr/bin/lipo', [program, '-verify_arch', arch === 'arm64' ? 'arm64' : 'x86_64']);
+    run('/usr/bin/codesign', ['--verify', '--strict', program]);
+  }
+  /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
+  if (!unsigned) checkedNode(join(app, 'Contents/Resources/runtime/node/node'));
 }
 if (mac && !unsigned && FEED) {
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
@@ -345,9 +354,8 @@ if (FEED && (!linux || linuxTargets.includes('AppImage')) && !existsSync(join(ou
 
 /**
  * The app's Node, signed as OpenFilm's before electron-builder signs the rest (which leaves it be: mac.signIgnore),
- * with only what Node needs on the chip built for (bundled-node.mjs `nodeEntitlements`): not the app's camera and
- * microphone, which every other program in the app is signed with. Then checked, before the app is signed and
- * notarized: an Intel Node signed as the Apple-chip one stops as it starts (openfilm/openfilm#549).
+ * with only what Node needs on the chip built for (bundled-node.mjs `nodeEntitlements`). Check it before signing
+ * and notarizing the app. An Intel Node signed as the Apple-chip one stops as it starts (openfilm/openfilm#549).
  * @param {{ appOutDir: string }} context
  */
 function signNode(context) {

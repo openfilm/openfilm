@@ -1008,6 +1008,8 @@ export class FilmPage {
     // Without a clip, headless Chromium returns CSS pixels; a clip returns the page's real pixels (its pixel ratio is
     // `scale`, held by this session: see open), times the clip's scale.
     const clip = { x: 0, y: 0, width: this.meta.width, height: this.meta.height, scale: width > 0 ? width / (this.meta.width * this.scale) : 1 };
+    const nextPicture = () => inTime(this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))))),
+      CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
     // Fast compression, for a PNG too: the same pixels in a larger file, two to four times sooner (a 4K frame of
     // footage: 240 ms instead of a second).
     for (let tries = 1; ; tries++) {
@@ -1019,7 +1021,12 @@ export class FilmPage {
         if (this.pageReveals) {
           this.pageReveals = false;
           const eligible = await this.unobservedReveals();
-          if (!eligible) return Buffer.from(data, 'base64');
+          if (!eligible) {
+            // The page observes seeks. Let Chromium present the newly visible video without moving its clock again.
+            await nextPicture();
+            tries--;
+            continue;
+          }
           const refreshed = await inTime(this.page.evaluate(() => window.__filmRefreshPageReveals?.()),
             CAPTURE_MS, 'the revealed page video did not return to its authored time');
           if (refreshed) { tries--; continue; }
@@ -1030,8 +1037,7 @@ export class FilmPage {
            drawing heavy footage): asked again after two more frames. Still none, the render is drawn again in new
            browsers (browserFailed) */
         if (tries >= CAPTURE_TRIES || !/Unable to capture screenshot/i.test(e instanceof Error ? e.message : '')) throw e;
-        await inTime(this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))))),
-          CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
+        await nextPicture();
       }
     }
   }

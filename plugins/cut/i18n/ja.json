@@ -755,6 +755,13 @@
       "saving": "出力を保存中",
       "subtitles": "字幕を書き出し中"
     },
+    "preparation": {
+      "reading": "タイムラインを読み込み中",
+      "planning": "レンダリング方法を選択中",
+      "media": "メディアを準備中",
+      "starting": "レンダリングを開始中",
+      "progress": "準備の進捗 {n}%"
+    },
     "queued": "待機中…",
     "waitingCount": "{n} 件待機中",
     "remaining": "フレーム処理の残り約 {time}",

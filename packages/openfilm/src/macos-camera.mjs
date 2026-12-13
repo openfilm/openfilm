@@ -1,41 +1,18 @@
 // @ts-check
 // A Mac playback copy of ProRes RAW. AVFoundation identifies the sensor format before reading it.
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
-import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { promisify } from 'node:util';
+import { macExecutable } from './macos-helpers.mjs';
 
 const run = promisify(execFile);
-/** @type {Promise<string> | undefined} */
-let compiling;
-
-/** Developer checkouts build the same helper the app packages. Installed apps use their signed copy. */
-async function developer() {
-  const source = fileURLToPath(new URL('./macos-camera.swift', import.meta.url));
-  const code = await readFile(source);
-  const id = createHash('sha256').update(code).update(process.arch).digest('hex').slice(0, 20);
-  const folder = join(homedir(), 'Library', 'Caches', 'openfilm', 'camera-helper');
-  await mkdir(folder, { recursive: true });
-  const exe = join(folder, id);
-  if (existsSync(exe)) return exe;
-  const part = exe + '.' + randomUUID();
-  try {
-    await run('/usr/bin/xcrun', ['swiftc', '-O', '-parse-as-library', source, '-o', part], { timeout: 120000 });
-    await rename(part, exe);
-  } finally { await rm(part, { force: true }); }
-  return exe;
-}
 
 /** @param {string} input @param {string} destination @param {number} width @param {number} height @param {AbortSignal} [signal] @param {boolean} [sound] */
 export async function developRaw(input, destination, width, height, signal, sound = false) {
   signal?.throwIfAborted();
-  const install = process.env.OPENFILM_INSTALL_DIR;
-  const exe = install ? join(install, 'Contents', 'Resources', 'runtime', 'openfilm-camera') :
-    await (compiling ??= developer().catch(e => { compiling = undefined; throw e; }));
+  const exe = await macExecutable('openfilm-camera');
   signal?.throwIfAborted();
   if (!sound) {
     await run(exe, [input, destination, String(width), String(height)], { signal });

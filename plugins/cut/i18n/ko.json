@@ -755,6 +755,13 @@
       "saving": "결과 저장 중",
       "subtitles": "자막 내보내는 중"
     },
+    "preparation": {
+      "reading": "타임라인 읽는 중",
+      "planning": "렌더링 방식 선택 중",
+      "media": "미디어 준비 중",
+      "starting": "렌더링 시작 중",
+      "progress": "준비 진행률 {n}%"
+    },
     "queued": "대기 중…",
     "waitingCount": "{n}개 대기 중",
     "remaining": "프레임 처리에 약 {time} 남음",
