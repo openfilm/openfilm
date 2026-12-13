@@ -6,7 +6,8 @@ import { availableParallelism, freemem, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
 import { acquireNvencSlot, alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
-import { memoryError } from 'openfilm/kernel/browser-memory';
+import { pageRead } from './page-read.mjs';
+import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory';
 import { repeatMedia } from './repeat-media.mjs';
 import { encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
 import { drawingOf, FilmPage, launch, PagePlanningTimeout, SOFTWARE_GL } from './host.mjs';
@@ -19,8 +20,8 @@ import { burned } from './burn.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
-import { alike, asShown, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
-import { COMPOSE_INPUTS, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, inputBoundedParts, pictureKeys } from './compose.mjs';
+import { alike, asShown, captionsAlone, layersOf, repeatedPlans, settle, straight, straightPlan, straightRuns } from './direct.mjs';
+import { COMPOSE_INPUTS, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, inputBoundedParts, pictureKeys } from './compose.mjs';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
@@ -40,6 +41,31 @@ const FORMATS = {
   '.webm': { video: ['-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '20', '-row-mt', '1', ...BT709], pix: `scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,${FRAMES_709}`, audio: ['-c:a', 'libopus', '-b:a', '160k'], tag: [] },
   '.mov': { ...prores709('prores_ks', true), audio: ['-c:a', 'pcm_s16le'], tag: [] },
 };
+
+// Some older builds have AAC but lack the fast coder. Only a diagnostic naming
+// this option permits another attempt. Both attempts use their own cache key.
+const UNSUPPORTED_AAC_CODER = /(?:unrecognized|unknown) option ['"]?-?aac_coder['"]?(?:[.\s]|$)|option ['"]?-?aac_coder['"]? not found\b|error setting option ['"]?aac_coder['"]? to value ['"]?fast['"]?(?:[.\s]|$)/i;
+
+/** @param {(codec: string[]) => Promise<void>} encode @param {AbortSignal} signal */
+export async function encodeHighAac(encode, signal) {
+  const high = ['-c:a', 'aac', '-b:a', '256k', '-aac_coder', 'fast'];
+  for (const codec of [high, FORMATS['.mp4'].audio]) {
+    signal.throwIfAborted();
+    try {
+      await encode(codec);
+      return codec === high;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof Error) || !/^ffmpeg[: ]/.test(error.message)) throw error;
+      if (error.name === 'AbortError' || /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOSPC') throw error;
+      if (codec === high && UNSUPPORTED_AAC_CODER.test(error.message)
+          && !/no space left on device|not enough space on the disk|\bENOSPC\b/i.test(error.message)) continue;
+      // Preserve the ffmpeg details across the worker boundary. Retrying the
+      // picture on a different encoder cannot fix an audio failure.
+      throw Object.assign(new Error(error.message, { cause: error }), { code: 'MOVIE_AUDIO' });
+    }
+  }
+}
 
 /** Bits per pixel per frame for the chip's H.264: Studio's "high", with room for screen text (exports.mjs). */
 const CHIP_BPP = 0.165;
@@ -142,13 +168,18 @@ export async function render(args, opts = {}) {
    * it is (seekable.mjs asIsCopies), by what they replace. Made once the footage is looked at: the film's page is given
    * the files themselves until then */
   let asIs = new Map();
-  /** @type {((file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined) | undefined} */
+  /** @type {((file: string, query: URLSearchParams | undefined, source: string, referer?: string) => Promise<void> | undefined) | undefined} */
   let prepareLate;
   /** @type {Set<string>} the files a page other than the film was given lifted, while the film's clips of them are
    * shown as they are from a copy of their parts: said once each */
   const liftedInPages = new Set();
   /** the film's page, as a request's referer names it (its path in the folder): set once the film is known */
   let filmPath = /** @type {string | null} */ (null);
+  // Preparation and serving must agree about who can use a partial copy.
+  const fromFilm = (/** @type {string | undefined} */ referer) => {
+    if (!referer || filmPath == null) return false;
+    try { return decodeURIComponent(new URL(referer).pathname) === filmPath; } catch { return false; }
+  };
   const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
     if (clipKind(file) === 'video') videos.add(file);
     const gradedCopy = graded.get(query?.get('of-grade') ?? '');
@@ -156,9 +187,7 @@ export async function render(args, opts = {}) {
     /* a copy of the parts the film plays of a long video (to seek in it, or to show it as it is) goes to the film
        alone: a page in it that plays the same file may play another part, which the copy does not have (one that does
        not say who asked gets the file) */
-    let asker = null;
-    try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
-    const byFilm = filmPath != null && asker === filmPath;
+    const byFilm = fromFilm(referer);
     const given = (/** @type {string | undefined} */ c) => (c && partialCopy(c) && !byFilm ? undefined : c);
     const copy = given(copies.get(file));
     const asItIs = given(asIs.get(copy ?? file));
@@ -195,7 +224,7 @@ export async function render(args, opts = {}) {
   let failed = true;
   let probe;
   try {
-    probe = await open(target, { root: opts.root, timeline: opts.timeline, renderRanges, swap, onSource, missed, grade, prepare: (file, query, source) => prepareLate?.(file, query, source), ...(pool ? { browser: lent[0] } : {}) });
+    probe = await open(target, { root: opts.root, timeline: opts.timeline, clipView: opts.clipView, renderRanges, swap, onSource, missed, grade, prepare: (file, query, source, referer) => prepareLate?.(file, query, source, referer), ...(pool ? { browser: lent[0] } : {}) });
   } catch (e) {
     await pool?.give(lent, { retire: true });
     throw e;
@@ -384,9 +413,11 @@ export async function render(args, opts = {}) {
   /** @type {{ from: number, to: number, reason: string }[]} */
   const unsupported = [];
   const composing = tryCompose
-    ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: source?.timeline, scale, size, rate, f0, f1, end, second,
+    ? await composeFilm({ browser, signal: opts.signal, site, entry, root, dir, renderer, timeline: source?.timeline, scale, size, rate, f0, f1, end, second,
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)), graded: gradedSource, asIs: playedAsIs, cameraCopies, onFallback: opts.onChunkRoute && ((from, to, reason) => { unsupported.push({ from, to, reason }); }) }).catch(async (error) => {
-        if (!(error instanceof PagePlanningTimeout)) return null;
+        // A lost planning read cannot be retried on the same browser.
+        if (process.platform === 'darwin') error = memoryError(browser) ?? error;
+        if (!(error instanceof PagePlanningTimeout) && !(process.platform === 'darwin' && (error instanceof BrowserMemoryError || opts.signal?.aborted))) return null;
         try { await probe.close(); } finally { await pool?.give(lent, { retire: true }); }
         throw error;
       })
@@ -404,6 +435,11 @@ export async function render(args, opts = {}) {
     const page = tryCompose ? await FilmPage.open(browser, site.url, entry) : probe.film;
     try {
       const film = await layersOf(page, root, entry, gradedSource, source?.timeline, source?.renderRanges);
+      // A full-stage cut above the edit can hide it. Only skip calibration if no plain video can do so.
+      if (film && process.platform === 'darwin' && !(opts.partSeconds > 1) && !film.captions.tracks.length) {
+        const edit = film.layers.find(l => !l.footage && blocksEveryRun(l, f0, f1, fps, end, second));
+        if (edit && !film.layers.some(l => l.footage && l.at < edit.end && edit.at < l.end)) return null;
+      }
       if (film?.layers.some((l) => l.footage)) await settle(page, film, rate, meta.duration);
       if (!film?.layers.some((l) => l.footage)) return null;
       /* its captions, drawn alone and laid over the footage, have to come to the picture the page draws: told on
@@ -543,8 +579,15 @@ export async function render(args, opts = {}) {
   const fullRangeDisplays = new Set();
   const filmOnly = process.platform === 'darwin' && isFilm && [...copies.values()].some(partialCopy)
     && mediaOnlyTimeline(source?.timeline);
-  asIs = await asIsCopies(files, root, { copies, played, filmOnly, fullRangeDisplays, signal: opts.signal, failed: (file, why) => unshown.set(file, why) })
+  // A title or animation over a short cut rarely plays the underlying file itself.
+  // Keep the full original available for a page seeking outside the cut, but pay
+  // for its color remux only on the first request that cannot use the cut.
+  /** @type {Set<string> | undefined} */
+  const pageOriginals = process.platform === 'darwin' && isFilm && opts.resumeAs && !filmOnly ? new Set() : undefined;
+  let pageColorFailed = false;
+  asIs = await asIsCopies(files, root, { copies, played, filmOnly, pageOriginals, fullRangeDisplays, signal: opts.signal, failed: (file, why) => unshown.set(file, why) })
     .catch(() => { for (const file of files) unshown.set(file, undefined); return new Map(); });
+  const deferredPageColor = !!pageOriginals?.size;
   const cameraFrames = cameraFile && !copies.has(cameraFile) && asIs.has(cameraFile)
     ? await cameraCaptureFrames(cameraFile, /** @type {string} */ (asIs.get(cameraFile)), fps, total, opts.signal) : null;
   for (const [file, copy] of cameraCopies) asIs.set(file, copy);
@@ -553,18 +596,24 @@ export async function render(args, opts = {}) {
     /** @type {Map<string, Promise<void>>} Repeated byte-range requests share one probe and remux. */
     const pending = new Map();
     let queue = Promise.resolve();
-    prepareLate = (file, query, source) => {
-      if (examined.has(file) || query?.has('of-grade') || clipKind(file) !== 'video') return;
+    prepareLate = (file, query, source, referer) => {
+      const original = pageOriginals?.has(file);
+      if (original ? fromFilm(referer) || graded.has(query?.get('of-grade') ?? '') || unshown.has(file)
+        : examined.has(file) || query?.has('of-grade') || clipKind(file) !== 'video') return;
       const running = pending.get(file);
       if (running) return running;
       const job = queue.then(async () => {
         opts.signal?.throwIfAborted();
-        const copy = await lateMatrixCopy(source, root, opts.signal);
+        const copy = original
+          ? (await asIsCopies([file], root, { signal: opts.signal })).get(file)
+          : await lateMatrixCopy(source, root, opts.signal);
         if (copy) asIs.set(file, copy);
+        else if (original) pageColorFailed = true;
       }).catch((error) => {
         if (opts.signal?.aborted) throw error;
+        if (original) pageColorFailed = true;
         console.error(`openfilm film render: ${shown(file)}: could not prepare this page's video colors`);
-      }).finally(() => { examined.add(file); pending.delete(file); });
+      }).finally(() => { pageOriginals?.delete(file); examined.add(file); pending.delete(file); });
       pending.set(file, job);
       queue = job.catch(() => {});
       return job;
@@ -590,7 +639,7 @@ export async function render(args, opts = {}) {
      partial file first) with the same settings, from files as they were, draws only the chunks not there
      (render-resume.mjs). A pool's process draws several renders at once, each into a folder of its own */
   const store = chunkStore(outDir(dir, 'render'), opts.resumeAs ?? out, extname(out), {
-    canReuse: () => process.platform !== 'darwin' || !site.usedExternal(),
+    canReuse: () => process.platform !== 'darwin' || (!site.usedExternal() && !pageColorFailed),
   });
   const work = store.folder;
   // Only the Mac quality-based browser encoder sees the two layers as a single image.
@@ -602,6 +651,7 @@ export async function render(args, opts = {}) {
     duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
     // Older Mac manifests could register a chunk drawn from a web resource before the process stopped.
     ...(process.platform === 'darwin' ? { externalCheckpoint: 1, strictFootageDecode: 1 } : {}),
+    ...(deferredPageColor ? { deferredPageColor: 1 } : {}),
     ...(pageCuts.length ? { pageCuts } : {}),
     ...(fullRangeDisplays.size ? { fullRangeDisplays: [...fullRangeDisplays].sort() } : {}),
     ...(opts.timeline !== undefined ? { timeline: hash(Buffer.from(opts.timeline)) } : {}),
@@ -662,6 +712,10 @@ export async function render(args, opts = {}) {
   };
   const repeatScope = process.platform === 'darwin' && opts.repeatScope ? opts.repeatScope + '/strict-decode-1' : opts.repeatScope;
   const repeat = repeatScope ? await repeatMedia(fullRangeDisplays.size ? repeatScope + '/full-range-422' : repeatScope) : null;
+  const longPlans = repeat && total >= fps * 60 ? repeatedPlans(plans.values()) : null;
+  // The mix runs alongside the picture. Its elapsed time and the final wait for it are different.
+  const timing = process.platform === 'darwin' && opts.repeatScope
+    ? { soundMs: 0, mixes: 0, mixMs: 0, audioHits: 0, loudnessMs: 0, joinMs: 0 } : null;
   const prepareSound = async (codec) => {
     audioStatus('audio');
     const all = await sourceClips;
@@ -674,20 +728,46 @@ export async function render(args, opts = {}) {
     const sound = join(audioDir, ext === '.mp4' ? 'sound.m4a' : ext === '.webm' ? 'sound.webm' : 'sound.wav');
     if (opts.loudness != null) {
       const wav = join(audioDir, 'mix.wav');
+      const start = performance.now();
       await mix(clips, to - from, wav, ['-c:a', 'pcm_f32le'], { signal: audioSignal });
+      if (timing) { timing.mixes++; timing.mixMs += Math.round(performance.now() - start); }
       audioStatus('loudness');
+      const normalizing = performance.now();
       loud = await toLoudness(wav, sound, codec, { lufs: opts.loudness, signal: audioSignal });
+      if (timing) timing.loudnessMs += Math.round(performance.now() - normalizing);
     } else {
-      const cache = clips.some(c => c.chain?.length) ? null : await repeat?.entry([process.platform === 'darwin' ? 'audio-sample-clock-1' : 'audio', codec, ext, to - from, clips], clips.map(c => c.file));
-      if (!await cache?.restore(sound)) {
-        await mix(clips, to - from, sound, codec, { limit: true, signal: audioSignal });
-        await cache?.save(sound);
-      }
-      audioSignal.throwIfAborted();
+      const encode = async (/** @type {string[]} */ selected) => {
+        const cache = clips.some(c => c.chain?.length) ? null : await repeat?.entry([process.platform === 'darwin' ? 'audio-sample-clock-1' : 'audio', selected, ext, to - from, clips], clips.map(c => c.file));
+        if (await cache?.restore(sound)) {
+          if (timing) timing.audioHits++;
+        } else {
+          const start = performance.now();
+          try {
+            await mix(clips, to - from, sound, selected, { limit: true, signal: audioSignal });
+          } finally {
+            if (timing) { timing.mixes++; timing.mixMs += Math.round(performance.now() - start); }
+          }
+          audioSignal.throwIfAborted();
+          await cache?.save(sound);
+        }
+        audioSignal.throwIfAborted();
+      };
+      // Keep the container and picture checkpoint settings intact. A change of
+      // video encoder alone must not trigger another mix.
+      if (process.platform === 'darwin' && opts.repeatScope && opts.desktopHighAac && ext === '.mp4' && codec === FORMATS['.mp4'].audio) {
+        const fast = await encodeHighAac(encode, audioSignal);
+        if (timing) Object.assign(timing, fast ? { aacFast256: 1 } : { aacFallback192: 1 });
+      } else await encode(codec);
     }
     return sound;
   };
-  const mixSound = (codec) => prepareSound(codec).finally(() => audioStatus(null));
+  const mixSound = (codec) => {
+    const start = performance.now();
+    return prepareSound(codec).finally(() => {
+      if (timing) timing.soundMs += Math.round(performance.now() - start);
+      audioStatus(null);
+    });
+  };
   const audio = sourceClips ? mixSound(audioCodec) : Promise.resolve(null);
   audio.catch(() => {});
   /* cancelled (`signal`): stop now, not once every browser has drawn the frame it is on; the finally closes them */
@@ -943,7 +1023,7 @@ export async function render(args, opts = {}) {
               writeFileSync(picture, await alone.capture({ format: 'png' }));
               pictures.set(over.key, picture);
             }
-            cached = await straight(plan, store.drawing(c), { repeat: total < fps * 60 ? repeat : null, size, rate, ground: /** @type {import('./direct.mjs').Layers} */ (footage).ground, format: f, pictures, signal: stop.signal, onFrames: tell, encoderTimeoutMs: opts.encoderTimeoutMs });
+            cached = await straight(plan, store.drawing(c), { repeat: longPlans && !longPlans.has(plan) ? null : repeat, size, rate, ground: /** @type {import('./direct.mjs').Layers} */ (footage).ground, format: f, pictures, signal: stop.signal, onFrames: tell, encoderTimeoutMs: opts.encoderTimeoutMs });
           } catch (e) {
             if (stop.signal.aborted || e instanceof FootageDecodeError) throw e;
             untell();
@@ -986,7 +1066,7 @@ export async function render(args, opts = {}) {
            browser gone its pages' draws are not waited for (one may never settle), but ffmpeg's are, composing's and
            the encoders', which the abort stops: let go of their files before the folders are cleared (on Windows a
            file still held refuses its removal, which was thrown over the crash), ten seconds at most */
-        if (e !== gone) await Promise.allSettled([...runs, ...readers, ...encodes]);
+        if (e !== gone && !(process.platform === 'darwin' && e instanceof BrowserMemoryError)) await Promise.allSettled([...runs, ...readers, ...encodes]);
         else await Promise.race([Promise.allSettled([...readers, ...encodes]), new Promise((done) => { setTimeout(done, 10_000).unref(); })]);
         throw e === gone ? e : outOfMemory(e, pages.length);
       } finally {
@@ -1075,6 +1155,7 @@ export async function render(args, opts = {}) {
     const over = !!ceiling && parts.reduce((bytes, p) => bytes + statSync(p).size, 0) * 8 > ceiling.bits * (total / fps);
     const needsJoin = over || parts.length > 1 || sound || after.length;
     if (!needsJoin) opts.onPhase?.('saving');
+    const joining = performance.now();
     if (needsJoin || !moved(parts[0], out)) {
       /* names, not paths: concat reads them beside the list, and a path can hold a `'` (C:\\Users\\O'Brien) */
       if (parts.length > 1) {
@@ -1096,6 +1177,7 @@ export async function render(args, opts = {}) {
         await joined(['-c', 'copy']);
       }
     }
+    if (timing) timing.joinMs = Math.round(performance.now() - joining);
     failed = false;
   } finally {
     if (!failed) opts.onPhase?.('finishing');
@@ -1129,7 +1211,7 @@ export async function render(args, opts = {}) {
     ...(heldFrames ? { heldFrames } : {}),
     /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
     gpu: { renderer, switches: drawingOf(browser) },
-    ...(clock.seeks ? { drawing: { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } } : {}),
+    ...(clock.seeks || timing ? { drawing: { ...timing, seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
@@ -1297,11 +1379,11 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   /* each seek and capture timed, for the export's log (render's `drawing`) */
   const seek = async (/** @type {number} */ t, /** @type {Parameters<FilmPage['seek']>[1]} */ how) => {
     const began = performance.now();
-    try { return await film.seek(t, how); } finally { if (clock) { clock.seeks++; clock.seekMs += performance.now() - began; } }
+    try { return await pageRead(film.seek(t, how), signal); } finally { if (clock) { clock.seeks++; clock.seekMs += performance.now() - began; } }
   };
   const shot = async (/** @type {Parameters<FilmPage['capture']>[0]} */ how) => {
     const began = performance.now();
-    try { return await film.capture(how); } finally { if (clock) { clock.captures++; clock.captureMs += performance.now() - began; } }
+    try { return await pageRead(film.capture(how), signal); } finally { if (clock) { clock.captures++; clock.captureMs += performance.now() - began; } }
   };
   /* holdStill: which frames are the picture of the frame before, by the pages' documents at each (compose.mjs
      pictureKeys): every frame read as frame() leaves it (a few milliseconds a frame), then those that look like the
@@ -1319,8 +1401,8 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
       const began = performance.now();
-      return Promise.race([film.page.evaluate(pictureKeys, { times: list, painted }).catch(() => null),
-        new Promise((r) => { timer = setTimeout(() => r(null), 60_000); })]).finally(() => {
+      return pageRead(Promise.race([film.page.evaluate(pictureKeys, { times: list, painted }).catch(() => null),
+        new Promise((r) => { timer = setTimeout(() => r(null), 60_000); })]), signal).finally(() => {
         clearTimeout(timer);
         if (clock) clock.keysMs += performance.now() - began;
       });

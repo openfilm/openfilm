@@ -2582,3 +2582,123 @@ test('Mac preview and export seek the stored WebM packet behind a MOV without mo
     } finally { await film.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Mac paused preview lets a nested timeline correct its expired picture at frame 32', { skip: process.platform !== 'darwin' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-nested-picture-'));
+  try {
+    const sub = join(dir, 'timelines', 'sub'), stage = { w: 96, h: 54 };
+    mkdirSync(sub, { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x54:r=30:d=4',
+      '-c:v', 'libx264', '-threads', '1', '-g', '30', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '15360', join(sub, 'clock.mp4')]);
+    writeFileSync(join(sub, 'film.html'), filmHtml({ stage, tracks: [{ clips: [
+      { id: 'first', src: 'clock.mp4', time: [1, 2.5] }, { id: 'last', src: 'clock.mp4', at: 1.5, time: [0, 0.5] },
+    ] }] }));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage, tracks: [{ clips: [
+      { id: 'subfilm', src: 'timelines/sub/film.html', time: [0, 2] },
+    ] }] }));
+    const session = await open(dir);
+    try {
+      const pictures = await session.film.page.evaluate(async () => {
+        // A top-level film.seek() is an export draw. Only the live parent steers the child's media.
+        const watch = t => window.__filmEditor.watch(t);
+        await watch(30 / 30);
+        const child = document.getElementById('subfilm').contentWindow;
+        const video = child.document.getElementById('first');
+        const seeks = [], results = [];
+        video.addEventListener('seeking', () => seeks.push(video.currentTime));
+        for (const i of [31, 32, 33]) {
+          const before = child.__filmVideos();
+          const ready = await watch(i / 30);
+          const after = child.__filmVideos(), frame = new child.VideoFrame(video);
+          results.push({ ready, stamp: frame.timestamp, at: video.currentTime, seeks: seeks.splice(0),
+            shown: after.shown - before.shown, unshown: after.unshown - before.unshown });
+          frame.close();
+        }
+        return results;
+      });
+      assert.deepEqual(pictures.map(p => p.stamp), [2033333, 2066667, 2100000], JSON.stringify(pictures));
+      assert.ok(pictures.every(p => p.ready === true && p.shown === 1 && p.unshown === 0), JSON.stringify(pictures));
+      const edge = pictures[1];
+      assert.ok(edge.seeks.some(t => t > 62 / 30 + 0.001), 'the corrected picture was resubmitted: ' + edge.seeks);
+      assert.ok(edge.seeks.every(t => t < 63 / 30) && Math.abs(edge.at - 62 / 30) < 4e-6);
+    } finally { await session.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Mac nested preview never resubmits an obsolete correction after the parent cut', { skip: process.platform !== 'darwin' || !hasFfmpeg, timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-nested-picture-'));
+  try {
+    const sub = join(dir, 'timelines', 'sub'), stage = { w: 96, h: 54 };
+    mkdirSync(sub, { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x54:r=30:d=4',
+      '-c:v', 'libx264', '-threads', '1', '-g', '30', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '15360', join(sub, 'clock.mp4')]);
+    writeFileSync(join(sub, 'film.html'), filmHtml({ stage, tracks: [{ clips: [
+      { id: 'first', src: 'clock.mp4', time: [1, 2.5] }, { id: 'last', src: 'clock.mp4', at: 1.5, time: [0, 0.5] },
+    ] }] }));
+    writeFileSync(join(dir, 'title.html'), page('end', 1));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage, tracks: [{ clips: [
+      { id: 'subfilm', src: 'timelines/sub/film.html', time: [0, 2] }, { id: 'end', src: 'title.html', at: 2 },
+    ] }] }));
+    const session = await open(dir);
+    try {
+      const result = await session.film.page.evaluate(async () => {
+        const watch = t => window.__filmEditor.watch(t);
+        await watch(31 / 30);
+        const child = document.getElementById('subfilm').contentWindow;
+        const video = child.document.getElementById('first');
+        let changed = null;
+        const lateWrites = [];
+        // Move the parent past the child exactly when the correction visits the middle of the packet.
+        // The old child no longer draws, so its own draw count stays unchanged.
+        video.addEventListener('seeking', () => {
+          if (changed) lateWrites.push(video.currentTime);
+          else if (video.currentTime > 62 / 30 + 0.001) changed = watch(2.25);
+        });
+        const old = await watch(32 / 30);
+        const current = await changed;
+        return { old, current, lateWrites };
+      });
+      assert.deepEqual(result, { old: false, current: true, lateWrites: [] });
+    } finally { await session.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a failed remote decode identifies the visible resource without its signed query', { timeout: 60000 }, async (t) => {
+  const server = createServer((req, res) => {
+    const font = req.url.startsWith('/title.');
+    res.writeHead(req.url.startsWith('/missing.') ? 503 : 200, {
+      'access-control-allow-origin': '*', 'content-type': font ? 'font/woff2' : 'image/png',
+    });
+    res.end('invalid bytes');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const root = mkdtempSync(join(tmpdir(), 'of-page-decode-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const site = await serve(root);
+  t.after(() => site.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const [file, expected] of [['title.woff2', 'font-decode'], ['photo.png', 'visible image'], ['missing.png', '503']]) {
+    const src = origin + '/' + file + '?signature=private-example';
+    const draw = file === 'title.woff2'
+      ? `await new FontFace("Heading", 'url("${src}")').load()`
+      : `const image = document.querySelector('img'); image.src = '${src}'; await image.decode()`;
+    writeFileSync(join(root, 'scene.html'), `<body style="margin:0"><img width="140" height="80">
+      <script>window.film={duration:2,width:320,height:180,async frame(){${draw}}}</script></body>`);
+    writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'caption', src: 'scene.html', time: [0, 2] }] },
+    ] }));
+    const movie = await FilmPage.open(browser, site.url, 'film.html');
+    try {
+      await assert.rejects(movie.seek(0.25), error => {
+        assert.deepEqual(error.pageFrameFailure, { clip: 'caption', source: 'scene.html', time: 0.25 });
+        assert.ok(error.message.includes(expected), error.message);
+        assert.ok(error.message.includes(origin + '/' + file), error.message);
+        assert.doesNotMatch(error.message, /signature|private-example/);
+        return true;
+      });
+    } finally { await movie.close(); }
+  }
+});

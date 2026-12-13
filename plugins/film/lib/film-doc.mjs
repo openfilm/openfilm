@@ -530,7 +530,7 @@ export function clipSpeed(clip) {
 }
 
 /** The frame grid of a clip split by the editor. Other clips retain their original timebase. */
-function frameCutRate(clip) {
+export function frameCutRate(clip) {
   return validCutRate(clip.attrs?.['data-openfilm-frame-cut']);
 }
 
@@ -614,10 +614,19 @@ export function clipSpan(clip, native, where = 'clip') {
   }
   const to = time[1] ?? native;
   if (from < -TRIM_EPS) throw new Error(`${where}: #t=${from},… starts below 0 (#t= is a part of the file, within [0, its length]).`);
-  if (to + TRIM_EPS < from) throw new Error(`${where}: #t=${from},${to} has to end after it starts.`);
+  if (to + TRIM_EPS < from) {
+    const error = new Error(`${where}: #t=${from},${to} has to end after it starts.`);
+    // A lone in point uses the measured end of the file. A reversed explicit range is a different error.
+    if (time.length === 1 && kind !== 'page') error.filmTrimPastEndClip = clip.id;
+    throw error;
+  }
   if (kind !== 'page' && isFinite(native) && native > 0) {
-    if (to > native + PAST_END_EPS) throw new Error(`${where}: #t=${from},${to} ends past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
-    if (from > native + PAST_END_EPS) throw new Error(`${where}: #t=${from},${to} starts past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
+    const edge = to > native + PAST_END_EPS ? 'ends' : from > native + PAST_END_EPS ? 'starts' : null;
+    if (edge) {
+      const error = new Error(`${where}: #t=${from},${to} ${edge} past the file's length of ${native} s (#t= is a part of the file, within [0, its length]).`);
+      error.filmTrimPastEndClip = clip.id;
+      throw error;
+    }
   }
   const speed = clipSpeed(clip);
   return { from, to, speed, length: (to - from) / speed };

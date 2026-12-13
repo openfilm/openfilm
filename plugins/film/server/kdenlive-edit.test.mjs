@@ -23,6 +23,30 @@ test('keeps original source handles, internal gaps, sound level and both marker 
   assert.match(xml,/name="kdenlive:sequenceproperties.guides">[^<]*\b9\b/);
   assert.doesNotMatch(xml,/\/export|\/Users/);
 });
+test('offers the companion for a trimmed or level-adjusted WAV with untrimmed picture', () => {
+  const withWav = (start, gain) => {
+    const p = plan();
+    for (const c of p.video[0].clips) {
+      c.in = 0;
+      c.out = c.end - c.start;
+    }
+    Object.assign(p.audio[0].clips[0], { in:start, out:start + p.durationFrames, gain });
+    return p;
+  };
+  const p = withWav(3, 0.5);
+  assert.equal(simpleKdenliveMix(p), true);
+  assert.equal(simpleKdenliveMix(withWav(3, 1)), true);
+  assert.equal(simpleKdenliveMix(withWav(0, 0.5)), true);
+  assert.equal(simpleKdenliveMix(withWav(0, 1)), false);
+  assert.equal(simpleKdenliveMix(withWav(0, undefined)), false);
+  for (const gain of [0, -1, NaN, Infinity]) assert.equal(simpleKdenliveMix(withWav(3, gain)), false);
+  const xml = kdenliveMixXml(p, []);
+  assert.match(xml, /<entry producer="src1" in="3" out="17"/);
+  assert.match(xml, /name="level">-6\.0205999/);
+  assert.match(xml, /<entry producer="src0" in="0" out="5"\/>\s*<blank length="3"\/>/);
+  p.audio[0].clips[0].volumeKeys = [{ when:2, value:0.3 }];
+  assert.equal(simpleKdenliveMix(p), false);
+});
 test('leaves the canonical interchange as the only project for unsupported track semantics', () => {
   for(const mutation of [
     p=>p.video.push(p.video[0]),p=>p.audio[0].enabled=false,p=>p.audio[0].clips[0].volumeKeys=[{when:2,value:.4}],

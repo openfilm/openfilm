@@ -264,3 +264,26 @@ test('a draft\'s transparent picture is written premultiplied: a half-clear shad
     assert.deepEqual(readdirSync(dir).sort(), ['out.mov', 'shadow.mov'], 'no file of its own left');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Mac draft pictures retain all 256 alpha levels while premultiplying the colors', { skip: process.platform !== 'darwin' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-alpha-ramp-'));
+  try {
+    const input = join(dir, 'ramp.mov'), out = join(dir, 'picture.mov');
+    const pixels = Buffer.alloc(256 * 2 * 4);
+    for (let a = 0; a < 256; a++) {
+      pixels.set([255, 0, 67, a], a * 4);
+      pixels.set([42, 177, 128, a], (256 + a) * 4);
+    }
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '256x2', '-r', '30', '-i', '-', '-c:v', 'png', input], { input: pixels });
+    for (const codec of ['png', 'qtrle']) {
+      await finishDraftPicture(input, out, { fps: 30, crop: null, premultiply: true, codec, signal: new AbortController().signal });
+      const frame = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-pix_fmt', 'rgba', '-f', 'rawvideo', '-']);
+      assert.equal(frame.length, pixels.length);
+      for (let i = 0; i < frame.length; i += 4) {
+        const alpha = pixels[i + 3];
+        assert.equal(frame[i + 3], alpha, `${codec}: alpha ${alpha}`);
+        for (let k = 0; k < 3; k++) assert.ok(Math.abs(frame[i + k] - Math.round(pixels[i + k] * alpha / 255)) <= 1);
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

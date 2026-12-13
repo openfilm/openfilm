@@ -62,6 +62,8 @@ export interface ExportJob {
   /** What the dialog called it ("YouTube", "ProRes 4444", "Full mix"…); empty for an export asked elsewhere. */
   label: string;
   kind: ExportRequest['kind'];
+  /** Use the requested format to explain a draft fallback, even when the job has no display label. */
+  ask?: { kind: ExportRequest['kind']; format?: string };
   status: ExportJobStatus;
   phase: ExportPhase | null;
   phaseAt?: number | null;
@@ -104,7 +106,7 @@ export interface ExportJob {
   /** A pooled renderer stopped on this NLE clip, optionally at a known instant on the individual render clock. */
   rendererClipFailure?: { clip: string; source: string; renderTime?: number };
   pageFrameFailure?: { clip: string; source: string; time: number };
-  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' };
+  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' };
   /** The frames are drawn without a graphics chip (no driver that reaches it): the export is slow. */
   software?: boolean;
   /** Shared browser limit selected for an editing-project export. */

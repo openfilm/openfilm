@@ -21,6 +21,7 @@
  * composed, a frame is drawn both ways and compared, so a look the rules did not think of keeps its clips in the
  * browser. The parts composed here join the parts a browser draws, encoded the same way (render.mjs).
  */
+import { pageRead } from './page-read.mjs';
 import { macHeic } from 'openfilm/kernel/media-kind';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ import { footageFrames, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { ffmpegRate, roundedWebmClock } from './rate.mjs';
-import { encoderWait, encodeGraph, graphFailure } from './encoder-wait.mjs';
+import { encoderWait, encodeGraph, graphFailure, decodeFailure } from './encoder-wait.mjs';
 import { removeLetGo } from './render-resume.mjs';
 import { COMMAND_ROOM, ffmpeg, fileOf, filterScriptOption, hash, kill, outDir } from './shared.mjs';
 
@@ -75,7 +76,7 @@ const MOVES = ['opacity', 'animation', 'transform', 'rotate', 'scale', 'translat
 const MOVED = ['offset', 'computedOffset', 'easing', 'composite', 'opacity', 'transform', 'translate', 'scale', 'rotate'];
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
-const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[] }} */ { MOVES, MOVED }) => {
+const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean }} */ { MOVES, MOVED, checkPaint }) => {
   const E = /** @type {any} */ (window).__filmEditor;
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
@@ -97,8 +98,13 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[] }} */ { MOVES,
       !flat(css.translate) && 'translate', !flat(css.boxShadow) && 'shadow', !flat(css.backdropFilter) && 'backdrop-filter',
       /* a part of the picture shown (a crop, as the edit's zoom writes it): not a box ffmpeg fits the whole picture to */
       !flat(css.getPropertyValue('object-view-box')) && 'object-view-box',
-      [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.borderTopWidth, css.borderRightWidth,
-        css.borderBottomWidth, css.borderLeftWidth, css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].some((v) => parseFloat(v) !== 0) && 'border',
+      [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius]
+        .some((v) => parseFloat(v) !== 0) && 'radius',
+      [css.borderTopWidth, css.borderRightWidth, css.borderBottomWidth, css.borderLeftWidth].some((v) => parseFloat(v) !== 0) && 'border',
+      [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].some((v) => parseFloat(v) !== 0) && 'padding',
+      // Calibration can reuse an earlier cut of this file with the same box but different paint.
+      checkPaint && css.backgroundImage !== 'none' && 'background-image',
+      checkPaint && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0 && 'outline',
       !['rgba(0, 0, 0, 0)', 'transparent'].includes(css.backgroundColor) && 'background',
       c.fade && 'fade', c.anim && 'moving picture',
       /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/--of-lut\s*:[^;]*;?/g, '')) && 'effect',
@@ -254,17 +260,22 @@ function probed(file, still = false) {
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready
  * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string, timeline?: string,
  *   graded?: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
- *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number }} how
+ *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number,
+ *   onFallback?: (from: number, to: number, reason: string) => void }} how
  *   `timeline`: the film.html the page was served (a host's edit, as render's `timeline`), else the one on disk;
  *   `asIs`: the colors a render's browser is given a file in, as a copy it shows as it is that says them with sRGB's
  *   transfer, or null when it is given the file (seekable.mjs playedAsIs); `rate`, `duration`: the export's, at whose
  *   frames a picture that moves is read (without them it is drawn in the browser)
  * @returns {Promise<(Film & { hasOverlays: boolean }) | null>}
  */
-export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration }) {
+export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, onFallback }) {
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
-  const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED }).catch(() => null);
-  if (!doc || !facts || facts.depth !== 'none' || facts.picture !== 'none') return null;
+  const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin' }).catch(() => null);
+  if (!doc || !facts) return null;
+  if (facts.depth !== 'none' || facts.picture !== 'none') {
+    if (duration != null) onFallback?.(0, duration, facts.depth !== 'none' ? 'stage-perspective' : 'stage-background');
+    return null;
+  }
   const rgb = /^rgba?\((\d+), (\d+), (\d+)(?:, 1)?\)$/.exec(facts.ground);
   const ground = rgb ? `0x${rgb.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : facts.ground === 'rgba(0, 0, 0, 0)' ? '0x000000' : null;
   if (!ground) return null;
@@ -455,6 +466,30 @@ export function composable(film, t) {
 
 /** The film's second a frame is asked at, as render asks it. @param {number} f @param {number} fps @param {number} duration */
 const secondOf = (f, fps, duration) => Math.min(Math.max(0, f / fps), duration - 1e-4);
+
+/**
+ * A layer on both the last frame of the first possible run and the first frame of the
+ * last possible run leaves less than a full run on either side. Use the planner's
+ * sampled times, including its half-open cut and the clamp at the film's end.
+ * @param {{ at: number, end: number }} layer @param {number} f0 @param {number} f1
+ * @param {number} fps @param {number} duration @param {number} least
+ */
+export function blocksEveryRun(layer, f0, f1, fps, duration, least) {
+  return f1 - f0 >= 2 * least && layer.at <= secondOf(f0 + least - 1, fps, duration)
+    && layer.end > secondOf(f1 - least, fps, duration);
+}
+
+// Only fixed categories belong in a service log. CSS values can include source URLs.
+const PAINT_REASONS = ['object-view-box', 'background-image', 'outline', 'clip-path', 'mask', 'blend', 'shadow', 'backdrop-filter',
+  'radius', 'border', 'padding', 'background', 'effect', 'rotate', 'scale', 'transform', 'animation', 'opacity', 'fade', 'object-position'];
+/** @param {string[]} reasons */
+function paintReason(reasons) {
+  if (reasons.includes('a grade without its copy')) return 'missing-grade-copy';
+  if (reasons.includes('a still with alpha')) return 'transparent-still';
+  if (reasons.includes('a file out of the folder') || reasons.includes('a file not here')) return 'external-source';
+  if (reasons.some(r => r.startsWith('object-fit:'))) return 'object-fit';
+  return PAINT_REASONS.find(reason => reasons.includes(reason));
+}
 
 /** In the pages' page: each moment's pages and captions, as a number that is the same when their pictures are; null when something in them moves by itself. */
 const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ groups) => {
@@ -1206,10 +1241,10 @@ export const alikeComposed = (far) => !!far && far.most < BLOCK_APART && far.mea
  * @param {{ seek: (t: number) => Promise<unknown>, capture: (how: { format: 'png' }) => Promise<Buffer> }} drawn
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} f1
  * A way found alike is remembered (`known`, by the browser it was found with): it is not checked again.
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string, read?: <T>(p: Promise<T>) => Promise<T> }} how
  * @returns {Promise<{ checked: number, known: number, refused: string[] }>}
  */
-export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known }) {
+export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known, read = p => p }) {
   const fps = rate.fps;
   /** @type {Map<string, Layer[]>} */
   const ways = new Map();
@@ -1254,9 +1289,9 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
       /** @type {Map<number, string>} */
       const pictures = new Map();
       for (const pic of plan.pictures) pictures.set(pic.state, await picture(pic.at, pic.state));
-      if (!warm) { await drawn.seek(secondOf(Math.max(0, f - 1), fps, duration)); await drawn.capture({ format: 'png' }); warm = true; }
-      await drawn.seek(secondOf(f, fps, duration));
-      const shot = await drawn.capture({ format: 'png' });
+      if (!warm) { await read(drawn.seek(secondOf(Math.max(0, f - 1), fps, duration))); await read(drawn.capture({ format: 'png' })); warm = true; }
+      await read(drawn.seek(secondOf(f, fps, duration)));
+      const shot = await read(drawn.capture({ format: 'png' }));
       /* within the clip's own box (where it lands, when it moves): what another clip on at that frame does is that
          clip's to answer for */
       far = await composedApart(plan, film, shot, { size, scale, rate, pictures }, landed(l, f, scale, size, fps));
@@ -1336,12 +1371,14 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
  * removes the pictures.
  * Footage a render's browser is given as a copy it shows as it is (`asIs`, composeLayers) is checked as the page plays
  * its file, and composed in its copy's colors, which the frames the browser draws show.
- * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
+ * @param {{ browser: import('playwright-core').Browser, signal?: AbortSignal, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
  *   onFallback?: (from: number, to: number, reason: string) => void, cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback }) {
+export async function composeFilm({ browser, signal, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback }) {
+  /** @template T @param {Promise<T>} pending */
+  const read = pending => pageRead(pending, signal, browser);
   const { FilmPage } = await import('./host.mjs');
   /** @type {import('./host.mjs').FilmPage | null} */
   let drawn = await FilmPage.open(browser, site.url, entry, { scale });
@@ -1365,18 +1402,23 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     if (was) await removeLetGo(was, { recursive: true, force: true }).catch(() => {});
   };
   try {
-    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end });
+    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end, onFallback });
     if (film && onFallback) {
       const noFootage = !film.layers.some(layer => layer.look);
       for (const layer of film.layers) {
         const reason = layer.why.includes('a filter that reads other pixels') ? 'neighbourhood-filter'
           : layer.why.includes('reverse playback') ? 'reverse-footage' : layer.why.includes('fields') ? 'interlaced-footage'
           : layer.why.includes('pixels not square') ? 'non-square-pixels'
-          : noFootage && layer.kind === 'page' ? 'authored-page' : null;
+          : noFootage && layer.kind === 'page' ? 'authored-page' : paintReason(layer.why);
         if (reason) onFallback(layer.at, layer.end, reason);
       }
     }
     if (!film || !film.layers.some((l) => l.look)) { await close(); return null; }
+    if (process.platform === 'darwin' && !film.hasOverlays && film.layers.some(l =>
+      !l.look && l.kind !== 'page' && blocksEveryRun(l, f0, f1, rate.fps, end, second))) {
+      await close();
+      return null;
+    }
     /* With only footage and stills, every overlay state is zero. No second browser tab needs to
        load the footage or advance the film once per frame to discover that. */
     const alone = pages = film.hasOverlays ? await FilmPage.open(browser, site.url, entry, { scale, transparent: true }) : null;
@@ -1394,9 +1436,9 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
         const drawing = queue.then(async () => {
           if (closed) throw new Error('cancelled');
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
-          if (!warm) { await alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end)); await alone.capture({ format: 'png' }); warm = true; }
-          await alone.seek(secondOf(f, rate.fps, end));
-          const shot = await alone.capture({ format: 'png' });
+          if (!warm) { await read(alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end))); await read(alone.capture({ format: 'png' })); warm = true; }
+          await read(alone.seek(secondOf(f, rate.fps, end)));
+          const shot = await read(alone.capture({ format: 'png' }));
           if (closed) throw new Error('cancelled');
           writeFileSync(file, shot);
           return file;
@@ -1408,7 +1450,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     };
     /* a way checked alike before by this browser, on this machine, is not checked again */
     const known = JSON.stringify([CHECKS, browser.version(), renderer, process.platform, process.arch]);
-    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known });
+    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known, read });
     await drawn.close().catch(() => {});
     drawn = null;
     /* checked as the page plays each file; composed as the frames the render's browser draws show it */
@@ -1434,7 +1476,9 @@ async function* rawComposed(plan, film, how) {
   const filter = await graphOption(`${graph};[film]format=gbrp[out]`, inputs);
   try {
     how.signal?.throwIfAborted();
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...inputs, ...filter.args, '-map', '[out]',
+    // fps can fill a damaged source frame even when the encoder returns the expected count.
+    const strict = process.platform === 'darwin' ? ['-xerror'] : [];
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...strict, ...inputs, ...filter.args, '-map', '[out]',
       '-frames:v', String(plan.frames), '-threads:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gbrp', 'pipe:1'], { cwd: looksDir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let reason = '';
     proc.stderr.on('data', (buf) => { reason = (reason + buf).slice(-4000); });
@@ -1453,7 +1497,7 @@ async function* rawComposed(plan, film, how) {
         if (length > expected) throw new Error('ffmpeg returned extra frame data');
         yield bytes;
       }
-      await done;
+      await done.catch(error => { throw decodeFailure(error, inputs); });
       if (length !== expected) throw new Error('ffmpeg: not every frame composed');
     } finally {
       how.signal?.removeEventListener('abort', stop);

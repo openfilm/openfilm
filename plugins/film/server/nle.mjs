@@ -39,6 +39,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { clipKind, declarations, levelAt, pictureRect, soundRole } from '../lib/film-doc.mjs';
 import { exactRate } from '../lib/rate.mjs';
+import { macHeic } from '../lib/media-kind.mjs';
 import { cssRules } from '../lib/captions.mjs';
 import { draftAudioSlice } from './draft-audio-slice.mjs';
 import { draftTimedRange } from './draft-timed-footage.mjs';
@@ -89,7 +90,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
  * @typedef {{ title: string, fps: number, audio: 'clips' | 'stems', media: 'copy' | 'link', mediaDir: string,
  *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, draftAudioSlices?: boolean, footage?: 'auto' | 'source' | 'render',
- *   originals?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
+ *   fcpxmlRetime?: boolean, originals?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
  *   `originals`: footage drawn with its look also comes as itself, on a track switched off under it (with complete sources kept);
  *   `shared`: what this plan shares with the other timelines of its export; `key`: the timeline's own, which a clip of
  *   it in another one names; `nestedSound`: where the sound of a clip of another timeline's sequence is heard: as an
@@ -117,7 +118,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, draftMotion?: DraftMotion, gain?: number, speed?: number,
  *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
  *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number}, sequence?: string,
- *   draftSourceRange?: { start: number, duration: number } }} NleClip
+ *   draftSourceRange?: { start: number, duration: number }, fcpxmlSourceFrames?: number }} NleClip
  *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
  *   volume over its time), frames from the clip's first; `fadeFrames` its fades in and out, frames; `volumeKeys` its
  *   volume over its time alone (its gain times its level, no fades), keyframes as `levels` are; `sequence`: the clip
@@ -210,9 +211,12 @@ function objectOffset(position, roomX, roomY) {
  * clip on a portrait stage, and pushed it off the stage where it sat low (#501).
  * @param {SourceFacts | null} probed @param {{ w: number | null, h: number | null } | null} seen
  * @param {{ w: number, h: number }} stage
+ * @param {string} [stillSource] The source of a still delivered as seen by the timeline.
  * @returns {{ w: number, h: number } | null}
  */
-export function ownSize(probed, seen, stage) {
+export function ownSize(probed, seen, stage, stillSource) {
+  // ImageIO also handles mirrored quarter turns. Draft motion and delivery must use the same upright PNG.
+  if (stillSource && macHeic(stillSource) && seen?.w && seen.h) return { w: seen.w, h: seen.h };
   const pw = probed?.w ?? 0, ph = probed?.h ?? 0;
   if (pw > 0 && ph > 0) return { w: pw, h: ph };
   const w = seen?.w ?? 0, h = seen?.h ?? 0;
@@ -333,7 +337,22 @@ const AUDIO_COPY = new Set(['wav', 'aif', 'aiff', 'mp3', 'm4a', 'aac', 'mp4', 'm
 /* the footage's sound first, under its picture, as an editor lays out the sound of what was shot */
 const ROLE_ORDER = /** @type {SoundRole[]} */ (['footage', 'voice', 'sfx', 'music']);
 const ROLE_NAME = { footage: 'Footage', voice: 'Voice', sfx: 'SFX', music: 'Music' };
-const safeStem = (/** @type {string} */ name) => name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'clip';
+// Keep the 80 UTF-16 unit budget without splitting a supplementary character. A lone surrogate
+// would be replaced on disk but preserved in JSON, making the exported project unreadable.
+/** @param {string} name */
+export function exportStem(name) {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[\uD800-\uDFFF]/gu, '');
+}
+/**
+ * Reserve distinct output names even on a case-insensitive Mac volume. Lowercase alone
+ * misses Straße/STRASSE, final sigma and ligatures. Decompose before changing case so
+ * that combining marks compare alike. Only the key changes, never a source path.
+ * @param {string} name
+ */
+export function exportNameKey(name) {
+  return name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFC');
+}
+
 const stemOf = (/** @type {string} */ src) => (src.split(/[\\/]/).pop() ?? src).replace(/\.[^.]+$/, '');
 
 /** Stable source-row identity, independent of file names and export formats.
@@ -437,13 +456,11 @@ export function planNleTimeline(film, opts) {
   const names = shared.names;
   const total = Math.max(1, toFrame(film.duration, rate));
 
-  /* one name to a disk that takes upper and lower case, or a letter written whole or as letter and accent (macOS:
-     `café` NFC and NFD), as the same: two such files would be one */
-  const sameOnDisk = (/** @type {string} */ name) => name.toLowerCase().normalize('NFC');
   const mediaPath = (/** @type {string} */ stem, /** @type {string} */ ext) => {
-    let name = `${safeStem(stem)}.${ext}`;
-    for (let n = 2; names.has(sameOnDisk(name)); n++) name = `${safeStem(stem)} (${n}).${ext}`;
-    names.add(sameOnDisk(name));
+    const base = exportStem(stem) || 'clip';
+    let name = `${base}.${ext}`;
+    for (let n = 2; names.has(exportNameKey(name)); n++) name = `${base} (${n}).${ext}`;
+    names.add(exportNameKey(name));
     /* the system's own separators: a draft on Windows names its files with backslashes, as 剪映 does */
     return { name, path: join(opts.mediaDir, name) };
   };
@@ -456,6 +473,35 @@ export function planNleTimeline(film, opts) {
   const reach = (/** @type {NleFile} */ file, /** @type {number} */ needed) => {
     if (!measured.has(file.id) || needed - file.durationFrames <= 1) file.durationFrames = Math.max(file.durationFrames, needed);
     return Math.min(needed, file.durationFrames);
+  };
+
+  // Only plain, paired source audio can end early inside the last video frame.
+  /** @type {Map<string, NleSound | null>} */
+  const pairedEnds = new Map();
+  if (opts.fcpxmlRetime && sourceTracks && opts.audio === 'clips') {
+    for (const s of film.sounds) {
+      if (!s.picture) continue;
+      if (pairedEnds.has(s.picture)) { pairedEnds.set(s.picture, null); continue; }
+      const plain = !s.reverse && !s.extracted && !s.fade && !s.levels?.length && s.to === s.facts?.duration
+        && s.speed > 0 && s.speed < 1;
+      pairedEnds.set(s.picture, plain ? s : null);
+    }
+  }
+  // A slowed source can use less than one sequence frame. Keep its fractional
+  // in-point and the authored sequence span. The shared file may have grown to
+  // satisfy another clip's rounding, so take the bound directly from the source.
+  /** @param {NleFile} file @param {NlePicture | NleSound} source @param {number} len @param {number} speed */
+  const slowSource = (file, source, len, speed, paired = false) => {
+    if (!opts.fcpxmlRetime || !(speed > 0 && speed < 1) || source.reverse
+      || (file.job.kind !== 'copy' && file.job.kind !== 'link') || ('extracted' in source && source.extracted)) return;
+    const seconds = source.facts?.duration;
+    if (!seconds || !Number.isFinite(seconds) || seconds <= 0 || !(source.from >= 0)) return;
+    const limit = seconds * rate.fps;
+    const start = source.from * rate.fps;
+    const end = start + len * speed;
+    // Only the last display interval may straddle EOF. Plain paired sound is capped at the source end.
+    if (start + (len - 1) * speed >= limit || (file.audio && !paired && end > limit + 1e-7)) return;
+    return { start, end: Math.min(end, limit), limit };
   };
 
   /** A source (footage, still, sound) as one file of the folder, however many clips use it. */
@@ -668,21 +714,28 @@ export function planNleTimeline(film, opts) {
       visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
       continue;
     }
-    const inFrame = p.kind === 'still' ? 0 : toFrame(p.from, rate);
+    let inFrame = p.kind === 'still' ? 0 : toFrame(p.from, rate);
     const speed = editable && p.kind === 'video' ? p.speed : 1;
     const sourceLength = Math.round(len * speed);
     const file = sourceFile(p, p.kind === 'still' ? 'still' : 'video', inFrame + sourceLength);
-    const out = reach(file, inFrame + sourceLength);
+    const sound = pairedEnds.get(p.id);
+    const paired = sound && p.kind === 'video' && sound.path === p.path && sound.speed === speed
+      && sound.from === p.from && sound.at === p.at && sound.to === p.facts?.duration
+      && frameSpan(sound.at, sound.at + (sound.to - sound.from) / speed, rate).end === span.end;
+    const trim = slowSource(file, p, len, speed, Boolean(paired));
+    const out = trim ? trim.end : reach(file, inFrame + sourceLength);
+    if (trim) inFrame = trim.start;
     if (out <= inFrame) continue;
     /** @type {NleClip} */
     const clip = {
-      id: clipId(), name: p.id, fileId: file.id, start: span.start, end: span.start + Math.round((out - inFrame) / speed), in: inFrame, out, enabled: !p.hidden,
+      id: clipId(), name: p.id, fileId: file.id, start: span.start, end: trim ? span.end : span.start + Math.round((out - inFrame) / speed), in: inFrame, out, enabled: !p.hidden,
       ...(speed !== 1 ? { speed } : {}),
       ...link,
       ...(placement.kind === 'motion' ? { motion: placement.motion } : {}),
       ...(p.draftLook && !moved ? { draftLook: p.draftLook } : {}),
       ...(moved ? { draftMotion: moved } : {}),
     };
+    if (trim) clip.fcpxmlSourceFrames = trim.limit;
     if (p.kind === 'video') {
       draftTrim(clip, file, p);
       footage.set(p.id, { clip, file, picture: p });
@@ -767,17 +820,22 @@ export function planNleTimeline(film, opts) {
       }
       if (!file.audio) continue;
       const speed = renderedSound ? linked.clip.speed ?? 1 : editable && !bakeSound ? s.speed : 1;
-      const out = reach(file, inFrame + Math.round(len * speed));
+      const paired = own && linked && s.picture && pairedEnds.get(s.picture) === s && linked.file === file
+        && linked.clip.fcpxmlSourceFrames !== undefined && linked.clip.start === span.start && linked.clip.end === span.end;
+      const trim = slowSource(file, s, len, speed, Boolean(paired));
+      const out = trim ? trim.end : reach(file, inFrame + Math.round(len * speed));
+      if (trim) inFrame = trim.start;
       if (out <= inFrame) continue;
       /** @type {NleClip} */
       const clip = {
-        id: clipId(), name: s.id, fileId: file.id, start: span.start, end: span.start + Math.round((out - inFrame) / speed), in: inFrame, out,
+        id: clipId(), name: s.id, fileId: file.id, start: span.start, end: trim ? span.end : span.start + Math.round((out - inFrame) / speed), in: inFrame, out,
         ...(speed !== 1 ? { speed } : {}),
         enabled: s.enabled,
         ...(sourceTracks && s.sourceRow ? { sourceRow: s.sourceRow } : {}),
         ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, s.volume)) } : {}),
       };
       const level = Math.min(3.98109, s.volume);
+      if (trim) clip.fcpxmlSourceFrames = trim.limit;
       draftTrim(clip, file, s);
       const frames = clip.end - clip.start;
       if (leveled && s.levels) {
@@ -1135,18 +1193,26 @@ export function xmemlDocument(timelines, opts = {}) {
  * One ffprobe of a source: its length, picture size, rate, sound channels, and whether its picture has alpha. What
  * can't be read is missing.
  * @param {string} path @param {boolean} [draftDisplaySize] use display pixels for a draft original
+ * @param {AbortSignal} [signal] export that owns this read-only probe
  * @returns {Promise<SourceFacts>}
  */
-export function probeSource(path, draftDisplaySize = false) {
+export function probeSource(path, draftDisplaySize = false, signal = undefined) {
+  if (signal?.aborted) return Promise.resolve({});
   return new Promise((done) => {
     const proc = spawn('ffprobe', ['-v', 'error', '-show_entries',
       'format=duration,format_name:format_tags=timecode:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,pix_fmt,sample_aspect_ratio:stream_disposition=attached_pic:stream_tags=alpha_mode,timecode'
         + (draftDisplaySize ? ':format_tags=major_brand:stream=duration,start_time,time_base,color_transfer,color_space,color_primaries,color_range,field_order:stream_side_data=side_data_type,displaymatrix' : ''),
       '-of', 'json', path], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    // A slow source may not return even the first byte. Wait for close after killing
+    // this read-only child so the queue cannot mark the batch cancelled while it still runs.
+    const stop = () => { proc.kill('SIGKILL'); };
+    signal?.addEventListener('abort', stop, { once: true });
     let out = '';
     proc.stdout.on('data', (c) => { out += c; });
     proc.on('error', () => done({}));
     proc.on('close', (code) => {
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) { done({}); return; }
       /* ffprobe may print an empty JSON object even when opening the input failed. A failed probe
          cannot tell us whether this clip has an audio stream. */
       if (code !== 0) { done({}); return; }

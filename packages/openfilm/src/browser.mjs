@@ -11,7 +11,8 @@ import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
 
 // Studio and its export queue share this module in the desktop utility process.
-// Only its own first-run installer creates a wait. An installed browser has no gate.
+// Only the Mac desktop starts this gate, from its first browser probe through any
+// installation. Once the probe launches, exports do not wait for browser cleanup.
 /** @type {{ events: EventEmitter, timeout: AbortSignal } | null} */
 let installing = null;
 

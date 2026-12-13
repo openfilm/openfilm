@@ -4,7 +4,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NLE_APPS, nleLabel, readSavedNle } from './nle-settings.ts';
+import { readFileSync } from 'node:fs';
+import { capCutDraftHints, NLE_APPS, nleLabel, readSavedNle } from './nle-settings.ts';
 
 test('a saved editing destination comes back as it was chosen, OpenTimelineIO too', () => {
   const kept = readSavedNle({ app: 'otio', media: 'link' });
@@ -26,4 +27,38 @@ test('each editing destination is labelled by what opens its file: an app, or th
   assert.deepEqual(Object.entries(NLE_APPS).map(([id, app]) => [id, app.format]), [
     ['premiere', 'xml'], ['resolve', 'xml'], ['finalcut', 'fcpxml'], ['otio', 'otio'],
   ]);
+});
+
+test('CapCut draft location hints are specific to the Mac desktop request', () => {
+  for (const format of [undefined, 'jianying', 'xml', 'fcpxml', 'otio']) {
+    assert.equal(capCutDraftHints(format, true, 'MacIntel'), null);
+  }
+  for (const platform of ['', 'Win32', 'Linux x86_64']) {
+    assert.equal(capCutDraftHints('capcut', true, platform), null);
+  }
+  assert.equal(capCutDraftHints('capcut', false, 'MacIntel'), null);
+  assert.deepEqual(capCutDraftHints('capcut', true, 'MacIntel'), {
+    detected: 'plugin.cut.exportCenter.nleHintCapCut',
+    undetected: 'plugin.cut.exportCenter.nleHintCapCutNone',
+    copy: 'plugin.cut.exportCenter.nleMediaCopyCapCutHint',
+    refused: 'plugin.cut.exportTray.capCutDraftsRefused',
+  });
+});
+
+test('each Mac CapCut hint supplies its app or folder name in every supported language', () => {
+  const hints = capCutDraftHints('capcut', true, 'MacIntel');
+  assert.ok(hints);
+  for (const language of ['en', 'es', 'ja', 'ko', 'zh-CN']) {
+    const words = JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8'));
+    const slots = (path: string) => {
+      const [, , group, key] = path.split('.');
+      const text: string = words[group][key];
+      assert.ok(text.trim(), `${language} ${path}`);
+      return text.match(/\{\w+\}/g) ?? [];
+    };
+    assert.deepEqual(slots(hints.detected), ['{app}', '{app}']);
+    assert.deepEqual(slots(hints.undetected), ['{app}', '{app}']);
+    assert.deepEqual(slots(hints.copy), []);
+    assert.deepEqual(slots(hints.refused), ['{folder}']);
+  }
 });

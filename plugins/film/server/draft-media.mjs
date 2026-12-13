@@ -215,8 +215,14 @@ export function draftCrop(box, size) {
  * its color multiplied by its alpha where any frame lets anything through (premultiplyFilter), for `codec`.
  * @param {{ crop: Crop | null, premultiply: boolean, codec: 'png' | 'qtrle' }} how */
 async function draftFilters({ crop, premultiply, codec }) {
+  const color = premultiply ? await premultiplyFilter() : 'format=rgba';
+  // A drawn page is an 8-bit PNG. The Mac FFmpeg build rounds alpha 128 up to 129 on the
+  // 16-bit round trip. Keep the original mask and use the high precision only for color.
+  const picture = premultiply && process.platform === 'darwin'
+    ? `format=rgba,split[mask][picture];[mask]alphaextract[alpha];[picture]${color}[rgb];[rgb][alpha]alphamerge`
+    : color;
   return [EVEN, ...(crop ? [`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}:exact=1`] : []),
-    premultiply ? await premultiplyFilter() : 'format=rgba', ...(codec === 'qtrle' ? ['format=argb'] : [])].join(',');
+    picture, ...(codec === 'qtrle' ? ['format=argb'] : [])].join(',');
 }
 
 /** The encoder's options for a draft's transparent picture. @param {'png' | 'qtrle'} codec @param {number} fps */

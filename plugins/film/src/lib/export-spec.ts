@@ -194,6 +194,8 @@ export function exportEstimateBytes(spec: {
   proresKs?: boolean;
   /** The quality-based H.264 delivery may use the Mac hardware encoder. */
   h264VideoToolbox?: boolean;
+  /** High AAC may fall back to 192 kb/s on an older Mac desktop encoder. */
+  macHighAac?: boolean;
 }): [number, number] {
   const sec = Math.max(0, spec.durationMs) / 1000;
   const px = spec.size.w * spec.size.h;
@@ -222,6 +224,9 @@ export function exportEstimateBytes(spec: {
     const chipBytes = (givenBitrate(spec.size, spec.fps, spec.quality, 1.5) * 2.5 / 8 + audioBytes) * sec;
     high = Math.max(high, Math.ceil(chipBytes));
   }
+  // Account for 256 kb/s at the upper end only. Explicit size and rate targets
+  // keep their separate audio budget.
+  if (spec.macHighAac && spec.audio && spec.codec === 'h264' && spec.quality === 'high') high += Math.ceil(8_000 * sec);
   return [at(spread[0]), high];
 }
 

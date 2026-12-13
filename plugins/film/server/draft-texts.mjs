@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs';
 import { installedFontFile } from 'openfilm/kernel/server/fonts';
 import { fadeGain } from '../lib/film-doc.mjs';
 import { jianyingShadow } from './jianying-captions.mjs';
+import { exportNameKey } from './nle.mjs';
 
 /** Where a project keeps the library's text component (as the editor's isTextClip has it). */
 const TEXT_IN_PROJECT = `${LIBRARY}/${BUILT_IN}/${TEXT_COMPONENT.replace('/', '-')}/`;
@@ -360,9 +361,8 @@ export async function jianyingText(look, { stage, seconds, length, fade, fontFil
 export function freeName(name, taken) {
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
-  const diskName = (/** @type {string} */ value) => value.toLowerCase().normalize('NFC');
-  const used = new Set([...taken].map(diskName));
+  const used = new Set([...taken].map(exportNameKey));
   let free = name;
-  for (let n = 2; used.has(diskName(free)); n++) free = `${stem} (${n})${ext}`;
+  for (let n = 2; used.has(exportNameKey(free)); n++) free = `${stem} (${n})${ext}`;
   return free;
 }

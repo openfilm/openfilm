@@ -24,6 +24,7 @@ import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { readableLink, referenceSource } from './media-links.mjs';
+import { macHeic } from './media-kind.mjs';
 
 /** What a folder's files are sent as, by their extension (anything else is bytes). @type {Record<string, string>} */
 export const TYPES = {
@@ -84,7 +85,11 @@ export function folderServer(root, { headers: extraHeaders = {}, own, prepare, s
       // Check the file again after the remux. The request or its media reference may have changed.
       pending.then(() => {
         if (!res.destroyed && !serveFile(req, res, path, query, true)) res.writeHead(403, extraHeaders).end();
-      }).catch(() => { if (!res.destroyed) res.writeHead(500, extraHeaders).end('media preparation failed'); });
+      }).catch((error) => {
+        // A failed HEIC cache write must not be reported as an unreadable original.
+        const full = macHeic(asked) && error?.code === 'ENOSPC';
+        if (!res.destroyed) res.writeHead(full ? 507 : 500, extraHeaders).end('media preparation failed');
+      });
       return true;
     }
     /* another file in its place, as the host says (a proxy, a copy made to play it) */

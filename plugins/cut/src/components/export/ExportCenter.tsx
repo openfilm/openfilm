@@ -33,7 +33,7 @@ import { CustomFrame } from '../FramePicker';
 import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../../lib/font-menu';
 import { familyRenders } from '../../lib/use-fonts';
 import { applyRangeDelivery, missingPicturesInRanges, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
-import { NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
+import { capCutDraftHints, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
@@ -688,6 +688,8 @@ export function ExportCenter(props: ExportCenterProps) {
       const size = exportFramedDims(stage, frame, fill, r.shortEdge ?? Math.min(stage.w, stage.h));
       return add(exportEstimateBytes({
         codec: r.codec, size, filmPixels: exportFilmPixels(stage, frame, fill, size), fps: r.fps, quality: r.quality ?? 'high', durationMs: requestDurationMs(r, totalMs),
+        macHighAac: studioHost != null && typeof navigator !== 'undefined' && /^Mac/i.test(navigator.platform)
+          && r.codec === 'h264' && r.quality === 'high' && r.bitrate == null && r.maxrate == null && r.loudness == null,
         audio: r.audio && r.codec !== 'png' && !knownSilent, proresKs: r.hardware === false || !can?.proresChip, h264VideoToolbox: r.hardware !== false && can?.h264VideoToolbox,
       }));
     }
@@ -1371,6 +1373,10 @@ export function ExportCenter(props: ExportCenterProps) {
   }
 
   if (dest === 'nle') {
+    const hints = nleApp === 'draft' ? capCutDraftHints(draftApp, studioHost != null) : null;
+    const draftHint = draftHere
+      ? hints?.detected ?? 'plugin.cut.exportCenter.nleHintDraft'
+      : hints?.undetected ?? 'plugin.cut.exportCenter.nleHintDraftNone';
     const apps = [
       { value: 'draft' as const, label: DRAFT_APP_NAME[draftApp], icon: EDITOR_ICON[draftApp] },
       { value: 'premiere' as const, label: NLE_APPS.premiere.name, icon: EDITOR_ICON.premiere },
@@ -1399,7 +1405,7 @@ export function ExportCenter(props: ExportCenterProps) {
           })}
         </div>
         <p className="mt-4 max-w-[540px] text-center text-[12.5px] leading-[1.55] text-[var(--text-muted)]">
-          {tApp(nleApp === 'draft' ? draftHere ? 'plugin.cut.exportCenter.nleHintDraft' : 'plugin.cut.exportCenter.nleHintDraftNone' : NLE_HINTS[nleApp])}
+          {tApp(nleApp === 'draft' ? draftHint : NLE_HINTS[nleApp])}
         </p>
         {nleTimelines ? (
           <div className="mt-6 w-full max-w-[520px] rounded-[12px] bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-3 shadow-[inset_0_0_0_0.5px_var(--border)]">
@@ -1433,7 +1439,7 @@ export function ExportCenter(props: ExportCenterProps) {
           label={x('nleMedia')}
           value={s.nle.media}
           options={[
-            { value: 'copy', label: x('nleMediaCopy'), sub: x('nleMediaCopyHint') },
+            { value: 'copy', label: x('nleMediaCopy'), sub: hints ? t(hints.copy) : x('nleMediaCopyHint') },
             { value: 'link', label: x('nleMediaLink'), sub: x('nleMediaLinkHint') },
           ]}
           onChange={(media) => patch('nle', { media })}

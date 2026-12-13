@@ -283,6 +283,20 @@ test('a place (its box) is checked', () => {
   assert.equal(problems(film({ src: 'a.mp4', box: { x: -20, y: 30.5, h: 200, r: -15 } })), '');
 });
 
+test('clipSpan identifies a trim past the measured file end without changing the rounding allowance', () => {
+  for (const src of ['a.mp4', 'b.wav']) {
+    const clip = { id: 'cut$&', src };
+    for (const time of [[0, 1.002], [1.5]]) {
+      assert.throws(() => clipSpan({ ...clip, time }, 1), { filmTrimPastEndClip: clip.id });
+    }
+    assert.equal(clipSpan({ ...clip, time: [0, 1.001] }, 1).to, 1.001);
+    assert.equal(clipSpan({ ...clip, time: [0, 2] }, undefined).to, 2);
+    assert.throws(() => clipSpan({ ...clip, time: [0.75, 0.5] }, 1), (error) => !('filmTrimPastEndClip' in error));
+    assert.throws(() => clipSpan({ ...clip, time: [2] }, undefined), (error) => !('filmTrimPastEndClip' in error));
+  }
+  assert.equal(clipSpan({ id: 'page', src: 'card.html', time: [0, 2] }, 1).to, 2);
+});
+
 test('clipSpan: trims, speed, stills and pages', () => {
   assert.deepEqual(clipSpan({ src: 'a.mp4', time: [2, 8], speed: 2 }, 10), { from: 2, to: 8, speed: 2, length: 3 });
   assert.deepEqual(clipSpan({ src: 'a.mp4' }, 10), { from: 0, to: 10, speed: 1, length: 10 });

@@ -518,7 +518,9 @@
     "nleDraftTitle": "Borrador de {app}",
     "nleFor": "Para",
     "nleHintDraft": "Crea un borrador en la carpeta de borradores de {app}, así aparece en la pantalla de inicio de {app} (si {app} está abierto, reinícialo). Las páginas llegan como clips con alfa.",
+    "nleHintCapCut": "El borrador se guardará en la carpeta de borradores de {app}. Para cambiarla, elige otra ubicación en los ajustes de {app} y vuelve a abrir esta ventana.",
     "nleHintDraftNone": "{app} no está en este equipo: el borrador se crea en la carpeta de exportación. Muévelo a la carpeta de borradores de {app} (Ajustes › Ubicación de borradores).",
+    "nleHintCapCutNone": "No se encontró la carpeta de borradores de {app}. Haz clic en la carpeta de abajo y elige la ubicación indicada en los ajustes de {app}. Mover el borrador puede romper los vínculos a los archivos.",
     "nleHintFinalCut": "Crea una carpeta con el FCPXML y una carpeta de medios. En Final Cut Pro: Archivo › Importar › XML. Final Cut Pro solo existe para Mac: en Windows o Linux, mueve la carpeta a un Mac y vuelve a enlazar.",
     "nleHintPremiere": "Crea una carpeta con el XML y una carpeta de medios. En Premiere Pro: Archivo › Importar. Deja la carpeta donde está o vuelve a vincular los medios tras moverla.",
     "nleHintResolve": "Crea una carpeta con el XML y una carpeta de medios. En DaVinci Resolve: Archivo › Importar › Línea de tiempo. Deja la carpeta donde está o vuelve a vincular los medios tras moverla.",
@@ -529,6 +531,7 @@
     "draftLocalSrt": "Archivo SRT local",
     "draftLocalSrtHint": "Abre el borrador en Jianying, importa el SRT de su carpeta como subtítulos locales y añádelo a la línea de tiempo. Se conservan el texto y los tiempos. Ajusta el estilo en Jianying.",
     "nleMediaCopyHint": "Copia los medios necesarios a la carpeta de exportación para trasladarlos a otro equipo.",
+    "nleMediaCopyCapCutHint": "Copia los archivos completos al borrador. Moverlo puede romper los vínculos a los archivos.",
     "nleMediaLink": "Vincular archivos originales",
     "nleMediaLinkHint": "Usa las rutas existentes. Conserva los originales o vuelve a vincularlos si los mueves.",
     "noAudio": "Esta película no tiene sonido.",
@@ -708,6 +711,7 @@
       "unreadable": "La pista de subtítulos {track} no puede leer «{source}». Compruebe el archivo y los permisos de lectura."
     },
     "mediaError": {
+      "trimPastEnd": "El clip «{clip}» se extiende más allá del final de «{source}». Ajusta los puntos de entrada y salida o restaura el archivo original y vuelve a exportar.",
       "location": "El clip «{clip}» no puede acceder a «{source}» en su ubicación actual. Vuelve a conectar la unidad o a vincular el archivo en el proyecto y exporta de nuevo.",
       "missing": "No se encuentra «{source}», el archivo del clip «{clip}». Restáuralo o vuelve a vincularlo y exporta de nuevo.",
       "unreadable": "El clip «{clip}» no pudo leer «{source}». Comprueba el archivo, los permisos de lectura y el formato, y exporta de nuevo.",
@@ -725,6 +729,7 @@
     },
     "diskFull": "El disco está lleno. Libera espacio y vuelve a exportar.",
     "draftsRefused": "La carpeta de borradores rechazó la escritura (suele hacerlo el software de seguridad), así que el borrador está en la carpeta de exportación: muévelo a {folder}.",
+    "capCutDraftsRefused": "No se pudo escribir en {folder}. El borrador está en la carpeta de exportación. Recupera el permiso de escritura y vuelve a exportar. Mover el borrador puede romper los vínculos a los archivos.",
     "elapsed": "{time} transcurrido",
     "estimating": "Calculando el tiempo restante…",
     "exporting": "Exportando",

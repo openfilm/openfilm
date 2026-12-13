@@ -128,6 +128,7 @@ export async function open(target, opts = {}) {
   let keyOf = null;
   const site = await serve(loc.root, {
     film: decodeURI(loc.main),
+    clipView: opts.clipView ? { file: join(loc.dir, FILM_FILE), html: opts.clipView } : undefined,
     timeline: opts.timeline,
     renderRanges: opts.renderRanges,
     prepare: opts.prepare,

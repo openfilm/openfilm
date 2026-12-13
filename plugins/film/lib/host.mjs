@@ -138,9 +138,9 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found. `film`: the film `timeline` and `renderRanges` are of, in the folder
  * (its own film.html; a timeline's of it, `timelines/<name>/film.html`, served with the project its files are named from).
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string, referer?: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, clipView?: { file: string, html: string }, renderRanges?: [number, number][], noFilm?: string, film?: string }} [options]
  */
-export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, prepare, swap, onSource, missed, grade, timeline, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
+export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, prepare, swap, onSource, missed, grade, timeline, clipView, renderRanges, noFilm, film: mainFilm = FILM_FILE } = {}) {
   root = resolve(root);
   /* the film `timeline` and `renderRanges` are of: the folder's own, or one of a part of it (`timelines/<name>/film.html`) */
   const rootFilm = join(root, mainFilm);
@@ -167,7 +167,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
         return heicPicture(root, source, controller.signal).then((picture) => { photos.set(file, picture); })
           .finally(() => response.off('close', closed));
       }
-      return prepare?.(file, query, source);
+      return prepare?.(file, query, source, response.req?.headers.referer);
     },
     /* the film itself, before its file: as a queued export froze it, or the empty film while there is none */
     own: ({ asked, linked, req, res, query }) => {
@@ -200,7 +200,9 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       const revision = film ? query?.get('film-rev') : null;
       /* a page as a visitor sees it (`film-host=0`) is sent as it is */
       if (!revision && query?.get('film-host') === '0') return false;
-      const html = readFileSync(file, 'utf8');
+      // A one-clip render may have a more precise clock on disk. The unhosted
+      // request above reads that file. Its extra attributes must never reach CSS.
+      const html = clipView && asked === clipView.file ? clipView.html : readFileSync(file, 'utf8');
       if (revision && createHash('sha256').update(html).digest('hex').slice(0, 16) !== revision) {
         res.writeHead(409, headers).end(staleRevisionPage ?? 'The film has changed.');
         return true;
@@ -414,8 +416,8 @@ export function mediaFacts(file) {
  * A render opens several pages at one private origin, including planning and nested pages. */
 const externalUse = new Map();
 
-export async function serve(root, { port = 0, prepare, swap, onSource, missed, grade, timeline, renderRanges, film } = {}) {
-  const files = folderFiles(root, { prepare, swap, onSource, missed, grade, timeline, renderRanges, film });
+export async function serve(root, { port = 0, prepare, swap, onSource, missed, grade, timeline, clipView, renderRanges, film } = {}) {
+  const files = folderFiles(root, { prepare, swap, onSource, missed, grade, timeline, clipView, renderRanges, film });
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!files(req, res, url.pathname, url.searchParams)) res.writeHead(403).end();
@@ -505,8 +507,10 @@ function inspectOwnPageReveals() {
 export class FrameError extends Error {
   /** @type {string[]} Project-relative files the local server returned 404 for. */
   missingFiles = [];
-  /** @type {string | undefined} The timeline clip whose own page-ready promise rejected. */
+  /** @type {string | undefined} The timeline clip that rejected film.ready while loading its own source. */
   pageReadyClip;
+  /** @type {string | undefined} The clip whose trim exceeds its measured source duration. */
+  trimPastEndClip;
 }
 /** A frame's JavaScript rejected while the browser was still answering. */
 export class PageFrameError extends FrameError {
@@ -630,14 +634,25 @@ export class FilmPage {
     await film.context.addInitScript(() => { Object.defineProperty(window, '__filmExact', { value: true }); });
     film.page = await film.context.newPage();
     const problems = film.problems;
+    // Remote assets can carry signed query parameters. Keep the file name
+    // in the export error without copying credentials into the job history.
+    const resourceName = (/** @type {string} */ raw) => {
+      try {
+        const url = new URL(raw);
+        if (url.origin === origin) return raw;
+        if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin + url.pathname;
+      } catch { /* a browser message can contain a truncated URL */ }
+      return '';
+    };
     film.page.on('pageerror', (e) => problems.push({ kind: 'error', message: e.message }));
     film.page.on('console', (m) => {
       const message = m.text();
       // A corrupt font can arrive with HTTP 200. FontFace.load() then rejects with only "A network error occurred".
       const font = /^Failed to decode downloaded font: (\S+)/.exec(message);
-      if (font && font[1].startsWith(origin + '/')) {
-        const path = new URL(font[1]).pathname.slice(1);
-        problems.push({ kind: 'request', message: `font-decode ${path}` });
+      if (font) {
+        const name = resourceName(font[1]);
+        const path = name.startsWith(origin + '/') ? new URL(name).pathname.slice(1) : name;
+        if (path) problems.push({ kind: 'request', message: `font-decode ${path}` });
       } else if (m.type() === 'error' && !/status of 404/.test(message)) {
         problems.push({ kind: 'console', message });
       }
@@ -648,7 +663,7 @@ export class FilmPage {
       if (why === 'net::ERR_ABORTED' && r.method() === 'HEAD') return; // a file's presence asked (timeline.mjs): its status is the answer
       if (why === 'net::ERR_ABORTED' && new URL(r.url()).pathname.endsWith('/__film/frame-duration')) return; // given up on after 10 s (timeline.mjs frameOf): the frame is drawn from the guess
       if (why === 'net::ERR_BLOCKED_BY_CLIENT') return; // reported by the offline route with its reason
-      problems.push({ kind: 'request', message: `${why} ${r.url()}` });
+      problems.push({ kind: 'request', message: `${why} ${resourceName(r.url())}` });
     });
     film.page.on('response', (r) => {
       if (r.status() < 400 || r.url().endsWith('/favicon.ico')) return;
@@ -656,7 +671,7 @@ export class FilmPage {
       if (r.status() === 404 && r.url().startsWith(origin + '/')) {
         try { missingPath = decodeURIComponent(new URL(r.url()).pathname.slice(1)); } catch { /* malformed URL escape */ }
       }
-      problems.push({ kind: 'request', message: `${r.status()} ${r.url()}`, missingPath });
+      problems.push({ kind: 'request', message: `${r.status()} ${resourceName(r.url())}`, missingPath });
     });
     /* what the page asks for while it is being drawn: a canvas text asks for its font when it is drawn, an image or a
        request it makes may be on its way, and a frame drawn with what is not there yet is not the picture of that t.
@@ -732,6 +747,7 @@ export class FilmPage {
       try {
         await (typeof a.ready === 'function' ? a.ready() : a.ready);
       } catch (error) {
+        if (typeof error?.filmTrimPastEndClip === 'string') return { trimPastEndClip: error.filmTrimPastEndClip, reason: error.message };
         if (typeof error?.filmPageReadyClip !== 'string') throw error;
         return { pageReadyClip: error.filmPageReadyClip, reason: error.message };
       }
@@ -743,9 +759,10 @@ export class FilmPage {
         /* an edit's sound, from the built-in timeline (a single page has none) */
         sounds: window.__filmSounds?.() ?? [] };
     }, laid), readyMs, `film.ready did not finish within ${readyMs / 1000} s`).then((result) => {
-      if (!('pageReadyClip' in result)) return result;
+      if (!('pageReadyClip' in result || 'trimPastEndClip' in result)) return result;
       const error = new Error(result.reason);
-      error.pageReadyClip = result.pageReadyClip;
+      if ('trimPastEndClip' in result) error.trimPastEndClip = result.trimPastEndClip;
+      else error.pageReadyClip = result.pageReadyClip;
       throw error;
     }).catch(async (e) => {
       const late = e instanceof FrameError ? await stuck(film.page) : '';
@@ -760,6 +777,7 @@ export class FilmPage {
       }
       const error = new FrameError(message);
       if (e.pageReadyClip !== undefined) error.pageReadyClip = e.pageReadyClip;
+      if (e.trimPastEndClip !== undefined) error.trimPastEndClip = e.trimPastEndClip;
       error.missingFiles = problems.flatMap((p) => p.missingPath ? [p.missingPath] : []);
       throw error;
     });
@@ -812,6 +830,7 @@ export class FilmPage {
         const page = location.pathname.endsWith('/film.html') && typeof window.__filmFailedPage === 'function'
           ? window.__filmFailedPage(error) : null;
         return { frameError: String(error?.message ?? error),
+          image: typeof page?.image === 'string' ? page.image : '',
           localVideoTimedOut: location.pathname.endsWith('/film.html') && typeof window.__filmLocalVideoTimeout === 'function' && window.__filmLocalVideoTimeout(error) === true,
           page: typeof page?.clip === 'string' && typeof page?.source === 'string' ? { clip: page.clip, source: page.source } : null };
       }
@@ -927,7 +946,9 @@ export class FilmPage {
     const result = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
       .catch(async (e) => { throw e.message === why || e.message === stopped ? new FrameError(`${e.message}${await stuck(this.page)}`) : e; });
     if (typeof result?.frameError === 'string') {
-      const error = new PageFrameError(describe(result.frameError));
+      const message = describe(result.frameError);
+      const image = result.image;
+      const error = new PageFrameError(image && !message.includes(image) ? `${message} (visible image: ${image})` : message);
       error.localVideoTimedOut = result.localVideoTimedOut === true;
       if (result.page) error.pageFrameFailure = { ...result.page, time: t };
       throw error;

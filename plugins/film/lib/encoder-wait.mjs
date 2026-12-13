@@ -35,6 +35,17 @@ export function encoderWait(pending, { signal, timeoutMs = 60_000, alive } = {})
   });
 }
 
+/** Raw and file encodes share the same failure boundary. A hardware decoder can
+ * retry on the CPU. A corrupt packet rejected there must not turn into a held frame.
+ * @param {unknown} error @param {string[]} args */
+export function decodeFailure(error, args) {
+  if (process.platform === 'darwin' && !args.includes('-hwaccel') && error instanceof Error
+      && /(?:error (?:submitting packet to decoder|while decoding stream|during decoding)|corrupt input packet|invalid NAL unit size|packet corrupt)/i.test(error.message)) {
+    return new FootageDecodeError(error.message, { cause: error });
+  }
+  return error;
+}
+
 /** Run a file-to-file encoding graph until it finishes or stops advancing. Abort and reap the same process
  * before another decoder, encoder or browser may write its output path.
  * @param {string[]} args
@@ -57,13 +68,7 @@ export async function encodeGraph(args, { cwd, signal, timeoutMs, onFrames }) {
   try {
     await encoderWait(run.done, { signal, timeoutMs, alive });
   } catch (error) {
-    // A hardware read error is retried normally. A damaged stream that the CPU also
-    // cannot read must be reported instead of being replaced with browser frames.
-    if (checked && !args.includes('-hwaccel') && error instanceof Error
-        && /(?:error (?:submitting packet to decoder|while decoding stream|during decoding)|corrupt input packet|invalid NAL unit size|packet corrupt)/i.test(error.message)) {
-      throw new FootageDecodeError(error.message, { cause: error });
-    }
-    throw error;
+    throw decodeFailure(error, args);
   } finally {
     stop.abort();
     await run.done.catch(() => {});

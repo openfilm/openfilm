@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createExports, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
+import { createExports, desktopHighAac, diskFull, exportCapabilities, exportLog, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
 import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, levelKeyframes, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
@@ -20,7 +20,8 @@ import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
 import { zipFiles } from 'openfilm/kernel/server/zip';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
-import { filmHtml, levelAt } from '../lib/film-doc.mjs';
+import { filmHtml, levelAt, readFilmFile } from '../lib/film-doc.mjs';
+import { open } from '../lib/shared.mjs';
 import { readProjectFilm } from './film.mjs';
 import { JIANYING_DRAFT_PATH } from './jianying.mjs';
 import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
@@ -344,7 +345,8 @@ test('a name is text, at most 120 characters', () => {
 
 test('names Windows can hold: no dot or space at the end, none of its device names', async () => {
   const exports = createExports({ captions: subtitles });
-  for (const [name, file] of [['Intro.', 'Intro.srt'], ['Outro . . ', 'Outro.srt'], ['CON', 'CON film.srt'], ['aux.final', 'aux film.final.srt'], ['Console', 'Console.srt']]) {
+  for (const [name, file] of [['Intro.', 'Intro.srt'], ['Outro . . ', 'Outro.srt'], ['CON', 'CON film.srt'], ['aux.final', 'aux film.final.srt'], ['Console', 'Console.srt'],
+    ['a'.repeat(79) + '🎥 title', 'a'.repeat(79) + '.srt'], ['b'.repeat(78) + '🎥 title', 'b'.repeat(78) + '🎥.srt']]) {
     const done = await ended(exports, exports.start(project(), { kind: 'subtitles', name }));
     assert.equal(done.status, 'done', done.error);
     assert.equal(basename(done.out), file, JSON.stringify(name));
@@ -579,6 +581,51 @@ test('Studio closing stops its exports and waits for their half-made files to go
   assert.deepEqual(readdirSync(exportsRoot()).filter((n) => n.startsWith('Closing') || n.includes('.partial-')), [], 'nothing under their names, nothing half made');
   const parts = join(root, '.openfilm', 'cache', 'render');
   assert.deepEqual(existsSync(parts) ? readdirSync(parts).filter((n) => n.startsWith('.parts-')) : [], [], 'no render parts');
+});
+
+test('macOS restarts a crashed video worker once after a committed part and validates the result', { skip: process.platform !== 'darwin' || ffmpeg.skip, timeout: 90_000 }, async (t) => {
+  const { chunkFolder } = await import('../lib/render-resume.mjs');
+  const folder = mkdtempSync(join(tmpdir(), 'of-worker-recovery-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const dir = join(folder, 'project');
+  const target = join(folder, 'delivery');
+  mkdirSync(dir);
+  mkdirSync(target);
+  writeFileSync(join(dir, 'film.html'), '<meta name="viewport" content="width=320,height=180"><section><iframe src="card.html#t=0,5"></iframe></section>');
+  writeFileSync(join(dir, 'card.html'), '<body><script>window.film={duration:5,width:320,height:180,frame(t){document.body.style.background="hsl("+t*80+",90%,50%)"}}</script></body>');
+  const queue = createExports();
+  t.after(() => queue.stopAll());
+  for (const count of [1, 2]) {
+    const name = 'Recover-' + count;
+    const path = join(target, name + '.mp4');
+    const kept = chunkFolder(join(dir, '.openfilm', 'cache', 'render'), path);
+    const ask = { kind: 'video', name, shortEdge: 180, fps: 24, workers: 1, hardware: false, audio: false };
+    const job = queue.startAll(project(name, dir), { folder: target, jobs: [ask] })[0];
+    const seen = new Set();
+    for (let i = 0; i < count; i++) {
+      const front = await until(queue, job.id, (j) => {
+        if (j.status !== 'running') return ['done', 'failed', 'cancelled'].includes(j.status);
+        if (!existsSync(join(kept, 'chunk-0-24.mp4')) || j.framesDone < 30) return false;
+        const workers = children(process.pid, 'render-worker');
+        if (workers.length !== 1 || seen.has(workers[0])) return false;
+        seen.add(workers[0]);
+        process.kill(workers[0], 'SIGKILL');
+        return true;
+      });
+      assert.equal(front.status, 'running');
+    }
+    const result = await ended(queue, job);
+    if (count === 1) {
+      assert.equal(result.status, 'done', result.error);
+      assert.deepEqual(result.outputs, [path]);
+      assert.equal(frameCount(path), 120);
+      assert.equal(existsSync(kept), false);
+    } else {
+      assert.equal(result.status, 'failed');
+      assert.match(result.error, /renderer stopped/);
+      assert.equal(existsSync(path), false);
+    }
+  }
 });
 
 test('macOS graceful video shutdown allows a new queue to use a completed chunk; deliberate cancellation discards it', { skip: process.platform !== 'darwin' || ffmpeg.skip, timeout: 90_000 }, async (t) => {
@@ -831,6 +878,31 @@ test('mix and stems reuse distant AAC cuts with the same decoded samples, select
   assert.deepEqual(readFileSync(both.outputs[1]), readFileSync(referenceStem.out));
   const data = execFileSync('ffmpeg', ['-v', 'error', '-i', both.outputs[1], '-f', 's16le', '-']);
   assert.ok(data.some(value => value > 8), 'the selected track has sound');
+});
+
+test('Mac mix and stems keep overlapping source cuts late in an AAC recording sample exact', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip, timeout: 90_000,
+}, async () => {
+  const dir = join(scratch, 'Late edits');
+  mkdirSync(dir, { recursive: true });
+  // Retain decoder state across a long timestamp gap and a cut through an AAC packet.
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=color=pink:sample_rate=48000:duration=5:seed=139',
+    '-af', "asetpts='PTS+99/TB*gte(T,1)'", '-c:a', 'aac', '-b:a', '128k', join(dir, 'long.m4a')]);
+  const cuts = Array.from({ length: 16 }, (_, i) => {
+    const start = 100500 + 125 * i + (i % 2 ? -4 : 0);
+    return `<audio src="long.m4a#t=${start / 1000},${(start + 125) / 1000}" at="${i / 8}"></audio>`;
+  });
+  writeFileSync(join(dir, 'film.html'), '<meta name="viewport" content="width=64,height=36"><section>' + cuts.join('') + '</section>');
+  const ask = { kind: 'audio', format: 'wav' };
+  const mix = await exported(ask, 'Late mix', dir);
+  const stem = await exported({ ...ask, mix: false, stems: true }, 'Late stem', dir);
+  const both = await exported({ ...ask, mix: true, stems: true }, 'Late both', dir);
+  assert.equal(both.outputs.length, 2);
+  assert.deepEqual(readFileSync(both.outputs[0]), readFileSync(mix.out));
+  assert.deepEqual(readFileSync(both.outputs[1]), readFileSync(stem.out));
+  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', stem.out, '-f', 's16le', '-']);
+  assert.equal(pcm.length, 2 * 48000 * 4);
+  assert.ok(pcm.some(b => b > 8));
 });
 
 test('scene stills: the middle of each picture clip, zipped; a poster: one frame', ffmpeg, async () => {
@@ -1143,6 +1215,38 @@ test('an editing project\'s copied files get names of their own when two differ 
   assert.deepEqual(timeline.files.map((f) => f.job.from), ['a', 'b', 'c'].map((d, i) => join(scratch, `assets/${d}/${[nfc, nfd, 'CAF\u00c9'][i]}.wav`)));
 });
 
+test('copied media from separate folders keep distinct names under Mac case folding', () => {
+  const stems = ['Straße', 'STRASSE (2)', 'STRASSE', 'STRAẞE', 'ς', 'σ', 'ﬃ', 'FFI', 'café', 'Cafe'];
+  const sounds = stems.map((stem, i) => {
+    const src = `assets/${i}/${stem}.wav`;
+    return { id: `mic${i}`, src, path: join(scratch, src), at: i, from: 0, to: 1, speed: 1,
+      volume: 1, enabled: true, role: 'voice', facts: { duration: 1, hasAudio: true, channels: 2, sampleRate: 48000 } };
+  });
+  const film = { stage: { w: 320, h: 180 }, duration: sounds.length, pictures: [], sounds };
+  const options = { title: 'Clips', fps: 30, audio: 'clips', mediaDir: '/out/media' };
+  const { files } = planNleTimeline(film, { ...options, media: 'copy' });
+  assert.deepEqual(files.map((f) => f.name), [
+    'Straße.wav', 'STRASSE (2).wav', 'STRASSE (3).wav', 'STRAẞE (4).wav',
+    'ς.wav', 'σ (2).wav', 'ﬃ.wav', 'FFI (2).wav', 'café.wav', 'Cafe.wav',
+  ]);
+  assert.deepEqual(files.map((f) => f.job.from), sounds.map((s) => s.path));
+  const linked = planNleTimeline(film, { ...options, media: 'link' });
+  assert.deepEqual(linked.files.map((f) => f.path), sounds.map((s) => s.path));
+});
+
+test('copied media names round-trip through the file system at a Unicode truncation boundary', () => {
+  const prefix = 'a'.repeat(79);
+  const sounds = [prefix + '🌊', prefix + '🌄', 'b'.repeat(78) + '🌊'].map((stem, i) => ({
+    id: `voice${i}`, src: stem + '.wav', path: join(scratch, stem + '.wav'), at: i, from: 0, to: 1, speed: 1,
+    volume: 1, enabled: true, role: 'voice', facts: { duration: 1, hasAudio: true, channels: 2, sampleRate: 48000 },
+  }));
+  const plan = planNleTimeline({ stage: { w: 320, h: 180 }, duration: 3, pictures: [], sounds },
+    { title: 'Unicode', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/out/media' });
+  assert.deepEqual(plan.files.map((f) => f.name), [prefix + '.wav', prefix + ' (2).wav', 'b'.repeat(78) + '🌊.wav']);
+  for (const file of plan.files) assert.equal(Buffer.from(file.path).toString(), file.path);
+  assert.deepEqual(plan.files.map((f) => f.job.from), sounds.map((s) => s.path));
+});
+
 test('Premiere XML timecode matches a full video conversion without moving source-relative cuts', ffmpeg, async () => {
   const folder = join(scratch, 'Source timecode');
   mkdirSync(folder);
@@ -1340,6 +1444,61 @@ test('Final Cut Pro keeps original audio paired when its picture is rendered', a
     assert.equal(found.offset, '0/25s');
     assert.equal(found.count, 1);
   }
+});
+
+for (const css of [false, true, 'unmarked']) test('Mac FCPXML keeps a slow reverse shot on its own side of a 60 fps cut' + (css === 'unmarked' ? ' with a zero frame-cut marker' : css ? ' with clip CSS' : ''), { ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip }, async (t) => {
+  const folder = mkdtempSync(join(scratch, 'reverse-cut-'));
+  const movie = join(folder, 'short.mov');
+  // Three distinct shades, each exactly 2231/60000 s. The last picture ends between milliseconds.
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=160x90:r=60000/2231',
+    '-vf', 'geq=lum=32+80*N:cb=128:cr=128', '-frames:v', '3', '-threads', '1', '-c:v', 'libx264',
+    '-pix_fmt', 'yuv420p', '-bf', '0', '-g', '1', '-video_track_timescale', '60000', '-movie_timescale', '60000', movie]);
+  assert.equal(probe(movie, 'stream=time_base,duration_ts'), '1/60000,6693');
+  const film = filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'back', src: 'short.mov', reverse: true, speed: 0.101, attrs: { 'data-shot': 'first', ...(css === 'unmarked' ? { 'data-openfilm-frame-cut': '0' } : {}) } },
+    { id: 'marked', src: 'short.mov', reverse: true, speed: 0.2231, at: 1.105, attrs: { 'data-openfilm-frame-cut': '24' } },
+  ] }] }).replace('</head>', css === 'unmarked' ? '<style>video#back:not([data-openfilm-frame-cut="0"]){filter:brightness(0)!important}</style></head>'
+    : css ? '<style>video#back[data-openfilm-frame-cut]{filter:brightness(0)!important}</style></head>' : '</head>');
+  writeFileSync(join(folder, 'film.html'), film);
+  const viewer = await open(folder);
+  try {
+    const spans = await viewer.film.page.evaluate(() => window.__filmSpans());
+    assert.equal(Math.round(spans[0].native * 1e6), 111550);
+    assert.ok(spans[0].end < spans[1].at, 'no overlap in the authored timeline');
+  } finally { await viewer.close(); }
+
+  // Observe the temporary one-clip films before cleanup, leaving every write and render intact.
+  const writes = t.mock.method(fsPromises, 'writeFile');
+  syncBuiltinESMExports();
+  let done, clips;
+  try {
+    const queue = createExports();
+    done = await ended(queue, queue.start(project('Reverse cut', folder), { kind: 'nle', format: 'fcpxml', fps: 60, workers: 1 }));
+    clips = writes.mock.calls.flatMap(({ arguments: [file, text] }) =>
+      typeof file === 'string' && basename(file) === 'film.html' && basename(dirname(file)).startsWith('clip-')
+        ? readFilmFile(text).doc.tracks[0].clips : []);
+  } finally {
+    writes.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(readFileSync(join(folder, 'film.html'), 'utf8'), film);
+  const back = clips.find((clip) => clip.id === 'back');
+  assert.deepEqual(back.time.map((s) => Math.round(s * 1e6)), [450, 111550]);
+  assert.equal(back.attrs['data-shot'], 'first');
+  assert.equal(clips.find((clip) => clip.id === 'marked').attrs['data-openfilm-frame-cut'], '24');
+
+  const [{ error, found }] = await parseXml([readFileSync(done.out, 'utf8')], (doc) =>
+    [...doc.querySelectorAll('project > sequence > spine > *')].map((clip) =>
+      ['name', 'lane', 'offset', 'duration'].map((key) => clip.getAttribute(key))));
+  assert.equal(error, null);
+  assert.deepEqual(found, [['back', '0', '0/60s', '66/60s'], ['marked', '0', '66/60s', '30/60s']]);
+  const layer = done.outputs.find((file) => basename(file) === 'back.mov');
+  assert.equal(frameCount(layer), 66);
+  // Truncating a mis-timed 67-frame render would still leave pictures 21 and 43 a frame late.
+  const gray = execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', layer, '-vf', 'scale=1:1', '-pix_fmt', 'gray', '-f', 'rawvideo', '-']);
+  if (css) assert.ok(gray.some((y) => y > 150), 'the private clock must not activate a CSS selector on the reverse clip');
+  assert.deepEqual(Array.from(gray, (y) => Math.round(y / 127)), [...Array(21).fill(2), ...Array(22).fill(1), ...Array(23).fill(0)]);
 });
 
 test('Final Cut Pro exports Studio row names for empty tracks, overlaps and footage sound', ffmpeg, async () => {
@@ -2841,6 +3000,26 @@ test('Mac still image data can end mid-scan after probing a valid size, while re
           + 'lCEIQhCEIQhCENsnZ7KEIQhCEIQhCEIbZOz2X/2gAIAQEAAAAQPwA/AD8APwA/AP/EABwQAAICAwEBAAAAAAAAAAAAAAERIUExQFEAMP/aAAgB'
           + 'AQABPxD7gAAAAMkqTojgiADKClegAAAAAySpOiOCIAMoKV6AAAAADJKk6I4IgAygpXoAAAAAMkqTojgiADKClegAAAAAySpOiOCIAMoKV+//2Q'
           + '==', 'base64');
+      // Both streams have valid Adler-32, IDAT CRCs, image dimensions and an IEND. A decoder may
+      // deliver a full buffer anyway. Replacing the file at the same path must clear the failure.
+      const stride = 640 * 4 + 1;
+      const invalid = Buffer.alloc(stride * 360);
+      invalid[stride * 300] = 5;
+      for (const [name, rows] of [['filter.png', invalid], ['short.png', Buffer.alloc(stride * 300)],
+        ['misnamed.jpg', invalid], ['metadata.png', invalid]]) {
+        const compressed = deflateSync(rows);
+        const file = join(film, name);
+        writeFileSync(file, Buffer.concat([png.subarray(0, 33), chunk('IDAT', compressed.subarray(0, 6)),
+          chunk('IDAT', compressed.subarray(6)), chunk('IEND', Buffer.alloc(0)), Buffer.from(name === 'metadata.png' ? 'trailing data' : '')]));
+        writeFileSync(join(film, 'film.html'), `<section><img id="photo" src="${name}#t=0,1"></section>`);
+        const submit = () => ended(queue, queue.start(project('Damaged rows', film), { kind: 'nle', format: 'otio', media: 'copy', footage: 'source' }));
+        const bad = await submit();
+        assert.equal(bad.status, 'failed');
+        assert.deepEqual(bad.unavailableMedia, { clip: 'photo', source: name, reason: 'unreadable' });
+        assert.deepEqual(bad.outputs, []);
+        writeFileSync(file, split);
+        assert.equal((await submit()).status, 'done');
+      }
       for (const [name, data, length] of [
         ['cut.png', png, 240], ['cut.jpeg', jpg, Math.floor(jpg.length / 5)],
         ['many.png', split, boundary + 9], ['between.png', split, boundary], ['scan.jpeg', progressive, 238],
@@ -2890,6 +3069,83 @@ test('Mac editable exports distinguish a damaged still from a valid same-name im
       rmSync(film, { recursive: true, force: true });
     }
   });
+
+for (const [format, suffix] of [['fcpxml', 'HEIC'], ['otio', 'heif']]) test(`Mac ${format} identifies a broken HEIC and delivers the repaired pictures`,
+  { ...ffmpeg, skip: process.platform !== 'darwin' || !hasFfmpeg }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'of-heic-'));
+    const queue = createExports();
+    try {
+      const first = `甲/photo.${suffix}`, second = `乙/photo.${suffix}`;
+      const png = join(folder, 'test.png'), heic = join(folder, 'test.heic');
+      const photo = (color) => {
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=${color}:s=160x90`, '-frames:v', '1', '-threads', '1', png]);
+        execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', png, '--out', heic]);
+        return readFileSync(heic);
+      };
+      for (const side of ['甲', '乙']) mkdirSync(join(folder, side));
+      writeFileSync(join(folder, first), photo('red'));
+      const blue = photo('blue');
+      writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+        { id: '甲镜', src: first, time: [0, 0.5] }, { id: '乙镜$&', src: second, time: [0, 0.5], at: 0.5 },
+      ] }] }));
+      const submit = () => ended(queue, queue.start(project('Photos', folder), { kind: 'nle', format, media: 'copy', footage: 'source', fps: 30, workers: 1 }));
+      assert.deepEqual((await submit()).unavailableMedia, { clip: '乙镜$&', source: second, reason: 'missing' });
+      writeFileSync(join(folder, second), blue.subarray(0, 12));
+      const bad = await submit();
+      assert.equal(bad.status, 'failed');
+      assert.deepEqual(bad.outputs, []);
+      assert.match(bad.error, /HEIC picture could not be decoded/);
+      assert.ok(!bad.error.includes(folder));
+      assert.equal(bad.pageReadyFailure, undefined);
+      writeFileSync(join(folder, second), blue);
+      const restored = await submit();
+      assert.equal(restored.status, 'done', restored.error);
+      assert.equal(restored.unavailableMedia, undefined);
+      assert.deepEqual(readFileSync(join(folder, second)), blue);
+      // A browser screenshot of two broken-image icons also passes a simple size and format check.
+      const pictures = restored.outputs.filter((file) => file.endsWith('.png'));
+      assert.equal(pictures.length, 2);
+      for (const [name, channel] of [['photo.png', 0], ['photo (2).png', 2]]) {
+        const file = pictures.find((path) => basename(path) === name);
+        assert.ok(file);
+        const pixels = execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-threads', '1', 'pipe:1']);
+        assert.equal(pixels.length, 160 * 90 * 3);
+        for (let i = 0; i < pixels.length; i += 3) assert.ok(pixels[i + channel] > 210 && pixels[i + 1] < 40 && pixels[i + 2 - channel] < 40);
+      }
+      assert.deepEqual(bad.unavailableMedia, { clip: '乙镜$&', source: second, reason: 'unreadable' });
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
+test('NLE names the precise clip when a shorter replacement no longer covers the trim', ffmpeg, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'of-trim-end-'));
+  const queue = createExports({ captions: subtitles });
+  const submit = () => ended(queue, queue.start(project('Trim', folder), { kind: 'nle', format: 'fcpxml', footage: 'source', media: 'copy' }));
+  try {
+    mkdirSync(join(folder, 'assets'));
+    for (const [tag, name] of [['audio', '声.wav'], ['video', '片.mp4']]) {
+      const src = 'assets/' + name;
+      if (tag === 'audio') cpSync(join(root, 'assets/tone.wav'), join(folder, src));
+      else execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:rate=30:duration=1', '-c:v', 'libx264', join(folder, src)]);
+      const film = (end) => writeFileSync(join(folder, 'film.html'), '<section>' +
+        `<${tag} id="first" src="${src}#t=0,0.5"></${tag}>` +
+        `<${tag} id="乙$&amp;" src="${src}#t=0.5,${end}" at="0.5"></${tag}></section>`);
+      film(2);
+      const failed = await submit();
+      assert.equal(failed.status, 'failed');
+      assert.deepEqual(failed.outputs, []);
+      assert.deepEqual(failed.unavailableMedia, { clip: '乙$&', source: src, reason: 'trimPastEnd' });
+      assert.equal(failed.pageReadyFailure, undefined);
+      assert.ok(!failed.error.includes('.openfilm') && !failed.error.includes(folder));
+      film(1);
+      const restored = await submit();
+      assert.equal(restored.status, 'done', restored.error);
+      assert.equal(restored.unavailableMedia, undefined);
+      assert.ok(restored.outputs.some((f) => f.endsWith('.fcpxml')));
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
 
 test('NLE identifies a missing still or page, leaving an existing page’s failed dependency to the renderer', ffmpeg, async () => {
   const film = mkdtempSync(join(tmpdir(), 'of-missing-visual-'));
@@ -3314,4 +3570,21 @@ test('a stalled headless installation has one deadline across queued exports', {
     finish(null);
   }
   await waitForHeadlessInstallation(signal);
+});
+
+test('Mac high AAC is restricted to explicit high H.264 desktop deliveries', () => {
+  const request = { kind: 'video', codec: 'h264', quality: 'high', hardware: false };
+  const high = (patch = {}) => desktopHighAac({ ...request, ...patch }, false, 'darwin', true);
+  assert.ok(high());
+  assert.ok(high({ hardware: true, audio: true }));
+  assert.ok(high({ range: [0, 1] }));
+  assert.equal(desktopHighAac(request, true, 'darwin', true), false);
+  assert.equal(desktopHighAac(request, false, 'darwin', false), false);
+  for (const platform of ['win32', 'linux']) assert.equal(desktopHighAac(request, false, platform, true), false);
+  for (const patch of [
+    { audio: false }, { quality: undefined }, { quality: 'master' }, { quality: 'standard' },
+    { bitrate: 4e6 }, { maxrate: 4e6 }, { quality: undefined, bitrate: 4e6, maxrate: 4e6 },
+    { loudness: -14 }, { kind: 'audio' }, { kind: 'nle' }, { kind: 'gif' }, { codec: undefined },
+    ...['hevc', 'vp9', 'prores422hq', 'prores4444', 'hevc_alpha', 'png'].map(codec => ({ codec })),
+  ]) assert.equal(high(patch), false, JSON.stringify(patch));
 });

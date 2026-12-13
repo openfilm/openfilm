@@ -519,7 +519,9 @@
     "nleDraftTitle": "{app} draft",
     "nleFor": "For",
     "nleHintDraft": "Makes a draft in {app}'s drafts folder, so it is on {app}'s home screen (if {app} is open, restart it). Pages come as clips with alpha.",
+    "nleHintCapCut": "The draft goes directly to the {app} drafts folder. To change the location, update it in {app} settings and reopen this export window.",
     "nleHintDraftNone": "{app} isn't on this computer: the draft is made in the export folder. Move it into {app}'s drafts folder (Settings › Drafts location).",
+    "nleHintCapCutNone": "No {app} drafts folder found. Click the folder below and choose the drafts location shown in {app} settings. Moving the draft later can break media links.",
     "nleHintFinalCut": "Creates a folder with the FCPXML and a media folder. In Final Cut Pro: File › Import › XML. Final Cut Pro is Mac only: on Windows or Linux, move the folder to a Mac and relink.",
     "nleHintPremiere": "Creates a folder with the XML and a media folder. In Premiere Pro: File › Import. Keep the folder where it is, or relink after moving it.",
     "nleHintResolve": "Creates a folder with the XML and a media folder. In DaVinci Resolve: File › Import › Timeline. Keep the folder where it is, or relink after moving it.",
@@ -530,6 +532,7 @@
     "draftLocalSrt": "Local SRT file",
     "draftLocalSrtHint": "Open the draft in Jianying, import the SRT from its folder as local captions, then add it to the timeline. Text and timing are retained. Set the style in Jianying.",
     "nleMediaCopyHint": "Copies the required media into the export folder for moving to another computer.",
+    "nleMediaCopyCapCutHint": "Copies the full media into the draft. Moving the draft can break media links.",
     "nleMediaLink": "Link original files",
     "nleMediaLinkHint": "Uses the existing media paths. Keep the originals available, or relink them after moving.",
     "noAudio": "This film has no sound.",
@@ -713,6 +716,7 @@
       "unreadable": "Caption track {track} cannot read “{source}”. Check the file and its permissions, then export again."
     },
     "mediaError": {
+      "trimPastEnd": "Clip “{clip}” extends past the end of “{source}”. Adjust the trim or restore the original file, then export again.",
       "location": "Clip “{clip}” cannot access “{source}” at its current location. Reconnect the drive or relink the media in the project, then export again.",
       "missing": "The file “{source}” for clip “{clip}” is missing. Restore or relink it, then export again.",
       "unreadable": "Clip “{clip}” could not read “{source}”. Check the file, its read permissions and its format, then export again.",
@@ -730,6 +734,7 @@
     },
     "diskFull": "The disk is full. Free up some space, then export again.",
     "draftsRefused": "The drafts folder refused the write (security software often does), so the draft is in the export folder: move it into {folder}.",
+    "capCutDraftsRefused": "Could not write to {folder}. The draft is in the export folder. Restore write access and export again. Moving the draft can break media links.",
     "elapsed": "{time} so far",
     "estimating": "Working out the time left…",
     "exporting": "Exporting",

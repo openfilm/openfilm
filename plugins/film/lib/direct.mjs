@@ -43,6 +43,31 @@ import { fileOf, kill } from './shared.mjs';
  * @typedef {{ segments: Segment[], frames: number, files: string[], overlays: Overlay[] }} Plan
  */
 
+/**
+ * Avoid filling the desktop cache with one-off chunks of a long film. This inexpensive
+ * prefilter only selects candidates. The full decoder arguments, graph, overlay bytes
+ * and current media identities still have to match in straight() for any actual hit.
+ * Keep packet clocks out of the index: each can hold a whole recording's timestamps.
+ * @param {Iterable<Plan>} plans
+ * @returns {Set<Plan>}
+ */
+export function repeatedPlans(plans) {
+  /** @type {Map<string, Plan>} */
+  const first = new Map();
+  /** @type {Set<Plan>} */
+  const repeated = new Set();
+  for (const plan of plans) {
+    const key = JSON.stringify(plan.segments.map((s) => 'gap' in s ? [s.frames]
+      : [s.file, Math.round(s.want * 1e6), s.speed, s.frames, s.fit, s.bars, s.range, s.matrix, s.tone]));
+    const earlier = first.get(key);
+    if (earlier) {
+      repeated.add(earlier);
+      repeated.add(plan);
+    } else first.set(key, plan);
+  }
+  return repeated;
+}
+
 /** How far before the frame it wants a file is opened: the frames before it are decoded and thrown away. */
 const LEAD = 0.5;
 /* What sets a frame read straight apart from the one a browser drew, in levels of 255. Measured on footage the two
@@ -101,7 +126,7 @@ export function footageOf(s, platform = process.platform) {
 }
 
 /** What the film's page says of its clips' elements, in the page: each track's, in order, with how its CSS leaves it. */
-const pageFacts = () => {
+const pageFacts = (/** @type {boolean} */ checkBox) => {
   const spans = /** @type {any} */ (window).__filmSpans?.();
   if (!spans) return null;
   const flat = (/** @type {string} */ v) => v === 'none' || v === 'normal' || v === 'matrix(1, 0, 0, 1, 0, 0)';
@@ -126,7 +151,13 @@ const pageFacts = () => {
         const css = getComputedStyle(el);
         const r = el.getBoundingClientRect();
         /* as the film's CSS leaves it when it adds nothing: the box alone, the picture whole and in the middle of it */
-        const plain = css.opacity === '1' && flat(css.mixBlendMode) && flat(css.clipPath) && !filtered(el) && flat(css.maskImage) && flat(css.animationName)
+        // A file's color samples can both come from a different, unedited cut of the same file.
+        // A crop or a border inside the box can change the picture without changing its outer rect.
+        const crop = checkBox && css.getPropertyValue('object-view-box');
+        const plain = (!crop || crop === 'none' || crop === 'auto')
+          && (!checkBox || (css.backgroundImage === 'none' && (css.outlineStyle === 'none' || parseFloat(css.outlineWidth) === 0)
+            && [css.borderRightWidth, css.borderBottomWidth].every((v) => parseFloat(v) === 0)))
+          && css.opacity === '1' && flat(css.mixBlendMode) && flat(css.clipPath) && !filtered(el) && flat(css.maskImage) && flat(css.animationName)
           && flat(css.transform) && flat(css.rotate) && flat(css.scale) && flat(css.translate) && flat(css.boxShadow) && flat(css.backdropFilter)
           && [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.borderTopWidth, css.borderLeftWidth,
             css.paddingTop, css.paddingLeft, css.paddingRight, css.paddingBottom].every((v) => parseFloat(v) === 0)
@@ -151,7 +182,7 @@ const pageFacts = () => {
 export async function layersOf(film, root, entry, graded, timeline, renderRanges) {
   const text = timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8');
   const doc = readFilmFile(text).doc;
-  const facts = doc && await film.page.evaluate(pageFacts);
+  const facts = doc && await film.page.evaluate(pageFacts, process.platform === 'darwin');
   if (!doc || !facts || facts.depth !== 'none' || facts.tracks.length !== doc.tracks.length) return null;
   const stage = doc.stage;
   /* the stage behind the clips: a plain color, for what a video does not cover of it */

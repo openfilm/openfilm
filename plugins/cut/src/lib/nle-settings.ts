@@ -35,3 +35,14 @@ export const savedApp = (app: unknown): 'auto' | 'draft' | keyof typeof NLE_APPS
 export function readSavedNle(saved: SavedNle): { app: 'auto' | 'draft' | keyof typeof NLE_APPS; media: 'link' | 'copy' } {
   return { app: savedApp(saved.app), media: saved.media === 'link' || saved.media === 'copy' ? saved.media : 'copy' };
 }
+
+/** OpenFilm writes absolute media paths even inside a CapCut draft. Keep other editors' instructions unchanged. */
+export function capCutDraftHints(format: string | undefined, desktop: boolean, platform = typeof navigator === 'undefined' ? '' : navigator.platform) {
+  if (!desktop || !/^Mac/i.test(platform) || format !== 'capcut') return null;
+  return {
+    detected: 'plugin.cut.exportCenter.nleHintCapCut',
+    undetected: 'plugin.cut.exportCenter.nleHintCapCutNone',
+    copy: 'plugin.cut.exportCenter.nleMediaCopyCapCutHint',
+    refused: 'plugin.cut.exportTray.capCutDraftsRefused',
+  };
+}

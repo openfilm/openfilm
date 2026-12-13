@@ -21,7 +21,9 @@ export function startRenderWorker(args, stdio) {
   return spawn(node.command, [node.file(WORKER), ...args], { stdio, env: node.env, windowsHide: true });
 }
 
-export class RendererStoppedError extends Error {}
+export class RendererStoppedError extends Error {
+  crashed = false;
+}
 
 /**
  * Node appends a stack and its version to an uncaught exception. The tray needs the exception itself.
@@ -32,5 +34,7 @@ export function rendererStopped(stderr, exitCode, signal) {
   const useful = stderr.split(/\r?\n/).map(line => line.trim()).filter(line =>
     line && !/^(?:at |Node\.js v[\d.]+$|\^+$)/.test(line) && !/drawn again in (?:a new browser|new browsers)$/.test(line));
   const detail = useful.findLast(line => /^(?:[\w.]*Error(?: \[[A-Z0-9_]+\])?|DOMException|FATAL ERROR):/i.test(line)) ?? useful.at(-1);
-  return new RendererStoppedError(`the renderer stopped (${signal ?? `exit ${exitCode}`})${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+  const error = new RendererStoppedError(`the renderer stopped (${signal ?? `exit ${exitCode}`})${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+  error.crashed = signal === 'SIGKILL' || signal === 'SIGBUS' || signal === 'SIGABRT' || signal === 'SIGSEGV';
+  return error;
 }

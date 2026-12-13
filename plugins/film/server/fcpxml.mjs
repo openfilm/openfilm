@@ -42,8 +42,16 @@ function primaryStoryline(clips, durationFrames) {
  * @param {readonly PrimarySegment[]} primary @param {number} frame
  */
 function connectionAt(primary, frame) {
-  const parent = primary.find((segment) => frame >= segment.start && frame < segment.end);
-  if (!parent) throw new Error(`no primary storyline segment at frame ${frame}`);
+  // primaryStoryline fills gaps in order. A cut belongs to the segment on its right.
+  // Overlays, audio and titles can arrive out of order, each with its own connection.
+  let lo = 0, hi = primary.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (primary[mid].end <= frame) lo = mid + 1;
+    else hi = mid;
+  }
+  const parent = primary[lo];
+  if (!parent || !(frame >= parent.start && frame < parent.end)) throw new Error(`no primary storyline segment at frame ${frame}`);
   return { parent, offset: parent.in + frame - parent.start };
 }
 
@@ -62,8 +70,28 @@ export function fcpxmlDocument(timelines, opts = {}) {
   const order = nestedFirst(items.map((item) => item.timeline));
   const sorted = order.map((t) => /** @type {FcpTimeline} */ (items.find((item) => item.timeline === t)));
   const { rate } = items[0].timeline;
+  // A fractional original is measured in source seconds, even when other clips share its file.
+  /** @type {Map<string, number>} */
+  const measured = new Map();
+  if (rate.ntsc) for (const { timeline } of items) {
+    for (const track of [...timeline.video, ...timeline.audio]) for (const clip of track.clips) {
+      if (clip.fcpxmlSourceFrames !== undefined) measured.set(clip.fileId, clip.fcpxmlSourceFrames);
+    }
+  }
+  // This timescale fits a signed 32-bit denominator and has whole ticks for microseconds,
+  // 48 kHz samples and every supported NTSC sequence frame.
+  const timescale = 600_000_000;
+  const ticks = measured.size ? timescale * 1001 / (rate.timebase * 1000) : 1_000_000;
+  // Multiplying measured seconds by the rate and back into ticks can land just
+  // below an integer. Only absorb floating-point roundoff; floor a real fraction.
+  const lastTick = (/** @type {number} */ frames) => {
+    const end = frames * ticks;
+    const nearest = Math.round(end);
+    return measured.size && Math.abs(end - nearest) <= 2 * Number.EPSILON * end ? nearest : Math.floor(end);
+  };
   /** Exact rational seconds, including 1001-based rates, without decimal time drift. @param {number} frames @param {typeof rate} [r] */
   const time = (frames, r = rate) => {
+    if (measured.size && r === rate && !Number.isInteger(frames)) return `${Math.round(frames * ticks)}/${timescale}s`;
     const precision = Number.isInteger(frames) ? 1 : 1_000_000;
     return `${Math.round(frames * precision) * (r.ntsc ? 1001 : 1)}/${r.timebase * (r.ntsc ? 1000 : 1) * precision}s`;
   };
@@ -85,17 +113,31 @@ export function fcpxmlDocument(timelines, opts = {}) {
   const formatOf = (/** @type {import('./nle.mjs').NleTimeline} */ t) => /** @type {string} */ (sequenceFormats.get(`${t.width}x${t.height}`));
   /** @type {Map<string, import('./nle.mjs').NleFile>} */
   const files = new Map();
+  // A fractional slow cut uses the measured source clock. Another clip using the same
+  // asset can still reference its rounded frame boundary, even in another timeline.
+  /** @type {Map<string, number>} */
+  const assetFrames = new Map();
+  for (const { timeline } of items) {
+    for (const file of timeline.files) if (!files.has(file.id)) files.set(file.id, file);
+    for (const track of [...timeline.video, ...timeline.audio]) for (const clip of track.clips) {
+      const bound = measured.get(clip.fileId);
+      // A short normal cut needs only its referenced range. A full rounded cut or
+      // a separate time map can still require the entire rounded asset declaration.
+      const fits = bound !== undefined && (clip.speed ?? 1) === 1 && clip.out <= bound
+        && clip.in + (clip.end - clip.start) <= bound;
+      const frames = clip.fcpxmlSourceFrames ?? (fits ? bound : files.get(clip.fileId)?.durationFrames);
+      if (frames !== undefined) assetFrames.set(clip.fileId, Math.max(assetFrames.get(clip.fileId) ?? 0, frames));
+    }
+  }
   // FCPXML resolves a relative media-rep URL against the document. Keep external originals at their file URLs.
   const baseUrl = opts.mediaBase ? pathToFileURL(opts.mediaBase + sep).href : null;
-  for (const file of items.flatMap((item) => item.timeline.files)) {
-    if (files.has(file.id)) continue;
-    files.set(file.id, file);
+  for (const file of files.values()) {
     const video = file.video;
     const absolute = pathToFileURL(file.path).href;
     const src = baseUrl && file.job?.kind !== 'link' && absolute.startsWith(baseUrl) ? './' + absolute.slice(baseUrl.length) : absolute;
     if (video) resources.push(format(`format-${file.id}`, video.w, video.h, video.fps ? nleRate(video.fps) : rate));
     resources.push(
-      `    <asset id="${file.id}" name="${attribute(file.name)}" start="0s" duration="${time(file.durationFrames)}"`
+      `    <asset id="${file.id}" name="${attribute(file.name)}" start="0s" duration="${time(assetFrames.get(file.id) ?? file.durationFrames)}"`
         + (video ? ` hasVideo="1" format="format-${file.id}" videoSources="1"` : '')
         + (file.audio ? ` hasAudio="1" audioSources="1" audioChannels="${file.audio.channels}" audioRate="${file.audio.sampleRate}"` : '') + '>',
       `      <media-rep kind="original-media" src="${attribute(src)}"/>`,
@@ -128,7 +170,12 @@ export function fcpxmlDocument(timelines, opts = {}) {
       if (clip.sequence !== undefined && !compound) throw new Error(`clip ${clip.id} plays a missing timeline ${clip.sequence}`);
       const tag = compound ? 'ref-clip' : kind === 'video' ? 'clip' : 'audio';
       const speed = (clip.speed ?? 1) / inheritedSpeed;
-      const duration = (clip.end - clip.start) * inheritedSpeed;
+      const span = (clip.end - clip.start) * inheritedSpeed;
+      // Nested source audio follows its picture's map in source frames. Quantize
+      // both endpoints before subtracting so the last tick cannot pass EOF.
+      const bound = clip.fcpxmlSourceFrames;
+      const duration = kind === 'audio' && inheritedSpeed < 1 && speed === 1 && bound !== undefined && clip.in + span > bound
+        ? (lastTick(bound) - Math.round(clip.in * ticks)) / ticks : span;
       const pad = lane === 0 ? '            ' : '              ';
       const sound = compound && clip.linkGroup ? nestedSound.get(clip.linkGroup) : undefined;
       const attrs = compound ? [
@@ -145,7 +192,8 @@ export function fcpxmlDocument(timelines, opts = {}) {
       const lines = [`${pad}<${tag} ${attrs.join(' ')}>`];
       const retime = () => {
         if (Math.abs(speed - 1) <= 1e-6) return;
-        const length = compound ? compound.item.timeline.durationFrames : files.get(clip.fileId)?.durationFrames ?? clip.out;
+        const length = compound ? compound.item.timeline.durationFrames
+          : clip.fcpxmlSourceFrames ?? files.get(clip.fileId)?.durationFrames ?? clip.out;
         lines.push(`${pad}  <timeMap preservesPitch="1">`,
           `${pad}    <timept time="0s" value="0s" interp="linear"/>`,
           `${pad}    <timept time="${time(length / speed)}" value="${time(length)}" interp="linear"/>`, `${pad}  </timeMap>`);

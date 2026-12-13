@@ -8,8 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BrowserPool } from './browser-pool.mjs';
 import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
-import { launch } from './host.mjs';
-import { AS_DRAWN, defaultWorkers, machine, moreWorkers, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
+import { randomUUID } from 'node:crypto';
+import { BrowserMemoryError, guard, MEMORY_MAX_MB } from 'openfilm/kernel/browser-memory';
+import { FilmPage, launch } from './host.mjs';
+import { AS_DRAWN, defaultWorkers, encodeHighAac, machine, moreWorkers, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
 import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -733,4 +735,142 @@ test('an SDR MP4 drawn from a browser page carries BT.709 container color', { sk
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a Mac memory guard releases a pending frame, retires the browser and allows a clean retry', { skip: process.platform !== 'darwin' || !hasFfmpeg, timeout: 60000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-memory-disconnect-'));
+  const pool = new BrowserPool();
+  const out = join(dir, 'page.mp4');
+  const opts = { workers: 1, silent: true, fps: 10, hardware: false, onProgress() {}, browsers: pool, out };
+  const original = FilmPage.prototype.capture;
+  try {
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><body style="margin:0;background:#246"><script>window.film = { duration: 0.5, width: 320, height: 180, frame() {} };</script>');
+    // Drop a warm-up read, then a read while the video encoder owns the output.
+    for (const lost of [2, 4]) {
+      let calls = 0, released = false, disconnected = false, fallback;
+      const capture = t.mock.method(FilmPage.prototype, 'capture', async function (...args) {
+        if (++calls !== lost) return original.apply(this, args);
+        const browser = this.context.browser();
+        return new Promise((_, reject) => {
+          browser.once('disconnected', () => {
+            disconnected = true;
+            fallback = setTimeout(() => { released = true; reject(new Error('late screenshot')); }, 5000);
+          });
+          guard(browser, randomUUID(), { every: 10, read: async () => [MEMORY_MAX_MB + 1] });
+        });
+      });
+      try {
+        await assert.rejects(render([dir], opts), BrowserMemoryError);
+        assert.ok(disconnected);
+        assert.equal(released, false, 'the guard ended the export before the dropped reply');
+        assert.equal(existsSync(out), false);
+        assert.equal(pool.size, 0);
+      } finally {
+        clearTimeout(fallback);
+        capture.mock.restore();
+      }
+    }
+    const retry = await render([dir], opts);
+    assert.equal(retry.out, out);
+    assert.ok(statSync(out).size);
+  } finally {
+    await pool.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a Mac planning read releases both listeners on cancellation, disconnect, rejection and completion', { skip: process.platform !== 'darwin', timeout: 5000 }, async () => {
+  const { EventEmitter, getEventListeners } = await import('node:events');
+  const { pageRead } = await import('./page-read.mjs');
+  const browser = Object.assign(new EventEmitter(), { isConnected: () => true });
+  for (const stop of ['cancel', 'disconnect', 'reject', 'finish', 'already cancelled']) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const { promise, reject, resolve } = Promise.withResolvers();
+    if (stop === 'already cancelled') controller.abort();
+    const result = pageRead(promise, signal, browser);
+    if (stop === 'cancel') controller.abort();
+    if (stop === 'disconnect') browser.emit('disconnected');
+    if (stop === 'reject') reject(new Error('capture failed'));
+    if (stop === 'finish') resolve('picture');
+    if (stop === 'finish') assert.equal(await result, 'picture');
+    else await assert.rejects(result, stop === 'disconnect' ? /browser.*closed/ : stop === 'reject' ? /capture failed/ : /cancelled/);
+    assert.equal(browser.listenerCount('disconnected'), 0);
+    assert.equal(getEventListeners(signal, 'abort').length, 0);
+    reject(new Error('late picture'));
+  }
+});
+
+test('Mac high AAC retries only an unsupported coder and preserves cancellation and media errors', async () => {
+  const fast = ['-c:a', 'aac', '-b:a', '256k', '-aac_coder', 'fast'];
+  const original = ['-c:a', 'aac', '-b:a', '192k'];
+  const signal = new AbortController().signal;
+  const selected = [];
+  assert.equal(await encodeHighAac(async codec => { selected.push(codec); }, signal), true);
+  assert.deepEqual(selected, [fast]);
+  const missing = "ffmpeg: Unrecognized option 'aac_coder'.";
+  for (const message of [missing, 'ffmpeg: Option aac_coder not found.', 'ffmpeg: [aac @ 0] Error setting option aac_coder to value fast.']) {
+    const calls = [];
+    assert.equal(await encodeHighAac(async codec => {
+      calls.push(codec);
+      if (calls.length === 1) throw new Error(message);
+    }, signal), false);
+    assert.deepEqual(calls, [fast, original]);
+  }
+  let tries = 0;
+  await assert.rejects(encodeHighAac(async () => { tries++; throw new Error(missing); }, signal),
+    e => e.code === 'MOVIE_AUDIO' && e.message === missing);
+  assert.equal(tries, 2);
+  for (const message of ['ffmpeg: Invalid data found when processing input', 'ffmpeg: Unknown encoder aac', "ffmpeg: Unrecognized option 'other'.",
+    'ffmpeg: No space left on device', missing + '\nNo space left on device']) {
+    let calls = 0;
+    await assert.rejects(encodeHighAac(async () => { calls++; throw new Error(message); }, signal),
+      e => e.code === 'MOVIE_AUDIO' && e.message === message);
+    assert.equal(calls, 1);
+  }
+  const stop = new AbortController();
+  let calls = 0;
+  const cancelled = async () => { calls++; stop.abort(); throw new Error(missing); };
+  await assert.rejects(encodeHighAac(cancelled, stop.signal), { name: 'AbortError' });
+  await assert.rejects(encodeHighAac(cancelled, stop.signal), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
+test('Mac high AAC separates repeat mixes from ordinary AAC and reuses each encoded track', {
+  skip: process.platform !== 'darwin' || !hasFfmpeg, timeout: 120_000,
+}, async t => {
+  const help = execFileSync('ffmpeg', ['-hide_banner', '-h', 'encoder=aac'], { encoding: 'utf8' });
+  if (!help.includes('aac_coder') || !help.includes('fast')) return t.skip('no fast AAC encoder');
+  const dir = mkdtempSync(join(tmpdir(), 'of-movie-aac-'));
+  const saved = process.env.OPENFILM_SHARED_HOME;
+  process.env.OPENFILM_SHARED_HOME = join(dir, 'home');
+  t.after(() => {
+    if (saved == null) delete process.env.OPENFILM_SHARED_HOME;
+    else process.env.OPENFILM_SHARED_HOME = saved;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#204080"><script>window.film={duration:1,width:160,height:90,frame(){}}</script>');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=r=48000:d=1:a=0.1:s=31415', '-ac', '2', join(dir, 'assets', 'tone.wav')]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+    { clips: [{ id: 'picture', src: 'page.html' }] },
+    { clips: [{ id: 'sound', src: 'assets/tone.wav' }] },
+  ] }));
+  const repeatScope = randomUUID();
+  const take = async (name, high, hit) => {
+    const out = join(dir, name + '.mp4');
+    const result = await render([dir], { out, fps: 5, workers: 1, hardware: false, repeatScope, desktopHighAac: high, onProgress() {} });
+    assert.equal(result.drawing.mixes, hit ? 0 : 1);
+    assert.equal(result.drawing.audioHits, hit ? 1 : 0);
+    assert.equal(result.drawing.aacFast256, high ? 1 : undefined);
+    assert.equal(result.drawing.aacFallback192, undefined);
+    const bytes = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-map', '0:a:0', '-c:a', 'copy', '-f', 'adts', 'pipe:1']);
+    assert.ok(bytes.length);
+    return bytes;
+  };
+  const ordinary = await take('ordinary', false, false);
+  const high = await take('high', true, false);
+  assert.notDeepEqual(high, ordinary);
+  assert.deepEqual(await take('repeat-high', true, true), high);
+  assert.deepEqual(await take('repeat-ordinary', false, true), ordinary);
 });

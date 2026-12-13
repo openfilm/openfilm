@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeParts, composePlan, composeRuns, composeWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { FootageDecodeError } from './encoder-wait.mjs';
+import { blocksEveryRun, composeFrames, COMPOSE_INPUTS, composable, compose, composeGraph, composeInputs, composeParts, composePlan, composeRuns, composeWindow, linesOf, movedPiece, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
@@ -698,4 +699,83 @@ test('captioned verified SDR retains eligible cut edges and preserves the ordina
   assert.deepEqual(timeline({}, [layer({ id: 'page', kind: 'page', track: -1, at: 0, end: 8 })]), spans(20, 60));
   assert.deepEqual(timeline({ end: 2.6 }), [{ a: 0, b: 80, composed: false }]);
   assert.deepEqual(timeline({}, [], true, 21, 59), [{ a: 21, b: 59, composed: true }]);
+});
+
+test('a dropped H.264 packet cannot become a repeated frame in a Mac raw composition graph', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-packet-'));
+  const cube = basename(dir) + '.cube';
+  const file = join(dir, 'source.mp4');
+  const size = { w: 320, h: 180 };
+  mkdirSync(looksDir(), { recursive: true });
+  try {
+    writeFileSync(join(looksDir(), cube), 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=1',
+      '-an', '-c:v', 'libx264', '-bf', '0', '-g', '1', '-pix_fmt', 'yuv420p', file]);
+    const look = { cube, kind: lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p', height: size.h }) };
+    const film = { stage: size, ground: '0x000000', layers: [layer({ file, own: size, end: 1, box: { x: 0, y: 0, ...size }, look })] };
+    const plan = composePlan(film, new Int32Array(24), 0, 0, 24, 24, 1);
+    const how = { size, scale: 1, rate: { fps: 24, num: 24, den: 1 }, pictures: new Map(), signal: new AbortController().signal,
+      format: { video: ['-c:v', 'libx264', '-threads', '1', '-qp', '0'], pix: 'format=yuv444p' } };
+    assert.equal((await composeFrames(plan, film, how)).data.length, size.w * size.h * 3 * 24);
+    await composeWindow([{ plan }], film, join(dir, 'good.mkv'), how);
+    // Break the ninth sample without changing its MP4 index, timestamps or the remaining pictures.
+    const { packets } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_packets', '-of', 'json', file], { encoding: 'utf8' }));
+    const bytes = readFileSync(file);
+    bytes.writeUInt32BE(0x7fffffff, Number(packets[8].pos));
+    writeFileSync(file, bytes);
+    await assert.rejects(composeFrames(plan, film, how), FootageDecodeError);
+    await assert.rejects(composeWindow([{ plan }], film, join(dir, 'bad.mkv'), how), FootageDecodeError);
+  } finally {
+    rmSync(join(looksDir(), cube), { force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Mac calibration keeps a full second on either side of an unsupported edit', () => {
+  for (const fps of [24, 25, 30000 / 1001, 30, 60000 / 1001]) {
+    for (const first of [0, 17]) {
+      const least = Math.round(fps), last = first + 4 * least;
+      const check = (at, end) => blocksEveryRun({ at, end }, first, last, fps, last / fps, least);
+      const left = (first + least - 1) / fps, right = (last - least) / fps;
+      assert.equal(check(left, right + 1e-6), true);
+      assert.equal(check(left + 1e-6, right + 1), false);
+      assert.equal(check(left, right), false);
+      assert.equal(check(left, right - 1e-6), false);
+      assert.equal(blocksEveryRun({ at: 0, end: 8 }, first, first + least, fps, 10, least), false);
+    }
+  }
+});
+
+test('Mac repeated footage keeps the inset outline and the painted bars of a later cut', {
+  ...ffmpeg, skip: process.platform !== 'darwin' || ffmpeg.skip,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-paint-'));
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x808080:size=320x180:rate=12:duration=4',
+      '-an', '-c:v', 'libx264', '-g', '1', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709',
+      '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', join(dir, 'shot.mp4')]);
+    const styles = ['', 'outline:16px solid red;outline-offset:-20px', 'background-image:linear-gradient(lime,lime)', ''];
+    const clips = styles.map((style, i) =>
+      `<video id="clip${i}" src="shot.mp4#t=${i},${i + 1}" at="${i}" muted style="${style}"></video>`);
+    writeFileSync(join(dir, 'film.html'), `<meta name="viewport" content="width=320,height=240"><section>${clips.join('')}</section>`);
+    for (const compose of [true, false]) {
+      const result = await render([dir], {
+        out: join(dir, `paint-${compose}.mp4`), workers: 1, fps: 12, silent: true, fine: true, compose,
+        format: { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] }, onProgress() {},
+      });
+      assert.equal((result.straight ?? 0) + (result.composed ?? 0), 24, 'both unchanged cuts retain accelerated decoding');
+      const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-map', '0:v', '-pix_fmt', 'rgb24',
+        '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], { maxBuffer: 12 * 1024 * 1024 });
+      assert.equal(pixels.length, 48 * 320 * 240 * 3);
+      for (let i = 0; i < 48; i++) {
+        const pos = ((i * 240 + 12) * 320 + 160) * 3;
+        const [red, green, blue] = pixels.subarray(pos, pos + 3);
+        const expected = i < 12 || i >= 36 ? red < 35 && green < 35
+          : i < 24 ? red > 200 && green < 35 : green > 200 && red < 35;
+        assert.ok(expected && blue < 35, `compose=${compose} frame=${i}: ${red}, ${green}, ${blue}`);
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

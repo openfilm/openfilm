@@ -83,6 +83,8 @@ test('a CSS text-shadow as the editor\'s: falling below is -90°, its distance a
 
 test('a font file\'s name in the draft is its own unless taken', () => {
   assert.equal(freeName('Douyin.ttf', new Set()), 'Douyin.ttf');
+  assert.equal(freeName('Straße.ttf', new Set(['STRASSE.TTF', 'Straße (2).ttf'])), 'Straße (3).ttf');
+  assert.equal(freeName('λόγος.otf', new Set(['λόγοσ.OTF'])), 'λόγος (2).otf');
   assert.equal(freeName('Douyin.ttf', new Set(['douyin.TTF'])), 'Douyin (2).ttf');
   assert.equal(freeName('a', new Set(['a', 'a (2)'])), 'a (3)');
   assert.equal(freeName('Cafe\u0301.ttf', new Set(['Caf\u00e9.ttf', 'CAF\u00c9 (2).TTF'])), 'Cafe\u0301 (3).ttf');

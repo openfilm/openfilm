@@ -1527,12 +1527,14 @@ const sized = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${M
  * given to those other pages alone: it gets no copy of its own. A copy that would leave less than AS_IS_ROOM free on
  * its disk (`room`: the free space on the cache's, locations.mjs freeSpace) is not made.
  * When filmOnly is true, no embedded page needs the original alongside a partial seek copy.
+ * A host that can prepare a file at request time can collect the separate originals in
+ * pageOriginals instead. Never defer the copy that the timeline itself will play.
  * @param {string[]} files @param {string} root
  * @param {{ copies?: Map<string, string>, signal?: AbortSignal, failed?: (file: string, why?: string) => void,
  *   played?: Map<string, [number, number][] | null>, room?: (dir: string) => number | null,
- *   filmOnly?: boolean, fullRangeDisplays?: Set<string> }} [options] The source files using the full-range UHD display fix, for render checkpoints.
+ *   filmOnly?: boolean, pageOriginals?: Set<string>, fullRangeDisplays?: Set<string> }} [options] The source files using the full-range UHD display fix, for render checkpoints.
  */
-export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace, filmOnly = false, fullRangeDisplays } = {}) {
+export async function asIsCopies(files, root, { copies = new Map(), signal, failed, played, room = freeSpace, filmOnly = false, pageOriginals, fullRangeDisplays } = {}) {
   /** @type {Map<string, string>} */
   const made = new Map();
   if (process.platform !== 'darwin' || !files.length) return made;
@@ -1553,7 +1555,10 @@ export async function asIsCopies(files, root, { copies = new Map(), signal, fail
     /* the file itself: the film plays it when it has no copy; when its copy holds some parts, the film's other pages
        alone may, any part of it: copied whole for them when that is cheap, else given to them as it is */
     if (!copy) served.set(file, { file, parts });
-    else if (!filmOnly && partialCopy(copy) && !big(file, stream)) served.set(file, { file, parts: null });
+    else if (!filmOnly && partialCopy(copy) && !big(file, stream)) {
+      if (pageOriginals && !fullRange422Display(stream)) pageOriginals.add(file);
+      else served.set(file, { file, parts: null });
+    }
   }
   if (!served.size) return made;
   outDir(root, 'seek');

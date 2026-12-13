@@ -686,3 +686,32 @@ test('empty Mac capture replies retry the current composited frame and stop at t
     assert.equal(frame.waited, Math.min(empties, 3));
   }
 });
+
+test('media preparation sees the same requester as byte range substitution', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'of-media-reference-')));
+  writeFileSync(join(root, 'cut.mp4'), 'abcdefgh');
+  const prepared = [], served = [];
+  const site = await serve(root, {
+    prepare: (file, query, source, referer) => { prepared.push(referer); return Promise.resolve(); },
+    swap: (file, query, source, referer) => { served.push(referer); return null; },
+  });
+  try {
+    const sources = [site.url + '/film.html?x=1', site.url + '/child.html', undefined];
+    for (const referer of sources) {
+      const res = await fetch(site.url + '/cut.mp4', { headers: { range: 'bytes=1-3', ...(referer ? { referer } : {}) } });
+      assert.equal(res.status, 206);
+      assert.equal(await res.text(), 'bcd');
+    }
+    assert.deepEqual(prepared, sources);
+    assert.deepEqual(served, sources);
+    for (const flag of ['film-facts', 'of-original']) {
+      const res = await fetch(site.url + '/cut.mp4?' + flag);
+      await res.arrayBuffer();
+    }
+    assert.deepEqual(prepared, sources);
+    assert.deepEqual(served, sources);
+  } finally {
+    await site.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

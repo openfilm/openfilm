@@ -248,7 +248,14 @@ test('short Mac edits over a minutes-long long-GOP recording reuse only the sour
     const copies = new Map([[file, thin]]);
     const filmOnly = await asIsCopies([file], dir, { copies, ...options, filmOnly: true });
     assert.deepEqual([...filmOnly.keys()], [thin]);
+    const pageOriginals = new Set();
+    const deferred = await asIsCopies([file], dir, { copies, ...options, pageOriginals });
+    assert.deepEqual([...pageOriginals], [file]);
+    assert.deepEqual(deferred, filmOnly);
+    const page = await asIsCopies([file], dir);
     const withPage = await asIsCopies([file], dir, { copies, ...options });
+    assert.ok(page.has(file));
+    assert.equal(page.get(file), withPage.get(file), 'a child gets the full original with the same transfer');
     assert.ok(withPage.has(file) && withPage.get(thin) === filmOnly.get(thin));
     const playedTimes = (/** @type {string} */ path) => times(path).filter(t => sparse.some(([a, b]) => t >= a && t < b));
     assert.deepEqual(playedTimes(thin), playedTimes(file), 'no source clock changes at a cut or at the end');

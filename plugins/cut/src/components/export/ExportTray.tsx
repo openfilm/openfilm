@@ -9,6 +9,7 @@ import {
   basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,
 } from '@openfilm/film/page';
+import { capCutDraftHints } from '../../lib/nle-settings';
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
    Dismissed jobs leave the active badge and stay available in the tray's recent history.
@@ -333,6 +334,8 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
     const took = job.startedAt && job.finishedAt ? formatDuration(job.finishedAt - job.startedAt) : '';
     /* a transparent export with nothing see-through: the file is fine, the element paints its own background */
     const opaque = job.alpha != null && !job.alpha.any;
+    const refused = job.draftsRefused;
+    const hints = refused && job.kind === 'nle' ? capCutDraftHints(job.ask?.format, studioHost != null) : null;
     const depth = job.hevcMasterDepth;
     const depthNotice = depth === null ? t('plugin.cut.exportTray.masterDepthUnknown')
       : depth !== undefined && depth < 10 ? t('plugin.cut.exportTray.masterDepthReduced').replace('{n}', String(depth)) : null;
@@ -340,7 +343,12 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
       <>
         {depthNotice && <p data-export-master-depth={depth ?? 'unknown'} className="mt-0.5 text-[11.5px] leading-snug text-[var(--warn)]">{depthNotice}</p>}
         {opaque && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.notTransparent')}</p>}
-        {job.draftsRefused ? <p className="mt-0.5 break-words text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.draftsRefused').replace('{folder}', job.draftsRefused)}</p> : null}
+        {refused ? (
+          <p className="mt-0.5 break-words text-[11.5px] leading-snug text-[var(--warn)]">
+            {hints ? t(hints.refused).replace('{folder}', () => refused)
+              : t('plugin.cut.exportTray.draftsRefused').replace('{folder}', refused)}
+          </p>
+        ) : null}
         <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-faint)]" title={job.outputs.join('\n')}>
           {[job.outputs.length === 1 ? basenameOf(job.outputs[0]!) : t('plugin.cut.exportTray.files').replace('{n}', String(job.outputs.length)),
             depth != null && depth >= 10 ? t('plugin.cut.exportTray.masterDepth').replace('{n}', String(depth)) : '',

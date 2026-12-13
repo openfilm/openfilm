@@ -14,6 +14,12 @@ const clockSlot = workGate(2);
  * Its last repeated exposure must still fall on the same source frame at the fractional project rate.
  * @param {ReturnType<import('./otio.mjs').otioDocument>} document @param {AbortSignal} signal */
 export async function linkedBlenderClock(document, signal) {
+  return completeMovieClock(document, signal);
+}
+
+/** A whole movie and its audio can use the same verified clock in both linked and portable packages.
+ * @param {ReturnType<import('./otio.mjs').otioDocument>} document @param {AbortSignal} signal @param {string} [staging] */
+async function completeMovieClock(document, signal, staging) {
   const fps = document.metadata.openfilm.fps;
   if (![24_000 / 1_001, 24, 25, 50, 60_000 / 1_001, 60].includes(fps)) return;
   const tracks = document.tracks.children;
@@ -24,7 +30,8 @@ export async function linkedBlenderClock(document, signal) {
   if (!('media_references' in picture) || !('media_references' in sound)) return;
   const name = picture.media_references.MAIN.target_url;
   const frames = picture.source_range.duration.value;
-  if (!isAbsolute(name) || !/\.mp4$/i.test(name) || !Number.isSafeInteger(frames) || frames < 2 || frames > 240
+  if (staging !== undefined ? !/^media\/[^/\\]+\.mp4$/i.test(name) : !isAbsolute(name) || !/\.mp4$/i.test(name)) return;
+  if (!Number.isSafeInteger(frames) || frames < 2 || frames > 240
       || document.tracks.source_range.duration.value !== Math.round(frames * fps / 30) || !picture.metadata.openfilm.link_group
       || picture.metadata.openfilm.link_group !== sound.metadata.openfilm.link_group) return;
   for (const clip of [picture, sound]) {
@@ -39,7 +46,7 @@ export async function linkedBlenderClock(document, signal) {
   try {
     const release = await clockSlot(budget);
     // Keep the shared permit until any pending file-system operation has actually exited.
-    const pending = movieClock(name, frames, budget).finally(release);
+    const pending = movieClock(staging === undefined ? name : join(staging, name), frames, budget).finally(release);
     const proof = await Promise.race([pending, aborted(budget, pending)]);
     budget.throwIfAborted();
     return proof;
@@ -78,6 +85,15 @@ exit 1
  * @param {ReturnType<import('./otio.mjs').otioDocument>} document @param {string} staging @param {AbortSignal} signal */
 export async function confirmBlenderMovieClocks(document, staging, signal) {
   const fps = document.metadata.openfilm.fps;
+  // Blender 5.3 imports one source frame per timeline frame even when a whole 30p clip changes rate.
+  // A complete pair is disjoint from the trimmed clips scanned below. Exact double-rate needs no probe.
+  if (fps !== 60) {
+    const whole = await completeMovieClock(document, signal, staging);
+    if (whole) {
+      Object.assign(document.metadata.openfilm, { complete_30_fps: whole });
+      return;
+    }
+  }
   if (fps !== 25 && fps !== 24_000 / 1_001) return;
   /** @type {Map<string, { frames: number, references: object[] }>} */
   const files = new Map();

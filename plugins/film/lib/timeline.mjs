@@ -415,6 +415,8 @@ const noPicture = (v) => v.readyState >= 1 && v.videoWidth === 0;
 const PRESENT_MS = 1000; // how long a sought frame may take to be on screen before the seek is made again
 const LOADED_PRESENT_MS = 120; // and a frame a file was loaded at (see glanceOnce): not sought yet, it is sooner
 const SEEK_TRIES = 3;
+// A child timeline and the parent steering its media run in separate realms.
+const retryPausedFrame = Symbol.for('openfilm.timeline.retryPausedFrame');
 
 /**
  * A dropped presentation callback can require two more seeks. On Mac, fit both into the decoded
@@ -451,9 +453,14 @@ function retryVideoTime(v, requested, retry, limits) {
  */
 async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
   const v = c.el;
+  // A paused parent can move past this child while the decoder is still seeking.
+  const owner = v.ownerDocument.defaultView.filmHost?.pictureClock && v[retryPausedFrame]?.();
+  const serial = draws;
+  const stale = () => owner && (serial !== draws || !owner.current());
   /* a seek still under way (the start a video was woken at, see wake): its `seeked` and its frame would be taken for
      this one's, and the picture captured was the earlier time's */
   if (v.seeking) await new Promise((done) => { v.addEventListener('seeked', done, { once: true }); setTimeout(done, 10000); });
+  if (stale()) return false;
   /* a file with no picture (a song kept as an .mp4, placed as a video clip) presents no frame: put at t, and not
      waited for. Waited for, every frame of an export ran out every try, five seconds a frame */
   if (noPicture(v)) {
@@ -484,6 +491,8 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
   let held = null;
   /* the frame a seek to t lands in (see landsIn); without the frame's length, the old frame is the one nearer where
      the video was than where it is sought (a frame there would look the same) */
+  // Keep the first request on the ordinary path. A later attempt may only repair this draw.
+  let repair = null;
   const right = (m) => {
     if (exactPresentation) {
       if (!sought) return false;
@@ -521,7 +530,17 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
     if (exactPresentation) sought = false;
     // A seek to the same time may be skipped. A fixed retry step can also cross into the next picture.
     const requested = t + (missed?.by ?? 0);
-    v.currentTime = tries === 1 ? requested : retryVideoTime(v, requested, tries - 1, limits);
+    const destination = tries === 1 ? requested : retryVideoTime(v, requested, tries - 1, limits);
+    if (repair) {
+      if (!repair(destination)) {
+        clearTimeout(timer);
+        if (handle) v.cancelVideoFrameCallback?.(handle);
+        return false;
+      }
+    } else {
+      v.currentTime = destination;
+      if (owner) repair = (time) => !stale() && owner.retry(destination, time);
+    }
     await new Promise((done) => {
       if (!v.seeking && v.readyState >= 2) { done(); return; }
       v.addEventListener('seeked', done, { once: true });
@@ -536,6 +555,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
     const shown = presented ? await presented : true;
     clearTimeout(timer);
     if (handle) v.cancelVideoFrameCallback?.(handle);
+    if (stale()) return false;
     if (shown || last) {
       if (!missed && shown) {
         missed = missedFrameEdge(v, t, frame, packet);
@@ -547,7 +567,8 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
       // Even mid-clip the compositor can retain the expired picture after the corrected one is reported.
       // Resubmit only after a measured packet expiry. The fallback has no limits, so it cannot recurse again.
       if (shown && missed?.expiredAt != null && limits) {
-        const restored = await refreshHeldPresentation(v, t + missed.by, limits);
+        const restored = await refreshHeldPresentation(v, t + missed.by, limits, repair);
+        if (stale()) return false;
         if (restored === false) return showVideoAt(c, t, frame, packet);
       }
       return shown;
@@ -560,7 +581,7 @@ async function showVideoAt(c, t, frame = null, packet = null, limits = null) {
  * its author. Only a paused Mac export may use this, after its caller has confirmed a presentation edge.
  * @param {HTMLVideoElement} v @param {number} requested @param {{from?: number, to?: number}} [limits]
  */
-async function refreshHeldPresentation(v, requested, limits = {}) {
+async function refreshHeldPresentation(v, requested, limits = {}, repair = null) {
   const win = v.ownerDocument.defaultView;
   if (!win?.filmHost?.pictureClock || !v.paused || v.seeking || v.readyState < 2) return null;
   const origin = v.__filmFrom ?? 0;
@@ -592,7 +613,10 @@ async function refreshHeldPresentation(v, requested, limits = {}) {
     timer = win.setTimeout(failed, 800);
     v.addEventListener('seeked', landed);
     v.addEventListener('error', failed);
-    try { v.currentTime = time; } catch { failed(); }
+    try {
+      if (!repair) v.currentTime = time;
+      else if (!repair(time)) failed();
+    } catch { failed(); }
   });
   let advanced = false;
   try {
@@ -1079,6 +1103,24 @@ function steerFootage(win) {
   if (!proto || Object.hasOwn(proto, '__filmFootage')) return;
   const own = Object.getOwnPropertyDescriptor(proto, 'currentTime');
   Object.defineProperty(proto, '__filmFootage', { value: true });
+  // In a paused preview a nested timeline draws an exact frame. A correction to a measured packet edge
+  // belongs to the current seek, unlike a page asking for an old time. Keep the original request as the
+  // playback anchor. Revoke the correction when the parent advances or the source changes.
+  Object.defineProperty(proto, retryPausedFrame, { value() {
+    if (!footageFrame || footagePlay || !this.paused) return null;
+    const frame = footageFrame, from = this.__filmFrom ?? 0, src = this.currentSrc;
+    const current = () => frame === footageFrame && !footagePlay && this.paused && this.isConnected &&
+      this.currentSrc === src && (this.__filmFrom ?? 0) === from;
+    return {
+      current,
+      retry: (first, time) => {
+        const f = footage.get(this);
+        if (!current() || f?.seq !== frame || f.rolling || f.want !== Math.max(0, first - from)) return false;
+        own.set.call(this, Math.max(0, time - from));
+        return true;
+      },
+    };
+  } });
   Object.defineProperty(proto, 'currentTime', {
     configurable: true, enumerable: true,
     get() { const f = footage.get(this); return f?.rolling ? f.want : own.get.call(this); },
@@ -1570,7 +1612,7 @@ function restPage(c, interrupt = false) {
    placeholder. Keep only failed elements; an authored fallback can hide, remove, or replace its image
    from its error handler or its own frame(). A healthy document is scanned just once. */
 const failedPageImages = new WeakMap();
-function checkPageImages(c) {
+function visibleBrokenImage(c) {
   const doc = c.win.document;
   let failed = failedPageImages.get(doc);
   if (!failed) {
@@ -1592,7 +1634,7 @@ function checkPageImages(c) {
     const top = Math.max(0, box.top), bottom = Math.min(c.win.innerHeight, box.bottom);
     for (const x of [0.05, 0.5, 0.95]) for (const y of [0.05, 0.5, 0.95]) {
       if (doc.elementFromPoint(left + x * (right - left), top + y * (bottom - top)) === img) {
-        throw new Error(`clip "${c.id}" (${c.src}): its visible image could not load: ${url.origin}${url.pathname}`);
+        return url.origin + url.pathname;
       }
     }
   }
@@ -2212,6 +2254,7 @@ function hear() {
  */
 async function mustBeThere(src) {
   const res = await fetch(url(src), { method: 'HEAD' }).catch(() => null);
+  if (res?.status === 507 && macHeic(srcHref(src))) throw new Error('No space left on device.');
   if (!(res && res.status === 404)) return true;
   if (SKIP_MISSING) return false;
   throw new Error(`${src}: there is no such file`);
@@ -2254,7 +2297,11 @@ async function load(row, track, ti, el) {
     if (!el.naturalWidth) {
       if (!(await mustBeThere(row.src))) c.missing = true;
       else if (macHeic(srcHref(row.src))) {
-        if (!SKIP_MISSING) throw new Error(`${row.src}: the HEIC picture could not be decoded`);
+        if (!SKIP_MISSING) {
+          const error = new Error(`${row.src}: the HEIC picture could not be decoded`);
+          error.filmPageReadyClip = row.id;
+          throw error;
+        }
         c.missing = true;
       }
     }
@@ -2426,7 +2473,13 @@ const failedPages = new WeakMap();
 window.__filmFailedPage = error => failedPages.get(error);
 function pageDrawError(c, reason, message) {
   const error = new Error(message, { cause: reason });
-  failedPages.set(error, { clip: c.id, source: c.src });
+  // A rejected img.decode() bypasses the visible-image check after frame().
+  // Keep the actual frame error even when its document has gone away.
+  let image;
+  if (reason?.name === 'EncodingError') {
+    try { image = visibleBrokenImage(c); } catch { /* page replaced during the seek */ }
+  }
+  failedPages.set(error, { clip: c.id, source: c.src, image });
   return error;
 }
 
@@ -2557,7 +2610,10 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     c.win.filmHost?.settle?.(local);
     held(c, local);
   }
-  if (!live) checkPageImages(c);
+  if (!live) {
+    const image = visibleBrokenImage(c);
+    if (image) throw new Error(`clip "${c.id}" (${c.src}): its visible image could not load: ${image}`);
+  }
 }
 
 /**
