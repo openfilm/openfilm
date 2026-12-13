@@ -37,6 +37,20 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
+  // Make the copy arrive while the viewer still waits for the original's first
+  // frame. Releasing that decoder must not strand the viewer on its loading screen.
+  const original = Promise.withResolvers();
+  t.after(() => original.resolve());
+  let requested = false;
+  await page.route(url => url.pathname.endsWith('/__film/graded'), async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { src: null, making: true } });
+  }, { times: 1 });
+  await page.route(url => url.pathname.endsWith('/flat.mp4') && url.searchParams.has('of-time'), async route => {
+    requested = true;
+    await original.promise;
+    await route.continue().catch(() => {}); // The decoder normally cancelled its request.
+  }, { times: 1 });
   await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
   await page.locator('[data-viewer-picture] iframe').first().waitFor({ state: 'attached' });
   /* the clip's video as the film's page shows it: where it plays from, and its middle pixel */
@@ -64,6 +78,8 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
   };
   /* its graded copy, once made: red and blue swapped */
   const graded = await until((s) => s.src.includes('of-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'the graded copy');
+  original.resolve();
+  assert.ok(requested, 'the original was loading before its replacement arrived');
   assert.match(graded.src, /flat\.mp4\?of-grade=[0-9a-f]{12}$/);
   /* the LUT taken off: the video as it is again */
   await writeFile(join(root, 'film.html'), film(''));

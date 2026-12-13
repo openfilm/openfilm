@@ -1419,7 +1419,7 @@ function clipHref(c) {
  * and sought after decodes two frames for one picture, and takes half as long again. Resolves once its first frame is
  * there (or it failed: a frame of it then shows nothing). A page is opened (see wakePage).
  */
-function wake(c, from = null) {
+function wake(c, from = null, gradedCopy = null) {
   if (c.awake) return c.awake;
   if (c.kind === 'page') return wakePage(c);
   const v = c.el;
@@ -1461,7 +1461,7 @@ function wake(c, from = null) {
     void liveGrade(ask).then((lut) => { if (!signal.aborted && c.graded === ask) { c.liveLut = lut; window.__filmEditor.redraw?.(); } });
   }
   if (ask && !c.draft && splitAt == null) {
-    void gradeOf(ask).then((copy) => {
+    void (gradedCopy ? Promise.resolve(gradedCopy) : gradeOf(ask)).then((copy) => {
       if (signal.aborted) return;
       const href = copy?.href ?? null;
       c.gradedSrc = href;
@@ -2096,10 +2096,18 @@ function pollGrade(ask) {
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
     polling.delete(ask);
     if (!said?.src) return;
-    /* the clips playing their video as it is let go of it, and are woken with the copy at the next frame drawn */
+    /* Release the original and switch visible clips to the copy immediately. */
     const href = new URL(said.src, location.href).href;
     let any = false;
-    for (const c of clips) if (c.kind === 'video' && c.awake && c.graded === ask && c.gradedSrc !== href) { rest(c); any = true; }
+    for (const c of clips) {
+      if (c.kind !== 'video' || !c.awake || c.graded !== ask || c.gradedSrc === href || c.draft || splitAt != null) continue;
+      // An exact first frame can still be waiting on the original. A redraw queues
+      // behind it, so install the replacement now instead of leaving an empty video.
+      const want = c.lastWant ?? c.wokeAt;
+      rest(c);
+      if (c.shown) void wake(c, want, { href, from: Number(said.from) || 0 }).catch(() => {});
+      any = true;
+    }
     if (any) window.__filmEditor.redraw?.();
   };
   setTimeout(again, GRADE_POLL_MS);
@@ -2246,7 +2254,16 @@ async function loaded(c) {
       fail(error);
     }, LOAD_MS);
   });
-  await Promise.race([wake(c), late]).finally(() => clearTimeout(timer));
+  try {
+    // The grade poll can replace an in-flight decoder. Keep the same deadline
+    // and wait for the video whose frame will actually be drawn.
+    let pending = wake(c);
+    for (;;) {
+      await Promise.race([pending, late]);
+      if (!c.awake || c.awake === pending) break;
+      pending = c.awake;
+    }
+  } finally { clearTimeout(timer); }
   const error = c.el.error;
   if (error) throw new Error(`clip "${c.id}" (${c.src}): this browser can't play its video${error.message ? ` (${error.message})` : ''}`);
 }
