@@ -42,7 +42,7 @@ import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
-import { openPlugins } from '@/lib/plugins-window';
+import { openPlugins, openYourSkills } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
 import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
@@ -525,8 +525,10 @@ export function useProjectFrame(projectId: string, front = true) {
     if (command.type === 'show-folder') { library.showFolder(command.path); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {
-      /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
-      openPlugins(communityTarget(command.open));
+      /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page;
+         the person's own skills (the chat's Manage skills): the Library's */
+      if (command.open?.kind === 'your-skills') openYourSkills();
+      else openPlugins(communityTarget(command.open));
       return;
     }
     tellCommand(command);

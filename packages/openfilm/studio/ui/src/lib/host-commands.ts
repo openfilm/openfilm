@@ -7,10 +7,12 @@ import { studioHost, type CommunityItem, type StudioCommand, type StudioHost } f
 import { pageFront } from './page-front.ts';
 
 /** Target passed to `openPlugins` for a `show-examples` host command. */
-export function communityTarget(open: CommunityItem | undefined): { line?: string; page?: string } {
+export function communityTarget(open: CommunityItem | undefined): { line?: string; page?: string; sub?: string } {
   if (open?.kind === 'skill') return { page: open.name };
   if (open?.kind === 'discover') return { line: 'kind:skills' };
   if (open?.kind === 'community') return { line: open.tab };
+  /* the window's own list of them, where the desktop app's Library is not (the shell opens that: openYourSkills) */
+  if (open?.kind === 'your-skills') return { line: 'tools', sub: 'skills' };
   if (open?.kind === 'plugins') return {};
   return { line: 'examples', ...(open?.kind === 'example' ? { page: `example:${open.id}` } : {}) };
 }

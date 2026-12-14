@@ -54,6 +54,7 @@ test('communityTarget maps CommunityItem variants for openPlugins', () => {
   assert.deepEqual(communityTarget({ kind: 'discover' }), { line: 'kind:skills' });
   assert.deepEqual(communityTarget({ kind: 'community', tab: 'plugins' }), { line: 'plugins' });
   assert.deepEqual(communityTarget({ kind: 'community', tab: 'skills' }), { line: 'skills' });
+  assert.deepEqual(communityTarget({ kind: 'your-skills' }), { line: 'tools', sub: 'skills' });
   assert.deepEqual(communityTarget({ kind: 'plugins' }), {});
   assert.deepEqual(communityTarget({ kind: 'example', id: 'abc' }), { line: 'examples', page: 'example:abc' });
   assert.deepEqual(communityTarget({ kind: 'examples' }), { line: 'examples' });

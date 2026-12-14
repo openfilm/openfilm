@@ -13,7 +13,7 @@ import { studioHost, useHostPanel, type StudioCommand } from '@/lib/host';
 import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useHoverOpen } from '@/lib/hover-open';
 import { openProject } from '@/lib/navigate';
-import { openPlugins } from '@/lib/plugins-window';
+import { openPlugins, openYourSkills } from '@/lib/plugins-window';
 import { useSidePageHost } from '@/lib/side-page';
 import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
@@ -46,7 +46,8 @@ export function DesktopHome() {
       return;
     }
     if (command.type === 'show-examples') {
-      openPlugins(communityTarget(command.open));
+      if (command.open?.kind === 'your-skills') openYourSkills();
+      else openPlugins(communityTarget(command.open));
     }
   };
   React.useEffect(() => takeHostCommands('', (command) => homeCommand.current(command)), []);

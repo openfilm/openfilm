@@ -683,7 +683,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
          at 20. Every one, uncut: an agent's own can be a hundred or more, and a person may not remember the name to type.
          Each its name over what it does, with where it comes from when not OpenFilm's or the person's (this project's,
          the agent's own); typing finds one (the search line says so), and Manage skills at the foot opens the person's
-         skills and those to add */
+         skills: the Library's 插件和技能 › 技能, not the Community's (what there is to add) */
       {
         id: 'skills',
         groupLabel: t('skills.button'),
@@ -692,7 +692,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         trigger: '/',
         search: t('skills.search'),
         detailed: true,
-        footer: { id: 'skills:manage', label: t('skills.manage'), run: () => app.showExamples?.({ kind: 'community', tab: 'skills' }) },
+        footer: { id: 'skills:manage', label: t('skills.manage'), run: () => app.showExamples?.({ kind: 'your-skills' }) },
         items: nameableSkills.map((skill) => {
           const words = skillWords(skill.name, skill.description);
           const badge = !('source' in skill) ? t('skills.badgeAgent') : skill.source === 'project' ? t('skills.badgeProject') : undefined;
