@@ -1,7 +1,8 @@
 name: desktop
-# The official desktop app (CONTRIBUTING.md, Releases): push the tag v<version> (the version every package has), or run
-# it by hand for an existing tag. Each target is built (the Macs signed and notarized; Windows on a Mac too, Linux on
-# Ubuntu, neither signed), and the release goes whole into
+# The official desktop app is built and uploaded on a maintainer's Mac (CONTRIBUTING.md, Releases), and its tag
+# v<version> only records the release. This workflow is the fallback, run by hand on an existing tag
+# (`gh workflow run desktop.yml --ref v<version> -f tag=v<version>`). Each target is built (the Macs signed and
+# notarized; Windows on a Mac too, Linux on Ubuntu, neither signed), and the release goes whole into
 # OpenFilm's downloads bucket (apps/desktop/scripts/upload-release.mjs: desktop/<version>/, each file checked against
 # its feed, never overwritten with other bytes). Nobody is offered it yet: a maintainer publishes it to a channel (beta,
 # or stable with a rollout), and openfilm.dev/download/ serves what each channel names.
@@ -16,8 +17,6 @@ name: desktop
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY   a Cloudflare R2 token for the downloads bucket alone
 #                                  (Object Read & Write on openfilm-downloads)
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:

@@ -1,6 +1,6 @@
 # Changesets
 
 Each file here says which packages a pull request changes and how (`patch`, `minor`, `major`), with a line for the
-changelog. `pnpm changeset` writes one; the release workflow turns them into a "Version packages" pull request, and
-merging that publishes `openfilm` to npm. All the packages share one version (`fixed` in config.json); the desktop
-app is released from the tag `v<version>`. See CONTRIBUTING.md, Releases.
+changelog. `pnpm changeset` writes one; a release pull request turns them into the new version and its changelogs
+(`pnpm changeset version`), and `openfilm` is published to npm from it. All the packages share one version (`fixed`
+in config.json); the tag `v<version>` records each release. See CONTRIBUTING.md, Releases.

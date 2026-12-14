@@ -1,6 +1,7 @@
 name: release
-# Run on main to open or update the version PR. Merging the generated changelog triggers npm publication.
-# npm trusted publishing uses this workflow's OIDC token.
+# npm releases are published from a maintainer's computer (CONTRIBUTING.md, Releases). This workflow is the fallback,
+# run by hand on main: while changesets are pending it opens or updates the version PR, and otherwise it publishes the
+# version on main that npm does not have yet, with provenance (npm trusted publishing uses this workflow's OIDC token).
 #
 # Set up once, by a maintainer:
 #   - npmjs.com: the package `openfilm` → Settings → Trusted publishing → GitHub Actions:
@@ -10,9 +11,6 @@ name: release
 #   - GitHub: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['packages/openfilm/CHANGELOG.md']
 permissions:
   contents: read
 concurrency:

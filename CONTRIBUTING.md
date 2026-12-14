@@ -131,14 +131,22 @@ for something new; `major` only by agreement), and write a line for the changelo
 file it writes in `.changeset/`. A change to tests, docs or CI alone needs none (`pnpm changeset --empty` says so).
 Each line in the changelog links its pull request and thanks its author.
 
-All the packages share one version. Run `pnpm check:local` before releasing. For npm, run the **release** workflow
-on `main` to prepare the version PR. The workflow also runs when the generated `packages/openfilm/CHANGELOG.md`
-reaches `main`, so ordinary merges skip release jobs. Pending changesets go into a "Version packages"
-pull request that bumps it and writes the changelogs; merging it publishes `openfilm` to npm (with provenance, from CI
-only). Then a maintainer pushes the tag `v<version>`: the desktop workflow builds the app for macOS (signed and
-notarized), Windows and Linux (`.deb` and AppImage), and puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a maintainer publishes it to a channel
-(beta, or stable, possibly to a share of installs first); the website's download links and the apps' update checks
-follow what each channel names.
+All the packages share one version, and a maintainer releases it from their own computer:
+
+1. A release pull request runs `pnpm changeset version` (with `GITHUB_TOKEN` set, for the changelog's links), which
+   bumps the packages and writes the changelogs, and gives the version its entry in
+   `packages/openfilm/studio/ui/src/lib/whats-new.ts`. It is merged once `pnpm check:local` passes.
+2. `pnpm changeset publish` publishes `openfilm` to npm from that commit, with two-factor authentication.
+3. The desktop app is built on an Apple silicon Mac with `pnpm --filter @openfilm/desktop release --official`, adding
+   `--arch=x64` for Intel Macs (both signed and notarized), `--platform=win --arch=x64` for Windows and
+   `--platform=linux --arch=x64` for Linux (`.deb` and AppImage). `apps/desktop/scripts/upload-release.mjs` puts the
+   release whole into OpenFilm's downloads bucket.
+4. Nobody gets it until a maintainer publishes it to a channel (beta, or stable, possibly to a share of installs
+   first). The website's download links and the apps' update checks follow what each channel names.
+5. The tag `v<version>` on that commit records the release. The **release** and **desktop** workflows run only by
+   hand, as fallbacks.
+
+A version is released once: whatever is merged after it goes into the next version.
 
 ### Versions
 
