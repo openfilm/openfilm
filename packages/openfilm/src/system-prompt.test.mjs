@@ -41,13 +41,25 @@ test('an agent in a terminal is told how Studio is opened; one in the app, that 
   assert.match(systemPrompt('terminal'), /`openfilm open <folder>` starts Studio on a project/);
   assert.ok(!systemPrompt('terminal').includes('already open beside this chat'));
   assert.match(systemPrompt('app'), /Studio is open beside this chat/);
-  assert.match(systemPrompt('app'), /Write only there\..*<local_references>.*outside the project\. Keep originals untouched\./);
+  assert.match(systemPrompt('app'), /Write only there, except a skill they ask for\. .*<local_references>.*outside the project\. Keep originals untouched\./);
   assert.ok(!systemPrompt('terminal').includes('<local_references>'));
   /* in the app Studio is never opened: not a word of how it is */
   assert.ok(!systemPrompt('app').includes('openfilm open'));
   assert.ok(!systemPrompt('app').includes('starts Studio on a project'));
   /* a text of another's with the same marks is read the same way */
   assert.equal(systemPrompt('app', 'A\n\n<!-- in a terminal -->\nT\n\n<!-- in the app -->\nP\n\n<!-- everywhere -->\nE\n'), 'A\n\nP\n\nE\n');
+});
+
+test('a skill the person asks for is made in their skills folder, theirs in every project, and `openfilm` says where that is', () => {
+  /* made in a project's skills/, it was in no other project, and gone from the composer after each change to it
+     (reported 2026-12-14): the person's folder is where one goes, the project's only when they ask (src/skills.mjs mineLine) */
+  for (const where of ['terminal', 'app']) assert.match(systemPrompt(where), /copy what the work uses into the project\. Make a skill they ask for in their skills folder\.\n$/);
+  const cli = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));
+  const mine = join(fileURLToPath(new URL('.', import.meta.url)), 'no-such-skills-folder');
+  for (const agent of ['', 'app:c1']) {
+    const out = spawnSync(process.execPath, [cli], { encoding: 'utf8', env: { ...process.env, OPENFILM_AGENT: agent, OPENFILM_SKILLS: mine, OPENFILM_NO_UPDATE_CHECK: '1' } }).stdout;
+    assert.match(out, new RegExp(`\\n\\nThe person's skills folder, where a skill they ask you to make goes \\(a folder of its own, for every project; one they want kept with this film alone goes in the project's \`skills/\`\\): ${mine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`), agent || 'terminal');
+  }
 });
 
 test('in the app it says how the person points at Studio and how to point back; what follows `#` is each skill\'s', () => {

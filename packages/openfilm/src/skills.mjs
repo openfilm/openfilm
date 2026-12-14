@@ -36,7 +36,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { moveToTrash } from '../studio/server/trash.mjs';
 import { recycle } from '../studio/server/recycle-bin.mjs';
@@ -1028,6 +1028,19 @@ export function promptSkills(where = {}) {
 export const CATALOGUE_HEAD = 'Skills (`openfilm skill <name>…` prints them, several at once):';
 
 /**
+ * Where a skill the person asks an agent to make goes, said after the skills given (`openfilm` alone, and the desktop
+ * app's conversations: apps/desktop agent-context.mjs): the person's own skills folder (mySkillsDir), so it is theirs
+ * in every project, as Make one with the agent in the app asks too. The system prompt says to make it there
+ * (SYSTEM_PROMPT.md); this says where that is, which is the person's and so is not in that one text for everyone.
+ * A project's `skills/` keeps one with that film alone: listed in no other project, and given to no agent until the
+ * person allows it there, asked again whenever its files change (projectSkillAllowed). Reported 2026-12-14: an agent
+ * asked for a skill made it in the project's `skills/`, where it was missing from every other project, and gone from
+ * the composer after each change it made to it.
+ * @param {string} mine the person's skills folder
+ */
+export const mineLine = (mine) => `The person's skills folder, where a skill they ask you to make goes (a folder of its own, for every project; one they want kept with this film alone goes in the project's \`skills/\`): ${mine}`;
+
+/**
  * The skills given as a catalogue lists them, each by its full name (its uid, `owner/name`: `openfilm/film`,
  * `webgrs/borrow-style`, `local/my-brand`), the same for every agent and in every command, what it builds on by those
  * names, and what it is for. Data, so what changed since a conversation was last told can be said.
@@ -1080,8 +1093,9 @@ export function skillText(skill, where = 'terminal') {
  * with a SKILL.md) adds them all. The same skill again (its uid: the same name from the same owner) is replaced; one of
  * the same name from another owner stays beside it, in a folder of its own. → the skills added.
  * Where each came from is kept beside them (skillOrigins).
- * @param {string} from @param {{ mine?: string, move?: boolean, origin?: SkillOrigin, covers?: Record<string, string> }} [opts]  `move`: the folder is a
- *   download of the caller's; `origin`: where it came from (default: the folder)
+ * @param {string} from @param {{ mine?: string, move?: boolean, origin?: SkillOrigin | null, covers?: Record<string, string> }} [opts]  `move`: the folder is
+ *   moved rather than copied, being a download of the caller's or a project's own skill made the person's (moveToMine);
+ *   `origin`: where it came from (default: the folder); null, nowhere else, as one made where it is (moveToMine)
  * @returns {Promise<Skill[]>}
  */
 export async function addSkills(from, { mine = mySkillsDir(), move = false, origin = { from: 'folder', address: resolve(from) }, covers = {} } = {}) {
@@ -1100,14 +1114,14 @@ export async function addSkills(from, { mine = mySkillsDir(), move = false, orig
   for (const skill of found) {
     const name = SKILL_NAME.test(skill.name) ? skill.name : nameFrom(basename(skill.folder)) || 'skill';
     /* its folder: the same skill's, else its name, else whose and its name when another owner's has that */
-    const uid = skillUid('mine', skill.name, origin);
+    const uid = skillUid('mine', skill.name, origin ?? undefined);
     const same = there.find((k) => k.uid === uid);
     let folderName = same ? basename(same.folder) : name;
     for (let n = 1; !same && existsSync(join(mine, folderName)); n++) folderName = n === 1 ? uid.replace('/', '-') : `${uid.replace('/', '-')}-${n}`;
     const to = join(mine, folderName);
     const staging = `${to}.adding-${process.pid}`;
     await rm(staging, { recursive: true, force: true });
-    if (move && found.length === 1) await rename(skill.folder, staging);
+    if (move && found.length === 1) await moveFolder(skill.folder, staging);
     else await cp(skill.folder, staging, { recursive: true, filter: (p) => basename(p) !== '.git' });
     const picture = pictures.get(skill.name);
     if (picture) writeSkillCover(staging, picture);
@@ -1115,11 +1129,43 @@ export async function addSkills(from, { mine = mySkillsDir(), move = false, orig
     if (existsSync(to)) await moveToTrash(to);
     await rename(staging, to);
     /* where it came from first: whose it is (its uid) is read from it */
-    noteOrigins(mine, { [folderName]: { ...origin, added: new Date().toISOString() } });
+    noteOrigins(mine, { [folderName]: origin ? { ...origin, added: new Date().toISOString() } : null });
     const kept = readSkill(to, 'mine');
     if (kept) added.push(kept);
   }
   return added;
+}
+
+/** A folder moved to another place: renamed, else (a project on another disk than the person's skills) copied, then removed. @param {string} from @param {string} to */
+async function moveFolder(from, to) {
+  try { await rename(from, to); } catch (e) {
+    if (/** @type {any} */ (e)?.code !== 'EXDEV') throw e;
+    await cp(from, to, { recursive: true });
+    await rm(from, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A project's own skill made the person's (its page's Move to my skills): its folder moved as it is from the project's
+ * `skills/` into their skills folder, where every project has it, and its allowance in the project gone with it (one of
+ * the person's needs none: projectSkillAllowed). One of theirs that it would replace (the same uid, `local/<name>`)
+ * goes to the trash only with `replace`; else nothing moves and it throws, its `code` 'replaces'. → the skill it is now.
+ * Reported 2026-12-14: one an agent made in a project's `skills/` was in no other project.
+ * @param {Skill} skill one of `project`'s own @param {string} project the project's folder
+ * @param {{ mine?: string, home?: string, replace?: boolean }} [opts] `home`: the Studio home whose prefs.json keeps allowances
+ * @returns {Promise<Skill>}
+ */
+export async function moveToMine(skill, project, { mine = mySkillsDir(), home, replace = false } = {}) {
+  if (skill.source !== 'project') throw new Error('Only a project\'s own skill is moved to your skills.');
+  const inside = relative(resolve(project, PROJECT_SKILLS), resolve(skill.folder));
+  if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error('This skill is not in the project\'s skills folder.');
+  const uid = skillUid('mine', skill.name);
+  if (!replace && skillsIn(mine, 'mine').some((k) => k.uid === uid)) throw Object.assign(new Error(`One of your skills is ${uid} already.`), { code: 'replaces', uid });
+  /* no origin kept: it was made where it was, and that folder is gone (its page would name a folder that is not there) */
+  const [moved] = await addSkills(skill.folder, { mine, move: true, origin: null });
+  if (!moved) throw new Error('The skill could not be moved.');
+  allowProjectSkill(skill, project, false, home);
+  return moved;
 }
 
 /**

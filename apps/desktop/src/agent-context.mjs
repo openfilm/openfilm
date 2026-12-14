@@ -10,7 +10,8 @@
  *
  *   The context (`<openfilm_context>`), with a session's first message: the project's folder; the skills given, each by
  *   its uid, OpenFilm's own first, then the project's, the person's, those installed (openfilm/skills catalogueOrder),
- *   every one in full; the connectors usable, on and
+ *   every one in full; the person's skills folder, where a skill they ask for goes (openfilm/skills mineLine: theirs in
+ *   every project, not the project's `skills/`); the connectors usable, on and
  *   signed in; and for Pi, which reads no file of the project by itself, the project's own instructions (its AGENTS.md,
  *   else CLAUDE.md, as Pi would read them). Nothing that is off: a plugin, a skill or a connector the person turned off
  *   is never named, as they do not want it used.
@@ -43,9 +44,12 @@ export const NOTE = 'openfilm_context_note';
  * @typedef {{ name: string, after: string[], description: string }} CatalogueSkill  a skill as the catalogue lists it (openfilm/skills skillCatalogue)
  * @typedef {{ name: string, title: string }} Connector  a service signed in here, by its command's word
  * @typedef {{ path: string, content: string }} Instructions  a project file of instructions, by its name in the folder
- * @typedef {{ cwd: string, skills: CatalogueSkill[], connectors: Connector[], instructions: Instructions[] }} Context  what an agent is to know now
- * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], connectors: Connector[], instructions: Instructions[] }} Told
+ * @typedef {{ cwd: string, skills: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[] }} Context
+ *   what an agent is to know now; `mine`, the person's skills folder
+ * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[] }} Told
  *   what it was told: `given` every skill's name then, `listed` those it was told of, as they were
+ * @typedef {{ catalogueLines: (skills: CatalogueSkill[]) => string[], mineLine?: (mine: string) => string }} NoteLib
+ *   how the skills are said (openfilm/skills): their lines, and where the person's skills folder is
  */
 
 /**
@@ -91,33 +95,38 @@ const instructionsText = (instructions) => instructions.map((f) => `The project'
 
 const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What it is told now, kept to say later what changed. @param {Context} now @returns {Told} */
+const toldNow = (now) => ({ cwd: now.cwd, given: now.skills.map((s) => s.name), listed: now.skills, ...(now.mine ? { mine: now.mine } : {}), connectors: now.connectors, instructions: now.instructions });
+
 /**
  * All of it, as a session's first message carries it, and what that told.
- * @param {Context} now @param {{ catalogueLines: (skills: CatalogueSkill[]) => string[], head: string }} lib
+ * @param {Context} now @param {NoteLib & { head: string }} lib
  * @returns {{ text: string, told: Told }}
  */
-export function wholeContext(now, { catalogueLines, head }) {
+export function wholeContext(now, { catalogueLines, head, mineLine }) {
   const text = [
     `<${CONTEXT}>`,
     [
       `The project's folder, where you work: ${now.cwd}`,
       now.skills.length ? `${head}\n${catalogueLines(now.skills).join('\n')}` : 'Skills: none, no OpenFilm plugin is on.',
+      now.mine && mineLine ? mineLine(now.mine) : '',
       now.connectors.length ? connectorsText(now.connectors) : '',
       ...instructionsText(now.instructions),
     ].filter(Boolean).join('\n\n'),
     `</${CONTEXT}>`,
   ].join('\n');
-  return { text, told: { cwd: now.cwd, given: now.skills.map((s) => s.name), listed: now.skills, connectors: now.connectors, instructions: now.instructions } };
+  return { text, told: toldNow(now) };
 }
 
 /**
  * What changed since `was`, as a note says it, and what it was told then; no text when nothing it was told of did.
  * Skills given since, or changed, are told of in full; one no longer given is not named (it is off, or gone: no
  * command reads it now).
- * @param {Told} was @param {Context} now @param {{ catalogueLines: (skills: CatalogueSkill[]) => string[] }} lib
+ * The person's skills folder is said again when it moved, or to one told before it was said at all.
+ * @param {Told} was @param {Context} now @param {NoteLib} lib
  * @returns {{ text: string, told: Told }}
  */
-export function contextNote(was, now, { catalogueLines }) {
+export function contextNote(was, now, { catalogueLines, mineLine }) {
   const given = new Set(was.given);
   const listed = new Map(was.listed.map((s) => [s.name, s]));
   /* new here, and those the agent was told of that changed: in the catalogue's order */
@@ -125,10 +134,10 @@ export function contextNote(was, now, { catalogueLines }) {
   const parts = [];
   if (now.cwd !== was.cwd) parts.push(`The project's folder is now ${now.cwd}.`);
   if (fresh.length) parts.push(`Skills given now, or changed (\`openfilm skill <name>…\` prints them):\n${catalogueLines(fresh).join('\n')}`);
+  if (now.mine && now.mine !== was.mine && mineLine) parts.push(mineLine(now.mine));
   if (!same(now.connectors, was.connectors)) parts.push(now.connectors.length ? connectorsText(now.connectors) : 'No service is signed in here now: there are no connectors.');
   if (!same(now.instructions, was.instructions)) parts.push(...(now.instructions.length ? instructionsText(now.instructions) : ['The project has no instructions of its own now.']));
-  const told = { cwd: now.cwd, given: now.skills.map((s) => s.name), listed: now.skills, connectors: now.connectors, instructions: now.instructions };
-  return { text: parts.length ? `<${NOTE}>\nSince you were last told:\n\n${parts.join('\n\n')}\n</${NOTE}>` : '', told };
+  return { text: parts.length ? `<${NOTE}>\nSince you were last told:\n\n${parts.join('\n\n')}\n</${NOTE}>` : '', told: toldNow(now) };
 }
 
 /**
@@ -136,7 +145,7 @@ export function contextNote(was, now, { catalogueLines }) {
  * not known (`was` null: its first message, a conversation from before, or after a compaction), a note of what changed,
  * or nothing.
  * @param {Told | null} was @param {Context} now
- * @param {{ catalogueLines: (skills: CatalogueSkill[]) => string[], head: string }} lib
+ * @param {NoteLib & { head: string }} lib
  * @returns {{ text: string, told: Told, whole: boolean }}
  */
 export function contextFor(was, now, lib) {
@@ -201,8 +210,8 @@ export function replyLanguageNote(blocks) {
 
 /** What `openfilm/skills` gives the catalogue with. */
 export async function catalogueLib() {
-  const { CATALOGUE_HEAD, asRun, catalogueLines } = await skillsLib();
-  return { catalogueLines: (/** @type {CatalogueSkill[]} */ skills) => catalogueLines(skills), head: CATALOGUE_HEAD, asRun };
+  const { CATALOGUE_HEAD, asRun, catalogueLines, mineLine } = await skillsLib();
+  return { catalogueLines: (/** @type {CatalogueSkill[]} */ skills) => catalogueLines(skills), head: CATALOGUE_HEAD, asRun, mineLine };
 }
 
 /** A told record read back, checked: null when it is not one. @param {unknown} raw @returns {Told | null} */
@@ -215,6 +224,8 @@ export function toldOf(raw) {
     given: strings(r.given),
     listed: r.listed.filter((/** @type {any} */ s) => s && typeof s.name === 'string')
       .map((/** @type {any} */ s) => ({ name: s.name, after: strings(s.after), description: typeof s.description === 'string' ? s.description : '' })),
+    /* none in a record from before the folder was said: it is said with the next message */
+    ...(typeof r.mine === 'string' && r.mine ? { mine: r.mine } : {}),
     connectors: (Array.isArray(r.connectors) ? r.connectors : []).filter((/** @type {any} */ c) => c && typeof c.name === 'string')
       .map((/** @type {any} */ c) => ({ name: c.name, title: typeof c.title === 'string' ? c.title : c.name })),
     instructions: (Array.isArray(r.instructions) ? r.instructions : []).filter((/** @type {any} */ f) => f && typeof f.path === 'string' && typeof f.content === 'string')

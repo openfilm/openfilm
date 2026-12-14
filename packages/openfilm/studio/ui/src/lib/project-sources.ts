@@ -449,6 +449,15 @@ export const sourcesApi = {
     seen.skills.delete(projectId);
     window.dispatchEvent(new Event(SKILLS_CHANGED));
   },
+  /** a project's own skill made the person's, there in every project (its folder moved to their skills folder,
+   *  src/skills.mjs moveToMine): the uid it has now. One of theirs it would replace refuses it (SourceError, code
+   *  `replaces`) unless `replace`; whoever lists skills, for any project, reads them again */
+  moveSkillToMine: async (uid: string, projectId: string, replace = false): Promise<string> => {
+    const moved = await call<{ uid: string }>(`skills/${encodeURIComponent(uid)}/mine?project=${encodeURIComponent(projectId)}`, 'POST', { replace });
+    seen.skills.clear();
+    window.dispatchEvent(new Event(SKILLS_CHANGED));
+    return moved.uid;
+  },
   setSkillInstalled: async (uid: string, installed: boolean): Promise<void> => {
     await call<{ installed: boolean }>(`skills/${encodeURIComponent(uid)}/installed`, 'PUT', { installed });
     window.dispatchEvent(new Event(SKILLS_CHANGED));

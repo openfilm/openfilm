@@ -299,13 +299,15 @@ export const BROWSER_DOOR_ENV = 'OPENFILM_BROWSER_DOOR';
  * by its uid, what it builds on, what it is for), in the catalogue's order (catalogueOrder: OpenFilm's own, then the
  * project's, the person's, those installed). Asked again for each message, so a plugin or a skill turned on or off
  * since is told in the conversation (agent-context.mjs), never by changing a system prompt. Of a plugin that is off,
- * nothing: its skills are not given.
+ * nothing: its skills are not given. `mine`: the person's skills folder they are read from, where a skill they ask an
+ * agent for goes (openfilm/skills mineLine).
  * @param {{ cwd: string, mine?: string, prefsHome?: string }} o
- * @returns {Promise<{ skills: Array<{ name: string, after: string[], description: string }> }>}
+ * @returns {Promise<{ skills: Array<{ name: string, after: string[], description: string }>, mine: string }>}
  */
 export async function skillCatalogueFor({ cwd, mine, prefsHome }) {
   const { givenCatalogue, mySkillsDir } = await skillsLib();
-  return { skills: givenCatalogue({ project: cwd, mine: mine ?? mySkillsDir(), ...(prefsHome ? { home: prefsHome } : {}) }) };
+  const folder = mine ?? mySkillsDir();
+  return { skills: givenCatalogue({ project: cwd, mine: folder, ...(prefsHome ? { home: prefsHome } : {}) }), mine: folder };
 }
 
 /** @param {string} agent @param {Parameters<typeof sessionSkills>[1]} o */

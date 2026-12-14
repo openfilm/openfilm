@@ -1769,12 +1769,12 @@ export class AgentSession {
 
   /**
    * What the agent is to know of OpenFilm now (agent-context.mjs): the project's folder, the skills given (asked again
-   * for each message), the connectors in its environment, and for the app's own agent, which reads no file of the
-   * project by itself, the project's own instructions.
+   * for each message) and the person's skills folder, where one they ask for goes, the connectors in its environment,
+   * and for the app's own agent, which reads no file of the project by itself, the project's own instructions.
    */
   async contextNow() {
-    const { skills } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
-    return { cwd: this.opts.cwd, skills, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [] };
+    const { skills, mine } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
+    return { cwd: this.opts.cwd, skills, mine, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [] };
   }
 
   /** What the agent has been told, kept for the session (null: nothing it can be counted on to have). */

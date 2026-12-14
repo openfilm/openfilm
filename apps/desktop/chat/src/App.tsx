@@ -1287,6 +1287,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   }, [allRunning, sessions, projectKey, agentWho]);
   const runningHere = React.useMemo(() => allRunning.filter((r) => r.projectId === projectKey), [allRunning, projectKey]);
   const running = React.useMemo(() => new Set(runningHere.map((r) => r.sessionId)), [runningHere]);
+  /* a turn that ended may have made or changed one of the person's skills (SYSTEM_PROMPT.md: one they ask for goes in
+     their skills folder): the skills a message can name read again, so `/` has it at once */
+  const turnsHere = runningHere.length;
+  const turnsBefore = React.useRef(turnsHere);
+  React.useEffect(() => {
+    if (turnsHere < turnsBefore.current) void reloadSkills();
+    turnsBefore.current = turnsHere;
+  }, [turnsHere, reloadSkills]);
   /* those waiting on the person's answer (a question, a permission): the sidebar's light says so */
   const waiting = useWaitingLocalTurns(runningHere);
   const taskPaused = !active && (asset?.status === 'cancelled' || asset?.status === 'error' || agentInterrupted);

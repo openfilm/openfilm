@@ -35,7 +35,7 @@ import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
-import { closePlugins, openPlugins } from '@/lib/plugins-window';
+import { closePlugins, openYourSkills } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
 import { OtherProjectMedia } from '@/components/OtherProjectMedia';
@@ -219,13 +219,15 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     showToast(t('assetDrawer.workbenchAdded'), { label: t('assetDrawer.workbenchOpen'), run: () => showWorkbench(workbench) });
   }, [showToast, showWorkbench, t]);
   /* a project that brings skills not allowed in it yet says so as it opens, once, with the way to look at them
-     (src/skills.mjs projectSkillAllowed): nothing of them reaches an agent until then */
+     (src/skills.mjs projectSkillAllowed): nothing of them reaches an agent until then. They are looked at among the
+     person's skills, each waiting one with its own 查看并允许 (lib/plugins-window openYourSkills: the Library's 插件和技能
+     › 技能). Not the Community's 已收藏 (`mine`), its bookmarks alone, where this went until 2026-12-14 */
   React.useEffect(() => {
     if (!projectId) return;
     let live = true;
     void sourcesApi.skills(projectId).then((list) => {
       const waiting = list.filter((k) => k.waits).length;
-      if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: () => openPlugins({ line: 'mine' }) });
+      if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: openYourSkills });
     }, () => {});
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps

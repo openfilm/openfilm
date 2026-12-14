@@ -86,14 +86,15 @@ const updateNotice = async (network) => {
 };
 if (RAW.length === 0) {
   await updateNotice(true);
-  const { asRun, promptSkills } = await import('../src/skills.mjs');
+  const { asRun, mineLine, mySkillsDir, promptSkills } = await import('../src/skills.mjs');
   const { systemPrompt } = await import('../src/system-prompt.mjs');
   const { projectAround } = await import('../src/project-folder.mjs');
   const where = IN_APP ? 'app' : 'terminal';
   /* and the connectors this session has, each a command (src/connector-cli.mjs) */
   const connectors = (await import('../src/connector-cli.mjs')).connectorsLine('openfilm');
-  /* the skills given here, as the desktop app tells its agents them: the project around's own too */
-  console.log(asRun(`${systemPrompt(where)}\n${promptSkills({ project: projectAround(process.cwd()) })}${connectors ? `\n${connectors}\n` : ''}`, RUN).trimEnd());
+  /* the skills given here, as the desktop app tells its agents them: the project around's own too; then where a skill
+     the person asks for goes (src/skills.mjs mineLine) */
+  console.log(asRun(`${systemPrompt(where)}\n${promptSkills({ project: projectAround(process.cwd()) })}\n${mineLine(mySkillsDir())}\n${connectors ? `\n${connectors}\n` : ''}`, RUN).trimEnd());
   process.exit(0);
 }
 if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
