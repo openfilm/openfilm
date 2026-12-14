@@ -59,7 +59,7 @@ export interface Submission {
  * files only they show), each chosen or not.
  */
 export type FilmPart = string;
-export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
+export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big' | 'unreadable' | 'render-name';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
@@ -86,7 +86,8 @@ export interface FilmShareable {
   chapters?: { title: string; from: number; to: number }[];
   /** what its subtitles say, the first few thousand characters (none: it has none), for Publish to tell their language */
   subtitles?: string;
-  problem?: FilmProblem; file?: string;
+  /** `detail`: what is wrong, as Studio says it (`unreadable`: the first problem in film.html, with its line) */
+  problem?: FilmProblem; file?: string; detail?: string;
 }
 export interface FilmRequest {
   language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;

@@ -64,7 +64,7 @@ import {
 import {
   CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
   compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, filmStageOf, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderDefaults, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderDefaults, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, healCover, drawCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -428,6 +428,9 @@ export default (studio) => {
    * @param {{ id: string, path: string }} project
    */
   const communityRender = async (project) => {
+    /* a clip of the film named as its render is written would be moved aside and written over: refused */
+    const clash = await renderClash(project.path);
+    if (clash) throw new studio.HttpError(409, `${clash} is a clip of the film named as its render is written. Rename it first.`, { code: 'render-name', item: clash });
     const name = basename(project.path);
     const kept = new Set([...rendersAside.values()].filter((k) => k.root === project.path).map((k) => k.aside));
     for (const left of await readdir(project.path).catch(() => /** @type {string[]} */ ([]))) {

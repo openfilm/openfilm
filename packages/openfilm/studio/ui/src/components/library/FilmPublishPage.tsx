@@ -231,7 +231,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const toast = useToast();
   const filmShare = usePart('community.film');
   const plain = useSaid();
-  const said = (code: string | null | undefined, message: string) => (code && FILM_PROBLEM[code] ? t(`assetDrawer.${FILM_PROBLEM[code]}`).replace('{file}', () => message.split(' ')[0] ?? '') : plain(code, message));
+  /* the file it names whole (a render's name is the project's, often with spaces), and what is wrong as Studio says it */
+  const said = (code: string | null | undefined, file: string, detail = '') => (code && FILM_PROBLEM[code] ? t(`assetDrawer.${FILM_PROBLEM[code]}`).replace('{file}', () => file).replace('{detail}', () => detail).trim() : plain(code, file));
   const you = useWho();
   const sharing = useSharing(said, { line: editing ? `film-publish:@${editing.owner}/${editing.name}` : `film-publish:${projectId}` });
   const me = you.who?.profile?.name ?? null;
@@ -501,7 +502,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       : listing ? { id: 'film', state: 'ok', text: t('filmPublish.checkFilmListed') }
         : { id: 'film', state: 'todo', text: t('filmPublish.checkFilmPick'), go: onPick })
     : !film ? (filmError ? { id: 'film', state: 'problem', text: filmError } : { id: 'film', state: 'wait', text: t('filmPublish.checkFilmReading') })
-      : film.problem ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? ''), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+      : film.problem ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? '', film.detail), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
         : over ? { id: 'film', state: 'problem', text: t('filmPublish.checkOver').replace('{size}', sizeOf(total.bytes, language)).replace('{max}', sizeOf(limits?.bytes ?? 0, language)), go: goTo('parts', true) }
           : { id: 'film', state: 'ok', text: t('filmPublish.checkFilmOk') },
     ...(!projectId ? [] : [putting !== null ? { id: 'render', state: 'wait' as const, text: t('publish.renderPutting').replace('{n}', String(Math.round(putting * 100))) }
@@ -620,7 +621,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
             </div>
           ) : null}
           {filmError ? <p role="alert" className={styles.warn}>{filmError}</p> : null}
-          {film?.problem ? <p role="alert" className={styles.warn} data-film-problem="">{said(film.problem, film.file ?? '')}</p> : null}
+          {film?.problem ? <p role="alert" className={styles.warn} data-film-problem="">{said(film.problem, film.file ?? '', film.detail)}</p> : null}
 
           {/* its details: its title and its 简介, what every card of it shows */}
           <section className={styles.card} data-film-publish-basics="">

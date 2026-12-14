@@ -71,13 +71,14 @@ const filesDigest = (files) => sha256Of(Buffer.from(files.map((f) => `${f.path}\
  * What a film shared with the parts `asked` holds now, as its share would send it (startFilmShare): the parts that hold
  * something, in their own order, and filesDigest of their files, its render aside, to be compared with its listing
  * (listedContents). Each file read once a run while it is as it was (sha256OfFile); `read` told how many are read.
- * @param {string} root @param {Record<string, FilmFile[]>} byPart filmParts' parts @param {string[]} asked
+ * @param {FilmParts} found filmParts' answer @param {string[]} asked
  * @param {(read: number, files: number) => void} [read]
  */
-async function contentsOf(root, byPart, asked, read) {
+async function contentsOf(/** @type {FilmParts} */ found, asked, read) {
+  const byPart = found.parts;
   const order = Object.keys(byPart).filter((part) => asked.includes(part));
   const parts = order.filter((part) => part === 'edit' || byPart[part]?.length);
-  const chosen = order.flatMap((part) => byPart[part] ?? []).filter((file) => !isRenderOf(root, file.name));
+  const chosen = order.flatMap((part) => byPart[part] ?? []).filter((file) => file.name !== found.render);
   const files = [];
   for (const file of chosen) {
     files.push({ path: file.name, sha256: await sha256OfFile(file.file) });
@@ -120,7 +121,7 @@ export async function sameAsListed(root, film, asked, { fetch: send = fetch, tim
   if (!film.owner) return false;
   const listed = await listedContents(film.owner, film.name, send, timeoutMs);
   if (!listed) return false;
-  const now = await contentsOf(root, (await filmParts(root)).parts, asked, read);
+  const now = await contentsOf(await filmParts(root), asked, read);
   return now.files === listed.files && sameParts(now.parts, listed.parts);
 }
 
@@ -136,7 +137,10 @@ const PART = /^[a-z][a-z0-9-]{0,39}$/;
  * render, each, and its render (River 2026-11-28: "a finished film up to 1 GB, its files up to 1 GB").
  */
 export const FILM_LIMITS = { files: 1500, bytes: 1024 * MIB, fileBytes: 1024 * MIB, renderBytes: 1024 * MIB };
-/** Its render: `<folder>.mp4` beside film.html, as `openfilm film render` and Publish write it. */
+/**
+ * Whether a file has its render's name: `<folder>.mp4` beside film.html, as `openfilm film render` and Publish write
+ * it. It is its render only when the film does not play it (filmParts `render`, `clash`).
+ */
 const isRenderOf = (/** @type {string} */ root, /** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === basename(root);
 /** The kinds of video a render may be. */
 const RENDER_KINDS = ['mp4', 'webm', 'mov', 'm4v'];
@@ -161,6 +165,11 @@ export async function renderLength(file) {
   return lengths.get(key);
 }
 
+/** A clip of the film named as its render is written (filmParts `clash`), or null: no render is made over it. @param {string} root */
+export async function renderClash(root) {
+  return (await filmParts(root)).clash;
+}
+
 /** A project's render as it is now: its file, and whether the film changed since it was made. @param {string} root */
 export async function currentRender(root) {
   const { render, file } = await renderOf(root);
@@ -169,12 +178,12 @@ export async function currentRender(root) {
 
 /**
  * A project's render and when it was made, read as filmShareable reads it: `stale` when a file the film plays changed
- * after it. @param {string} root
+ * after it. A file of its name that the film plays is no render (filmParts `clash`). @param {string} root
  */
-async function renderOf(root, /** @type {FilmFile[] | null} */ edit = null) {
-  const files = edit ?? (await filmParts(root)).parts.edit ?? [];
-  const own = basename(root);
-  const made = files.find((f) => !f.name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(f.name) && f.name.replace(/\.[^.]+$/, '') === own);
+async function renderOf(root, /** @type {FilmParts | null} */ found = null) {
+  const known = found ?? await filmParts(root);
+  const files = known.parts.edit ?? [];
+  const made = known.render ? files.find((f) => f.name === known.render) : undefined;
   const at = made ? (await stat(made.file).catch(() => null))?.mtimeMs ?? 0 : 0;
   const newest = await newestOf(files.filter((f) => f !== made));
   const render = made ? { name: made.name, bytes: made.size, at: new Date(at).toISOString(), stale: newest > at + 1000 } : null;
@@ -203,6 +212,9 @@ async function newestOf(files) {
 export async function putRender(root, from, trash) {
   const ext = extname(String(from.file)).slice(1).toLowerCase();
   if (!RENDER_KINDS.includes(ext)) throw new HttpError(415, 'A film plays from an MP4, MOV, WebM or M4V video.', { code: 'not-video' });
+  /* a clip of the film named as its render: it is not put in the trash for one */
+  const clash = (await filmParts(root)).clash;
+  if (clash) throw new HttpError(409, `${clash} is a clip of the film named as its render is written. Rename it first.`, { code: 'render-name', item: clash });
   const name = `${basename(root)}.${ext}`;
   const into = join(root, `.${name}.${process.pid}.${Date.now()}.putting`);
   try {
@@ -291,7 +303,12 @@ export function readmePictures(text) {
   return [...out];
 }
 
-/** @typedef {{ parts: Record<string, FilmFile[]>, left: { path: string, why: 'empty' | 'name' | 'too-big', part: string }[] }} FilmParts */
+/**
+ * @typedef {{ parts: Record<string, FilmFile[]>, left: { path: string, why: 'empty' | 'name' | 'too-big', part: string }[],
+ *   render: string | null, clash: string | null }} FilmParts
+ * `render`: its render's path (in its edit), when it has one; `clash`: a file of the render's name that the film plays,
+ * which is a clip of it and so no render
+ */
 
 /**
  * A project's files by the part of a shared film each belongs to, in that order: `edit`, then each plugin's that keeps
@@ -328,12 +345,15 @@ export async function filmParts(root) {
   const theirs = new Map();
   for (const { plugin, files } of byPlugin) if (plugin !== OWN) for (const f of files) if (!theirs.has(f)) theirs.set(f, plugin);
   /** @type {FilmParts} */
-  const out = { parts: { edit: [] }, left: [] };
+  const out = { parts: { edit: [] }, left: [], render: null, clash: null };
   for (const { plugin } of byPlugin) if (plugin !== OWN && PART.test(plugin) && plugin !== 'edit' && plugin !== 'media') out.parts[plugin] = [];
   out.parts.media = [];
-  const own = basename(root);
-  const isRender = (/** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === own;
+  /* its render is a video made of it: a file of that name the film plays is one of its clips, never its render (taken
+     as one, a film made one's own was without it, and making its render moved it aside and wrote over it) */
+  const isRender = (/** @type {string} */ name) => isRenderOf(root, name) && !played.has(name);
   const files = [...all.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  out.render = files.find((file) => isRender(file.name))?.name ?? null;
+  out.clash = files.find((file) => isRenderOf(root, file.name) && played.has(file.name))?.name ?? null;
   /** @type {Map<string, string | null>} path → its part, or null when it is not shared */
   const partOf = new Map(files.map((file) => {
     const plugin = theirs.get(file.name);
@@ -479,20 +499,31 @@ async function secretIn(/** @type {FilmFile[]} */ files) {
 
 const sum = (/** @type {FilmFile[]} */ files) => ({ files: files.length, bytes: files.reduce((n, file) => n + file.size, 0) });
 
+/** What Studio cannot read in a project's film.html (its first problem), or null when it reads it. @param {string} root */
+async function unreadable(root) {
+  const text = await readFile(join(root, 'film.html'), 'utf8').catch(() => null);
+  if (text == null) return null;
+  const read = readFilmFile(text);
+  return read.value ? null : (read.problems[0] ?? 'film.html cannot be read.');
+}
+
 /**
  * A project as a film to share: what each part holds, and what stands in the way of sharing its edit (`problem`:
- * `no-film`, there is no film.html or it plays nothing; `too-big` or `too-many`, the edit alone is more than a shared
- * film may be; `secret`, a file of the edit holds what looks like a key, named in `file`). `parts`: each that holds
+ * `no-film`, there is no film.html or it plays nothing; `unreadable`, Studio cannot read its film.html, what is wrong
+ * in `detail`; `render-name`, a clip has the name its render is written to, named in `file`; `too-big` or `too-many`,
+ * the edit alone is more than a shared film may be; `secret`, a file of the edit holds what looks like a key, named in
+ * `file`). `parts`: each that holds
  * something, in its order, the edit always first. `left`: files that cannot go.
  * @param {string} root
  */
 export async function filmShareable(root, /** @type {number | null | undefined} */ seconds = null) {
-  const { parts: byPart, left } = await filmParts(root);
+  const found = await filmParts(root);
+  const { parts: byPart, left } = found;
   const parts = { edit: byPart.edit ?? [] };
   const edit = sum(parts.edit);
   /* its render (`<folder>.mp4` beside film.html, as `openfilm film render` and Publish write it), the film its page plays:
      when it was made, and whether the film changed since (what it plays, made after it) */
-  const { render, file: renderFile } = await renderOf(root, parts.edit);
+  const { render, file: renderFile } = await renderOf(root, found);
   const made = renderFile ? parts.edit.find((f) => f.file === renderFile) : undefined;
   /* how long it is: as Studio learnt it drawing the film, else as its render, the film as it is now, plays */
   const length = seconds ?? (render && !render.stale && renderFile ? await renderLength(renderFile) : null);
@@ -507,10 +538,16 @@ export async function filmShareable(root, /** @type {number | null | undefined} 
   const chapters = length ? await filmChapters(root, length).catch(() => []) : [];
   /* what its subtitles say (filmSubtitles), for Publish to tell the language its words are in */
   const subtitles = await filmSubtitles(root, Object.values(byPart).flat()).catch(() => '');
-  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string, owner?: string, at?: string, changed: boolean } | null, chapters: { title: string, from: number, to: number }[], subtitles?: string, duration?: number, problem?: string, file?: string }} */
+  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string, owner?: string, at?: string, changed: boolean } | null, chapters: { title: string, from: number, to: number }[], subtitles?: string, duration?: number, problem?: string, file?: string, detail?: string }} */
   const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters, ...(subtitles ? { subtitles } : {}), ...(length ? { duration: length } : {}) };
   /* a film.html alone plays nothing: what it plays is what is shared */
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.openfilm/')).length < 2) return { ...out, problem: 'no-film' };
+  /* a film.html Studio cannot read opens for no one who makes it their own: said with what is wrong in it */
+  const unread = await unreadable(root);
+  if (unread) return { ...out, problem: 'unreadable', file: 'film.html', detail: unread };
+  /* a clip named as its render is written: shared, it was taken for the render and left out of the film made one's
+     own; rendered, it was moved aside and written over */
+  if (found.clash) return { ...out, problem: 'render-name', file: found.clash };
   /* a file the film plays that cannot go (empty, a name the Community does not take, too large): shared without it,
      the film would not play, so it is said before anything is sent, with the file */
   const played = left.find((file) => file.part === 'edit');
@@ -717,6 +754,11 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
       delete job.read;
       delete job.files;
     }
+    /* what no one who made it their own could open, refused before anything is made or sent */
+    const unread = await unreadable(root);
+    if (unread) throw new HttpError(422, unread, { code: 'unreadable', item: 'film.html' });
+    const clash = (await filmParts(root)).clash;
+    if (clash) throw new HttpError(422, `${clash} is a clip of the film named as its render is written. Rename it, then share the film.`, { code: 'render-name', item: clash });
     /* its render, made first when it has none that is current (shared again after a failure: made already) */
     if (render && !(await currentRender(root))) {
       Object.assign(job, { doing: 'rendering', rendering: 0 });
@@ -724,13 +766,13 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
       goOn(signal);
       delete job.rendering;
     }
-    const { parts } = await filmParts(root);
+    const { parts, render: renderName } = await filmParts(root);
     /* in the parts' own order, whatever order they were asked in */
     const order = Object.keys(parts).filter((part) => asked.parts.includes(part));
     const chosen = order.flatMap((part) => parts[part] ?? []);
     if (!chosen.some((file) => file.name === 'film.html')) throw new HttpError(422, 'There is no film here to share.', { code: 'no-film' });
     /* its render, held apart: the film its Community page plays, cut there for streaming */
-    const rendered = chosen.find((file) => isRenderOf(root, file.name)) ?? null;
+    const rendered = renderName ? chosen.find((file) => file.name === renderName) ?? null : null;
     const bytes = chosen.reduce((n, file) => n + file.size, 0) - (rendered?.size ?? 0);
     if (bytes > FILM_LIMITS.bytes || (rendered?.size ?? 0) > FILM_LIMITS.renderBytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' });
     if (chosen.length > FILM_LIMITS.files) throw new HttpError(422, 'It has more files than a shared film may have. Share less of it.', { code: 'too-many' });

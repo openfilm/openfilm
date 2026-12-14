@@ -247,6 +247,43 @@ test('a file the film plays that cannot go (empty, too large, a name not taken) 
   assert.deepEqual(shown.left.find((f) => f.path === 'assets/still.png'), { path: 'assets/still.png', why: 'empty', part: 'edit' });
 });
 
+test('a film.html Studio cannot read is not shared, and says what is wrong in it: no one who made it their own could open it', async (t) => {
+  /* as a film was shared to the Community (2026-12): a clip with an attribute a film does not take */
+  const { root } = project(t, { more: { 'film.html': '<!doctype html><html><head><meta name="viewport" content="width=1920, height=1080"></head><body>\n<section><video src="assets/clip.mp4" at="0" controls="false"></video><img src="assets/still.png" at="2"></section>\n</body></html>' } });
+  const shown = await filmShareable(root);
+  assert.deepEqual([shown.problem, shown.file], ['unreadable', 'film.html']);
+  assert.match(shown.detail, /film\.html:2: .*controls is not an attribute of a clip/);
+  const cloud = sharing();
+  const refused = await done((await startFilmShare(root, request(), { ...how(), fetch: cloud.get })).job);
+  assert.deepEqual([refused.state, refused.code], ['failed', 'unreadable']);
+  assert.deepEqual(cloud.calls, []);
+});
+
+test('a clip named as the film\'s render is written is a clip of it, never its render: it is not shared, rendered over or trashed for one', async (t) => {
+  /* the film plays `Rain Night.mp4`, the name its render takes in the folder `Rain Night` */
+  const { root } = project(t, { more: { 'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'c0', src: 'Rain Night.mp4', at: 0 }, { id: 'c1', src: 'assets/still.png', at: 2, time: [0, 1] }] }] }), 'Rain Night.mp4': 'the only clip' } });
+  const parts = await filmParts(root);
+  assert.deepEqual([parts.render, parts.clash], [null, 'Rain Night.mp4']);
+  assert.ok(parts.parts.edit.some((f) => f.name === 'Rain Night.mp4'), 'it is played, so it is the edit\'s');
+  const shown = await filmShareable(root);
+  assert.deepEqual([shown.problem, shown.file, shown.render], ['render-name', 'Rain Night.mp4', null]);
+  /* sharing it stops before a render is made, which would move the clip aside and write over it */
+  let rendered = false;
+  const cloud = sharing();
+  const refused = await done((await startFilmShare(root, request(), { ...how(), fetch: cloud.get, render: async () => { rendered = true; } })).job);
+  assert.deepEqual([refused.state, refused.code, refused.item, rendered], ['failed', 'render-name', 'Rain Night.mp4', false]);
+  assert.deepEqual(cloud.calls, []);
+  /* nor is an export put in its place */
+  const trashed = [];
+  await assert.rejects(putRender(root, { file: join(root, 'assets', 'clip.mp4') }, async (_, name) => { trashed.push(name); }), (e) => e instanceof HttpError && e.extra?.code === 'render-name');
+  assert.deepEqual(trashed, []);
+  assert.equal(readFileSync(join(root, 'Rain Night.mp4'), 'utf8'), 'the only clip');
+  /* the same name not played is its render, as before */
+  const other = project(t);
+  writeFileSync(join(other.root, 'Rain Night.mp4'), 'a render');
+  assert.deepEqual([(await filmParts(other.root)).render, (await filmParts(other.root)).clash], ['Rain Night.mp4', null]);
+});
+
 test('what stands in the way of sharing a film: none to share, or a key left in a file of it', async (t) => {
   const empty = project(t, { more: { 'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [] }] }) } });
   assert.equal((await filmShareable(empty.root)).problem, 'no-film');
@@ -693,6 +730,33 @@ test('making a film one\'s own does not fetch its render: it plays and renders a
   assert.deepEqual(fetched.sort(), ['https://files.test/assets/a.png', 'https://files.test/film.html']);
   assert.ok(existsSync(join(folder, 'film.html')));
   assert.ok(!existsSync(join(folder, 'Rain Night.mp4')));
+});
+
+test('making a film one\'s own fetches what it lists as its render when the film plays that file: a clip shared as a render', async (t) => {
+  const { root } = project(t);
+  const library = join(dirname(root), 'library');
+  mkdirSync(library, { recursive: true });
+  const body = (text) => Buffer.from(text);
+  /* as a film was listed (2026-12): its one clip, named as a render, taken for its render when it was shared */
+  const files = [{ path: 'film.html', data: body('<html><body><section><video src="./liangge-women.mp4#t=0" at="0"></video></section></body></html>') }, { path: 'README.md', data: body('# 两个我们') }, { path: 'liangge-women.mp4', data: body('the film\'s only clip') }];
+  const listed = files.map((f) => ({ path: f.path, bytes: f.data.length, sha256: sha(f.data), url: `https://files.test/${f.path}` }));
+  const fetched = [];
+  const get = async (url) => {
+    if (String(url).includes('/v1/community/films/ran/liangge-women')) return Response.json({ film: { title: '两个我们', files: listed, render: 'liangge-women.mp4' } });
+    fetched.push(String(url));
+    return new Response(files.find((f) => `https://files.test/${f.path}` === String(url)).data);
+  };
+  const progress = [];
+  const folder = await fetchHostedProject({ owner: 'ran', name: 'liangge-women', manifest: manifestOf(listed.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 }))) }, { library, fetch: get, onProgress: (p) => progress.push(p) });
+  assert.deepEqual(fetched.sort(), ['https://files.test/README.md', 'https://files.test/film.html', 'https://files.test/liangge-women.mp4']);
+  assert.equal(readFileSync(join(folder, 'liangge-women.mp4'), 'utf8'), 'the film\'s only clip');
+  assert.equal(progress.at(-1).percent, 100);
+  /* what the light copy of a film's page takes is as before: never its render */
+  const light = join(dirname(root), 'light');
+  mkdirSync(light, { recursive: true });
+  fetched.length = 0;
+  await fetchHostedProject({ owner: 'ran', name: 'liangge-women', manifest: null }, { library: light, fetch: get, only: (f) => f.path === 'README.md' });
+  assert.deepEqual(fetched, ['https://files.test/README.md']);
 });
 
 const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
