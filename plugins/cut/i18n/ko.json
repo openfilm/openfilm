@@ -86,6 +86,7 @@
     "stepAuto": "자막 자동 생성",
     "stepCut": "자막으로 자르기",
     "stepImport": "자막 가져오기",
+    "stepJoin": "자막 합치기",
     "stepLook": "자막 스타일 변경",
     "stepNew": "새 자막 트랙",
     "stepPlace": "자막 위치 변경",

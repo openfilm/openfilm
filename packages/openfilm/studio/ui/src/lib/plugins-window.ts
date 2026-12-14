@@ -8,6 +8,7 @@ import * as React from 'react';
 
 import type { FeatureKind } from '@/components/feature-kinds';
 import { studioHost } from './host';
+import { sideHistory } from './side-history';
 
 /**
  * A place in the window: Mine (the person's plugins and skills); Featured (the Community's first page: the shelves a
@@ -63,6 +64,16 @@ export function openPlugins(how: { line?: PluginsLine | string; page?: string | 
   set({ open: true, line: how.line ? named(how.line) : how.page ? state.line : FIRST_LINE, page: how.page ?? null, ...(how.query ? { query: how.query } : {}), sub: how.sub ?? null });
 }
 export function closePlugins(): void { set({ ...state, open: false, page: null }); }
+/**
+ * The person's own skills (theirs, the projects', those waiting to be allowed), for the chat's Manage skills and the
+ * notice of a project's skills waiting: the Library's 插件和技能 › 技能 in the desktop app's window (studioHost
+ * .conversations: shell/top-bar draws it); else this window on the same list (in a browser, what the desktop app adds
+ * instead). Not the Community's skills, what there is to add.
+ */
+export function openYourSkills(): void {
+  if (studioHost?.conversations) sideHistory.open({ page: 'library', place: 'tools:skills', at: '' });
+  else openPlugins({ line: 'tools', sub: 'skills' });
+}
 export function showPluginsLine(line: PluginsLine | string, sub: string | null = null): void { set({ ...state, line: named(line), page: null, sub }); }
 export function showPluginsPage(page: string | null): void { set({ ...state, page }); }
 

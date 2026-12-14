@@ -86,6 +86,7 @@
     "stepAuto": "识别字幕",
     "stepCut": "按字幕剪掉",
     "stepImport": "导入字幕",
+    "stepJoin": "合并字幕",
     "stepLook": "修改字幕样式",
     "stepNew": "新建字幕轨",
     "stepPlace": "调整字幕位置",

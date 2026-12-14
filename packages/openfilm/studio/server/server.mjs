@@ -78,7 +78,7 @@ import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { PROJECT_DIR, isProjectFolder, namesPath, outerProject, projectMarks, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
 import { binDelete, binList, binProject, binRestore, recycle } from './recycle-bin.mjs';
-import { allowProjectSkill, appIconIn, revocationOf, revokedNow, trustedNow, pluginTrusted, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
+import { allowProjectSkill, appIconIn, revocationOf, revokedNow, trustedNow, pluginTrusted, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, moveToMine, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
 import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginHost } from './plugin-host.mjs';
 import { doorRoute, serviceRunRoute, useServicePrograms } from './service-programs.mjs';
@@ -1738,6 +1738,26 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       allowProjectSkill(skill, project.path, on);
       if (!on) pluginHost.stop(skill.uid);
       return json(res, 200, { on });
+    }
+    /* a project's own skill made the person's, there in every project (POST ?project= { replace }): its folder moved to
+       their skills folder (src/skills.mjs moveToMine) → { uid }, the uid it has now; one of theirs it would replace is
+       said first (409, `code` replaces), and goes to the trash only with `replace` */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'mine' && req.method === 'POST') {
+      const replace = (await readJson(req))?.replace === true;
+      const id = url.searchParams.get('project');
+      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      if (!project) throw new HttpError(404, 'no such project');
+      const skill = listSkills({ project: project.path }).find((k) => k.uid === decodeURIComponent(parts[1]));
+      if (!skill || skill.source !== 'project') throw new HttpError(404, 'no skill of this project by that name');
+      let moved;
+      try { moved = await moveToMine(skill, project.path, { replace }); } catch (e) {
+        const said = /** @type {any} */ (e);
+        if (said?.code === 'replaces') throw new HttpError(409, said.message, { code: 'replaces', uid: said.uid });
+        throw new HttpError(500, e instanceof Error ? e.message : String(e));
+      }
+      /* its program, run as the project's, stops: as the person's it runs once they let it */
+      pluginHost.stop(skill.uid);
+      return json(res, 200, { uid: moved.uid });
     }
     /* a skill turned on or off, by uid, for every project (PUT { on }) */
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'on' && req.method === 'PUT') {

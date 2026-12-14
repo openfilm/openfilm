@@ -76,6 +76,20 @@ test('Windows graph fallback distinguishes NVENC exhaustion, repeated hardware s
   assert.equal(graphFailure(stall(), next, ['-c:v', 'h264_nvenc'], 'linux'), next);
 });
 
+test('a corrupt packet in a processor read is a footage error on macOS and Windows; a hardware read may still be retried', async () => {
+  const { decodeFailure, FootageDecodeError } = await import('./encoder-wait.mjs');
+  const lost = () => new Error('ffmpeg: Error submitting packet to decoder: Invalid data found when processing input');
+  for (const platform of ['darwin', 'win32']) {
+    const failure = decodeFailure(lost(), ['-i', 'bad.mp4', 'out.mp4'], platform);
+    assert.ok(failure instanceof FootageDecodeError, platform);
+    assert.equal(failure.code, 'FOOTAGE_DECODE');
+    const hardware = lost();
+    assert.equal(decodeFailure(hardware, ['-hwaccel', 'd3d11va', '-i', 'bad.mp4', 'out.mp4'], platform), hardware);
+  }
+  const linux = lost();
+  assert.equal(decodeFailure(linux, ['-i', 'bad.mp4', 'out.mp4'], 'linux'), linux);
+});
+
 test('Windows stops a graph on a lost packet and allows only the hardware read to be retried',
   { skip: process.platform !== 'win32' }, async t => {
     const { default: child } = await import('node:child_process');

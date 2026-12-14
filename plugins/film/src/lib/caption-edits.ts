@@ -31,11 +31,15 @@ const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hang
 /** Marks that never start a line (Chinese and Japanese typesetting): a cut is moved past them. */
 const NO_START = /[\s，。、；：！？,.;:!?)）」』》〉”’…]/u;
 
+/** What goes between two subtitles' words joined: a space between words, none where either side is CJK or a space. */
+function joiner(a: string, b: string): string {
+  if (!a || !b || /\s$/.test(a) || /^\s/.test(b)) return '';
+  return CJK.test([...a].at(-1)!) || CJK.test([...b][0]!) ? '' : ' ';
+}
+
 /** Two subtitles' texts as one: a space between words, none where either side is CJK. */
 export function joinText(a: string, b: string): string {
-  if (!a) return b;
-  if (!b) return a;
-  return CJK.test(a.slice(-1)) || CJK.test(b.slice(0, 1)) ? `${a}${b}` : `${a} ${b}`;
+  return `${a}${joiner(a, b)}${b}`;
 }
 
 /**
@@ -61,6 +65,101 @@ export function cutIndex(text: string, fraction: number): number {
     if (between(want - d)) return want - d;
   }
   return 0;
+}
+
+/* ── a cue's text cut where its words are, its tags kept ── */
+
+/** The spans a cue's text has (webvtt.mjs cueNodes): closed before a cut and opened again after it. */
+const SPANS = new Set(['c', 'i', 'b', 'u', 'ruby', 'rt', 'v', 'lang']);
+
+/**
+ * A cue's text in pieces as cueNodes reads it (a tag, or text up to the next '<'; a '<' with no '>' after it passed
+ * over), each with where it is in the words: `at`, how much of cuePlain comes before it; `text` its words, null for a tag.
+ */
+function piecesOf(payload: string): { index: number; raw: string; text: string | null; at: number }[] {
+  const out: { index: number; raw: string; text: string | null; at: number }[] = [];
+  let at = 0;
+  for (const m of payload.matchAll(/<[^<>]*>|([^<]+)/g)) {
+    const text = m[1] == null ? null : cuePlain(m[1]);
+    out.push({ index: m.index!, raw: m[0], text, at });
+    if (text) at += text.length;
+  }
+  return out;
+}
+
+/** What a tag is: a timestamp (its time), a span opened or closed (its name); nothing for any other. */
+function tagOf(raw: string): { stamp?: number; open?: string; close?: string } {
+  const inner = raw.slice(1, -1).trim();
+  if (/^\d/.test(inner)) { const s = timeOf(inner); return Number.isFinite(s) ? { stamp: s } : {}; }
+  if (inner.startsWith('/')) return { close: inner.slice(1).trim() };
+  const name = inner.split(/[ \t]+/)[0]!.split('.')[0]!;
+  return SPANS.has(name) ? { open: name } : {};
+}
+
+/** The timestamps of a cue's text: each one's time and where it is in the words. */
+const stampsOf = (payload: string) => piecesOf(payload).flatMap((p) => {
+  const s = p.text == null ? tagOf(p.raw).stamp : undefined;
+  return s == null ? [] : [{ at: p.at, s }];
+});
+
+/**
+ * The part of a cue's text from `from` to `to`, places in its words: the spans open at `from` (a look on some of the
+ * words, `<c.em>`; a voice) opened again before it, those still open at `to` closed after it; the timestamp in effect
+ * at its start kept where it stands at `stamps` or after it (a cut's, which times the words after the cut).
+ */
+function textBetween(payload: string, from: number, to: number, stamps = 0): string {
+  if (from >= to) return '';
+  const open: { name: string; raw: string }[] = [];
+  let out = '', stamp = '', copied = -1, skipped = false;
+  for (const p of piecesOf(payload)) {
+    if (p.text == null) {
+      const tag = tagOf(p.raw);
+      if (tag.open) open.push({ name: tag.open, raw: p.raw });
+      else if (tag.close) { const k = open.map((o) => o.name).lastIndexOf(tag.close); if (k >= 0) open.length = k; }
+      else if (copied < 0 && tag.stamp != null && p.at >= stamps) stamp = p.raw;
+      continue;
+    }
+    const end = p.at + p.text.length;
+    if (end <= from) { skipped = true; continue; }
+    /* its start: as written where nothing came before it, else its spans and time said again; then what lies between */
+    if (copied >= 0) out += payload.slice(copied, p.index);
+    else out = !skipped && p.at >= from ? payload.slice(0, p.index) : open.map((o) => o.raw).join('') + stamp;
+    out += p.at < from || end > to ? cueEscape(p.text.slice(Math.max(0, from - p.at), to - p.at)) : p.raw;
+    copied = p.index + p.raw.length;
+    if (end >= to) break;
+  }
+  return out + open.map((o) => `</${o.name}>`).reverse().join('');
+}
+
+/**
+ * A cue's text cut in two at `at`, a place in its words, the space at the cut and around the words left out. Every
+ * span open at the cut is closed before it and opened again after it, so a look on some of the words (`<c.em>`, `<b>`,
+ * a voice) stays on them on either side; a timestamp at the cut goes with the words after it. With where the words
+ * before it end (`end`) and those after it start (`start`). A side with no words is ''.
+ */
+export function cutCueText(payload: string, at: number): { left: string; right: string; end: number; start: number } {
+  const plain = cuePlain(payload);
+  const first = plain.length - plain.trimStart().length, last = plain.trimEnd().length;
+  const end = plain.slice(0, at).trimEnd().length, start = plain.length - plain.slice(at).trimStart().length;
+  return { left: textBetween(payload, first, end), right: textBetween(payload, start, last, end), end, start };
+}
+
+/**
+ * When the words of a cue cut in two (those before the cut ending at `end`, those after starting at `start`) part:
+ * at the timestamp at the cut; else between the last word timed before it and the first after it (the cue's start and
+ * end where there is none), as their characters share that time.
+ */
+function cutTime(payload: string, cue: VttCue, end: number, start: number): number {
+  const plain = cuePlain(payload);
+  const stamps = stampsOf(payload);
+  const here = stamps.filter((t) => t.at >= end && t.at <= start).at(-1);
+  if (here) return here.s;
+  const prev = stamps.filter((t) => t.at < end).at(-1), next = stamps.find((t) => t.at > start);
+  const lo = Math.max(cue.start, prev?.s ?? cue.start), hi = Math.min(cue.end, next?.s ?? cue.end);
+  const a = [...plain.slice(prev?.at ?? 0, end).trim()].length, b = [...plain.slice(start, next?.at ?? plain.length).trim()].length;
+  if (hi > lo && a + b > 0) return lo + (hi - lo) * (a / (a + b));
+  const n = [...plain.slice(0, end).trim()].length;
+  return cue.start + (cue.end - cue.start) * (n / Math.max(1, n + [...plain.slice(start).trim()].length));
 }
 
 /** The file with every cue named (`c<n>`, the lowest free), its cues in time order. */
@@ -167,25 +266,22 @@ export const canSplit = (cue: VttCue, at: number) => at - cue.start >= MIN_CUE_S
 
 /**
  * A cue cut in two at `at` (s): with timed words, the words said before it on the first; else its text cut where the
- * time is through it (a tagged text loses its tags then). The second half is a new cue, with the first one's settings.
+ * time is through it. Either way the words keep their looks (cutCueText). The second half is a new cue, with the
+ * first one's settings.
  */
 export function splitCue(vtt: Vtt, id: string, at: number): { vtt: Vtt; id: string | null } {
   const cue = vtt.cues.find((c) => c.id === id);
   if (!cue || !canSplit(cue, at)) return { vtt, id: null };
-  const stamps = [...cue.text.matchAll(/<(\d[\d:.]*)>/g)].map((m) => ({ index: m.index!, at: timeOf(m[1]!) })).filter((s) => Number.isFinite(s.at));
-  const cut = stamps.find((s) => s.at >= at);
-  let left: string, right: string;
-  if (cut && cut.index > 0) {
-    left = cue.text.slice(0, cut.index).trimEnd();
-    right = cue.text.slice(cut.index);
-  } else {
+  const said = stampsOf(cue.text).find((s) => s.s >= at);
+  let k: number;
+  if (said && said.at > 0) k = said.at;
+  else {
     const plain = cuePlain(cue.text);
-    let k = cutIndex(plain, (at - cue.start) / (cue.end - cue.start)) || Math.ceil(plain.length / 2);
+    k = cutIndex(plain, (at - cue.start) / (cue.end - cue.start)) || Math.ceil(plain.length / 2);
     /* a cut between a surrogate pair's halves would write half a character into each cue */
     if (/[\uD800-\uDBFF]/.test(plain[k - 1] ?? '')) k -= 1;
-    left = cueEscape(plain.slice(0, k).trim());
-    right = cueEscape(plain.slice(k).trim());
   }
+  const { left, right } = cutCueText(cue.text, k);
   const nid = freshId(vtt);
   const cues = vtt.cues.flatMap((c) => (c.id === id
     ? [{ ...c, end: round(at), text: left || ' ' }, { ...c, id: nid, start: round(at), text: right || ' ' }]
@@ -196,26 +292,25 @@ export function splitCue(vtt: Vtt, id: string, at: number): { vtt: Vtt; id: stri
 /**
  * A cue cut in two where its words are (Enter pressed in them): `words` as the person has them now (corrected,
  * perhaps), cut at `at`, a place in them. What is before stays on the cue, what is after is a new cue with its
- * settings and its own look. Where the cue's words are as they were and timed, the cut is at the time of the word it
- * falls before, every word keeping its time; else the time is shared out as the characters are. Null id: nothing on
- * one side of it, or a cue too short to be two.
+ * settings and its own look. The words are the cue's own text corrected as setCueText corrects it, so a look on some
+ * of them (`<c.em>`, word art) and their times stay where the correction did not reach (cutCueText). Where a word
+ * after the cut is timed, the cut is at its time; else the time between the timed words around it (the cue's start
+ * and end) is shared out as the characters are. Null id: nothing on one side of it, or a cue too short to be two.
  */
 export function splitCueAtWords(vtt: Vtt, id: string, words: string, at: number): { vtt: Vtt; id: string | null } {
   const cue = vtt.cues.find((c) => c.id === id);
   const before = words.slice(0, at).trim(), after = words.slice(at).trim();
   if (!cue || !before || !after) return { vtt, id: null };
-  let time = NaN, left = cueEscape(before), right = cueEscape(after);
-  if (words === cuePlain(cue.text)) {
-    for (const m of cue.text.matchAll(/<(\d[\d:.]*)>/g)) {
-      const s = timeOf(m[1]!);
-      if (!m.index || !Number.isFinite(s) || cuePlain(cue.text.slice(0, m.index)).trimEnd() !== words.slice(0, at).trimEnd()) continue;
-      time = s;
-      left = cue.text.slice(0, m.index).trimEnd();
-      right = cue.text.slice(m.index);
-      break;
-    }
-  }
-  if (!Number.isFinite(time)) {
+  const text = correctedText(cue.text, words);
+  let left: string, right: string, time: number;
+  if (cuePlain(text) === words) {
+    const cut = cutCueText(text, at);
+    ({ left, right } = cut);
+    time = cutTime(text, cue, cut.end, cut.start);
+  } else {
+    /* words the correction could not lay on the text as written (a blank line closed up): as typed, untimed */
+    left = cueEscape(before);
+    right = cueEscape(after);
     const n = [...before].length;
     time = cue.start + (cue.end - cue.start) * (n / (n + [...after].length));
   }
@@ -230,13 +325,51 @@ export function splitCueAtWords(vtt: Vtt, id: string, words: string, at: number)
   return { vtt: Object.keys(own).length ? setCueRule(out, `::cue(#${nid})`, own) : out, id: nid };
 }
 
-/** Two cues as one: from the first's start to the second's end, their words joined. */
+/**
+ * Two cues' texts as one, their tags kept: a space between words, none where either side is CJK (judged by their
+ * words, not a tag at the edge), none for a cue with no words. Where words are timed, the second's first words are
+ * timed at its start, not said with the first's last word.
+ */
+function joinedText(first: VttCue, second: VttCue): string {
+  const a = cuePlain(first.text), b = cuePlain(second.text);
+  if (!b.trim()) return first.text;
+  if (!a.trim()) return second.text;
+  const lead = piecesOf(second.text).find((p) => p.text != null || tagOf(p.raw).stamp != null);
+  const timed = stampsOf(first.text).length > 0 || stampsOf(second.text).length > 0;
+  return `${first.text}${joiner(a, b)}${timed && lead?.text != null ? `<${vttTime(second.start)}>` : ''}${second.text}`;
+}
+
+/**
+ * Two cues as one: from the first's start to the second's end, their words joined (joinedText), with the first's id,
+ * settings and own look; the second's own look goes with it.
+ */
 export function mergeCues(vtt: Vtt, a: string, b: string): Vtt {
   const one = vtt.cues.find((c) => c.id === a), two = vtt.cues.find((c) => c.id === b);
   if (!one || !two || one === two) return vtt;
   const [first, second] = one.start <= two.start ? [one, two] : [two, one];
-  const merged = { ...first, start: Math.min(first.start, second.start), end: Math.max(first.end, second.end), text: joinText(first.text, second.text) };
-  return { ...vtt, cues: vtt.cues.filter((c) => c !== second).map((c) => (c === first ? merged : c)) };
+  const merged = { ...first, start: Math.min(first.start, second.start), end: Math.max(first.end, second.end), text: joinedText(first, second) };
+  const out = { ...vtt, cues: vtt.cues.filter((c) => c !== second).map((c) => (c === first ? merged : c)) };
+  return second.id === first.id ? out : setCueRule(out, `::cue(#${second.id})`, null);
+}
+
+/**
+ * A cue and the one before it (`previous`: Backspace at the start of its words) or after it (`next`: Delete at
+ * their end) as one (mergeCues), the first of them kept. With its id and where the caret goes in its words: where the
+ * second one's words now begin (`previous`), or where the first one's end (`next`). Null id: no cue on that side.
+ */
+export function joinCue(vtt: Vtt, id: string, side: 'previous' | 'next'): { vtt: Vtt; id: string | null; at: number } {
+  const cues = [...vtt.cues].sort(byStart);
+  const i = cues.findIndex((c) => c.id === id);
+  const other = i < 0 ? undefined : cues[side === 'previous' ? i - 1 : i + 1];
+  if (!other) return { vtt, id: null, at: 0 };
+  const [first, second] = side === 'previous' ? [other, cues[i]!] : [cues[i]!, other];
+  const out = mergeCues(vtt, first.id, second.id);
+  const words = cuePlain(out.cues.find((c) => c.id === first.id)!.text);
+  const head = cuePlain(first.text), tail = cuePlain(second.text);
+  const at = side === 'previous'
+    ? (tail.trim() ? words.length - tail.length : words.length)
+    : (head.trim() ? head.length : 0);
+  return { vtt: out, id: first.id, at };
 }
 
 /** The cues `ids` taken out, and their own style rules with them. */

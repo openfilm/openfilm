@@ -146,6 +146,30 @@ test('a refused key says so without the service\'s words; an echoed key is blank
   await assert.rejects(elevenlabs.run('sfx', { out: 'x', prompt: 'y' }, ctx()), (e) => e.message === 'ElevenLabs answered 422: bad request for •••');
 });
 
+test('voice lookup counts terms as ElevenLabs does, and searched by fewer when it says there are too many', async () => {
+  reply = () => [200, { voices: [{ voice_id: 'abc', name: 'Voice' }] }];
+  await elevenlabs.run('voice', { prompt: 'warm, deep-voiced narrator (calm)' }, ctx());
+  assert.equal(seen.at(-1).url.searchParams.get('search'), 'warm deep voiced narrator calm', 'punctuation parts terms');
+  /* 2026-12-11: thirty words it counted as 45 */
+  const prompt = Array.from({ length: 30 }, (_, i) => 'term' + i).join(' ');
+  reply = (call) => call.url.searchParams.get('search').split(' ').length > 20
+    ? [400, { detail: { message: 'Too many search terms (45). Maximum allowed is 30.' } }] : [200, { voices: [{ voice_id: 'abc', name: 'Voice' }] }];
+  const count = seen.length;
+  const fewer = await elevenlabs.run('voice', { prompt }, ctx());
+  assert.equal(seen.length, count + 2);
+  assert.equal(seen.at(-1).url.searchParams.get('search'), Array.from({ length: 20 }, (_, i) => 'term' + i).join(' '));
+  assert.deepEqual(fewer.receipt.voices.map((v) => v.voiceId), ['abc']);
+  assert.match(JSON.stringify(fewer.receipt), /searched by its first 20 words: ElevenLabs takes 30 search terms at most/);
+  /* too many however few: the voices without a search */
+  reply = (call) => call.url.searchParams.has('search') ? [400, { detail: { message: 'Too many search terms (31). Maximum allowed is 30.' } }] : [200, { voices: [{ voice_id: 'all', name: 'Any' }] }];
+  const none = await elevenlabs.run('voice', { prompt: 'a b c' }, ctx());
+  assert.equal(seen.at(-1).url.searchParams.has('search'), false);
+  assert.deepEqual(none.receipt.voices.map((v) => v.voiceId), ['all']);
+  /* any other refusal is told as it was */
+  reply = () => [400, { detail: { message: 'Bad search.' } }];
+  await assert.rejects(elevenlabs.run('voice', { prompt: 'x' }, ctx()), /ElevenLabs answered 400: Bad search\./);
+});
+
 test('voice lookup stays within the supplier term limit and invalid selection has a correction', async () => {
   reply = () => [200, { voices: [{ voice_id: 'abc', name: 'Voice' }] }];
   const prompt = Array.from({ length: 42 }, (_, i) => 'term' + i).join(' ');

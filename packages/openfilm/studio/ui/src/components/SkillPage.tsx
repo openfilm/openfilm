@@ -12,13 +12,13 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
 import {
-  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Film, Flag, Folder, GitBranch, Github, Globe, ImagePlus, Layers, Monitor, Music, PenLine, PictureInPicture2, Presentation, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
+  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Film, Flag, Folder, FolderInput, GitBranch, Github, Globe, ImagePlus, Layers, Monitor, Music, PenLine, PictureInPicture2, Presentation, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
 } from 'lucide-react';
 import { SKILL_ICON } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
 import { isPlugin } from '@/lib/project-plugins';
-import { authorOf, communityOf, makerOf, ownerOf, seenSkills, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
+import { authorOf, communityOf, makerOf, ownerOf, seenSkills, SourceError, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
 import { categoryOfSkill } from '@/lib/plugin-profile';
 import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -67,6 +67,10 @@ export function useSkillWords() {
 
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
+
+/* the uid of the person's skill one of a project's own just became (Move to your skills): its page, opened in its
+   place, says so once */
+let movedHere: string | null = null;
 
 export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, onSkill, opensReplaced, related }: {
   skill: SkillEntry;
@@ -135,7 +139,27 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
   };
   const plugin = isPlugin(skill);
   /* installing downloads it (a few seconds): said while it does, and why when it cannot */
-  const [working, setWorking] = React.useState<'installing' | 'updating' | 'replacing' | null>(null);
+  const [working, setWorking] = React.useState<'installing' | 'updating' | 'replacing' | 'moving' | null>(null);
+  /* one of the project's own is in this project alone: moved to the person's skills folder, every project has it
+     (lib/project-sources moveSkillToMine), and its page is then that one's, saying so once (`moved`); one of theirs it
+     would replace is asked about first (`mineTaken`) */
+  const [moved] = React.useState(() => movedHere === skill.uid);
+  React.useEffect(() => { if (moved) movedHere = null; }, [moved]);
+  const [mineTaken, setMineTaken] = React.useState(false);
+  const moveToMine = (replace = false) => {
+    if (!projectId) return;
+    setMineTaken(false);
+    setWorking('moving');
+    setError(null);
+    void sourcesApi.moveSkillToMine(skill.uid, projectId, replace).then(async (uid) => {
+      setSkills(await sourcesApi.skills(projectId));
+      movedHere = uid;
+      onSkill?.(uid);
+    }, (e) => {
+      if (e instanceof SourceError && e.code === 'replaces') setMineTaken(true);
+      else setError(e instanceof Error ? e.message : String(e));
+    }).finally(() => setWorking(null));
+  };
   const install = (on: boolean) => {
     if (!on) {
       patch((k) => { const { off: _was, ...rest } = k; return { ...rest, installed: false }; });
@@ -251,6 +275,10 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
     ? <WorkButton kind="secondary" disabled>{t('gallery.verNeeds').replace('{version}', skill.update.needsOpenFilm)}</WorkButton>
     : <WorkButton kind="secondary" busy={working === 'updating'} onClick={() => (skill.update?.adds ? setGrowing(true) : update())} disabled={working !== null}>
       <RefreshCw size={14} strokeWidth={1.9} aria-hidden />{working === 'updating' ? t('gallery.updating') : t('gallery.update').replace('{version}', skill.update.version)}</WorkButton>) : null;
+  /* one of the project's own, let in here: Move to your skills beside its own buttons (one waiting: in its review below) */
+  const toMine = skill.source === 'project' && projectId && !skill.waits && !skill.revoked ? (
+    <WorkButton kind="secondary" busy={working === 'moving'} onClick={() => moveToMine()} disabled={working !== null} data-move-to-mine="">
+      <FolderInput size={14} strokeWidth={1.9} aria-hidden />{t('gallery.projectSkillMove')}</WorkButton>) : null;
   const moreItems: ContextMenuEntry[] = [
     /* on, an agent takes it up whenever it fits; turned off, never, until turned on again */
     ...(installed && onTry && !skill.core && !skill.waits && !skill.revoked ? [{ id: 'turn', label: t(here.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff'), icon: <Power size={15} />, onSelect: () => turn(Boolean(here.off)) }] : []),
@@ -268,6 +296,7 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
       {replacing}
       {main}
       {updating}
+      {toMine}
       {entry ? <WorkSocial entry={entry} /> : null}
       <WorkMore items={moreItems} />
     </>
@@ -280,6 +309,9 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
       {here.off ? <p className="text-[13.5px] text-[var(--text-muted)]">{skill.plugin ? t('gallery.skillOffPlugin').replace('{plugin}', inLanguage(plugins.find((p) => p.id === skill.plugin)?.title, lang) ?? skill.plugin) : t('gallery.skillOff')}</p> : null}
       {/* opened for a retired one asked for: this is the one that took its place */}
       {opensReplaced ? <p role="note" data-opens-replaced="" className="text-[13.5px] text-[var(--text-muted)]">{t('gallery.replacedOpened')}</p> : null}
+      {/* just moved here from the project it came with; or one a project brings, said to be in that project alone */}
+      {moved ? <p role="note" data-moved-to-mine="" className="text-[13.5px] text-[var(--text-muted)]">{t('gallery.movedToMine')}</p> : null}
+      {toMine ? <p data-project-only="" className="text-[13.5px] text-[var(--text-muted)]">{t('gallery.projectOnly')}</p> : null}
       {skill.retired && successor ? (
         <div data-replaced-by={successor.uid} className="mt-2 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
           <p className="font-medium text-[var(--text)]">{t('gallery.replacedTitle').replace('{name}', successorName).replace('{version}', successor.version)}</p>
@@ -302,10 +334,13 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
         </section>
       ) : null}
       {/* brought by the project: looked at whole before it is let in (src/skills.mjs projectSkillAllowed) */}
-      {skill.waits && projectId ? <ProjectSkillReview skill={skill} projectId={projectId} onAllowed={reload} /> : null}
+      {skill.waits && projectId ? <ProjectSkillReview skill={skill} projectId={projectId} onAllowed={reload} onMove={() => moveToMine()} moving={working === 'moving'} /> : null}
+      <ConfirmDialog open={mineTaken} danger title={t('gallery.moveReplaceTitle').replace('{name}', words.title)}
+        description={t('gallery.moveReplaceNote').replace('{name}', words.title)} confirmLabel={t('gallery.moveReplace')}
+        onConfirm={() => moveToMine(true)} onCancel={() => setMineTaken(false)} />
     </>
   );
-  const hasNotice = Boolean(opensReplaced || here.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
+  const hasNotice = Boolean(opensReplaced || moved || toMine || here.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
   /* a plugin that teaches an agent nothing (no SKILL.md, read): no instructions to show, its mark instead */
   const bare = plugin && instructions !== null && !instructions.text;
   /* it large: its preview playing, or its cover; with neither, its instructions as a page (a bare plugin: its mark) */
@@ -601,9 +636,11 @@ function Revealed({ text }: { text: string }) {
 
 /**
  * A skill a project brings, before it is let in: said plainly what letting it in means, its SKILL.md whole with hidden
- * characters and comments marked, its files with scripts marked, and one button that allows it in this project as it is.
+ * characters and comments marked, its files with scripts marked, and a button that allows it in this project as it is;
+ * beside it, one that moves it to the person's skills (`onMove`), where every project has it and a change to it is not
+ * asked about again.
  */
-function ProjectSkillReview({ skill, projectId, onAllowed }: { skill: SkillEntry; projectId: string; onAllowed: () => void }) {
+function ProjectSkillReview({ skill, projectId, onAllowed, onMove, moving = false }: { skill: SkillEntry; projectId: string; onAllowed: () => void; onMove?: () => void; moving?: boolean }) {
   const t = useT();
   const [read, setRead] = React.useState<{ text: string; files: Array<{ path: string; size: number }>; more: number } | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -637,10 +674,18 @@ function ProjectSkillReview({ skill, projectId, onAllowed }: { skill: SkillEntry
           </ul>
         </div>
       ) : null}
-      <button type="button" disabled={busy || !read} onClick={allow}
-        className="mt-4 flex h-10 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--primary)] px-4 text-[14.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:opacity-50">
-        {t('gallery.projectSkillAllow')}
-      </button>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy || moving || !read} onClick={allow}
+          className="flex h-10 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--primary)] px-4 text-[14.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:opacity-50">
+          {t('gallery.projectSkillAllow')}
+        </button>
+        {onMove ? (
+          <WorkButton kind="secondary" busy={moving} disabled={busy || !read} onClick={onMove} data-move-to-mine="">
+            <FolderInput size={14} strokeWidth={1.9} aria-hidden />{t('gallery.projectSkillMove')}
+          </WorkButton>
+        ) : null}
+      </div>
+      {onMove ? <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-faint)]">{t('gallery.projectSkillMoveHint')}</p> : null}
     </section>
   );
 }

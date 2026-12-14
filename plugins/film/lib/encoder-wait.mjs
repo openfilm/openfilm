@@ -38,9 +38,10 @@ export function encoderWait(pending, { signal, timeoutMs = 60_000, alive } = {})
 
 /** Raw and file encodes share the same failure boundary. A hardware decoder can
  * retry on the CPU. A corrupt packet rejected there must not turn into a held frame.
- * @param {unknown} error @param {string[]} args */
-export function decodeFailure(error, args) {
-  if (process.platform === 'darwin' && !args.includes('-hwaccel') && error instanceof Error
+ * On the systems whose reads stop at the first error (`-xerror`: macOS and Windows, as in encodeGraph).
+ * @param {unknown} error @param {string[]} args @param {NodeJS.Platform} [platform] */
+export function decodeFailure(error, args, platform = process.platform) {
+  if ((platform === 'darwin' || platform === 'win32') && !args.includes('-hwaccel') && error instanceof Error
       && /(?:error (?:submitting packet to decoder|while decoding stream|during decoding)|corrupt input packet|invalid NAL unit size|packet corrupt)/i.test(error.message)) {
     return new FootageDecodeError(error.message, { cause: error });
   }

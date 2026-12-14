@@ -67,6 +67,23 @@ test('a note says only what changed, and nothing when nothing did', () => {
   assert.match(contextNote(rules.told, now(), lib).text, /The project has no instructions of its own now\./);
 });
 
+test('the person\'s skills folder, where a skill they ask for goes: said with the skills, again only when it moved or was never said', () => {
+  const mine = '/Users/someone/Movies/OpenFilm/Skills';
+  const first = wholeContext(now({ mine }), lib);
+  assert.match(first.text, /- `openfilm\/cut`[^\n]*\n\nThe person's skills folder, where a skill they ask you to make goes \(a folder of its own, for every project; one they want kept with this film alone goes in the project's `skills\/`\): \/Users\/someone\/Movies\/OpenFilm\/Skills\n/);
+  assert.equal(first.told.mine, mine);
+  assert.equal(contextNote(first.told, now({ mine }), lib).text, '', 'the same folder: nothing');
+  assert.match(contextNote(first.told, now({ mine: '/Volumes/Work/Skills' }), lib).text, /^<openfilm_context_note>\nSince you were last told:\n\nThe person's skills folder[^\n]*: \/Volumes\/Work\/Skills\n/);
+  /* a conversation told before the folder was said: said with its next message, once */
+  const before = wholeContext(now(), lib);
+  assert.doesNotMatch(before.text, /skills folder/);
+  const told = contextNote(before.told, now({ mine }), lib);
+  assert.match(told.text, /The person's skills folder[^\n]*: \/Users\/someone\/Movies\/OpenFilm\/Skills/);
+  assert.equal(contextNote(told.told, now({ mine }), lib).text, '');
+  /* kept with what a session was told, and read back */
+  assert.equal(toldOf(JSON.parse(JSON.stringify(first.told)))?.mine, mine);
+});
+
 test('what an agent was told decides: nothing known, all of it; else a note', () => {
   assert.equal(contextFor(null, now(), lib).whole, true);
   const { told } = contextFor(null, now(), lib);

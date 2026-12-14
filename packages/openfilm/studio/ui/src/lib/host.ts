@@ -646,7 +646,9 @@ export interface HostWorkbench {
  */
 export type CommunityItem = { kind: 'skill'; name: string } | { kind: 'example'; id: string } | { kind: 'discover' } | { kind: 'plugins' } | { kind: 'examples' }
   /* the Community's plugins or skills: what the person has of them, then what there is to add */
-  | { kind: 'community'; tab: 'plugins' | 'skills' };
+  | { kind: 'community'; tab: 'plugins' | 'skills' }
+  /* the person's own skills (lib/plugins-window openYourSkills): the Library's 插件和技能 › 技能, not the Community */
+  | { kind: 'your-skills' };
 
 const hostOfPage = (): StudioHost | null => (globalThis as { openfilmHost?: StudioHost }).openfilmHost ?? null;
 /**
