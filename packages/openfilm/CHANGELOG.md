@@ -26,6 +26,14 @@
 
 - On the Mac desktop, a CapCut draft export says which CapCut drafts folder it goes to and how to change it, and how to choose one when none is found.
 
+- Cut: a caption split with Enter keeps its word art on both halves, and Backspace at the start of a caption's words joins it to the one before (Delete at their end, the one after) in one undo step.
+
+- Chat: Manage skills, at the foot of the `/` list, opens your skills in the Library (Plugins & Skills › Skills) instead of the Community's skills to add.
+
+- ElevenLabs: a voice search counts its words the way ElevenLabs does, with punctuation parting them, and keeps to its 30. If ElevenLabs still finds too many, the search runs again with fewer words instead of failing, and the result says so.
+
+- Skills: one you ask the agent to make goes in your own skills folder, so every project has it. The agent is told where that folder is, and the chat's `/` list picks it up when the turn ends. A skill already made in a project's `skills/` folder can be moved to your skills from its page with Move to your skills. It then shows in every project and needs no allowing again after a change. If you already have one with that name, you are asked before it is replaced, and the old one goes to the Trash. When a project opens with skills not yet allowed, the notice's Review and allow now opens your skills, where those skills wait, instead of the Community's bookmarks.
+
 ## 0.5.6
 
 ### Patch Changes

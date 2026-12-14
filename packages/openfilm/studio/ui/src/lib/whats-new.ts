@@ -31,8 +31,16 @@ export const RELEASE: ReleaseNotes = {
         "text": "Close the timelines to the left or right of a tab, or all the others, and reopen a closed timeline from the + menu."
       },
       {
+        "kind": "new",
+        "text": "A skill you ask the agent to make goes in your own skills, so every project has it. A project’s skill can join them with Move to your skills on its page."
+      },
+      {
         "kind": "improved",
         "text": "Hold Alt (Option on a Mac) and turn the mouse wheel to zoom the timeline, or hold Shift to scroll it sideways. This replaces the Scroll timeline horizontally setting."
+      },
+      {
+        "kind": "improved",
+        "text": "Splitting a caption with Enter keeps its word art on both parts, and Backspace at the start of a caption joins it to the one before."
       },
       {
         "kind": "improved",
@@ -79,6 +87,10 @@ export const RELEASE: ReleaseNotes = {
         "text": "In the Mac app, CapCut draft exports tell you which drafts folder they use and how to change it."
       },
       {
+        "kind": "improved",
+        "text": "Manage skills in the chat’s / list, and Review and allow on a project’s skills notice, open your own skills in the Library."
+      },
+      {
         "kind": "fixed",
         "text": "The viewer no longer gets stuck on its loading screen for clips with a LUT."
       },
@@ -101,6 +113,10 @@ export const RELEASE: ReleaseNotes = {
       {
         "kind": "fixed",
         "text": "On Windows, a damaged video file stops the export with an error instead of leaving a frozen frame in it."
+      },
+      {
+        "kind": "fixed",
+        "text": "Finding an ElevenLabs voice from a long description no longer fails with too many search terms."
       }
     ],
     "zh-CN": [
@@ -113,8 +129,16 @@ export const RELEASE: ReleaseNotes = {
         "text": "可以一次关闭左侧、右侧或其它时间线，关掉的时间线可以在「+」菜单里重新打开。"
       },
       {
+        "kind": "new",
+        "text": "让智能体做的技能会存进你自己的技能，每个项目都能用。项目里的技能也可以在它的页面上用「移到我的技能」移过去。"
+      },
+      {
         "kind": "improved",
         "text": "按住 Alt（Mac 上是 Option）滚动鼠标滚轮可以缩放时间轴，按住 Shift 则横向滚动。原来的「横向滚动时间轴」设置已移除。"
+      },
+      {
+        "kind": "improved",
+        "text": "用 Enter 拆分字幕时两段都保留花字，在字幕开头按 Backspace 会和上一条合并。"
       },
       {
         "kind": "improved",
@@ -161,6 +185,10 @@ export const RELEASE: ReleaseNotes = {
         "text": "在 Mac 应用里导出 CapCut 草稿时，会提示草稿存到哪个文件夹，以及怎么更改。"
       },
       {
+        "kind": "improved",
+        "text": "聊天 / 列表里的「管理技能」和项目技能提示里的「查看并允许」，都会打开资源库里你自己的技能。"
+      },
+      {
         "kind": "fixed",
         "text": "带 LUT 的片段不会再让播放器卡在加载画面。"
       },
@@ -183,6 +211,10 @@ export const RELEASE: ReleaseNotes = {
       {
         "kind": "fixed",
         "text": "在 Windows 上，视频文件损坏时，导出会停下并报错，不会留下卡住的画面。"
+      },
+      {
+        "kind": "fixed",
+        "text": "用较长的描述找 ElevenLabs 声音时，不会再因为搜索词太多而失败。"
       }
     ],
     "ja": [
@@ -195,8 +227,16 @@ export const RELEASE: ReleaseNotes = {
         "text": "左側・右側・他のタイムラインをまとめて閉じられます。閉じたタイムラインは「+」メニューから開き直せます。"
       },
       {
+        "kind": "new",
+        "text": "エージェントに頼んで作ったスキルは自分のスキルに入り、すべてのプロジェクトで使えます。プロジェクトのスキルも、そのページの「自分のスキルに移動」で移せます。"
+      },
+      {
         "kind": "improved",
         "text": "Alt（Mac では Option）を押しながらマウスホイールを回すとタイムラインを拡大・縮小し、Shift を押しながらだと横にスクロールします。「タイムラインを横にスクロール」の設定はなくなりました。"
+      },
+      {
+        "kind": "improved",
+        "text": "Enter で字幕を分割しても両方にワードアートが残り、字幕の先頭で Backspace を押すと前の字幕とつながります。"
       },
       {
         "kind": "improved",
@@ -243,6 +283,10 @@ export const RELEASE: ReleaseNotes = {
         "text": "Mac アプリで CapCut の下書きを書き出すと、保存先の下書きフォルダーと変更方法が表示されます。"
       },
       {
+        "kind": "improved",
+        "text": "チャットの / リストの「スキルを管理」と、プロジェクトのスキルの通知にある「確認して許可」は、ライブラリの自分のスキルを開きます。"
+      },
+      {
         "kind": "fixed",
         "text": "LUT を使ったクリップで、ビューアが読み込み画面のまま止まらなくなりました。"
       },
@@ -265,6 +309,10 @@ export const RELEASE: ReleaseNotes = {
       {
         "kind": "fixed",
         "text": "Windows では、壊れた動画ファイルがあると、止まったフレームを残さずにエラーで書き出しを止めます。"
+      },
+      {
+        "kind": "fixed",
+        "text": "長い説明から ElevenLabs の声を探しても、検索語が多すぎて失敗することはなくなりました。"
       }
     ],
     "ko": [
@@ -277,8 +325,16 @@ export const RELEASE: ReleaseNotes = {
         "text": "왼쪽이나 오른쪽 또는 다른 타임라인을 한 번에 닫을 수 있고, 닫은 타임라인은 + 메뉴에서 다시 열 수 있습니다."
       },
       {
+        "kind": "new",
+        "text": "에이전트에게 만들어 달라고 한 스킬은 내 스킬에 들어가 모든 프로젝트에서 쓸 수 있습니다. 프로젝트의 스킬도 해당 페이지의 ‘내 스킬로 이동’으로 옮길 수 있습니다."
+      },
+      {
         "kind": "improved",
         "text": "Alt(Mac에서는 Option)를 누른 채 마우스 휠을 돌리면 타임라인이 확대·축소되고, Shift를 누르면 가로로 스크롤됩니다. ‘타임라인 가로 스크롤’ 설정은 없어졌습니다."
+      },
+      {
+        "kind": "improved",
+        "text": "Enter로 자막을 나눠도 두 부분 모두 워드아트가 유지되고, 자막 맨 앞에서 Backspace를 누르면 앞 자막과 합쳐집니다."
       },
       {
         "kind": "improved",
@@ -325,6 +381,10 @@ export const RELEASE: ReleaseNotes = {
         "text": "Mac 앱에서 CapCut 초안을 내보낼 때 어느 초안 폴더에 저장되는지와 바꾸는 방법을 알려 줍니다."
       },
       {
+        "kind": "improved",
+        "text": "채팅 / 목록의 ‘스킬 관리’와 프로젝트 스킬 알림의 ‘확인하고 허용’은 라이브러리의 내 스킬을 엽니다."
+      },
+      {
         "kind": "fixed",
         "text": "LUT를 적용한 클립 때문에 뷰어가 로딩 화면에서 멈추지 않습니다."
       },
@@ -347,6 +407,10 @@ export const RELEASE: ReleaseNotes = {
       {
         "kind": "fixed",
         "text": "Windows에서 손상된 동영상 파일이 있으면 멈춘 프레임을 남기지 않고 오류와 함께 내보내기를 중단합니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "긴 설명으로 ElevenLabs 음성을 찾을 때 검색어가 너무 많아 실패하는 일이 없어졌습니다."
       }
     ],
     "es": [
@@ -359,8 +423,16 @@ export const RELEASE: ReleaseNotes = {
         "text": "Cierra las líneas de tiempo de la izquierda, de la derecha o todas las demás, y reabre una línea de tiempo cerrada desde el menú +."
       },
       {
+        "kind": "new",
+        "text": "Una habilidad que le pides al agente va a tus habilidades, así que la tienes en todos los proyectos. Una habilidad de un proyecto puede unirse a ellas con Mover a tus habilidades en su página."
+      },
+      {
         "kind": "improved",
         "text": "Mantén Alt (Opción en Mac) y gira la rueda del ratón para hacer zoom en la línea de tiempo, o mantén Mayús para desplazarla en horizontal. Sustituye al ajuste Desplazar la línea de tiempo horizontalmente."
+      },
+      {
+        "kind": "improved",
+        "text": "Al dividir un subtítulo con Intro, ambas partes conservan su texto artístico, y Retroceso al principio de un subtítulo lo une al anterior."
       },
       {
         "kind": "improved",
@@ -407,6 +479,10 @@ export const RELEASE: ReleaseNotes = {
         "text": "En la app para Mac, al exportar un borrador de CapCut se indica en qué carpeta de borradores se guarda y cómo cambiarla."
       },
       {
+        "kind": "improved",
+        "text": "Gestionar habilidades en la lista / del chat y Revisar y permitir en el aviso de habilidades de un proyecto abren tus habilidades en la biblioteca."
+      },
+      {
         "kind": "fixed",
         "text": "El visor ya no se queda en la pantalla de carga con los clips que tienen una LUT."
       },
@@ -429,6 +505,10 @@ export const RELEASE: ReleaseNotes = {
       {
         "kind": "fixed",
         "text": "En Windows, un archivo de vídeo dañado detiene la exportación con un error en lugar de dejar un fotograma congelado."
+      },
+      {
+        "kind": "fixed",
+        "text": "Buscar una voz de ElevenLabs con una descripción larga ya no falla por tener demasiados términos de búsqueda."
       }
     ]
   }
