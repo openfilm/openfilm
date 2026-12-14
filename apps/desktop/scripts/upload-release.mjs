@@ -5,8 +5,7 @@
  *   node apps/desktop/scripts/upload-release.mjs <folder> --version <v> [--dry-run]
  *
  * <folder> holds the release as the desktop workflow gathers it: every target's installers and update archives, their
- * .blockmap, and each target's feed under its own name (latest-mac-arm64.yml, latest-mac-x64.yml, latest-win-x64.yml,
- * latest-linux-x64.yml).
+ * .blockmap, and each target's feed under its own name (latest-mac-arm64.yml, latest-win-x64.yml, latest-linux-x64.yml).
  * Each file a feed lists must be there with the size and SHA-512 the feed gives. They go to desktop/<v>/<name>, with
  * their SHA-512 kept beside them (x-amz-meta-sha512); a file already there is left when it has the same bytes and
  * refused when it has others (a version is never rebuilt: release a higher one). desktop/<v>/release.json goes last:
@@ -24,7 +23,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-export const TARGETS = ['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'];
+/* no Intel Mac since 0.5.7: openfilm.dev keeps Intel Macs on 0.5.6, the last release built for them */
+export const TARGETS = ['mac-arm64', 'win-x64', 'linux-x64'];
 const KINDS = /\.(dmg|zip|exe|deb|AppImage|blockmap|yml)$/;
 const TYPES = {
   dmg: 'application/x-apple-diskimage', zip: 'application/zip', exe: 'application/vnd.microsoft.portable-executable',

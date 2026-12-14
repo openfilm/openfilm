@@ -137,10 +137,10 @@ All the packages share one version, and a maintainer releases it from their own 
    bumps the packages and writes the changelogs, and gives the version its entry in
    `packages/openfilm/studio/ui/src/lib/whats-new.ts`. It is merged once `pnpm check:local` passes.
 2. `pnpm changeset publish` publishes `openfilm` to npm from that commit, with two-factor authentication.
-3. The desktop app is built on an Apple silicon Mac with `pnpm --filter @openfilm/desktop release --official`, adding
-   `--arch=x64` for Intel Macs (both signed and notarized), `--platform=win --arch=x64` for Windows and
-   `--platform=linux --arch=x64` for Linux (`.deb` and AppImage). `apps/desktop/scripts/upload-release.mjs` puts the
-   release whole into OpenFilm's downloads bucket.
+3. The desktop app is built on an Apple silicon Mac with `pnpm --filter @openfilm/desktop release --official` (signed
+   and notarized), adding `--platform=win --arch=x64` for Windows and `--platform=linux --arch=x64` for Linux (`.deb`
+   and AppImage). There is no Intel Mac build since 0.5.7: openfilm.dev keeps Intel Macs on 0.5.6.
+   `apps/desktop/scripts/upload-release.mjs` puts the release whole into OpenFilm's downloads bucket.
 4. Nobody gets it until a maintainer publishes it to a channel (beta, or stable, possibly to a share of installs
    first). The website's download links and the apps' update checks follow what each channel names.
 5. The tag `v<version>` on that commit records the release. The **release** and **desktop** workflows run only by
