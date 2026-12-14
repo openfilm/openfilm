@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cueNodes, cuePlain, readVtt, writeVtt } from '../../lib/captions.mjs';
 import {
-  MIN_CUE_S, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutIndex, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, splitCueAtWords, withIds,
+  MIN_CUE_S, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutCueText, cutIndex, joinCue, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, splitCueAtWords, withIds,
 } from './caption-edits.ts';
 
 const FILE = `WEBVTT
@@ -216,13 +216,102 @@ test('Enter in a caption\'s words cuts it there: timed words keep their times an
   assert.deepEqual(cueRule(timed.vtt, `::cue(#${timed.id})`), { color: '#ffd400' }, 'the cut-off half looks as it did');
   const plain = splitCueAtWords(v, 'a', 'First line', 6);
   assert.deepEqual(plain.vtt.cues.filter((c) => c.id === 'a' || c.id === plain.id).map((c) => [c.start, c.end, c.text]), [[0.5, 1.333, 'First'], [1.333, 2, 'line']]);
-  /* corrected words: cut as typed, the time by their characters */
+  /* corrected words: corrected as setCueText corrects them, the word keeping its time, then cut */
   const edited = splitCueAtWords(v, 'b', 'Second word', 7);
-  assert.deepEqual(edited.vtt.cues.filter((c) => c.id === 'b' || c.id === edited.id).map((c) => [c.start, c.end, c.text]), [[2, 2.9, 'Second'], [2.9, 3.5, 'word']]);
+  assert.deepEqual(edited.vtt.cues.filter((c) => c.id === 'b' || c.id === edited.id).map((c) => [c.start, c.end, c.text]), [[2, 2.8, '<00:00:02.000>Second'], [2.8, 3.5, '<00:00:02.800>word']]);
+  /* rewritten across its timed words: as typed, the time by their characters */
+  const rewritten = splitCueAtWords(v, 'b', 'Other words', 6);
+  assert.deepEqual(rewritten.vtt.cues.filter((c) => c.id === 'b' || c.id === rewritten.id).map((c) => [c.start, c.end, c.text]), [[2, 2.75, 'Other'], [2.75, 3.5, 'words']]);
   /* Chinese, cut between characters */
   const zh = splitCueAtWords({ ...v, cues: [{ id: 'z', start: 0, end: 2, settings: '', text: '住在百步亭专业教练' }] }, 'z', '住在百步亭专业教练', 5);
   assert.deepEqual(zh.vtt.cues.map((c) => [c.start, c.end, c.text]), [[0, 1.111, '住在百步亭'], [1.111, 2, '专业教练']]);
   assert.equal(splitCueAtWords(v, 'a', 'First line', 10).id, null, 'at the end: nothing after it');
   assert.equal(splitCueAtWords(v, 'a', 'First line', 0).id, null, 'at the start: nothing before it');
   assert.equal(splitCueAtWords({ ...v, cues: [{ id: 'q', start: 0, end: 0.15, settings: '', text: 'ab' }] }, 'q', 'ab', 1).id, null, 'too short to be two');
+});
+
+/* A caption with word art on some of its words, as an agent writes it: a span and its class's look in the STYLE. */
+const ART = `WEBVTT
+
+STYLE
+::cue(.em) { color: #ffd400; }
+::cue(#c10) { --size: 6cqmin; }
+
+c10
+00:00:10.000 --> 00:00:13.000
+帮我在客厅生成一个<c.em>温馨的场景</c>
+`;
+const cuesOf = (v: ReturnType<typeof readVtt>) => v.cues.map((c) => [c.id, c.start, c.end, c.text]);
+
+test('Enter in words with word art on some of them: each half keeps the look on its words', () => {
+  const v = withIds(readVtt(ART));
+  /* before the look: the second half has all of it */
+  const cut = splitCueAtWords(v, 'c10', '帮我在客厅生成一个温馨的场景', 5);
+  assert.deepEqual(cuesOf(cut.vtt), [['c10', 10, 11.071, '帮我在客厅'], [cut.id, 11.071, 13, '生成一个<c.em>温馨的场景</c>']]);
+  assert.deepEqual(cueRule(cut.vtt, `::cue(#${cut.id})`), { '--size': '6cqmin' }, 'and the cue\'s own look');
+  /* inside it: closed on the left, opened again on the right */
+  const inside = splitCueAtWords(v, 'c10', '帮我在客厅生成一个温馨的场景', 11);
+  assert.deepEqual(inside.vtt.cues.map((c) => c.text), ['帮我在客厅生成一个<c.em>温馨</c>', '<c.em>的场景</c>']);
+  /* words corrected first: inside the look, it stays on them */
+  const warm = splitCueAtWords(v, 'c10', '帮我在客厅生成一个温暖的场景', 9);
+  assert.deepEqual(warm.vtt.cues.map((c) => c.text), ['帮我在客厅生成一个', '<c.em>温暖的场景</c>']);
+  for (const half of [...cut.vtt.cues, ...inside.vtt.cues, ...warm.vtt.cues]) {
+    const saved = readVtt(writeVtt({ ...v, cues: [half] })).cues[0]!;
+    assert.equal(cuePlain(saved.text), cuePlain(half.text), 'read again, the same words');
+  }
+});
+
+test('a cut keeps every span open there, with its classes and voice, timestamps and what is escaped', () => {
+  assert.deepEqual(cutCueText('<v Ana><c.em.big>Hello world</c></v>', 6), { left: '<v Ana><c.em.big>Hello</c></v>', right: '<v Ana><c.em.big>world</c></v>', end: 5, start: 6 });
+  assert.deepEqual(cutCueText('Tom &amp; Jerry <b>run</b>', 6), { left: 'Tom &amp;', right: 'Jerry <b>run</b>', end: 5, start: 6 });
+  /* timed characters with a look across the cut: the time at the cut goes with the words after it */
+  const timed = '<00:00:01.000>帮<00:00:01.200>我<c.em><00:00:01.400>温<00:00:01.600>馨</c>';
+  assert.deepEqual(cutCueText(timed, 3), { left: '<00:00:01.000>帮<00:00:01.200>我<c.em><00:00:01.400>温</c>', right: '<c.em><00:00:01.600>馨</c>', end: 3, start: 3 });
+  const v = { header: 'WEBVTT', notes: [], regions: [], styles: [], cues: [{ id: 'a', start: 1, end: 2, settings: '', text: timed }] };
+  const said = splitCueAtWords(v, 'a', '帮我温馨', 3);
+  assert.deepEqual(said.vtt.cues.map((c) => [c.start, c.end]), [[1, 1.6], [1.6, 2]], 'cut when the word after it is said');
+  /* a stray '<' stays where it was, a character written with a surrogate pair stays whole */
+  assert.deepEqual(cutCueText('x<y <b>word</b> 😀z', 7), { left: 'x<y <b>word</b>', right: '😀z', end: 7, start: 8 });
+  assert.deepEqual(cutCueText('<c.em>ab</c>', 2), { left: '<c.em>ab</c>', right: '', end: 2, start: 2 });
+});
+
+test('a caption split at a time keeps the looks on its words, timed or not', () => {
+  const v = withIds(readVtt(ART));
+  const byText = splitCue(v, 'c10', 11.5);
+  assert.deepEqual(byText.vtt.cues.map((c) => c.text), ['帮我在客厅生成', '一个<c.em>温馨的场景</c>']);
+  const timed = readVtt('WEBVTT\n\na\n00:00:01.000 --> 00:00:02.000\n<00:00:01.000>帮<00:00:01.200>我<c.em><00:00:01.400>温<00:00:01.600>馨</c>\n');
+  assert.deepEqual(splitCue(timed, 'a', 1.5).vtt.cues.map((c) => c.text), ['<00:00:01.000>帮<00:00:01.200>我<c.em><00:00:01.400>温</c>', '<c.em><00:00:01.600>馨</c>']);
+});
+
+test('Backspace at the start of a caption\'s words joins it to the one before, Delete at their end to the one after', () => {
+  const v = withIds(readVtt(ART));
+  const cut = splitCueAtWords(v, 'c10', '帮我在客厅生成一个温馨的场景', 5);
+  /* joined again: the words, their look and the time as they were, the cut-off half's own look gone with it */
+  const back = joinCue(cut.vtt, cut.id!, 'previous');
+  assert.equal(back.id, 'c10');
+  assert.equal(back.at, 5, 'the caret where the joined words begin');
+  assert.deepEqual(cuesOf(back.vtt), cuesOf(v));
+  assert.deepEqual(back.vtt.styles, v.styles);
+  const on = joinCue(cut.vtt, 'c10', 'next');
+  assert.deepEqual([on.id, on.at, cuesOf(on.vtt)], ['c10', 5, cuesOf(v)]);
+  assert.equal(joinCue(cut.vtt, 'c10', 'previous').id, null, 'no caption before the first');
+  assert.equal(joinCue(cut.vtt, cut.id!, 'next').id, null, 'none after the last');
+  assert.equal(joinCue(cut.vtt, 'gone', 'previous').id, null);
+  /* words: a space between them, the caret after it; timed words: the second's first words keep their time */
+  const two = readVtt('WEBVTT\n\na\n00:00:00.000 --> 00:00:01.000\n<00:00:00.000>Hello\n\nb\n00:00:01.500 --> 00:00:02.000\n<b>world</b>\n');
+  const words = joinCue(two, 'b', 'previous');
+  assert.deepEqual([words.at, cuesOf(words.vtt)], [6, [['a', 0, 2, '<00:00:00.000>Hello <00:00:01.500><b>world</b>']]]);
+  assert.equal(joinCue(two, 'a', 'next').at, 5, 'Delete: the caret stays at the end of the first one\'s words');
+  /* CJK judged by the words, not by a tag at the edge; a caption with no words leaves no space */
+  const zh = readVtt('WEBVTT\n\na\n00:00:00.000 --> 00:00:01.000\n<c.x>你好</c>\n\nb\n00:00:01.000 --> 00:00:02.000\n<c.y>世界</c>\n\nc\n00:00:02.000 --> 00:00:03.000\n \n');
+  assert.equal(joinCue(zh, 'b', 'previous').vtt.cues[0]!.text, '<c.x>你好</c><c.y>世界</c>');
+  const blank = joinCue(zh, 'c', 'previous');
+  assert.deepEqual([blank.at, cuesOf(blank.vtt).at(-1)], [2, ['b', 1, 3, '<c.y>世界</c>']]);
+});
+
+test('two cues merged: the second one\'s own look goes, so a cue later given its id does not take it', () => {
+  const v = withIds(readVtt(FILE));
+  const merged = mergeCues(v, 'a', 'b');
+  assert.deepEqual(cueRule(merged, '::cue(#b)'), {});
+  assert.deepEqual(cueRule(merged, '::cue'), { color: '#fff' });
 });

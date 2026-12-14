@@ -86,6 +86,7 @@
     "stepAuto": "Make captions",
     "stepCut": "Cut by captions",
     "stepImport": "Imported captions",
+    "stepJoin": "Joined captions",
     "stepLook": "Changed the captions' look",
     "stepNew": "New caption track",
     "stepPlace": "Moved the captions on the picture",

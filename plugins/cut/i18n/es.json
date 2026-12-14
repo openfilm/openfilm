@@ -86,6 +86,7 @@
     "stepAuto": "Generar subtítulos",
     "stepCut": "Cortar por subtítulos",
     "stepImport": "Subtítulos importados",
+    "stepJoin": "Unir subtítulos",
     "stepLook": "Cambiar el aspecto de los subtítulos",
     "stepNew": "Nueva pista de subtítulos",
     "stepPlace": "Mover los subtítulos en la imagen",

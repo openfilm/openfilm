@@ -86,6 +86,7 @@
     "stepAuto": "字幕を自動生成",
     "stepCut": "字幕でカット",
     "stepImport": "字幕を読み込み",
+    "stepJoin": "字幕を結合",
     "stepLook": "字幕のスタイルを変更",
     "stepNew": "新しい字幕トラック",
     "stepPlace": "字幕の位置を変更",
