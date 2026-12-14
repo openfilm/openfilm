@@ -1,14 +1,20 @@
 # @openfilm/desktop
 
-## 0.5.6
+## 0.5.7
 
 ### Patch Changes
 
-- [#659](https://github.com/openfilm/openfilm/pull/659) Mac exports can resume after an interrupted worker, reuse repeated cuts and audio, and preserve AAC and WAV sample timing. Final Cut Pro exports keep slow cuts on the sequence frame grid.
+- [#635](https://github.com/openfilm/openfilm/pull/635) Thanks [@FengYanYuan](https://github.com/FengYanYuan)! - Export source clips: the selected video and audio clips of a timeline become separate files, MP4 for video and 24-bit WAV for audio, each cut at its source in and out points, from the export window or the timeline's menu. Close the tabs to the left or right of a timeline tab, or all the others, and reopen a closed timeline from the + menu; the desktop's tab bar closes tabs the same way. Alt (Option on a Mac) and the mouse wheel zoom the timeline, Shift and the wheel scroll it sideways, and the shortcut list includes the mouse wheel. The Scroll timeline horizontally setting is removed: a choice saved with it no longer applies. H.264 and HEVC exports encoded on the processor at Standard and High quality use the fast preset of x264 and x265 instead of medium: they finish sooner, and their files are slightly larger.
 
-- [#635](https://github.com/openfilm/openfilm/pull/635) Export selected source clips as individual MP4 or WAV files with their saved trims. Alt and the mouse wheel zoom the timeline. Shift and the wheel scroll it horizontally. Close tabs on either side of the current tab or close all other tabs.
+- [#659](https://github.com/openfilm/openfilm/pull/659) On a Mac, an export restarts a crashed render worker once when finished segments were saved. Repeated cuts are reused in films longer than 60 seconds on the Mac and Windows desktops, and repeated audio on a Mac is looped instead of mixed again. On the Mac desktop, High quality MP4 exports carry 256 kb/s AAC instead of 192 kb/s. HEIC photos keep their full orientation, mirrored ones included, become PNG in editing projects, and a full disk is reported. Final Cut Pro projects retime fractional and slowed clips, and Blender (OpenTimelineIO) and Kdenlive projects link their sound more reliably. A clip trimmed past the end of its file says which clip and file to fix, editing project and draft exports name files without regard to case so that none overwrites another, and an export started while Studio is still starting or downloading Chromium waits for it, up to two minutes while Chromium downloads.
 
-- [#662](https://github.com/openfilm/openfilm/pull/662) The desktop checks for blank frames when switching conversations and redraws the active view if needed.
+- [#662](https://github.com/openfilm/openfilm/pull/662) When you switch conversations, the desktop checks that the view shows a picture. A view without one is asked to draw again after 2 seconds and is loaded again if it still has none 4 seconds later.
+
+- On the Mac desktop, a CapCut draft export says which CapCut drafts folder it goes to and how to change it, and how to choose one when none is found.
+
+## 0.5.6
+
+### Patch Changes
 
 - [`452997e`](https://github.com/openfilm/openfilm/commit/452997e9d7c5fc50ddfbfd981043fcc1089fd152) Thanks [@riverisbuilding](https://github.com/riverisbuilding)! - Speed up Jianying and CapCut draft exports. On Apple silicon, supported SDR clips keep their individual tracks, transparency and masks during hardware rendering. Other effects continue to use the browser. Moving an unchanged layer can reuse its previous export.
 
