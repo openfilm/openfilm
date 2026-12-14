@@ -23,6 +23,8 @@ const MODELS = {
   sts: [{ id: 'eleven_multilingual_sts_v2', name: 'Multilingual STS v2' }, { id: 'eleven_english_sts_v2', name: 'English STS v2' }],
 };
 const FORMAT = 'mp3_44100_128';
+/** The most terms its voice search takes (`GET /v2/voices?search`): past them it refuses the search (400). */
+const SEARCH_TERMS = 30;
 /** The longest piece of a recording its voice changer takes at once: five minutes (a longer one goes in pieces). */
 const STS_MOST_S = 290;
 /**
@@ -235,14 +237,30 @@ async function voices(args, send) {
   const limit = clamp(Math.round(number(args.limit) ?? 5), 1, 100);
   const language = text(args.language).toLowerCase();
   const gender = text(args.gender).toLowerCase().slice(0, 1);
-  const prompt = text(args.prompt).split(/\s+/).slice(0, 30).join(' ');
+  /* its search takes 30 terms at most, and punctuation parts them as spaces do ("warm, deep-voiced" is three) */
+  let terms = text(args.prompt).split(/[\s\p{P}\p{S}]+/u).filter(Boolean).slice(0, SEARCH_TERMS);
   const page = async (/** @type {string} */ search) => {
     const query = new URLSearchParams({ page_size: '100', ...(search ? { search } : {}) });
     const body = await (await send(`/v2/voices?${query}`)).json();
     return /** @type {any[]} */ (Array.isArray(body?.voices) ? body.voices : []).filter((v) => !isSampleVoice(text(v?.name)));
   };
   const said = [];
-  let found = await page(prompt);
+  /** @type {any[]} */
+  let found;
+  for (;;) {
+    try {
+      found = await page(terms.join(' '));
+      break;
+    } catch (error) {
+      /* counted more terms than these, its own way: as many fewer as it says, or no search at all */
+      const many = error instanceof Error && /too many search terms \((\d+)\)\. maximum allowed is (\d+)/i.exec(error.message);
+      if (!many || !terms.length) throw error;
+      const keep = Math.floor(terms.length * Number(many[2]) / Number(many[1]));
+      terms = keep < terms.length ? terms.slice(0, keep) : [];
+      said.push(terms.length ? `searched by its first ${terms.length} words: ${NAME} takes ${many[2]} search terms at most` : `searched by no words: ${NAME} counted too many in it`);
+    }
+  }
+  const prompt = terms.join(' ');
   if (prompt && !found.length) {
     found = await page('');
     said.push(`no voice matched "${prompt}"; these are others`);
