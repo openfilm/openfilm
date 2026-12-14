@@ -62,7 +62,7 @@ import {
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, studioWrote, writePartFilm,
 } from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
+  CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
   compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, filmStageOf, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
   pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderDefaults, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, healCover, drawCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, pausePreviews, restoreCover,
@@ -147,6 +147,14 @@ export const notes = { for: noteFor, said: noteSaid };
 const drawRefused = (e) => {
   throw new HttpError(e instanceof PageFrameError ? 404 : 422, String(/** @type {Error} */ (e)?.message ?? e));
 };
+/**
+ * A page's facts refused: as a frame of it is, and with the project's files it asked for that are not there
+ * (`missing`), which the editor names on the page's clips. @param {unknown} e @returns {never}
+ */
+const factsRefused = (e) => {
+  if (e instanceof PageFactsError) throw new HttpError(422, e.message, { missing: e.missing });
+  drawRefused(e);
+};
 
 /** The cover selected in the editor, at the revision of its design. @param {string} root */
 export async function projectCover(root) {
@@ -189,7 +197,7 @@ export async function poster(root, folder, width) {
  * @returns {Promise<{ json: unknown } | { picture: Buffer, changing: boolean } | null>}
  */
 export async function derive(root, { what, path: at, folder, folderOf, params, look: given }) {
-  if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(drawRefused) };
+  if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(factsRefused) };
   if (what === 'wave' && nestedFilmSrc(at)) {
     const outerRoot = compoundOuter(root);
     const outer = new URL(folderOf(outerRoot));

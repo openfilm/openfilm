@@ -316,6 +316,35 @@ test('a page\'s facts are kept while its files are as they were, and one that ca
   assert.equal((await (await ask('draft.html')).json()).duration, 2);
 });
 
+test('a page whose ready fails on a file not there says which, by its path in the project, and is asked again once it is there', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Missing art') } })).json();
+  mkdirSync(join(project.path, 'assets', 'art'), { recursive: true });
+  /* a scene that loads its art at run time, as a remixed film does: its art left behind */
+  writeFileSync(join(project.path, 'scene.html'), `<!doctype html><body><script type="module">
+    const img = new Image();
+    img.src = 'assets/art/' + 'hero' + '.png';
+    window.film = { duration: 3, ready: img.decode(), frame() {} };
+  </script></body>`);
+  const ask = () => api(`/api/projects/${project.id}/media?what=probe&path=scene.html`);
+  const failed = await ask();
+  assert.equal(failed.status, 422);
+  const said = await failed.json();
+  assert.deepEqual(said.missing, ['assets/art/hero.png']);
+  assert.match(said.error, /404 assets\/art\/hero\.png/, 'named as the project names it, not by the pages server\'s path');
+  assert.doesNotMatch(said.error, /\bp\/[^ ]+\/assets/);
+  /* kept: the same answer at once, the file it missed with it */
+  const t0 = Date.now();
+  const again = await ask();
+  assert.equal(again.status, 422);
+  assert.deepEqual(await again.json(), said);
+  assert.ok(Date.now() - t0 < 500, 'answered from what was kept');
+  /* the art put back: read again at once, not a minute later */
+  writeFileSync(join(project.path, 'assets', 'art', 'hero.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const fixed = await ask();
+  assert.equal(fixed.status, 200);
+  assert.equal((await fixed.json()).duration, 3);
+});
+
 test('a page is opened once for its poster, its thumbnails and its facts, each picture at its own width', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Opened once') } })).json();
   /* each time the page is opened it says so, to a server of the test's */

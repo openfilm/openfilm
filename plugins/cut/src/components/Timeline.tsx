@@ -683,8 +683,11 @@ export interface TimelineProps {
   /** A poster per clip src, covering a picture clip until its thumbnails exist. */
   posters?: Readonly<Record<string, string>>;
   /** Clips whose media shows no picture, by source path, and why — marked on their own block. `waiting`: gone while an
-      agent changes the film, so on its way rather than missing. */
-  mediaTrouble?: ReadonlyMap<string, 'decode' | 'unreachable' | 'missing' | 'waiting'>;
+      agent changes the film, so on its way rather than missing. `failed`: a page that could not be drawn (its
+      `film.ready` failed), the reason in `failedPages`. */
+  mediaTrouble?: ReadonlyMap<string, 'decode' | 'unreachable' | 'missing' | 'waiting' | 'failed'>;
+  /** Why each page that could not be drawn failed, by source path (lib/page-failures), said on its clips. */
+  failedPages?: ReadonlyMap<string, string>;
   /** Files in the project a missing clip's media may have moved to (same file name), best first. */
   relinkCandidates?: (src: string) => readonly string[];
   /** Point a clip whose media is missing at another file: one of the candidates, or null to pick a file to import. */
@@ -1091,6 +1094,7 @@ export const Timeline = React.memo(function Timeline({
   thumbs,
   posters,
   mediaTrouble,
+  failedPages,
   relinkCandidates,
   onRelink,
   onViewChange,
@@ -3789,7 +3793,7 @@ export const Timeline = React.memo(function Timeline({
   }, [drag.placedOf, assetHint]);
   const clipElements = React.useMemo(() => new Map<string, { pose: string; node: React.ReactElement<React.HTMLAttributes<HTMLDivElement>> }>(), [
     tracks, pxPerMs, waveUrl, mode, msAtClientX, onSplit,
-    clipThumbs, posters, mediaTrouble, t, openBlockMenu, onEditBlocks, collapseIfClick, selectOne, setSelected,
+    clipThumbs, posters, mediaTrouble, failedPages, t, openBlockMenu, onEditBlocks, collapseIfClick, selectOne, setSelected,
     drag.start, drag.can, withLinked, runSplit, pickForTrim, startFade, startVolume, startKey, startKeyLine, onEditOps,
   ]);
   const movingClips = drag.preview?.mode === 'move' && !drag.preview.landed;
@@ -3891,6 +3895,8 @@ export const Timeline = React.memo(function Timeline({
             if (far && !lifting && !live && !picked) return null;
             /* `length`: the clip has no length (see TimelineBlock.noLength), and the film cannot be drawn until it has */
             const trouble = block.noLength ? 'length' : block.src ? mediaTrouble?.get(block.src) : undefined;
+            /* a page that could not be drawn: why, in its title and on it */
+            const failedWhy = trouble === 'failed' && block.src ? failedPages?.get(block.src) ?? '' : '';
             /* the app's chat: the clip of the pill hovered there, and this clip's numbers in the message being written */
             const key = { clipId: block.clipId, loc: block.loc };
             const chatLit = Boolean(chatClip && sameClip(chatClip, key));
@@ -3918,7 +3924,7 @@ export const Timeline = React.memo(function Timeline({
             /* New captions open: whether the captions are made of it, and whether it is ticked */
             const captionMark = captionPick && block.clipId
               ? `${captionPick.lit.has(block.clipId) ? 'l' : ''}${captionPick.choosable.has(block.clipId) ? 'c' : ''}${captionPick.picked.has(block.clipId) ? 'p' : ''}` : '';
-            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}:${marksLive}:${motionPicked ?? ''}:${motionTip ? motionTip.toMs : ''}:${headKey?.startsWith(`${block.id}@`) ? headKey : ''}`;
+            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${failedWhy}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}:${marksLive}:${motionPicked ?? ''}:${motionTip ? motionTip.toMs : ''}:${headKey?.startsWith(`${block.id}@`) ? headKey : ''}`;
             /* on whole pixels: a fractional left and width blur the edges, and a cut between two clips is the key
                information. 1 px narrower: clips end to end must read as two; the gap is on the right so the start
                still lines up with the ruler */
@@ -4030,7 +4036,8 @@ export const Timeline = React.memo(function Timeline({
                      .tl-blade on the scroller sets the blade and an inline cursor would override it */
                   cursor: track.locked ? 'default' : mode === 'split' ? undefined : floating ? 'grabbing' : 'pointer',
                 }}
-                title={trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'plugin.cut.timeline.noLengthHint' : trouble === 'missing' ? 'plugin.cut.timeline.mediaMissingHint' : trouble === 'waiting' ? 'plugin.cut.timeline.mediaWaitingHint' : trouble === 'decode' ? 'plugin.cut.timeline.mediaCannotPlay' : 'plugin.cut.timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t(nested ? 'plugin.cut.timelines.openHint' : 'plugin.cut.timeline.compoundOpenHint')}` : blockTitleOf(block)}
+                title={trouble === 'failed' ? `${blockTitleOf(block)}\n${t('plugin.cut.timeline.pageFailedHint').replace('{why}', failedWhy)}`
+                  : trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'plugin.cut.timeline.noLengthHint' : trouble === 'missing' ? 'plugin.cut.timeline.mediaMissingHint' : trouble === 'waiting' ? 'plugin.cut.timeline.mediaWaitingHint' : trouble === 'decode' ? 'plugin.cut.timeline.mediaCannotPlay' : 'plugin.cut.timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t(nested ? 'plugin.cut.timelines.openHint' : 'plugin.cut.timeline.compoundOpenHint')}` : blockTitleOf(block)}
                 onDoubleClick={(e) => {
                   if (track.locked || mode === 'split') return;
                   /* a compound clip opens: its own film, edited as any (a breadcrumb leads back) */
@@ -4215,6 +4222,13 @@ export const Timeline = React.memo(function Timeline({
                 {trouble === 'missing' ? (
                   <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] flex items-center justify-center overflow-hidden bg-[#4a0d0d]" style={{ top: INFO_H }}>
                     {width > 64 ? <span className="truncate px-1 text-[11px] font-medium text-white/90">{t('plugin.cut.timeline.mediaMissing')}</span> : null}
+                  </span>
+                ) : null}
+                {/* a page that could not be drawn (its film.ready failed): said where its picture would be, its reason in
+                    its title, as a missing file is */}
+                {trouble === 'failed' ? (
+                  <span aria-hidden data-clip-page-failed="" className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] flex items-center justify-center overflow-hidden bg-[#4a0d0d]" style={{ top: INFO_H }}>
+                    {width > 64 ? <span className="truncate px-1 text-[11px] font-medium text-white/90">{t('plugin.cut.timeline.pageFailed')}</span> : null}
                   </span>
                 ) : null}
                 {/* gone while an agent changes the film: on its way, so neutral stripes and a word, not an alarm */}
@@ -4524,7 +4538,7 @@ export const Timeline = React.memo(function Timeline({
     });
     return { rows, floatingClips };
   }, [
-    tracks, trackPx, pxPerMs, ringed, selected, drag, waveUrl, mode, msAtClientX, onSplit, clipThumbs, posters, mediaTrouble, t, libraryTitle,
+    tracks, trackPx, pxPerMs, ringed, selected, drag, waveUrl, mode, msAtClientX, onSplit, clipThumbs, posters, mediaTrouble, failedPages, t, libraryTitle,
     openBlockMenu, openLaneMenu, onEditBlocks, collapseIfClick, selectOne, setSelected, clipElements, thumbWindow, thumbZoom, view.width,
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, keysOfBlock, keysDrag, pickedKey, startKey, startKeyLine, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,

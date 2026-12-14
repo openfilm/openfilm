@@ -38,6 +38,7 @@ import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type Colo
 import { draftOf, filterWrite } from '../lib/clip-color';
 import { chainOf, filterUrl } from 'openfilm/color';
 import { replaceClip, type ReplaceFamily } from '../lib/clip-replace';
+import { failedPageAt, failedPagesOf } from '../lib/page-failures';
 import { fillFor, filmLength, filmTemplate, isSlotSrc, markedClips, placeFrame, PRESET_ATTR, retimedTemplate, templateFolderOf, templateMark, templateMarks, templateOf, templateOfFolder, withPlaceFrame } from '../lib/template-instance';
 import { keepTemplateFilm, TemplateFilmSection, TemplateSection, type TemplateHost } from './TemplateSection';
 import { ClipMotionSection, type ClipMotionHost } from './ClipMotionSection';
@@ -237,7 +238,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      made, the media pane's operations on them, the toast. What is read of the project here is put there with its
      operations (adoptFilm, readFilm, listFiles) */
   const {
-    toast, showToast, loaded: loadedRead, failure, firstRead: firstReadRaw, adoptFilm, readFilm, listFiles, rawListing, facts, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick,
+    toast, showToast, loaded: loadedRead, failure, firstRead: firstReadRaw, adoptFilm, readFilm, listFiles, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick,
     folder, mediaSources, listing, mediaMade, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onImport,
     slots,
@@ -345,7 +346,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, { presentOnDraw: true, editUnavailable: t('plugin.cut.project.filmBroken'), changedMeanwhile: t('plugin.cut.project.changedMeanwhile'), noFilmYet: () => filmNoneRef.current });
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
-  const { candidate, present } = film;
+  const { candidate, present, showUndrawn } = film;
+  /* the picture could not draw the film (a page of it failed to load): the timeline shows it all the same, its clips
+     where film.html puts them and the pages that failed marked, rather than an empty timeline */
+  React.useEffect(() => { if (previewError && candidate) showUndrawn(); }, [previewError, candidate, showUndrawn]);
   const value = film.film ?? candidate?.value ?? null;
   /* On open, use the first read for the transport and pane layout while the preview draws that revision. */
   const layoutFilm = value ?? (film.broken ? null : initial?.value);
@@ -725,9 +729,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* the caption tracks' files, read: their cues are blocks of their rows (lib/caption-blocks) */
   const captionSrcs = React.useMemo(() => (film.film?.tracks ?? []).flatMap((tr) => (tr.captions ? [tr.captions.src] : [])), [film.film]);
   const cuesOf = useCaptionTracksOf(projectId, captionSrcs);
+  /* the clips are placed by film.html alone where the picture could not place them: it failed, or it never drew this
+     film (shown when it failed, and edited since: the next picture is on its way) */
+  const placedByFilm = Boolean(previewError) || (!info && Boolean(film.film));
   const baseTracks = React.useMemo(() => (
-    layoutFilm ? layoutTracks(filmShape(layoutFilm as unknown as FilmDoc, spans, mediaFacts, Boolean(previewError))) : []
-  ), [layoutFilm, spans, mediaFacts, previewError]);
+    layoutFilm ? layoutTracks(filmShape(layoutFilm as unknown as FilmDoc, spans, mediaFacts, placedByFilm)) : []
+  ), [layoutFilm, spans, mediaFacts, placedByFilm]);
   const timelineTracks = React.useMemo<TimelineTrack[]>(() => {
     if (!film.film) return [];
     const base = withCueBlocks(baseTracks, cuesOf);
@@ -754,6 +761,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [editModel]);
   const blocksRef = React.useRef<readonly TimelineBlock[]>([]);
   blocksRef.current = React.useMemo(() => timelineTracks.flatMap((tr) => tr.blocks), [timelineTracks]);
+  /* the film's pages that could not be drawn (their probe failed), each with why: marked on their clips, said over the
+     picture while the playhead is on one, and no pictures of them asked for (lib/page-failures) */
+  const failedPages = React.useMemo(() => failedPagesOf(blocksRef.current, pageFailures, t),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [timelineTracks, pageFailures, t]);
   /* Until the first draw, use the duration already known for this revision or the length the timeline can read.
      If the preview fails, use the timeline's length without the stand-ins for clips that have no length. */
   const cachedDuration = !film.film && !previewError && layoutFilm && initial && (!candidate || candidate.rev === initial.rev)
@@ -4223,7 +4235,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const span = thumbView.toMs - thumbView.fromMs;
     const fromMs = Math.max(0, thumbView.fromMs - span);
     const toMs = thumbView.toMs + span;
-    const pictures = blocksRef.current.filter((b) => (b.kind === 'mg' || b.kind === 'video') && b.src && b.endMs > fromMs && b.startMs < toMs);
+    const pictures = blocksRef.current.filter((b) => (b.kind === 'mg' || b.kind === 'video') && b.src && !failedPages.has(b.src) && b.endMs > fromMs && b.startMs < toMs);
     /* every clip's own shots are asked for before any shot past a clip's edges: the server shoots them in that order,
        and until a clip's own arrive its cells borrow the nearest it has (lib/thumb-pick) — a trimmed clip borrowed the
        frame from before its in-point, often its source's black first frame */
@@ -4272,7 +4284,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     for (const [k, u] of margins) if (!out.has(k)) out.set(k, u);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbView, timelineTracks, projectId, mtimeOf, folder, pageFilesTick, tweakTokens, strips, stills, fileAddress]);
+  }, [thumbView, timelineTracks, projectId, mtimeOf, folder, pageFilesTick, tweakTokens, strips, stills, fileAddress, failedPages]);
   /* drawn once loaded: a zoom keeps the pictures it has until the new shots arrive */
   const loadedThumbs = useLoadedThumbs(thumbs);
   /* each video clip's pictures from its file's strip, as shots of its own (the same keys): there from the start, and
@@ -4312,14 +4324,14 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const posters = React.useMemo(() => {
     const out: Record<string, string> = {};
     for (const b of blocksRef.current) {
-      if (!b.src || out[b.src]) continue;
+      if (!b.src || out[b.src] || failedPages.has(b.src)) continue;
       if (b.kind === 'mg' || (b.kind === 'video' && !/\.(png|jpe?g|webp|avif|gif|bmp|svg)$/i.test(b.src))) {
         out[b.src] = `/api/projects/${encodeURIComponent(projectId)}/media?what=poster&path=${encodeURIComponent(b.src)}&v=${mtimeOf.get(b.src) ?? 0}`;
       }
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timelineTracks, projectId, mtimeOf]);
+  }, [timelineTracks, projectId, mtimeOf, failedPages]);
   /* each drawn once it has had its turn among Studio's media requests (lib/media-queue) */
   const shownPosters = useMediaImages(posters);
   /* the film's picture at the playhead, for the library's filter and effect cards to show themselves on: the frame of
@@ -4384,8 +4396,14 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const unreadableFilm = film.broken ?? (!film.film && loaded && !loaded.doc && !loaded.filmMissing ? loaded : null);
   const filmProblem = filmMissing === 'gone' ? 'missing' : unreadableFilm?.rev ?? null;
   const showFilmProblem = useSettledProblem(filmProblem, agentWorking);
-  const timelineTrouble = React.useMemo(() => (agentWorking && [...mediaTrouble.values()].includes('missing')
-    ? new Map([...mediaTrouble].map(([src, why]) => [src, why === 'missing' ? 'waiting' as const : why])) : mediaTrouble), [agentWorking, mediaTrouble]);
+  const failedHere = React.useMemo(() => failedPageAt(timelineTracks, failedPages, timeMs), [timelineTracks, failedPages, timeMs]);
+  const timelineTrouble = React.useMemo(() => {
+    const out = new Map<string, 'decode' | 'unreachable' | 'missing' | 'waiting' | 'failed'>(agentWorking && [...mediaTrouble.values()].includes('missing')
+      ? [...mediaTrouble].map(([src, why]) => [src, why === 'missing' ? 'waiting' as const : why]) : mediaTrouble);
+    /* a page not there at all is missing, not failed */
+    for (const src of failedPages.keys()) if (!out.has(src)) out.set(src, 'failed');
+    return out;
+  }, [agentWorking, mediaTrouble, failedPages]);
   /** The file of a clip under the playhead that is gone (on a track that is seen), for the viewer to say. */
   const missingHere = React.useMemo(() => {
     if (!mediaTrouble.size) return null;
@@ -4707,7 +4725,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, []);
 
   /* ── picture: the delivery frame, fullscreen ── */
-  const stage = film.film?.stage ?? { w: 1920, h: 1080 };
+  /* the film's own stage from the moment it is read: before its picture is drawn, and when it cannot be */
+  const stage = layoutFilm?.stage ?? { w: 1920, h: 1080 };
   stageRef.current = stage;
   const empty = !film.film?.tracks.some((tr) => tr.clips.length);
   /* the canvas (the stage in film.html), from the viewer's ratio button or the inspector: another shape
@@ -5716,7 +5735,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                               {' · '}{t(played.rendered ? 'plugin.cut.viewer.statsRendered' : 'plugin.cut.viewer.statsLive')}
                             </div>
                           ) : null}
-                          {warningHere && !fullscreen && !agentWorking && !coverLiveOn ? (
+                          {failedHere && !fullscreen && !agentWorking && !coverLiveOn ? (
+                            <div data-preview-page-failed="" role="status" title={failedHere.why}
+                              className="absolute left-2 top-2 z-10 max-w-[90%] rounded-[4px] bg-black/75 px-2 py-1 text-[11px] text-white">
+                              {t('plugin.cut.project.previewPageFailed').replace('{file}', failedHere.file).replace('{why}', failedHere.why)}
+                            </div>
+                          ) : warningHere && !fullscreen && !agentWorking && !coverLiveOn ? (
                             <div data-preview-trim={warningHere.trimOutside ? '' : undefined}
                               data-preview-duration={warningHere.durationUnknown ? '' : undefined}
                               data-preview-missing-script={warningHere.missingScript ? '' : undefined}
@@ -6019,6 +6043,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     thumbs={shownThumbs}
                     posters={shownPosters}
                     mediaTrouble={timelineTrouble}
+                    failedPages={failedPages}
                     relinkCandidates={relinkCandidates}
                     onRelink={(block, path) => void relinkBlock(block, path)}
                     onViewChange={setThumbView}

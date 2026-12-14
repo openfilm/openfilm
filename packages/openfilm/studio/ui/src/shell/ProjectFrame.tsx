@@ -23,7 +23,7 @@ import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
 import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { holdMediaQueue, mediaFetch } from '@/lib/media-queue';
-import { mediaProbeTargets } from '@/lib/media-probes';
+import { mediaProbeTargets, pageFailureOf, withPageFailure, type PageFailure } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
 import { FrontContext } from '@/lib/page-front';
@@ -87,6 +87,12 @@ export function useProjectFrame(projectId: string, front = true) {
     }
     if (known.length) setFacts((m) => { const next = new Map(m); for (const [path, f] of known) next.set(path, f); return next; });
   }, [rawListing]);
+  /* the project's pages that could not be probed (their film.ready failed), and why: the timeline marks their clips
+     with it, rather than leaving them out as if the film had none */
+  const [pageFailures, setPageFailures] = React.useState<ReadonlyMap<string, PageFailure>>(() => new Map());
+  /* each such page (by path and version), with the folder's change it failed at: asked again once the folder changes
+     (the file it missed may be there now), not each time the film is edited */
+  const failedAt = React.useRef(new Map<string, number>());
   /* `sources`: the film's files, asked for first (the timeline waits on them to draw a clip's length and sound); the
      project's other files behind everything else */
   const probeMedia = React.useCallback((sources: readonly string[]) => {
@@ -94,14 +100,27 @@ export function useProjectFrame(projectId: string, front = true) {
     for (const { path, page, version } of mediaProbeTargets(rawListing, sources, filesTick)) {
       const key = `${path}@${version}`;
       const priority = first.has(path) ? 'visible' : 'background';
+      if (failedAt.current.get(key) === filesTick) continue;
       const had = probed.current.get(key);
       if (had === 'known' || had === 'visible' || had === priority) continue;
       probed.current.set(key, priority);
       void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, priority)
-        .then((r) => (r.ok ? r.json() : null))
+        .then(async (r) => {
+          if (r.ok) return r.json();
+          /* a page that cannot say its length (422): what it said, kept for its clips */
+          const failure = page && r.status === 422 ? pageFailureOf(await r.json().catch(() => null)) : null;
+          if (failure) {
+            probed.current.delete(key);
+            failedAt.current.set(key, filesTick);
+            setPageFailures((m) => withPageFailure(m, path, failure));
+          }
+          return null;
+        })
         .then((probe) => {
           if (!probe) return;
           probed.current.set(key, 'known');
+          failedAt.current.delete(key);
+          if (page) setPageFailures((m) => withPageFailure(m, path, null));
           const facts = {
             ...factsOfProbe(probe), audio: Boolean(probe.audio),
             ...(page && !(probe.duration > 0) ? { endless: true } : {}),
@@ -591,7 +610,7 @@ export function useProjectFrame(projectId: string, front = true) {
   return {
     projectId, windowProjectId, chatAlone, toast, showToast, slots, slotRefs,
     loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
-    filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
+    filesTick, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
     projectSidebar,

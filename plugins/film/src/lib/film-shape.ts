@@ -50,22 +50,41 @@ function trimOf(clip: Record<string, unknown>) {
   return { from: time[0] ?? 0, speed };
 }
 
-/** How long a clip whose length the preview never told (the preview failed) is drawn, when film.html says none. */
+/** How long a clip whose length the preview never told (the preview failed) is drawn, when film.html says none and
+    nothing follows it on its track. */
 const GUESS_SEC = 5;
+
+/** Where film.html puts a clip on the film, s (`at`, 0 without one). */
+const atOf = (clip: object) => {
+  const { at } = clip as { at?: unknown };
+  return typeof at === 'number' && at >= 0 ? at : 0;
+};
 
 /**
  * Where film.html alone puts a clip, for when the preview has not placed it: its `at`, and its `time`'s length at its
- * speed; without an end in `time`, up to the end of its file as probing found it (`native`, s), else GUESS_SEC. The
- * clip can then still be found, selected and removed.
+ * speed; without an end in `time`, up to the end of its file as probing found it (`native`, s); else up to the next
+ * clip on its track (`next`, s: a film's scenes are end to end, and a track's clips never overlap), else GUESS_SEC.
+ * The clip can then still be found, selected and removed (a page that failed to load, which says no length).
  */
-function guessedSpan(clip: Record<string, unknown> & { id?: string; src: string }, native?: number): ClipSpan {
-  const at = typeof clip.at === 'number' && clip.at >= 0 ? clip.at : 0;
+function guessedSpan(clip: Record<string, unknown> & { id?: string; src: string }, native?: number, next?: number): ClipSpan {
+  const at = atOf(clip);
   const time = Array.isArray(clip.time) ? (clip.time as number[]) : [];
   const speed = typeof clip.speed === 'number' && clip.speed > 0 ? clip.speed : 1;
   const from = time[0] ?? 0;
   const length = time.length === 2 && time[1] > from ? (time[1] - from) / speed
-    : time.length < 2 && native != null && native > from ? (native - from) / speed : GUESS_SEC;
+    : time.length < 2 && native != null && native > from ? (native - from) / speed
+      : next != null && next > at ? next - at : GUESS_SEC;
   return { id: String(clip.id ?? ''), src: clip.src, at, end: at + length, native: native ?? null };
+}
+
+/** The start of the next clip on `clips`' track after `at`, s; none when nothing follows. */
+function nextAt(clips: readonly object[], at: number): number | undefined {
+  let next: number | undefined;
+  for (const clip of clips) {
+    const start = atOf(clip);
+    if (start > at && (next == null || start < next)) next = start;
+  }
+  return next;
 }
 
 export function filmShape(
@@ -111,7 +130,8 @@ export function filmShape(
          is gone with the `time`, so it is drawn where film.html puts it and marked (`noLength`), not at the old one */
       const noLength = guess && !(Array.isArray(clip.time) && clip.time.length === 2)
         && (filmSrcIsStill(clip.src) || (filmClipKind(clip.src) === 'mg' && known != null && known.native == null));
-      const span = known && known.end > known.at && !noLength ? known : guess || plain ? guessedSpan(clip as unknown as Record<string, unknown> & { src: string }, probed) : undefined;
+      const span = known && known.end > known.at && !noLength ? known
+        : guess || plain ? guessedSpan(clip as unknown as Record<string, unknown> & { src: string }, probed, nextAt(track.clips, atOf(clip))) : undefined;
       if (!span || !(span.end > span.at)) return;
       const raw = clip as unknown as Record<string, unknown>;
       const loc = filmDocLoc(ti, ci);

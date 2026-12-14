@@ -116,26 +116,39 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     return true;
   }, [prepare]);
 
+  /** Show `next` on the timeline before its picture is drawn (it goes on drawing behind, and takes the place of the
+      one shown when it has). False while an edit here is being written: it is waited for. */
+  const showEarly = useCallback((next: FilmCandidate) => {
+    if (candidateRef.current !== next || early.current === next || next.before !== ref.current) return true;
+    if (pending.current) return false;
+    early.current = next;
+    const current = { value: next.value, rev: next.rev };
+    ref.current = current;
+    setState(current);
+    /* the picture is drawing it already: not told it again */
+    changed.current(current.value, 'server', next.head, true);
+    return true;
+  }, []);
+
   /* A film from disk the preview has not drawn within PRESENT_WITHIN_MS is shown on the timeline without waiting for
      its picture (the picture goes on drawing behind and takes the place of the one shown when it has): what the
-     person edits is the film as it is. Not the first film (nothing is on the timeline yet), nor while an edit here
-     is being written (it is waited for). */
+     person edits is the film as it is. Not the first film (nothing is on the timeline yet, and it says it is being
+     read), nor while an edit here is being written (it is waited for). */
   useEffect(() => {
     if (!presentOnDraw || !candidate || !candidate.before) return undefined;
     let timer: ReturnType<typeof setTimeout>;
-    const show = () => {
-      if (candidateRef.current !== candidate || early.current === candidate || candidate.before !== ref.current) return;
-      if (pending.current) { timer = setTimeout(show, 250); return; }
-      early.current = candidate;
-      const current = { value: candidate.value, rev: candidate.rev };
-      ref.current = current;
-      setState(current);
-      /* the picture is drawing it already: not told it again */
-      changed.current(current.value, 'server', candidate.head, true);
-    };
+    const show = () => { if (!showEarly(candidate)) timer = setTimeout(show, 250); };
     timer = setTimeout(show, PRESENT_WITHIN_MS);
     return () => clearTimeout(timer);
-  }, [candidate, presentOnDraw]);
+  }, [candidate, presentOnDraw, showEarly]);
+
+  /** The picture could not draw the film waiting for it (a page of it failed to load): the film is shown on the
+      timeline all the same, the first film too, its clips where film.html puts them. Waited for, it was an empty
+      timeline, as if the film had nothing in it. */
+  const showUndrawn = useCallback(() => {
+    const next = candidateRef.current;
+    if (presentOnDraw && next) showEarly(next);
+  }, [presentOnDraw, showEarly]);
 
   /** Accept a disk snapshot only while it still belongs to this view and no newer edit superseded it. */
   const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: boolean } = {}) => {
@@ -381,7 +394,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, savedRevision, error, broken, edit, record, undo, redo, rollbackTo, forget, steps,
+    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, undo, redo, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }

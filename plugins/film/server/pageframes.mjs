@@ -488,7 +488,7 @@ export async function pageFacts(root, base, rel) {
   /* kept, as its frames are: good while every file the page loaded is as it was. The editor asks every page of the
      project for its facts each time the project opens, and each answer opened the page in the browser again */
   const kept = await readFacts(root, rel);
-  if (kept) { if ('failed' in kept) throw new Error(kept.failed); return kept.facts; }
+  if (kept) { if ('failed' in kept) throw new PageFactsError(kept.failed, kept.missing); return kept.facts; }
   const stamp = await factsStamp(root, rel);
   const id = `${root}\0${rel}\0${stamp}`;
   const pending = factsAsked.get(id);
@@ -514,8 +514,11 @@ export async function pageFacts(root, base, rel) {
   })().catch(async (e) => {
     /* the page's own doing (FrameError: no film in it, a file it asks for not there), not the browser's (it could not
        start, it ran out of memory, it was closed under it): those are tried again */
-    if (e instanceof FrameError) await keepFacts(root, rel, { failed: String(e.message ?? e), at: Date.now() }, []).catch(() => {});
-    throw e;
+    if (!(e instanceof FrameError)) throw e;
+    const failure = factsFailure(e, base);
+    /* kept with the files it missed: one of them put in the project, the page is asked again at once */
+    await keepFacts(root, rel, { failed: failure.message, missing: failure.missing, at: Date.now() }, [], failure.missing).catch(() => {});
+    throw failure;
   });
   factsAsked.set(id, asked);
   asked.then(() => factsAsked.delete(id), () => factsAsked.delete(id));
@@ -530,21 +533,26 @@ async function factsStamp(/** @type {string} */ root, /** @type {string} */ rel)
   return stampOf(root, Array.isArray(kept?.files) && kept.files.includes(rel) ? kept.files : [rel]);
 }
 /**
- * A page's facts as kept, good while every file the page loaded is as it was: `{ facts }`, or `{ failed }` for a page
- * that could not say them (it is not a film, a file it needs is missing), not opened again for FACTS_FAILED_MS: it is
- * waited for until it is given up, each time, and it is the same page. Null when nothing good is kept.
- * @param {string} root @param {string} rel @returns {Promise<{ facts: object } | { failed: string } | null>}
+ * A page's facts as kept, good while every file the page loaded is as it was: `{ facts }`, or `{ failed, missing }`
+ * for a page that could not say them (it is not a film, a file it needs is missing), not opened again for
+ * FACTS_FAILED_MS: it is waited for until it is given up, each time, and it is the same page. Null when nothing good
+ * is kept.
+ * @param {string} root @param {string} rel @returns {Promise<{ facts: object } | { failed: string, missing: string[] } | null>}
  */
 async function readFacts(root, rel) {
   const kept = await readJson(factsFile(root, rel));
   if (!kept || !Array.isArray(kept.files) || !kept.files.includes(rel) || kept.stamp !== await stampOf(root, kept.files)) return null;
   if (kept.facts) return { facts: kept.facts };
-  return typeof kept.failed === 'string' && Date.now() - Number(kept.at) < FACTS_FAILED_MS ? { failed: kept.failed } : null;
+  const missing = Array.isArray(kept.missing) ? kept.missing.filter((/** @type {unknown} */ f) => typeof f === 'string') : [];
+  return typeof kept.failed === 'string' && Date.now() - Number(kept.at) < FACTS_FAILED_MS ? { failed: kept.failed, missing } : null;
 }
-/** Keep what a page said of itself (or that it could not), with the project's files it loaded. */
-async function keepFacts(/** @type {string} */ root, /** @type {string} */ rel, /** @type {object} */ what, /** @type {string[]} */ files) {
+/**
+ * Keep what a page said of itself (or that it could not), with the project's files it loaded. `absent`: files it asked
+ * for that are not there, kept as not there, so the kept answer is good only until one of them is.
+ */
+async function keepFacts(/** @type {string} */ root, /** @type {string} */ rel, /** @type {object} */ what, /** @type {string[]} */ files, /** @type {string[]} */ absent = []) {
   if (!existsSync(root)) return;
-  const deps = [...new Set([rel, ...files])].filter((f) => existsSync(join(root, f)));
+  const deps = [...new Set([...[rel, ...files].filter((f) => existsSync(join(root, f))), ...absent.filter((f) => inProject(root, f))])];
   const name = factsFile(root, rel);
   await mkdir(join(name, '..'), { recursive: true });
   await writeAtomic(name, JSON.stringify({ ...what, files: deps, stamp: await stampOf(root, deps) }));
@@ -555,6 +563,31 @@ async function keepFacts(/** @type {string} */ root, /** @type {string} */ rel, 
 const FACTS_FAILED_MS = 60_000;
 /** @type {Map<string, Promise<object>>} the facts being read now, by project, page and version: asked again meanwhile, read once */
 const factsAsked = new Map();
+
+/**
+ * A page that could not say its facts (pageFacts): why, as it said it, and the project's files it asked for that were
+ * not there (`missing`, relative to the project), for the editor to name on the page's clips.
+ */
+export class PageFactsError extends Error {
+  /** @param {string} message @param {string[]} [missing] */
+  constructor(message, missing = []) {
+    super(message);
+    this.missing = missing;
+  }
+}
+
+/**
+ * A page's failure (a FrameError of the host) in the project's terms: the files it missed, and its words, by their
+ * paths in the project rather than on the pages' server (`base`, where the project's files are served).
+ * @param {FrameError} e @param {string} base
+ */
+function factsFailure(e, base) {
+  const served = new URL(base.endsWith('/') ? base : `${base}/`).pathname.slice(1);
+  const own = (/** @type {string} */ path) => (!served ? path : path.startsWith(served) ? path.slice(served.length) : null);
+  const missing = [...new Set((e.missingFiles ?? []).map(own).filter((f) => f != null && f !== '' && !f.startsWith('__film/')))];
+  const message = String(e.message ?? e);
+  return new PageFactsError(served ? message.split(served).join('') : message, /** @type {string[]} */ (missing));
+}
 
 /**
  * A compound's source timeline and the audio the preview reports for it. The version changes when files in the
