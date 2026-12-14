@@ -231,6 +231,7 @@ test('Enter in a caption\'s words cuts it there: timed words keep their times an
 });
 
 /* A caption with word art on some of its words, as an agent writes it: a span and its class's look in the STYLE. */
+const ART_WORDS = '帮我在客厅生成一个<c.em>温馨的场景</c>';
 const ART = `WEBVTT
 
 STYLE
@@ -239,7 +240,7 @@ STYLE
 
 c10
 00:00:10.000 --> 00:00:13.000
-帮我在客厅生成一个<c.em>温馨的场景</c>
+${ART_WORDS}
 `;
 const cuesOf = (v: ReturnType<typeof readVtt>) => v.cues.map((c) => [c.id, c.start, c.end, c.text]);
 
